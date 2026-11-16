@@ -65,3 +65,14 @@ def test_a_site_refusing_the_capture_is_reported_but_is_not_a_code_regression() 
 def test_a_partial_run_is_checked_only_for_the_cases_it_ran() -> None:
     text, ok = verdict(ACCEPTED, Run(label="new", results=(row("c"),)))
     assert ok and "Checked 1 of 4 cases" in text
+
+
+def test_a_refused_page_that_now_reads_is_reported_but_is_not_a_regression() -> None:
+    accepted = Run(
+        label="accepted",
+        results=(row("a", expect="blocked", status="blocked", block_kind="http_403", words=0),),
+    )
+    current = Run(label="new", results=(row("a", expect="blocked", status_ok=False),))
+    text, ok = verdict(accepted, current)
+    assert ok and "Now readable (1): a" in text
+    assert text.splitlines()[-1] == "Verdict: OK"

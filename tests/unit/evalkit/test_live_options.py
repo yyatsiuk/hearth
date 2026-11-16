@@ -1,0 +1,53 @@
+"""A live eval measures hearth itself: it never asks the paid fallback for a page."""
+
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from hearth.evalkit import runner
+from hearth.evalkit.cases import Case
+from hearth.models import ScrapeOptions
+
+
+class _Stop(Exception):
+    pass
+
+
+class _Engine:
+    seen: ClassVar[list[ScrapeOptions]] = []
+
+    async def __aenter__(self) -> "_Engine":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    async def scrape_with_artifact(self, url: str, options: ScrapeOptions) -> None:
+        self.seen.append(options)
+        raise _Stop
+
+
+def _case() -> Case:
+    return Case.model_validate(
+        {
+            "id": "docs-example",
+            "url": "https://example.com",
+            "category": "docs",
+            "expect": "ok",
+            "needles": ["hello world"],
+        }
+    )
+
+
+async def test_capture_and_live_run_refuse_the_paid_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner, "Engine", _Engine)
+    _Engine.seen.clear()
+    with pytest.raises(_Stop):
+        await runner.capture_cases((_case(),), tmp_path)
+    with pytest.raises(_Stop):
+        await runner.run_cases((_case(),), offline=False, label="t", root=tmp_path)
+    assert len(_Engine.seen) == 2
+    assert all(options.fallback is False and options.fresh for options in _Engine.seen)
