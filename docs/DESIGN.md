@@ -882,7 +882,9 @@ and banners.
   `~/.hearth/evals/snapshots`.
 - `hearth eval run --offline` scores extraction from stored snapshots. This is the inner
   loop: about 100 pages in seconds.
-- `hearth eval run --live` runs the whole ladder against the live web.
+- `hearth eval run --live` runs the whole ladder against the live web, except the paid
+  fallback: an eval refuses it whatever the user's config enables, so it never spends
+  provider credits and scores only hearth's own read.
 - `hearth eval baseline --system firecrawl` stores Firecrawl's Markdown for every case in
   `~/.hearth/evals/baselines/firecrawl` and scores it with the same scorer. It spends
   API credits, so it is run by the maintainer, not in automated loops.

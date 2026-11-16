@@ -142,6 +142,7 @@ def verdict(previous: Run, current: Run) -> tuple[str, bool]:
     accepted = {r.id: r for r in previous.results}
     regressed: list[str] = []
     refused: list[str] = []
+    opened: list[str] = []
     improved: list[str] = []
     checked = 0
     for new in current.results:
@@ -153,6 +154,8 @@ def verdict(previous: Run, current: Run) -> tuple[str, bool]:
             kind = f" ({new.block_kind})" if new.block_kind else ""
             if old.status == "ok" and new.status in _REFUSED:
                 refused.append(f"{new.id}{kind}")
+            elif old.status in _REFUSED and new.status == "ok":
+                opened.append(new.id)
             else:
                 regressed.append(f"{new.id}: status {old.status} → {new.status}{kind}")
             continue
@@ -182,6 +185,11 @@ def verdict(previous: Run, current: Run) -> tuple[str, bool]:
         lines.append(
             f"Blocked at capture ({len(refused)}): " + ", ".join(refused) + ". The site refused "
             "this capture; it is not scored. Capture again later with `hearth eval capture --only`."
+        )
+    if opened:
+        lines.append(
+            f"Now readable ({len(opened)}): " + ", ".join(opened) + ". The site refused the "
+            "accepted capture and served this one; the case still expects a refusal."
         )
     if improved:
         lines.append(f"Improved ({len(improved)}): " + ", ".join(improved))

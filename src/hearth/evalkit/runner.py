@@ -24,6 +24,10 @@ from hearth.evalkit.score import CaseScore, score
 from hearth.models import BlockInfo, BrowserTimings, Document, ScrapeOptions, Status
 from hearth.request_context import request_scope
 
+# An eval measures hearth itself. Whatever the user's config enables, it must not hand a
+# blocked page to the paid fallback: that would spend credits and score someone else's read.
+LIVE_OPTIONS = ScrapeOptions(fresh=True, fallback=False)
+
 
 class OutputMetadata(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -68,7 +72,7 @@ async def capture_cases(cases: tuple[Case, ...], root: Path | None = None) -> tu
         # Deliberately serial: a small eval must not become a load test for its sources.
         for case in cases:
             with request_scope("eval"):
-                result = await engine.scrape_with_artifact(case.url, ScrapeOptions(fresh=True))
+                result = await engine.scrape_with_artifact(case.url, LIVE_OPTIONS)
             await asyncio.to_thread(_save_capture, case, result, root)
             documents.append(result.document)
     return tuple(documents)
@@ -174,9 +178,7 @@ async def run_cases(
                     reused.append(case.id)
                 else:
                     with request_scope("eval"):
-                        result = await engine.scrape_with_artifact(
-                            case.url, ScrapeOptions(fresh=True)
-                        )
+                        result = await engine.scrape_with_artifact(case.url, LIVE_OPTIONS)
                     # Keep the exact live inputs for reproducible follow-up offline scoring.
                     await asyncio.to_thread(_save_capture, case, result, root)
                     doc = result.document
