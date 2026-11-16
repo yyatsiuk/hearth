@@ -1,0 +1,127 @@
+- id: paper-arxiv-abs-attention
+  url: https://arxiv.org/abs/1706.03762
+  category: paper
+  expect: ok
+  needles:
+    - "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks"
+    - "The best performing models also connect the encoder and decoder through an attention mechanism"
+    - "We propose a new simple network architecture, the Transformer, based solely on attention mechanisms"
+    - "Experiments on two machine translation tasks show these models to be superior in quality"
+    - "while being more parallelizable and requiring significantly less time to train"
+    - "generalizes well to other tasks by applying it successfully to English constituency parsing"
+    - "Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez"
+    - "Computation and Language (cs.CL); Machine Learning (cs.LG)"
+  anti_needles:
+    - "Operational Status"
+    - "We gratefully acknowledge support"
+    - "opens in new tab"
+  structure:
+    min_headings: 5
+    min_tables: 1
+    links:
+      - "https://arxiv.org/pdf/1706.03762"
+      - "https://doi.org/10.48550/arXiv.1706.03762"
+  notes: "The abstract is one line in the capture; needles are cut inside single sentences. The table needle is the Subjects cell."
+- id: paper-acm-taso
+  url: https://dl.acm.org/doi/10.1145/3341301.3359630
+  category: paper
+  expect: ok
+  needles:
+    - "Existing deep neural network (DNN) frameworks optimize the computation graph of a DNN"
+    - "This approach misses possible graph optimizations and is difficult to scale"
+    - "We propose TASO, the first DNN computation graph optimizer that automatically generates graph substitutions"
+    - "TASO takes as input a list of operator specifications and generates candidate substitutions"
+    - "are formally verified against the operator specifications using an automated theorem prover"
+    - "Our evaluation on five real-world DNN architectures shows that TASO outperforms existing DNN frameworks"
+    - "Proceedings of the 27th ACM Symposium on Operating Systems Principles"
+    - "Tensorflow graph transform creates corrupted graph"
+    - "Graph transform: fold constant with invalid graph"
+  anti_needles:
+    - "This website uses cookies"
+    - "Consent Selection"
+    - "ACM is now Open Access"
+    - "Search ACM Digital Library"
+    - "Upcoming Events"
+  structure:
+    min_headings: 6
+    links:
+      - "https://doi.org/10.1145/3341301.3359630"
+      - "https://dl.acm.org/doi/epdf/10.1145/3341301.3359630"
+  notes: "Landing page: abstract, four references, then citing and recommended papers that change over time, so no needles from those."
+- id: paper-usenix-raft
+  url: https://www.usenix.org/conference/atc14/technical-sessions/presentation/ongaro
+  category: paper
+  expect: ok
+  needles:
+    - "Raft is a consensus algorithm for managing a replicated log"
+    - "it is as efficient as Paxos, but its structure is different from Paxos"
+    - "more understandable than Paxos and also provides a better foundation for building practical systems"
+    - "separates the key elements of consensus, such as leader election, log replication, and safety"
+    - "demonstrate that Raft is easier for students to learn than Paxos"
+    - "which uses overlapping majorities to guarantee safety"
+    - "USENIX is committed to Open Access to the research presented at our events"
+    - "Papers and proceedings are freely available to everyone once the event begins"
+    - "Diego Ongaro and John Ousterhout, Stanford University"
+  anti_needles:
+    - "Contact Us"
+    - "Privacy Policy"
+  structure:
+    links:
+      - "https://files.usenix.org/s3fs-public/cdn/atc14-paper-ongaro.pdf"
+      - "https://files.usenix.org/s3fs-public/cdn/atc14/ongaro.mp3"
+  notes: "Almost every line is BODY (sidebar menus and sponsor lists are BODY), so only two NAV lines are usable as anti-needles. min_headings omitted: most headings are sponsor and menu chrome."
+- id: paper-pmc-article
+  url: https://pmc.ncbi.nlm.nih.gov/articles/PMC4892574/
+  category: paper
+  expect: ok
+  needles:
+    - "investigated the beliefs of students and police officers about cues to deception"
+    - "One notable example here is the belief that liars display more gaze aversion"
+    - "The undergraduate students were recruited through flyers and advertisements at our university campus"
+    - "Nervous body"
+    - "two raters examined all responses and grouped them into two different categories"
+    - "It expands on the extant literature by investigating an extensive list of verbal cues"
+    - "Without feedback, people are not able to learn their nonverbal beliefs are generally wrong"
+    - "Two important limitations of our study deserve some attention"
+    - "Officers should be confronted with these mistaken beliefs and informed about more diagnostic cues"
+    - "Accuracy of judgments of deception when an interview is watched, heard, and read"
+  anti_needles:
+    - "Follow NCBI"
+    - "Connect with NLM"
+    - "HHS Vulnerability Disclosure"
+    - "An official website of the United States government"
+    - "Rockville Pike"
+  structure:
+    min_headings: 16
+    min_tables: 1
+    links:
+      - "https://www.dataverse.nl/dvn/"
+      - "http://hdl.handle.net/10411/20749"
+  notes: "The capture carries an NIH banner (in BODY) about a site-wide wording change; it is not article content and is not used. The table needle is a cell from Table 1."
+- id: paper-nature-deeplearning
+  url: https://www.nature.com/articles/nature14539
+  category: paper
+  expect: ok
+  needles:
+    - "Deep learning allows computational models that are composed of multiple processing layers"
+    - "These methods have dramatically improved the state-of-the-art in speech recognition, visual object recognition"
+    - "Deep learning discovers intricate structure in large data sets by using the backpropagation algorithm"
+    - "Deep convolutional nets have brought about breakthroughs in processing images, video, speech and audio"
+    - "recurrent nets have shone light on sequential data such as text and speech"
+    - "convolutional nets to almost halve the error rate for object recognition"
+    - "Joint training of a convolutional network and a graphical model for human pose estimation"
+    - "The authors would like to thank the Natural Sciences and Engineering Research Council"
+    - "A detailed introductory explanation of deep learning"
+  anti_needles:
+    - "Sign up for alerts"
+    - "Publish with us"
+    - "Your privacy, your choice"
+    - "About Nature Portfolio"
+    - "Nature Masterclasses"
+    - "Librarian service & tools"
+  structure:
+    min_headings: 10
+    links:
+      - "http://arxiv.org/abs/1409.4842"
+      - "https://www.kaggle.com/c/higgs-boson"
+  notes: "Paywalled preview: the capture holds the abstract, the reference list, acknowledgements and one reader comment, not the article body. Needles come from those."

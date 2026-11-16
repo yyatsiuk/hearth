@@ -1,0 +1,162 @@
+- id: news-guardian-alphago
+  url: https://www.theguardian.com/technology/2016/mar/15/googles-alphago-seals-4-1-victory-over-grandmaster-lee-sedol
+  category: news
+  expect: ok
+  needles:
+    - "triumphed in its final game against South Korean Go grandmaster Lee Sedol"
+    - "Lee started Tuesday’s game strongly, taking advantage of an early mistake by AlphaGo"
+    - "AlphaGo mounted a “mind-blowing” comeback after an early mistake"
+    - "the fifth game in seven days, in what was a draining, emotional battle"
+    - "He remained in his seat as the game’s results were announced"
+    - "proved harder for computers to master than simpler games such as checkers or chess"
+    - "marks the first time an artificial intelligence program has beaten a top-ranked Go professional"
+    - "popular in east Asia but not widely played in the west"
+    - "the deep neural networks and machine learning techniques that AlphaGo used to master Go"
+  anti_needles:
+    - "Prefer the Guardian on Google"
+    - "Available for everyone, funded by readers"
+    - "Original reporting and incisive analysis"
+    - "The Guardian - Back to home"
+  notes: "Complete article (Tue 15 Mar 2016 report). A year-end fundraising appeal, related stories and most-viewed lists sit inside MAIN and are not used. The capture's heading count (39) is almost all chrome headings; only the h1 is article content, so min_headings is omitted."
+- id: news-verge-alphago
+  url: https://www.theverge.com/2016/3/15/11213518/alphago-deepmind-go-match-5-result
+  category: news
+  expect: ok
+  needles:
+    - "After suffering its first defeat in the Google DeepMind Challenge Match on Sunday"
+    - "with both sides fighting hard and going deep into overtime"
+    - "has demonstrated beyond doubt its superiority over one of the world’s best Go players"
+    - "the most mindblowing game experience we’ve had so far"
+    - "Lee said that he felt sorry the match was coming to an end"
+    - "stunned the Go-playing world by beating 18-time world champion Lee Se-dol"
+  anti_needles:
+    - "Most Popular"
+    - "Email (required)"
+    - "Your California Privacy Rights"
+    - "How We Rate and Review Products"
+  notes: "Complete short article. 'More in Google' and 'Top Stories' lists are inside MAIN and not used. The capture's 5 headings are all 'Read more' links or lists, so min_headings is omitted."
+- id: news-ars-buffer-overflow
+  url: https://arstechnica.com/information-technology/2015/08/how-security-flaws-work-the-buffer-overflow/
+  category: news
+  expect: ok
+  needles:
+    - "a buffer overflow in the Unix finger daemon to spread from machine to machine"
+    - "the buffer overflow is an astonishingly simple bug that results from a common practice"
+    - "Every individual byte of memory has a corresponding numeric address"
+    - "Every thread in a process has its own stack"
+    - "writing more to a buffer than the buffer has space for"
+    - "This is a function that literally cannot be used safely"
+    - "started with 400 NOP instructions, just in case the stack layout was slightly different"
+    - "C and its friends are here to stay; as such, so are buffer overflows"
+    - "Hardware supporting NX has been mainstream since 2004, when Intel introduced the Prescott"
+    - "The world of exploitation and mitigation techniques is one of cat and mouse"
+  anti_needles:
+    - "GPC Detected"
+    - "Ars Technica home"
+    - "More from Ars"
+    - "separating the signal from the noise for over 25 years"
+  structure:
+    min_headings: 6
+    links:
+      - http://valgrind.org/
+      - http://phrack.org/issues/58/4.html
+  notes: "Complete article. 'Most Read' list and comment count sit inside MAIN and are not used."
+- id: news-bbc-alphago
+  url: https://www.bbc.com/news/technology-35785875
+  category: news
+  expect: ok
+  needles:
+    - "has beaten a master Go player 3-0 in a best-of-five competition"
+    - "Mr Lee had been confident he would win before the competition started"
+    - "considered to be a much more complex challenge for a computer than chess"
+    - "Players win by taking control of the most territory on the board"
+    - "developed by British computer company DeepMind which was bought by Google in 2014"
+    - "chess was beyond computing's capability because it needed human intuition and creativity"
+    - "They trained their machine on 30 million expert moves to start with"
+    - "AlphaGo doesn't care if it wins or loses"
+    - "there are more possible positions in Go than atoms in the universe"
+    - "It can be very difficult to determine who is winning"
+  anti_needles:
+    - "BBC Homepage"
+    - "Accessibility Help"
+    - "BBC News Services"
+    - "The video playlist"
+    - "Elsewhere on the BBC"
+  structure:
+    min_headings: 2
+  notes: "Complete article. 'More on this story', 'Related internet links' and the ASIDE lists are not used. Only 3 real headings (h1 plus two h2), so min_headings is 2 rather than 3. The only in-article href candidate is under 'Related internet links', so no link checks."
+- id: news-npr-alphago
+  url: https://www.npr.org/sections/thetwo-way/2016/03/12/470193083/going-going-gone-master-go-player-loses-best-of-5-match-with-a-i
+  category: news
+  expect: ok
+  needles:
+    - "clinching the best-of-five match between a computer and a human"
+    - "expressed stunned resignation at the post-game press conference"
+    - "didn't want people to conclude this meant a human could never best AlphaGo"
+    - "made it sound like the surprising thing was that humans could possibly compete"
+    - "a computer capable of calculating 10,000 positions per second"
+    - "actually learned the game without much human help"
+    - "The first tries to figure out the best move to play each turn"
+    - "Google hopes the self-learning technique they've been refining with Alpha Go could be applied"
+    - "the human and computer Go masters will face off twice more"
+    - "asked Go-watchers to continue to pay attention to the two remaining games"
+  anti_needles:
+    - "Get NPR+"
+    - "Become an NPR sponsor"
+    - "Sponsor Message"
+    - "Support Public Radio"
+    - "Your Privacy Choices"
+  structure:
+    links:
+      - http://www.npr.org/sections/thetwo-way/2016/03/08/469638745/how-googles-neural-network-hopes-to-beat-a-go-world-champion
+      - https://deepmind.com/alpha-go.html
+  notes: "Complete article. The 'More on the Match' headlines sit inside MAIN and are not used; the capture's 10 headings are mostly those, so min_headings is omitted."
+- id: news-techcrunch-k8s
+  url: https://techcrunch.com/2018/06/06/four-years-after-release-of-kubernetes-1-0-it-has-come-long-way/
+  category: news
+  expect: ok
+  needles:
+    - "On June 6th, 2014 Kubernetes was released for the first time"
+    - "containerization was just beginning to take off thanks to Docker"
+    - "Google had been using containers as a way to deliver applications for years"
+    - "Craig McLuckie and Joe Beda, who would later go on to start Heptio"
+    - "it wanted nothing less than to bring container orchestration to the masses"
+    - "create the Cloud Native Computing Foundation (CNCF) as an umbrella organization for the project"
+    - "Last summer in quick succession a slew of major enterprise players joined CNCF"
+    - "having all these big name players on board is like herding cats"
+    - "right about building that cloud native framework instead of a stand-alone Kubernetes foundation"
+    - "Nobody is more blown away by this than McLuckie himself"
+  anti_needles:
+    - "TechCrunch Desktop Logo"
+    - "TechCrunch Brand Studio"
+    - "RSS Terms of Use"
+    - "Partner Content"
+    - "Biotech & Health"
+  structure:
+    min_headings: 3
+    links:
+      - https://heptio.com/
+      - https://www.cncf.io/
+  notes: "Odd capture: infinite scroll. The Kubernetes article comes first and is complete; two later 2026 articles (Jensen Huang stories) were appended inside MAIN and the page title is the later article's. Needles are taken only from the Kubernetes article. Its 4 h2 plus the h1 are the real headings, so min_headings is 3 instead of 32 (the JSON count of 54 covers all stacked articles)."
+- id: news-apnews-webb
+  url: https://apnews.com/article/james-webb-telescope-first-photos-32c7cad1f6b277f871990d029bedba72
+  category: news
+  expect: ok
+  needles:
+    - "The first image from NASA’s new space telescope unveiled Monday is brimming with galaxies"
+    - "is the farthest humanity has ever seen in both time and distance"
+    - "The busy image with hundreds of specks, streaks, spirals and swirls of white"
+    - "Then they looked closer at the image and pronounced the result not only beautiful"
+    - "a view of a giant gaseous planet outside our solar system"
+    - "by a sunshade the size of a tennis court that keeps the telescope cool"
+    - "NASA didn’t provide any estimate Monday"
+    - "Webb is considered the successor to the highly successful, but aging Hubble Space Telescope"
+    - "gold-plated, flower-shaped mirror is the biggest and most sensitive ever sent into space"
+    - "NASA is collaborating on Webb with the European and Canadian space agencies"
+  anti_needles:
+    - "Enable accessibility"
+    - "Limit Use and Disclosure of Sensitive Personal Information"
+    - "AP Definitive Source Blog"
+    - "This website uses cookies and other tracking technologies"
+    - "The Associated Press is an independent global news organization"
+  notes: "Complete article. Photo-gallery captions (repeated, 10 of 10) sit in MAIN and are not used; comments widget and active-conversation list are chrome. Only the h1 is a real heading (the other 3 are comment widgets), so min_headings is omitted."

@@ -1,0 +1,319 @@
+"""Cross-process daemon startup and replacement under an exclusive flock."""
+
+import asyncio
+import errno
+import fcntl
+import json
+import logging
+import os
+import stat
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from pydantic import ValidationError
+
+from hearth import __version__
+from hearth.config import Settings
+from hearth.daemon.build import build_id
+from hearth.daemon.http import BoundedTransport
+from hearth.daemon.logging import private_log_opener
+from hearth.daemon.paths import paths
+from hearth.daemon.schemas import Health
+from hearth.daemon.sockets import Binding, bind_listener, socket_identity, unlink_owned
+from hearth.policy_files import PolicyIdentity
+
+logger = logging.getLogger(__name__)
+
+
+class DaemonUnavailable(RuntimeError):
+    """A normal client-visible startup or transport failure."""
+
+
+class DaemonBusy(DaemonUnavailable):
+    """A listener accepted the health request but did not answer within its short budget."""
+
+
+def lifecycle_action(
+    socket_exists: bool,
+    health: Health | None,
+    expected_build: str,
+    expected_version: str,
+    expected_policy: tuple[PolicyIdentity, ...] = (),
+    expected_policy_hash: str = "",
+) -> Literal["connect", "start", "replace", "remove_stale"]:
+    if health is not None:
+        return (
+            "connect"
+            if (health.build_id, health.version) == (expected_build, expected_version)
+            and health.policy_identity == expected_policy
+            and health.policy_hash == expected_policy_hash
+            and health.policy_error is None
+            else "replace"
+        )
+    return "remove_stale" if socket_exists else "start"
+
+
+async def probe_health(socket: Path | None = None) -> Health | None:
+    transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(socket or paths().socket)))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://hearth", timeout=1
+    ) as client:
+        try:
+            response = await client.get("/v1/health")
+            response.raise_for_status()
+            return Health.model_validate(response.json())
+        except httpx.ReadTimeout as exc:
+            raise DaemonBusy("Daemon health check connected; listener is busy") from exc
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            if isinstance(exc, httpx.ConnectError) and _no_listener(exc):
+                return None
+            raise DaemonUnavailable(
+                f"Daemon health check failed ({type(exc).__name__}); socket left intact"
+            ) from exc
+
+
+def _no_listener(error: BaseException) -> bool:
+    cause: BaseException | None = error
+    while cause is not None:
+        if isinstance(cause, OSError) and cause.errno in (errno.ENOENT, errno.ECONNREFUSED):
+            return True
+        cause = cause.__cause__ or cause.__context__
+    return False
+
+
+def _private_directory(path: Path) -> None:
+    path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    # A deep home puts the socket under shared /tmp; refuse a directory someone planted.
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise DaemonUnavailable(f"{path} is not a directory owned by this user")
+    path.chmod(0o700)
+
+
+def _prepare_lock() -> int:
+    layout = paths()
+    for directory in dict.fromkeys((layout.lock.parent, layout.socket.parent)):
+        _private_directory(directory)
+    return os.open(layout.lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+
+
+@asynccontextmanager
+async def _startup_lock() -> AsyncIterator[None]:
+    descriptor = await asyncio.to_thread(_prepare_lock)
+    deadline = time.monotonic() + 15
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise DaemonUnavailable(
+                        "Timed out waiting for the daemon startup lock"
+                    ) from None
+                await asyncio.sleep(0.05)
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
+    layout = paths()
+    layout.stderr_file.parent.mkdir(parents=True, exist_ok=True)
+    environment = dict(os.environ)
+    descriptors: tuple[int, ...] = ()
+    if binding is not None:
+        descriptors = (binding.listener.fileno(),)
+        environment["HEARTH_LISTENER_FD"] = str(descriptors[0])
+        environment["HEARTH_LISTENER_ID"] = ":".join(str(n) for n in binding.identity)
+    with open(layout.stderr_file, "wb", opener=private_log_opener) as log:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "hearth.daemon"],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+            close_fds=True,
+            pass_fds=descriptors,
+            env=environment,
+        )
+    # A long-lived MCP client must reap its child after idle exit (review 17).
+    threading.Thread(target=process.wait, name="hearthd-reaper", daemon=True).start()
+    return process
+
+
+def _startup_error() -> str:
+    try:
+        with paths().stderr_file.open(encoding="utf-8") as stream:
+            message = "".join(deque(stream, maxlen=20)).strip()
+        if message:
+            return message
+    except FileNotFoundError:
+        pass
+    try:
+        with paths().log_file.open(encoding="utf-8") as stream:
+            lines = deque(stream, maxlen=20)
+        for line in reversed(lines):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(record, dict) and record.get("operation") == "startup":
+                return str(record.get("reason", "Daemon startup failed"))
+    except OSError:
+        logger.warning({"operation": "diagnostic", "event": "startup_log_unreadable"})
+    return f"Daemon failed to start. Check {paths().log_file}"
+
+
+async def _request_shutdown(expected_pid: int | None) -> tuple[int, int] | None:
+    async with _startup_lock():
+        identity = await asyncio.to_thread(socket_identity, paths().socket)
+        try:
+            health = await probe_health()
+            if health is None or (expected_pid is not None and health.pid != expected_pid):
+                return None
+        except DaemonBusy:
+            if expected_pid is not None:
+                return None  # Another starter may have replaced the old owner already.
+        transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(paths().socket)))
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://hearth", timeout=10
+        ) as client:
+            try:
+                response = await client.post("/v1/shutdown")
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise DaemonUnavailable(f"Daemon shutdown failed: {type(exc).__name__}") from exc
+        return identity
+
+
+async def stop_daemon(*, expected_pid: int | None = None) -> bool:
+    identity = await _request_shutdown(expected_pid)
+    if identity is None:
+        return False
+    # Uvicorn drains for 10 s and engine/service close is bounded at another 30 s.
+    deadline = time.monotonic() + 45
+    while await asyncio.to_thread(socket_identity, paths().socket) == identity:
+        if time.monotonic() >= deadline:
+            raise DaemonUnavailable("Daemon did not remove its socket after shutdown")
+        await asyncio.sleep(0.05)
+    return True
+
+
+async def _await_started(
+    process: subprocess.Popen[bytes],
+    expected: str,
+    binding: Binding,
+    expected_policy: tuple[PolicyIdentity, ...] | None = None,
+    expected_policy_hash: str = "",
+) -> Health:
+    deadline = time.monotonic() + 15
+    try:
+        while time.monotonic() < deadline:
+            try:
+                health = await probe_health()
+            except DaemonBusy:
+                health = None
+            if health is not None:
+                if (health.build_id, health.version) != (expected, __version__):
+                    raise DaemonUnavailable("Package changed during startup; retry the request")
+                if expected_policy is not None and (
+                    health.policy_identity != expected_policy
+                    or health.policy_hash != expected_policy_hash
+                    or health.policy_error
+                ):
+                    raise DaemonUnavailable("Policy changed during startup; retry the request")
+                return health
+            if process.poll() is not None:
+                raise DaemonUnavailable(await asyncio.to_thread(_startup_error))
+            await asyncio.sleep(0.1)
+        raise DaemonUnavailable("Daemon did not become healthy within 15 seconds")
+    except BaseException:
+        await _cleanup_failed_start(process, binding)
+        raise
+
+
+async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Binding) -> None:
+    try:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                await asyncio.to_thread(process.wait, timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                await asyncio.to_thread(process.wait, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.error(
+            {
+                "operation": "diagnostic",
+                "event": "startup_cleanup_failed",
+                "reason": type(exc).__name__,
+            }
+        )
+    finally:
+        async with _startup_lock():
+            await asyncio.to_thread(unlink_owned, paths().socket, binding.identity)
+
+
+async def ensure_running() -> Health:
+    expected = await asyncio.to_thread(build_id)
+    settings = await asyncio.to_thread(Settings)
+    # A busy daemon must not be replaced, but it also cannot authorize an unverified request.
+    return await _ensure_running(expected, settings.policy_identity, settings.policy_hash)
+
+
+async def _ensure_running(
+    expected: str, expected_policy: tuple[PolicyIdentity, ...], expected_policy_hash: str
+) -> Health:
+    while True:
+        health = await probe_health()
+        if (
+            health is not None
+            and lifecycle_action(
+                True, health, expected, __version__, expected_policy, expected_policy_hash
+            )
+            == "connect"
+        ):
+            return health
+        async with _startup_lock():
+            health = await probe_health()
+            action = lifecycle_action(
+                await asyncio.to_thread(paths().socket.exists),
+                health,
+                expected,
+                __version__,
+                expected_policy,
+                expected_policy_hash,
+            )
+            if action == "connect":
+                assert health is not None
+                return health
+            if action != "replace":
+                if action == "remove_stale":
+                    await asyncio.to_thread(paths().socket.unlink, missing_ok=True)
+                # Listen under the lock before spawning. Other clients can connect while
+                # this child initializes, and the child never waits on its parent's lock.
+                binding = await asyncio.to_thread(bind_listener)
+                try:
+                    process = await asyncio.to_thread(_spawn, binding)
+                except BaseException:
+                    await asyncio.to_thread(unlink_owned, paths().socket, binding.identity)
+                    raise
+                finally:
+                    binding.listener.close()
+        if action == "replace":
+            assert health is not None
+            await stop_daemon(expected_pid=health.pid)  # Old owner needs the lock to unlink.
+        else:
+            return await _await_started(
+                process, expected, binding, expected_policy, expected_policy_hash
+            )

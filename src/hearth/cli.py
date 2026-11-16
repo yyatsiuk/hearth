@@ -1,0 +1,573 @@
+"""Command-line facade for the local service and its diagnostics."""
+
+import asyncio
+import importlib
+import sqlite3
+from collections import deque
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, cast
+from urllib.parse import unquote, urlsplit
+
+import typer
+from pydantic import TypeAdapter, ValidationError
+
+from hearth.cache import SQLiteCache
+from hearth.config import Settings, paths
+from hearth.daemon.client import ServiceError, request_sync
+from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, probe_health, stop_daemon
+from hearth.daemon.schemas import (
+    BatchRequest,
+    BatchSearchRequest,
+    CrawlRequest,
+    MapRequest,
+    ScrapeRequest,
+    SearchRequest,
+)
+from hearth.doctor import diagnose, render_doctor
+from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
+from hearth.library.layout import remove as remove_mirror
+from hearth.library.requests import add_request
+from hearth.library.sync import plan as plan_sync
+from hearth.library.sync import record as record_sync
+from hearth.library.sync import render_plan
+from hearth.models import (
+    CrawlOptions,
+    CrawlResult,
+    DocStats,
+    Document,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    TimeRange,
+)
+from hearth.output import (
+    CRAWL_INLINE,
+    allowed_roots,
+    render_batch,
+    render_batch_search,
+    render_crawl,
+    render_document,
+    render_map,
+    render_outline_document,
+    render_search,
+    save_section,
+)
+from hearth.policy_files import PolicyError
+from hearth.stats import collect_stats, render_stats
+
+app = typer.Typer(
+    no_args_is_help=True, help="Read public pages, search, map and crawl through a local daemon."
+)
+daemon_app = typer.Typer(no_args_is_help=True)
+cache_app = typer.Typer(no_args_is_help=True)
+library_app = typer.Typer(
+    no_args_is_help=True, help="Docs mirrored as local Markdown files that agents search first."
+)
+app.add_typer(daemon_app, name="daemon")
+app.add_typer(library_app, name="library")
+app.add_typer(cache_app, name="cache")
+
+
+def _guard[T](action: Callable[[], T]) -> T:
+    try:
+        return action()
+    except PolicyError as exc:
+        detail = " ".join(str(exc).split())
+        typer.echo(
+            f"Hearth: {detail}. Fix the policy file or HEARTH_POLICY_FILE, then retry.", err=True
+        )
+        raise typer.Exit(2) from None
+    except (
+        DaemonUnavailable,
+        ServiceError,
+        ValidationError,
+        ValueError,
+        OSError,
+        sqlite3.OperationalError,
+    ) as exc:
+        typer.echo(f"Hearth: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+
+def _local_document(url: str) -> Document:
+    parsed = urlsplit(url)
+    if parsed.netloc not in ("", "localhost"):
+        raise ValueError("Remote file authorities are not allowed")
+    path = Path(unquote(parsed.path)).resolve(strict=True)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeError:
+        return Document(
+            url=url,
+            final_url=path.as_uri(),
+            status="unsupported",
+            saved_path=str(path),
+            error="Local file is not UTF-8 text",
+            fetched_at=datetime.now(UTC),
+            tier="direct",
+        )
+    return Document(
+        url=url,
+        final_url=path.as_uri(),
+        status="ok",
+        title=path.name,
+        markdown=text,
+        content_type="text",
+        tier="direct",
+        fetched_at=datetime.now(UTC),
+        stats=DocStats(words=len(text.split()), chars=len(text)),
+    )
+
+
+# None keeps the config's [fallback.firecrawl] enabled setting.
+Fallback = Annotated[
+    bool | None,
+    typer.Option(
+        "--fallback/--no-fallback",
+        help="Allow or refuse a paid Firecrawl read of a blocked page (default: config)",
+    ),
+]
+
+
+@app.command()
+def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public interface
+    url: str,
+    full: bool = False,
+    fresh: bool = False,
+    max_chars: Annotated[int | None, typer.Option(min=1)] = None,
+    offset: Annotated[int, typer.Option(min=0)] = 0,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+    output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
+    allow_local: bool = False,
+    section: Annotated[str | None, typer.Option(help="Number or title from `outline`")] = None,
+    images: Annotated[bool, typer.Option(help="List content images as Markdown links")] = False,
+    screenshots: Annotated[
+        bool, typer.Option(help="Save the page top and its visuals as PNG files")
+    ] = False,
+    fallback: Fallback = None,
+) -> None:
+    """Read a URL as Markdown, or save the complete document with -o."""
+    settings = _guard(Settings)
+    if max_chars is None:
+        max_chars = settings.output.default_max_chars
+    if urlsplit(url).scheme == "file":
+        if not allow_local:
+            raise typer.BadParameter("file:// needs --allow-local; it is available only in the CLI")
+        document = _guard(lambda: _local_document(url))
+        if output and document.ok:
+            saved = _guard(
+                lambda: save_section(document, section, output, allowed_roots(Path.cwd(), settings))
+            )
+            document = document.model_copy(update={"saved_path": saved})
+    else:
+        request = ScrapeRequest(
+            cwd=str(Path.cwd()),
+            url=url,
+            options=ScrapeOptions(
+                mode="full" if full else "main",
+                fresh=fresh,
+                include_images=images,
+                screenshots=screenshots,
+                fallback=fallback,
+            ),
+            save_to=str(output) if output else None,
+            section=section if output else None,
+        )
+        document = _guard(
+            lambda: Document.model_validate(request_sync("POST", "/v1/scrape", request))
+        )
+    if json_output:
+        typer.echo(document.model_dump_json(indent=2))
+    else:
+        typer.echo(_guard(lambda: render_document(document, max_chars, offset, section)))
+    if not document.ok:
+        raise typer.Exit(1)
+
+
+@app.command()
+def outline(
+    url: str,
+    full: bool = False,
+    fresh: bool = False,
+    section: Annotated[
+        str | None, typer.Option(help="List only this section's subsections")
+    ] = None,
+) -> None:
+    """Show a page's numbered sections with token sizes; read one with scrape --section."""
+    request = ScrapeRequest(
+        cwd=str(Path.cwd()),
+        url=url,
+        options=ScrapeOptions(mode="full" if full else "main", fresh=fresh),
+    )
+    document = _guard(lambda: Document.model_validate(request_sync("POST", "/v1/scrape", request)))
+    typer.echo(render_outline_document(document, section))
+    if not document.ok:
+        raise typer.Exit(1)
+
+
+@app.command()
+def search(
+    query: str,
+    count: Annotated[int, typer.Option("-n", min=1, max=50)] = 10,
+    time_range: Annotated[TimeRange | None, typer.Option("--time")] = None,
+    site: str | None = None,
+    scrape_top: Annotated[int, typer.Option("--scrape", min=0, max=5)] = 0,
+    max_chars_each: Annotated[
+        int, typer.Option(min=200, max=30_000, help="Cut each --scrape page to this size")
+    ] = 6000,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Search the web and report engine health, including empty results."""
+    request = SearchRequest(
+        cwd=str(Path.cwd()),
+        query=query,
+        options=SearchOptions(
+            max_results=count, time_range=time_range, site=site, scrape_top=scrape_top
+        ),
+    )
+    response = _guard(
+        lambda: SearchResponse.model_validate(request_sync("POST", "/v1/search", request))
+    )
+    typer.echo(
+        response.model_dump_json(indent=2)
+        if json_output
+        else _guard(lambda: render_search(response, max_chars_each))
+    )
+
+
+@app.command("batch-search")
+def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search option.
+    queries: list[str],
+    count: Annotated[int, typer.Option("-n", min=1, max=50)] = 10,
+    time_range: Annotated[TimeRange | None, typer.Option("--time")] = None,
+    site: str | None = None,
+    lang: str | None = None,
+    categories: str | None = None,
+    scrape_top: Annotated[int, typer.Option("--scrape", min=0, max=5)] = 0,
+    max_chars_each: Annotated[
+        int, typer.Option(min=200, max=30_000, help="Cut each --scrape page to this size")
+    ] = 6000,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Search 1-10 queries concurrently and report each query's engine health."""
+    request = _guard(
+        lambda: BatchSearchRequest(
+            cwd=str(Path.cwd()),
+            queries=tuple(queries),
+            options=SearchOptions(
+                max_results=count,
+                time_range=time_range,
+                site=site,
+                lang=lang,
+                categories=categories,
+                scrape_top=scrape_top,
+            ),
+        )
+    )
+    responses = _guard(
+        lambda: TypeAdapter(tuple[SearchResponse, ...]).validate_python(
+            request_sync("POST", "/v1/batch-search", request)
+        )
+    )
+    typer.echo(
+        TypeAdapter(tuple[SearchResponse, ...]).dump_json(responses, indent=2).decode()
+        if json_output
+        else render_batch_search(responses, max_chars_each)
+    )
+
+
+@app.command("batch-scrape")
+def batch_scrape(
+    urls: list[str],
+    output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
+    overwrite: bool = False,
+    fallback: Fallback = None,
+) -> None:
+    """Read several URLs, optionally replacing a previously indexed output run."""
+    request = BatchRequest(
+        cwd=str(Path.cwd()),
+        urls=tuple(urls),
+        options=ScrapeOptions(fallback=fallback),
+        out_dir=str(output) if output else None,
+        overwrite=overwrite,
+    )
+    documents = _guard(
+        lambda: TypeAdapter(tuple[Document, ...]).validate_python(
+            request_sync("POST", "/v1/batch", request)
+        )
+    )
+    typer.echo(render_batch(documents))
+    if any(not doc.ok for doc in documents):
+        raise typer.Exit(1)
+
+
+@app.command("map")
+def site_map(
+    url: str,
+    search: str | None = None,
+    limit: Annotated[int, typer.Option(min=1, max=50_000)] = 500,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """List URLs from a site's sitemaps and start page."""
+    request = MapRequest(cwd=str(Path.cwd()), url=url, search=search, limit=limit)
+    urls = _guard(
+        lambda: TypeAdapter(tuple[str, ...]).validate_python(
+            request_sync("POST", "/v1/map", request)
+        )
+    )
+    typer.echo(
+        TypeAdapter(tuple[str, ...]).dump_json(urls).decode() if json_output else render_map(urls)
+    )
+
+
+@app.command()
+def crawl(
+    url: str,
+    output: Annotated[Path, typer.Option("-o", "--output")],
+    limit: Annotated[int, typer.Option(min=1, max=500)] = 25,
+    depth: Annotated[int, typer.Option(min=0, max=10)] = 2,
+    include: Annotated[list[str] | None, typer.Option()] = None,
+    exclude: Annotated[list[str] | None, typer.Option()] = None,
+    overwrite: bool = False,
+) -> None:
+    """Write a robots-aware site crawl and its index to a directory."""
+    request = CrawlRequest(
+        cwd=str(Path.cwd()),
+        url=url,
+        out_dir=str(output),
+        overwrite=overwrite,
+        options=CrawlOptions(
+            limit=limit, max_depth=depth, include=tuple(include or ()), exclude=tuple(exclude or ())
+        ),
+    )
+    result = _guard(lambda: CrawlResult.model_validate(request_sync("POST", "/v1/crawl", request)))
+    typer.echo(render_crawl(result, inline=CRAWL_INLINE))
+    if result.failure:
+        raise typer.Exit(1)
+
+
+def _library_crawl(url: str, limit: int, depth: int) -> CrawlResult:
+    request = add_request(url, limit, depth, cwd=str(Path.cwd()), source="cli")
+    return _guard(lambda: CrawlResult.model_validate(request_sync("POST", "/v1/crawl", request)))
+
+
+@library_app.command("add")
+def library_add(
+    url: str,
+    limit: Annotated[int | None, typer.Option(min=1, max=500)] = None,
+    depth: Annotated[int | None, typer.Option(min=0, max=10)] = None,
+) -> None:
+    """Mirror the docs subtree at URL (its folder and below) into the library."""
+    settings = _guard(Settings).library
+    result = _library_crawl(
+        url, limit or settings.default_limit, settings.default_depth if depth is None else depth
+    )
+    live = _guard(lambda: maintain(paths().library, settings))
+    typer.echo(
+        render_crawl(result, inline=CRAWL_INLINE)
+        + "\n\n"
+        + render_mirrors(live, paths().library, settings.max_bytes)
+    )
+    if result.failure:
+        raise typer.Exit(1)
+
+
+@library_app.command("refresh")
+def library_refresh(name: Annotated[str | None, typer.Argument()] = None) -> None:
+    """Re-crawl every mirror, or the one named by host, host/name or root URL."""
+    settings = _guard(Settings).library
+    live = _guard(lambda: maintain(paths().library, settings))
+    chosen = [
+        m
+        for m in live
+        if name is None or name.rstrip("/") in {m.host, f"{m.host}/{m.name}", m.root.rstrip("/")}
+    ]
+    if not chosen:
+        raise typer.BadParameter(f"No mirror matches {name!r}; see `hearth library list`.")
+    for mirror in chosen:
+        result = _library_crawl(
+            mirror.root, mirror.limit or settings.default_limit, mirror.max_depth
+        )
+        typer.echo(f"{mirror.host}/{mirror.name}: {len(result.pages)} pages")
+    live = _guard(lambda: maintain(paths().library, settings))
+    typer.echo(render_mirrors(live, paths().library, settings.max_bytes))
+
+
+@library_app.command("sync")
+def library_sync(
+    project: Annotated[Path, typer.Option(help="Project folder with lockfiles")] = Path(),
+    limit: Annotated[int, typer.Option(min=1, max=500)] = 100,
+    depth: Annotated[int, typer.Option(min=0, max=10)] = 2,
+    dry_run: bool = False,
+) -> None:
+    """Mirror docs for the project's direct dependencies at their locked versions."""
+    settings = _guard(Settings)
+    plans = _guard(lambda: asyncio.run(plan_sync(project, settings)))
+    typer.echo(render_plan(plans, project))
+    if dry_run:
+        return
+    chosen = []
+    for item in plans:
+        for url, pinned in item.roots:
+            result = _library_crawl(url, limit, depth)
+            if result.pages and result.pages[0].status == "ok":
+                chosen.append((item.dependency, url, pinned))
+                typer.echo(f"Mirrored {item.dependency.name}: {len(result.pages)} pages, {url}")
+                break
+            # A missing version slug leaves an empty generation; drop it and try the next root.
+            remove_mirror(paths().library, url)
+    record_sync(paths().library, project, chosen)
+    live = _guard(lambda: maintain(paths().library, settings.library))
+    typer.echo(render_mirrors(live, paths().library, settings.library.max_bytes))
+
+
+@library_app.command("search")
+def library_search(
+    query: str,
+    site: Annotated[str | None, typer.Option(help="Limit to one host")] = None,
+    limit: Annotated[int, typer.Option(min=1, max=50)] = 10,
+) -> None:
+    """Ranked sections with file paths and line ranges; read only those lines."""
+    settings = _guard(Settings).library
+    library = paths().library
+    live = _guard(lambda: maintain(library, settings))
+    hits = _guard(
+        lambda: LibraryIndex(library).search(query, [m.directory for m in live], site, limit)
+    )
+    typer.echo(render_hits(query, hits, library))
+
+
+@library_app.command("list")
+def library_list() -> None:
+    """Mirrors with their root URLs, pages and size, and the library's budget."""
+    settings = _guard(Settings).library
+    live = _guard(lambda: maintain(paths().library, settings))
+    typer.echo(render_mirrors(live, paths().library, settings.max_bytes))
+
+
+@library_app.command("remove")
+def library_remove(name: str) -> None:
+    """Delete a mirror by host, host/name or root URL."""
+    settings = _guard(Settings).library
+    removed = _guard(lambda: remove_mirror(paths().library, name))
+    if not removed:
+        raise typer.BadParameter(f"No mirror matches {name!r}; see `hearth library list`.")
+    live = _guard(lambda: maintain(paths().library, settings))
+    typer.echo(
+        f"Removed {len(removed)} generation(s).\n"
+        + render_mirrors(live, paths().library, settings.max_bytes)
+    )
+
+
+@library_app.command("path")
+def library_path() -> None:
+    """Print the library folder, for agents and scripts."""
+    typer.echo(str(paths().library))
+
+
+@app.command("crawl-status")
+def crawl_status(job_id: str) -> None:
+    """Show a crawl job that outlived the initial command."""
+    from hearth.daemon.client import ServiceClient  # noqa: PLC0415 - command-specific client
+
+    async def status() -> CrawlResult:
+        async with ServiceClient() as client:
+            return await client.crawl_status(job_id)
+
+    result = _guard(lambda: asyncio.run(status()))
+    typer.echo(render_crawl(result, inline=CRAWL_INLINE))
+    if result.failure:
+        raise typer.Exit(1)
+
+
+@app.command()
+def mcp() -> None:
+    """Run the stdio MCP server."""
+    from hearth.mcp_server import main  # noqa: PLC0415 - keep ordinary CLI startup small
+
+    main()
+
+
+@daemon_app.command("start")
+def daemon_start() -> None:
+    health = _guard(lambda: asyncio.run(ensure_running()))
+    typer.echo(
+        f"Daemon running: PID {health.pid}, version {health.version}, build {health.build_id}"
+        if health
+        else "Daemon is reachable; health response is busy."
+    )
+
+
+@daemon_app.command("stop")
+def daemon_stop() -> None:
+    stopped = _guard(lambda: asyncio.run(stop_daemon()))
+    typer.echo("Daemon stopped." if stopped else "Daemon is not running.")
+
+
+@daemon_app.command("status")
+def daemon_status() -> None:
+    health = _guard(lambda: asyncio.run(probe_health()))
+    if health is None:
+        typer.echo("Daemon is not running.")
+        raise typer.Exit(1)
+    typer.echo(health.model_dump_json(indent=2))
+
+
+@daemon_app.command("logs")
+def daemon_logs(lines: Annotated[int, typer.Option(min=1)] = 20) -> None:
+    def tail() -> str:
+        if not paths().log_file.exists():
+            return "No daemon logs yet."
+        with paths().log_file.open(encoding="utf-8") as stream:
+            return "".join(deque(stream, maxlen=lines)).rstrip()
+
+    typer.echo(_guard(tail))
+
+
+@app.command()
+def doctor() -> None:
+    """Check Chrome, daemon, cache, and individually paced search canaries."""
+    report = _guard(lambda: asyncio.run(diagnose()))
+    typer.echo(render_doctor(report))
+    raise typer.Exit(report.exit_code)
+
+
+@app.command()
+def stats(days: Annotated[int, typer.Option(min=1)] = 7) -> None:
+    """Summarise recent requests from the rotated daemon logs."""
+    typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)))))
+
+
+@cache_app.command("stats")
+def cache_stats() -> None:
+    typer.echo(_guard(lambda: asyncio.run(SQLiteCache().stats())))
+
+
+@cache_app.command("clear")
+def cache_clear() -> None:
+    _guard(lambda: asyncio.run(SQLiteCache().clear()))
+    typer.echo("Cache cleared.")
+
+
+@app.command(
+    "eval",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    add_help_option=False,
+)
+def eval_command(context: typer.Context) -> None:
+    """Run the eval kit (capture, run, baseline, compare)."""
+    try:
+        module = importlib.import_module("hearth.evalkit.cli")
+    except ModuleNotFoundError as exc:
+        if exc.name not in ("hearth.evalkit", "hearth.evalkit.cli"):
+            raise
+        typer.echo("The eval kit is not installed in this environment.")
+        raise typer.Exit(1) from None
+    eval_app = cast(typer.Typer, module.eval_app)
+    eval_app(args=context.args, prog_name="hearth eval")
+
+
+if __name__ == "__main__":
+    app()

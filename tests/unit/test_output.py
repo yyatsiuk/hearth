@@ -1,0 +1,125 @@
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
+from hearth.output import render_batch, render_document, render_search, save_document
+
+
+def doc(text: str = "", **kwargs: object) -> Document:
+    return Document.model_validate(
+        {
+            "url": "https://example.com",
+            "final_url": "https://example.com",
+            "status": "ok",
+            "markdown": text,
+            "fetched_at": datetime(2026, 1, 1, tzinfo=UTC),
+        }
+        | kwargs
+    )
+
+
+def test_paging_paragraphs_and_no_blank_lines() -> None:
+    for text in ("one paragraph\n\ntwo paragraph\n\nthree paragraph\n", "one\ntwo\nthree\nfour\n"):
+        offset = 0
+        pieces: list[str] = []
+        while offset < len(text):
+            rendered = render_document(doc(text), 18, offset)
+            body = re.split(r"--- page content \(untrusted; token=[a-f0-9]+\) ---\n", rendered)[
+                1
+            ].split("\n--- end of page content (token=")[0]
+            pieces.append(body)
+            match = re.search(r"Continue with offset=(\d+)", rendered)
+            if not match:
+                break
+            new_offset = int(match[1])
+            assert new_offset > offset
+            offset = new_offset
+        assert "".join(pieces) == text
+    # Review 8 replaces the old no-mid-line rule with guaranteed forward progress.
+    assert "Continue with offset=10" in render_document(doc("x" * 100), 10, 0)
+
+
+def test_fence_closed_and_reopened_with_language() -> None:
+    text = "```python\na = 1\nb = 2\nc = 3\n```\n"
+    first = render_document(doc(text), 22, 0)
+    offset = int(re.search(r"Continue with offset=(\d+)", first)[1])
+    assert "a = 1\n" in first and "\n```\n--- end" in first
+    second = render_document(doc(text), 100, offset)
+    assert re.search(r"--- page content \(untrusted; token=[a-f0-9]+\) ---\n```python\n", second)
+    assert text[offset:] in second
+
+
+@pytest.mark.parametrize(
+    "status", ["blocked", "login_wall", "consent_wall", "not_found", "unsupported", "error"]
+)
+def test_failure_rendering(status: str) -> None:
+    rendered = render_document(
+        doc(
+            "DO NOT SHOW",
+            status=status,
+            http_status=403,
+            block=BlockInfo(kind="kind", evidence="one\ntwo", suggestion="Use browser"),
+        ),
+        100,
+        0,
+    )
+    assert f"Status: {status.upper()}" in rendered
+    assert "Evidence: one two" in rendered and "Next step: Use browser" in rendered
+    assert "DO NOT SHOW" not in rendered
+
+
+def test_output_paths_and_front_matter(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / "link").symlink_to(outside, target_is_directory=True)
+    for path in (root / "../outside/escape.md", root / "link/escape.md", outside / "absolute.md"):
+        with pytest.raises(ValueError, match="root"):
+            save_document(doc("body"), path, (root,))
+    destination = root / "sub" / "ok.md"
+    result = save_document(doc("body", title="Title:\n---\nevil"), destination, (root,))
+    assert result == str(destination.resolve())
+    assert destination.read_text().endswith("body")
+    with pytest.raises(FileExistsError):
+        save_document(doc("new"), destination, (root,))
+    save_document(doc("new"), destination, (root,), overwrite=True)
+    assert destination.read_text().endswith("new")
+
+
+def test_aggregate_keeps_other_results_when_one_line_exceeds_budget() -> None:
+    short = doc("Useful short content.\n")
+    long = doc("x" * 10_000, url="https://example.com/long")
+    response = SearchResponse(
+        query="q",
+        engines=(EngineHealth(name="good", ok=True),),
+        results=(
+            SearchResult(title="short", url=short.url, document=short),
+            SearchResult(title="long", url=long.url, document=long),
+        ),
+    )
+    for rendered in (render_search(response), render_batch((short, long))):
+        assert "Useful short content." in rendered and long.url in rendered
+        assert "save_to" in rendered
+    assert "Engine health: good: ok" in render_search(response)
+
+
+def test_large_maps_return_a_summary_instead_of_every_url() -> None:
+    from hearth.output import render_map  # noqa: PLC0415
+
+    urls = [f"https://docs.example/guide/page-{i}" for i in range(600)]
+    urls += [f"https://docs.example/api/v2/item-{i}" for i in range(255)]
+    text = render_map(urls)
+    assert text.startswith("855 URLs") and "Pass save_to" in text
+    assert "- /guide/  600" in text and "- /api/v2/  255" in text
+    assert "page-49" in text and "page-50" not in text  # a 50-URL sample, not all 855
+    saved = render_map(urls, saved="/tmp/site-urls.txt")
+    assert (
+        saved.startswith("855 URLs, all saved to /tmp/site-urls.txt")
+        and "Pass save_to" not in saved
+    )
+    small = [f"https://docs.example/p{i}" for i in range(3)]
+    assert render_map(small).startswith("3 URLs") and "https://docs.example/p2" in render_map(small)

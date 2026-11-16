@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><title>Delayed field guide</title>
+<style>section { min-height: 920px; } main { max-width: 800px; }</style></head>
+<body><main><h1>Delayed field guide</h1>
+<p>This field guide starts with an introduction that is already available. The remaining
+chapters load when their reserved spaces enter the viewport during a normal reading pass.</p>
+<section data-chapter="1"></section><section data-chapter="2"></section>
+<section data-chapter="3"></section><section data-chapter="4"></section>
+<section data-chapter="5"></section><section data-chapter="6"></section>
+</main><script>
+const delay = Number(new URLSearchParams(location.search).get('delay'));
+const observer = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    observer.unobserve(entry.target);
+    const chapter = entry.target.dataset.chapter;
+    setTimeout(() => {
+      const paragraph = Array.from({length: 60}, (_, i) => `chapter${chapter}word${i}`).join(' ');
+      entry.target.innerHTML = `<h2>Chapter ${chapter}</h2><p>DELAYEDCHAPTER${chapter} ${paragraph}</p>`;
+    }, delay);
+  }
+});
+document.querySelectorAll('section').forEach(section => observer.observe(section));
+</script></body></html>

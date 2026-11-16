@@ -1,0 +1,118 @@
+- id: pdf-arxiv-attention
+  url: https://arxiv.org/pdf/1706.03762
+  category: pdf
+  expect: ok
+  needles:
+    - "We propose a new simple network architecture, the Transformer,"
+    - "Equal contribution. Listing order is random."
+    - "Recurrent models typically factor computation along the symbol positions of the input and output"
+    - "The Transformer follows this overall architecture using stacked self-attention and point-wise, fully"
+    - "Multi-head attention allows the model to jointly attend to information from different representation"
+    - "order of the sequence, we must inject some information about the relative or absolute position of the"
+    - "Training took 3.5 days on 8 P100 GPUs. Even our base model"
+    - "In this work, we presented the Transformer, the first sequence transduction model based entirely on"
+- id: pdf-raft
+  url: https://raft.github.io/raft.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "Raft is similar in many ways to existing consensus algorithms"
+    - "We believe that Raft is superior to Paxos and other consensus algorithms, both for educational purposes and as a"
+    - "In an informal survey of attendees at NSDI 2012, we found few people who were comfortable with Paxos"
+    - "called the election timeout, then it assumes there is no viable leader and begins an election"
+    - "never commits log entries from previous terms by counting replicas"
+    - "An overwhelming majority of participants reported Raft would be"
+    - "a link to an earlier draft, which gave Raft significant exposure"
+  structure:
+    min_headings: 20
+    min_tables: 4
+  notes: "Numbered sections and field-description tables in Figures 2 and 7 must survive extraction; text recall alone missed flattened PDF structure."
+- id: pdf-dynamo
+  url: https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "Amazon uses a highly decentralized, loosely coupled, service"
+    - "that are always available. For example, customers should be able"
+    - "experience. Many papers report on averages, so these are included"
+    - "node only affects its immediate neighbors and other nodes remain"
+    - "propagates via the gossip-based protocol and each storage node is"
+    - "scenario, it is not possible to add nodes without affecting data"
+    - "timeouts, and request queue wait times. This information is used"
+    - "The production use of Dynamo for the past year demonstrates that"
+- id: pdf-gfs
+  url: https://static.googleusercontent.com/media/research.google.com/en//archive/gfs-sosp2003.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "We have designed and implemented the Google File System (GFS) to meet the rapidly growing demands of Google’s"
+    - "large data sets. The largest cluster to date provides hundreds of terabytes of storage across thousands of disks on"
+    - "A small random read typically reads a few KBs at some arbitrary"
+    - "because it has missed mutations while its chunkserver was down"
+    - "component failures are common. Chunk creation may succeed on some chunkservers but not others, leaving replicas"
+    - "All chunks were restored in 23.2 minutes"
+    - "problem motivated our use of checksums to detect data corruption"
+    - "size and by chunk leases, which delegates authority to primary replicas in data mutations."
+- id: pdf-mapreduce
+  url: https://static.googleusercontent.com/media/research.google.com/en//archive/mapreduce-osdi04.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "are automatically parallelized and executed on a large cluster of commodity machines"
+    - "find the system easy to use: hundreds of MapReduce programs have been implemented"
+    - "Consider the problem of counting the number of occurrences of each word in a large collection of documents"
+    - "single master, its failure is unlikely; therefore our current implementation aborts the MapReduce computation"
+    - "Users have found the counter facility useful for sanity checking the behavior of MapReduce operations"
+    - "One computation searches through approximately one terabyte of data looking for a particular pattern"
+    - "approximately 3800 lines of C++ code to approximately 700 lines when expressed using MapReduce"
+    - "The MapReduce programming model has been successfully used at Google for many different purposes."
+- id: pdf-usenix-raft
+  url: https://www.usenix.org/system/files/conference/atc14/atc14-paper-ongaro.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "Raft is a consensus algorithm for managing a replicated"
+    - "demonstrate that Raft is easier for students to learn than"
+    - "to work as a coherent group that can survive the failures of some of its members"
+    - "described so far are not quite sufficient to ensure that each"
+    - "Raft as fair as possible. The experiment favored Paxos in"
+    - "Algorithms are often designed with correctness, efficiency, and/or conciseness as the primary goals"
+    - "we have shown to be more understandable than Paxos."
+- id: pdf-bitcoin
+  url: https://bitcoin.org/bitcoin.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "Commerce on the Internet has come to rely almost exclusively on financial institutions serving as"
+    - "What is needed is an electronic payment system based on cryptographic proof instead of trust,"
+    - "A certain percentage of fraud is accepted as unavoidable. These costs and payment uncertainties"
+    - "without redoing the work. As later blocks are chained after it, the work to change the block"
+    - "transactions for themselves, the simplified method can be fooled by an attacker's fabricated"
+    - "that quickly becomes computationally impractical for an attacker to change if honest nodes"
+    - "work all at once with little coordination. They do not need to be identified, since messages are"
+- id: pdf-nist-aes
+  url: https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "In 2000, NIST announced the selection of the Rijndael block cipher family as the winner of the"
+    - "6. Applicability. Federal Information Processing Standards apply to information systems used"
+    - "or operated by federal agencies, a contractor of an agency, or other organization on behalf of"
+    - "called for the public to submit candidate algorithms for block ciphers. Block ciphers are the"
+    - "A word is a sequence of four bytes; a block consists of four words."
+    - "An implementation of the AES algorithm shall support at least one of the three key lengths"
+    - "The original FIPS 197 (November 26, 2001) was reviewed and updated under the auspices of"
+    - "relationships among its components. A new brief explanation of Nb as a Rijndael parameter"
+- id: pdf-cam-techreport
+  url: https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-907.pdf
+  category: pdf
+  expect: ok
+  needles:
+    - "Wherever possible, CHERI systems make use of existing hardware designs: processor"
+    - "peripheral devices such as NICs and display cards. We are currently focusing on enforcement"
+    - "We believe that the higher-level memory protection and security models we describe span"
+    - "The CHERI-MIPS ISA is described in Chapters 3, 4, and 5."
+    - "Mathematically, CEq divides capabilities into equivalence classes, and the signed or"
+    - "Systems like PCC that rely on proof techniques have had limited impact in industry, and"
+    - "offset falls too far outside of the bounds to represent. Stronger alignment constraints are"
+    - "is to half the size of a 256-bit capability, at modest cost in memory fragmentation."

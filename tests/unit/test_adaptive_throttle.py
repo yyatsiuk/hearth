@@ -1,0 +1,343 @@
+"""Adaptive pacing must speed up only on stable success and share every backoff."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+import pytest
+
+from hearth.cache import SQLiteCache
+from hearth.config import HostPolicy, PolicySettings, Settings
+from hearth.daemon.batch import batch_scrape
+from hearth.daemon.schemas import BatchRequest
+from hearth.engine import Engine
+from hearth.engine.direct import DirectClient
+from hearth.policy import PolicyGate
+from hearth.request_context import request_scope
+from hearth.throttle import AdaptiveThrottle, retry_after_seconds
+
+
+def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:
+
+    throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
+    for _ in range(10):
+        throttle.observe("example-forum.com", latency_s=1, status="ok", now=0)
+    assert throttle.limits("example-forum.com") == (3, 0.375)
+    for _ in range(10):
+        throttle.observe("example-forum.com", latency_s=1.5, status="ok", now=0)
+    assert throttle.limits("example-forum.com") == (4, 0.25)
+    # The brief defines stability over median response windows, not individual jitter.
+    for _ in range(10):
+        throttle.observe("example-forum.com", latency_s=2.26, status="ok", now=0)
+    assert throttle.limits("example-forum.com") == (2, 0.5)
+
+
+def test_stable_latency_distribution_does_not_exponentially_back_off() -> None:
+    throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
+    for index in range(200):
+        throttle.observe(
+            "example-forum.com", status="ok", now=index, latency_s=(50 + index * 37 % 151) / 1000
+        )
+    assert throttle.limits("example-forum.com") == (4, 0.25)
+
+
+@pytest.mark.parametrize(
+    "status,http_status", [("blocked", 403), ("error", 429), ("ok", 503), ("timeout", None)]
+)
+def test_failures_back_off_and_retry_after_applies_across_jobs(
+    status: str, http_status: int | None
+) -> None:
+
+    throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
+    throttle.observe(
+        "example-forum.com",
+        latency_s=1,
+        status=status,
+        http_status=http_status,
+        retry_after="12",
+        now=10,
+    )
+    assert throttle.limits("example-forum.com") == (1, 1.0)
+    assert throttle.ready_at("example-forum.com") == 22
+    assert throttle.limits("another.example") == (2, 0.5)
+
+
+def test_retry_after_http_date_and_invalid_values() -> None:
+
+    now = datetime(2026, 11, 15, tzinfo=UTC)
+    assert retry_after_seconds(format_datetime(now + timedelta(seconds=20)), now=now) == 20
+    for value in ("-1", "nan", "inf", "broken", ""):
+        assert retry_after_seconds(value, now=now) == 0
+
+
+async def test_bulk_spacing_and_robots_floor_are_shared_with_other_jobs() -> None:
+
+    clock = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    gate = PolicyGate(
+        Settings(policy_defaults=PolicySettings(allow_private_hosts=True)),
+        clock=lambda: clock[0],
+        sleep=sleep,
+        random=lambda: 0,
+    )
+    starts = []
+    for job in ("crawl", "batch", "crawl"):
+        with request_scope(job):
+            async with gate.slot("http://127.0.0.1/a"):
+                starts.append(clock[0])
+    assert starts == [0, 0.5, 1.0]
+    gate.set_crawl_delay("http://127.0.0.1/a", 3)
+    with request_scope("batch"):
+        async with gate.slot("http://127.0.0.1/b"):
+            assert clock[0] == 4
+
+
+async def test_explicit_home_and_machine_caps_survive_adaptive_ramp(tmp_path: Path) -> None:
+
+    (tmp_path / "machine-policy.toml").write_text(
+        '[[policy]]\nhost="127.0.0.1"\nmax_concurrency=1\nmin_interval_s=0.03\n'
+    )
+    gate = PolicyGate(
+        Settings(
+            policy_defaults=PolicySettings(
+                allow_private_hosts=True, default_min_interval_s=0, default_jitter_s=0
+            )
+        ),
+        random=lambda: 0,
+    )
+    with request_scope("crawl"):
+        for _ in range(30):
+            gate.record_response("http://127.0.0.1/a", status="ok", latency_s=0.1)
+        active = 0
+        peak = 0
+
+        async def fetch() -> None:
+            nonlocal active, peak
+            async with gate.slot("http://127.0.0.1/a"):
+                active += 1
+                peak = max(active, peak)
+                await asyncio.sleep(0.03)
+                active -= 1
+
+        await asyncio.gather(*(fetch() for _ in range(3)))
+    assert peak == 1
+
+
+async def test_batch_observes_engine_retry_after_without_counting_cached_results(
+    tmp_path: Path,
+) -> None:
+
+    clock = [0.0]
+    starts: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        starts.append(clock[0])
+        return httpx.Response(429, headers={"Retry-After": "12"})
+
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
+    cache = SQLiteCache(tmp_path / "cache.db")
+    async with Engine(settings, cache=cache, gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+        for path in ("first.txt", "second.txt", "second.txt"):
+            documents = await batch_scrape(
+                engine,
+                BatchRequest(urls=(f"http://127.0.0.1/{path}",), cwd=str(tmp_path)),
+                settings,
+            )
+            assert documents[0].status == "blocked"
+    assert starts == [0, 12]
+
+
+@pytest.mark.parametrize(
+    "url", ["http://127.0.0.1/slow.txt", "https://www.npmjs.com/package/synthetic"]
+)
+async def test_timeout_feedback_slows_next_batch_start(tmp_path: Path, url: str) -> None:
+
+    clock = [0.0]
+    starts: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        starts.append(clock[0])
+        raise httpx.ReadTimeout("timeout")
+
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
+    async with Engine(settings, gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+        for _ in range(2):
+            documents = await batch_scrape(
+                engine,
+                BatchRequest(urls=(url,), cwd=str(tmp_path)),
+                settings,
+            )
+            assert documents[0].block and documents[0].block.kind == "timeout"
+    assert starts == [0, 1]
+    host = "registry.npmjs.org" if "npmjs.com" in url else urlsplit(url).hostname
+    assert gate._throttle.limits(host) == (1, 2)
+
+
+async def test_bulk_queue_wait_does_not_exhaust_page_timeout(tmp_path: Path) -> None:
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    gate = PolicyGate(settings, random=lambda: 0)
+    async with Engine(settings, gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(
+            gate,
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(200, text="queued page content")
+            ),
+        )
+        request = BatchRequest(
+            urls=("http://127.0.0.1/a.txt", "http://127.0.0.1/b.txt"),
+            cwd=str(tmp_path),
+            options={"timeout_s": 0.1},
+        )
+        documents = await batch_scrape(engine, request, settings)
+    assert [doc.status for doc in documents] == ["ok", "ok"]
+
+
+async def test_single_scrape_keeps_explicit_home_pacing_override() -> None:
+    clock = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    gate = PolicyGate(
+        Settings(
+            policy_defaults=PolicySettings(allow_private_hosts=True),
+            policy=(HostPolicy(host="127.0.0.1", min_interval_s=0.1, max_concurrency=4),),
+        ),
+        clock=lambda: clock[0],
+        sleep=sleep,
+        random=lambda: 0,
+    )
+    for _ in range(2):
+        async with gate.slot("http://127.0.0.1/a"):
+            pass
+    assert clock[0] == 0.1
+
+
+async def test_prior_crawl_delay_does_not_change_single_scrape_pacing() -> None:
+    clock = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    gate = PolicyGate(
+        Settings(
+            policy_defaults=PolicySettings(allow_private_hosts=True),
+            policy=(HostPolicy(host="127.0.0.1", min_interval_s=0.1),),
+        ),
+        clock=lambda: clock[0],
+        sleep=sleep,
+        random=lambda: 0,
+    )
+    gate.set_crawl_delay("http://127.0.0.1/a", 30)
+    for _ in range(2):
+        async with gate.slot("http://127.0.0.1/a"):
+            pass
+    assert clock[0] == 0.1
+
+
+def test_adaptive_hard_caps_are_part_of_daemon_policy_identity() -> None:
+    implicit = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    explicit = Settings(
+        policy_defaults=PolicySettings(
+            allow_private_hosts=True, default_min_interval_s=1, default_max_concurrency=2
+        )
+    )
+    assert implicit.policy_hash != explicit.policy_hash
+    restricted = Settings(crawl={"max_host_concurrency": 1, "min_host_interval_s": 2})
+    assert restricted.policy_hash != Settings().policy_hash
+
+
+async def test_live_bulk_caps_reload_without_discarding_backoff(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    config = tmp_path / "config.toml"
+    config.write_text("[policy_defaults]\nallow_private_hosts=true\n")
+    gate = PolicyGate(Settings())
+    with request_scope("crawl"):
+        for _ in range(20):
+            gate.record_response("http://127.0.0.1/a", status="ok", latency_s=1)
+        assert gate._limits("127.0.0.1") == (4, 0.25)
+        config.write_text(
+            "[policy_defaults]\nallow_private_hosts=true\n"
+            "[crawl]\nmax_host_concurrency=1\nmin_host_interval_s=2\n"
+        )
+        assert (await gate.allows("http://127.0.0.1/a")).allowed
+        assert gate._limits("127.0.0.1") == (1, 2)
+        gate.record_response("http://127.0.0.1/a", status="blocked", latency_s=1)
+        config.write_text("[policy_defaults]\nallow_private_hosts=true\n")
+        assert (await gate.allows("http://127.0.0.1/a")).allowed
+        assert gate._limits("127.0.0.1") == (1, 4)
+
+
+async def test_explicit_defaults_remain_bulk_caps() -> None:
+    clock = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    gate = PolicyGate(
+        Settings(
+            policy_defaults=PolicySettings(
+                allow_private_hosts=True, default_min_interval_s=3, default_max_concurrency=1
+            )
+        ),
+        clock=lambda: clock[0],
+        sleep=sleep,
+        random=lambda: 0,
+    )
+    with request_scope("crawl"):
+        for _ in range(30):
+            gate.record_response("http://127.0.0.1/a", status="ok", latency_s=1)
+        for _ in range(2):
+            async with gate.slot("http://127.0.0.1/a"):
+                pass
+        assert clock[0] == 3
+        assert gate._limits("127.0.0.1")[0] == 1
+
+
+async def test_adapter_aliases_share_endpoint_retry_after(tmp_path: Path) -> None:
+    clock = [0.0]
+    starts: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "registry.npmjs.org"
+        starts.append(clock[0])
+        return httpx.Response(429, headers={"Retry-After": "12"})
+
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
+    async with Engine(settings, gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+        for host in ("www.npmjs.com", "npmjs.com"):
+            docs = await batch_scrape(
+                engine,
+                BatchRequest(urls=(f"https://{host}/package/synthetic",), cwd=str(tmp_path)),
+                settings,
+            )
+            assert docs[0].http_status == 429
+    assert starts == [0, 12]
+    assert gate._throttle.limits("registry.npmjs.org") == (1, 2)

@@ -1,0 +1,207 @@
+- id: i18n-zh-wiki-distributed
+  url: https://zh.wikipedia.org/zh-cn/分布式计算
+  category: i18n
+  expect: ok
+  needles:
+    - "在计算机科学中，分布式计算"
+    - "目前分布式计算项目通常使用世界各地上千万志愿者计算机的闲置计算能力"
+    - "借由日渐普及的笔记本电脑中内置的加速度计"
+    - "帮助查找人类疾病的治疗方法，和改善人类生活的相关公益研究"
+    - "GIMPS：寻找新的梅森素数"
+    - "SETI@home：通过运行屏幕保护程序或后台程序来分析世界上最大的射电望远镜"
+    - "所谓哥隆尺是指在一个固定整数长度的尺上不等长地划分最少的刻度"
+    - "Distributed.net：2002年10月7日，以破解加密术而著称的"
+    - "中国分布式计算论坛（页面存档备份，存于互联网档案馆）"
+  anti_needles:
+    - "隐私政策"
+    - "关于维基百科"
+    - "免责声明"
+    - "移动版视图"
+  structure:
+    min_headings: 3
+    links:
+      - "https://zh.wikipedia.org/wiki/Folding@home"
+  notes: >
+    The URL names the script variant (zh-cn). Without it Wikipedia converts between
+    simplified and traditional characters by Accept-Language, so two readers see
+    different text for the same page.
+
+- id: i18n-zh-ruanyifeng-restful
+  url: https://www.ruanyifeng.com/blog/2014/05/restful_api.html
+  category: i18n
+  expect: ok
+  needles:
+    - "网络应用程序，分为前端和后端两个部分"
+    - "因此，必须有一种统一的机制，方便不同的前端设备与后端进行通信"
+    - "应该尽量将API部署在专用域名之下"
+    - "常用的HTTP动词有下面五个（括号里是对应的SQL命令）"
+    - "OPTIONS：获取信息，关于资源的哪些属性是客户端可以改变的"
+    - "如果记录数量很多，服务器不可能都将它们返回给用户"
+    - "表示用户没有权限（令牌、用户名、密码错误）"
+    - "RESTful API最好做到Hypermedia，即返回结果中提供链接"
+    - "服务器返回的数据格式，应该尽量使用JSON，避免使用XML"
+  structure:
+    min_headings: 9
+    min_code_blocks: 4
+    links:
+      - "https://en.wikipedia.org/wiki/HATEOAS"
+      - "https://www.ruanyifeng.com/blog/2011/09/restful.html"
+  notes: "The capture has no chrome regions (everything is MAIN or BODY), so there are no anti-needles. The code block count of 65 in the capture includes quoted comment text; the article itself has 7, so min_code_blocks is 4."
+
+- id: i18n-zh-csdn-distlock
+  url: https://blog.csdn.net/qiulinsama/article/details/85258379
+  category: i18n
+  expect: ok
+  needles:
+    - "分布式锁在很多场景下十分有用，这些场景中不同的进程"
+    - "许多库和博客文章描述了如何使用Redis实现DLM"
+    - "在任何时刻，只能有一个客户端（线程）持有锁"
+    - "在写key值传输到从节点之前主节点挂掉了"
+    - "set resource_name my_random_value NX PX 30000"
+    - "这个命令只会在key不存在的情况下才会设置key（NX选项）"
+    - "试图在所有N个实例中使用相同的key名和随机值依次获取锁"
+    - "如果客户端无限的持续网络断连，那么我们的系统基本上就不能用了"
+    - "因此应该限制锁的重新获取尝试的最大请求数，否则就违反了活性特性"
+  anti_needles:
+    - "登录领取最高￥30算力币"
+    - "会员·新人礼包"
+    - "模型市场"
+    - "登录后您可以享受以下权益"
+  structure:
+    min_headings: 9
+    min_code_blocks: 1
+  notes: "The capture has http_status 521, but the article text is present and complete, so this is expect: ok."
+
+- id: i18n-ja-wiki-os
+  url: https://ja.wikipedia.org/wiki/オペレーティングシステム
+  category: i18n
+  expect: ok
+  needles:
+    - "アプリケーションソフトウェアとハードウェアの中間に位置し"
+    - "デバイスドライバの主たる設計目標は抽象化である"
+    - "動作中のプロセスから任意の時点で制御を奪うことができ"
+    - "世界初の商用オペレーティングシステムとされ"
+    - "また仮想記憶は1961年のバロース B5000が商用初とされ"
+    - "Macでは初期からSystem 6.0.xまでが白黒のGUIで"
+    - "LinuxではGUIを提供するデスクトップ環境がいくつか存在する"
+    - "加速度センサー、ジャイロスコープ、無線LAN、Bluetooth、狭い画面に最適化された"
+    - "『オペレーティングシステム』 - コトバンク"
+  anti_needles:
+    - "アカウント作成"
+    - "履歴を表示"
+    - "プライバシー・ポリシー"
+    - "ウィキペディアについて"
+    - "モバイルビュー"
+    - "Cookieに関する声明"
+  structure:
+    min_headings: 22
+    min_tables: 1
+
+- id: i18n-uk-wiki-os
+  url: https://uk.wikipedia.org/wiki/Операційна_система
+  category: i18n
+  expect: ok
+  needles:
+    - "складаються з ядра операційної системи та базового набору прикладних програм"
+    - "Керування оперативною пам'яттю (розподіл між процесами, організація віртуальної пам'яті)"
+    - "Існує три основних механізми забезпечення багатозадачності (планування задач)"
+    - "Віртуалізація оперативної пам'яті вимагає апаратної підтримки"
+    - "Ключовим моментом проєктування драйверів є абстрагування"
+    - "У 1969 році співробітники МТІ Кен Томпсон, Деніс Рітчі та Браян Керніган"
+    - "Сучасні версії Windows є багатозадачними і підтримують багатопроцесорність"
+    - "Прикладом хмарної ОС є JoliOS (розробка припинена 2016 року)"
+    - "В 2023 році, з метою знизити залежність від технологій США, в Китаї було розроблено"
+    - "Вікісховище має мультимедійні дані за темою"
+  anti_needles:
+    - "Створити обліковий запис"
+    - "Переглянути історію"
+    - "Політика конфіденційності"
+    - "Про Вікіпедію"
+    - "Мобільний вигляд"
+    - "Відмова від відповідальності"
+  structure:
+    min_headings: 15
+  notes: "The only table in the capture sits in a NAV region (the infobox), so there is no min_tables."
+
+- id: i18n-ar-wiki-os
+  url: https://ar.wikipedia.org/wiki/نظام_تشغيل
+  category: i18n
+  expect: ok
+  needles:
+    - "يتكون نظام التشغيل من برامج تُدير التطبيقات والوظائف والأجهزة الموجودة على"
+    - "هو مجموعة من البرمجيات المسؤولة عن إدارة"
+    - "والمستوى الأدنى من أي نظام تشغيل هو نواته، وهذه هي الطبقة الأولى"
+    - "تحدث المصائد عن طريق تنفيذ التعليمات الحالية وبالتالي فهي تسمى أحداث متزامنة."
+    - "هذه الواجهة توفر لمطوري البرامج والتطبيقات مجموعة من الدوال (Functions) الأساسية التي يكثر استعمالها"
+    - "الذاكرة المخبئية هي ذاكرة ذات كلفة عالية، فسيكون من الصعب ومن المكلف"
+    - "أغلب أنظمة التشغيل الحديثة قادرة على استخدام بروتوكول الشبكات العالمي"
+    - "المحافظة على سرية النظام وذلك لضمان عدم الوصول غير المسموح به للبيانات"
+    - "Magnetic Disk القرص المغناطيسي"
+    - "مقالة نظام تشغيل في الموسوعة العربية"
+  anti_needles:
+    - "إنشاء حساب"
+    - "سياسة الخصوصية"
+    - "حول ويكيبيديا"
+    - "إخلاء مسؤولية"
+    - "بيان تعريف الارتباطات"
+    - "نسخة للأجهزة المحمولة"
+  structure:
+    min_headings: 28
+    min_tables: 1
+  notes: "Needles were extracted programmatically from the capture to keep the Arabic text byte-exact."
+
+- id: i18n-de-wiki-os
+  url: https://de.wikipedia.org/wiki/Betriebssystem
+  category: i18n
+  expect: ok
+  needles:
+    - "ist eine Zusammenstellung von Computerprogrammen, die die Systemressourcen eines Computers wie Arbeitsspeicher"
+    - "Die eine Aufgabe besteht darin, dem Anwendungsprogrammierer saubere Abstraktionen der Betriebsmittel"
+    - "Für Andrew S. Tanenbaum beschränkt sich der Begriff Betriebssystem im Wesentlichen auf den Kernel"
+    - "Der interne Speicher (RAM) wird auch Arbeitsspeicher genannt und vom Betriebssystem"
+    - "Als Betriebssystem-Vorläufer gilt der 1956 in Gestalt des GM-NAA I/O bei General Motors"
+    - "Die 1973 eingeführte Xerox Alto war das erste Computersystem mit einem objektorientierten Betriebssystem"
+    - "1991 begann Linus Torvalds in Helsinki/Finnland mit der Entwicklung des Linux-Kernels"
+    - "Win32 Subsystem (kernel32.dll, user32.dll, gdi32.dll)"
+    - "Linkkatalog zum Thema Betriebssysteme bei curlie.org"
+    - "Android verdrängt Windows vom ersten Platz der Marktanteile"
+  anti_needles:
+    - "Benutzerkonto erstellen"
+    - "Quelltext anzeigen"
+    - "Versionsgeschichte"
+    - "Impressum / Sicherheit"
+    - "Stellungnahme zu Cookies"
+    - "Mobile Ansicht"
+  structure:
+    min_headings: 24
+    min_tables: 1
+    links:
+      - "https://de.wikipedia.org/wiki/Kernel_(Betriebssystem)"
+      - "https://de.wikipedia.org/wiki/Computerprogramm"
+
+- id: i18n-ru-habr-gc
+  url: https://habr.com/ru/articles/779186/
+  category: i18n
+  expect: ok
+  needles:
+    - "Мы знаем, что где-то там работает сборщик мусора, убирая за нами ненужные объекты"
+    - "поймем, как работает память, и изучим алгоритм сборки мусора"
+    - "Стек — это структура данных, которая подчиняется принципу LIFO (Last In, First Out)"
+    - "Мусором считаются объекты, которые недостижимы из корневых объектов по ссылкам"
+    - "он перемещается в Old Space и будет собираться с помощью Major GC"
+    - "Фаза уплотнения (Compact Phase) - сборщик перемещает все живые объекты в смежные участки памяти"
+    - "Требует, чтобы половина памяти молодого поколения была выделена под To Space"
+    - "Конкурентный подход - это когда основной поток может исполнять JS код"
+    - "В этой статье мы кратко познакомились с устройством памяти в V8"
+    - "Если статья показалась вам интересной, то у меня есть Телеграм Канал"
+  anti_needles:
+    - "Все потоки"
+    - "Читают сейчас"
+    - "Ближайшие события"
+    - "При поддержке"
+  structure:
+    min_headings: 9
+    links:
+      - "https://v8.dev/blog/orinoco-parallel-scavenger"
+      - "https://en.wikipedia.org/wiki/Tracing_garbage_collection"
+  notes: "The capture has one code block, but its text is glued without spaces, so there is no code needle. min_headings counts the article's own headings (15), not the sidebar lists."

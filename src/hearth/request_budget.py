@@ -1,0 +1,123 @@
+"""Per-scrape active time: bulk admission waits pause, network and parsing do not."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import ContextVar, Token
+from types import TracebackType
+
+from hearth.policy import PolicyGate
+from hearth.ports import DispatchLease, Gatekeeper
+
+current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
+
+
+class RequestBudget:
+    def __init__(self, seconds: float, *, exclude_queue: bool) -> None:
+        self.exclude_queue = exclude_queue
+        self._timeout = asyncio.timeout(seconds)
+        self._parent = current_budget.get()
+        self._token: Token[RequestBudget | None] | None = None
+        self._remaining = seconds
+        self._paused = 0
+        self._started = asyncio.get_running_loop().time()
+        self._queue_s = 0.0
+        self._queue_start = 0.0
+
+    @property
+    def deadline(self) -> float:
+        return self._timeout.when() or asyncio.get_running_loop().time() + self._remaining
+
+    @property
+    def active_s(self) -> float:
+        now = asyncio.get_running_loop().time()
+        queued = self._queue_s + (now - self._queue_start if self._paused else 0)
+        return now - self._started - queued
+
+    @property
+    def expired(self) -> bool:
+        return self._timeout.expired() or bool(self._parent and self._parent.expired)
+
+    async def __aenter__(self) -> RequestBudget:
+        await self._timeout.__aenter__()
+        self._token = current_budget.set(self)
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        assert self._token is not None
+        current_budget.reset(self._token)
+        await self._timeout.__aexit__(exc_type, exc, traceback)
+
+    @contextmanager
+    def queued(self) -> Iterator[None]:
+        self._pause()
+        try:
+            if self._parent is None:
+                yield
+            else:
+                with self._parent.queued():
+                    yield
+        finally:
+            self._resume()
+
+    def _pause(self) -> None:
+        if not self._paused:
+            now = asyncio.get_running_loop().time()
+            self._remaining = max(0, self.deadline - now)
+            self._queue_start = now
+            if self.exclude_queue:
+                self._timeout.reschedule(None)
+        self._paused += 1
+
+    def _resume(self) -> None:
+        self._paused -= 1
+        if not self._paused:
+            now = asyncio.get_running_loop().time()
+            self._queue_s += now - self._queue_start
+            if self.exclude_queue:
+                self._timeout.reschedule(now + self._remaining)
+
+
+def request_deadline(fallback: float) -> float:
+    budget = current_budget.get()
+    return budget.deadline if budget else fallback
+
+
+@asynccontextmanager
+async def network_slot(
+    gate: Gatekeeper, url: str, *, budget: RequestBudget | None = None
+) -> AsyncIterator[DispatchLease]:
+    budget = budget or current_budget.get()
+    manager = gate.network_slot(url) if isinstance(gate, PolicyGate) else _plain_slot(gate, url)
+    async with AsyncExitStack() as stack:
+        if budget is None:
+            lease = await stack.enter_async_context(manager)
+        else:
+            with budget.queued():
+                lease = await stack.enter_async_context(manager)
+        yield lease
+
+
+@asynccontextmanager
+async def _plain_slot(gate: Gatekeeper, url: str) -> AsyncIterator[DispatchLease]:
+    async def acknowledge() -> None:
+        pass
+
+    async with gate.slot(url) as admission:
+        yield DispatchLease(admission, acknowledge)
+
+
+def dispatch_trace(lease: DispatchLease) -> Callable[[str, dict[str, object]], Awaitable[None]]:
+    async def trace(event: str, info: dict[str, object]) -> None:
+        # HTTPX documents these HTTP/1.1 and HTTP/2 events as completed header writes.
+        if event in {"http11.send_request_headers.complete", "http2.send_request_headers.complete"}:
+            await lease.acknowledge()
+
+    return trace

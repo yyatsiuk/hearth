@@ -1,0 +1,129 @@
+- id: [private text removed]
+  url: [private text removed]
+  category: spa
+  expect: ok
+  needles:
+    - "All the essentials needed to pass a system design interview"
+    - "[private text removed]"
+    - "assess your ability to take an ambiguously defined, high-level problem"
+    - "design interviews are not about getting to a single right answer"
+    - "Insufficiently exploring the problem and gathering requirements"
+    - "Interviewers are on alert for candidates who have simply memorized answers or material"
+    - "Hardware has not stood still over the last decade"
+    - "the recruiter would rather have a higher chance of you passing the interview"
+    - "If you have suggestions or feedback, please leave them in the comments below"
+  anti_needles:
+    - "Sign in / Sign up"
+    - "Reading Progress"
+    - "On This Page"
+    - "Vote For New Content"
+    - "Get Premium"
+  structure:
+    min_headings: 9
+    links:
+      - "https://www.hellointerview.com/learn/low-level-design/in-a-hurry/introduction"
+      - "https://www.hellointerview.com/blog/staff-level-system-design"
+  notes: "Rendered by JavaScript; the capture holds the full article and reader comments. No comment needles: comments are not part of the article."
+- id: spa-githubnext-workspace
+  url: https://githubnext.com/projects/copilot-workspace
+  category: spa
+  expect: ok
+  needles:
+    - "An agentic dev environment, designed for everyday tasks"
+    - "The Copilot Workspace technical preview is ending"
+    - "Anyone with a paid Copilot Individual, Copilot Business, or Copilot Enterprise subscription"
+    - "You’re probably tired of hearing it, but it bears repeating"
+    - "are normal PRs, and are accessible to anyone who would normally have access"
+    - "will include a comment which links to a read-only version of the Workspace"
+    - "Currently, you can share a snapshot of a Workspace with others"
+    - "unless the organization admin approves the Copilot Workspace OAuth application"
+    - "That said, you should definitely have a few Copilot Workspace tabs open"
+  structure:
+    min_headings: 7
+    links:
+      - "https://github.com/githubnext/copilot-workspace-user-manual"
+      - "https://github.com/raycast/extensions/tree/main/extensions/copilot-workspace"
+  notes: "Rendered by JavaScript. The five feature paragraphs sit in FIXED regions in the capture (scroll-pinned) although they are page content, so they are used neither as needles nor as anti-needles; needles come from the FAQ. No anti-needles because the page has no chrome lines."
+- id: spa-wandb-layernorm
+  url: https://wandb.ai/wandb_fc/LayerNorm/reports/Layer-Normalization-in-Pytorch-With-Examples--VmlldzoxMjk5MTk1
+  category: spa
+  expect: ok
+  needles:
+    - "A quick and dirty introduction to Layer Normalization in Pytorch, complete with code"
+    - "statistical stabilization of the intermediate activations is often pretty high on the list"
+    - "This Report is a continuation of our series on Normalizations in Machine Learning"
+    - "training a machine learning model is a stochastic (random) process"
+    - "Batch Normalization quickly fails as soon as the number of batches is reduced"
+    - "LayerNorm offers a simple solution to both these problems by calculating the statistics"
+    - "Implementing Layer Normalization in PyTorch is a relatively simple task"
+    - "Calculate the shape of output of Convolution"
+    - "If you have any requests for other foundational techniques you'd like us to cover"
+    - "using CNNs with LayerNorm might not be the best practice as suggested by Layer"
+  anti_needles:
+    - "Terms of Service"
+    - "Privacy Policy"
+    - "290 W Mt Pleasant Ave"
+    - "We use cookies to personalize content"
+    - "© CoreWeave"
+  structure:
+    min_headings: 4
+    links:
+      - "https://pytorch.org/docs/stable/generated/torch.nn.LayerNorm.html"
+      - "https://colab.research.google.com/drive/17oa-yIICJ0xgT1VIWKfItsRVuGxJrdCT?usp=sharing"
+  notes: "Rendered by JavaScript; final URL is on forge.coreweave.com. The code lines are one block per line in the capture, so the code needle is a comment."
+- id: spa-huggingface-bert
+  url: https://huggingface.co/google-bert/bert-base-uncased
+  category: spa
+  expect: ok
+  needles:
+    - "Pretrained model on English language using a masked language modeling (MLM) objective"
+    - "This model is uncased: it does not make a difference between english and English"
+    - "BERT is a transformers model pretrained on a large corpus of English data"
+    - "the models concatenates two masked sentences as inputs during pretraining"
+    - "BERT has originally been released in base and large variations"
+    - "bert-base-multilingual-cased"
+    - "primarily aimed at being fine-tuned on tasks that use the whole sentence"
+    - "from transformers import BertTokenizer, TFBertModel"
+    - "Even if the training data used for this model could be characterized as fairly"
+    - "This bias will also affect all fine-tuned versions of this model"
+  anti_needles:
+    - "Team & Enterprise"
+    - "Hugging Face PRO"
+    - "Enterprise Support"
+    - "Storage Buckets"
+    - "Daily Papers"
+  structure:
+    min_headings: 4
+    min_code_blocks: 3
+    min_tables: 1
+    links:
+      - "https://arxiv.org/abs/1810.04805"
+      - "https://github.com/google-research/bert"
+  notes: "Rendered by JavaScript. The page JSON counts 21 headings but only 8 are in content lines, so min_headings is 60 percent of 8. The table needle is a model-name cell."
+- id: spa-notion-help
+  url: https://www.notion.com/help/guides
+  category: spa
+  expect: ok
+  needles:
+    - "Discover new ways to use Notion with practical guides and tutorials"
+    - "learn what you can do with Notion AI and Agents, and find workflows"
+    - "The ultimate quickstart guide to Notion for Enterprise"
+    - "The ultimate guide to Notion templates"
+    - "How workspace owners can set up teamspaces for their organization"
+    - "Who should be a workspace member, and who should be a guest?"
+    - "Everything you need to know about setting up and managing an organization in Notion"
+    - "Get started with your Notion Agent"
+    - "Preserve perfect meeting memory with AI Meeting Notes"
+    - "How marketing teams can use Notion AI to boost productivity"
+  anti_needles:
+    - "Request a demo"
+    - "Get Notion free"
+    - "Find a consultant"
+    - "Your privacy rights"
+    - "Search help center"
+  structure:
+    min_headings: 6
+    links:
+      - "https://www.notion.com/help/guides/the-ultimate-quickstart-guide-to-notion-for-enterprise"
+      - "https://www.notion.com/help/guides/the-ultimate-guide-to-notion-templates"
+  notes: "Rendered by JavaScript. A short listing page, about 1,100 characters of content: needles are the intro and guide titles."

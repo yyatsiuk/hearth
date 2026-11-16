@@ -1,0 +1,427 @@
+"""Recall-first extraction using semantics, visibility, layout and link density."""
+
+import re
+from dataclasses import dataclass, replace
+from typing import Literal
+from urllib.parse import urlsplit
+
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline
+from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
+from hearth.engine.urls import clean_url
+from hearth.models import Mode
+
+_DROP = {
+    "script",
+    "style",
+    "template",
+    "noscript",
+    "svg",
+    "canvas",
+    "select",
+    "textarea",
+    "button",
+    "object",
+    "embed",
+    "head",
+}
+_BLOCKS = {
+    "p",
+    "div",
+    "section",
+    "article",
+    "aside",
+    "main",
+    "body",
+    "table",
+    "tr",
+    "td",
+    "th",
+    "ul",
+    "ol",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "pre",
+    "blockquote",
+    "details",
+    "summary",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+}
+_LANDMARKS = {"navigation", "banner", "contentinfo", "complementary", "dialog", "menu"}
+_HINT = re.compile(r"\b(cookie|consent|newsletter|share|related|breadcrumb|promo|sidebar)\b")
+
+
+@dataclass(frozen=True, slots=True)
+class DistillResult:
+    tree: ContentTree
+    main_confidence: float
+    removed_blocks: int
+    warnings: tuple[str, ...]
+    links: tuple[str, ...]
+
+
+def _revealable(node: Node) -> bool:
+    # Hidden panels are still reading material; never click to reveal them.
+    return (
+        node.tag == "details"
+        or node.attrs.get("role") == "tabpanel"
+        or "accordion" in node.attrs.get("class", "").lower()
+    )
+
+
+def _aside_bounds(node: Node) -> Rect | None:
+    if node.rect and node.rect.width > 0 and node.rect.height > 0:
+        return node.rect
+    # Floated rail cards can sit outside a zero-height, full-width aside wrapper.
+    boxes: list[Rect] = []
+    pending = list(node.children)
+    while pending:
+        child = pending.pop()
+        if child.tag == "#text" and not child.text.strip():
+            continue
+        if child.rect and child.rect.width > 0 and child.rect.height > 0:
+            boxes.append(child.rect)
+        else:
+            pending.extend(child.children)
+    if not boxes:
+        return None
+    x, y = min(b.x for b in boxes), min(b.y for b in boxes)
+    return Rect(x, y, max(b.x + b.width for b in boxes) - x, max(b.y + b.height for b in boxes) - y)
+
+
+def _resource_name(url: str) -> str:
+    name = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
+    return re.sub(r"\.(?:pdf|html?|txt|md|tex|epub|docx?|odt|zip)$", "", name, flags=re.I)
+
+
+def _document_resources(anchors: list[Node], url: str) -> bool:
+    # A compact set of formats for the current document is content, even in a rail.
+    anchors = [anchor for anchor in anchors if anchor.attrs.get("href")]
+    name = _resource_name(url)
+    if not name or not 2 <= len(anchors) <= 6:
+        return False
+    matching = []
+    for anchor in anchors:
+        target = clean_url(anchor.attrs.get("href", ""), url)
+        if target and _resource_name(target) == name:
+            matching.append(anchor)
+    return (
+        len(matching) >= 2
+        and len(matching) * 2 >= len(anchors)
+        and any(
+            "download" in anchor.attrs
+            or anchor.attrs.get("type") == "application/pdf"
+            or re.search(r"(?:^|[\s_-])download(?:[\s_-]|$)", anchor.attrs.get("class", ""))
+            or urlsplit(anchor.attrs.get("href", "")).path.lower().endswith(".pdf")
+            for anchor in matching
+        )
+    )
+
+
+def _boilerplate(
+    node: Node, snapshot: PageSnapshot, in_content: bool = False, flow_rect: Rect | None = None
+) -> bool:
+    # Require multiple weak signals; semantic navigation alone is definitive.
+    role = node.attrs.get("role", "")
+    aside = node.tag == "aside" or role == "complementary"
+    if aside:
+        bounds = _aside_bounds(node)
+        outside_flow = (
+            bounds
+            and flow_rect
+            and (
+                bounds.x >= flow_rect.x + flow_rect.width or bounds.x + bounds.width <= flow_rect.x
+            )
+        )
+        if (
+            not in_content
+            or outside_flow
+            or node.attrs.get("aria-label", "").strip().lower() == "advertisement"
+        ):
+            return True
+    if node.tag in {"nav", "footer"} or role in _LANDMARKS - {"complementary"}:
+        return True
+    # Geometry scores containers, never a lone content link or table cell.
+    if not aside and node.tag not in {"div", "section", "header", "ul", "ol", "form", "table"}:
+        return False
+    text = text_content(node).strip()
+    if not text:
+        return False
+    anchors = [n for n in walk(node) if n.tag == "a"]
+    links = sum(len(text_content(n)) for n in anchors)
+    density = links / max(1, len(text))
+    # A standalone download link is content, even near an edge (paper-usenix-raft).
+    navigation_links = density > 0.6 and len(anchors) > 1
+    score = (
+        1.5 if navigation_links and not _document_resources(anchors, snapshot.final_url) else 0.0
+    )
+    hints = re.sub(r"[-_]", " ", node.attrs.get("class", "") + " " + node.attrs.get("id", ""))
+    score += 1.5 if _HINT.search(hints.lower()) else 0
+    # Newsletter styling plus a fieldset identifies in-flow signup UI (news-verge-alphago).
+    if "newsletter" in hints.lower().split() and any(n.tag == "fieldset" for n in walk(node)):
+        score += 1.5
+    positioned = node.styles.get("position") in {"fixed", "sticky"}
+    score += 2 if positioned else 0
+    # A short anchored label group is reply UI, not a thread reply (forum-blind-sd-tips).
+    if positioned and len(text) < 80 and any(n.tag == "label" for n in walk(node)):
+        score += 1.5
+    box = node.rect
+    peripheral = False
+    if box:
+        # Narrow peripheral columns and short top/bottom bars are likely site chrome.
+        width, height = snapshot.viewport
+        peripheral = box.width < width * 0.25 and (box.x < width * 0.15 or box.x > width * 0.75)
+        edge_bar = box.height < height * 0.15 and (
+            box.y < 80 or box.y > snapshot.scroll_size[1] - 100
+        )
+        score += 1.5 if peripheral or edge_bar else 0
+    # In-flow asides hold callouts and examples; links, fixed overlays and rails are chrome.
+    if aside:
+        return density > 0.6 or positioned or peripheral
+    return score >= 3
+
+
+def _principal_container(node: Node) -> Node | None:
+    candidates = tuple(n for n in node.children if n.tag in {"article", "div", "section"})
+    if not candidates:
+        return None
+    total = len(text_content(node))
+    return next((n for n in candidates if total and len(text_content(n)) >= total * 0.55), None)
+
+
+def _content_flow(node: Node, snapshot: PageSnapshot) -> bool:
+    if node.tag == "article":
+        return True
+    # Legacy documentation often has a wide prose column without semantic landmarks.
+    return (
+        node.tag in {"div", "section"}
+        and node.rect is not None
+        and node.rect.width >= snapshot.viewport[0] * 0.45
+        and any(
+            child.tag in {"p", "dl"} and len(text_content(child)) >= 200 for child in node.children
+        )
+    )
+
+
+# A diagram is an SVG large enough to read with several labels; icons and logos are not.
+_DIAGRAM_MIN = (200.0, 100.0)
+_DIAGRAM_LABELS = 3
+
+
+def _diagram(node: Node) -> Node | None:
+    """An inline SVG diagram kept as one line of its own labels, where it sits in the page."""
+    if node.rect is None or node.rect.width < _DIAGRAM_MIN[0] or node.rect.height < _DIAGRAM_MIN[1]:
+        return None
+    texts = [item for item in walk(node) if item.tag == "#text" and item.text.strip()]
+    labels = list(dict.fromkeys(" ".join(item.text.split()) for item in texts))
+    if len(labels) < _DIAGRAM_LABELS:
+        return None
+    line = "Diagram text: " + " · ".join(labels[:80])
+    text = replace(texts[0], text=line, children=(), rect=texts[0].rect or node.rect)
+    return replace(node, tag="p", attrs={}, children=(text,))
+
+
+def _visible_tree(
+    node: Node, reveal: bool = False, deferred_layout: bool = False
+) -> tuple[Node | None, int]:
+    reveal = reveal or _revealable(node)
+    # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
+    deferred_layout = deferred_layout or node.styles.get("content-visibility") == "auto"
+    if node.tag == "svg":
+        return _diagram(node), 1
+    if node.tag in _DROP or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
+        return None, 1
+    # Math annotations and checkbox state carry meaning without their own layout boxes.
+    semantic = node.tag in {"math", "semantics", "annotation", "input"}
+    hidden = (
+        node.styles.get("visibility") in {"hidden", "collapse"}
+        or node.styles.get("display") == "none"
+        or (node.styles.get("opacity") == "0" and not node.was_visible)
+    )
+    if hidden and not reveal and not semantic:
+        return None, 1
+    children: list[Node] = []
+    removed = 0
+    for child in node.children:
+        kept, count = _visible_tree(child, reveal or semantic, deferred_layout)
+        removed += count
+        if kept:
+            children.append(kept)
+    if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
+        return None, removed + 1
+    return _with_children(node, tuple(children)), removed
+
+
+@dataclass(frozen=True, slots=True)
+class _Flow:
+    state: Literal["outside", "searching", "anchored"] = "outside"
+    rect: Rect | None = None
+
+
+def _reading_flow(node: Node, snapshot: PageSnapshot, flow: _Flow) -> tuple[_Flow, Node | None]:
+    establishes_prose = _content_flow(node, snapshot)
+    # Once prose is established, larger nested sections never revoke its callout context.
+    if flow.state == "anchored" or establishes_prose:
+        rect = node.rect if establishes_prose and node.rect else flow.rect
+        return _Flow("anchored", rect), None
+    if flow.state == "searching" or node.tag == "main" or node.attrs.get("role") == "main":
+        principal = _principal_container(node)
+        state: Literal["searching", "anchored"] = "searching" if principal else "anchored"
+        return _Flow(state, node.rect or flow.rect), principal
+    return flow, None
+
+
+def _prune_chrome(
+    node: Node, snapshot: PageSnapshot, flow: _Flow = _Flow()
+) -> tuple[Node | None, int]:
+    if _boilerplate(node, snapshot, flow.state == "anchored", flow.rect):
+        return None, 1
+    flow, principal = _reading_flow(node, snapshot, flow)
+    children: list[Node] = []
+    removed = 0
+    for child in node.children:
+        child_flow = flow
+        if principal is not None:
+            child_flow = (
+                _Flow("searching", child.rect or flow.rect) if child is principal else _Flow()
+            )
+        kept, count = _prune_chrome(child, snapshot, child_flow)
+        removed += count
+        if kept:
+            children.append(kept)
+    return _with_children(node, tuple(children)), removed
+
+
+def _select_main(root: Node) -> tuple[Node, float]:
+    total = len(text_content(root).strip())
+    if not total:
+        return root, 0
+    nodes = tuple(walk(root))
+    candidates = [n for n in nodes if n.tag == "main" or n.attrs.get("role") == "main"]
+    articles = [n for n in nodes if n.tag == "article"]
+    if not candidates and len(articles) == 1:
+        candidates = articles
+    if not candidates:
+        # Prefer a compact text container, but never at the expense of a comment thread.
+        candidates = [n for n in nodes if n.tag in {"div", "section", "article"}]
+        # Density alone can select comments and discard the question (forum-blind-sd-tips).
+        candidates = [n for n in candidates if len(text_content(n).strip()) >= total * 0.9]
+    candidates = [n for n in candidates if len(text_content(n).strip()) >= total * 0.55]
+    if not candidates:
+        return root, 0.5
+    best = max(candidates, key=lambda n: len(text_content(n)) / max(1, sum(1 for _ in walk(n))))
+    return best, len(text_content(best).strip()) / total
+
+
+def _non_heading_text(node: Node) -> str:
+    if re.fullmatch(r"h[1-6]", node.tag):
+        return ""
+    return node.text + "".join(_non_heading_text(child) for child in node.children)
+
+
+def _deduplicate_details(
+    node: Node, base: str, seen: frozenset[tuple[str, str, tuple[str, ...]]] = frozenset()
+) -> tuple[Node | None, int, frozenset[tuple[str, str, tuple[str, ...]]]]:
+    base = node.frame_url or base
+    if node.tag == "details":
+        text = text_content(node)
+        links = tuple(
+            n.attrs.get("href", n.attrs.get("src", ""))
+            for n in walk(node)
+            if "href" in n.attrs or "src" in n.attrs
+        )
+        key = (base, text, links)
+        # Responsive FAQ layouts can contain identical desktop and mobile copies.
+        if text and key in seen:
+            return None, 1, seen
+        seen = seen | {key}
+    children = []
+    removed = 0
+    for child in node.children:
+        kept, count, seen = _deduplicate_details(child, base, seen)
+        removed += count
+        if kept:
+            children.append(kept)
+    result = _with_children(node, tuple(children))
+    # Removing duplicated FAQ answers can leave a responsive tab's heading by itself.
+    if removed and node.attrs.get("role") == "tabpanel" and not _non_heading_text(result).strip():
+        return None, removed + 1, seen
+    return result, removed, seen
+
+
+def _content(node: Node, base_url: str) -> ContentNode:
+    # CSDN's keyword widget adds indentation around the original word; never trust a replacement.
+    word = node.attrs.get("data-tit", "")
+    if (
+        "new-words-blog" in node.attrs.get("class", "").split()
+        and word
+        and text_content(node).strip() == word
+    ):
+        return Inline("#text", text=word)
+    base_url = _base(node, node.frame_url) if node.frame_url else base_url
+    attrs = dict(node.attrs)
+    if node.rect:
+        attrs["rendered-width"] = str(node.rect.width)
+        attrs["rendered-height"] = str(node.rect.height)
+    for key in ("href", "src"):
+        if key in attrs:
+            attrs[key] = clean_url(attrs[key], base_url) or ""
+    cls = Block if node.tag in _BLOCKS else Inline
+    return cls(node.tag, node.text, tuple(_content(c, base_url) for c in node.children), attrs)
+
+
+def _base(root: Node, url: str) -> str:
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node is not root and node.frame_url:
+            continue
+        if node.tag == "base":
+            return clean_url(node.attrs.get("href", ""), url) or url
+        pending.extend(reversed(node.children))
+    return url
+
+
+def _links(root: Node, base: str) -> tuple[str, ...]:
+    result: dict[str, None] = {}
+    pending = [(root, base)]
+    while pending:
+        node, inherited = pending.pop()
+        resolved_base = _base(node, node.frame_url) if node.frame_url else inherited
+        if node.tag == "a":
+            url = clean_url(node.attrs.get("href", ""), resolved_base)
+            if url and url.startswith(("http://", "https://")):
+                result[url] = None
+        pending.extend((child, resolved_base) for child in reversed(node.children))
+    return tuple(result)
+
+
+def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
+    base = _base(snapshot.root, snapshot.final_url)
+    links = _links(snapshot.root, base)
+    # Choose content only after hidden and noncontent subtrees have been removed.
+    root, removed = _visible_tree(snapshot.root)
+    root = root or Node("body")
+    if mode == "main":
+        pruned, count = _prune_chrome(root, snapshot)
+        root, removed = pruned or Node("body"), removed + count
+        unique, count, _ = _deduplicate_details(root, base)
+        root, removed = unique or Node("body"), removed + count
+    selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
+    before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
+    remaining = len(text_content(selected))
+    warnings = ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
+    return DistillResult(
+        ContentTree(_content(selected, base), base, snapshot.diagrams),
+        confidence,
+        removed,
+        warnings,
+        links,
+    )

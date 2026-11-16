@@ -1,0 +1,85 @@
+# Contributing
+
+Read [docs/DESIGN.md](docs/DESIGN.md) before changing behaviour: it says what is in scope,
+what is out, and the evidence for each choice. [AGENTS.md](AGENTS.md) holds the rules every
+change follows, whether a person or a coding agent writes it. The most important ones:
+
+- Honest automation only: no CAPTCHA solving, stealth patches, user-agent spoofing, TLS
+  impersonation or proxy rotation. A blocked page is classified and reported.
+- The engine never clicks, types or accepts dialogs.
+- Never fetch a page that needs a login, and never send more than two concurrent requests
+  to one host while testing.
+- No keys, tokens, cookies or personal data in code, tests, fixtures or commits.
+
+## Set up
+
+```bash
+uv sync --frozen
+```
+
+## Checks
+
+One script runs the gates a pull request must pass (ruff check, ruff format, mypy and the
+unit tests, which need no browser and no network). CI runs the same script on every push:
+
+```bash
+./scripts/check.sh            # one line per gate; the failing gate's output on failure
+./scripts/check.sh --fix      # let ruff fix what it can first
+```
+
+The browser suite drives a real Chrome against a local fixture server. Chrome runs hidden
+and never takes focus:
+
+```bash
+uv run pytest -q -m browser tests/browser
+```
+
+Product checks start the real daemon in temporary `HEARTH_HOME` directories and exercise
+the CLI and MCP end to end. They are manual, not part of CI:
+
+```bash
+uv run python -m tests.support.check_product --local   # no live web, no paid calls
+uv run python -m tests.support.check_service           # daemon lifecycle, socket, MCP stdio
+uv run python -m tests.support.search_product          # needs the SearXNG container
+```
+
+Coverage is reported, not gated. Test the logic that can be wrong in interesting ways
+(distillation, block detection, policy, URL handling, output budgets, parsers); core logic
+at roughly 60–80% is the target.
+
+## Evals
+
+Extraction quality is measured, not argued. Cases live in `evals/cases/*.yaml`: a URL,
+verbatim strings that must appear, boilerplate that must not, and structure checks.
+
+```bash
+uv run hearth eval capture            # store a snapshot of every case (~/.hearth/evals)
+uv run hearth eval run --offline      # score extraction from the snapshots, in seconds
+uv run hearth eval check              # short verdict against the accepted run; exit 1 on a regression
+uv run hearth eval run --live         # the whole ladder against the live web
+uv run hearth eval compare            # against the accepted run or a baseline
+uv run python evals/tools/search_eval.py --backend hearth   # 48 known-item searches
+```
+
+`evals/accepted.json` is the ratchet: a change is accepted only if no category's recall
+drops by more than two points and no passing case starts failing. `hearth eval baseline`
+spends Firecrawl credits and is run by the maintainer only.
+
+## License
+
+hearth is licensed under [Apache-2.0](LICENSE), and contributions are accepted under the
+same license. A new dependency must have a permissive license (MIT, BSD, Apache-2.0 or
+similar): nothing under GPL, AGPL or LGPL may be imported by hearth or its tests.
+
+## Pull requests
+
+Branch from `main` as `feat/<topic>` or `fix/<topic>` and use conventional commits
+(`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`). The pull request says what
+changed, how it was verified (commands and results, eval numbers where relevant), and any
+deviation from the design with its evidence. Commit messages and pull request descriptions
+carry no tool or AI attribution lines.
+
+Coding agents: [AGENTS.md](AGENTS.md) has the code map, step-by-step recipes for common
+changes and the traps already hit in this repository. `CLAUDE.md` imports it for Claude
+Code, and `.claude/settings.json` pre-approves the read-only gate commands and denies the
+ones that spend credits or rewrite history.

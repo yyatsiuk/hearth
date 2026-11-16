@@ -1,0 +1,277 @@
+"""Pure Markdown emission. Code whitespace is never globally normalised."""
+
+import re
+from collections.abc import Iterator
+from itertools import pairwise
+
+from hearth.engine.content import ContentNode, ContentTree
+from hearth.engine.markdown_math import equation_blocks, inline_math, is_equation_table, tex
+from hearth.engine.markdown_tables import table
+from hearth.engine.urls import clean_url
+from hearth.models import ScrapeOptions
+
+_CONTAINERS = {
+    "p",
+    "div",
+    "section",
+    "article",
+    "aside",
+    "main",
+    "body",
+    "header",
+    "footer",
+    "figure",
+    "figcaption",
+    "tr",
+    "dt",
+    "dd",
+    "dl",
+}
+_FORMATTED = _CONTAINERS | {
+    "a",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "del",
+    "s",
+    "code",
+    "blockquote",
+    "summary",
+    "details",
+    "pre",
+    "ul",
+    "ol",
+    "table",
+    "img",
+    "input",
+    "hr",
+}
+_GUTTERS = re.compile(r"(?:^|\s)(?:line-numbers?|linenos?|gutter|hljs-ln-numbers)(?:\s|$)")
+
+
+def _walk(node: ContentNode) -> Iterator[ContentNode]:
+    yield node
+    for child in node.children:
+        yield from _walk(child)
+
+
+def _code_text(node: ContentNode) -> str:
+    classes = node.attrs.get("class", "")
+    # Highlighters also use camel-cased gutter names (article-stripe-idempotency).
+    if (
+        _GUTTERS.search(classes)
+        or "linenumbers" in classes.lower()
+        or ("data-slate-zero-width" in node.attrs and node.attrs.get("data-slate-length") == "0")
+    ):
+        return ""
+    return node.text + "".join(_code_text(c) for c in node.children)
+
+
+def _pre_code_text(node: ContentNode) -> str:
+    # Slate renders each source line as a block, without newline text (spa-wandb-layernorm).
+    if (
+        node.children
+        and not node.text
+        and all(
+            child.tag == "div" and child.attrs.get("data-slate-node") == "element"
+            for child in node.children
+        )
+    ):
+        lines = [_code_text(child) for child in node.children]
+        return lines[0] + "".join(
+            ("" if previous.endswith("\n") else "\n") + line for previous, line in pairwise(lines)
+        )
+    return _code_text(node)
+
+
+def fence(text: str, language: str = "") -> str:
+    ticks = "`" * max(3, 1 + max((len(m) for m in re.findall(r"`+", text)), default=0))
+    language = re.sub(r"[^a-zA-Z0-9_+.-]", "", language)
+    return f"{ticks}{language}\n{text}" + ("" if text.endswith("\n") else "\n") + ticks
+
+
+def _escape_block_starts(text: str) -> str:
+    # Recheck after joining transparent inline nodes: "1" + ". " is one list opener.
+    text = re.sub(
+        r"^([ \t]*)(#{1,6}(?=\s|$)|>|[-+](?=\s|$)|~{3,}|-{3,}|={3,})", r"\1\\\2", text, flags=re.M
+    )
+    return re.sub(r"^([ \t]*\d{1,9})([.)])(?=\s|$)", r"\1\\\2", text, flags=re.M)
+
+
+def _escape(text: str) -> str:
+    text = re.sub(r"\s+", " ", text)
+    return _escape_block_starts(re.sub(r"([\\*`_\[\]|<>&])", r"\\\1", text))
+
+
+def _tidy(text: str) -> str:
+    result: list[str] = []
+    in_fence = ""
+    for line in text.strip("\n").splitlines():
+        match = re.match(r"^(?:\s*> ?)*\s*(`{3,}|~{3,})", line)
+        if match:
+            if not in_fence:
+                in_fence = match[1]
+            elif match[1].startswith(in_fence):
+                in_fence = ""
+        if in_fence or line.strip() or (result and result[-1]):
+            result.append(line if in_fence else line.rstrip())
+    return "\n".join(result).strip("\n")
+
+
+class _Emitter:
+    def __init__(self, tree: ContentTree, options: ScrapeOptions) -> None:
+        self.base = tree.base_url
+        self.options = options
+        self.diagrams = tree.diagrams
+
+    def children(self, node: ContentNode) -> str:
+        parts: list[str] = []
+        literal: list[str] = []
+        pending = list(reversed(node.children))
+        while pending:
+            child = pending.pop()
+            if self._transparent(child):
+                pending.extend(reversed(child.children))
+                continue
+            rendered = self.render(child)
+            if child.tag in {"#text", "br"} or not rendered.strip():
+                literal.append(rendered)
+            else:
+                parts.extend((_escape_block_starts("".join(literal)), rendered))
+                literal.clear()
+        return "".join((*parts, _escape_block_starts("".join(literal))))
+
+    def _transparent(self, node: ContentNode) -> bool:
+        if node.tag in {"#text", "br"} or re.fullmatch(r"h[1-6]", node.tag):
+            return False
+        if node.tag == "a":
+            return not self.options.include_links or not clean_url(
+                node.attrs.get("href", ""), self.base
+            )
+        if (
+            node.tag in {"math", "mjx-container"}
+            or "data-tex" in node.attrs
+            or "katex" in node.attrs.get("class", "").split()
+        ) and tex(node) is not None:
+            return False
+        return node.tag not in _FORMATTED
+
+    def _list(self, node: ContentNode) -> str:
+        try:
+            start = int(node.attrs.get("start", "1"))
+        except ValueError:
+            start = 1
+        lines: list[str] = []
+        for index, child in enumerate(c for c in node.children if c.tag == "li"):
+            prefix = f"{start + index}. " if node.tag == "ol" else "- "
+            content = _tidy(self.children(child)).strip().splitlines() or [""]
+            lines.append(prefix + content[0])
+            lines.extend(" " * len(prefix) + line if line else "" for line in content[1:])
+        return "\n".join(lines)
+
+    def _code(self, node: ContentNode) -> str:
+        classes = " ".join(c.attrs.get("class", "") for c in _walk(node))
+        match = re.search(r"(?:language|lang)-([\w+.-]+)", classes)
+        return fence(_pre_code_text(node), match[1] if match else "")
+
+    def _image(self, node: ContentNode) -> str:
+        url = clean_url(node.attrs.get("src", ""), self.base)
+        labels = self.diagrams.get(url, "") if url else ""
+        image = self._picture(node, url)
+        if not labels:
+            return image
+        # An SVG diagram's own labels say what it shows, even without alt text.
+        return f"{image or '[Diagram]'}\n\nDiagram text: {_escape(labels)}\n\n"
+
+    def _picture(self, node: ContentNode, url: str | None) -> str:
+        alt = node.attrs.get("alt", "")
+        if not alt:
+            return ""
+        try:
+            sized = (
+                float(node.attrs.get("rendered-width", "0")) > 1
+                and float(node.attrs.get("rendered-height", "0")) > 1
+            )
+        except ValueError:
+            return ""
+        if not sized:
+            return ""
+        if not self.options.include_images:
+            # Long alt text describes content; short logos and icons are usually chrome.
+            return f"[Image: {_escape(alt)}]" if len(alt.split()) >= 3 else ""
+        return f"![{_escape(alt)}]({url})" if url else ""
+
+    def _special(self, node: ContentNode) -> str | None:  # noqa: PLR0911 - semantic tag dispatch
+        tag = node.tag
+        if tag == "pre":
+            return "\n\n" + self._code(node) + "\n\n"
+        if tag in {"ul", "ol"}:
+            return "\n" + self._list(node) + "\n"
+        if tag == "table":
+            if is_equation_table(node) and (blocks := equation_blocks(node)) is not None:
+                return blocks
+            return "\n\n" + table(node, self.render) + "\n\n"
+        if tag == "img":
+            return self._image(node)
+        if tag == "input":
+            return "[x] " if "checked" in node.attrs else "[ ] "
+        if tag == "br":
+            return "\n"
+        if tag == "hr":
+            return "\n\n---\n\n"
+        source = (
+            tex(node)
+            if (
+                tag in {"math", "mjx-container"}
+                or "katex" in node.attrs.get("class", "").split()
+                or "data-tex" in node.attrs
+            )
+            else None
+        )
+        if source is not None:
+            block = node.attrs.get("display") in {"block", "true"}
+            return f"\n\n$$\n{source}\n$$\n\n" if block else inline_math(source)
+        return None
+
+    def render(self, node: ContentNode) -> str:  # noqa: PLR0911 - semantic tag dispatch
+        if node.tag == "#text":
+            return _escape(node.text)
+        special = self._special(node)
+        if special is not None:
+            return special
+        text = self.children(node)
+        tag = node.tag
+        if re.fullmatch(r"h[1-6]", tag):
+            return "\n\n" + "#" * int(tag[1]) + " " + " ".join(text.split()) + "\n\n"
+        if tag == "a":
+            url = clean_url(node.attrs.get("href", ""), self.base)
+            if not self.options.include_links or not url or not text.strip():
+                return text
+            return f"[{text.strip()}]({url.replace('(', '%28').replace(')', '%29')})"
+        if tag in {"strong", "b", "dt", "em", "i", "del", "s"}:
+            marker = "**" if tag in {"strong", "b", "dt"} else "~~" if tag in {"del", "s"} else "*"
+            leading = text[: len(text) - len(text.lstrip())]
+            trailing = text[len(text.rstrip()) :]
+            text = leading + marker + text.strip() + marker + trailing if text.strip() else text
+        if tag == "code":
+            # Some syntax highlighters put <pre> inside <code> (article-stripe-idempotency).
+            if any(c.tag == "pre" for c in _walk(node)):
+                return text
+            value = _code_text(node)
+            ticks = "`" * (max((len(m) for m in re.findall(r"`+", value)), default=0) + 1)
+            pad = " " if value.startswith("`") or value.endswith("`") else ""
+            return ticks + pad + value + pad + ticks
+        if tag == "blockquote":
+            return "\n\n" + "\n".join("> " + line for line in _tidy(text).splitlines()) + "\n\n"
+        if tag == "summary":
+            if any(re.fullmatch(r"h[1-6]", c.tag) for c in _walk(node)):
+                return "<summary>\n\n" + text.strip() + "\n\n</summary>\n\n"
+            return "<summary>" + text.strip() + "</summary>\n\n"
+        if tag == "details":
+            return "\n\n<details>\n" + _tidy(text) + "\n</details>\n\n"
+        return "\n\n" + text.strip() + "\n\n" if tag in _CONTAINERS and text.strip() else text
+
+
+def to_markdown(tree: ContentTree, options: ScrapeOptions | None = None) -> str:
+    return _tidy(_Emitter(tree, options or ScrapeOptions()).render(tree.root))

@@ -1,0 +1,57 @@
+"""One observation per actual request; queueing is outside its latency measurement."""
+
+import asyncio
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+import httpx
+
+from hearth.engine.detect import network_kind
+from hearth.policy import PolicyGate
+from hearth.ports import Gatekeeper
+from hearth.request_budget import RequestBudget
+from hearth.request_context import Job, current_job, request_scope
+
+
+@dataclass(frozen=True)
+class RequestFeedback:
+    gate: Gatekeeper
+    url: str
+    budget: RequestBudget | None = None
+    started: float = field(default_factory=time.monotonic)
+    job: Job = field(default_factory=current_job.get)
+
+    def headers(self, headers: Mapping[str, str]) -> None:
+        if isinstance(self.gate, PolicyGate):
+            self.gate.record_cooldown(self.url, headers.get("retry-after"))
+
+    def record(
+        self,
+        status: str,
+        http_status: int | None = None,
+        headers: Mapping[str, str] | None = None,
+        *,
+        latency_s: float | None = None,
+    ) -> None:
+        if isinstance(self.gate, PolicyGate):
+            with request_scope(self.job):
+                self.gate.record_response(
+                    self.url,
+                    status=status,
+                    http_status=http_status,
+                    retry_after=(headers or {}).get("retry-after"),
+                    latency_s=max(
+                        0.001,
+                        latency_s if latency_s is not None else time.monotonic() - self.started,
+                    ),
+                )
+
+    def failure(self, error: BaseException | None) -> None:
+        if isinstance(error, asyncio.CancelledError):
+            if self.budget and self.budget.expired:
+                self.record("timeout")
+        elif isinstance(error, (TimeoutError, httpx.TimeoutException)) or (
+            error is not None and network_kind(str(error)) == "timeout"
+        ):
+            self.record("timeout")

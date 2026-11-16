@@ -1,0 +1,141 @@
+"""Thin HTTP-over-UDS clients; no engine, browser or server imports."""
+
+import asyncio
+from types import TracebackType
+from typing import Self
+
+import httpx
+from pydantic import TypeAdapter, ValidationError
+
+from hearth.config import Settings
+from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
+from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
+from hearth.daemon.paths import paths
+from hearth.daemon.schemas import (
+    BatchRequest,
+    BatchSearchRequest,
+    CrawlRequest,
+    MapRequest,
+    ScrapeRequest,
+    SearchRequest,
+)
+from hearth.models import CrawlResult, Document, Frozen, SearchResponse
+from hearth.policy_files import PolicyError
+
+
+class ServiceError(RuntimeError):
+    pass
+
+
+class ServiceClient:
+    def __init__(self) -> None:
+        self._http = httpx.AsyncClient(
+            transport=BoundedTransport(
+                httpx.AsyncHTTPTransport(uds=str(paths().socket)), MAX_SERVICE_BYTES
+            ),
+            base_url="http://hearth",
+            timeout=130,
+        )
+
+    async def __aenter__(self) -> Self:
+        try:
+            await ensure_running()
+        except BaseException:
+            await self._http.aclose()
+            raise
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        await self._http.aclose()
+
+    async def request(self, method: str, endpoint: str, body: Frozen | None = None) -> object:
+        try:
+            response = await self._request_with_retry(method, endpoint, body)
+            if response.is_error:
+                raise ServiceError(
+                    f"Daemon request failed ({response.status_code}): {response.text[:1000]}"
+                )
+            data: object = response.json()
+            return data
+        except PolicyError:
+            raise
+        except (httpx.HTTPError, ValueError) as exc:
+            raise DaemonUnavailable(f"Daemon connection failed: {type(exc).__name__}") from exc
+
+    async def _request_with_retry(
+        self, method: str, endpoint: str, body: Frozen | None
+    ) -> httpx.Response:
+        payload = body.model_dump(mode="json") if body else None
+        for attempt in range(2):
+            # Long-lived clients can reconnect to a daemon replaced by another policy's client.
+            await ensure_running()
+            expected = (await asyncio.to_thread(Settings)).policy_hash
+            try:
+                response = await self._http.request(
+                    method,
+                    endpoint,
+                    json=payload,
+                    headers={"X-Hearth-Policy": expected},
+                )
+                if response.headers.get("X-Hearth-Policy-Mismatch") == "1" and not attempt:
+                    continue  # Explicit refusal happened before any side effect; safe to retry.
+                return response
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # Only connection establishment is definitely before server execution.
+                # Replaying a lost POST response could duplicate a running crawl.
+                if attempt:
+                    raise
+        raise AssertionError("Retry loop exhausted")
+
+    async def scrape(self, request: ScrapeRequest) -> Document:
+        return Document.model_validate(await self.request("POST", "/v1/scrape", request))
+
+    async def batch(self, request: BatchRequest) -> tuple[Document, ...]:
+        return TypeAdapter(tuple[Document, ...]).validate_python(
+            await self.request("POST", "/v1/batch", request)
+        )
+
+    async def search(self, request: SearchRequest) -> SearchResponse:
+        return SearchResponse.model_validate(await self.request("POST", "/v1/search", request))
+
+    async def search_engines(self) -> tuple[str, ...]:
+        return TypeAdapter(tuple[str, ...]).validate_python(
+            await self.request("GET", "/v1/search/engines")
+        )
+
+    async def batch_search(self, request: BatchSearchRequest) -> tuple[SearchResponse, ...]:
+        return TypeAdapter(tuple[SearchResponse, ...]).validate_python(
+            await self.request("POST", "/v1/batch-search", request)
+        )
+
+    async def map(self, request: MapRequest) -> tuple[str, ...]:
+        return TypeAdapter(tuple[str, ...]).validate_python(
+            await self.request("POST", "/v1/map", request)
+        )
+
+    async def crawl(self, request: CrawlRequest) -> CrawlResult:
+        return CrawlResult.model_validate(await self.request("POST", "/v1/crawl", request))
+
+    async def crawl_status(self, job_id: str) -> CrawlResult:
+        # IDs are generated as UUID hex; refuse path/query injection at this boundary.
+        if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
+            raise ValueError("Invalid crawl job id")
+        return CrawlResult.model_validate(await self.request("GET", f"/v1/jobs/{job_id}"))
+
+
+async def _request_once(method: str, endpoint: str, body: Frozen | None) -> object:
+    async with ServiceClient() as client:
+        return await client.request(method, endpoint, body)
+
+
+def request_sync(method: str, endpoint: str, body: Frozen | None = None) -> object:
+    """CLI boundary: one event loop and one connection for a command."""
+    try:
+        return asyncio.run(_request_once(method, endpoint, body))
+    except ValidationError as exc:
+        raise ServiceError("Invalid daemon response") from exc

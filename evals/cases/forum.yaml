@@ -1,0 +1,185 @@
+- id: forum-hn-dropbox
+  url: https://news.ycombinator.com/item?id=8863
+  category: forum
+  expect: ok
+  needles:
+    - "you can already build such a system yourself quite trivially"
+    - "mounting it locally with curlftpfs, and then using SVN or CVS"
+    - "windows for sure doesn't hide latency well"
+    - "everything's written in python and was designed from the outset to be portable"
+    - "data's stored on s3, and encrypted before storage"
+    - "Most corporate laptops are locked and you can't install anything on them"
+    - "Your Drop Box includes your own Secretary who Files and Photocopies Every Document"
+    - "If you take your laptop offline, modify your image, then modify the same image"
+    - "The Coda guys asked this question nearly 20 years ago"
+  structure:
+    links:
+      - "http://www.aaronsw.com/weblog/lazybackup"
+  notes: "Hacker News thread; all lines are BODY, so no anti-needles. The three tables in the capture are layout tables, so no min_tables."
+- id: forum-hn-books
+  url: https://news.ycombinator.com/item?id=28345952
+  category: forum
+  expect: ok
+  needles:
+    - "I'm 3 years out of college from a Physics Master's, I went into finance"
+    - "your favourite tech based books that I can read on my upcoming holiday"
+    - "It is just a case study after case study of"
+    - "Thinking Fast and Slow is probably one of the greatest books I’ve ever read"
+    - "Most of the books suggested here are rather heavy for a holiday read"
+    - "the books provide good info on best practices in terms of maintaining infrastructure"
+    - "Jaron is a pioneer from the early days of VR"
+    - "opens a new frontier of thinking you might otherwise have never even known existed"
+    - "Dying every day, it's an account of how Nero mentally tortured Seneca"
+  structure:
+    links:
+      - "https://www.goodreads.com/book/show/17255186-the-phoenix-project"
+      - "https://www.goodreads.com/book/show/23463279-designing-data-intensive-applications"
+  notes: "Hacker News thread; all lines are BODY, so no anti-needles. The last comment on the page is only a URL, so the last needle comes from the comment above it. The three tables in the capture are layout tables, so no min_tables."
+- id: forum-hn-sqlite
+  url: https://news.ycombinator.com/item?id=26580614
+  category: forum
+  expect: ok
+  needles:
+    - "SQLite isn't a toy DBMS, it's an extremely capable embedded DBMS"
+    - "Litestream takes a snapshot of the database and then continuously replicates out WAL frames"
+    - "The primary reason for me is that Postgres has stronger default constraints"
+    - "A non-technical user could transfer hosts or backup their data by copying"
+    - "Basically, you can have any number of concurrent readers, but only a single writer"
+    - "SQLite is definitely not a toy DB when it comes to its features"
+    - "It is the most widely deployed DB in the world"
+    - "Like a saw with a loose blade, it can help you cut"
+    - "SQLite is a wonderful tool if properly used"
+  structure:
+    links:
+      - "https://litestream.io/"
+      - "https://antonz.org/sqlite-is-not-a-toy-database/"
+  notes: "Hacker News thread; all lines are BODY, so no anti-needles. The three tables in the capture are layout tables, so no min_tables."
+- id: forum-so-branch-prediction
+  url: https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array
+  category: forum
+  expect: ok
+  needles:
+    - "I thought this might be just a language or compiler anomaly"
+    - "My first thought was that sorting brings the data into the cache"
+    - "You are a blind operator of a junction and you hear a train coming"
+    - "Trains are heavy and have a lot of inertia, so they take forever"
+    - "We get a great speedup when the branch result is unpredictable"
+    - "max2 uses much less code due to the usage of instruction cmovge"
+    - "In a typical x86 processor, the execution of an instruction is divided into"
+    - "With loop interchange, we can safely change this loop to"
+    - "it will always take the true branch since historically all its predictions are correct"
+  notes: "Ground truth is the Stack Exchange API text (question plus top ten answers), all MAIN, so no anti-needles and no structure."
+- id: forum-so-yield
+  url: https://stackoverflow.com/questions/231767/what-does-the-yield-keyword-do-in-python
+  category: forum
+  expect: ok
+  needles:
+    - "who made a great Python library for metric spaces"
+    - "To understand what yield does, you must understand what generators are"
+    - "Generators are iterators, a kind of iterable you can only iterate over once"
+    - "generators can actually be used for many more things, such as implementing coroutines"
+    - "When you request an iterator from a list, it creates a new iterator"
+    - "Generators are iterators because they implement the iterator protocol"
+    - "A function with a yield in it doesn't actually execute at all"
+    - "Brilliant choice of the word yield because both meanings apply"
+    - "I'm not particularly familiar with Python, but I believe it's the same"
+  notes: "Ground truth is the Stack Exchange API text (question plus top ten answers), all MAIN, so no anti-needles and no structure."
+- id: forum-mathse-eigen
+  url: https://math.stackexchange.com/questions/243533/how-to-intuitively-understand-eigenvalue-and-eigenvector
+  category: forum
+  expect: ok
+  needles:
+    - "Eigenvalues and eigenvectors are easy to calculate and the concept is not difficult"
+    - "I know how to induce almost every step form the assumption to the result"
+    - "Eigenpairs are a lot like the roots of a polynomial"
+    - "Each eigenvector is like a skewer which helps to hold the linear transformation"
+    - "These favored vectors are precisely the eigenvectors and the amount by which each"
+    - "Euler studied the rotational motion of a rigid body and discovered the importance"
+    - "Eigenvectors are the directions along which linear transformation occurs only by scaling"
+    - "I recommend you strongly to visit this page"
+    - "The determinant tells you by how much the linear transformation associated with a matrix"
+  notes: "Ground truth is the Stack Exchange API text (question plus its answers), all MAIN, so no anti-needles and no structure. Needles contain no LaTeX."
+- id: forum-github-issue-generics
+  url: https://github.com/golang/go/issues/43651
+  category: forum
+  expect: ok
+  needles:
+    - "We propose adding support for type parameters to Go"
+    - "The new predeclared name any is a type constraint that permits any type"
+    - "Each type parameter has a type constraint, just as each ordinary parameter has"
+    - "What are the plans for amending the standard library to utilize generics?"
+    - "An interface is also a kind of type in Go, and it does not"
+    - "A generic type is just as concretely a set of values, operations, and methods"
+    - "I'm going to lock this issue and close it"
+    - "We won't forget about the implementation without a tracking issue, I promise"
+  anti_needles:
+    - "Navigation Menu"
+    - "Security and quality"
+    - "Footer navigation"
+    - "No one assigned"
+    - "Issue actions"
+  structure:
+    min_code_blocks: 1
+    links:
+      - "https://blog.golang.org/generics-proposal"
+      - "https://golang.org/wiki/Questions"
+  notes: "Many comments in the capture are collapsed as hidden, with a heading and no body, so min_headings is omitted."
+- id: forum-discourse-pep703
+  url: https://discuss.python.org/t/pep-703-making-the-global-interpreter-lock-optional/22606
+  category: forum
+  expect: ok
+  aside_is_content: true
+  needles:
+    - "PEP 683 tries to be compatible with the stable ABI (abi3) and makes some trade-offs to support that"
+    - "my hope is for the two build modes to be temporary"
+    - "nogil needs both biased & deferred reference counting"
+    - "It’s also going to create confusion for users who have no idea"
+    - "I absolutely see libraries opting out of this, at least for a while"
+    - "This would place a huge burden on authors of third-party C-API extensions"
+    - "In CPython Free Lists you mention that freelists will be disabled when building"
+    - "Maybe there should be an explicit section of the PEP to discuss implications"
+    - "Borrowed refs is one hard-to-get-right that PyCXX makes go away"
+    - "are inlining the macro contents so not suitable as is"
+  anti_needles:
+    - "Skip to last reply"
+    - "Skip to top"
+    - "Skip to main content"
+  structure:
+    min_code_blocks: 1
+  notes: "Only the posts loaded at capture time are in the file (about eight with text); the rest are bare post headings, so min_headings is omitted."
+- id: forum-blind-sd-tips
+  url: https://www.teamblind.com/post/System-Design-Interview-Tips-TjSWMiXj
+  category: forum
+  expect: ok
+  needles:
+    - "I’ve read both of Alex Xu’s books and done the Grokking curriculum"
+    - "I’ve also watched Tushar Roy’s videos and System Design Fight Club"
+    - "Here’s a compilation of system design material that I’ve been working on"
+    - "Maybe at Meta find some excuse to build some dashboard or automation infra"
+    - "It makes sense the bar is very high for seniors since you’re paying them"
+    - "Building a web app and the services associated with it helped me get offers"
+    - "Because simple systems tend to meet business needs better than complex ones"
+    - "all the resources you have listed are not enough for senior+ roles"
+  anti_needles:
+    - "Hot in Software Engineering"
+    - "Most Read"
+    - "Community Guidelines"
+    - "Best of Blind"
+    - "Why Blind"
+    - "Hide company name"
+  notes: "Comment boxes in the capture have no usernames in the text flow; text is glued across inline elements, needles stay inside one sentence."
+- id: forum-lobsters-week
+  url: https://lobste.rs/s/maqsgl/what_are_you_doing_this_week
+  category: forum
+  expect: ok
+  needles:
+    - "Keep in mind it’s OK to do nothing at all, too"
+    - "I got completely fed up with the direction of tech and cold quit just"
+    - "I poured everything into Uruky and that grew well over this period"
+    - "Making tent-safe heaters for my unhoused neighbors"
+    - "Gluten-free Oreos are basically identical to regular Oreos"
+    - "Going to see just how far I can push things wrt. not working"
+    - "A service that stores local disk encryption keys and allows unattended retrieval"
+    - "I'd like a second pair of eyes to beta-test this out"
+  anti_needles:
+    - "Moderation Log"

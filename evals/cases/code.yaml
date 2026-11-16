@@ -1,0 +1,164 @@
+- id: code-github-repo-flask
+  url: https://github.com/pallets/flask
+  category: code
+  expect: ok
+  needles:
+    - "Flask is a lightweight WSGI web application framework"
+    - "It is designed to make getting started quick and easy, with the ability"
+    - "Flask offers suggestions, but doesn't enforce any dependencies or project layout"
+    - "It is up to the developer to choose the tools and libraries they want"
+    - "There are many extensions provided by the community that make adding new functionality easy"
+    - "Running on http://127.0.0.1:5000/ (Press CTRL+C to quit)"
+    - "In order to grow the community of contributors and users, and allow the maintainers"
+    - "See our detailed contributing documentation for many ways to contribute"
+    - "fix example typo"
+  anti_needles:
+    - "Navigation Menu"
+    - "Security and quality"
+    - "Footer navigation"
+    - "Repository files navigation"
+    - "GitHub, Inc."
+  structure:
+    min_headings: 11
+    min_code_blocks: 1
+    min_tables: 1
+    links:
+      - "https://werkzeug.palletsprojects.com/"
+      - "https://jinja.palletsprojects.com/"
+  notes: "min_headings uses the 19 headings in content lines (the page JSON counts 22, three of them in chrome). The first code block is glued by the capture, so the code needle is from the second. The table needle is the commit message of a table row, short by nature."
+- id: code-github-blob-globals
+  url: https://github.com/pallets/flask/blob/main/src/flask/globals.py
+  category: code
+  expect: ok
+  needles:
+    - "These subclasses inform type checkers that the proxy objects look like the"
+    - "proxied type along with the _get_current_object method"
+    - "Attempted to use functionality that expected a current application to be set"
+    - "solve this, set up an app context using 'with app.app_context()'"
+    - "documentation on app context for more information"
+    - "Attempted to use functionality that expected an active HTTP request"
+    - "documentation on request context for more information"
+    - "'request_ctx' has merged with 'app_ctx', and will be removed"
+  anti_needles:
+    - "Navigation Menu"
+    - "Security and quality"
+    - "File metadata and controls"
+    - "Breadcrumbs"
+  notes: "Source file page. The capture drops spaces between code tokens (importannotations), so needles are comment and docstring lines and one string literal that keep their spaces. Headings in the capture are repository chrome, so no min_headings."
+- id: code-github-awesome
+  url: https://github.com/sindresorhus/awesome
+  category: code
+  expect: ok
+  needles:
+    - "My open source work is supported by the community"
+    - "Async non-blocking event-driven JavaScript runtime built on Chrome's V8 JavaScript engine"
+    - "Open-source compilers and code analysis APIs for C# and VB.NET languages"
+    - "Vim-fork focused on extensibility and usability"
+    - "Simple and distraction-free desktop environment for Linux"
+    - "Terminal-based AI coding assistant by Anthropic"
+    - "Programmatic media and ad tech for websites"
+    - "Specialized language for matching patterns in text"
+    - "A simple command-line tool to dive into Awesome lists"
+    - "View the latest updates of Awesome lists"
+    - "Remove Yeoman generator suggestion"
+  anti_needles:
+    - "Navigation Menu"
+    - "Security and quality"
+    - "Footer navigation"
+    - "Repository files navigation"
+    - "GitHub, Inc."
+  structure:
+    min_headings: 25
+    min_tables: 1
+  notes: "Link list: the content is link text plus a description. The table needle is a commit message from the file table."
+- id: code-pypi-requests
+  url: https://pypi.org/project/requests/
+  category: code
+  expect: ok
+  needles:
+    - "Requests is a simple, yet elegant, HTTP library"
+    - "Requests allows you to send HTTP/1.1 requests extremely easily"
+    - "no need to manually add query strings to your URLs"
+    - "Requests is one of the most downloaded Python packages today"
+    - "Requests is ready for the demands of building robust and reliable"
+    - "to avoid an error about a bad commit timestamp"
+    - "You can also apply this setting to your global Git config"
+  structure:
+    min_headings: 3
+    min_code_blocks: 2
+    links:
+      - "https://requests.readthedocs.io/"
+  notes: >
+    After a few automated visits pypi.org serves an interactive challenge, so the supported
+    route is the JSON API (https://pypi.org/pypi/<name>/json). Ground truth for this case is
+    that API's project description; it has no page chrome, hence no anti-needles.
+- id: code-crates-serde
+  url: https://crates.io/crates/serde
+  category: code
+  expect: ok
+  needles:
+    - "Serde is a framework for serializing and deserializing Rust data structures efficiently and generically"
+    - "Convert the Point to a JSON string"
+    - "Convert the JSON string back to a Point"
+    - "Serde is one of the most widely used Rust libraries so any place that"
+    - "they tend not to get as many eyes as any of the above"
+    - "Run the following Cargo command in your project directory"
+    - "Or add the following line to your Cargo.toml"
+  anti_needles:
+    - "Rust Foundation"
+    - "The crates.io team"
+    - "Usage Policy"
+    - "Rate Limits"
+    - "Report a bug"
+  structure:
+    min_headings: 6
+    links:
+      - "https://serde.rs/derive.html"
+      - "https://serde.rs/examples.html"
+- id: code-gitlab-readme
+  url: https://gitlab.com/gitlab-org/gitlab/-/blob/master/README.md
+  category: code
+  expect: ok
+  needles:
+    - "The canonical source of GitLab where all development takes place is hosted on GitLab.com"
+    - "If you wish to clone a copy of GitLab without proprietary code"
+    - "Manage Git repositories with fine grained access controls that keep your code secure"
+    - "Perform code reviews and enhance collaboration with merge requests"
+    - "includes extra features that are more useful for organizations"
+    - "The recommended way to install GitLab is with the Omnibus packages"
+    - "we recommend setting up your development environment with the GitLab Development Kit"
+    - "cp config/puma.example.development.rb config/puma.rb"
+    - "Please see Getting help for GitLab on our website"
+    - "Read why our customers choose GitLab"
+  anti_needles:
+    - "Skip to main content"
+    - "Primary navigation"
+    - "Compare revisions"
+    - "Locked files"
+    - "Get free trial"
+  structure:
+    min_headings: 13
+    links:
+      - "https://docs.gitlab.com/install/package/"
+      - "https://gitlab.com/gitlab-org/gitlab-development-kit"
+
+- id: code-npm-express
+  url: https://www.npmjs.com/package/express
+  category: code
+  expect: ok
+  needles:
+    - "Fast, unopinionated, minimalist web framework for Node.js"
+    - "The Express philosophy is to provide small, robust tooling for HTTP servers"
+    - "Express does not force you to use any specific ORM or template engine"
+    - "View system supporting 14+ template engines"
+    - "The Express.js project welcomes all constructive contributions"
+    - "To run the test suite, first install the dependencies"
+    - "console.log('Server is running on http://localhost:3000')"
+  structure:
+    min_headings: 5
+    min_code_blocks: 2
+    links:
+      - "https://expressjs.com/"
+  notes: >
+    npmjs.com serves a Cloudflare challenge to an automated browser, so the supported route
+    is the registry API. Ground truth for this case is the registry's README.

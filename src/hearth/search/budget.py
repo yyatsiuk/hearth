@@ -1,0 +1,99 @@
+"""Bound batch search responses before they cross the daemon transport."""
+
+from hearth.models import BlockInfo, Document, EngineHealth, SearchResponse, SearchResult
+from hearth.output import _slice
+
+QUERY_BUDGET_BYTES = 1_000_000
+DOCUMENT_EXCERPT_CHARS = 6000
+
+
+def _excerpt(doc: Document) -> Document:
+    block = doc.block
+    if block:
+        block = BlockInfo(
+            kind=block.kind[:100], evidence=block.evidence[:500], suggestion=block.suggestion[:500]
+        )
+    markdown, end = _slice(doc.markdown, DOCUMENT_EXCERPT_CHARS, 0)
+    warning = "Document metadata omitted for batch output."
+    if end < len(doc.markdown):
+        warning = f"Document truncated at character {end}; scrape its URL with offset={end}."
+    return Document(
+        url=doc.url,
+        final_url=doc.final_url,
+        status=doc.status,
+        http_status=doc.http_status,
+        title=doc.title[:500] if doc.title else None,
+        markdown=markdown,
+        content_type=doc.content_type,
+        tier=doc.tier,
+        block=block,
+        error=doc.error[:500] if doc.error else None,
+        stats=doc.stats,
+        meta={key: doc.meta[key] for key in ("provider", "credits_used") if key in doc.meta},
+        fetched_at=doc.fetched_at,
+        cached=doc.cached,
+        diagnostics=doc.diagnostics.model_copy(
+            update={
+                "egress": doc.diagnostics.egress[:100],
+                "egress_routes": tuple(route[:100] for route in doc.diagnostics.egress_routes[:10]),
+                "warnings": (
+                    *(w[:300] for w in doc.diagnostics.warnings[:10]),
+                    warning,
+                ),
+            }
+        ),
+    )
+
+
+def _health(response: SearchResponse) -> tuple[EngineHealth, ...]:
+    return tuple(
+        EngineHealth(name=e.name[:100], ok=e.ok, reason=e.reason[:300] if e.reason else None)
+        for e in response.engines[:100]
+    )
+
+
+def bound_batch_response(response: SearchResponse) -> SearchResponse:
+    """Limit each query to 1 MB of UTF-8 JSON, retaining useful content when possible."""
+    if len(response.model_dump_json().encode("utf-8")) <= QUERY_BUDGET_BYTES:
+        return response
+    results = tuple(
+        SearchResult(
+            title=r.title[:500],
+            url=r.url,
+            snippet=r.snippet[:1000],
+            published=r.published[:100] if r.published else None,
+            engines=tuple(engine[:100] for engine in r.engines[:20]),
+            score=r.score,
+            document=(
+                _excerpt(r.document)
+                if r.document and len(r.document.url) <= 8192 and len(r.document.final_url) <= 8192
+                else None
+            ),
+        )
+        for r in response.results[:50]
+        if len(r.url) <= 8192
+    )
+    warnings = (
+        *(w[:300] for w in response.warnings[:10]),
+        "Search results and documents truncated or omitted to fit the batch response budget.",
+    )
+    limited = SearchResponse(
+        query=response.query[:4096],
+        results=results,
+        engines=_health(response),
+        warnings=warnings,
+        cached=response.cached,
+    )
+    if len(limited.model_dump_json().encode("utf-8")) <= QUERY_BUDGET_BYTES:
+        return limited
+    # Pathological escaped text can still exceed the cap; retain summaries and health.
+    return SearchResponse(
+        query=response.query[:4096],
+        results=tuple(
+            SearchResult(title=r.title[:100], url=r.url, snippet=r.snippet[:200])
+            for r in results[:10]
+        ),
+        engines=_health(response)[:20],
+        warnings=warnings,
+        cached=response.cached,
+    )

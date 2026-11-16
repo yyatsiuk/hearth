@@ -1,0 +1,470 @@
+"""Opt-in Firecrawl recovery with bounded responses and conservative credit accounting."""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack, nullcontext
+from datetime import UTC, datetime
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+
+from hearth.egress.transport import RoutedTransport, check_response_peer
+from hearth.fallback.credentials import load_api_key
+from hearth.fallback.credit_usage import Balance, balance_delta, read_balance
+from hearth.fallback.credits import (
+    CreditDispatch,
+    CreditLedger,
+    CreditLedgerError,
+    CreditReservation,
+)
+from hearth.fallback.settings import FirecrawlSettings
+from hearth.models import Document
+from hearth.policy import PolicyGate
+from hearth.ports import DispatchLease, Gatekeeper
+from hearth.request_budget import RequestBudget, current_budget, network_slot
+
+logger = logging.getLogger(__name__)
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+
+
+class _Boundary(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore", strict=True, hide_input_in_errors=True)
+
+
+class _Charges(_Boundary):
+    creditsUsed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+
+class _ChargeData(_Boundary):
+    metadata: _Charges | None = None
+
+
+class _ChargeEnvelope(_Boundary):
+    success: bool | None = None
+    data: _ChargeData | None = None
+
+
+class _Metadata(_Boundary):
+    title: str | None = Field(default=None, max_length=4000)
+    statusCode: int | None = Field(default=None, ge=100, le=599)
+
+
+class _Data(_Boundary):
+    markdown: str | None = None
+    metadata: _Metadata | None = None
+
+
+class _Envelope(_Boundary):
+    success: bool
+    data: _Data | None = None
+
+
+class _ResponseRefused(ValueError):
+    """A bounded response cannot safely be decoded."""
+
+
+class _PolicyRefused(PermissionError):
+    """The API host or target is no longer admitted."""
+
+
+class _PeerRefused(PermissionError):
+    """The API response came from an unapproved connected address."""
+
+
+class _CreditRefused(PermissionError):
+    """Accounting changed while this request was queued."""
+
+
+def _reported_credits(body: bytes) -> int | None:
+    try:
+        parsed = _ChargeEnvelope.model_validate_json(body)
+    except ValidationError:
+        return None
+    credits = parsed.data.metadata.creditsUsed if parsed.data and parsed.data.metadata else None
+    return credits if credits is not None else 0 if parsed.success is False else None
+
+
+def _failed(document: Document, reason: str) -> Document:
+    warning = "Firecrawl fallback: " + reason
+    diagnostics = document.diagnostics.model_copy(
+        update={"warnings": (*document.diagnostics.warnings, warning)}
+    )
+    updates: dict[str, object] = {"diagnostics": diagnostics}
+    if document.block:
+        updates["block"] = document.block.model_copy(
+            update={"suggestion": document.block.suggestion + " " + warning}
+        )
+    else:
+        updates["error"] = (document.error + "; " if document.error else "") + warning
+    return document.model_copy(update=updates)
+
+
+def _recovered(
+    original: Document, status: int, body: bytes, credits: int | None, key: SecretStr
+) -> Document:
+    if credits is None:
+        return _failed(original, "valid credit usage was not reported.")
+    if not 200 <= status < 300:
+        return _failed(original, f"API returned HTTP {status}; reported credits were recorded.")
+    try:
+        envelope = _Envelope.model_validate_json(body)
+    except ValidationError:
+        return _failed(original, "invalid response; reported credits were recorded.")
+    reason = _content_failure(envelope, key)
+    if reason:
+        return _failed(original, reason)
+    data = envelope.data
+    assert data is not None and data.markdown is not None and data.metadata is not None
+    metadata = data.metadata
+    # Engine's package initializer imports this client; defer its shared content helpers.
+    from hearth.engine.detect import detect  # noqa: PLC0415
+    from hearth.engine.documents import stats  # noqa: PLC0415
+
+    # Provider success describes its request, not whether it reached the requested content.
+    verdict = detect(
+        metadata.statusCode,
+        {},
+        original.final_url,
+        metadata.title or "",
+        data.markdown,
+        "",
+        rendered=True,
+    )
+    markdown = data.markdown if verdict.status == "ok" else ""
+    warnings = (*original.diagnostics.warnings, *verdict.warnings)
+    if verdict.status != "ok":
+        warnings += (
+            f"Firecrawl fallback returned {verdict.status}; reported credits were recorded.",
+        )
+    return original.model_copy(
+        update={
+            "status": verdict.status,
+            "tier": "fallback",
+            "http_status": metadata.statusCode,
+            "title": metadata.title,
+            "markdown": markdown,
+            "meta": {"provider": "firecrawl", "credits_used": str(credits)},
+            "stats": stats(markdown),
+            "block": verdict.block,
+            "error": None,
+            "diagnostics": original.diagnostics.model_copy(
+                update={"warnings": tuple(dict.fromkeys(warnings))}
+            ),
+            "links": (),
+            "saved_path": None,
+            "cached": False,
+            "fetched_at": datetime.now(UTC),
+        }
+    )
+
+
+def _content_failure(envelope: _Envelope, key: SecretStr) -> str | None:
+    data = envelope.data
+    if not envelope.success or data is None or data.metadata is None:
+        return "provider did not return a successful document."
+    status = data.metadata.statusCode
+    if status is None or not 200 <= status < 300:
+        return "target did not return a successful HTTP status."
+    if data.markdown is None or not data.markdown.strip():
+        return "provider returned no readable Markdown."
+    if any(key.get_secret_value() in text for text in (data.markdown, data.metadata.title or "")):
+        return "provider returned credential-bearing content; content discarded."
+    return None
+
+
+async def _policy_allows(admit: Callable[[], Awaitable[bool]] | None) -> bool:
+    try:
+        return admit is None or await admit()
+    except Exception:
+        # A supplied policy callback can raise with sensitive context; fail closed, never echo it.
+        logger.warning("Firecrawl policy recheck failed")
+        return False
+
+
+async def _read_response(response: httpx.Response) -> bytes:
+    # Refuse compression before decoding; compressed bytes do not bound expanded content.
+    if response.headers.get("content-encoding", "identity").lower().strip() != "identity":
+        raise _ResponseRefused()
+    body = bytearray()
+    chunks = (
+        response.aiter_bytes(64 * 1024)
+        if response.is_stream_consumed
+        else response.aiter_raw(64 * 1024)
+    )
+    async for chunk in chunks:
+        if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
+            raise _ResponseRefused()
+        body.extend(chunk)
+    return bytes(body)
+
+
+class FirecrawlClient:
+    def __init__(
+        self,
+        settings: FirecrawlSettings,
+        ledger: CreditLedger | None = None,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+        gate: Gatekeeper | None = None,
+    ) -> None:
+        self.settings = settings
+        self.gate = gate
+        if isinstance(gate, PolicyGate):
+            gate.set_service_floor(settings.api_url, 7.5)
+        self.ledger = ledger if ledger is not None else CreditLedger()
+        self._owns_http = http_client is None
+        self._http = http_client or httpx.AsyncClient(
+            follow_redirects=False,
+            trust_env=False,
+            transport=RoutedTransport(gate)
+            if gate is not None
+            else httpx.AsyncHTTPTransport(retries=0),
+        )
+
+    async def recover(
+        self,
+        document: Document,
+        *,
+        timeout_s: float = 30,
+        admit: Callable[[], Awaitable[bool]] | None = None,
+    ) -> Document:
+        if document.status != "blocked":
+            return document
+        if not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("Fallback timeout must be finite and positive")
+        key = await load_api_key(self.settings.credentials)
+        if key is None:
+            return _failed(document, "credentials are unavailable; no request sent.")
+        budget = current_budget.get()
+        with budget.queued() if budget else nullcontext():
+            reservation = await self.ledger.reserve(self.settings.monthly_credit_cap)
+        if reservation is None:
+            return _failed(document, "credit cap reached or credit accounting unavailable.")
+        reported: int | None = 0  # Policy refusal/cancellation before dispatch has known zero cost.
+        result = document
+        sent = False
+        before: Balance | None = None
+        provider_budget = RequestBudget(
+            timeout_s, exclude_queue=bool(budget and budget.exclude_queue)
+        )
+
+        def sending(updated: CreditReservation, dispatched: bool) -> None:
+            nonlocal reported, sent, reservation
+            reservation = updated
+            if dispatched:
+                reported, sent = None, True
+
+        try:
+            async with provider_budget:
+                before = await read_balance(
+                    self._http,
+                    self.settings.api_url,
+                    key,
+                    self.gate,
+                    lambda: _policy_allows(admit),
+                    self.ledger,
+                )
+                status, body = await self._request(
+                    document.final_url, key, timeout_s, admit, sending, reservation
+                )
+                reported = _reported_credits(body)
+                result = _recovered(document, status, body, reported, key)
+        except _PolicyRefused:
+            reported, sent = 0, False
+            result = _failed(document, "policy refused the request after pacing.")
+        except _CreditRefused:
+            reported, sent = 0, False
+            result = _failed(document, "credit cap reached or credit accounting unavailable.")
+        except CreditLedgerError:
+            reason = (
+                "credit accounting unavailable; request usage is unknown."
+                if sent
+                else "credit accounting unavailable; no provider request sent."
+            )
+            result = _failed(document, reason)
+        except _PeerRefused:
+            result = _failed(document, "connected API peer was refused; credit usage is unknown.")
+        except (TimeoutError, httpx.TimeoutException):
+            reason = (
+                "request timeout; no document recovered."
+                if sent
+                else "policy timeout; no provider request sent."
+            )
+            result = _failed(document, reason)
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
+            result = _failed(document, "HTTP request failed; no document recovered.")
+        except _ResponseRefused:
+            result = _failed(
+                document, "response exceeded decoding limits; credit usage is unknown."
+            )
+        finally:
+            result = await self._finish(result, reservation, reported)
+        if sent and reported is None:
+            result = await self._reconcile(result, reservation, before, key, admit)
+        return result.model_copy(
+            update={
+                "diagnostics": result.diagnostics.model_copy(
+                    update={
+                        "attempts": result.diagnostics.attempts + int(sent),
+                        "total_ms": result.diagnostics.total_ms
+                        + int(provider_budget.active_s * 1000),
+                    }
+                )
+            }
+        )
+
+    async def _reconcile(
+        self,
+        document: Document,
+        reservation: CreditReservation,
+        before: Balance | None,
+        key: SecretStr,
+        admit: Callable[[], Awaitable[bool]] | None,
+    ) -> Document:
+        after = (
+            await read_balance(
+                self._http,
+                self.settings.api_url,
+                key,
+                self.gate,
+                lambda: _policy_allows(admit),
+                self.ledger,
+            )
+            if before is not None
+            else None
+        )
+        reconciled = balance_delta(before, after) if before is not None else None
+        if reconciled is None:
+            return _failed(document, "unknown credit usage; reservation counts toward cap.")
+        try:
+            await self.ledger.finish(reservation, max(reservation.credits, reconciled))
+        except CreditLedgerError:
+            return _failed(document, "credit accounting could not be finalized.")
+        return _failed(document, "credit usage reconciled from team balance delta.")
+
+    async def _finish(
+        self, document: Document, reservation: CreditReservation, reported: int | None
+    ) -> Document:
+        try:
+            await self.ledger.finish(reservation, reported)
+        except CreditLedgerError:
+            logger.warning("Firecrawl credit accounting could not be finalized")
+            return _failed(document, "credit accounting could not be finalized.")
+        return document
+
+    async def _request(
+        self,
+        url: str,
+        key: SecretStr,
+        timeout_s: float,
+        admit: Callable[[], Awaitable[bool]] | None,
+        sending: Callable[[CreditReservation, bool], None],
+        reservation: CreditReservation,
+    ) -> tuple[int, bytes]:
+        manager = (
+            network_slot(self.gate, self.settings.api_url)
+            if self.gate is not None
+            else nullcontext(None)
+        )
+        async with manager as lease:
+            if (lease and not lease.admission.allowed) or not await _policy_allows(admit):
+                raise _PolicyRefused()
+            async with AsyncExitStack() as stack:
+                budget = current_budget.get()
+                with budget.queued() if budget else nullcontext():
+                    dispatch = await stack.enter_async_context(self.ledger.dispatch(reservation))
+                return await self._send(url, key, timeout_s, admit, sending, dispatch, lease)
+
+    async def _send(
+        self,
+        url: str,
+        key: SecretStr,
+        timeout_s: float,
+        admit: Callable[[], Awaitable[bool]] | None,
+        sending: Callable[[CreditReservation, bool], None],
+        dispatch: CreditDispatch,
+        lease: DispatchLease | None,
+    ) -> tuple[int, bytes]:
+        async def authorize() -> CreditReservation:
+            if not await _policy_allows(admit):
+                raise _PolicyRefused()
+            updated = await dispatch.authorize(self.settings.monthly_credit_cap)
+            if updated is None:
+                raise _CreditRefused()
+            sending(updated, False)
+            return updated
+
+        async def acknowledge() -> None:
+            await dispatch.started()
+            if lease:
+                await lease.acknowledge()
+
+        traced = False
+        authorized = await authorize()
+
+        async def trace(event: str, info: dict[str, object]) -> None:
+            nonlocal traced, authorized
+            traced = True
+            if event in {
+                "http11.send_request_headers.started",
+                "http2.send_request_headers.started",
+            }:
+                # A slow connection can cross UTC month or outlive another call's billing.
+                authorized = await authorize()
+                sending(authorized, True)
+            elif event in {
+                "http11.send_request_headers.complete",
+                "http2.send_request_headers.complete",
+            }:
+                await acknowledge()
+
+        try:
+            async with self._http.stream(
+                "POST",
+                self.settings.api_url,
+                json={
+                    "url": url,
+                    "formats": ["markdown"],
+                    "onlyMainContent": True,
+                    "storeInCache": False,
+                },
+                headers={
+                    "Authorization": "Bearer " + key.get_secret_value(),
+                    "Accept": "application/json",
+                    "Accept-Encoding": "identity",
+                },
+                follow_redirects=False,
+                timeout=timeout_s,
+                extensions={"trace": trace},
+            ) as response:
+                sending(authorized, True)
+                await acknowledge()  # Custom transports may not emit HTTPX trace events.
+                self._check_peer(response)
+                await self.ledger.defer(response.headers.get("retry-after"))
+                return response.status_code, await _read_response(response)
+        except BaseException:
+            if not traced:
+                # An opaque injected transport cannot prove that a failed attempt was unsent.
+                sending(authorized, True)
+            raise
+
+    def _check_peer(self, response: httpx.Response) -> None:
+        if self.gate is None:
+            return
+        try:
+            check_response_peer(self.gate, response)
+        except PermissionError as exc:
+            raise _PeerRefused() from exc
+
+    async def close(self) -> None:
+        if self._owns_http:
+            await self._http.aclose()
+
+    async def __aenter__(self) -> FirecrawlClient:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()

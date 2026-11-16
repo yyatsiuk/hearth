@@ -1,0 +1,437 @@
+"""Admit Chrome requests before each hop and capture downloads in Chrome's network stack."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+from datetime import UTC, datetime
+from typing import Any, Literal
+from urllib.parse import urljoin, urlsplit, urlunsplit
+
+from playwright.async_api import CDPSession, Error, Page, Route, WebSocketRoute
+from pydantic import BaseModel
+
+from hearth.egress.bridge import ProxyBridge
+from hearth.egress.browser import BrowserRouting
+from hearth.egress.errors import EgressUnavailable
+from hearth.engine.browser import _bounded_close, _finish_cleanup
+from hearth.engine.cdp_targets import Session, TargetGuard
+from hearth.engine.direct import PDF_CAP, TEXT_CAP, RawResource, content_kind
+from hearth.engine.request_feedback import RequestFeedback
+from hearth.models import Document
+from hearth.ports import Admission, DispatchLease, Gatekeeper
+from hearth.request_budget import RequestBudget, network_slot
+from hearth.request_context import current_job, request_scope
+
+log = logging.getLogger(__name__)
+
+
+class _Request(BaseModel):
+    url: str
+
+
+class _Header(BaseModel):
+    name: str
+    value: str
+
+
+class _Paused(BaseModel):
+    requestId: str
+    request: _Request
+    resourceType: str
+    frameId: str
+    responseStatusCode: int | None = None
+    responseHeaders: tuple[_Header, ...] = ()
+    networkId: str | None = None
+    redirectedRequestId: str | None = None
+
+
+class BrowserFetch:
+    def __init__(
+        self,
+        page: Page,
+        gate: Gatekeeper,
+        url: str,
+        *,
+        budget: RequestBudget | None = None,
+        proxy: ProxyBridge | None = None,
+        abort: Callable[[], Awaitable[bool]] | None = None,
+    ) -> None:
+        self.page = page
+        self.gate = gate
+        self._routing = BrowserRouting(gate, proxy)
+        self.url = url
+        self._job = current_job.get()
+        self._budget = budget
+        self._abort = abort
+        self._lease: AbstractAsyncContextManager[DispatchLease] | None = None
+        self._main_admission = asyncio.Lock()
+        self._dispatch: DispatchLease | None = None
+        self._dispatch_network_id: str | None = None
+        self._feedback: RequestFeedback | None = None
+        self._observed = False
+        self._navigation_s: float | None = None
+        self.session: CDPSession | None = None
+        self._browser_session: CDPSession | None = None
+        self.raw: RawResource | None = None
+        self._failure: Exception | None = None
+        self.connected_ip_version: Literal[4, 6] | None = None
+        self.response: tuple[int, dict[str, str]] | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._main_frame = ""
+        self._main_requests: set[str] = set()
+        self._peer_spaces: dict[str, str] = {}
+        self._peer_ready: dict[str, asyncio.Event] = {}
+        self._targets = TargetGuard(self._schedule)
+
+    @property
+    def failure(self) -> Exception | None:
+        if self._failure:
+            return self._failure
+        try:
+            self._routing.check()
+        except EgressUnavailable as exc:
+            return exc
+        return None
+
+    @failure.setter
+    def failure(self, value: Exception | None) -> None:
+        self._failure = value
+
+    @property
+    def closed_child_targets(self) -> int:
+        return self._targets.closed_child_targets
+
+    async def __aenter__(self) -> BrowserFetch:
+        # Context routing also covers requests initiated by out-of-process iframe targets.
+        await self.page.context.route("**/*", self._admit)
+        await self.page.context.route_web_socket("**/*", self._websocket)
+        self.session = await self.page.context.new_cdp_session(self.page)
+        frame_tree = await self.session.send("Page.getFrameTree")
+        self._main_frame = frame_tree["frameTree"]["frame"]["id"]
+        browser = self.page.context.browser
+        assert browser is not None
+        self._browser_session = await browser.new_browser_cdp_session()
+        info = await self.session.send("Target.getTargetInfo")
+        await self._targets.block_shared_workers(
+            self._browser_session, info["targetInfo"]["browserContextId"]
+        )
+        self.session.on("Network.responseReceived", self._response_received)
+        self.session.on("Network.requestWillBeSent", self._request_sent)
+        self.session.on("Network.requestWillBeSentExtraInfo", self._request_extra)
+        self.session.on("Network.responseReceivedExtraInfo", self._response_extra)
+        await self.session.send("Network.enable")
+        self.session.on("Fetch.requestPaused", self._schedule)
+        await self._targets.install(self.session)
+        await self.session.send(
+            "Fetch.enable",
+            {
+                "patterns": [
+                    {"urlPattern": "*", "requestStage": "Request"},
+                    {"urlPattern": "*", "resourceType": "Document", "requestStage": "Response"},
+                ]
+            },
+        )
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        if self._feedback and not self._observed and len(exc) > 1:
+            self._feedback.failure(exc[1] if isinstance(exc[1], BaseException) else None)
+        await _finish_cleanup(self._cleanup())
+
+    async def _cleanup(self) -> None:
+        # Keep admission active until the throwaway context can no longer issue requests.
+        try:
+            closed = await _bounded_close(self.page.context.close(), "fetch context")
+        except Error as error:
+            log.debug("Fetch context close failed: %s", error)
+            closed = False
+        if not closed:
+            closed = self._abort is not None and await self._abort()
+        if not closed:
+            log.error("Browser cleanup unverified; host admission remains held")
+            return
+        try:
+            await _bounded_close(self._targets.close(), "browser targets")
+            if self._tasks:
+                tasks = tuple(self._tasks)
+                for task in tasks:
+                    task.cancel()
+                await _bounded_close(self._join_tasks(tasks), "browser request tasks")
+        finally:
+            await self._release_main()
+        for session in [self.session, self._browser_session]:
+            if session is None:
+                continue
+            try:
+                await _bounded_close(session.detach(), "browser session")
+            except Error as error:
+                log.debug("Fetch session already detached: %s", error)
+
+    async def _join_tasks(self, tasks: tuple[asyncio.Task[None], ...]) -> None:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _check_address(self, response: dict[str, Any]) -> Literal[4, 6] | None:
+        address = response.get("remoteIPAddress")
+        if not address:
+            return None
+        # Chrome reports bracketed IPv6; gates receive an address without transport decoration.
+        address = address.split("%", 1)[0].strip("[]")
+        try:
+            self._routing.check_peer(address, response.get("remotePort"))
+        except (PermissionError, EgressUnavailable) as exc:
+            self.failure = exc
+            self.raw = None
+            return None
+        return 6 if ":" in address else 4
+
+    def _response_received(self, event: dict[str, Any]) -> None:
+        if event.get("frameId") == self._main_frame:
+            version = self._check_address(event["response"])
+            if event.get("type") == "Document":
+                self.connected_ip_version = version
+
+    def _request_sent(self, event: dict[str, Any]) -> None:
+        if event.get("frameId") == self._main_frame:
+            identifier = event["requestId"]
+            self._main_requests.add(identifier)
+            if "redirectResponse" in event:
+                version = self._check_address(event["redirectResponse"])
+                if event.get("type") == "Document":
+                    self.connected_ip_version = version
+                self._peer_spaces.pop(identifier, None)
+                self._peer_ready.pop(identifier, None)
+
+    def _response_extra(self, event: dict[str, Any]) -> None:
+        identifier = event["requestId"]
+        if identifier in self._main_requests:
+            self._peer_spaces[identifier] = event.get("resourceIPAddressSpace", "Unknown")
+            self._peer_ready.setdefault(identifier, asyncio.Event()).set()
+
+    def _request_extra(self, event: dict[str, Any]) -> None:
+        if self._routing.proxy:
+            return  # Relay handoff precedes upstream setup; pace from the origin response.
+        if self._dispatch is not None and event["requestId"] == self._dispatch_network_id:
+            dispatch, self._dispatch = self._dispatch, None
+            task = asyncio.create_task(dispatch.acknowledge())
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _acknowledge_dispatch(self) -> None:
+        dispatch, self._dispatch = self._dispatch, None
+        if dispatch is not None:
+            await dispatch.acknowledge()
+
+    async def _acknowledge_response(self, paused: _Paused) -> None:
+        # ExtraInfo is optional; a response proves handoff even when that event is absent.
+        if paused.responseStatusCode is not None and paused.frameId == self._main_frame:
+            await self._acknowledge_dispatch()
+
+    async def _check_download_peer(self, identifier: str | None, url: str) -> None:
+        if self._routing.proxy:
+            self._routing.check_download_peer(url)
+            return
+        # Intercepted streams never emit responseReceived; ExtraInfo records the connected space.
+        if identifier and identifier not in self._peer_spaces:
+            try:
+                async with asyncio.timeout(1):
+                    await self._peer_ready.setdefault(identifier, asyncio.Event()).wait()
+            except TimeoutError:
+                log.debug("Chrome did not report the download peer address space")
+        space = self._peer_spaces.get(identifier or "", "Unknown")
+        category_address = {"Loopback": "127.0.0.1", "Local": "10.0.0.1", "Unknown": "::"}
+        if space != "Public" and not self.gate.address_allowed(category_address.get(space, "::")):
+            raise PermissionError(f"private_address: connected download address space is {space}")
+
+    async def _websocket(self, route: WebSocketRoute) -> None:
+        parts = urlsplit(route.url)
+        try:
+            admission = await self._routing.admit(
+                urlunsplit(parts._replace(scheme="https" if parts.scheme == "wss" else "http"))
+            )
+        except EgressUnavailable as exc:
+            self.failure = exc
+            await route.close(code=1008, reason="Required egress route unavailable")
+            return
+        if admission.allowed:
+            route.connect_to_server()
+        else:
+            await route.close(code=1008, reason="Connection denied by reader policy")
+
+    async def _admit(self, route: Route) -> None:
+        try:
+            if route.request.is_navigation_request() and route.request.frame.page != self.page:
+                await route.abort("blockedbyclient")
+                return
+            admission = await self._routing.admit(route.request.url)
+            if admission.allowed:
+                await route.continue_()
+            else:
+                if (
+                    route.request.is_navigation_request()
+                    and route.request.frame == self.page.main_frame
+                ):
+                    self.failure = PermissionError(admission.reason or "Browser request denied")
+                await route.abort("blockedbyclient")
+        except EgressUnavailable as exc:
+            self.failure = exc
+            await route.abort("blockedbyclient")
+        except (Error, OSError, ValueError) as exc:
+            log.debug("Browser context request failed (%s)", type(exc).__name__)
+            await route.abort("blockedbyclient")
+
+    def _schedule(self, event: dict[str, Any], session: Session | None = None) -> None:
+        active = session or self.session
+        assert active is not None
+        task = asyncio.create_task(self._handle(event, active))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _handle(self, event: dict[str, Any], session: Session) -> None:
+        # Playwright dispatches events in its own context, not necessarily the scrape's task.
+        with request_scope(self._job):
+            await self._handle_scoped(event, session)
+
+    async def _release_main(self) -> None:
+        self._dispatch = None
+        lease, self._lease = self._lease, None
+        if lease is not None:
+            await lease.__aexit__(None, None, None)
+
+    async def _admit_request(self, paused: _Paused) -> Admission:
+        if paused.resourceType != "Document" or paused.frameId != self._main_frame:
+            return await self.gate.allows(paused.request.url)
+        # A page can start a second main-frame navigation while the first is still being
+        # admitted (meta refresh plus script redirect). Releasing the previous lease, entering
+        # the new one and recording it are one step, so every lease is released explicitly and
+        # a replaced navigation's unacknowledged dispatch cannot hold the host for the next.
+        async with self._main_admission:
+            # Release the prior hop before waiting, including same-host and opposing redirects.
+            await self._release_main()
+            lease = network_slot(self.gate, paused.request.url, budget=self._budget)
+            dispatch = await lease.__aenter__()
+            self._lease = lease
+            admission = dispatch.admission
+            if admission.allowed:
+                self._dispatch = dispatch
+                # Redirects reuse Network IDs and timing; response-stage acknowledgment is
+                # unambiguous.
+                self._dispatch_network_id = (
+                    paused.networkId if paused.redirectedRequestId is None else None
+                )
+                self._feedback = RequestFeedback(self.gate, paused.request.url, self._budget)
+                self._observed = False
+                self._navigation_s = None
+        return admission
+
+    def navigation_done(self) -> None:
+        if self._feedback:
+            self._navigation_s = time.monotonic() - self._feedback.started
+
+    def observe(self, document: Document) -> None:
+        if self._feedback and not self._observed:
+            self._feedback.record(
+                document.status,
+                document.http_status,
+                self.response[1] if self.response else None,
+                latency_s=self._navigation_s,
+            )
+            self._observed = True
+
+    async def _handle_scoped(self, event: dict[str, Any], session: Session) -> None:
+        paused = _Paused.model_validate(event)
+        try:
+            await self._acknowledge_response(paused)
+            if self.failure is not None:
+                raise self.failure
+            if paused.responseStatusCode and 300 <= paused.responseStatusCode < 400:
+                if paused.frameId == self._main_frame and self._feedback:
+                    self._feedback.record(
+                        "ok",
+                        paused.responseStatusCode,
+                        {h.name.lower(): h.value for h in paused.responseHeaders},
+                    )
+                    self._observed = True
+                location = next(
+                    (h.value for h in paused.responseHeaders if h.name.lower() == "location"), None
+                )
+                if location:
+                    admission = await self.gate.allows(urljoin(paused.request.url, location))
+                    if not admission.allowed:
+                        raise PermissionError(admission.reason or "Browser redirect denied")
+            if paused.responseStatusCode is None:
+                if paused.request.url.startswith(("http://", "https://")):
+                    admission = await self._admit_request(paused)
+                    if not admission.allowed:
+                        raise PermissionError(
+                            admission.reason or "Browser request denied by policy"
+                        )
+                elif paused.request.url.startswith(("file:", "ftp:")):
+                    raise PermissionError("Browser request scheme denied")
+            elif paused.frameId == self._main_frame and not 300 <= paused.responseStatusCode < 400:
+                headers = {h.name.lower(): h.value for h in paused.responseHeaders}
+                self.response = (paused.responseStatusCode, headers)
+                kind = content_kind(b"", headers.get("content-type", "text/html"))
+                if (
+                    kind != "html"
+                    or headers.get("content-length") == "0"
+                    or "attachment" in headers.get("content-disposition", "").lower()
+                ):
+                    await self._download(paused, headers)
+                    return
+            await session.send("Fetch.continueRequest", {"requestId": paused.requestId})
+        except (Error, OSError, ValueError) as exc:
+            log.debug("Chrome request failed: %s", exc)
+            # A denied subresource is withheld; only a document failure stops extraction.
+            if paused.resourceType == "Document" and paused.frameId == self._main_frame:
+                self.failure = exc
+            try:
+                await session.send(
+                    "Fetch.failRequest",
+                    {"requestId": paused.requestId, "errorReason": "BlockedByClient"},
+                )
+            except Error as error:
+                log.debug("Request already ended: %s", error)
+
+    async def _download(self, event: _Paused, headers: dict[str, str]) -> None:
+        assert self.session is not None
+        await self._check_download_peer(event.networkId, event.request.url)
+        result = await self.session.send(
+            "Fetch.takeResponseBodyAsStream", {"requestId": event.requestId}
+        )
+        handle = result["stream"]
+        body = bytearray()
+        kind = content_kind(b"", headers.get("content-type", ""))
+        cap = PDF_CAP if kind == "pdf" else TEXT_CAP
+        try:
+            while True:
+                chunk = await self.session.send("IO.read", {"handle": handle, "size": 65536})
+                data = (
+                    base64.b64decode(chunk["data"])
+                    if chunk.get("base64Encoded")
+                    else chunk["data"].encode()
+                )
+                if not body and data.lstrip().startswith(b"%PDF-"):
+                    cap = PDF_CAP
+                if len(body) + len(data) > cap:
+                    raise ValueError(f"Browser response exceeds size cap of {cap} bytes")
+                body.extend(data)
+                if chunk["eof"]:
+                    break
+            self.raw = RawResource(
+                self.url,
+                event.request.url,
+                event.responseStatusCode or 200,
+                headers,
+                bytes(body),
+                datetime.now(UTC),
+            )
+        finally:
+            await self.session.send("IO.close", {"handle": handle})
+        await self.session.send(
+            "Fetch.failRequest", {"requestId": event.requestId, "errorReason": "Aborted"}
+        )

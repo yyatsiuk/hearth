@@ -1,0 +1,109 @@
+- id: text-rfc9110
+  url: https://www.rfc-editor.org/rfc/rfc9110.txt
+  category: text
+  expect: ok
+  needles:
+    - "Julian Reschke (editor)"
+    - "https://greenbytes.de/tech/webdav/"
+    - "This document describes the overall architecture of HTTP,"
+    - "establishes common terminology, and defines aspects of the protocol"
+    - "received public review and has been approved for publication by the"
+    - "introduced in 1995 and published on the Standards Track in 1997"
+    - "Some user agents examine the content and, in certain"
+    - "Although Content-Type is defined as a singleton field, it is"
+    - "for an indication that it is worthwhile to send the content before"
+    - "Conditional GET requests are the most efficient mechanism for HTTP"
+    - "transfers to only those changed during the specified window."
+- id: text-linux-readme
+  url: https://raw.githubusercontent.com/torvalds/linux/master/README
+  category: text
+  expect: ok
+  needles:
+    - "The Linux kernel is the core of any Linux operating system. It manages hardware,"
+    - "system resources, and provides the fundamental services for all other software."
+    - "Documentation can be built with make htmldocs or viewed online at:"
+    - "Welcome! Start your kernel development journey here:"
+    - "Explore the kernel's architecture and internals:"
+    - "Configure, tune, and troubleshoot Linux systems:"
+    - "and the Developer Certificate of Origin that all AI tools must comply with."
+    - "Package and distribute the kernel:"
+- id: text-flask-pyproject
+  url: https://raw.githubusercontent.com/pallets/flask/main/pyproject.toml
+  category: text
+  expect: ok
+  needles:
+    - "description = \"A simple framework for building complex web applications.\""
+    - "license = \"BSD-3-Clause\""
+    - "email = \"contact@palletsprojects.com\""
+    - "Topic :: Internet :: WWW/HTTP :: Dynamic Content"
+    - "Topic :: Software Development :: Libraries :: Application Frameworks"
+    - "\"pallets-sphinx-themes\","
+    - "\"sphinxcontrib-log-cabinet\","
+    - "Documentation = \"https://flask.palletsprojects.com/\""
+- id: text-flask-readme-md
+  url: https://raw.githubusercontent.com/pallets/flask/main/README.md
+  category: text
+  expect: ok
+  needles:
+    - "to make getting started quick and easy, with the ability to scale up to"
+    - "complex applications. It began as a simple wrapper around"
+    - "Flask offers suggestions, but doesn't enforce any dependencies or"
+    - "project layout. It is up to the developer to choose the tools and"
+    - "libraries they want to use. There are many extensions provided by the"
+    - "The Pallets organization develops and supports Flask and the libraries"
+    - "contribute, including reporting issues, requesting features, asking or answering"
+- id: text-json-github-api
+  url: https://api.github.com/repos/python/cpython
+  category: text
+  expect: ok
+  needles:
+    - "The Python programming language"
+    - "https://api.github.com/repos/python/cpython/forks"
+    - "https://api.github.com/repos/python/cpython/tags"
+    - "https://github.com/python/cpython.git"
+    - "https://www.python.org"
+    - "python/cpython"
+  notes: >
+    Needles are bare values, so a reader may return the JSON as served or pretty-printed.
+
+- id: text-xml-maven-pom
+  url: https://raw.githubusercontent.com/apache/maven/master/pom.xml
+  category: text
+  expect: ok
+  needles:
+    - "Licensed to the Apache Software Foundation (ASF) under one"
+    - "<description>Maven is a software build management and"
+    - "comprehension tool. Based on the concept of a project object model:"
+    - "<name>Stuart McCulloch</name>"
+    - "<connection>scm:git:https://gitbox.apache.org/repos/asf/maven.git</connection>"
+    - "<url>https://github.com/apache/maven/issues</url>"
+    - "<id>ensure-no-sonatype-cipher-and-sec-dispatcher</id>"
+    - "<name>lifecycle.maven-war-plugin</name>"
+- id: text-gutenberg-pride
+  url: https://www.gutenberg.org/cache/epub/1342/pg1342.txt
+  category: text
+  expect: ok
+  needles:
+    - "her into Derbyshire, had been the means of uniting them."
+    - "Most people start at our website which has the main PG search"
+    - "most other parts of the world at no cost and with almost no restrictions"
+    - "regular enough for Fielding; hardly a character, hardly an incident"
+    - "It is a truth universally acknowledged, that a single man in possession"
+    - "Elizabeth was chiefly struck with his extraordinary deference for Lady"
+    - "reverse. There is a mixture of servility and self-importance in his"
+    - "Meryton to disappoint all the young ladies in the country. Let Wickham"
+    - "Mr. Collins returned into Hertfordshire soon after it had been quitted"
+    - "ungracious and reluctant good wishes, and sincerely affected herself,"
+- id: text-csv-country-codes
+  url: https://raw.githubusercontent.com/datasets/country-codes/master/data/country-codes.csv
+  category: text
+  expect: ok
+  needles:
+    - "FIFA,Dial,ISO3166-1-Alpha-3,MARC,is_independent,ISO3166-1-numeric,GAUL,FIPS,WMO"
+    - "AFG,93,AFG,af,Yes,4,1,AF,AF,AF,AFG,AFG,AFG"
+    - "ALB,355,ALB,aa,Yes,8,3,AL,AB,AL,ALB,ALB,AL"
+    - "CYP,357,CYP,cy,Yes,196,64,CY,CY,CY,CYP,CYP,CY"
+    - "KEN,254,KEN,ke,Yes,404,133,KE,KN,KE,KEN,KEN,EAK"
+    - "QAT,974,QAT,qa,Yes,634,201,QA,QT,QA,QAT,QAT,Q"
+    - "KOR,82,KOR,ko,Yes,410,202,KS,KO,KR,KOR,KOR,ROK"
+    - "ZIM,263,ZWE,rh,Yes,716,271,ZI,ZW,ZW,ZWE,ZIM,ZW"

@@ -1,0 +1,314 @@
+# Configuration and behaviour reference
+
+The [README](../README.md) covers installation and everyday use. This page is the
+reference: every setting, how output files are written, how crawls and searches pace
+themselves, the host policy, egress routes, the optional Firecrawl recovery, and the
+daemon. [DESIGN.md](DESIGN.md) explains why each choice was made.
+
+## Settings
+
+Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated instance.
+Settings are read in this order: constructor arguments, `HEARTH_*` environment variables,
+`$HEARTH_HOME/config.toml`, then the defaults below. Nested environment keys use `__`, for
+example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`. Run `hearth daemon stop` after
+changing configuration; the next call starts a daemon with the new settings.
+
+```toml
+[browser]
+mode = "auto"                 # auto | hidden | headless (auto: hidden on macOS, else headless)
+# chrome_app = "/Applications/Google Chrome.app"  # optional explicit location
+max_tabs = 8
+idle_close_s = 0              # close the owned Chrome when the last operation ends
+viewport_width = 1280
+viewport_height = 900
+
+[settle]
+max_s = 8.0
+challenge_max_s = 15.0
+sample_ms = 250
+stable_samples = 3
+scroll_max_steps = 12
+scroll_max_s = 4.0
+
+[cache]
+ttl_html_s = 86400
+ttl_file_s = 604800
+ttl_blocked_s = 600
+ttl_search_s = 900
+max_bytes = 314572800
+
+[crawl]
+workers = 8
+max_host_concurrency = 4
+min_host_interval_s = 0.25
+
+[routing]
+scrape = "direct"
+batch = "direct"
+crawl = "direct"
+eval = "direct"
+
+[fallback.firecrawl]
+enabled = false
+credentials = "firecrawl-cli"
+monthly_credit_cap = 200
+
+[search]
+searxng_url = "http://127.0.0.1:8081"
+timeout_s = 15.0
+min_interval_s = 2.0
+cjk_engines = ""              # empty: CJK queries use the default engines
+
+[output]
+default_max_chars = 30000
+extra_roots = []
+
+[library]
+max_bytes = 2147483648        # mirrors are evicted least recently searched first
+default_limit = 200
+default_depth = 3
+
+[policy_defaults]
+# Uncomment to make these values hard caps for bulk jobs too.
+# default_min_interval_s = 1.0
+default_jitter_s = 0.5
+# default_max_concurrency = 2
+allow_private_hosts = false
+
+[daemon]
+idle_exit_s = 1800
+log_max_bytes = 10485760
+log_backups = 3
+
+# Optional site API credentials. Reddit refuses anonymous clients, so Reddit threads
+# need an app's client id and secret; the others only raise API rate limits.
+[adapters.reddit]
+# client_id = "..."
+# client_secret = "..."       # or HEARTH_ADAPTERS__REDDIT__CLIENT_SECRET
+[adapters.github]
+# token_env = "GITHUB_TOKEN"  # the name of an environment variable holding a token
+[adapters.stackexchange]
+# api_key = "..."
+
+# Optional host policy: the longest matching host wins, including subdomains.
+# [[policy]]
+# host = "example-forum.com"
+# deny = false
+# deny_subdomains = ["api", "trpc"]
+# min_interval_s = 10.0
+# max_concurrency = 1
+# retry_on_block = false
+# fallback = false
+# egress = "direct"             # optional fixed route; machine pins take precedence
+# note = "Use the dedicated tool for this site."
+```
+
+Chrome is found in `/Applications` or `~/Applications` on macOS. For another location set
+`[browser] chrome_app` to an absolute `.app` or executable path. An invalid explicit path
+fails instead of silently selecting another browser.
+
+## Host policy
+
+`[[policy]]` tables in `config.toml` set per-host rules. A second layer of machine
+restrictions lives in `~/.config/hearth/policy.toml` (or the file named by
+`HEARTH_POLICY_FILE`) and contains only `[[policy]]` tables. Every hearth process loads it,
+even one with a temporary `HEARTH_HOME`, so it is the place for rules that must always
+hold, such as never touching a site's API subdomain. The default file is optional; an
+explicit `HEARTH_POLICY_FILE` must exist. Unreadable or malformed policies stop startup.
+Use bare hostnames (or IP literals) and single subdomain labels such as `api`, without
+schemes, wildcards, ports or dotted subdomains.
+
+Matching machine rules combine with the most specific home rule: any deny or denied
+subdomain wins, intervals take the larger value, concurrency takes the smaller value, and
+`retry_on_block = false` or `fallback = false` wins. Home rules and settings overrides
+cannot relax machine restrictions. A running daemon reloads changed policy files before
+admitting a request and fails closed until an invalid change is repaired. `hearth doctor`
+prints the loaded rule counts, file paths and content hashes of both layers.
+
+URLs are normalised: tracking query fields and fragments are removed, other query bytes
+keep their order. The private-network guard checks literal addresses and every DNS answer,
+including IPv4-mapped IPv6. Private, loopback, CGNAT, link-local, unspecified, multicast
+and reserved addresses are refused unless `allow_private_hosts` is set. Connections are
+pinned to the admitted IPs while keeping the original Host header and TLS identity, so a
+second DNS lookup cannot bypass admission.
+
+## Output files
+
+`scrape` and `outline` return at most `default_max_chars` characters per call. A truncated
+result says so at the top and bottom and gives the next `offset`. Follow the returned
+offset: it can be earlier than the requested budget, to keep paragraphs and lines whole.
+Code fences are closed and reopened at slice boundaries. Untrusted-content delimiters
+carry a fresh random token on every response.
+
+`save_to` (MCP), `-o` (CLI) and `out_dir` may write inside the client's working directory,
+the system temp directories, `$HEARTH_HOME/out` and any `[output] extra_roots`. Symlinks are
+resolved, files are created through directory descriptors so a symlink cannot redirect
+them, and final file symlinks are not followed. MCP paths may not contain hidden
+components, and `save_to` requires `.md`, `.markdown`, `.txt` or `.json`. Existing files are
+kept by default. Crawl and batch output reserves `index.json` and `index.md` before fetching;
+reusing a directory requires the CLI's `--overwrite` (MCP cannot overwrite). Successful pages
+are numbered Markdown files with front matter; failed pages appear only in the indexes.
+
+## Cache
+
+Only successful, non-thin documents and short-lived block results are cached. Files get the
+longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Search results are
+keyed by every search option; empty, degraded or warning-bearing responses are not stored.
+SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl
+results never outlive the HTML TTL and keep their provider attribution on cache hits.
+
+## Crawl and batch
+
+Crawling is breadth-first. The seed page is always read to find links, even when an
+include glob only selects its children; exclude globs and robots rules still apply to it.
+Up to eight workers fetch concurrently. Filenames follow discovery order, and the index
+and progress update as each page finishes. A failed page is recorded while the rest
+continue, and a crawl never fetches more than its limit. "Same site" means the exact
+hostname and non-default port of the first page's final URL; HTTP and HTTPS are equivalent.
+
+Sitemap indexes are limited to 20 files and 50,000 URLs, with bounded compressed and
+decompressed sizes. Robots redirects may cross hosts (up to five), with policy checked at
+every hop. A robots 4xx response permits crawling; 5xx or a transport failure prevents it
+and appears as an error entry. Wildcards, `$` anchors, longest match and allow-on-tie are
+supported. `Crawl-delay` sets a pacing floor for crawl and batch jobs.
+
+Crawl and batch share an adaptive throttle in the daemon: two concurrent requests and
+0.5 s between starts per host at first, rising after stable ten-response windows to four
+requests and 0.25 s. HTTP 429 or 503, blocked responses, timeouts or a median latency rise
+over 50% halve concurrency and double the interval. `Retry-After` applies across jobs.
+Host policy limits remain hard caps. Single scrapes keep their ordinary pacing and ignore
+robots. Waiting for a host slot does not consume the page's fetch timeout.
+
+Crawls running longer than 100 seconds return a job id; poll `crawl_status` (MCP) or
+`hearth crawl-status` (CLI). Jobs live in daemon memory, expire one hour after completion,
+and end if the daemon stops.
+
+## Search
+
+Search goes to a local SearXNG container (`compose.yaml`, settings in
+`searxng/settings.yml`). Every response lists the engines asked and the reasons any
+failed; a search with at least half its engines failing carries a visible warning. Results
+are canonicalised, deduplicated and sorted by score. `site` restrictions are enforced by
+hearth as well as passed to the engines, because some engines ignore them. Queries use the
+enabled engines in their category; set `cjk_engines` to send queries written in Chinese,
+Japanese or Korean script to a different set (for example the Chinese engines `quark` and
+`360search`, which are configured but off).
+
+`batch_search` accepts 1–10 queries with shared options and returns results in input order.
+Single and batch calls share at most two backend requests in flight and `min_interval_s`
+between query starts. A batch has a 110-second deadline: finished results are kept and
+unfinished queries report a timeout. Rendered batch output is capped at 60,000 characters.
+`scrape_top` (`--scrape` in the CLI) reads the first results with the normal reader.
+
+Which engines answer depends on the network: an engine that serves one connection can
+show a CAPTCHA to another. `hearth doctor` probes each enabled engine. SearXNG bans a
+failing engine for 30 s per consecutive failure, up to 15 minutes, and suspends one that
+refuses outright (HTTP 403 or 429) for 3 minutes, or an hour after a CAPTCHA, so a blocked
+engine stops costing time on every query. A suspended engine is still listed as failed in
+each response until it is back.
+
+### Engines
+
+Five general engines are on: Yahoo, DuckDuckGo (its main site), Swisscows, Yandex and
+Naver. They do not search one shared web: Yahoo, DuckDuckGo and much of Swisscows serve
+Bing's index, while Yandex and Naver crawl their own, so a page missing from one index can
+still be found. `searxng/settings.yml` records the measurement behind the list.
+
+Brave is configured but off. It has its own index, but from the connection the list was
+measured on its public site answered one query and refused the next, so it spent nearly all
+its time suspended. Enable it in `searxng/settings.yml` if `hearth doctor` shows it answering
+on your network. Brave's paid Search API (SearXNG's `braveapi` engine, with a key) is the
+dependable way to add its index.
+
+Naver is read through SearXNG's generic `xpath` engine, not its built-in `naver` engine,
+which returned the site's front page in place of the page's own link for almost half its
+results.
+
+Google is off. Its results pages have required JavaScript since January 2025; SearXNG's
+workaround fetches an old feature-phone layout with a spoofed browser identity, and Google
+refuses it with HTTP 403 from many home connections. Google's Custom Search JSON API is
+closed to new customers and ends on 1 January 2027, and the SERP APIs that sell Google
+results scrape them. Startpage, which shows Google results, now answers automated requests
+with a proof-of-work challenge.
+
+To compare engine mixes before changing the list, run the eval against your SearXNG with
+`--engines`:
+
+```bash
+uv run python evals/tools/search_eval.py --engines "yahoo,duckduckgo web,yandex"
+```
+
+SearXNG queries each engine the way a browser does, with a browser user agent and TLS
+fingerprint, as metasearch engines generally do. That applies to search only; page reads
+use your real Chrome unmodified.
+
+## Egress routes
+
+`direct` always exists. A named HTTP, HTTPS or SOCKS5 proxy can be added and selected per
+job:
+
+```toml
+[egress.office]
+proxy = "socks5://proxy.example.net:1080"
+credentials = "keychain:hearth-office-proxy"   # macOS Keychain generic password
+
+[routing]
+scrape = "direct"
+batch = "office"
+crawl = "office"
+```
+
+The Keychain item holds the proxy username in **Account** and the password in
+**Password**; credential values never go in config, commands or logs. A host rule's
+`egress` overrides the job default, and a matching machine pin overrides home rules.
+Unknown routes, unavailable proxies and rejected credentials return `egress_unavailable`,
+never a direct retry. Diagnostics name every route a read used. Cached results keep their
+routes and are partitioned by routing configuration.
+
+Routing covers Chrome navigation and subresources, direct reads, adapters, robots,
+sitemaps and provider API calls. SearXNG traffic leaves its container and is outside this
+setting. A daemon-owned loopback relay lets Chrome use authenticated SOCKS5 and applies
+destination pins; HTTPS stays encrypted through CONNECT, with no TLS interception. There is
+no route rotation.
+
+## Firecrawl recovery (optional)
+
+Set `[fallback.firecrawl] enabled = true` to send eligible `blocked` pages to Firecrawl.
+MCP `scrape` and `batch_scrape` accept `fallback: true` or `false`, and CLI `scrape` and
+`batch-scrape` accept `--fallback` or `--no-fallback`, per call; without them config
+decides. A paid read never starts with less than 15 s of the request's time left, because
+a call cut off by the deadline is charged and returns nothing. A host deny,
+`retry_on_block = false` or `fallback = false` always prevents the handoff. Login walls,
+consent walls, missing pages, errors and unsupported content never trigger it, and private
+addresses are always refused. The checks cover the original and final URL and run again
+after waiting for a provider slot.
+
+Credentials are references, never inline values: `firecrawl-cli` reads `apiKey` from the
+Firecrawl CLI's credentials file (`~/Library/Application Support/firecrawl-cli/credentials.json`),
+`env:NAME` reads an environment variable, and `keychain:SERVICE` reads a macOS
+generic-password item. Keys never reach documents, cache, logs or diagnostics. The request
+body contains only `url`, `formats=["markdown"]`, `onlyMainContent=true` and
+`storeInCache=false`. `api_url` can point at a self-hosted HTTPS endpoint.
+
+Paid calls are spaced at least 7.5 seconds apart. The cache database records each call's
+reported `metadata.creditsUsed` by UTC month, including charges on unsuccessful responses.
+Reservations stop concurrent calls from spending the same allowance. When a charge cannot
+be established, the call counts toward the cap at its estimate; it is never reported as
+zero. `hearth stats` and `hearth doctor` show used credits, reservations and the cap.
+Clearing the cache does not erase the ledger. A recovered page's header reads
+`via firecrawl (fallback, N credits)`.
+
+## Daemon and logs
+
+CLI and MCP clients talk to one daemon over `$HEARTH_HOME/run/hearthd-<hash8>.sock`
+(mode 0600, in a 0700 directory). The hash identifies the installed package, so two
+checkouts run separate daemons. When `HEARTH_HOME` is too deep for a Unix socket path
+(104 bytes on macOS), only the socket moves to `/tmp/hearth-<uid>/`, a directory hearth
+refuses to use unless the current user owns it. Clients coordinate startup with `flock`,
+and a package or version change restarts the daemon on the next call. The daemon exits
+after `idle_exit_s` without requests, once active requests and crawl jobs finish.
+
+Logs rotate at `$HEARTH_HOME/logs/hearthd.jsonl`. Request rows hold operation, host, tier,
+outcome, block kind, elapsed time, word count and cache state; never page content or URL
+query strings. Process stderr goes to `logs/hearthd-<hash8>.stderr.log`. All log files are
+mode 0600. `hearth stats --days 7` summarises them.

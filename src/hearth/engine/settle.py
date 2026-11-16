@@ -1,0 +1,302 @@
+"""Bounded content quiescence; timing decisions are independent of Playwright."""
+
+import asyncio
+import time
+from dataclasses import dataclass, field, replace
+
+from playwright.async_api import Page
+
+from hearth.config import SettleSettings
+from hearth.engine.scroll_activity import ScrollActivity
+from hearth.engine.snapshot_articles import ArticleHistory
+from hearth.engine.visibility import RevealTracker
+from hearth.models import Mode
+
+
+@dataclass(frozen=True, slots=True)
+class Sample:
+    length: int
+    ready_state: str
+    is_interstitial: bool
+    elapsed: float
+    is_pending: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SettleState:
+    length: int | None = None
+    stable: int = 0
+    done: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SettleResult:
+    elapsed_ms: int
+    visible_nodes: frozenset[int]
+    articles: ArticleHistory = field(default_factory=ArticleHistory)
+    scroll_ms: int = 0
+
+
+def advance(state: SettleState, sample: Sample, settings: SettleSettings) -> SettleState:
+    stable = (
+        state.stable + 1
+        if (
+            state.length is not None
+            and abs(sample.length - state.length) <= max(1, state.length * 0.01)
+        )
+        else 1
+    )
+    cap = settings.challenge_max_s if sample.is_interstitial else settings.max_s
+    ready = sample.ready_state == "complete" or sample.elapsed >= 2.5
+    done = sample.elapsed >= cap or (
+        not sample.is_interstitial
+        and not sample.is_pending
+        and ready
+        and stable >= settings.stable_samples
+    )
+    return SettleState(sample.length, stable, done)
+
+
+_SAMPLE = """() => {
+    const text = document.body?.innerText || '';
+    const isDisplayed = element => {
+        for (let parent = element; parent; parent = parent.parentElement) {
+            const style = getComputedStyle(parent);
+            if (style.display === 'none' || style.visibility !== 'visible'
+                || Number(style.opacity) === 0 || style.contentVisibility === 'hidden') {
+                return false;
+            }
+        }
+        return true;
+    };
+    const main = [...document.querySelectorAll('main,[role="main"]')].find(isDisplayed) || null;
+    const root = main || document.body;
+    // Loading may continue after an SPA replaces its accessible spinner with an empty main.
+    const hasReadableText = element => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let node;
+        while ((node = walker.nextNode())) {
+            // Breadcrumbs and surrounding chrome can precede the article (W&B LayerNorm eval).
+            if (!/[\\p{L}\\p{N}]/u.test(node.textContent)
+                || node.parentElement.closest('a,nav,header,footer,[role="navigation"],'
+                    + '[role="banner"],[role="contentinfo"]')) continue;
+            range.selectNodeContents(node);
+            const bounds = range.getBoundingClientRect();
+            if (!bounds.width || !bounds.height) continue;
+            if (isDisplayed(node.parentElement)) return true;
+        }
+        return false;
+    };
+    const selector = '[aria-busy="true"],[role="progressbar"]:not([aria-valuenow]),'
+        + 'progress:not([value])';
+    const indicators = root ? [root, ...root.querySelectorAll(selector)] : [];
+    const loading = indicators.some(element => element.matches(selector)
+        && element.getClientRects().length > 0
+        && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
+    return {length: text.length, ready: document.readyState,
+        height: document.documentElement.scrollHeight, viewport: innerHeight,
+        // Lazy syntax editors may still show only a prompt after scrolling (Stripe article).
+        pendingCode: root && [...root.querySelectorAll('pre')].some(element =>
+            isDisplayed(element) && element.textContent.trim().length > 0
+            && /^[\\s~$>#_]*$/.test(element.textContent)),
+        // Tall sections with sparse text can be heading/skeleton placeholders (review fixture).
+        // Reuse the bounded grace for reserved space, including sections already passed.
+        pendingSections: root && [...root.querySelectorAll('section')].some(element => {
+            if (!isDisplayed(element)) return false;
+            const bounds = element.getBoundingClientRect();
+            return bounds.width > 0 && bounds.height >= innerHeight / 2
+                && bounds.top < innerHeight
+                && element.innerText.trim().length < bounds.height / 10;
+        }),
+        // A navigation can commit its head before the parser has received any body.
+        pending: document.body === null || loading || (main !== null && !hasReadableText(main))
+            || /^(loading[.\u2026]*|please wait[.\u2026]*)$/i.test(text.trim()),
+        challenge: /just a moment|checking your browser|verifying you are human/i
+            .test(document.title)
+    };
+}"""
+
+_VIRTUAL_STREAM = """() => {
+    const articles = [...document.querySelectorAll('article[id]')];
+    if (articles.length < 2) return false;
+    const prefixes = new Set(articles.map(element => element.id.replace(/\\d+$/, '')));
+    // Numbered heading-only placeholders identify a cloaked thread (Discourse PEP 703).
+    return [...document.querySelectorAll('[id]')].some(element => {
+        if (element.tagName === 'ARTICLE' || !/\\d+$/.test(element.id)
+            || !prefixes.has(element.id.replace(/\\d+$/, ''))) return false;
+        const headings = [...element.querySelectorAll('h1,h2,h3,h4,h5,h6')];
+        return headings.length && element.textContent.trim()
+            === headings.map(heading => heading.textContent.trim()).join('').trim();
+    });
+}"""
+
+
+async def _quiesce(
+    page: Page,
+    settings: SettleSettings,
+    deadline: float,
+    *,
+    wait_for_code: bool = False,
+    activity: ScrollActivity | None = None,
+    before_scroll: bool = False,
+) -> None:
+    start = time.monotonic()
+    state = SettleState()
+    # One fewer stable sample suffices on either side of a scroll pass, never both unobserved:
+    # - before it, for a loaded page that will be scrolled, because the final quiescence
+    #   repeats the window and holds 600 ms after any growth the pass causes;
+    # - after it, when the whole pass was inert (no request, text or height change, or
+    #   placeholder section), so the page has already been still since the pre-scroll sample.
+    early = max(2, settings.stable_samples - 1)
+    while not state.done and time.monotonic() < deadline:
+        data = await page.evaluate(_SAMPLE)
+        scroll_pending = activity is not None and activity.pending(
+            data["length"], data["height"], data["pendingSections"]
+        )
+        pending = (
+            data.get("pending", False)
+            or (wait_for_code and data.get("pendingCode", False))
+            or scroll_pending
+        )
+        state = advance(
+            state,
+            Sample(
+                data["length"],
+                data["ready"],
+                data["challenge"],
+                time.monotonic() - start,
+                is_pending=pending,
+            ),
+            settings,
+        )
+        # Empty shells get a brief grace; explicit loading indicators use the full bounded wait.
+        if not data["length"] and time.monotonic() - start < min(2.5, settings.max_s):
+            state = SettleState(state.length, state.stable, False)
+        elif (
+            state.stable >= early
+            and data["ready"] == "complete"
+            and not data["challenge"]
+            and not pending
+            and (
+                (before_scroll and data["height"] > data["viewport"])
+                or (activity is not None and activity.inert)
+            )
+        ):
+            state = SettleState(state.length, state.stable, True)
+        if not state.done:
+            # Sample promptly while loading too; readiness and all loading graces still gate exit.
+            interval = settings.sample_ms / 1000
+            if not data["challenge"]:
+                interval = min(interval, 0.1)
+            await asyncio.sleep(min(interval, max(0, deadline - time.monotonic())))
+
+
+_STEP = """timeout => new Promise(resolve => {
+    // Smooth CSS scrolling can keep the pass from reaching later viewports.
+    window.scrollBy({top: innerHeight, behavior: 'instant'});
+    const atBottom = () => scrollY + innerHeight >= document.documentElement.scrollHeight;
+    const before = atBottom();
+    // Loading another page of a thread can move the bottom after the scroll event.
+    const done = () => resolve(before && atBottom());
+    const timer = setTimeout(done, timeout);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); done(); }));
+})"""
+
+
+async def _render_scroll(page: Page, deadline: float) -> None:
+    # Two frames let scroll handlers and intersection observers paint without a fixed pause.
+    # The timer bounds waiting if a hidden document does not receive animation frames.
+    await page.evaluate(
+        """timeout => new Promise(resolve => {
+            const timer = setTimeout(resolve, timeout);
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                clearTimeout(timer); resolve();
+            }));
+        })""",
+        min(100, max(0, (deadline - time.monotonic()) * 1000)),
+    )
+
+
+async def settle(
+    page: Page,
+    settings: SettleSettings,
+    *,
+    deadline: float,
+    wait_for: str | None = None,
+    mode: Mode = "main",
+) -> SettleResult:
+    start = time.monotonic()
+    if wait_for:
+        await page.wait_for_selector(
+            wait_for, timeout=max(1, (deadline - start) * 1000), state="attached"
+        )
+    await _quiesce(page, settings, deadline, before_scroll=True)
+    taller = await page.evaluate("() => document.documentElement.scrollHeight > innerHeight")
+    if not taller:
+        return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
+    scroll_start = time.monotonic()
+    before = await page.evaluate(_SAMPLE)
+    with ScrollActivity(page, before["length"], before["height"]) as activity:
+        return await _scroll(page, settings, deadline, mode, start, scroll_start, activity)
+
+
+async def _scroll(
+    page: Page,
+    settings: SettleSettings,
+    deadline: float,
+    mode: Mode,
+    start: float,
+    scroll_start: float,
+    activity: ScrollActivity,
+) -> SettleResult:
+    virtual = await page.evaluate(_VIRTUAL_STREAM)
+    scroll_seconds = settings.virtual_scroll_max_s if virtual else settings.scroll_max_s
+    steps = settings.virtual_scroll_max_steps if virtual else settings.scroll_max_steps
+    scroll_deadline = min(deadline, scroll_start + scroll_seconds)
+    bottom = False
+    async with RevealTracker(page, mode) as tracker:
+        for _ in range(steps):
+            if time.monotonic() >= scroll_deadline:
+                break
+            if not tracker.observing:
+                # Nothing to observe between frames: scroll, render and test the bottom in one
+                # round trip. The order and both bottom checks match the observed path below.
+                timeout = min(100, max(0, (scroll_deadline - time.monotonic()) * 1000))
+                bottom = await page.evaluate(_STEP, timeout)
+                if bottom:
+                    break
+                continue
+            bottom = await page.evaluate("""() => {
+                // Smooth CSS scrolling can keep the pass from reaching later viewports.
+                window.scrollBy({top: innerHeight, behavior: 'instant'});
+                return scrollY + innerHeight >= document.documentElement.scrollHeight;
+            }""")
+            if await tracker.needs_grace(scroll_deadline):
+                # Debounced reveals/virtualized posts need time inside each viewport;
+                # an 80 ms reveal can disappear before two fast frames have observed it.
+                await asyncio.sleep(min(0.15, max(0, scroll_deadline - time.monotonic())))
+            else:
+                await _render_scroll(page, scroll_deadline)
+            await tracker.observe(scroll_deadline)
+            # Loading another page of a thread can move the bottom after the scroll event.
+            bottom = bottom and await page.evaluate(
+                "() => scrollY + innerHeight >= document.documentElement.scrollHeight"
+            )
+            if bottom:
+                break
+        await _quiesce(page, settings, scroll_deadline, wait_for_code=True, activity=activity)
+        await tracker.observe(deadline)
+        # A delayed infinite-scroll response can extend the page during final quiescence.
+        bottom = bottom and await page.evaluate(
+            "() => scrollY + innerHeight >= document.documentElement.scrollHeight"
+        )
+        await page.evaluate("window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
+        return SettleResult(
+            int((time.monotonic() - start) * 1000),
+            tracker.visible,
+            replace(tracker.articles, truncated=True)
+            if virtual and not bottom
+            else tracker.articles,
+            int((time.monotonic() - scroll_start) * 1000),
+        )

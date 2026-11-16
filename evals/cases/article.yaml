@@ -1,0 +1,392 @@
+- id: article-fowler-microservices
+  url: https://martinfowler.com/articles/microservices.html
+  category: article
+  expect: ok
+  needles:
+    - "describe a particular way of designing software applications as suites of independently deployable services"
+    - "an approach to developing a single application as a suite of small services"
+    - "a component is a unit of software that is independently replaceable and upgradeable"
+    - "will produce a design whose structure is a copy of the organization's communication structure"
+    - "Applications built from microservices aim to be as decoupled and as cohesive as possible"
+    - "just because you can do something, doesn't mean you should"
+    - "a good example of an application that was designed and built as a monolith"
+    - "So we write this with cautious optimism"
+    - "the microservice style to feel that it can be a worthwhile road to tread"
+  anti_needles:
+    - "Microservice Trade-Offs"
+    - "© Martin Fowler | Disclosures"
+    - "My Microservices Resource Guide provides links to the best articles"
+  structure:
+    min_headings: 10
+    links:
+      - https://martinfowler.com/bliki/ConwaysLaw.html
+      - https://martinfowler.com/bliki/BoundedContext.html
+- id: article-pg-startupideas
+  url: https://www.paulgraham.com/startupideas.html
+  category: article
+  expect: ok
+  needles:
+    - "look for problems, preferably problems you have yourself"
+    - "the most common mistake startups make is to solve problems no one has"
+    - "I invented a model of the world that didn't correspond to reality"
+    - "good startup ideas is to become the sort of person who has them"
+    - "Neither Apple nor Yahoo nor Google nor Facebook were even supposed to be"
+    - "Drew Houston realizes he's forgotten his USB stick"
+    - "crowded market is actually a good sign, because it means both that there's demand"
+    - "Would you use this thing yourself, if you hadn't written it?"
+    - "approach the queen bees thereof and offer to be their personal IT consultants"
+    - "Steve Wozniak started out by solving his own problems"
+  structure:
+    min_tables: 1
+    links:
+      - https://www.paulgraham.com/schlep.html
+      - https://www.paulgraham.com/marginal.html
+  notes: "Whole essay is one table cell; layout tables, so min_tables is nominal. No chrome lines exist in the capture, so no anti-needles."
+- id: article-atd-dynamo
+  url: https://www.allthingsdistributed.com/2007/10/amazons_dynamo.html
+  category: article
+  expect: ok
+  needles:
+    - "Dynamo is internal technology developed at Amazon to address the need for"
+    - "Dynamo is not directly exposed externally as a web service"
+    - "Reliability at massive scale is one of the biggest challenges we face at Amazon.com"
+    - "Dealing with failures in an infrastructure comprised of millions of components"
+    - "availability can be increased by using optimistic replication techniques"
+    - "It applies a MD5 hash on the key to generate a 128-bit identifier"
+    - "Traditional wisdom holds that durability and availability go hand-in-hand"
+    - "strategy 3 achieves the best load balancing efficiency"
+    - "decentralized techniques can be combined to provide a single highly-available system"
+    - "symmetry and avoids having a centralized registry for storing membership and node liveness information"
+  anti_needles:
+    - "© 2026 All Things Distributed"
+  structure:
+    min_headings: 21
+    min_tables: 1
+    links:
+      - http://www.sosp2007.org/
+      - http://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf
+  notes: "Post embeds the full Dynamo paper. Table 1 cells appear as separate lines; one cell is used as the table needle. Only one chrome line exists, so one anti-needle."
+- id: article-bytebytego-caching
+  url: https://blog.bytebytego.com/p/a-crash-course-in-caching-part-1
+  category: article
+  expect: ok
+  needles:
+    - "a fundamental technique in computing that enables quick retrieval of frequently accessed data"
+    - "retrieving data from storage can become slow and overloaded with high volumes of traffic"
+    - "memory is more expensive than disk, cache systems typically have much smaller data capacity"
+    - "cache servers can respond quickly to incoming requests, which is crucial for high-traffic websites"
+    - "The MMU contains a specialized cache called the Translation Lookaside Buffer (TLB)"
+    - "Two widely used caching systems are Memcached and Redis"
+    - "caching popular tweets on social media websites like Twitter"
+    - "this article will focus on the general caching use cases in system design"
+  anti_needles:
+    - "ByteByteGo Newsletter"
+  structure:
+    min_headings: 3
+  notes: "Paywalled: the capture stops after the free preview (ends with a 'Continue reading this post for free' prompt), so the article is cut off. Needles come from the visible part only. Only one chrome line is outside content regions."
+- id: article-devto-eventloop
+  url: https://dev.to/buildwithgagan/javascript-event-loop-explained-a-beginners-guide-with-examples-4kae
+  category: article
+  expect: ok
+  needles:
+    - "JavaScript is a single-threaded programming language, meaning it executes one operation at a time"
+    - "continuously monitors the call stack and the task queue, ensuring that asynchronous operations"
+    - "Once completed, they are pushed to the callback queue (or microtask queue for promises)"
+    - "Whenever a function is invoked, it gets pushed onto the stack"
+    - "Executed before the task queue whenever the call stack is empty"
+    - "Since microtasks (Promises) have higher priority than macrotasks (setTimeout), promises execute first"
+    - "Avoid long-running synchronous operations as they block the event loop"
+    - "JavaScript is single-threaded, but asynchronous tasks run in the background using Web APIs"
+    - "Mastering the event loop is essential for debugging performance issues, handling API requests efficiently"
+    - "fetch(\"https://jsonplaceholder.typicode.com/todos/1\")"
+  anti_needles:
+    - "Powered by Algolia"
+    - "Built on Forem"
+    - "Kindness is contagious"
+    - "Organization Accounts"
+    - "Made with love and Ruby on Rails"
+  structure:
+    min_headings: 17
+    min_code_blocks: 4
+    links:
+      - https://dev.to/t/javascript
+      - https://dev.to/t/webdev
+  notes: "Code blocks are captured with whitespace stripped, so the code needle is a space-free fragment. The reader comments, promoted block and author card are not used."
+- id: article-github-globe
+  url: https://github.blog/engineering/engineering-principles/how-we-built-the-github-globe/
+  category: article
+  expect: ok
+  needles:
+    - "we would love to share how we built the homepage"
+    - "our CEO Nat showed off a visualization of open source activity on GitHub"
+    - "the globe runs in a WebGL context powered by three.js"
+    - "we load a small PNG containing a map of the world"
+    - "an instance of CircleBufferGeometry and use an InstancedMesh to render all the geometry"
+    - "not an exact measurement of your location, but it’s quick, and does the job"
+    - "using a custom shader to draw a gradient on the backside of a sphere"
+    - "We created a bare version of the globe using only gradients in Figma"
+    - "for every degradation we reduce the amount of expensive calculations"
+    - "creation of the globe and the new homepage is part of a longer story"
+    - "for (let lat = -90; lat <= 90; lat += 180/rows)"
+  anti_needles:
+    - "Skip to sidebar"
+    - "Try GitHub Copilot app"
+    - "Customer stories"
+    - "GitHub on TikTok"
+  structure:
+    min_headings: 4
+    min_code_blocks: 4
+    links:
+      - https://github.com/mrdoob/three.js/
+      - https://threejs.org/docs/
+  notes: "The opening paragraph is repeated (summary then full) so it is not used as a needle; the first body paragraph after the series list is used instead."
+- id: article-netflix-simian
+  url: https://netflixtechblog.com/the-netflix-simian-army-16e57fbab116
+  category: article
+  expect: ok
+  needles:
+    - "we’ve been focusing on ways to improve availability and reliability"
+    - "we have to design a cloud architecture where individual components can fail"
+    - "Even if you have a spare tire in your trunk"
+    - "a tool that randomly disables our production instances to make sure we can survive"
+    - "induces artificial delays in our RESTful client-server communication layer"
+    - "finds instances that don’t adhere to best-practices and shuts them down"
+    - "ensures that our cloud environment is running free of clutter and waste"
+    - "simulates an outage of an entire Amazon availability zone"
+    - "we feel much more confident about our ability to deal with the inevitable failures"
+    - "Ideas for new simians are coming in faster than we can keep up"
+  anti_needles:
+    - "Be the first to hear about new stories"
+    - "Already have an account?"
+    - "This site uses reCaptcha and the Google"
+  notes: "Medium page; the embedded '5 Lessons' link card and the sign-up prompt sit inside MAIN and are not used. No in-content hrefs were clearly identifiable, so no link checks."
+- id: article-uber-schemaless
+  url: https://www.uber.com/us/en/blog/schemaless-part-one-mysql-datastore/
+  category: article
+  expect: ok
+  needles:
+    - "we migrated Uber’s core trips data from a single Postgres instance to Schemaless"
+    - "we were running out of database space due to flourishing trip growth"
+    - "a scalable datastore when a wealth of commercial and open source alternatives already exist"
+    - "the new storage system had to support Postgres indexes, which meant secondary indexes"
+    - "we have now adopted both Cassandra and Riak with success in other areas"
+    - "Schemaless is an append-only sparse three dimensional persistent hash map"
+    - "Applications typically group related data into the same column"
+    - "A key feature of Schemaless is triggers, the ability to get notified about changes"
+    - "whenever we write a cell we also update the index entries"
+    - "We’ve given an overview of the data model, triggers and indexes"
+  anti_needles:
+    - "Visit Help Center"
+    - "Do not sell or share my personal information"
+    - "Google Data Policy"
+    - "This website uses third party cookies"
+  structure:
+    min_headings: 5
+    min_tables: 1
+    links:
+      - https://www.uber.com/us/en/blog/schemaless-part-two-architecture/
+      - https://backchannel.org/blog/friendfeed-schemaless-mysql
+  notes: "The comparison table holds only short cells and check marks, so no table-cell needle. The 'Related Articles' list sits inside MAIN and is not used."
+- id: article-cloudflare-pingora
+  url: https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/
+  category: article
+  expect: ok
+  needles:
+    - "only a third of the CPU and memory resources of our previous proxy infrastructure"
+    - "As Cloudflare has scaled we’ve outgrown NGINX"
+    - "in NGINX each request can only be served by a single worker"
+    - "NGINX is purely in C, which is not memory safe by design"
+    - "what C can do in a memory safe way without compromising performance"
+    - "multithreading over multiprocessing in order to share resources, especially connection pools, easily"
+    - "Overall traffic on Pingora shows 5ms reduction on median TTFB and 80ms reduction"
+    - "few hundred trillion requests and have yet to crash due to our service code"
+    - "is our latest attempt at rewriting our system, but it won’t be our last"
+  anti_needles:
+    - "All Categories"
+    - "Contact Sales"
+    - "On this page"
+    - "Discuss Online"
+    - "Domain name search"
+  structure:
+    min_headings: 10
+    links:
+      - https://tokio.rs/blog/2019-10-scheduler
+      - https://github.com/hyperium/hyper
+- id: article-medium-airbnb
+  url: https://medium.com/airbnb-engineering/avoiding-double-payments-in-a-distributed-payments-system-2981f6b070bb
+  category: article
+  expect: ok
+  needles:
+    - "such as enabling developer specialization and the ability to iterate faster"
+    - "three different common techniques used in distributed systems to achieve eventual consistency"
+    - "clients can make the same call repeatedly and the result will be the same"
+    - "Orpheus is the legendary Greek mythological hero who was able to orchestrate"
+    - "almost every standard API request can be separated into three distinct phases"
+    - "We essentially want to avoid mixing network communication with database work"
+    - "all subsequent retries of the same request to fail in the same manner"
+    - "an expiration to cover the scenario where there are timeouts on the server side"
+    - "we chose to do this directly from the master database"
+    - "we have achieved five nines in consistency for our payments"
+  anti_needles:
+    - "Already have an account?"
+    - "Be the first to hear about new stories"
+    - "This site uses reCaptcha and the Google"
+  structure:
+    min_headings: 12
+    links:
+      - https://en.wikipedia.org/wiki/Two-phase_commit_protocol
+      - https://en.wikipedia.org/wiki/Exponential_backoff
+- id: article-jvns-tcp
+  url: https://jvns.ca/blog/2016/06/30/why-do-we-use-the-linux-kernels-tcp-stack/
+  category: article
+  expect: ok
+  needles:
+    - "It’s a super cool project because it started out as a hobby project"
+    - "is a really awesome way to understand the limits of computers better"
+    - "most of the time is spent talking to the Linux kernel"
+    - "in the Seastar HTTP framework, they wrote their own TCP stack"
+    - "Solarflare sell a userspace TCP stack to HFT market (OpenOnload) for use"
+    - "standard is evolving, and if you have to always use your kernel’s TCP stack"
+    - "there aren’t any available general purpose open source userspace TCP/IP stacks available"
+    - "It says it can scan the entire internet in 5 minutes"
+    - "the Hacker News comments on this post are mostly quite informative"
+  anti_needles:
+    - "Want a weekly digest of this blog?"
+    - "Using ltrace to debug a memory leak"
+    - "© Julia Evans"
+    - "my very favorite programming community"
+  structure:
+    min_headings: 6
+    links:
+      - https://lwn.net/Articles/169961/
+      - https://github.com/robertdavidgraham/masscan
+- id: article-danluu-webbloat
+  url: https://danluu.com/web-bloat/
+  category: article
+  expect: ok
+  needles:
+    - "took a road trip from Wisconsin to Washington and mostly stayed in rural hotels"
+    - "Why shouldn’t the web work with dialup or a dialup-like connection?"
+    - "I realized I probably shouldn't run a speed test on my mobile data"
+    - "If you think browsing on a 56k connection is bad"
+    - "Google is basically as good as it gets for people on a slow connection"
+    - "if you average the connection of someone in my apartment building"
+    - "I spent three hours last night trying to book a room on airbnb"
+    - "would be a nicer place if “use webpagetest” caught on in the same way"
+    - "Pandas is probably quite good at what it's designed for"
+    - "this page is 12kB when gzipped, even with all of the bloat"
+  anti_needles:
+    - "HN comments are underrated"
+    - "Startup options v. cash"
+  structure:
+    min_headings: 6
+    min_tables: 1
+    links:
+      - https://www.webpagetest.org/
+      - https://hpbn.co/
+  notes: "Tables hold only short numeric cells and URLs, so no table-cell needle (cells are under 6 words). Anti-needles limited to the prev/next links."
+- id: article-lilianweng-agent
+  url: https://lilianweng.github.io/posts/2023-06-23-agent/
+  category: article
+  expect: ok
+  needles:
+    - "agents with LLM (large language model) as its core controller is a cool concept"
+    - "LLM functions as the agent’s brain, complemented by several key components"
+    - "A complicated task usually involves many steps"
+    - "Self-reflection is a vital aspect that allows autonomous agents to improve iteratively"
+    - "Thought: ... Action: ... Observation: ... ... (Repeated many times)"
+    - "the processes used to acquire, store, retain, and later retrieve information"
+    - "inspired by the idea of small world networks where most nodes can be reached"
+    - "Tool use is a remarkable and distinguishing characteristic of human beings"
+    - "each controlled by a LLM-powered agent, are living and interacting in a sandbox environment"
+    - "@article{weng2023agent, title = \"LLM-powered Autonomous Agents\", author = \"Weng, Lilian\""
+    - "agent system relies on natural language as an interface between LLMs and external"
+  anti_needles:
+    - "Powered by Hugo & PaperMod"
+    - "Adversarial Attacks on LLMs"
+  structure:
+    min_headings: 9
+    min_code_blocks: 3
+    links:
+      - https://arxiv.org/abs/2210.03629
+      - https://github.com/yoheinakajima/babyagi
+- id: article-joel-test
+  url: https://www.joelonsoftware.com/2000/08/09/the-joel-test-12-steps-to-better-code/
+  category: article
+  expect: ok
+  needles:
+    - "It’s a fairly esoteric system for measuring how good a software team is"
+    - "it’s easy to get a quick yes or no to each question"
+    - "most software organizations are running with a score of 2 or 3"
+    - "you’re going to stress out trying to get programmers to work together"
+    - "Writing specs is like flossing: everybody agrees that it’s a good thing"
+    - "it takes an average of 15 minutes to start working at maximum productivity"
+    - "programmers are easily bribed by giving them the coolest, latest stuff"
+    - "Would you hire a magician without asking them to show you some magic tricks?"
+    - "you grab the next person that passes by in the hallway"
+    - "if you show your program to a handful of people"
+  anti_needles:
+    - "Post navigation"
+    - "Proudly powered by WordPress"
+    - "View sidebar"
+    - "I recommend getting an RSS reader like NewsBlur"
+  structure:
+    links:
+      - https://www.joelonsoftware.com/articles/fog0000000036.html
+      - http://www.useit.com/alertbox/20000319.html
+- id: article-stripe-idempotency
+  url: https://stripe.com/blog/idempotency
+  category: article
+  expect: ok
+  needles:
+    - "experienced trouble connecting to Wi-Fi, or had a phone call drop on us abruptly"
+    - "design APIs and clients that will be robust in the event of failure"
+    - "The call could fail midway while the server is fulfilling the operation"
+    - "which means that they can be called any number of times"
+    - "a client generates a unique ID to identify just that operation"
+    - "you can safely retry it with the same idempotency key"
+    - "adding some amount of random “jitter” to each client’s wait time"
+    - "The Stripe Ruby library retries on failure automatically with an idempotency key"
+    - "Be considerate of servers that may be stuck in a degraded state"
+    - "curl https://example.com/domains/stripe.com/records/s3.stripe.com"
+    - "Idempotency-Key: AGJ6FJMkGQIpHUTX"
+  anti_needles:
+    - "Prohibited & restricted businesses"
+    - "Stripe will handle your data pursuant to its Privacy Policy"
+    - "Have any feedback or questions?"
+    - "Get industry insights and updates from Stripe"
+  structure:
+    min_headings: 3
+    min_code_blocks: 1
+    links:
+      - https://github.com/stripe/stripe-ruby
+      - https://en.wikipedia.org/wiki/Thundering_herd_problem
+  notes: "The two code needles are short (2 words each) because the capture runs the curl flags together without spaces; only the leading tokens are safe."
+- id: article-aws-builders-jitter
+  url: https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+  category: article
+  expect: ok
+  needles:
+    - "Whenever one service or system calls another, failures can happen"
+    - "the types of systems that we build don't often fail as a single unit"
+    - "A best practice in Amazon is to set a timeout on any remote call"
+    - "Setting a timeout too high reduces its usefulness, because resources are still consumed"
+    - "we prefer to use the timeouts built into well-tested clients"
+    - "it spends more of the server's time to get a higher chance of success"
+    - "Consider a system where the customer's call causes a five-deep stack of service calls"
+    - "they cause contention or overload again when they are retried"
+    - "we do not select the jitter on each host randomly"
+    - "Timeouts keep systems from hanging unreasonably long, retries can mask those failures"
+    - "Retries can amplify the load on a dependent system"
+  anti_needles:
+    - "Student Builder Groups"
+    - "Explore more articles"
+    - "Fairness in multi-tenant systems"
+    - "AWS Builder Terms"
+    - "Student Rewards"
+  structure:
+    min_headings: 6
+    links:
+      - https://en.wikipedia.org/wiki/Token_bucket
+      - https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/
+  notes: "Comment section and like prompt sit inside MAIN in the capture; not used as needles."

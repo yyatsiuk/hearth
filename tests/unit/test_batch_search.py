@@ -1,0 +1,200 @@
+import asyncio
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+import hearth.search as search_module
+from hearth.config import SearchSettings
+from hearth.daemon.schemas import BatchSearchRequest
+from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
+from hearth.output import render_batch_search
+from hearth.search import SearxngClient
+from hearth.search.budget import bound_batch_response
+
+
+async def test_shared_search_limit_spacing_and_cancellation_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    active = 0
+    maximum = 0
+    starts: list[float] = []
+    release = asyncio.Event()
+    two_started = asyncio.Event()
+    third_started = asyncio.Event()
+    now = 0.0
+    yield_once = asyncio.sleep
+
+    async def advance_clock(delay: float) -> None:
+        nonlocal now
+        now += delay
+        await yield_once(0)
+
+    # Exercise dispatch pacing deterministically; HTTP request construction can vary under load.
+    monkeypatch.setattr(search_module.asyncio, "sleep", advance_clock)
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        nonlocal active, maximum
+        active += 1
+        maximum = max(maximum, active)
+        starts.append(now)
+        if len(starts) == 3:
+            third_started.set()
+        if active == 2:
+            two_started.set()
+        try:
+            await release.wait()
+            return httpx.Response(200, json={"results": [], "unresponsive_engines": []})
+        finally:
+            active -= 1
+
+    client = SearxngClient(
+        SearchSettings(min_interval_s=0.03),
+        transport=httpx.MockTransport(backend),
+        clock=lambda: now,
+    )
+    options = SearchOptions(engines="a")
+    tasks = [asyncio.create_task(client.search(str(i), options)) for i in range(3)]
+    try:
+        await asyncio.wait_for(two_started.wait(), 1)
+        assert maximum == 2
+        assert starts[1] - starts[0] >= 0.03
+        assert len(starts) == 2
+        tasks[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tasks[0]
+        await asyncio.wait_for(third_started.wait(), 1)
+        assert starts[2] - starts[1] >= 0.03
+        release.set()
+        await asyncio.gather(*tasks[1:])
+        assert maximum == 2
+    finally:
+        release.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await client.close()
+
+
+async def test_batch_order_and_individual_backend_failure() -> None:
+    async def backend(request: httpx.Request) -> httpx.Response:
+        query = request.url.params["q"]
+        if query == "slow":
+            await asyncio.sleep(0.04)
+        if query == "broken":
+            raise httpx.ConnectError("failed", request=request)
+        return httpx.Response(200, json={"results": [{"url": f"https://example.com/{query}"}]})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    try:
+        results = await client.batch_search(("slow", "broken", "fast"), SearchOptions(engines="a"))
+        assert [result.query for result in results] == ["slow", "broken", "fast"]
+        assert results[0].results and results[2].results
+        assert results[1].warnings and not results[1].results
+    finally:
+        await client.close()
+
+
+async def test_engine_inventory_shares_backend_capacity_with_searches() -> None:
+    started = 0
+    maximum = 0
+    active = 0
+    two_started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        nonlocal started, maximum, active
+        started += 1
+        active += 1
+        maximum = max(maximum, active)
+        if started >= 2:
+            two_started.set()
+        try:
+            await release.wait()
+            return httpx.Response(200, json={"engines": [], "results": []})
+        finally:
+            active -= 1
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    options = SearchOptions(engines="a")
+    tasks = [
+        asyncio.create_task(client.search("a", options)),
+        asyncio.create_task(client.search("b", options)),
+        asyncio.create_task(client.enabled_engines()),
+    ]
+    try:
+        await asyncio.wait_for(two_started.wait(), 1)
+        await asyncio.sleep(0.01)
+        assert maximum == 2
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
+        await client.close()
+
+
+async def test_batch_deadline_keeps_completed_results_and_releases_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(search_module, "BATCH_TIMEOUT_S", 0.05)
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        query = request.url.params["q"]
+        if query == "slow":
+            await asyncio.sleep(1)
+        return httpx.Response(200, json={"results": [{"url": f"https://example.com/{query}"}]})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    options = SearchOptions(engines="a")
+    try:
+        responses = await client.batch_search(("done", "slow", "also-done"), options)
+        assert responses[0].results and responses[2].results
+        assert "timed out" in responses[1].warnings[0].lower()
+        assert (await client.search("after", options)).results
+    finally:
+        await client.close()
+
+
+def test_batch_query_validation_and_bounded_output() -> None:
+    for queries in ((), ("ok", ""), ("x" * 4097,), ("x",) * 11):
+        with pytest.raises(ValidationError):
+            BatchSearchRequest(cwd="/tmp", queries=queries)
+    responses = tuple(
+        SearchResponse(
+            query=f"q{i}", results=(SearchResult(title="x" * 50000, url="https://example.com"),)
+        )
+        for i in range(10)
+    )
+    output = render_batch_search(responses)
+    assert len(output) <= 60_000
+    assert all(f"Search: q{i}" in output for i in range(10))
+    assert output.count("Engine health:") == 10
+    assert "TRUNCATED" in output
+
+
+def test_search_wire_budget_preserves_query_health_and_document_excerpt() -> None:
+    long_url = "https://example.com/" + "a" * 3000
+    doc = Document(
+        url="https://example.com/doc",
+        final_url="https://example.com/doc",
+        status="ok",
+        fetched_at=datetime.now(UTC),
+        markdown="```python\n" + "x" * 1_400_000,
+        tier="fallback",
+        meta={"provider": "firecrawl", "credits_used": "1", "other": "omitted"},
+    )
+    response = SearchResponse(
+        query="large",
+        results=tuple(
+            SearchResult(title="fixture", url=long_url + str(i), document=doc) for i in range(5)
+        ),
+        engines=({"name": "fixture", "ok": True},),
+    )
+    limited = bound_batch_response(response)
+    assert len(limited.model_dump_json().encode()) < 1_000_000
+    assert limited.query == "large" and limited.engines[0].ok
+    assert len(limited.results) == 5 and limited.results[0].document is not None
+    assert limited.results[0].url == long_url + "0"
+    document = limited.results[0].document
+    assert document.markdown.startswith("```python\n") and document.markdown.endswith("\n```")
+    assert document.meta == {"provider": "firecrawl", "credits_used": "1"}
+    assert "offset=" in " ".join(document.diagnostics.warnings)
+    assert "truncated" in " ".join(limited.warnings).lower()

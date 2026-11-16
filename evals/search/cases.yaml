@@ -1,0 +1,55 @@
+# Known-item search cases. A case passes when one of `expect` (a host suffix) appears among
+# the first `within` results (default 5) as a page, not the bare domain; `root_ok` accepts
+# the front page where that is the answer. `all_on` asserts every result is on that host.
+# Queries are things with one obviously right destination, so the check needs no judge.
+
+- {id: s-k8s-pdb, query: "kubernetes pod disruption budget", expect: [kubernetes.io]}
+- {id: s-python-create-task, query: "python asyncio create_task documentation", expect: [docs.python.org]}
+- {id: s-postgres-isolation, query: "postgresql transaction isolation levels documentation", expect: [postgresql.org]}
+- {id: s-raft-paper, query: "raft consensus algorithm paper ongaro ousterhout", expect: [raft.github.io, usenix.org, web.stanford.edu], root_ok: true}
+- {id: s-attention-arxiv, query: "attention is all you need arxiv", expect: [arxiv.org]}
+- {id: s-redis-redlock, query: "redis distributed locks redlock", expect: [redis.io]}
+- {id: s-mdn-promise-all, query: "mdn promise.all", expect: [developer.mozilla.org]}
+- {id: s-rust-ownership, query: "rust book what is ownership", expect: [doc.rust-lang.org]}
+- {id: s-stripe-idempotency, query: "stripe api idempotent requests", expect: [stripe.com]}
+- {id: s-sqs-visibility, query: "aws sqs visibility timeout", expect: [docs.aws.amazon.com]}
+- {id: s-fastapi-first-steps, query: "fastapi tutorial first steps", expect: [fastapi.tiangolo.com]}
+- {id: s-react-usestate, query: "react useState reference", expect: [react.dev]}
+- {id: s-effective-go, query: "effective go", expect: [go.dev]}
+- {id: s-fowler-microservices, query: "martin fowler microservices article", expect: [martinfowler.com]}
+- {id: s-pg-startup-ideas, query: "paul graham how to get startup ideas", expect: [paulgraham.com]}
+- {id: s-dynamo-paper, query: "dynamo amazon's highly available key-value store paper", expect: [allthingsdistributed.com, amazon.science, dl.acm.org]}
+- {id: s-bitcoin-whitepaper, query: "bitcoin whitepaper pdf", expect: [bitcoin.org]}
+- {id: s-rfc9110, query: "RFC 9110 HTTP semantics", expect: [rfc-editor.org, httpwg.org, ietf.org]}
+- {id: s-flask-github, query: "pallets flask github repository", expect: [github.com]}
+- {id: s-requests-pypi, query: "requests python library pypi", expect: [pypi.org]}
+- {id: s-serde-crate, query: "serde rust crate", expect: [crates.io, serde.rs, docs.rs], root_ok: true}
+- {id: s-wiki-fourier, query: "fourier transform wikipedia", expect: [wikipedia.org]}
+- {id: s-pingora-blog, query: "cloudflare pingora how we built blog", expect: [blog.cloudflare.com]}
+- {id: s-katex-functions, query: "katex supported functions", expect: [katex.org]}
+- {id: s-wcag21, query: "WCAG 2.1 w3c recommendation", expect: [w3.org]}
+- {id: s-jitter-builders, query: "aws builders library timeouts retries and backoff with jitter", expect: [aws.amazon.com]}
+- {id: s-lilianweng-agents, query: "lilian weng llm powered autonomous agents", expect: [lilianweng.github.io]}
+- {id: s-joel-test, query: "the joel test 12 steps to better code", expect: [joelonsoftware.com]}
+# Long tail: error strings, single-author blogs and small project sites, where an engine's
+# index depth shows. Added 2026-11-16 when the engine mix was re-measured.
+- {id: s-tail-loop-error, query: "Task got Future attached to a different loop", expect: [stackoverflow.com, github.com]}
+- {id: s-tail-jepsen-etcd, query: "jepsen analysis etcd", expect: [jepsen.io]}
+- {id: s-tail-tokio-select, query: "tokio select cancellation safety", expect: [docs.rs, tokio.rs]}
+- {id: s-tail-searxng-ban, query: "searxng ban_time_on_fail setting", expect: [docs.searxng.org, github.com]}
+- {id: s-tail-uv-workspaces, query: "uv workspaces documentation", expect: [docs.astral.sh]}
+- {id: s-tail-offcpu, query: "brendan gregg off-cpu flame graphs", expect: [brendangregg.com]}
+- {id: s-tail-kleppmann-locks, query: "kleppmann how to do distributed locking", expect: [martin.kleppmann.com]}
+- {id: s-tail-pagedattention, query: "vllm pagedattention paper", expect: [arxiv.org]}
+- {id: s-tail-litestream, query: "litestream how it works", expect: [litestream.io]}
+- {id: s-tail-jvns-dns, query: "julia evans how dns works", expect: [jvns.ca, wizardzines.com, howdns.works]}
+- {id: s-tail-llm-plugins, query: "simon willison llm cli plugins", expect: [llm.datasette.io, simonwillison.net]}
+- {id: s-tail-learntla, query: "hillel wayne learn tla+", expect: [learntla.com], root_ok: true}
+- {id: s-site-hn, query: "sqlite", site: news.ycombinator.com, expect: [news.ycombinator.com], all_on: news.ycombinator.com}
+- {id: s-site-reddit, query: "favorite programming book", site: reddit.com, expect: [reddit.com], all_on: reddit.com}
+- {id: s-site-stackoverflow, query: "python yield keyword", site: stackoverflow.com, expect: [stackoverflow.com], all_on: stackoverflow.com}
+- {id: s-site-github-generics, query: "golang generics proposal type parameters issue", site: github.com, expect: [github.com], all_on: github.com}
+- {id: s-zh-distlock, query: "分布式锁 Redis 实现", expect: [csdn.net, cnblogs.com, juejin.cn, zhihu.com, aliyun.com, tencent.com, redis.com.cn, segmentfault.com], within: 10}
+- {id: s-zh-restful, query: "RESTful API 设计指南 阮一峰", expect: [ruanyifeng.com], within: 10}
+- {id: s-ja-os, query: "オペレーティングシステム とは", expect: [wikipedia.org, .jp], within: 10}
+- {id: s-uk-os, query: "операційна система вікіпедія", expect: [uk.wikipedia.org], within: 10}

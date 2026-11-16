@@ -1,0 +1,221 @@
+"""Actionable local diagnostics, including individual search-engine canaries."""
+
+import asyncio
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import async_playwright
+from pydantic import ValidationError
+
+from hearth.cache import SQLiteCache
+from hearth.chrome import discover_chrome
+from hearth.config import Settings
+from hearth.daemon.client import ServiceClient, ServiceError
+from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
+from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
+from hearth.fallback.report import credit_status, render_credits
+from hearth.models import Frozen, ScrapeOptions, SearchOptions
+
+
+class Check(Frozen):
+    name: str
+    passed: bool
+    detail: str
+
+
+class DoctorReport(Frozen):
+    checks: tuple[Check, ...]
+    exit_code: int
+
+
+async def _chrome_check(settings: Settings) -> Check:
+    try:
+        async with async_playwright() as playwright:
+            if (
+                sys.platform != "darwin" or settings.browser.mode == "headless"
+            ) and settings.browser.chrome_app is None:
+                browser = await playwright.chromium.launch(
+                    headless=True,
+                    chromium_sandbox=True,
+                    args=["--enable-automation"],
+                    ignore_default_args=[
+                        "--blink-settings=primaryHoverType=2,availableHoverTypes=2,"
+                        "primaryPointerType=4,availablePointerTypes=4"
+                    ],
+                )
+                await browser.close()
+                return Check(
+                    name="Chrome", passed=True, detail="Playwright headless Chromium launched"
+                )
+            selected = await asyncio.to_thread(
+                discover_chrome,
+                settings.browser.chrome_app,
+                Path(playwright.chromium.executable_path),
+                platform=(sys.platform if settings.browser.mode != "headless" else "headless"),
+            )
+    except (ValueError, OSError, PlaywrightError) as exc:
+        return Check(name="Chrome", passed=False, detail=str(exc))
+    return Check(
+        name="Chrome",
+        passed=selected is not None,
+        detail=(
+            str(selected)
+            if selected
+            else "Install Google Chrome or run: uv run playwright install chromium"
+        ),
+    )
+
+
+def _loaded_policy_checks(health: Health | None) -> list[Check]:
+    if health is None or len(health.policy_identity) != 2 or len(health.policy_rules) != 2:
+        return [Check(name="Policy", passed=False, detail="Daemon loaded identity unavailable")]
+    return [
+        Check(
+            name="Effective policy",
+            passed=health.policy_error is None and bool(health.policy_hash),
+            detail=f"sha256={health.policy_hash or 'unavailable'}",
+        ),
+    ] + [
+        Check(
+            name=f"{name} policy",
+            passed=health.policy_error is None,
+            detail=(
+                f"{count} rules from {identity.path}; "
+                f"exists={identity.exists}, size={identity.size}, mtime_ns={identity.mtime_ns}, "
+                f"sha256={identity.sha256}; {health.policy_error or 'loaded'}"
+            ),
+        )
+        for name, identity, count in zip(
+            ("Machine", "Home"), health.policy_identity, health.policy_rules, strict=True
+        )
+    ]
+
+
+async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
+    checks = [await _chrome_check(settings)]
+    daemon_ok = False
+    try:
+        health = await ensure_running()
+        checks.append(
+            Check(
+                name="Daemon",
+                passed=True,
+                detail=f"PID {health.pid}, build {health.build_id}"
+                if health
+                else "Connected; listener is busy",
+            )
+        )
+        checks.extend(_loaded_policy_checks(health))
+        daemon_ok = health is not None and health.policy_error is None
+    except (DaemonUnavailable, OSError, ValueError) as exc:
+        checks.append(Check(name="Daemon", passed=False, detail=str(exc)))
+    try:
+        await SQLiteCache(settings=settings.cache).stats()
+        checks.append(Check(name="Cache", passed=True, detail="SQLite cache is writable"))
+    except (OSError, sqlite3.Error) as exc:
+        checks.append(
+            Check(name="Cache", passed=False, detail=f"{exc}; check HEARTH_HOME permissions")
+        )
+    checks.append(await _credit_check(settings))
+    return checks, daemon_ok
+
+
+async def _credit_check(settings: Settings) -> Check:
+    status = await credit_status(settings.fallback.firecrawl)
+    return Check(
+        name="Firecrawl credits",
+        passed=status.error is None,
+        detail=render_credits(status),
+    )
+
+
+async def _scrape_canary() -> Check:
+    url = "https://example.com"
+    started = time.monotonic()
+    try:
+        async with ServiceClient() as client:
+            doc = await client.scrape(
+                ScrapeRequest(cwd=str(Path.cwd()), url=url, options=ScrapeOptions(fresh=True))
+            )
+        detail = f"{url} tier={doc.tier} status={doc.status}"
+        if doc.block:
+            detail += f" ({doc.block.kind}); {doc.block.suggestion}"
+        passed = doc.ok
+    except (DaemonUnavailable, ServiceError, OSError, ValidationError) as exc:
+        detail = f"{url} tier=unknown status=error; {exc}"
+        passed = False
+    elapsed = int((time.monotonic() - started) * 1000)
+    return Check(name="Scrape canary", passed=passed, detail=f"{detail}; {elapsed} ms")
+
+
+async def diagnose(settings: Settings | None = None) -> DoctorReport:
+    if settings is None:
+        settings = await asyncio.to_thread(Settings)
+    checks, daemon_ok = await _local_checks(settings)
+    canary = await _scrape_canary()
+    checks.append(canary)
+    working = 0
+    try:
+        async with ServiceClient() as client:
+            engines = await client.search_engines()
+            checks.append(
+                Check(
+                    name="SearXNG", passed=True, detail=f"Reachable; {len(engines)} general engines"
+                )
+            )
+            next_canary = time.monotonic()
+            for engine in engines:
+                # A doctor run is deliberately paced to three canary queries per minute.
+                await asyncio.sleep(max(0, next_canary - time.monotonic()))
+                next_canary = time.monotonic() + 20
+                response = await client.search(
+                    SearchRequest(
+                        cwd=str(Path.cwd()),
+                        query="python asyncio documentation",
+                        fresh=True,
+                        options=SearchOptions(engines=engine, max_results=3),
+                    )
+                )
+                passed = any(engine in result.engines for result in response.results)
+                working += passed
+                reason = "; ".join(e.reason or "unresponsive" for e in response.engines if not e.ok)
+                checks.append(
+                    Check(
+                        name=f"Engine {engine}",
+                        passed=passed,
+                        detail="Canary returned results"
+                        if passed
+                        else (
+                            reason
+                            or "No canary results; check or disable this engine in SearXNG settings"
+                        ),
+                    )
+                )
+    except (DaemonUnavailable, ServiceError, OSError, ValidationError, ValueError) as exc:
+        checks.append(
+            Check(
+                name="SearXNG",
+                passed=False,
+                detail=f"{type(exc).__name__}; check the daemon and SearXNG service",
+            )
+        )
+    checks.append(
+        Check(
+            name="General search",
+            passed=working >= 2,
+            detail=f"{working} working engines; need at least 2",
+        )
+    )
+    return DoctorReport(
+        checks=tuple(checks), exit_code=int(not daemon_ok or not canary.passed or working < 2)
+    )
+
+
+def render_doctor(report: DoctorReport) -> str:
+    return "\n".join(
+        f"{'PASS' if check.passed else 'FAIL'} {check.name}: {check.detail}"
+        for check in report.checks
+    )

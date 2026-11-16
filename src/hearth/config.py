@@ -1,0 +1,282 @@
+"""Settings and filesystem layout.
+
+Precedence: constructor arguments, then ``HEARTH_*`` environment variables (nested fields
+use a double underscore, for example ``HEARTH_BROWSER__MODE=headless``), then
+``$HEARTH_HOME/config.toml``, then the defaults below.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, field_validator
+from pydantic_settings import (
+    BaseSettings,
+    InitSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
+from hearth.fallback.settings import FallbackSettings
+from hearth.policy_files import (
+    HostPolicy,
+    PolicyError,
+    PolicyIdentity,
+    PolicySettings,
+    PolicySource,
+    file_stamp,
+    load_policy,
+    machine_policy_path,
+    policy_document,
+    policy_token,
+)
+
+__all__ = ["HostPolicy", "PolicySettings", "PolicySource"]
+
+
+def hearth_home() -> Path:
+    """Directory for all runtime state. Nothing is written outside it."""
+    return Path(os.environ.get("HEARTH_HOME", "~/.hearth")).expanduser()
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class BrowserSettings(_Section):
+    # "hidden": real headed Chrome launched in the background (macOS). "headless": for
+    # Linux and CI. "auto" picks hidden on macOS and headless elsewhere.
+    mode: Literal["auto", "hidden", "headless"] = "auto"
+    chrome_app: Path | None = None
+    max_tabs: int = Field(default=8, ge=1, le=16)
+    idle_close_s: int = Field(default=0, ge=0)
+    viewport_width: int = 1280
+    viewport_height: int = 900
+
+
+class SettleSettings(_Section):
+    max_s: float = 8.0
+    challenge_max_s: float = 15.0
+    sample_ms: int = 250
+    stable_samples: int = 3
+    scroll_max_steps: int = 12
+    scroll_max_s: float = 4.0
+    virtual_scroll_max_steps: int = 32
+    virtual_scroll_max_s: float = 8.0
+
+
+class CacheSettings(_Section):
+    ttl_html_s: int = 24 * 3600
+    ttl_file_s: int = 7 * 24 * 3600
+    ttl_blocked_s: int = 600
+    ttl_search_s: int = 900
+    max_bytes: int = 300 * 1024 * 1024
+
+
+class CrawlSettings(_Section):
+    workers: int = Field(default=8, ge=1, le=32)
+    max_host_concurrency: int = Field(default=4, ge=1, le=16)
+    min_host_interval_s: float = Field(default=0.25, ge=0.25, allow_inf_nan=False)
+
+
+class SearchSettings(_Section):
+    searxng_url: str = "http://127.0.0.1:8081"
+    timeout_s: float = 15.0
+    min_interval_s: float = Field(default=2.0, ge=0)
+    # Engines for queries written in Chinese, Japanese or Korean script; empty means the
+    # default engines. Measured 2026-11-16 on 8 such known-item queries: yahoo, duckduckgo
+    # web, swisscows and naver each found all 8, while quark and baidu returned CAPTCHAs,
+    # 360search answered only the Chinese ones at 3.8 s median, and sogou crashed.
+    cjk_engines: str = ""
+
+
+class OutputSettings(_Section):
+    default_max_chars: int = 30_000
+    # Extra directories that save_to and out_dir may write into, besides the client's
+    # working directory, the system temp directories and $HEARTH_HOME/out.
+    extra_roots: tuple[str, ...] = ()
+
+
+class LibrarySettings(_Section):
+    # Mirrored docs are Markdown: one 6,000-word docs page is ~60 KB, so this holds tens of
+    # thousands of pages. The least recently searched mirrors are evicted first.
+    max_bytes: int = 2 * 1024 * 1024 * 1024
+    default_limit: int = 200
+    default_depth: int = 3
+
+
+class DaemonSettings(_Section):
+    idle_exit_s: int = 30 * 60
+    log_max_bytes: int = 10 * 1024 * 1024
+    log_backups: int = 3
+
+
+class RedditSettings(_Section):
+    client_id: str | None = Field(default=None, min_length=1)
+    client_secret: SecretStr | None = None
+
+
+class GithubSettings(_Section):
+    token_env: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class StackExchangeSettings(_Section):
+    api_key: SecretStr | None = None
+
+
+class AdapterSettings(_Section):
+    reddit: RedditSettings = RedditSettings()
+    github: GithubSettings = GithubSettings()
+    stackexchange: StackExchangeSettings = StackExchangeSettings()
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="HEARTH_",
+        env_nested_delimiter="__",
+        frozen=True,
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    browser: BrowserSettings = BrowserSettings()
+    settle: SettleSettings = SettleSettings()
+    cache: CacheSettings = CacheSettings()
+    crawl: CrawlSettings = CrawlSettings()
+    fallback: FallbackSettings = FallbackSettings()
+    egress: dict[RouteName, EgressRouteSettings] = Field(default_factory=dict)
+    routing: RoutingSettings = RoutingSettings()
+    search: SearchSettings = SearchSettings()
+    output: OutputSettings = OutputSettings()
+    library: LibrarySettings = LibrarySettings()
+    policy_defaults: PolicySettings = PolicySettings()
+    policy: tuple[HostPolicy, ...] = ()
+    daemon: DaemonSettings = DaemonSettings()
+    adapters: AdapterSettings = AdapterSettings()
+
+    @field_validator("egress")
+    @classmethod
+    def named_routes(cls, value: dict[str, EgressRouteSettings]) -> dict[str, EgressRouteSettings]:
+        if "direct" in value:
+            raise ValueError("The implicit direct route cannot be overridden")
+        return value
+
+    # Private attributes cannot be replaced by constructor or HEARTH_* settings sources.
+    # A separate layer prevents a temporary home or a more specific rule relaxing policy.
+    _machine: PolicySource = PrivateAttr()
+    _home: PolicySource = PrivateAttr()
+    _policy_paths: tuple[Path, Path] = PrivateAttr()
+    _init_values: dict[str, Any] = PrivateAttr()
+
+    def __init__(self, **values: Any) -> None:
+        # Validate policy alone before Pydantic sees the secret-bearing merged settings.
+        machine_path, required = machine_policy_path()
+        home_path = (hearth_home() / "config.toml").absolute()
+        machine = load_policy(machine_path, "machine", required=required)
+        home = load_policy(home_path, "home", required=False)
+        super().__init__(**values)
+        if file_stamp(home_path) != home.stamp:
+            raise PolicyError(f"Cannot load home policy from {home_path}: file changed; retry")
+        self._machine, self._home = machine, home
+        self._policy_paths = (machine_path, home_path)
+        self._init_values = dict(values)
+
+    @property
+    def policy_identity(self) -> tuple[PolicyIdentity, ...]:
+        return (self._machine.identity, self._home.identity)
+
+    @property
+    def policy_hash(self) -> str:
+        """Fingerprint exactly the policy inputs enforced by the gate, after precedence."""
+        return policy_token(
+            {
+                "machine": [rule.model_dump(mode="json") for rule in self._machine.rules],
+                "policy": [rule.model_dump(mode="json") for rule in self.policy],
+                "defaults": self.policy_defaults.model_dump(mode="json"),
+                "explicit_bulk_defaults": sorted(
+                    self.policy_defaults.model_fields_set
+                    & {"default_min_interval_s", "default_max_concurrency"}
+                ),
+                "bulk_caps": {
+                    "concurrency": self.crawl.max_host_concurrency,
+                    "interval_s": self.crawl.min_host_interval_s,
+                },
+                # Paid-call authorization is part of daemon reuse; references contain no keys.
+                "fallback": self.fallback.model_dump(mode="json"),
+                "egress": {
+                    name: route.model_dump(mode="json") for name, route in self.egress.items()
+                },
+                "routing": self.routing.model_dump(mode="json"),
+            }
+        )
+
+    def policy_files_changed(self) -> bool:
+        return any(
+            file_stamp(path) != source.stamp
+            for path, source in zip(self._policy_paths, (self._machine, self._home), strict=True)
+        )
+
+    def reload_policy(self) -> Settings:
+        return Settings(**self._init_values)
+
+    @property
+    def machine_policy(self) -> PolicySource:
+        return self._machine
+
+    @property
+    def home_policy(self) -> PolicySource:
+        return self._home
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # The settings source must use the same bounded reader, never reopen a FIFO
+        # through Pydantic's unbounded TOML reader after policy validation.
+        data, _, _ = policy_document(hearth_home() / "config.toml", "home", required=False)
+        toml = InitSettingsSource(settings_cls, data)
+        return (init_settings, env_settings, toml)
+
+
+class Paths(BaseModel):
+    """Where runtime state lives. All under ``hearth_home()``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    home: Path
+
+    @property
+    def cache_db(self) -> Path:
+        return self.home / "cache.db"
+
+    @property
+    def log_file(self) -> Path:
+        return self.home / "logs" / "hearthd.jsonl"
+
+    @property
+    def out_dir(self) -> Path:
+        return self.home / "out"
+
+    @property
+    def library(self) -> Path:
+        return self.home / "library"
+
+    @property
+    def chrome_profiles(self) -> Path:
+        return self.home / "chrome"
+
+    @property
+    def evals(self) -> Path:
+        return Path(os.environ.get("HEARTH_EVALS_DIR", str(self.home / "evals"))).expanduser()
+
+
+def paths() -> Paths:
+    return Paths(home=hearth_home())

@@ -1,0 +1,97 @@
+"""Build the public result from extraction values."""
+
+import re
+
+from hearth.engine.content import content_units, readable_text
+from hearth.engine.detect import detect
+from hearth.engine.distill import distill
+from hearth.engine.markdown import to_markdown
+from hearth.engine.snapshot import PageSnapshot, walk
+from hearth.engine.urls import clean_url
+from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
+
+
+def stats(markdown: str, links: tuple[str, ...] = ()) -> DocStats:
+    return DocStats(
+        words=content_units(markdown),
+        chars=len(markdown),
+        links=len(links),
+        headings=len(re.findall(r"^#{1,6} ", markdown, re.M)),
+        code_blocks=len(re.findall(r"^`{3,}[^`\n]*$", markdown, re.M)) // 2,
+        tables=len(re.findall(r"^\|(?:\s*:?-+:?\s*\|)+\s*$", markdown, re.M)),
+    )
+
+
+def metadata(snapshot: PageSnapshot) -> dict[str, str]:
+    meta: dict[str, str] = {}
+    names = {
+        "description": "description",
+        "og:description": "description",
+        "author": "author",
+        "og:site_name": "site_name",
+        "article:published_time": "published_time",
+        "date": "published_time",
+        "og:locale": "lang",
+    }
+    for node in walk(snapshot.root):
+        if node.tag == "html" and node.attrs.get("lang"):
+            meta["lang"] = node.attrs["lang"]
+        if node.tag == "meta":
+            name = node.attrs.get("name", node.attrs.get("property", "")).lower()
+            if name in names and node.attrs.get("content"):
+                meta.setdefault(names[name], node.attrs["content"])
+        if node.tag == "link" and node.attrs.get("rel") == "canonical":
+            url = clean_url(node.attrs.get("href", ""), snapshot.final_url)
+            if url:
+                meta["canonical"] = url
+    return meta
+
+
+def from_snapshot(
+    snapshot: PageSnapshot, options: ScrapeOptions, settle_ms: int | None = None
+) -> Document:
+    nodes = tuple(walk(snapshot.root))
+    visible = " ".join(n.text for n in nodes if n.rect is not None)
+    markers = " ".join(" ".join(n.attrs.values()) for n in nodes)
+    result = distill(snapshot, options.mode)
+    read = content_units(readable_text(result.tree.root))
+    verdict = detect(
+        snapshot.http_status,
+        snapshot.headers,
+        snapshot.final_url,
+        snapshot.title,
+        visible,
+        markers,
+        read,
+        rendered=True,
+    )
+    markdown = to_markdown(result.tree, options)
+    words = read if verdict.status == "ok" else 0
+    warnings = tuple(
+        dict.fromkeys(
+            result.warnings
+            + verdict.warnings
+            + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
+        )
+    )
+    if verdict.status != "ok":
+        markdown = ""
+    return Document(
+        url=snapshot.url,
+        final_url=snapshot.final_url,
+        status=verdict.status,
+        block=verdict.block,
+        title=snapshot.title or None,
+        http_status=snapshot.http_status,
+        markdown=markdown,
+        links=result.links,
+        meta=metadata(snapshot),
+        stats=stats(markdown, result.links).model_copy(update={"words": words}),
+        fetched_at=snapshot.captured_at,
+        diagnostics=Diagnostics(
+            settle_ms=settle_ms,
+            main_confidence=result.main_confidence,
+            removed_blocks=result.removed_blocks,
+            warnings=warnings,
+        ),
+    )

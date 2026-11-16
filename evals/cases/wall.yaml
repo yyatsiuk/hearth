@@ -1,0 +1,25 @@
+# Pages whose content needs an account. The correct result is `login_wall`.
+
+- id: wall-github-settings
+  url: https://github.com/settings/profile
+  category: wall
+  expect: login_wall
+  notes: Redirects to github.com/login.
+
+- id: wall-linkedin-feed
+  url: https://www.linkedin.com/feed/
+  category: wall
+  expect: login_wall
+  notes: Redirects to linkedin.com/login.
+
+- id: wall-slack-client
+  url: https://app.slack.com/client
+  category: wall
+  expect: login_wall
+  notes: Redirects to the workspace sign-in page.
+
+- id: wall-oldreddit-thread
+  url: https://old.reddit.com/r/programming/comments/9eoxw/reddit_what_is_your_favorite_programming_book/
+  category: wall
+  expect: login_wall
+  notes: '"Log in to use old Reddit" interstitial instead of the thread.'

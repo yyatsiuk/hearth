@@ -1,0 +1,126 @@
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from hearth.cache import SQLiteCache
+from hearth.config import CacheSettings
+from hearth.models import (
+    Diagnostics,
+    Document,
+    EngineHealth,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+)
+
+
+def document(**updates: object) -> Document:
+    return Document.model_validate(
+        {
+            "url": "https://example.com/",
+            "final_url": "https://example.com/",
+            "status": "ok",
+            "markdown": "hello",
+            "fetched_at": datetime.fromtimestamp(1000, UTC),
+        }
+        | updates
+    )
+
+
+async def test_keys_expiry_and_original_fetch_time(tmp_path: Path) -> None:
+    now = [1000.0]
+    cache = SQLiteCache(tmp_path / "cache.db", CacheSettings(ttl_html_s=60), clock=lambda: now[0])
+    options = ScrapeOptions()
+    doc = document()
+    await cache.put("HTTPS://EXAMPLE.COM/?utm_source=a", options, doc)
+    hit = await cache.get(doc.url, options)
+    assert hit and hit.cached and hit.tier == "cache" and hit.fetched_at == doc.fetched_at
+    assert await cache.get(doc.url, ScrapeOptions(mode="full")) is None
+    assert await cache.get(doc.url, ScrapeOptions(include_images=True)) is None
+    assert await cache.get(doc.url, ScrapeOptions(include_links=False)) is None
+    assert await cache.get(doc.url, ScrapeOptions(fresh=True)) is None
+    now[0] += 11
+    assert await cache.get(doc.url, ScrapeOptions(max_age_s=10)) is None
+    now[0] += 50
+    assert await cache.get(doc.url, options) is None
+
+
+@pytest.mark.parametrize(
+    "status", ["error", "login_wall", "consent_wall", "not_found", "unsupported"]
+)
+async def test_failures_not_cached(tmp_path: Path, status: str) -> None:
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: 1000)
+    doc = document(status=status)
+    await cache.put(doc.url, ScrapeOptions(), doc)
+    assert await cache.get(doc.url, ScrapeOptions()) is None
+
+
+async def test_outcome_ttls_and_thin_content(tmp_path: Path) -> None:
+    now = [1000.0]
+    cache = SQLiteCache(
+        tmp_path / "cache.db",
+        CacheSettings(ttl_html_s=1, ttl_file_s=10, ttl_blocked_s=3),
+        clock=lambda: now[0],
+    )
+    for kind in ("pdf", "text", "json", "xml"):
+        doc = document(content_type=kind)
+        await cache.put(doc.url, ScrapeOptions(), doc)
+        now[0] = 1002
+        assert await cache.get(doc.url, ScrapeOptions()) is not None
+        now[0] = 1011
+        assert await cache.get(doc.url, ScrapeOptions()) is None
+        now[0] = 1000
+    doc = document(status="blocked")
+    await cache.put(doc.url, ScrapeOptions(), doc)
+    now[0] = 1002
+    assert await cache.get(doc.url, ScrapeOptions()) is not None
+    now[0] = 1004
+    assert await cache.get(doc.url, ScrapeOptions()) is None
+    await cache.put(
+        doc.url, ScrapeOptions(), document(diagnostics=Diagnostics(warnings=("thin_content",)))
+    )
+    assert await cache.get(doc.url, ScrapeOptions()) is None
+
+
+async def test_search_full_key_and_never_cache_degraded_or_empty(tmp_path: Path) -> None:
+    now = [1000.0]
+    cache = SQLiteCache(tmp_path / "cache.db", CacheSettings(ttl_search_s=10), clock=lambda: now[0])
+    good = SearchResponse(
+        query="q",
+        results=(SearchResult(title="A", url="https://example.com"),),
+        engines=(EngineHealth(name="a", ok=True),),
+    )
+    options = SearchOptions()
+    await cache.put_search("q", options, good)
+    assert (await cache.get_search("q", options)).cached
+    for changed in (
+        SearchOptions(site="example.com"),
+        SearchOptions(lang="de"),
+        SearchOptions(engines="b"),
+        SearchOptions(scrape_top=1),
+    ):
+        assert await cache.get_search("q", changed) is None
+    now[0] += 11
+    assert await cache.get_search("q", options) is None
+    await cache.put_search("empty", options, SearchResponse(query="empty"))
+    assert await cache.get_search("empty", options) is None
+    degraded = good.model_copy(update={"engines": (EngineHealth(name="a", ok=False),)})
+    await cache.put_search("bad", options, degraded)
+    assert await cache.get_search("bad", options) is None
+
+
+async def test_capacity_prunes_oldest_and_wal(tmp_path: Path) -> None:
+    path = tmp_path / "cache.db"
+    cache = SQLiteCache(path, CacheSettings(max_bytes=40_000), clock=lambda: 1000)
+    for i in range(6):
+        await cache.put(
+            f"https://example.com/{i}", ScrapeOptions(), document(markdown=str(i) * 8000)
+        )
+    assert await cache.get("https://example.com/0", ScrapeOptions()) is None
+    assert await cache.get("https://example.com/5", ScrapeOptions()) is not None
+    assert path.stat().st_size <= 40_000
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

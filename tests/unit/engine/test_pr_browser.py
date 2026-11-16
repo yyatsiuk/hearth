@@ -1,0 +1,218 @@
+import asyncio
+import json
+import logging
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from playwright.async_api import Error
+
+from hearth.config import BrowserSettings, SettleSettings
+from hearth.engine import browser, snapshot_frames
+from hearth.engine.browser import ChromeManager
+from hearth.engine.cdp_targets import TargetGuard
+from hearth.engine.settle import _quiesce
+from hearth.engine.snapshot import Node, Rect
+
+
+async def test_iframe_tree_attachment_runs_off_event_loop(monkeypatch) -> None:
+    class Frame:
+        def __init__(self, parent=None):
+            self.parent_frame = parent
+            self.url = "https://fixture.invalid/frame"
+
+    main = Frame()
+    child = Frame(main)
+    session = SimpleNamespace(send=AsyncMock(return_value={"backendNodeId": 1}))
+    child_session = SimpleNamespace(
+        send=AsyncMock(return_value={"frameTree": {"frame": {"id": "child"}}}),
+        detach=AsyncMock(),
+    )
+    page = SimpleNamespace(
+        main_frame=main,
+        frames=[main, child],
+        context=SimpleNamespace(new_cdp_session=AsyncMock(return_value=child_session)),
+    )
+    root = Node(tag="iframe", backend_node_id=1, rect=Rect(0, 0, 600, 200))
+    read = AsyncMock(return_value=Node(tag="#text", text="Frame prose"))
+    loop_thread = threading.get_ident()
+    original = snapshot_frames._attach
+
+    def attach(node, frames):
+        assert threading.get_ident() != loop_thread
+        return original(node, frames)
+
+    monkeypatch.setattr(snapshot_frames, "_attach", attach)
+    result = await snapshot_frames.attach_frames(page, session, root, read)
+    assert result.children[0].text == "Frame prose"
+
+
+async def test_headless_launch_requests_sandbox_and_omits_pointer_emulation() -> None:
+    launch = AsyncMock()
+    manager = ChromeManager(BrowserSettings(mode="headless"))
+    manager._playwright = SimpleNamespace(chromium=SimpleNamespace(launch=launch))
+    await manager._launch()
+    options = launch.call_args.kwargs
+    assert options.get("chromium_sandbox") is True
+    assert (
+        "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+        in options.get("ignore_default_args", [])
+    )
+
+
+async def test_complete_document_uses_shorter_sample_interval(monkeypatch) -> None:
+    delays = []
+
+    async def sleep(delay):
+        delays.append(delay)
+
+    page = SimpleNamespace(
+        evaluate=AsyncMock(
+            return_value={
+                "length": 1000,
+                "ready": "complete",
+                "challenge": False,
+            }
+        )
+    )
+    monkeypatch.setattr("hearth.engine.settle.asyncio.sleep", sleep)
+    await _quiesce(page, SettleSettings(), time.monotonic() + 10)
+    assert sum(delays) < 0.5
+
+
+@pytest.mark.parametrize("loaded_at", [3, 20], ids=["hydrates", "bounded_wait"])
+async def test_loading_marker_is_honored_after_short_placeholder_grace(
+    monkeypatch, loaded_at: int
+) -> None:
+    clock = [0.0]
+    observed_loaded = []
+
+    async def evaluate(expression):
+        loaded = clock[0] >= loaded_at
+        observed_loaded.append(loaded)
+        return {
+            "length": 1000 if loaded else 30,
+            "ready": "complete",
+            "challenge": False,
+            "pending": not loaded,
+        }
+
+    async def sleep(delay):
+        clock[0] += delay
+
+    monkeypatch.setattr("hearth.engine.settle.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("hearth.engine.settle.asyncio.sleep", sleep)
+    await _quiesce(SimpleNamespace(evaluate=evaluate), SettleSettings(), 10)
+    if loaded_at == 3:
+        assert any(observed_loaded)
+        assert 3 <= clock[0] < 3.5
+    else:
+        assert not any(observed_loaded)
+        assert 8 <= clock[0] < 8.2
+
+
+async def test_unguardable_child_is_counted_and_only_debug_logged(caplog) -> None:
+    parent = SimpleNamespace(send=AsyncMock(return_value={"success": True}))
+    child = SimpleNamespace(
+        on=lambda *args: None, send=AsyncMock(side_effect=Error("no Fetch")), parent=parent
+    )
+    guard = TargetGuard(lambda *args: None)
+    with caplog.at_level(logging.DEBUG):
+        await guard._start(child, "worker-target")
+    assert not any(record.levelno >= logging.WARNING for record in caplog.records)
+    assert guard.closed_child_targets == 1
+
+
+async def test_disconnected_chrome_is_terminated_before_profile_removal(tmp_path) -> None:
+    profile = tmp_path / "hearth-owned"
+    profile.mkdir()
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
+    )
+    manager = ChromeManager()
+    manager._profile = profile
+    manager._pid = proc.pid
+    manager._browser = SimpleNamespace(is_connected=lambda: False)
+    try:
+        await manager.close()
+        await asyncio.sleep(0.05)
+        assert proc.returncode is not None
+        assert not profile.exists()
+    finally:
+        if proc.returncode is None:
+            proc.terminate()
+        await proc.wait()
+
+
+async def test_orphan_reaper_resolves_profile_symlinks(tmp_path, monkeypatch) -> None:
+    actual = tmp_path / "actual"
+    actual.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(actual, target_is_directory=True)
+    profile = actual / "hearth-orphan"
+    profile.mkdir()
+    (profile / "hearth-owner.json").write_text(json.dumps({"pid": 987654321}))
+    listing = f"12345 1 chrome --user-data-dir={alias / profile.name}\n".encode()
+    process = SimpleNamespace(communicate=AsyncMock(return_value=(listing, b"")))
+    killed = []
+    monkeypatch.setattr(browser, "paths", lambda: SimpleNamespace(chrome_profiles=alias))
+    monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", AsyncMock(return_value=process))
+    monkeypatch.setattr(browser, "_alive", lambda pid: False)
+    monkeypatch.setattr(browser.os, "kill", lambda pid, sig: killed.append((pid, sig)))
+    await browser.reap_orphans()
+    assert killed == [(12345, signal.SIGTERM)]
+
+
+@pytest.mark.parametrize("installed_app", [True, False], ids=["installed", "bundled"])
+async def test_attach_failure_terminates_launched_chrome(
+    tmp_path, monkeypatch, installed_app: bool
+) -> None:
+    launched = []
+    original_spawn = asyncio.create_subprocess_exec
+    installed_path = Path("/Applications/Google Chrome.app")
+    bundled_path = tmp_path / "bundled" / "Chromium.app"
+
+    async def spawn(*args, **kwargs):
+        if args[0] != "/usr/bin/open":
+            return await original_spawn(*args, **kwargs)
+        assert args[args.index("-a") + 1] == str(installed_path if installed_app else bundled_path)
+        profile = Path(
+            next(arg.split("=", 1)[1] for arg in args if arg.startswith("--user-data-dir="))
+        )
+        proc = await original_spawn(
+            sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
+        )
+        launched.append(proc)
+        (profile / "DevToolsActivePort").write_text("12345\n/devtools/browser/fixture\n")
+        return SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
+
+    chromium = SimpleNamespace(
+        executable_path=str(bundled_path / "Contents" / "MacOS" / "Chromium"),
+        connect_over_cdp=AsyncMock(side_effect=Error("attach timeout")),
+    )
+    manager = ChromeManager(BrowserSettings(mode="hidden"))
+    manager._playwright = SimpleNamespace(chromium=chromium, stop=AsyncMock())
+    monkeypatch.setattr(browser.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        browser, "discover_chrome", lambda *_args: installed_path if installed_app else bundled_path
+    )
+    monkeypatch.setattr(browser, "paths", lambda: SimpleNamespace(chrome_profiles=tmp_path))
+    monkeypatch.setattr(browser.asyncio, "create_subprocess_exec", spawn)
+    try:
+        with pytest.raises(Error, match="attach timeout"):
+            async with manager.page():
+                pass
+        await asyncio.sleep(0.05)
+        assert launched[0].returncode is not None
+        assert not list(tmp_path.glob("hearth-*"))
+    finally:
+        await manager.close()
+        for proc in launched:
+            if proc.returncode is None:
+                proc.terminate()
+            await proc.wait()

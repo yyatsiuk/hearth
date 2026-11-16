@@ -1,0 +1,51 @@
+"""Provider attribution and cache lifetime stay correct on all output paths."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from hearth.cache import SQLiteCache
+from hearth.config import CacheSettings
+from hearth.models import Document, ScrapeOptions
+from hearth.output import render_document
+
+
+def recovered(**changes: object) -> Document:
+    return Document.model_validate(
+        {
+            "url": "https://example-forum.com/article",
+            "final_url": "https://example-forum.com/article",
+            "status": "ok",
+            "tier": "fallback",
+            "meta": {"provider": "firecrawl", "credits_used": "2"},
+            "markdown": "# Recovered content\n\nPublic article.",
+            "fetched_at": datetime.fromtimestamp(1000, UTC),
+        }
+        | changes
+    )
+
+
+def test_fallback_header_attributes_provider_and_credits_without_trusting_browser_meta() -> None:
+    assert "via firecrawl (fallback, 2 credits)" in render_document(recovered())
+    assert "via firecrawl" not in render_document(recovered(tier="browser"))
+    assert "via firecrawl" not in render_document(recovered(tier="cache", cached=True))
+
+
+@pytest.mark.parametrize("kind", ["html", "pdf", "text", "json", "xml"])
+async def test_fallback_cache_never_outlives_browser_and_retains_attribution(
+    tmp_path: Path, kind: str
+) -> None:
+    now = [1000.0]
+    cache = SQLiteCache(
+        tmp_path / "cache.db", CacheSettings(ttl_html_s=10, ttl_file_s=100), clock=lambda: now[0]
+    )
+    document = recovered(content_type=kind)
+    options = ScrapeOptions(fallback=True)
+    await cache.put(document.url, options, document)
+    hit = await cache.get(document.url, options)
+    assert hit is not None and hit.tier == "fallback" and hit.cached
+    assert "via firecrawl (fallback, 2 credits)" in render_document(hit)
+    assert await cache.get(document.url, ScrapeOptions(fallback=False)) is None
+    now[0] += 10
+    assert await cache.get(document.url, options) is None

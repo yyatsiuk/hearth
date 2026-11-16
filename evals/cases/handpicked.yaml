@@ -1,0 +1,31 @@
+# Cases written by hand outside the per-category files.
+
+- id: article-oreilly-ddia
+  url: https://www.oreilly.com/library/view/designing-data-intensive-applications/9781491903063/
+  category: article
+  expect: ok
+  needles:
+    - "Data is at the center of many challenges in system design today"
+    - "helps you navigate this diverse landscape by examining the pros and cons"
+    - "Peer under the hood of the systems you already use"
+    - "Navigate the trade-offs around consistency, scalability, fault tolerance, and complexity"
+    - "Understand the distributed systems research upon which modern databases are built"
+    - "Peek behind the scenes of major online services"
+  anti_needles:
+    - "For Higher Ed"
+    - "For Government"
+    - "Explore Skills"
+  structure:
+    min_headings: 2
+  notes: A site the previous stack could not read (WAF block on a headless browser).
+
+- id: text-redirect-json
+  url: https://httpbin.org/redirect/3
+  category: text
+  expect: ok
+  needles:
+    - '"url": "https://httpbin.org/get"'
+    - '"Host": "httpbin.org"'
+    - '"method": "GET"'
+    - '"headers": {'
+  notes: Three redirects ending in a JSON document.

@@ -1,0 +1,286 @@
+"""The UDS-only HTTP boundary; all engines and pacing state belong to this service."""
+
+import asyncio
+import os
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import RequestResponseEndpoint
+
+from hearth import __version__
+from hearth.cache import SQLiteCache
+from hearth.config import Settings, paths
+from hearth.crawl import SiteReader, map_site
+from hearth.daemon.batch import batch_scrape
+from hearth.daemon.build import build_id
+from hearth.daemon.documents import AdmittedEngine
+from hearth.daemon.engine_factory import create_engine
+from hearth.daemon.jobs import JobFailed, Jobs
+from hearth.daemon.logging import configure_logging, log_request
+from hearth.daemon.schemas import (
+    BatchRequest,
+    BatchSearchRequest,
+    CrawlRequest,
+    Health,
+    MapRequest,
+    ScrapeRequest,
+    SearchRequest,
+    validation_settings,
+)
+from hearth.models import CrawlResult, Document, SearchResponse
+from hearth.output import allowed_roots, preflight_output, save_section
+from hearth.policy import PolicyGate
+from hearth.search import SearxngClient
+from hearth.search.budget import bound_batch_response
+from hearth.stats import UsageStats, collect_stats
+
+
+class Service:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.cache = SQLiteCache(settings=settings.cache)
+        self.gate = PolicyGate(settings)
+        self.engine = AdmittedEngine(
+            create_engine(settings, cache=self.cache, gate=self.gate), self.gate
+        )
+        self.reader = SiteReader(gate=self.gate)
+        self.search = SearxngClient(settings.search, engine=self.engine, cache=self.cache)
+        self.jobs = Jobs(self.engine, self.reader, settings, operation=self.engine.operation)
+        self.last_used = time.monotonic()
+        self.active_requests = 0
+
+    async def close(self) -> None:
+        await self.jobs.close()
+        await self.search.close()
+        await self.reader.close()
+        await self.engine.close()
+
+    async def usage(self, days: int) -> UsageStats:
+        await self.gate.refresh_policy()
+        return await collect_stats(self.gate.settings, days=days)
+
+    async def health(self, identity: Health) -> Health:
+        await self.gate.refresh_policy()
+        loaded = self.gate.settings
+        return identity.model_copy(
+            update={
+                "policy_identity": loaded.policy_identity,
+                "policy_hash": loaded.policy_hash,
+                "policy_rules": (len(loaded.machine_policy.rules), len(loaded.policy)),
+                "policy_error": self.gate.policy_error,
+            }
+        )
+
+    async def idle_watch(self, shutdown: Callable[[], None]) -> None:
+        while True:
+            await asyncio.sleep(1)
+            self.jobs.prune()
+            if (
+                not self.active_requests
+                and not self.jobs.running
+                and time.monotonic() - self.last_used >= self.settings.daemon.idle_exit_s
+            ):
+                shutdown()
+                return
+
+
+def _document_fields(doc: Document) -> dict[str, object]:
+    return {
+        "host": urlsplit(doc.url).hostname or "",
+        "tier": doc.tier,
+        "status": doc.status,
+        "block_kind": doc.block.kind if doc.block else None,
+        "words": doc.stats.words,
+        "cached": doc.cached,
+        "connected_ip_version": doc.diagnostics.connected_ip_version,
+    }
+
+
+async def _policy_mismatch(service: Service, request: Request) -> JSONResponse | None:
+    if request.url.path in {"/v1/health", "/v1/shutdown"}:
+        return None
+    expected = request.headers.get("X-Hearth-Policy")
+    await service.gate.refresh_policy()
+    if expected is not None and (
+        service.gate.policy_error or expected != service.gate.settings.policy_hash
+    ):
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Policy identity changed; reconnect before retrying"},
+            headers={"X-Hearth-Policy-Mismatch": "1"},
+        )
+    return None
+
+
+async def _read_with_browser_lease(
+    service: Service, request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    async with service.engine.operation():
+        with validation_settings(service.gate.settings):
+            return await call_next(request)
+
+
+def create_app(settings: Settings, shutdown: Callable[[], None]) -> FastAPI:
+    service = Service(settings)
+    logger = configure_logging(paths().log_file, settings.daemon)
+    identity = Health(version=__version__, build_id=build_id(), pid=os.getpid())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        watcher = asyncio.create_task(service.idle_watch(shutdown))
+        try:
+            yield
+        finally:
+            watcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await watcher
+            await asyncio.wait_for(service.close(), timeout=30)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        started = time.monotonic()
+        service.active_requests += 1
+        status = "error"
+        try:
+            if refused := await _policy_mismatch(service, request):
+                return refused
+            response = await _read_with_browser_lease(service, request, call_next)
+            status = "ok" if response.status_code < 400 else "error"
+            return response
+        finally:
+            service.active_requests -= 1
+            service.last_used = time.monotonic()
+            operation = (
+                request.url.path.split("/")[2] if request.url.path.startswith("/v1/") else "unknown"
+            )
+            fields = {"status": status, **getattr(request.state, "log_fields", {})}
+            log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
+
+    @app.exception_handler(ValueError)
+    @app.exception_handler(OSError)
+    async def expected_error(request: Request, exc: Exception) -> Response:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.get("/v1/health")
+    async def health() -> Health:
+        return await service.health(identity)
+
+    _register_reads(app, service)
+
+    @app.post("/v1/crawl")
+    async def crawl(body: CrawlRequest, request: Request) -> CrawlResult:
+        fields: dict[str, object] = {"host": urlsplit(body.url).hostname or "", "tier": "crawl"}
+        request.state.log_fields = fields
+        result = await service.jobs.wait(service.jobs.start(body))
+        outcome = (
+            "ok" if not result.failure and all(p.status == "ok" for p in result.pages) else "error"
+        )
+        request.state.log_fields = {
+            **fields,
+            "status": outcome if result.done else "running",
+            "words": sum(page.words for page in result.pages),
+        }
+        return result
+
+    @app.get("/v1/jobs/{job_id}")
+    async def job_status(job_id: str) -> CrawlResult:
+        try:
+            return service.jobs.get(job_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown or expired crawl job") from exc
+        except JobFailed as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.exception_handler(JobFailed)
+    async def failed_job(request: Request, exc: JobFailed) -> Response:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    @app.get("/v1/stats")
+    async def stats(days: Annotated[int, Query(ge=1)] = 7) -> UsageStats:
+        return await service.usage(days)
+
+    @app.post("/v1/shutdown")
+    async def stop() -> dict[str, bool]:
+        shutdown()
+        return {"stopping": True}
+
+    return app
+
+
+def _register_reads(app: FastAPI, service: Service) -> None:
+    settings = service.settings
+
+    @app.post("/v1/scrape")
+    async def scrape(body: ScrapeRequest, request: Request) -> Document:
+        roots = allowed_roots(body.cwd, settings)
+        target = (
+            preflight_output(Path(body.cwd) / body.save_to, roots, overwrite=body.overwrite)
+            if body.save_to
+            else None
+        )
+        document = await service.engine.scrape(body.url, body.options)
+        if target and document.ok:
+            # The whole document goes back so the client can name the section and its size;
+            # an unknown section writes nothing and the client reports the mismatch.
+            saved = await asyncio.to_thread(
+                save_section, document, body.section, target, roots, overwrite=body.overwrite
+            )
+            document = document.model_copy(update={"saved_path": saved})
+        request.state.log_fields = _document_fields(document)
+        return document
+
+    @app.post("/v1/batch")
+    async def batch(body: BatchRequest, request: Request) -> tuple[Document, ...]:
+        result = await batch_scrape(service.engine, body, settings)
+        request.state.log_fields = {
+            "status": "ok" if all(d.ok for d in result) else "error",
+            "words": sum(d.stats.words for d in result),
+            "cached": all(d.cached for d in result),
+            "tier": "batch",
+        }
+        return tuple(result)
+
+    @app.post("/v1/search")
+    async def search(body: SearchRequest, request: Request) -> SearchResponse:
+        response = await service.search.search(body.query, body.options, fresh=body.fresh)
+        request.state.log_fields = {
+            "status": "empty"
+            if not response.results
+            else ("degraded" if response.degraded else "ok"),
+            "tier": "search",
+            "cached": response.cached,
+            "empty_search": not response.results,
+        }
+        return response
+
+    @app.get("/v1/search/engines")
+    async def search_engines() -> tuple[str, ...]:
+        return await service.search.enabled_engines(fresh=True)
+
+    @app.post("/v1/batch-search")
+    async def batch_search(
+        body: BatchSearchRequest, request: Request
+    ) -> tuple[SearchResponse, ...]:
+        responses = await service.search.batch_search(body.queries, body.options)
+        request.state.log_fields = {
+            "status": "ok" if all(r.results and not r.degraded for r in responses) else "degraded",
+            "tier": "search",
+            "cached": all(r.cached for r in responses),
+            "empty_search": any(not r.results for r in responses),
+        }
+        return tuple(bound_batch_response(response) for response in responses)
+
+    @app.post("/v1/map")
+    async def site_map(body: MapRequest, request: Request) -> tuple[str, ...]:
+        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
+        return await map_site(
+            service.engine, body.url, body.search, body.limit, reader=service.reader
+        )

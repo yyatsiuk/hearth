@@ -1,0 +1,490 @@
+- id: docs-k8s-disruptions
+  url: https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
+  category: docs
+  expect: ok
+  needles:
+    - "This guide is for application owners who want to build highly available applications"
+    - "Pods do not disappear until someone (a person or a controller) destroys them"
+    - "limits the number of Pods of a replicated application that are down simultaneously"
+    - "API will allow voluntary disruption of one (but not two) pods at a time"
+    - "It is recommended to set AlwaysAllow Unhealthy Pod Eviction Policy to your PodDisruptionBudgets"
+    - "Pod has been terminated by the kubelet, because of either node pressure eviction"
+    - "Writing disruption-tolerant applications is tricky, but the work to tolerate voluntary disruptions"
+    - "about updating a deployment including steps to maintain its availability during the rollout"
+  anti_needles:
+    - "Create child page"
+    - "Print entire section"
+    - "Create an issue"
+    - "Kubernetes Blog"
+  structure:
+    min_headings: 7
+    min_tables: 1
+    links:
+      - "https://kubernetes.io/docs/tasks/run-application/configure-pdb/"
+      - "https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/"
+  notes: Table cells in the capture are one to three words each (pod-a available), so no table needle was possible.
+
+- id: docs-python-asyncio-task
+  url: https://docs.python.org/3.12/library/asyncio-task.html
+  category: docs
+  expect: ok
+  needles:
+    - "high-level asyncio APIs to work with coroutines and Tasks"
+    - "special low-level awaitable object that represents an eventual result of an asynchronous operation"
+    - "the delay to 0 provides an optimized path to allow other tasks to run"
+    - "those exceptions are combined in an ExceptionGroup or BaseExceptionGroup"
+    - "Event loops use cooperative scheduling: an event loop runs one Task at a time"
+    - "The function will return when any future finishes by raising an exception"
+    - "Task 1: start Task 2: start Task 1: done"
+    - "See the documentation of Future.remove_done_callback() for more details"
+  anti_needles:
+    - "Table of Contents"
+    - "Previous topic"
+    - "Next topic"
+    - "Report a Bug"
+    - "Show Source"
+  structure:
+    min_headings: 10
+    min_code_blocks: 18
+    min_tables: 1
+    links:
+      - "https://docs.python.org/3.12/library/asyncio-eventloop.html"
+      - "https://docs.python.org/3.12/library/contextvars.html"
+  notes: Capture ends at Task.get_stack; the rest of the Task Object section is missing. Code blocks in the capture have their whitespace dropped (asyncdefmain), so the code needle is a one-line output block that kept its spaces.
+
+- id: docs-postgres-isolation
+  url: https://www.postgresql.org/docs/16/transaction-iso.html
+  category: docs
+  expect: ok
+  needles:
+    - "The SQL standard defines four levels of transaction isolation"
+    - "A transaction reads data written by a concurrent uncommitted transaction"
+    - "Table 13.1. Transaction Isolation Levels"
+    - "Read Committed is the default isolation level in PostgreSQL"
+    - "SELECT SUM(value) FROM mytab WHERE class = 1;"
+    - "Note that only updating transactions might need to be retried"
+    - "PostgreSQL uses predicate locking, which means that it keeps locks which allow it"
+    - "Control the number of active connections, using a connection pool if needed"
+    - "implemented using a technique known in academic database literature as Serializable Snapshot Isolation"
+  anti_needles:
+    - "Code of Conduct"
+    - "About PostgreSQL"
+    - "PostgreSQL Global Development Group"
+    - "Your account"
+  structure:
+    min_headings: 4
+    min_code_blocks: 4
+    min_tables: 1
+    links:
+      - "https://www.postgresql.org/docs/16/sql-set-transaction.html"
+      - "https://www.postgresql.org/docs/16/view-pg-locks.html"
+  notes: No MAIN region; everything is BODY. The release banner, version list and Submit correction block are chrome inside BODY, so they cannot be anti-needles. Table cells are one line each; the table needle is the caption.
+
+- id: docs-redis-distlock
+  url: https://redis.io/docs/latest/develop/use/patterns/distributed-locks/
+  category: docs
+  expect: ok
+  needles:
+    - "very useful primitive in many environments where different processes must operate with shared resources"
+    - "an algorithm, called Redlock, which implements a DLM which we believe to be safer"
+    - "At any given moment, only one client can hold a lock"
+    - "The master crashes before the write to the key is transmitted to the replica"
+    - "SET resource_name my_random_value NX PX 30000"
+    - "random value is used in order to release the lock in a safe way"
+    - "the lock in all the N instances in parallel, using the same key name"
+    - "is unable to acquire the lock, it should try again after a random delay"
+    - "Redis is not using monotonic clock for TTL expiration mechanism"
+    - "Also reference implementations in other languages could be great"
+  anti_needles:
+    - "Ask AI to explain this page"
+    - "Create an issue"
+    - "Redis vs Memcached"
+    - "Professional services"
+    - "Mission & values"
+  structure:
+    min_headings: 9
+    min_code_blocks: 1
+    links:
+      - "https://github.com/go-redsync/redsync"
+      - "http://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html"
+  notes: Back to top and RATE THIS PAGE are MAIN lines in the capture, so they are not used as anti-needles. final_url differs from url (redirect to develop/clients/patterns).
+
+- id: docs-aws-sqs-visibility
+  url: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html
+  category: docs
+  expect: ok
+  needles:
+    - "it remains in the queue but becomes temporarily invisible to other consumers"
+    - "You explicitly delete messages using the DeleteMessage action"
+    - "the visibility timeout programmatically for tasks that fail to complete within the initial timeout"
+    - "Use SQS visibility timeout to coordinate tasks across distributed systems"
+    - "The visibility timeout starts as soon as a message is delivered to you"
+    - "Amazon SQS does not return an error when the in-flight message limit is reached"
+    - "messages with the same message group ID are processed in a strict sequence"
+    - "terminate its visibility timeout by setting the VisibilityTimeout to 0 seconds"
+    - "To manage messages that fail multiple processing attempts, configure a Dead-Letter Queue"
+  anti_needles:
+    - "Create an AWS Account"
+    - "Skip to main content"
+    - "Recommended tasks"
+    - "AWS Hands-On Tutorials"
+    - "Sign into the AWS Console"
+  structure:
+    min_headings: 5
+    links:
+      - "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_ChangeMessageVisibility.html"
+      - "https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_DeleteMessage.html"
+  notes: The capture has a MAIN block of related-page teasers after the last paragraph (View related pages, Next topic, Previous topic); those are chrome-like but sit in MAIN, so none is used as an anti-needle.
+
+- id: docs-mdn-promise
+  url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise
+  category: docs
+  expect: ok
+  needles:
+    - "represents the eventual completion (or failure) of an asynchronous operation and its resulting value"
+    - "said to be settled if it is either fulfilled or rejected, but not pending"
+    - "Promise itself has no first-class protocol for cancellation, but you may be able"
+    - "handler returns a non-thenable value, the new promise is fulfilled with the returned value"
+    - "Each time, JavaScript picks a job from the queue and executes it to completion"
+    - "Fulfills when all of the promises fulfill; rejects when any of the promises rejects"
+    - "object containing a new Promise object and two functions to resolve or reject it"
+    - "Appends a handler to the promise, and returns a new promise that is resolved"
+    - "is fully implemented in Firefox, and has partial implementations in Chrome and Safari"
+  anti_needles:
+    - "In this article"
+    - "Mozilla careers"
+    - "Advertise with us"
+    - "Telemetry Settings"
+    - "Your blueprint for a better internet"
+  structure:
+    min_headings: 13
+    links:
+      - "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Using_promises"
+      - "https://promisesaplus.com/"
+  notes: Capture reports 0 code blocks (the example code is not in the text), so there is no code needle and no min_code_blocks.
+
+- id: docs-react-usestate
+  url: https://react.dev/reference/react/useState
+  category: docs
+  expect: ok
+  needles:
+    - "useState is a React Hook that lets you add a state variable"
+    - "useState returns an array with exactly two values"
+    - "set function has a stable identity, so you will often see it omitted from"
+    - "so React will store 45 as the current state in the end"
+    - "React saves the initial state once and ignores it on the next renders"
+    - "You pressed me {count} times"
+    - "will ignore your update if the next state is equal to the previous state"
+    - "This pattern can be hard to understand and is usually best avoided"
+    - "assumes that someFunction is an initializer function, and that someOtherFunction is an updater"
+  anti_needles:
+    - "Meet the Team"
+    - "Docs Contributors"
+    - "Acknowledgements"
+    - "Copyright © Meta Platforms, Inc"
+  structure:
+    min_headings: 20
+    min_code_blocks: 13
+    links:
+      - "https://react.dev/learn/queueing-a-series-of-state-updates"
+      - "https://react.dev/reference/react/useMemo"
+  notes: Code is one div per line with spaces partly lost (functionMyComponent(){), so the code needle is a JSX text line that kept its spaces. Sandpack line numbers (1, 2, 3 ...) appear as FIXED divs. Typographic apostrophes in the page are avoided in needles.
+
+- id: docs-fastapi-first-steps
+  url: https://fastapi.tiangolo.com/tutorial/first-steps/
+  category: docs
+  expect: ok
+  needles:
+    - "The simplest FastAPI file could look like this"
+    - "Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)"
+    - "with all your API using the OpenAPI standard for defining APIs"
+    - "use it to generate code automatically, for clients that communicate with your API"
+    - "tools might not be able to find it, for example the VS Code Extension"
+    - "FastAPI is a Python class that provides all the functionality for your API"
+    - "takes the function below and does something with it"
+    - "The information here is presented as a guideline, not a requirement"
+    - "the primary sponsor and funding provider for the FastAPI and friends open source projects"
+    - "Run the development server using the command fastapi dev"
+  anti_needles:
+    - "Made with Zensical"
+    - "The FastAPI trademark is owned by"
+    - "Release Notes"
+  structure:
+    min_headings: 16
+    min_code_blocks: 13
+    links:
+      - "https://github.com/swagger-api/swagger-ui"
+      - "https://starlette.dev/"
+  notes: Code lines are spans with whitespace dropped (fromfastapiimportFastAPI), so the code needle is the Uvicorn log line, which kept its spaces. final_url carries a #recap fragment.
+
+- id: docs-rust-ownership
+  url: https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html
+  category: docs
+  expect: ok
+  needles:
+    - "Ownership is a set of rules that govern how a Rust program manages memory"
+    - "The stack stores values in the order it gets them and removes the values"
+    - "Pushing to the stack is faster than allocating on the heap because the allocator"
+    - "When the owner goes out of scope, the value will be dropped"
+    - "memory is automatically returned once the variable that owns it goes out of scope"
+    - "let s2 = s1.clone(); println!(\"s1 = {s1}, s2 = {s2}\");"
+    - "any automatic copying can be assumed to be inexpensive in terms of runtime performance"
+    - "see a call to clone, you know that some arbitrary code is being executed"
+    - "Rust has a feature for using a value without transferring ownership: references"
+  anti_needles:
+    - "Programming a Guessing Game"
+    - "Defining and Instantiating Structs"
+    - "Writing Automated Tests"
+    - "Storing Lists of Values with Vectors"
+    - "Recoverable Errors with Result"
+  structure:
+    min_headings: 7
+    min_code_blocks: 9
+    links:
+      - "https://doc.rust-lang.org/book/ch08-02-strings.html"
+      - "https://doc.rust-lang.org/book/ch10-02-traits.html"
+  notes: Some code lines lost whitespace in the capture (letmut s), so the code needle is a block whose spaces survived. The page title h1 is in a FIXED region.
+
+- id: docs-stripe-idempotency
+  url: https://docs.stripe.com/api/idempotent_requests
+  category: docs
+  expect: ok
+  needles:
+    - "Our API has predictable resource-oriented URLs, accepts form-encoded request bodies"
+    - "supports idempotency for safely retrying requests without accidentally performing the same operation twice"
+    - "To perform an idempotent request, provide an additional IdempotencyKey element to the request options"
+    - "create unique keys is up to you, but we suggest using V4 UUIDs"
+    - "idempotency keys in GET and DELETE requests because it has no effect"
+    - "For API v1, all POST requests accept idempotency keys"
+    - "can specify up to 50 keys, with key names up to 40 characters long"
+    - "Our client libraries offer auto-pagination helpers to traverse all pages of a list"
+    - "an enum value in a request, use only the values documented for the parameter"
+  anti_needles:
+    - "Chat with Stripe developers on Discord"
+    - "Powered by Markdoc"
+    - "LLM? Read llms.txt"
+    - "Questions? Contact Sales"
+  structure:
+    min_headings: 5
+  notes: The capture is the whole single-page API reference (intro, auth, errors, idempotency, metadata, pagination, versioning, enums), not only the idempotency section. The left sidebar is BODY spans (content region) and the code samples are FIXED divs, so neither can be used. No links entry because hrefs holds only sidebar links. Stat headings is 56 (DOM) while the text has 8 heading-tag lines; min_headings follows the stat rule.
+
+- id: docs-docker-compose-net
+  url: https://docs.docker.com/compose/how-tos/networking/
+  category: docs
+  expect: ok
+  needles:
+    - "networking for you by default, but gives you fine-grained control when you need it"
+    - "for a service joins the default network and is both reachable by other containers"
+    - "assigns container IP addresses dynamically from the network's subnet each time a container"
+    - "By default, each service joins the project's bridge network"
+    - "isolated from the db service, because they do not share a network in common"
+    - "true on a network creates it without a connection to the host's network interfaces"
+    - "docker network create inter-project"
+    - "On Linux, host-gateway resolves to the host's IP on the default bridge network"
+    - "When a service can't reach another, work through the following steps in order"
+    - "test connectivity from inside a running container using docker compose exec"
+  anti_needles:
+    - "Request changes"
+    - "Product offerings"
+    - "llms-full.txt"
+    - "This website uses cookies to enhance user experience"
+  structure:
+    min_headings: 10
+    min_code_blocks: 13
+    links:
+      - "https://docs.docker.com/reference/compose-file/networks/"
+      - "https://docs.docker.com/engine/network/drivers/overlay/"
+  notes: YAML code is one span per line with some spaces dropped (image:postgres:latest), so the code needle is the one shell command line whose spaces survived. Section titles are MAIN anchors, not heading tags (1 heading line in text vs 18 in the stat).
+
+- id: docs-vllm-quickstart
+  url: https://docs.vllm.ai/en/latest/getting_started/quickstart.html
+  category: docs
+  expect: ok
+  needles:
+    - "This guide will help you quickly get started with vLLM to perform"
+    - "vllm download-kernels installs precompiled kernels that vLLM otherwise downloads and compiles at startup"
+    - "temperature is set to 0.8 and the nucleus sampling probability is set to 0.95"
+    - "adds the input prompts to the vLLM engine's waiting queue and executes the vLLM"
+    - "does not automatically apply the model's chat template to the input prompt"
+    - "vLLM can be deployed as a server that implements the OpenAI API protocol"
+    - "This server can be queried in the same format as OpenAI API"
+    - "# Modify OpenAI's API key and API base to use vLLM's API server."
+    - "Currently, vLLM supports multiple backends for efficient Attention computation across different platforms"
+    - "FlashInfer is installed with vLLM, but its precompiled kernels are not"
+  anti_needles:
+    - "Click here to view docs for the latest stable release"
+    - "Type to start searching"
+    - "Made with Material for MkDocs"
+    - "Table of contents"
+  structure:
+    min_headings: 4
+    min_code_blocks: 9
+    links:
+      - "https://docs.astral.sh/uv/"
+      - "https://docs.vllm.ai/en/latest/models/supported_models/"
+  notes: Code is one span per line with spaces dropped in shell and Python lines (uvvenv--python3.12), so the code needle is a comment line that kept its spaces. The page is the latest developer-preview docs and mentions version-dependent options; needles avoid them. final_url carries an #on-attention-backends fragment.
+
+- id: docs-tailwind-flex
+  url: https://tailwindcss.com/docs/flex
+  category: docs
+  expect: ok
+  needles:
+    - "Utilities for controlling how flex items both grow and shrink"
+    - "flex: 0 auto;"
+    - "allow a flex item to grow and shrink as needed, ignoring its initial size"
+    - "flex-initial to allow a flex item to shrink but not grow, taking into account"
+    - "flex-auto to allow a flex item to grow and shrink, taking into account its"
+    - "Use flex-none to prevent a flex item from growing or shrinking"
+    - "<div class=\"flex-none md:flex-1 ...\">"
+    - "Learn more about using variants in the variants documentation"
+  anti_needles:
+    - "Detecting classes in source files"
+    - "Hover, focus, and other states"
+    - "From the creators of Tailwind CSS"
+    - "Refactoring UI"
+    - "Headless UI"
+  structure:
+    min_headings: 4
+    min_code_blocks: 4
+    min_tables: 1
+    links:
+      - "https://tailwindcss.com/docs/hover-focus-and-other-states"
+  notes: No MAIN region; content is BODY lines. The copyright line and Trademark Policy are BODY chrome, so not used as anti-needles. Table cells are one line each, so the table needle is a single short cell (the flex-initial style) and is below 6 words. Inline code in some paragraphs is glued to neighbouring words (Use theflex-[value]syntaxto), so those lines were avoided. hrefs holds only one content link.
+
+- id: docs-fly-metrics
+  url: https://fly.io/docs/monitoring/metrics/
+  category: docs
+  expect: ok
+  needles:
+    - "includes a fully-managed metrics solution to help you easily monitor your Fly apps"
+    - "Prometheus on Fly.io is a fully-managed service based on VictoriaMetrics"
+    - "Better rate() and increase() functions that just work"
+    - "detailed dashboards covering the full set of built-in metrics"
+    - "run your own Prometheus that federates from the Fly.io endpoint and use Alertmanager"
+    - "boolean flag (0 or 1) indicating whether the instance was killed due to out-of-memory"
+    - "supported client libraries as well as off-the-shelf exporters able to return Prometheus-formatted metrics"
+    - "fly tokens create org -o THE_ORGANIZATION"
+    - "Use the correct scheme based on token type"
+  anti_needles:
+    - "Sprite docs"
+    - "Machines API"
+    - "Privacy Policy"
+    - "Application Monitoring by Sentry"
+  structure:
+    min_headings: 20
+    min_code_blocks: 12
+    links:
+      - "https://docs.fly.io/security/tokens"
+      - "https://docs.fly.io/blueprints/observability-for-user-apps"
+  notes: The BODY lines at the top (Documentation Index, Skip to main content) are chrome inside a content region, so they are not used as anti-needles. Section titles are mostly MAIN spans (2 heading-tag lines vs 34 in the stat). Several code blocks run lines together (flyctl orgs listORG_SLUG=...), so the code needle is a single-command block. Retention and limit numbers are avoided. final_url is docs.fly.io/monitoring/metrics.
+
+- id: docs-anthropic-rate-limits
+  url: https://docs.anthropic.com/en/api/rate-limits
+  category: docs
+  expect: ok
+  aside_is_content: true
+  needles:
+    - "The input_tokens field only represents tokens that appear after your last cache breakpoint"
+    - "Billing is through AWS Marketplace (not Anthropic credit purchases)"
+    - "limits are in place on how much an organization can use the Claude API"
+    - "Spend limits set a maximum monthly cost an organization can incur for API usage"
+    - "The API uses the token bucket algorithm to do rate limiting"
+    - "This means that your capacity is continuously replenished up to your maximum limit"
+    - "The max_tokens parameter does not factor into OTPM rate limit calculations"
+    - "where requests succeed, then increase it by at most one step per minute"
+    - "Read endpoints (for example, retrieve, list, and stream)"
+    - "reached your API usage limits: your organization has crossed its monthly API usage threshold"
+    - "display the values for the most restrictive limit currently in effect"
+  anti_needles:
+    - "Reveal Tunnel Token"
+    - "Google Cloud IAM permissions"
+    - "Trigger a routine"
+    - "Responsible Scaling Policy"
+    - "Startups program"
+  structure:
+    min_headings: 11
+    min_tables: 1
+    links:
+      - "https://en.wikipedia.org/wiki/Token_bucket"
+      - "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+  notes: Several in-content callouts (Claude Platform on AWS ..., the total_input_tokens snippet) are tagged ASIDE in the capture, so they are not usable as needles; they are also content, so they are not used as anti-needles. The sidebar is also ASIDE, which is where the anti-needles come from. Model names, tier names and dollar or token limits were avoided as they change. final_url is platform.claude.com/docs/en/api/rate-limits.
+
+- id: docs-vue-intro
+  url: https://vuejs.org/guide/introduction.html
+  category: docs
+  expect: ok
+  needles:
+    - "is a JavaScript framework for building user interfaces"
+    - "import { createApp, ref } from 'vue'"
+    - "Vue automatically tracks JavaScript state changes and efficiently updates the DOM"
+    - "The rest of the documentation assumes basic familiarity with HTML, CSS, and JavaScript"
+    - "the core knowledge about how Vue works is shared across all these use cases"
+    - "defined by options are exposed on this inside functions, which points to the component"
+    - "In fact, the Options API is implemented on top of the Composition API"
+    - "if you plan to build full applications with Vue"
+    - "The guide walks you through every aspect of the framework in full detail"
+  anti_needles:
+    - "Main Navigation"
+    - "Sidebar Navigation"
+    - "Inquire about Special Sponsorship"
+    - "Become a Sponsor"
+    - "ads via Carbon"
+  structure:
+    min_headings: 6
+    min_code_blocks: 3
+    links:
+      - "https://vuejs.org/guide/scaling-up/sfc"
+      - "https://vuejs.org/guide/extras/composition-api-faq"
+  notes: Code blocks have their line breaks removed in the capture (from 'vue'createApp), so the code needle stops before the first join. The last BODY line (Introduction has loaded) is a screen-reader announcement inside a content region and is not used.
+
+- id: docs-svelte-overview
+  url: https://svelte.dev/docs/svelte/overview
+  category: docs
+  expect: ok
+  needles:
+    - "Svelte is a framework for building user interfaces on the web"
+    - "It uses a compiler to turn declarative components written in HTML, CSS and JavaScript"
+    - "build anything on the web, from standalone components to ambitious full stack apps"
+    - "recommend starting with the interactive tutorial and coming back here when you have questions"
+    - "try Svelte online in the playground or, if you need a more fully-featured environment"
+    - "alert('Welcome to Svelte!');"
+  anti_needles:
+    - "Create new app"
+    - "Your saved apps"
+    - "Svelte 4 migration guide"
+    - "Frequently asked questions"
+    - "Hydratable data"
+  structure:
+    links:
+      - "https://svelte.dev/tutorial"
+      - "https://svelte.dev/playground"
+  notes: Short page (under 1000 characters of content). The code sample has all whitespace removed (functiongreet(){...), so the code needle is the one string literal that keeps real spaces. Only one heading, so no min_headings. The page title row (SvelteIntroduction) is a MAIN div, and Skip to main content is BODY, so neither is used.
+
+- id: docs-python-string-format
+  url: https://docs.python.org/3.12/library/string.html
+  category: docs
+  expect: ok
+  needles:
+    - "built-in string class provides the ability to do complex variable substitutions and value formatting"
+    - "It takes a format string and an arbitrary set of positional and keyword arguments"
+    - "that is not contained in braces is considered literal text, which is copied unchanged"
+    - "empty format specification produces the same result as if you had called str()"
+    - "Forces the field to be centered within the available space"
+    - "In most of the cases the syntax is similar to the old %-formatting"
+    - "'Correct answers: {:.2%}'.format(points/total)"
+    - "Template strings provide simpler string substitutions as described in PEP 292"
+    - "Split the argument into words using str.split(), capitalize each word using str.capitalize(), and join"
+  anti_needles:
+    - "Previous topic"
+    - "Next topic"
+    - "Report a Bug"
+    - "Show Source"
+    - "Text Processing Services"
+  structure:
+    min_headings: 4
+    min_code_blocks: 10
+    min_tables: 1
+    links:
+      - "https://peps.python.org/pep-0292/"
+      - "https://docs.python.org/3.12/library/decimal.html"
+  notes: The tables are rendered as bare p lines (Option / Meaning cells), so the table needle is one cell sentence. Code blocks are pre lines whose inner line breaks vanish (">>> ...)'a, b, c'>>>"), so the code needle is a statement that is identical either way. The footer copyright line is BODY and not used.

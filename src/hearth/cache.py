@@ -1,0 +1,235 @@
+"""SQLite WAL cache. Each operation runs entirely on a worker thread."""
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ValidationError
+
+from hearth.config import CacheSettings, paths
+from hearth.egress.context import cache_partition
+from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
+from hearth.policy import normalize_url
+
+type Table = Literal["documents", "searches"]
+CACHE_SCHEMA_VERSION = 3  # Invalidate provider walls previously cached as successful content.
+logger = logging.getLogger(__name__)
+
+
+def document_key(url: str, options: ScrapeOptions) -> str:
+    return _key(
+        [
+            normalize_url(url),
+            options.mode,
+            options.include_links,
+            options.include_images,
+            options.screenshots,
+            bool(options.fallback),
+            cache_partition(),
+        ]
+    )
+
+
+def _key(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps([CACHE_SCHEMA_VERSION, value], sort_keys=True).encode()
+    ).hexdigest()
+
+
+class SQLiteCache:
+    def __init__(
+        self,
+        path: Path | None = None,
+        settings: CacheSettings | None = None,
+        *,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.path = path if path is not None else paths().cache_db
+        self.settings = settings or CacheSettings()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._warned = False
+
+    def _connect(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=10)
+        conn.execute("PRAGMA journal_mode=WAL")
+        for table in ("documents", "searches"):
+            conn.execute(
+                f"CREATE TABLE IF NOT EXISTS {table} "
+                "(key TEXT PRIMARY KEY, payload TEXT NOT NULL, "
+                "created REAL NOT NULL, expires REAL NOT NULL)"
+            )
+        conn.commit()
+        return conn
+
+    def _read(self, table: Table, key: str, max_age: int | None = None) -> str | None:
+        with self._lock, closing(self._connect()) as conn:
+            row = conn.execute(
+                {
+                    "documents": "SELECT payload, created, expires FROM documents WHERE key=?",
+                    "searches": "SELECT payload, created, expires FROM searches WHERE key=?",
+                }[table],
+                (key,),
+            ).fetchone()
+            if row is None:
+                return None
+            payload, created, expires = row
+            now = self._clock()
+            if now >= expires or (max_age is not None and now - created >= max_age):
+                return None
+            return str(payload)
+
+    def _write(self, table: Table, key: str, payload: str, created: float, ttl: int) -> None:
+        with self._lock, closing(self._connect()) as conn:
+            conn.execute(
+                {
+                    "documents": "INSERT OR REPLACE INTO documents VALUES (?, ?, ?, ?)",
+                    "searches": "INSERT OR REPLACE INTO searches VALUES (?, ?, ?, ?)",
+                }[table],
+                (key, payload, created, created + ttl),
+            )
+            conn.commit()
+            self._prune(conn)
+
+    def _prune(self, conn: sqlite3.Connection) -> None:
+        page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+        target = self.settings.max_bytes // page_size
+        deleted = False
+        while True:
+            pages = conn.execute("PRAGMA page_count").fetchone()[0]
+            free = conn.execute("PRAGMA freelist_count").fetchone()[0]
+            live = pages - free
+            if live <= target:
+                break
+            count = conn.execute(
+                "SELECT (SELECT count(*) FROM documents) + (SELECT count(*) FROM searches)"
+            ).fetchone()[0]
+            if not count:
+                break  # Empty SQLite files have a minimum page footprint.
+            batch = max(1, math.ceil(count * (live - target) / live))
+            rows = conn.execute(
+                "SELECT 'documents', key, created FROM documents UNION ALL "
+                "SELECT 'searches', key, created FROM searches ORDER BY created LIMIT ?",
+                (batch,),
+            ).fetchall()
+            for table in ("documents", "searches"):
+                conn.executemany(
+                    {
+                        "documents": "DELETE FROM documents WHERE key=?",
+                        "searches": "DELETE FROM searches WHERE key=?",
+                    }[table],
+                    [(row[1],) for row in rows if row[0] == table],
+                )
+            conn.commit()
+            deleted = True
+        if deleted or free:
+            conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def _warn_once(self, exc: Exception) -> None:
+        if not self._warned:
+            self._warned = True
+            logger.warning(
+                {"operation": "diagnostic", "event": "cache_unusable", "reason": type(exc).__name__}
+            )
+
+    async def _load[T: BaseModel](
+        self, table: Table, key: str, model: type[T], max_age: int | None = None
+    ) -> T | None:
+        try:
+            payload = await asyncio.to_thread(self._read, table, key, max_age)
+            return model.model_validate_json(payload) if payload is not None else None
+        except (sqlite3.DatabaseError, ValidationError) as exc:
+            self._warn_once(exc)
+            return None
+
+    async def _store(self, table: Table, key: str, payload: str, created: float, ttl: int) -> None:
+        try:
+            await asyncio.to_thread(self._write, table, key, payload, created, ttl)
+        except sqlite3.DatabaseError as exc:
+            self._warn_once(exc)
+
+    async def get(self, url: str, options: ScrapeOptions) -> Document | None:
+        if options.fresh:
+            return None
+        document = await self._load(
+            "documents", document_key(url, options), Document, options.max_age_s
+        )
+        if document is None:
+            return None
+        tier = "fallback" if document.tier == "fallback" else "cache"
+        return document.model_copy(update={"cached": True, "tier": tier})
+
+    async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:
+        if document.status == "blocked":
+            ttl = self.settings.ttl_blocked_s
+        elif document.ok and "thin_content" not in document.diagnostics.warnings:
+            ttl = (
+                self.settings.ttl_file_s
+                if document.tier != "fallback"
+                and (
+                    document.content_type in ("pdf", "text", "json", "xml", "office")
+                    # A published transcript does not change; captions may still appear later.
+                    or (
+                        document.content_type == "video"
+                        and "no_transcript" not in document.diagnostics.warnings
+                    )
+                )
+                else self.settings.ttl_html_s
+            )
+        else:
+            return
+        await self._store(
+            "documents",
+            document_key(url, options),
+            document.model_dump_json(),
+            document.fetched_at.timestamp(),
+            ttl,
+        )
+
+    async def get_search(self, query: str, options: SearchOptions) -> SearchResponse | None:
+        response = await self._load("searches", _key([query, options.model_dump()]), SearchResponse)
+        return response.model_copy(update={"cached": True}) if response is not None else None
+
+    async def put_search(
+        self, query: str, options: SearchOptions, response: SearchResponse
+    ) -> None:
+        if not response.results or response.degraded or response.warnings:
+            return
+        await self._store(
+            "searches",
+            _key([query, options.model_dump()]),
+            response.model_dump_json(),
+            self._clock(),
+            self.settings.ttl_search_s,
+        )
+
+    def _stats(self, clear: bool) -> dict[str, int]:
+        with self._lock, closing(self._connect()) as conn:
+            if clear:
+                conn.execute("DELETE FROM documents")
+                conn.execute("DELETE FROM searches")
+                conn.commit()
+                conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            return {
+                "documents": conn.execute("SELECT count(*) FROM documents").fetchone()[0],
+                "searches": conn.execute("SELECT count(*) FROM searches").fetchone()[0],
+                "bytes": self.path.stat().st_size,
+            }
+
+    async def stats(self) -> dict[str, int]:
+        return await asyncio.to_thread(self._stats, False)
+
+    async def clear(self) -> dict[str, int]:
+        return await asyncio.to_thread(self._stats, True)

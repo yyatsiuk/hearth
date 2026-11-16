@@ -1,0 +1,88 @@
+import json
+import socket
+
+import httpx
+import pytest
+from anyio._backends._asyncio import AsyncIOBackend
+
+from hearth.config import PolicySettings, Settings
+from hearth.crawl import SiteReader
+from hearth.daemon.logging import JsonFormatter
+from hearth.daemon.transport import GuardedTransport
+from hearth.policy import PolicyGate
+
+
+async def test_discovery_diagnostics_keep_safe_cause(caplog: pytest.LogCaptureFixture) -> None:
+    def failed(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("SECRET_QUERY page content", request=request)
+
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    reader = SiteReader(gate=gate, transport=httpx.MockTransport(failed))
+    try:
+        await reader.fetch("https://example.com/robots.txt?q=SECRET_QUERY", "https://example.com/")
+        records = [json.loads(JsonFormatter().format(record)) for record in caplog.records]
+        assert any(
+            record.get("event") == "discovery_failed"
+            and record.get("reason") == "ReadTimeout"
+            and record.get("host") == "example.com"
+            for record in records
+        )
+        assert "SECRET_QUERY" not in json.dumps(records)
+    finally:
+        await reader.close()
+
+
+async def test_rebinding_never_attempts_a_private_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lookups = 0
+    attempts: list[str] = []
+
+    def dns(
+        host: str | bytes, port: int | None, *args: object, **kwargs: object
+    ) -> list[tuple[object, ...]]:
+        nonlocal lookups
+        if host in ("rebind.example", b"rebind.example"):
+            lookups += 1
+            address = "93.184.216.34" if lookups == 1 else "127.0.0.1"
+        else:
+            address = host.decode() if isinstance(host, bytes) else host
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port or 0))]
+
+    async def connect(cls: type, host: str, port: int, local_address: object = None) -> object:
+        attempts.append(host)
+        raise OSError("Test intercepted connection; no socket opened")
+
+    monkeypatch.setattr(socket, "getaddrinfo", dns)
+    monkeypatch.setattr(AsyncIOBackend, "connect_tcp", classmethod(connect))
+    reader = SiteReader(gate=PolicyGate(Settings()))
+    try:
+        assert (
+            await reader.fetch("http://rebind.example/robots.txt", "http://rebind.example/")
+        ).status == 0
+        assert attempts == []
+    finally:
+        await reader.close()
+
+
+async def test_pinned_connections_keep_host_tls_identity_and_separate_pools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[int, httpx.Request]] = []
+
+    async def public(host: str) -> tuple[str, ...]:
+        return ("93.184.216.34",)
+
+    async def handle(pool: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
+        seen.append((id(pool), request))
+        return httpx.Response(200, content=b"ok")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    transport = GuardedTransport(PolicyGate(Settings()), resolver=public)
+    async with httpx.AsyncClient(transport=transport) as client:
+        for host in ("one.example", "two.example"):
+            assert (await client.get(f"https://{host}/docs")).text == "ok"
+    assert len({pool for pool, _ in seen}) == 2
+    for (_, request), host in zip(seen, ("one.example", "two.example"), strict=True):
+        assert request.url.host == "93.184.216.34"
+        assert request.headers["Host"] == host and request.extensions["sni_hostname"] == host

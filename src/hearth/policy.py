@@ -1,0 +1,468 @@
+"""URL admission and shared, per-host pacing. No network request bypasses admission."""
+
+import asyncio
+import ipaddress
+import logging
+import random as random_module
+import socket
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextvars import ContextVar
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
+
+from hearth.config import HostPolicy, Settings
+from hearth.policy_files import PolicyError
+from hearth.ports import Admission, DispatchLease
+from hearth.request_context import current_job
+from hearth.throttle import AdaptiveThrottle
+
+logger = logging.getLogger(__name__)
+_random = random_module.SystemRandom().random
+_dispatch_token: ContextVar[object | None] = ContextVar("hearth_dispatch", default=None)
+type Resolver = Callable[[str], Awaitable[tuple[str, ...]]]
+PRIVATE_ADDRESS_GUIDANCE = (
+    "For a trusted local target, enable policy_defaults.allow_private_hosts in config.toml."
+)
+# A page load checks the same few hosts hundreds of times within a second or two. Reusing an
+# answer this briefly is far below Chrome's own 60 s host cache, so the browser's connection
+# can be no fresher than our check was before; connected addresses are still verified.
+_ANSWER_REUSE_S = 5.0
+_ANSWER_LIMIT = 512
+
+
+def normalize_url(url: str) -> str:
+    """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries."""
+    if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
+        raise ValueError("URL contains control characters or a backslash")
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError("Only absolute http and https URLs are allowed")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("URLs with credentials are not allowed")
+    host = parsed.hostname.rstrip(".").encode("idna").decode("ascii").lower()
+    # DNS names retain their IDNA form; IP rules use canonical literals.
+    with suppress(ValueError):
+        host = str(ipaddress.ip_address(host))
+    if "%" in host or any(c.isspace() for c in host):
+        raise ValueError("Invalid host")
+    authority = f"[{host}]" if ":" in host else host
+    port = parsed.port
+    if port is not None and (parsed.scheme.lower(), port) not in (("http", 80), ("https", 443)):
+        authority += f":{port}"
+    # Tracking fields identify visitors, not page content; preserve other query bytes.
+    query = "&".join(part for part in parsed.query.split("&") if part and not _tracking(part))
+    return urlunsplit((parsed.scheme.lower(), authority, parsed.path or "/", query, ""))
+
+
+def _tracking(part: str) -> bool:
+    key = unquote_plus(part.split("=", 1)[0]).lower()
+    return key.startswith("utm_") or key in {"fbclid", "gclid", "mc_cid", "mc_eid"}
+
+
+async def resolve_host(host: str) -> tuple[str, ...]:
+    answers = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    return tuple(dict.fromkeys(str(answer[4][0]) for answer in answers))
+
+
+def _public(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def _matches(host: str, rule_host: str) -> bool:
+    return host == rule_host or host.endswith("." + rule_host)
+
+
+def _fallback_verdict(admission: Admission) -> Admission:
+    if admission.allowed and (not admission.retry_on_block or not admission.fallback):
+        return admission.model_copy(
+            update={"allowed": False, "reason": "Fallback denied by host policy"}
+        )
+    return admission
+
+
+class PolicyGate:
+    """Mutable scheduling resources are private; admissions and settings are values."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        *,
+        resolver: Resolver = resolve_host,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        random: Callable[[], float] = _random,
+    ) -> None:
+        self.settings = settings or Settings()
+        self._resolver, self._clock, self._sleep, self._random = resolver, clock, sleep, random
+        self._answers: dict[str, tuple[float | None, asyncio.Future[tuple[str, ...]]]] = {}
+        self._conditions: dict[str, asyncio.Condition] = {}
+        self._active: dict[str, int] = {}
+        self._pending_dispatch: dict[str, object] = {}
+        self.policy_error: str | None = None
+        self._reload_lock = asyncio.Lock()
+        self._last_start: dict[str, float] = {}
+        self._crawl_delays: dict[str, float] = {}
+        self._service_delays: dict[str, float] = {}
+        self._throttle = AdaptiveThrottle(
+            max_concurrency=self.settings.crawl.max_host_concurrency,
+            min_interval_s=self.settings.crawl.min_host_interval_s,
+        )
+        defaults = self.settings.policy_defaults
+        if min(defaults.default_min_interval_s, defaults.default_jitter_s) < 0:
+            raise ValueError("Policy intervals must be non-negative")
+        if defaults.default_max_concurrency < 1:
+            raise ValueError("Policy concurrency must be positive")
+        for rule in self.settings.policy:
+            if rule.min_interval_s is not None and rule.min_interval_s < 0:
+                raise ValueError("Policy intervals must be non-negative")
+            if rule.max_concurrency is not None and rule.max_concurrency < 1:
+                raise ValueError("Policy concurrency must be positive")
+
+    def _rule(self, host: str) -> HostPolicy | None:
+        matches = [r for r in self.settings.policy if _matches(host, r.host.lower().rstrip("."))]
+        home = max(matches, key=lambda r: len(r.host), default=None)
+        machine = tuple(
+            r
+            for r in self.settings.machine_policy.rules
+            if _matches(host, r.host.lower().rstrip("."))
+        )
+        rules = machine + ((home,) if home else ())
+        if not rules:
+            return None
+        denied = tuple(
+            r
+            for r in rules
+            if r.deny
+            or any(
+                _matches(host, f"{sub}.{r.host}".lower().rstrip(".")) for sub in r.deny_subdomains
+            )
+        )
+        defaults = self.settings.policy_defaults
+        home_interval = home.min_interval_s if home else None
+        home_limit = home.max_concurrency if home else None
+        intervals = [
+            home_interval if home_interval is not None else defaults.default_min_interval_s
+        ]
+        limits = [home_limit if home_limit is not None else defaults.default_max_concurrency]
+        intervals.extend(r.min_interval_s for r in machine if r.min_interval_s is not None)
+        limits.extend(r.max_concurrency for r in machine if r.max_concurrency is not None)
+        pins = {rule.egress for rule in machine if rule.egress is not None}
+        conflict = len(pins) > 1
+        return HostPolicy(
+            host=host,
+            deny=bool(denied) or conflict,
+            min_interval_s=max(intervals) if intervals else None,
+            max_concurrency=min(limits) if limits else None,
+            retry_on_block=all(r.retry_on_block for r in rules),
+            fallback=all(r.fallback for r in rules),
+            egress=next(iter(pins)) if len(pins) == 1 else home.egress if home else None,
+            note="Conflicting machine egress routes"
+            if conflict
+            else next((r.note for r in denied if r.note), None),
+        )
+
+    async def refresh_policy(self) -> bool:
+        # Unchanged policy needs neither the lock nor a thread hop. Every browser subresource
+        # is admitted through here twice, and serializing those checks behind one lock held
+        # script-heavy pages' requests ~40 ms each. Comparing two file stamps takes
+        # microseconds; any change, error or unreadable stamp still reloads under the lock.
+        try:
+            unchanged = self.policy_error is None and not self.settings.policy_files_changed()
+        except (OSError, ValueError):
+            unchanged = False
+        if unchanged:
+            return True
+        async with self._reload_lock:
+            return await self._refresh_policy()
+
+    async def _refresh_policy(self) -> bool:
+        try:
+            if self.policy_error is not None or await asyncio.to_thread(
+                self.settings.policy_files_changed
+            ):
+                self.settings = await asyncio.to_thread(self.settings.reload_policy)
+                self._throttle.configure(
+                    max_concurrency=self.settings.crawl.max_host_concurrency,
+                    min_interval_s=self.settings.crawl.min_host_interval_s,
+                )
+            self.policy_error = None
+            return True
+        except (PolicyError, OSError, ValueError):
+            # Paths and policy values belong in local diagnostics, never in page output.
+            self.policy_error = (
+                "Policy unavailable or invalid; repair the policy files before retrying."
+            )
+            logger.warning({"operation": "diagnostic", "event": "policy_reload_refused"})
+            return False
+
+    def address_allowed(self, ip: str) -> bool:
+        try:
+            # This synchronous connected-IP guard cannot read files on the event loop.
+            # Refuse changed policy; the next async admission reloads it before any fetch.
+            if self.policy_error or self.settings.policy_files_changed():
+                return False
+            # CDP wraps IPv6 in brackets; interface zone IDs do not change its address class.
+            public = _public(ip.split("%", 1)[0].strip("[]"))
+        except (OSError, ValueError):
+            return False
+        return public or self.settings.policy_defaults.allow_private_hosts
+
+    async def _admission(self, host: str) -> Admission:
+        if not await self.refresh_policy():
+            return Admission(allowed=False, reason=self.policy_error, retry_on_block=False)
+        rule = self._rule(host)
+        return Admission(
+            allowed=not (rule and rule.deny),
+            reason=(rule.note or "Denied by host policy") if rule and rule.deny else None,
+            retry_on_block=rule.retry_on_block if rule else True,
+            fallback=rule.fallback if rule else True,
+            egress=(rule.egress if rule else None)
+            or str(getattr(self.settings.routing, current_job.get())),
+        )
+
+    async def allows(self, url: str) -> Admission:
+        try:
+            host = urlsplit(normalize_url(url)).hostname
+        except (ValueError, UnicodeError) as exc:
+            return Admission(allowed=False, reason=str(exc))
+        assert host is not None
+        admission = await self._admission(host)
+        if not admission.allowed:
+            return admission
+        if self.settings.policy_defaults.allow_private_hosts:
+            return admission
+        try:
+            try:
+                ipaddress.ip_address(host)
+                addresses: tuple[str, ...] = (host,)
+            except ValueError:
+                addresses = await self._recent_addresses(host)
+            admission = await self._admission(host)
+            if (
+                not admission.allowed
+                or not addresses
+                or not all(self.address_allowed(address) for address in addresses)
+            ):
+                return (
+                    admission
+                    if not admission.allowed
+                    else admission.model_copy(
+                        update={
+                            "allowed": False,
+                            "reason": "Private or non-public network address refused",
+                        }
+                    )
+                )
+        except (OSError, ValueError) as exc:
+            # Routine for ad and tracker hosts a resolver blocks: one page can ask for dozens.
+            # A page's own DNS failure reaches the caller in the refusal below.
+            logger.debug(
+                {
+                    "operation": "diagnostic",
+                    "event": "dns_failed",
+                    "host": host,
+                    "reason": type(exc).__name__,
+                }
+            )
+            return admission.model_copy(
+                update={"allowed": False, "reason": f"DNS resolution failed for {host}"}
+            )
+        return admission
+
+    async def _recent_addresses(self, host: str) -> tuple[str, ...]:
+        """One lookup serves concurrent and closely following checks of the same host."""
+        now = time.monotonic()
+        entry = self._answers.get(host)
+        if entry is None or (entry[0] is not None and now - entry[0] >= _ANSWER_REUSE_S):
+            if len(self._answers) >= _ANSWER_LIMIT:
+                self._answers = {
+                    name: kept
+                    for name, kept in self._answers.items()
+                    if kept[0] is None or now - kept[0] < _ANSWER_REUSE_S
+                }
+            entry = (None, asyncio.ensure_future(self._resolver(host)))
+            self._answers[host] = entry
+            entry[1].add_done_callback(lambda lookup: self._answered(host, lookup))
+        # Shielded: one cancelled caller must not cancel the lookup other checks are sharing.
+        return await asyncio.shield(entry[1])
+
+    def _answered(self, host: str, lookup: asyncio.Future[tuple[str, ...]]) -> None:
+        entry = self._answers.get(host)
+        if entry is None or entry[1] is not lookup:
+            return
+        if lookup.cancelled() or lookup.exception() is not None:
+            # A failed lookup is not an answer; the next check resolves again.
+            del self._answers[host]
+        else:
+            self._answers[host] = (time.monotonic(), lookup)
+
+    async def allows_fallback(self, url: str) -> Admission:
+        admission = _fallback_verdict(await self.allows(url))
+        if not admission.allowed:
+            return admission
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        try:
+            try:
+                ipaddress.ip_address(host)
+                addresses: tuple[str, ...] = (host,)
+            except ValueError:
+                addresses = await self._resolver(host)
+            # A local-scrape opt-in never authorizes disclosure to an external provider.
+            if addresses and all(_public(address) for address in addresses):
+                return _fallback_verdict(await self._admission(host))
+        except (OSError, ValueError):
+            logger.warning({"operation": "diagnostic", "event": "fallback_dns_refused"})
+        return admission.model_copy(
+            update={"allowed": False, "reason": "Fallback requires a public network address"}
+        )
+
+    async def _start(self, url: str, host: str, condition: asyncio.Condition) -> Admission:
+        jitter = self._random() * self.settings.policy_defaults.default_jitter_s
+        async with condition:
+            while True:
+                admission = await self.allows(url)
+                if not admission.allowed:
+                    return admission
+                limit, spacing = self._limits(host)
+                if current_job.get() not in {"crawl", "batch"}:
+                    spacing += jitter
+                if host in self._pending_dispatch or self._active.get(host, 0) >= limit:
+                    await condition.wait()
+                    continue
+                wait = (
+                    max(
+                        self._last_start.get(host, -float("inf")) + spacing,
+                        self._throttle.ready_at(host),
+                    )
+                    - self._clock()
+                )
+                if wait > 0:
+                    # Release capacity while sleeping so active requests can finish and
+                    # feedback or tightened policy is observed before the next start.
+                    condition.release()
+                    try:
+                        await self._sleep(wait)
+                    finally:
+                        await condition.acquire()
+                    continue
+                self._last_start[host] = self._clock()
+                self._active[host] = self._active.get(host, 0) + 1
+                if (token := _dispatch_token.get()) is not None:
+                    self._pending_dispatch[host] = token
+                return admission
+
+    def _limits(self, host: str) -> tuple[int, float]:
+        defaults, rule = self.settings.policy_defaults, self._rule(host)
+        if current_job.get() in {"crawl", "batch"}:
+            limit, spacing = self._throttle.limits(host)
+            # Built-in single-scrape defaults are not bulk caps. Explicit defaults and
+            # effective home/machine host rules remain hard restrictions.
+            if "default_max_concurrency" in defaults.model_fields_set:
+                limit = min(limit, defaults.default_max_concurrency)
+            if "default_min_interval_s" in defaults.model_fields_set:
+                spacing = max(spacing, defaults.default_min_interval_s)
+        else:
+            limit, spacing = defaults.default_max_concurrency, defaults.default_min_interval_s
+            if rule:
+                limit = rule.max_concurrency if rule.max_concurrency is not None else limit
+                spacing = rule.min_interval_s if rule.min_interval_s is not None else spacing
+        if rule:
+            limit = min(limit, rule.max_concurrency) if rule.max_concurrency is not None else limit
+            spacing = max(spacing, rule.min_interval_s or 0)
+        if current_job.get() in {"crawl", "batch"}:
+            spacing = max(spacing, self._crawl_delays.get(host, 0))
+        return limit, max(spacing, self._service_delays.get(host, 0))
+
+    def set_service_floor(self, url: str, delay: float) -> None:
+        """Provider request limits apply to single scrapes as well as bulk jobs."""
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        self._service_delays[host] = max(delay, self._service_delays.get(host, 0))
+
+    def set_crawl_delay(self, url: str, delay: float) -> None:
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        self._crawl_delays[host] = max(delay, self._crawl_delays.get(host, 0))
+
+    def record_response(
+        self,
+        url: str,
+        *,
+        status: str,
+        latency_s: float,
+        http_status: int | None = None,
+        retry_after: str | None = None,
+    ) -> None:
+        if current_job.get() not in {"crawl", "batch"}:
+            # Shared server cooldowns are global; adaptive throughput learns from bulk work.
+            self.record_cooldown(url, retry_after)
+            return
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        self._throttle.observe(
+            host,
+            status=status,
+            latency_s=latency_s,
+            http_status=http_status,
+            retry_after=retry_after,
+            now=self._clock(),
+        )
+
+    def record_cooldown(self, url: str, retry_after: str | None) -> None:
+        """Header cooldowns apply before the body completes, in every request scope."""
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        self._throttle.cooldown(host, retry_after, now=self._clock())
+
+    @asynccontextmanager
+    async def slot(self, url: str) -> AsyncIterator[Admission]:
+        dispatch = _dispatch_token.get()
+        admission = await self.allows(url)
+        if not admission.allowed:
+            yield admission
+            return
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        condition = self._conditions.setdefault(host, asyncio.Condition())
+        admission = await self._start(url, host, condition)
+        try:
+            yield admission
+        finally:
+            if admission.allowed:
+                async with condition:
+                    if dispatch is not None and self._pending_dispatch.get(host) is dispatch:
+                        del self._pending_dispatch[host]
+                        self._last_start[host] = self._clock()
+                    self._active[host] -= 1
+                    condition.notify_all()
+
+    async def _acknowledge(self, host: str, dispatch: object) -> None:
+        async with self._conditions[host]:
+            if self._pending_dispatch.get(host) is dispatch:
+                self._last_start[host] = self._clock()
+                del self._pending_dispatch[host]
+                self._conditions[host].notify_all()
+
+    @asynccontextmanager
+    async def network_slot(self, url: str) -> AsyncIterator[DispatchLease]:
+        """Reserve one start until the transport confirms handoff; share normal capacity."""
+        dispatch = object()
+        async with AsyncExitStack() as stack:
+            token = _dispatch_token.set(dispatch)
+            try:
+                admission = await stack.enter_async_context(self.slot(url))
+            finally:
+                _dispatch_token.reset(token)
+
+            async def acknowledge() -> None:
+                if admission.allowed:
+                    host = urlsplit(normalize_url(url)).hostname
+                    assert host is not None
+                    await self._acknowledge(host, dispatch)
+
+            yield DispatchLease(admission, acknowledge)

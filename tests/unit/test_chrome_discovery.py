@@ -1,0 +1,105 @@
+"""Chrome selection is shared by diagnostics and launch."""
+
+import plistlib
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from hearth import doctor
+from hearth.chrome import discover_chrome
+from hearth.config import BrowserSettings, Settings
+
+
+def make_app(path: Path, name: str = "Google Chrome") -> Path:
+    executable = path / "Contents" / "MacOS" / name
+    executable.parent.mkdir(parents=True)
+    executable.write_text("fixture")
+    executable.chmod(0o755)
+    return path
+
+
+def test_mac_prefers_installed_chrome_and_finds_user_install(tmp_path: Path) -> None:
+    system = make_app(tmp_path / "system" / "Google Chrome.app")
+    user = make_app(tmp_path / "home" / "Applications" / "Google Chrome.app")
+    bundled = make_app(tmp_path / "Chromium.app", "Chromium") / "Contents/MacOS/Chromium"
+    kwargs = {"platform": "darwin", "home": tmp_path / "home", "system_app": system}
+    assert discover_chrome(None, bundled, **kwargs) == system
+    system.rename(system.with_suffix(".disabled"))
+    assert discover_chrome(None, bundled, **kwargs) == user
+    user.rename(user.with_suffix(".disabled"))
+    assert discover_chrome(None, bundled, **kwargs) == bundled.parents[2]
+
+
+def test_override_is_authoritative_and_invalid_path_is_reported(tmp_path: Path) -> None:
+    custom = make_app(tmp_path / "Custom.app")
+    assert discover_chrome(custom, None, platform="darwin") == custom
+    executable = custom / "Contents/MacOS/Google Chrome"
+    assert discover_chrome(executable, None, platform="darwin") == custom
+    with pytest.raises(ValueError, match="Chrome override"):
+        discover_chrome(tmp_path / "missing.app", None, platform="darwin")
+
+
+def test_headless_uses_installed_playwright_binary(tmp_path: Path) -> None:
+    executable = tmp_path / "chrome"
+    executable.write_text("fixture")
+    executable.chmod(0o755)
+    assert discover_chrome(None, executable, platform="linux") == executable
+    executable.unlink()
+    assert discover_chrome(None, executable, platform="linux") is None
+
+
+@pytest.mark.parametrize("name", ["Google Chrome for Testing", "Google Chrome Beta"])
+def test_bundle_uses_declared_executable(tmp_path: Path, name: str) -> None:
+    app = make_app(tmp_path / "Chrome.app", name)
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": name}))
+    executable = app / "Contents" / "MacOS" / name
+    assert discover_chrome(app, None, platform="darwin") == app
+    assert discover_chrome(executable, None, platform="darwin") == app
+
+
+def test_bundle_rejects_plist_path_traversal(tmp_path: Path) -> None:
+    app = make_app(tmp_path / "Chrome.app", "inside")
+    outside = app / "Contents" / "outside"
+    outside.write_text("fixture")
+    outside.chmod(0o755)
+    (app / "Contents" / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleExecutable": "../outside"})
+    )
+    with pytest.raises(ValueError, match="Chrome override"):
+        discover_chrome(app, None, platform="darwin")
+
+
+def test_bundle_rejects_executable_symlink_outside_bundle(tmp_path: Path) -> None:
+    app = tmp_path / "Chrome.app"
+    macos = app / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.write_text("fixture")
+    outside.chmod(0o755)
+    (macos / "Google Chrome").symlink_to(outside)
+    with pytest.raises(ValueError, match="Chrome override"):
+        discover_chrome(app, None, platform="darwin")
+
+
+async def test_headless_doctor_checks_actual_launch_when_full_chromium_is_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    browser = SimpleNamespace(close=AsyncMock())
+    chromium = SimpleNamespace(
+        executable_path=str(tmp_path / "missing"), launch=AsyncMock(return_value=browser)
+    )
+
+    class PlaywrightContext:
+        async def __aenter__(self):
+            return SimpleNamespace(chromium=chromium)
+
+        async def __aexit__(self, *_args):
+            return None
+
+    monkeypatch.setattr(doctor, "async_playwright", PlaywrightContext)
+    check = await doctor._chrome_check(Settings(browser=BrowserSettings(mode="headless")))
+    assert check.passed
+    chromium.launch.assert_awaited_once()
+    browser.close.assert_awaited_once()

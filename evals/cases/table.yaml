@@ -1,0 +1,109 @@
+- id: table-wiki-http-status
+  url: https://en.wikipedia.org/wiki/List_of_HTTP_status_codes
+  category: table
+  expect: ok
+  needles:
+    - "standard and notable non-standard HTTP response status codes"
+    - "Sometimes, this status code is also used as a response to a blocked request"
+    - "506 Variant Also Negotiates (RFC 2295)"
+    - "508 Loop Detected (WebDAV; RFC 5842)"
+    - "783 Unexpected Token"
+    - "The origin server refused connections from Cloudflare"
+    - "Intended to prevent the 'lost update' problem"
+    - "The code 451 was chosen as a reference to the novel Fahrenheit 451"
+    - "A deprecated response status proposed during the development of WebDAV"
+    - "MDN status code reference at mozilla.org"
+  anti_needles:
+    - "Create account"
+    - "View history"
+    - "Cookie statement"
+    - "Contact Wikipedia"
+    - "Mobile view"
+  structure:
+    min_headings: 15
+    links:
+      - "https://en.wikipedia.org/wiki/Byte_serving"
+      - "https://en.wikipedia.org/wiki/Word-sense_disambiguation"
+  notes: The capture has no real tables (tables 0); the status codes are definition-list entries, so the code and description lines stand in for rows.
+
+- id: table-wiki-rdbms-comparison
+  url: https://en.wikipedia.org/wiki/Comparison_of_relational_database_management_systems
+  category: table
+  expect: ok
+  needles:
+    - "compare general and technical information for a number of relational database management systems"
+    - "Empress Software Inc"
+    - "Apache License 2.0, BSD license for APIs and GUI tools"
+    - "Static + Dynamic (through ANYDATA)"
+    - "BINARY, VARBINARY, IMAGE, FILESTREAM, FILETABLE"
+    - "Yes temporary indexes for equality joins"
+    - "SingleStore (formerly MemSQL)"
+    - "Firebird 2.x maximum database size is effectively unlimited"
+    - "An SQL schema is simply a namespace within a database"
+    - "DMBS comparison by SQL Workbench"
+  anti_needles:
+    - "Create account"
+    - "Cookie statement"
+    - "Contact Wikipedia"
+    - "Mobile view"
+    - "Page was rendered with Parsoid"
+  structure:
+    min_headings: 9
+    min_tables: 1
+    links:
+      - "https://en.wikipedia.org/wiki/Apache_Derby"
+      - "https://en.wikipedia.org/wiki/CockroachDB"
+
+- id: table-mdn-http-status
+  url: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
+  category: table
+  expect: ok
+  needles:
+    - "indicate whether a specific HTTP request has been successfully completed"
+    - "226 IM Used (HTTP Delta encoding)"
+    - "Tells the user agent to reset the document which sent this request."
+    - "to avoid repeatedly enumerating the internal members of multiple bindings"
+    - "The server refuses the attempt to brew coffee with a teapot."
+    - "The user agent requested a resource that cannot legally be provided"
+    - "The server detected an infinite loop while processing the request"
+    - "unwilling to process the request because its header fields are too large"
+    - "IANA official registry of HTTP status codes"
+  anti_needles:
+    - "Mozilla careers"
+    - "Advertise with us"
+    - "Your blueprint for a better internet"
+    - "Website Privacy Notice"
+    - "Overview of HTTP"
+  structure:
+    min_headings: 5
+    links:
+      - "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/101"
+      - "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests"
+  notes: The capture has no real tables (tables 0); status codes are definition-list entries, so the code and description lines stand in for rows.
+
+- id: table-wiki-countries-population
+  url: https://en.wikipedia.org/wiki/List_of_countries_by_population_(United_Nations)
+  category: table
+  expect: ok
+  needles:
+    - "based on estimates published by the United Nations in the 2024 revision"
+    - "Data are mid-year estimates from the United Nations"
+    - "Saint Vincent and the Grenadines"
+    - "Papua New Guinea"
+    - "Central African Republic"
+    - "Federated States of Micronesia"
+    - "Australia and New Zealand"
+    - "Northern America"
+    - "Refers to mainland China only."
+    - "Methodology of the United Nations Population Estimates and Projections"
+  anti_needles:
+    - "Create account"
+    - "Cookie statement"
+    - "Contact Wikipedia"
+    - "Mobile view"
+  structure:
+    min_headings: 6
+    min_tables: 1
+    links:
+      - "https://en.wikipedia.org/wiki/World_Population_Prospects"
+      - "https://en.wikipedia.org/wiki/United_Nations_geoscheme"

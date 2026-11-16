@@ -1,0 +1,268 @@
+"""Authenticated loopback bridge for one immutable egress policy identity."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from urllib.parse import urlsplit
+
+from hearth.egress.bridge_http import (
+    MAX_HEADERS,
+    ProxyRequest,
+    authenticated_head,
+    parse_request,
+    read_head,
+    respond,
+)
+from hearth.egress.dispatch import DISPATCH_HEADER, BeforeOrigin, OriginDispatch
+from hearth.egress.errors import EgressUnavailable
+from hearth.egress.selection import resolve_route, resolve_target
+from hearth.egress.tunnel import DownstreamClosed, open_tunnel, relay
+from hearth.policy import PolicyGate, normalize_url
+from hearth.ports import Gatekeeper
+from hearth.request_context import Job, current_job
+
+log = logging.getLogger(__name__)
+
+
+class ProxyBridge:
+    def __init__(self, gate: Gatekeeper, job: Job | None = None) -> None:
+        self.gate, self.job = gate, job or current_job.get()
+        self.failure: EgressUnavailable | None = None
+        self._username, self._password = secrets.token_urlsafe(24), secrets.token_urlsafe(32)
+        self._identity = "direct"
+        self._route = "direct"
+        self._server: asyncio.Server | None = None
+        self._watcher: asyncio.Task[None] | None = None
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._writers: set[asyncio.StreamWriter] = set()
+        self._closed = False
+        self._dispatches: dict[str, OriginDispatch] = {}
+        self._forwarded: set[tuple[str, str]] = set()
+
+    @contextmanager
+    def dispatch(self, url: str, callback: BeforeOrigin) -> Iterator[tuple[str, OriginDispatch]]:
+        token = secrets.token_urlsafe(32)
+        hook = OriginDispatch(normalize_url(url), callback)
+        self._dispatches[token] = hook
+        try:
+            yield token, hook
+        finally:
+            hook.close()
+            self._dispatches.pop(token, None)
+
+    def was_forwarded(self, url: str) -> bool:
+        normalized = normalize_url(url)
+        return ("http", normalized) in self._forwarded or (
+            "connect",
+            self._origin(normalized),
+        ) in self._forwarded
+
+    @staticmethod
+    def _origin(url: str) -> str:
+        parsed = urlsplit(url)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        return f"{parsed.scheme}://{parsed.hostname}:{port}"
+
+    async def _authorize_origin(self, request: ProxyRequest) -> bool:
+        tokens = [value for key, value in request.headers if key.lower() == DISPATCH_HEADER.lower()]
+        if not tokens:
+            return True
+        hook = self._dispatches.get(tokens[0]) if len(tokens) == 1 else None
+        if hook is None or hook.url != normalize_url(request.url):
+            return False
+        return await hook.authorize()
+
+    @property
+    def proxy(self) -> dict[str, str]:
+        if self._server is None or self._closed:
+            raise RuntimeError("Proxy bridge is not running")
+        port = self._server.sockets[0].getsockname()[1]
+        return {
+            "server": f"http://127.0.0.1:{port}",
+            "username": self._username,
+            "password": self._password,
+            "bypass": "<-loopback>",
+        }
+
+    async def start(self) -> ProxyBridge:
+        if self._closed:
+            raise RuntimeError("Closed proxy bridge cannot restart")
+        if self._server is not None:
+            return self
+        if isinstance(self.gate, PolicyGate):
+            if not await self.gate.refresh_policy():
+                raise EgressUnavailable(self._route)
+            self._identity = self.gate.settings.policy_hash
+            self._route = getattr(self.gate.settings.routing, self.job)
+        self._server = await asyncio.start_server(self._accept, "127.0.0.1", 0, limit=MAX_HEADERS)
+        self._watcher = asyncio.create_task(self._watch_policy())
+        return self
+
+    def check(self) -> None:
+        if self.failure:
+            raise self.failure
+        changed = False
+        if isinstance(self.gate, PolicyGate):
+            try:
+                changed = (
+                    bool(self.gate.policy_error)
+                    or self.gate.settings.policy_hash != self._identity
+                    or self.gate.settings.policy_files_changed()
+                )
+            except (OSError, ValueError):
+                changed = True
+        if changed:
+            self._fail(EgressUnavailable(self._route))
+            assert self.failure is not None
+            raise self.failure
+
+    async def validate(self, url: str) -> None:
+        if isinstance(self.gate, PolicyGate):
+            await self.gate.refresh_policy()
+        self.check()
+        await resolve_target(self.gate, url)
+
+    def _fail(
+        self, failure: EgressUnavailable, *, response_writer: asyncio.StreamWriter | None = None
+    ) -> None:
+        self.failure = self.failure or failure
+        for writer in tuple(self._writers):
+            if writer is not response_writer:
+                writer.close()
+        current = asyncio.current_task()
+        for task in tuple(self._tasks):
+            if task is not current:
+                task.cancel()
+
+    async def _watch_policy(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(0.25)
+                if isinstance(self.gate, PolicyGate):
+                    await self.gate.refresh_policy()
+                self.check()
+        except EgressUnavailable:
+            return
+
+    def _accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.create_task(self._serve(reader, writer))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        self._writers.add(writer)
+        upstream: asyncio.StreamWriter | None = None
+        forwarding = False
+        authenticated = False
+        route_name = self._route
+        try:
+            async with asyncio.timeout(15):
+                head = await read_head(reader)
+                authenticated = authenticated_head(head, self._username, self._password)
+                if not authenticated:
+                    await respond(writer, 407)
+                    return
+                request = parse_request(head)
+                await self.validate(request.url)
+                addresses = await resolve_target(self.gate, request.url)
+                route = await resolve_route(self.gate, request.url, self.job)
+                route_name = route.name
+                self.check()
+                if route.identity != self._identity:
+                    raise EgressUnavailable(route.name)
+                target = urlsplit(request.url)
+                remote, upstream = await open_tunnel(
+                    route,
+                    addresses[0],
+                    target.port or (443 if target.scheme == "https" else 80),
+                    self.gate,
+                )
+                self._writers.add(upstream)
+                self.check()
+                body = await reader.readexactly(request.body_length)
+            forwarding = True
+            if not await self._authorize_origin(request):
+                await respond(writer, 502)
+                return
+            self.check()
+            await self._forward(request, body, reader, writer, remote, upstream)
+        except asyncio.CancelledError:
+            raise
+        except DownstreamClosed:
+            log.debug("Proxy client closed a response early; route=%s", route_name)
+        except (
+            OSError,
+            ValueError,
+            TimeoutError,
+            EgressUnavailable,
+            asyncio.IncompleteReadError,
+            asyncio.LimitOverrunError,
+        ) as error:
+            if authenticated:
+                failure = (
+                    error if isinstance(error, EgressUnavailable) else EgressUnavailable(route_name)
+                )
+                self._fail(failure, response_writer=writer)
+            if not forwarding:
+                with suppress(OSError):
+                    await respond(writer, 502 if authenticated else 407)
+        finally:
+            for stream in (upstream, writer):
+                if stream:
+                    self._writers.discard(stream)
+                    stream.close()
+                    with suppress(OSError):
+                        await stream.wait_closed()
+
+    async def _forward(
+        self,
+        request: ProxyRequest,
+        body: bytes,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        remote: asyncio.StreamReader,
+        upstream: asyncio.StreamWriter,
+    ) -> None:
+        if request.method != "CONNECT":
+            self._forwarded.add(("http", normalize_url(request.url)))
+            upstream.write(request.origin_head() + body)
+            await upstream.drain()
+            await relay(remote, writer, downstream="writer")
+            return
+        self._forwarded.add(("connect", self._origin(request.url)))
+        await respond(writer, 200)
+        tasks = (
+            asyncio.create_task(relay(reader, upstream, downstream="reader")),
+            asyncio.create_task(relay(remote, writer, downstream="writer")),
+        )
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def close(self) -> None:
+        self._closed = True
+        if self._server:
+            self._server.close()
+            await self._server.wait_closed()
+        if self._watcher:
+            self._watcher.cancel()
+            await asyncio.gather(self._watcher, return_exceptions=True)
+        for writer in tuple(self._writers):
+            writer.close()
+        tasks = tuple(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def __aenter__(self) -> ProxyBridge:
+        return await self.start()
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()

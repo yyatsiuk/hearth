@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(./scripts/check.sh:*)",
+      "Bash(uv sync:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(uv run hearth eval run --offline:*)",
+      "Bash(uv run hearth eval check:*)",
+      "Bash(uv run hearth eval compare:*)",
+      "Bash(uv run hearth doctor:*)"
+    ],
+    "deny": [
+      "Bash(uv run hearth eval baseline:*)",
+      "Bash(hearth eval baseline:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)"
+    ]
+  }
+}

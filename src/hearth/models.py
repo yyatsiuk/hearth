@@ -1,0 +1,179 @@
+"""Contracts shared by the engine, the daemon and every client.
+
+These types are the boundary between the two build tracks (engine, service). Change them
+only together with docs/DESIGN.md.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Status = Literal[
+    "ok",
+    "blocked",
+    "login_wall",
+    "consent_wall",
+    "not_found",
+    "unsupported",
+    "error",
+]
+ContentType = Literal["html", "pdf", "text", "json", "xml", "adapter", "video", "office"]
+Tier = Literal["cache", "adapter", "video", "direct", "browser", "fallback"]
+Mode = Literal["main", "full"]
+TimeRange = Literal["day", "week", "month", "year"]
+
+
+class Frozen(BaseModel):
+    """Base for immutable value objects."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ScrapeOptions(Frozen):
+    mode: Mode = "main"
+    fresh: bool = False
+    max_age_s: int | None = Field(default=None, ge=0)
+    wait_for: str | None = None
+    timeout_s: float = Field(default=30.0, gt=0, le=120)
+    include_links: bool = True
+    include_images: bool = False
+    # Save the page top and its visuals as PNG files for agents that can view images.
+    screenshots: bool = False
+    fallback: bool | None = None
+
+
+class BlockInfo(Frozen):
+    """Why a page could not be read, and what to do instead."""
+
+    kind: str
+    evidence: str
+    suggestion: str
+
+
+class DocStats(Frozen):
+    words: int = 0
+    chars: int = 0
+    links: int = 0
+    headings: int = 0
+    code_blocks: int = 0
+    tables: int = 0
+    pages: int | None = None
+
+
+class BrowserTimings(Frozen):
+    navigation_ms: int | None = Field(default=None, ge=0)
+    settle_ms: int | None = Field(default=None, ge=0)
+    scroll_ms: int | None = Field(default=None, ge=0)
+    snapshot_ms: int | None = Field(default=None, ge=0)
+    extraction_ms: int | None = Field(default=None, ge=0)
+
+
+class Diagnostics(BrowserTimings):
+    egress: str = "direct"
+    egress_routes: tuple[str, ...] = ()
+    total_ms: int = 0
+    attempts: int = 1
+    main_confidence: float | None = None
+    removed_blocks: int | None = None
+    closed_child_targets: int = Field(default=0, ge=0)
+    connected_ip_version: Literal[4, 6] | None = None
+    warnings: tuple[str, ...] = ()
+
+
+class Document(Frozen):
+    """The result of one scrape. Expected failures are values, not exceptions."""
+
+    url: str
+    final_url: str
+    status: Status
+    http_status: int | None = None
+    title: str | None = None
+    markdown: str = ""
+    content_type: ContentType = "html"
+    tier: Tier = "browser"
+    block: BlockInfo | None = None
+    error: str | None = None
+    saved_path: str | None = None
+    # Every absolute http(s) link on the page (not only the main content), for map and
+    # crawl. Never rendered to an agent.
+    links: tuple[str, ...] = ()
+    meta: dict[str, str] = Field(default_factory=dict)
+    stats: DocStats = Field(default_factory=DocStats)
+    diagnostics: Diagnostics = Field(default_factory=Diagnostics)
+    fetched_at: datetime
+    cached: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.status == "ok"
+
+
+class SearchOptions(Frozen):
+    max_results: int = Field(default=10, ge=1, le=50)
+    time_range: TimeRange | None = None
+    site: str | None = None
+    lang: str | None = None
+    categories: str | None = None
+    engines: str | None = None
+    scrape_top: int = Field(default=0, ge=0, le=5)
+    max_chars_each: int = Field(default=6000, ge=500)
+
+
+class SearchResult(Frozen):
+    title: str
+    url: str
+    snippet: str = ""
+    published: str | None = None
+    engines: tuple[str, ...] = ()
+    score: float | None = None
+    document: Document | None = None
+
+
+class EngineHealth(Frozen):
+    name: str
+    ok: bool
+    reason: str | None = None
+
+
+class SearchResponse(Frozen):
+    query: str
+    results: tuple[SearchResult, ...] = ()
+    engines: tuple[EngineHealth, ...] = ()
+    warnings: tuple[str, ...] = ()
+    cached: bool = False
+
+    @property
+    def degraded(self) -> bool:
+        """True when the backend answered but most engines did not."""
+        failed = sum(1 for engine in self.engines if not engine.ok)
+        return bool(self.engines) and failed * 2 >= len(self.engines)
+
+
+class CrawlOptions(Frozen):
+    limit: int = Field(default=25, ge=1, le=500)
+    max_depth: int = Field(default=2, ge=0, le=10)
+    include: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    respect_robots: bool = True
+
+
+class CrawlPage(Frozen):
+    url: str
+    status: Status
+    title: str | None = None
+    words: int = 0
+    file: str | None = None
+    warnings: tuple[str, ...] = ()
+
+
+class CrawlResult(Frozen):
+    job_id: str
+    done: bool
+    root: str
+    out_dir: str
+    pages: tuple[CrawlPage, ...] = ()
+    queued: int = 0
+    failure: Document | None = None

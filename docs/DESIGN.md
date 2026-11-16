@@ -1,0 +1,948 @@
+# hearth — design
+
+A local web reader for coding agents. It turns a URL into clean Markdown, searches the
+web, and maps or crawls a site, from one small process on your own machine. The quality
+bar is Firecrawl's hosted output, measured by an eval set that lives in this repo.
+
+This document is the source of truth for what gets built. Every feature is either in the
+design or out of it, with the reason.
+
+## 1. Why build it
+
+The stack it replaces was a forked MCP server in front of three Docker containers
+(SearXNG, Redis, a 2.8 GB Crawl4AI image). Seven months of its logs and six weeks of
+agent transcripts were measured before this design was written.
+
+| Finding | Number |
+|---|---|
+| Web search returned an empty result set, reported as success | 62–100% of calls per half-month for four months |
+| Scrapes that failed outright | 324 of ~4,200 (7.7%) |
+| Unique failing URLs that were PDFs, mislabelled "blocked by anti-bot" | 117 of 267 (44%) |
+| Unique failing URLs that only needed the page to finish rendering | 30 of 267 |
+| Unique failing URLs behind a real anti-bot wall | 82 of 267 (31%), about 2% of all scrapes |
+| "Successful" scrape of a forum thread: words returned vs words on the page | 197 vs 1,286 |
+| Scrapes over 10,000 words pushed into the agent's context whole | 263, largest 382,037 words |
+| Advertised tools that failed on every call | 2 (75 calls in six weeks) |
+| Calls to the hosted fallback that hit its keyless rate limit | 328 of ~1,000 |
+
+Three conclusions shape the design.
+
+1. Most failures were not anti-bot. They were content the tool could not parse (PDF, raw
+   text), pages returned before they finished rendering, and errors that hid their cause.
+2. The failures were silent. Empty searches and partial pages were reported as success, so
+   nobody noticed for months. A reader that cannot tell "empty" from "broken" is the bug.
+3. Real anti-bot walls exist, and an honest browser choice removes most of them (section 4).
+
+## 2. What it is
+
+One engine, three ways in.
+
+```mermaid
+flowchart LR
+    A[Agent: MCP stdio] --> D
+    C[CLI: hearth ...] --> D
+    L[Python: Engine] --> E
+    D[hearthd<br/>Unix socket daemon] --> E[Engine]
+    E --> P[Policy<br/>deny · pace · SSRF guard]
+    P --> K[(SQLite cache)]
+    P --> R{Router}
+    R -->|site has a public API| AD[Adapters<br/>Reddit · HN · Stack Exchange · GitHub]
+    R -->|PDF · text · JSON · XML| DI[Direct fetch]
+    R -->|HTML| BR[Browser tier<br/>real Chrome, hidden]
+    BR --> S[PageSnapshot<br/>DOM + layout + styles]
+    S --> DT[Distill] --> MD[Markdown]
+    S --> BL[Block detection]
+    D --> SE[Search<br/>SearXNG]
+    D --> CR[Map · Crawl]
+    classDef blue fill:#1565c0,color:#fff,stroke:#0d47a1
+    classDef green fill:#2e7d32,color:#fff,stroke:#1b5e20
+    classDef orange fill:#e65100,color:#fff,stroke:#bf360c
+    classDef gray fill:#37474f,color:#fff,stroke:#263238
+    class A,C,L gray
+    class D,E,P,R blue
+    class AD,DI,BR,SE,CR green
+    class S,DT,MD,BL orange
+```
+
+The central abstraction is the **PageSnapshot**: one capture of the rendered page holding
+the DOM tree, each node's layout box, and a few computed styles. Everything after it is a
+pure function of that value: main-content selection, boilerplate removal, Markdown,
+block detection, link extraction, metadata. Because it is a value, it can be saved to
+disk, which is what makes the eval loop fast: capture a page once, then iterate on
+extraction offline in seconds.
+
+## 3. Scope
+
+**In**
+
+- `scrape` — URL to Markdown: HTML (rendered), PDF, plain text, JSON, XML.
+- `batch_scrape` — several URLs in one call, optionally written to files.
+- `search` — web search with optional scrape of the top results.
+- `batch_search` — 1–10 independent queries with shared options and ordered results.
+- `map` — list a site's URLs (sitemaps plus links on the start page).
+- `crawl` — breadth-first crawl of one site into a directory of Markdown files.
+- Parallel crawl workers with deterministic discovery ordering and a shared adaptive
+  host throttle for crawl and batch jobs.
+- Site adapters that use a site's public API or data endpoint.
+- Per-host policy: deny rules, pacing, concurrency, private-network guard.
+- Explicit opt-in Firecrawl recovery of eligible blocked pages, with provider attribution
+  and durable monthly credit accounting.
+- Fixed named egress routes for every fetch path, with job defaults, machine host pins,
+  and failure rather than a direct retry when the required route is unavailable.
+- Content cache, structured logs, `doctor`, usage stats.
+- An eval kit: cases, snapshot capture, scoring, baseline comparison, a ratchet.
+
+**Out**
+
+| Feature | Reason |
+|---|---|
+| CAPTCHA solving, stealth or fingerprint patches, user-agent spoofing, TLS impersonation, proxy rotation | Not built, by policy. A blocked page is classified; only an explicit provider opt-in permits a commercial handoff. |
+| Scraping behind a login | Account risk belongs in purpose-built, paced tooling, not a general reader. |
+| LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
+| Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
+| OCR for scanned PDFs | Rare in measured use. Returns `unsupported` with the saved file path so an agent can read the file directly. |
+| A second search backend | Paid APIs need keys and spend; the interface allows one later, none is implemented. |
+
+## 4. Decisions
+
+Each row is a decision with the alternative it beat and the evidence.
+
+| # | Decision | Over | Why |
+|---|---|---|---|
+| 1 | Python 3.12, `uv`, `src/` layout | Node/TypeScript | Best libraries for the hard parts (Playwright, PDFium bindings). |
+| 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once. One process shares browser capacity, cache, and pacing across sessions. A Unix socket with mode 0600 cannot be reached from the LAN or from a web page, unlike a localhost port. |
+| 3 | **Real Google Chrome, headed, launched hidden in the background, honest about automation** | Headless Chromium | Measured on 24 protected or JavaScript-heavy pages: headless Chrome (which announces `HeadlessChrome`) was refused on 22; the same Chrome headed read 16, including pages the old stack could not. Nothing is spoofed: the user agent is the real one, and `--enable-automation` keeps `navigator.webdriver` true. |
+| 4 | Capture a `PageSnapshot` through CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node, covers shadow DOM and iframes, and took 42 ms (0.76 MB) on a long docs page. Layout is what separates content from chrome on sites with no semantic class names. |
+| 5 | Own distiller and Markdown emitter over the snapshot tree | trafilatura / readability + a generic HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists (Firecrawl's approach) miss utility-class sites. Owning both steps is what lets the eval drive quality. |
+| 6 | Wait for content quiescence, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed 0.1 s returned 197 of 1,286 words on a forum thread; `networkidle` hung for 45 s on two of twelve pages. Text-length stability adapts: static pages finish in under half a second. |
+| 7 | Route by content type: PDFs and text never go through the HTML path | One browser path for everything | 44% of the old stack's failing URLs were PDFs. |
+| 8 | Adapters for Hacker News, Stack Exchange, GitHub, npm, PyPI and Reddit | Scraping their HTML | Each offers a supported endpoint that returns the whole page as data. Stack Overflow and npm serve a challenge to an automated browser, and PyPI starts to after a few visits; their APIs are the front door. Reddit refuses anonymous clients on every route, including its `.json` views, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
+| 9 | SQLite cache | Redis | No server to run. The old search cache hit 0.16% of the time and froze empty results for three days; here failures are never cached and every result reports its age. |
+| 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly, and reporting engine health on every search. |
+| 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a truncated result says so at the top and the bottom and gives the next `offset`. |
+| 12 | Throwaway browser context per scrape | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. |
+| 13 | PDFium (pypdfium2) for PDFs | PyMuPDF, pypdf, pdfminer.six | Permissive license (BSD-3-Clause / Apache-2.0) and fast: RFC 9110, 194 pages, converts in 1.9 s. PyMuPDF read PDFs until the Apache-2.0 release and was replaced because it is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and paragraph blocks itself (`engine/pdf_layout.py`) with thresholds measured against MuPDF's output; on the nine PDF eval cases recall, section counts and word counts (within 0.1%) were unchanged by the move. |
+| 14 | Eval cache outside the repo (`~/.hearth/evals`) | Committing snapshots | Snapshots are third-party page content and tens of megabytes. Cases (URL plus short needles) are committed; captures are reproducible with one command. |
+| 15 | Bounded parallel BFS and one shared adaptive host scheduler | Serial crawls or independent job limiters | Workers can overlap slow pages while host limits and cooldowns hold across jobs and sessions. Discovery order, exact page limits and numbered output remain deterministic. |
+| 16 | Optional Firecrawl handoff after an eligible block | Automatic escalation on every failure | Some public pages are walled for every automated browser; a paid provider can still read them. This adds recovery without changing the local reader's honesty rules. Status, host policy, public-address checks and a durable budget constrain every call. |
+| 17 | Fixed named routes through an authenticated local relay | Direct fallback or rotating exits | Bulk traffic can leave through a chosen endpoint. The relay handles authenticated SOCKS5, which Chromium cannot authenticate to itself, and applies per-destination machine pins to subresources. |
+| 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Honest Chrome, the page's caption track, the transcript panel's private API | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request (measured 2026-11-16, `content-length: 0`). A video page is useless to an agent without its transcript, so this tier is an explicit, scoped exception to the honesty rule (see `AGENTS.md`). |
+
+### Crawl scheduling
+
+`crawl.workers` defaults to 8. Workers fetch a breadth-first frontier concurrently;
+the next frontier is discovered in parent order after the current one completes.
+Each page reserves its discovery number before fetching. `index.json` and progress
+are written as pages finish, with completed entries ordered by those numbers. Failed
+pages retain their place, and cancelling a job cancels and joins all its workers.
+Never more than the requested page limit is fetched.
+
+The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
+between starts. After each ten successful responses, stable median latency permits
+one concurrency step and a 0.125-second interval reduction, to defaults of four and
+0.25 seconds. A median more than 50% above the previous window, HTTP 429/503, a
+timeout or a blocked result halves concurrency and doubles the interval. Comparing
+medians prevents normal 50–200 ms variation from causing repeated slowdown.
+`Retry-After` delays are shared across jobs. Cached documents do not provide latency
+samples. Robots `Crawl-delay` is a floor for bulk work, not for a single scrape.
+Each actual direct/API/redirect hop acquires a host slot. Browser main-document
+leases are acquired after context setup and transferred on redirects without
+holding the previous host's slot. The scheduler waits for network handoff before
+timing the next start, preventing browser dispatch delays from compressing request
+spacing. HTTPX header-write tracing and Chrome network events supply that handoff;
+response headers are the conservative fallback. The local benchmark verifies actual
+server arrival times, independently of scheduler timestamps.
+Font/media blocking was tested across all 129 eval cases and did not meet the
+no-category-loss condition (one forum timeout in the filtered run). It remains a
+benchmark-only experiment; production downloads fonts, media and images normally.
+
+### Commercial fallback
+
+`[fallback.firecrawl]` has `enabled=false`, `credentials="firecrawl-cli"` and
+`monthly_credit_cap=200`. MCP scrape and batch calls may override enabled with
+`fallback: bool | None`. Only `blocked` can trigger recovery; other failure statuses
+remain final. Original and final URLs must pass host policy, permit retries and
+fallback, and resolve entirely to public addresses even if local reads are enabled.
+Admission is repeated after waiting, including changed config and credential references.
+
+Credential references support the CLI's exact macOS credentials file (`apiKey`),
+`env:NAME`, or `keychain:SERVICE`. Secret values never enter documents or logs. HTTPX
+posts to `/v2/scrape` with only `url`, `formats=["markdown"]`, `onlyMainContent=true`
+and `storeInCache=false`. Firecrawl selects its default parsers and proxy; the review's
+live reproduction failed with the former overrides. No actions or identity overrides are sent. The
+provider's internal transport is outside this repository's control; the public API
+does not expose a comprehensive guarantee about it. `api_url` supports trusted HTTPS
+endpoints and literal loopback HTTP fixtures; redirects are refused.
+
+Calls are admitted at most eight times a minute. Atomic SQLite reservations share the
+cache database and survive cache clearing. Responses settle the actual reported
+`data.metadata.creditsUsed`, including charged failures. An explicit `success=false`
+without reported credits is uncharged and releases its reservation. Before a scrape,
+the client reads `/v2/team/credit-usage`; a lost or ambiguous response triggers another
+balance lookup. Within the same billing period, a positive balance decrease counts
+conservatively toward the cap (it can include other clients' spending). A zero delta,
+changed billing period or unavailable lookup cannot prove the charge: the reservation
+estimate remains visible and counts toward the cap, while later calls can use the
+remaining allowance. Lookup network budgets exclude scheduler waiting. Empty lock files distinguish
+live reservations from interrupted owners; monetary state remains in SQLite. Used,
+reserved and unresolved amounts appear in stats and doctor without reading credentials.
+Dispatch admission spans processes: it rechecks current UTC month and allowance,
+including unresolved estimates, after queuing and immediately before HTTP headers.
+Provider `Retry-After` headers (seconds or HTTP-date) persist in SQLite as soon as the
+headers arrive, and queued calls recheck that cooldown before dispatch. A handoff lock remains held
+until actual header dispatch is acknowledged, then starts the 7.5-second floor. Crashed
+handoffs preserve a conservative delay. Unsent traced cancellations settle at zero;
+unobservable failed attempts remain uncertain.
+The daemon identity includes enabled state, cap, endpoint and credential references,
+so a client with different paid-call authorization cannot reuse the daemon silently.
+
+Successful recovery returns tier `fallback`, provider/credit metadata and the header
+`via firecrawl (fallback, N credits)`. Its cache key includes the effective opt-in,
+the TTL never exceeds browser content, and cache reads revalidate both hosts.
+Provider HTTP success is not proof of readable content: the returned title and
+Markdown pass through the shared login, consent and challenge detector. A detected
+wall retains its status, evidence and provider/credit attribution, but has no Markdown
+or content statistics. Reported charges are recorded even when no content was recovered;
+there is no retry. Detection uses CJK-aware content units to distinguish short walls
+from substantial articles. Cache schema 3 invalidates earlier accepted wall documents
+without clearing credit-ledger tables.
+Provider Markdown is saved as a document for eval replay, not as the original blocked
+snapshot. Unavailable credentials, accounting failures and caps retain the original
+block with a visible reason. Local fake API tests exercise this path without spending.
+
+### Egress routes
+
+`direct` is implicit and cannot be redefined. `[egress.NAME]` holds an HTTP, HTTPS or
+SOCKS5 `proxy` URL without embedded credentials, plus an optional `keychain:SERVICE`
+reference. The Keychain account is the proxy username; its password is loaded only
+inside the credential boundary. `[routing]` selects defaults for `scrape`, `batch`,
+`crawl` and `eval`, all initially `direct`. The policy hash includes these non-secret
+settings, so daemons with different routing requirements cannot be silently reused.
+
+Commercial VPN providers commonly offer SOCKS5 endpoints with separate service
+credentials. Chromium does not support SOCKS5 authentication. Consequently, both Chrome and HTTPX use an authenticated loopback
+HTTP/CONNECT relay owned by the engine. The relay resolves and guards the destination,
+then connects through the selected fixed upstream, verifying its resolved peer and normal
+TLS identity for HTTPS proxies. CONNECT passes encrypted origin bytes unchanged.
+The relay has bounded parsing, rejects ambiguous framing, and strips proxy credentials
+before forwarding HTTP. Policy changes cancel active relay connections. Failed auth,
+connection or route resolution latches `egress_unavailable`; there is no direct escape.
+
+All destination paths use the same selection: navigation, subresources, redirects,
+direct files, adapters (including token requests), robots/sitemaps and Firecrawl API
+requests. SearXNG remains outside this process. Direct network peers retain the existing
+address guard; ordinary proxied responses verify the exact local relay peer and the relay
+verifies the configured upstream. Intercepted Chrome downloads do not expose that CDP peer;
+they require the relay's verified send receipt for the URL, or its origin for an encrypted
+CONNECT tunnel. An `Unknown` CDP address space alone never admits a download.
+A separate proxied Chrome instance disables non-proxied WebRTC
+UDP with Chrome's supported policy flag. It retains ordinary automation and user-agent
+behavior. Hidden Chrome also uses Playwright's supported background-network and search
+startup suppression: a guarded local product run observed unsolicited connection attempts
+before those flags, then zero afterward. Both Chrome managers share `browser.max_tabs`
+capacity. Proxy dispatch pacing
+uses origin response acknowledgement, because writing to a local relay does not prove
+that the upstream request has started. Paid plaintext calls reauthorize immediately before
+the relay writes to the origin, with a request-local callback token removed before forwarding.
+HTTPS ignores internal CONNECT trace events and authorizes the tunneled provider request.
+Proxy authentication failure before provider dispatch settles at zero; an unobservable
+failure after the provider write remains unknown. A client closing a partial response
+does not disable other requests using the same proxy bridge.
+
+Every document records `diagnostics.egress` and the ordered `egress_routes` required during
+the read, including failed attempts; the rendered header displays them. Routing configuration and job partition
+cache entries. A cached document keeps its original route provenance. Unknown or failed
+routes are visible errors even when another route could reach the same URL.
+
+Local HTTP, HTTPS and SOCKS5 authenticating fixtures test the actual network boundaries;
+a commercial provider's endpoint has not been verified live. `docs/CONFIGURATION.md` shows
+the Keychain credential setup; no credentials are stored in config.
+
+## 5. The fetch ladder
+
+The shared `Tier` contract also reserves `fallback` for an explicitly enabled
+external provider. It remains distinct from the browser and direct tiers.
+
+`Engine.scrape(url, options)` always returns a `Document`. It does not raise for
+expected outcomes: a blocked page is a `Document` with `status="blocked"`.
+
+1. **Policy.** Normalise the URL. Refuse schemes other than http(s). Refuse private,
+   loopback and link-local addresses unless config allows them. Apply the host's policy:
+   deny, or wait for the host's pacing slot.
+2. **Cache.** Return a stored `Document` if it is younger than the allowed age and the
+   caller did not ask for `fresh`.
+3. **Video.** Video-first pages (YouTube watch, Shorts and youtu.be links, Vimeo, TED talks,
+   Loom, Dailymotion, Twitch VODs) return metadata, chapters and a timestamped transcript
+   (see Video tier). Articles that embed a video keep their article text.
+4. **Adapter.** If an adapter matches the URL, it fetches through the site's public
+   endpoint and builds the `Document` itself.
+5. **Direct.** If the URL looks like a non-HTML resource (extension, known raw-content
+   host, `/pdf/` path), fetch with `httpx` and route on the response content type and
+   magic bytes: PDF to the PDF reader, Word, PowerPoint and Excel to the Office reader,
+   text-like types returned as text. HTML here falls through to the browser.
+6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
+   emit Markdown. If the navigation turns out to be a download or the snapshot is an
+   embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
+   reader.
+6. **Classify.** Thin or blocked results are labelled, never returned as plain success.
+
+Three behaviours observed while building the eval set that the ladder must handle:
+
+- A response with an error status and an empty body makes Chrome fail the navigation
+  (`ERR_HTTP_RESPONSE_CODE_FAILURE`). The status still has to reach the `Document`:
+  404 and 410 are `not_found`, not a generic error.
+- Status is evidence, not a verdict. One site served a complete article with HTTP 521.
+  When the page has substantial content and no block markers, it is `ok` with a warning.
+- A navigation that becomes a download ("Download is starting") is handed to the direct
+  tier, which decides between PDF, Office, text and `unsupported`.
+
+PDFs (`content_type="pdf"`) are parsed in a subprocess, so the scrape deadline can kill a
+hung parse and the native library never shares a thread:
+
+- PDFium yields characters with their font, size and position. `engine/pdf_layout.py`
+  groups them into spans, lines and paragraph blocks; `pdf_structure.py` finds headings,
+  code and reading order across columns.
+- The file's bookmark tree becomes nested Markdown headings at each bookmark's own level,
+  so `outline` and `section` reach sub-sections (RFC 9110: 311 sections). Without
+  bookmarks, headings come from font size and numbering.
+- Tables drawn with ruled borders become Markdown tables (`pdf_tables.py`); figure boxes
+  and chart gridlines are rejected.
+- A password-protected file is `unsupported` (`pdf_encrypted`), as are files over 500 pages
+  (`pdf_page_limit`) and files with no text layer (`pdf_no_text_layer`). Bytes that are not
+  a PDF, or a file cut off before its end marker, are `error` (`invalid_pdf`). A complete
+  file with a damaged cross-reference table is rebuilt by PDFium and read.
+
+Office files (`content_type="office"`), recognised by content type or by the parts inside
+the ZIP (`word/document.xml`, `ppt/presentation.xml`, `xl/workbook.xml`), so a link without
+an extension or a browser download works too:
+
+- Word: mammoth converts the document to HTML, which the engine's fragment emitter turns
+  into Markdown with headings (including the Title and Subtitle styles), lists, links and
+  tables.
+- PowerPoint: one `## Slide N: <title>` section per slide, bullet levels kept, tables as
+  Markdown tables, speaker notes as a `> Speaker notes:` line.
+- Excel: one `## Sheet: <name> (R rows x C columns)` table per sheet, read-only and values
+  only, bounded to the first 200 rows and 30 columns with a note that the rest is not
+  included; trailing empty rows and columns are dropped and midnight timestamps print as
+  dates.
+- A file the parsers cannot read is saved and reported `unsupported` with
+  `unreadable_office`. Office documents are cached like other files.
+- Measured: calibre's DOCX demo 1,665 words; Microsoft's Financial Sample workbook (a
+  `go.microsoft.com` link with no extension, read through a browser download) as a
+  701 x 16 sheet.
+
+### Video tier
+
+One admitted, paced request per video through the host's dispatch slot; yt-dlp then reads
+the platform's metadata and one caption track on the same platform. No media is downloaded.
+A pinned non-direct egress route fails closed (`egress_unavailable`): yt-dlp cannot use the
+relay yet, and a pin must never fall back to direct.
+
+- Caption choice, most faithful first: the creator's English captions, the creator's captions
+  in the video's own language, automatic captions in the original language (`*-orig`), then
+  automatic English. YouTube's JSON timed text is preferred; WebVTT elsewhere, including
+  TED's HLS playlists of WebVTT segments. Rolling caption lines are de-duplicated.
+- Output: title; channel, date, duration and transcript source on one line; the canonical
+  URL; the description (first 1,500 characters); chapters; then the transcript. Chapters
+  become `###` sections. Paragraphs close at a sentence end after 30 s (always by 60 s) and
+  start with their timestamp, linked to that moment on YouTube (`&t=Ns`) and Vimeo (`#t=Ns`).
+  Inside a paragraph a plain `[mm:ss]` marks the next words at least every 10 s, and one
+  line gives the link pattern, so a quote is never more than 10 s from a linkable moment.
+  (Automatic captions have no punctuation, so 90 s paragraphs put quotes up to 90 s after
+  their link.)
+- `Document.meta` records `platform`, `duration_s`, `transcript` (`manual`, `auto` or
+  `none`) and `transcript_language`. A video without captions is `ok` with the warning
+  `no_transcript`.
+- Failures become documents: bot checks and rate limits are `blocked`, private, members-only
+  and age-gated videos are `login_wall`, removed videos `not_found`. Rate limits feed the
+  host scheduler like any 429.
+- Transcripts are cached for `cache.ttl_file_s`; a video without captions for
+  `cache.ttl_html_s`, because platforms add automatic captions after upload.
+- Measured 2026-11-16: YouTube 3Blue1Brown "neural network" (18:40) 3,685 words in 2.5 s;
+  TED "Do schools kill creativity?" 3,451 words in 6.1 s; a login-only Vimeo video is
+  `login_wall` in 0.5 s.
+
+### Browser tier
+
+- Launch: `open -g -j -n -a "Google Chrome" --args --user-data-dir=<throwaway>
+  --remote-debugging-port=0 --enable-automation --no-first-run
+  --no-default-browser-check --use-mock-keychain --no-startup-window
+  --disable-background-timer-throttling --disable-backgrounding-occluded-windows
+  --disable-renderer-backgrounding --disable-frame-rate-limit ...`.
+  `-g -j` keeps it hidden and in the background. The port is read from
+  `DevToolsActivePort` and Playwright attaches with `connect_over_cdp`.
+  `--use-mock-keychain` (Playwright's own default) encrypts the throwaway profile's
+  cookies with a mock key instead of reading the person's "Chrome Safe Storage" secret.
+- Never take focus. Playwright's `new_page` raises a foreground window, and on macOS that
+  activates Chrome and pulls the person out of the app they are using. Each page is
+  instead created with CDP `Target.createTarget {newWindow, background: true}` in its own
+  new context, so the window opens inactive and the launched-hidden app stays hidden.
+  The page still renders normally: `document.visibilityState` is `visible`, animation
+  frames run and intersection observers fire. Measured over the 17-page benchmark with
+  AppKit/CoreGraphics sampling every ~50 ms: Chrome was never active or frontmost and
+  never had an on-screen window. The only non-hidden samples are the first one or two
+  per launch, before macOS applies `-j`, with no window yet.
+- If Google Chrome is not installed, use Playwright's Chromium the same way. On Linux,
+  or when `browser.mode = "headless"`, launch headless through Playwright.
+- Never set a user agent, never patch `navigator`, never add stealth scripts. A unit test
+  asserts the launch arguments contain `--enable-automation` and contain none of the
+  flags that hide automation.
+- Lazy start on the first browser-tier request; owned instances close when the last
+  operation ends, including concurrent and queued work. `browser.idle_close_s` can
+  explicitly retain them longer. Browser teardown adds to operation wall time but is
+  excluded from a page's `diagnostics.total_ms`; bulk jobs share the final teardown.
+  Lease release and context cleanup finish even if cancellation repeats during shutdown.
+  The daemon can reuse the Playwright driver; the browser and its profile are closed.
+  Orphaned instances from a dead daemon are reaped at start (parent PID 1 and our
+  profile prefix).
+- At most 8 tabs at once (config). The local loaded-context probe measured 2440 MiB
+  peak Chrome process-tree RSS for four contexts and 3712 MiB for eight on a 36 GiB
+  machine; shared pages may be counted more than once by summed RSS. Per-host caps
+  still bound each site independently of this browser-wide ceiling.
+
+### Settle
+
+Sample `document.body.innerText.length` immediately after `domcontentloaded`, then every
+250 ms while loading or 100 ms once complete.
+
+- Settled when the length is unchanged within 1% for three samples and either
+  `readyState` is `complete` or 2.5 s have passed. Hard cap 8 s.
+- A visible main region containing only navigation, breadcrumbs or punctuation stays
+  pending within that cap. Readable headings and Unicode prose keep the short static
+  path. This prevents a stable SPA shell from being captured before its article arrives.
+- If the page is a recognised automatic interstitial ("Just a moment…"), keep waiting up
+  to 15 s for it to clear on its own. Waiting is all that is done; nothing is clicked.
+- Then one scroll pass for lazy content: viewport-sized steps to the bottom, at most 12
+  steps and 4 s, a short re-settle, then back to the top. Each step waits for two animation
+  frames so scroll handlers and intersection observers can paint, bounded by 100 ms when
+  frames are unavailable. Unobserved hidden content in the viewport, transformed reveal
+  candidates and virtualized article streams retain a bounded 150 ms observation window
+  per step, so debounced reveals are observed before leaving the viewport. Comments and
+  discarded controls do not trigger this grace; navigation/footer content does in full mode.
+  Static pages avoid that fixed delay.
+  Final quiescence shares the scroll time cap. Text/height growth or scroll-triggered
+  content requests require at least 600 ms of stability after loading completes. The
+  post-response part of that wait follows only document, XHR and fetch responses that can
+  carry a body: scripts and styles apply on load (their text shows up as growth), and HEAD,
+  204/205 and `content-length: 0` replies carry nothing to render. Unknown and failed
+  responses keep it. One fewer stable sample is needed on either side of the pass, never
+  both unobserved: before it for a loaded page taller than the viewport, because the final
+  quiescence repeats the window; after it when the pass was inert (no tracked request, no
+  text or height change, no placeholder section). Without reveal tracking, each step
+  scrolls, waits for two frames and tests the bottom in one evaluation. Streaming
+  connections and requests marked `Next-Router-Prefetch: 1` do not hold this wait: the
+  latter prepare a future navigation, as observed on Tailwind docs. Neither request type
+  is changed or blocked. Tall sections with little text relative to their height get a
+  nonrenewing 1.3 s observation window for timer-based lazy content. This includes headings
+  with skeleton children; decorative sections cannot hold the pass for its full cap.
+  Empty or whitespace-only `pre` elements do not count as loading prompts.
+- In a virtualized article stream, retain rendered articles with stable DOM IDs during
+  the scroll pass. Numbered, heading-only placeholders extend the bounded pass to at most
+  32 steps / 8 seconds, within the caller's deadline. Restore only matching placeholders
+  in the final snapshot,
+  within the same document. This preserves Discourse posts removed on return to the top;
+  only the page's own scroll behavior can load additional posts. Retention is capped at 128 articles
+  and 20,000 nodes. `virtualized_content_limit` warns when those limits are reached or the
+  virtualized stream has not reached its current bottom, including content appended during
+  final quiescence. This is a bounded read, not an assertion that an infinite thread is complete.
+  Hidden-style and DOM-depth checks still apply.
+- `wait_for` (a CSS selector) is honoured within the timeout when the caller supplies it.
+
+`Diagnostics` records `navigation_ms`, `settle_ms` (initial quiescence), `scroll_ms`
+(including reveal tracking and final quiescence), `snapshot_ms`, and `extraction_ms`.
+The eval retains these measurements and reports their medians per category. An unmeasured
+phase is absent/unknown, never a synthetic zero. Contexts remain fresh per scrape; a warm
+page pool is unnecessary for the measured static-page target and would add state-isolation
+complexity.
+
+Child frame snapshots are read at most two at a time, completing parents before their
+children. This avoids serial waits on busy sibling frames while preserving nested content
+and the same request admission and cleanup rules. Each child must have an owner in the
+captured parent tree. Hidden frame branches are skipped only when the distiller's existing
+visibility rules would discard them; absence of a layout box alone is insufficient.
+Computed-style checks are batched, unknown visibility is retained, and details, tab panels,
+accordions and semantic reveal protection carry across nested frame targets. This avoids
+reading large discarded frame trees without limiting readable embedded content.
+
+### PageSnapshot
+
+`DOMSnapshot.captureSnapshot` with computed styles `display, visibility, opacity,
+position, font-size, font-weight, white-space` and DOM rects. The decoder turns the
+flattened string-table format into a typed, immutable tree:
+
+```python
+@dataclass(frozen=True, slots=True)
+class Node:
+    tag: str  # lower-case element name, "#text" for text
+    attrs: Mapping[str, str]
+    text: str  # for text nodes
+    rect: Rect | None  # None means the node has no layout box (not rendered)
+    styles: Mapping[str, str]
+    children: tuple["Node", ...]
+    shadow_root: bool
+    frame_url: str | None  # set on the root of an iframe document
+```
+
+A snapshot also records the URL, final URL, HTTP status, response headers, title,
+viewport and scroll size. It serialises to JSON (zstd-compressed on disk).
+
+DOMSnapshot omits styles for subtrees whose layout is deferred by
+`content-visibility: auto`. Their hidden descendants are recovered with
+`DOM.getNodesForSubtreeByStyle` per deferred root and `DOM.describeNode` per match. These
+read-only queries are pipelined, at most 32 in flight, rather than sent one after
+another: Stripe's 13 deferred roots and ~120 hidden nodes took ~360 ms sequentially and
+~90 ms pipelined, with identical Markdown.
+
+### Distill
+
+Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode="full"`
+skips steps 3 and 4.
+
+1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
+   controls, embeds.
+2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
+   panels and accordions is kept, because a reader can reveal it.
+3. Score each block for boilerplate from independent signals and remove blocks over the
+   threshold: landmark tags and ARIA roles (nav, banner, contentinfo, complementary,
+   dialog, menu); `position: fixed|sticky`; geometry (narrow side columns, top bars,
+   page-bottom regions); link density; weak class/id hints (cookie, consent, newsletter,
+   share, related, breadcrumb, promo).
+4. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
+   densest text block by score. Use it only if it holds at least 55% of the remaining
+   text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
+   losing a comment thread is worse than keeping a stray link.
+5. Report `main_confidence` and warn when distillation removed most of the visible text.
+
+### Markdown
+
+Rules the emitter must satisfy (each has unit tests):
+
+- ATX headings; minimal escaping; at most one blank line between blocks.
+- Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
+  links reduced to their text.
+- Fenced code with the language taken from the element's class; whitespace preserved
+  exactly; line-number gutters removed; fence longer than any backtick run inside.
+- GFM tables; colspan and rowspan expanded; layout tables unwrapped.
+- Nested lists, ordered-list start values, task lists, definition lists, `<details>`.
+- Math: TeX recovered from MathML annotations and KaTeX/MathJax data, emitted as
+  `$…$` and `$$…$$`.
+- Diagrams: an agent cannot see a picture, but an SVG diagram carries its words. An inline
+  `<svg>` at least 200×100 px with three or more distinct text labels becomes one
+  `Diagram text: a · b · c` line where it sits; smaller or label-poor SVGs (icons, logos)
+  are dropped as before. For `<img>` SVGs of that size, the page's own fetch reads the SVG
+  it already loaded (bounded to 3 s and 12 images, through normal request admission) and
+  the labels follow the image. Measured: the Kubernetes components diagram, previously
+  absent, now yields "Kubernetes cluster · Control Plane · Node · kubelet · … · Scheduler".
+- Screenshots: `screenshots=true` (CLI `--screenshots`) saves the first screen and up to 12
+  visuals (figures, images, SVG, canvas, video at least 200×120 px, outermost only) as PNG
+  files under `$HEARTH_HOME/shots/<time>-<url hash>/` and lists them with their captions in a
+  `## Screenshots` section, for agents that can view images. Charts and dashboards that text
+  cannot carry (Our World in Data's life-expectancy chart) and diagrams (Kubernetes
+  components) render correctly from the hidden background window. Capture uses at most half
+  of the remaining deadline. Folders older than 7 days, then the oldest beyond 500 MB, are
+  removed before each capture. A read with screenshots skips the document cache, since its
+  files are per read.
+- Images: `images=true` (CLI `--images`) emits content images as `![alt](url)`; otherwise
+  only images with descriptive alt text (three or more words) appear, as `[Image: alt]`.
+- Images off by default; when on, only images with alt text and a real size.
+
+### Block detection
+
+Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
+
+| Status | Kinds | What the caller is told |
+|---|---|---|
+| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
+| `login_wall` | — | The content needs an account. |
+| `consent_wall` | — | Content is withheld until a consent choice is made. |
+| `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. |
+| `unsupported` | `pdf_no_text_layer`, `binary` | Saved file path, when there is one. |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence` | Content returned with the warning on top. `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. |
+
+`cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
+cached for 10 minutes so a loop of retries does not hammer the site.
+
+Successful HTML and PDF documents with fewer than 50 content units carry `thin_content`.
+Each Han, Kana or Hangul character counts as one unit; other text uses whitespace-separated
+words. Document word statistics use the same rule, so unspaced CJK articles are not thin.
+Plain text, JSON, XML and adapters are naturally short and exempt. Warnings appear in the
+rendered document header and crawl/batch indexes; thin results are not cached.
+
+## 6. Adapters
+
+An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
+
+| Site | Endpoint | Output |
+|---|---|---|
+| Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
+| Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated) | File as fenced code; issue or PR as a thread |
+| npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
+| PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
+| arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
+| Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
+
+Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
+with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page
+shows "Prove your humanity", and `www`, `old` and `api` `.json` routes return 403 to an
+honest user agent.
+
+When an adapter's endpoint fails, the router falls back to the browser tier.
+
+arXiv: the PDF loses math, structure and captions, so the HTML edition is read first (math
+arrives as MathML with its TeX source). A `/pdf/` link asked for the PDF, so it reads the
+PDF; the header still links the HTML edition. The title, author and abstract blocks LaTeXML
+repeats are removed by class with nesting-aware matching; the author block's notes ("Equal
+contribution") are kept, its affiliations and e-mail addresses are not. LaTeXML lays out
+display equations as tables; the emitter writes each row as a `$$` block with its number as
+`\tag{n}`, and writes numbers typeset as math (`$3.5$`) as plain text. Citations are optional: an
+OpenAlex failure leaves them out rather than failing the paper. Semantic Scholar was
+rejected because its anonymous pool answered 429 to every request on 2026-11-16. Measured:
+"Attention Is All You Need" 5,664 words with 136,431 citing works in 1.7 s; PagedAttention
+12,229 words in 2.4 s. Re-measured 2026-11-16 after the PDF-link and author-note fixes: the
+`/abs/` link 6,471 words, the `/pdf/` link 6,554 words, every eval needle of both cases on both.
+
+## 7. Policy
+
+Host concurrency caps and pacing apply to page navigations and direct fetches. Browser
+sub-resources (scripts, styles and images) do not acquire scheduler slots: they load
+as part of the page, as in a person's browser. Every sub-resource still passes
+`gate.allows()`, including host deny rules; being unpaced never exempts it from policy.
+
+Every process also loads `~/.config/hearth/policy.toml`, independent of `HEARTH_HOME`.
+`HEARTH_POLICY_FILE` can select another machine policy file. It contains only `[[policy]]`
+tables in the same format below. An absent default file means no machine rules; an explicit
+`HEARTH_POLICY_FILE` must exist. An unreadable or invalid file stops startup with its path,
+table index and field, without echoing input values or unrelated settings. Hosts must be
+bare hostnames or IP literals; `deny_subdomains` contains individual labels such as `api`.
+Both policy-bearing files must be regular files no larger than 64 KiB. Symlinks and special
+files are refused before reading, with descriptor checks protecting replacements during
+open and a bounded read protecting growth. CLI commands and `doctor` report policy-file
+errors on one actionable line and exit 2; home policy defaults use the same safe diagnostics.
+
+The most specific home rule is combined with every matching machine rule. A deny in
+either layer wins (including denied subdomains), the longest interval and lowest concurrency
+win, and `retry_on_block = false` or `fallback = false` in either wins. Unspecified home rule values use the home
+defaults before composition. A more specific home rule cannot relax a machine restriction.
+Constructor/environment settings cannot replace the machine layer.
+
+For egress, matching machine pins take precedence over the most specific home pin,
+then the job default. Multiple different matching machine pins are a conflict and fail
+closed; a more specific home pin cannot relax them. Each destination is evaluated,
+including redirected URLs and browser subresources. A pin changes the transport, never
+the URL/private-network admission rules. Fixed proxy endpoints may be explicitly local
+for owned fixtures without permitting private destination addresses.
+
+Every admission rechecks both files and reloads changes, preserving active requests and
+pacing state. The recheck compares file stamps (`lstat`) directly, without the reload lock
+or a thread hop: a browser page admits each subresource twice, and serializing those
+checks behind one lock held script-heavy pages' requests for tens of milliseconds each.
+Reads and reloads of changed files run off the event loop under the lock; an unreadable
+stamp takes that path too. Daemon request validation reuses loaded settings.
+
+Private-network admission resolves each host once for concurrent checks and reuses the
+answer for 5 s. A page load checks the same few hosts hundreds of times within a second or
+two (170–380 lookups per page on Vue, MDN, React, Anthropic and AWS docs before, 5–19
+after). Chrome resolves independently and caches answers for up to 60 s, so a fresher
+pre-check would not make the browser's own connection fresher; main-document connected
+addresses are still verified from Chrome's response. Failed lookups are not reused.
+Route selection (`resolve_target`) resolves afresh and checks the addresses it returns. Invalid or unreadable changes refuse admission until repaired. Health
+includes a SHA-256 hash of canonically serialized effective policy: machine rules, the
+home/environment/constructor rules after settings precedence, and all policy defaults.
+Clients compare this hash during daemon reuse and on every service request before side
+effects, including requests from long-lived clients. Health also retains loaded file paths,
+absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
+so it watches the client's files for later edits, even when their current rules are equal.
+A busy, unverifiable daemon is reported as unavailable. `hearth doctor` reports the daemon's
+loaded effective hash, file identities and counts.
+
+```toml
+# ~/.hearth/config.toml
+[[policy]]
+host = "example-forum.com"        # matches the host and its subdomains
+deny_subdomains = ["api", "trpc"]
+min_interval_s = 10
+max_concurrency = 1
+retry_on_block = false
+fallback = false
+egress = "direct"
+note = "Use the dedicated tool for this site."
+```
+
+- Defaults for every host: 1 s between navigations plus up to 0.5 s jitter, 2 concurrent
+  requests for single scrapes. Crawl and batch use the adaptive defaults above.
+  Explicit policy defaults and effective home/machine host rules are hard caps;
+  a host capped at one request never ramps above one. Their effective bulk limits
+  are included in the daemon policy identity. Pacing state lives in the daemon, so
+  it holds across all sessions. Bulk queue time does not consume the page's fetch
+  timeout.
+- Site-specific rules are user config, not repo defaults.
+- Fallback is a retry and cannot relax machine policy. Its unconditional public-address
+  guard applies even when `allow_private_hosts` permits ordinary fixture reads.
+- Private-network guard: after DNS resolution, refuse loopback, RFC 1918, link-local and
+  metadata addresses, on the first request and on main-frame redirects. `file://` is
+  available from the CLI only (`--allow-local`), never through MCP.
+- Crawl respects `robots.txt`. A single `scrape` is a user-directed fetch and does not.
+
+## 8. Interfaces
+
+### MCP tools
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `save_to`, `section`, `images=false`, `screenshots=false` | Header (URL, title, status, tier, words, age, warnings) then Markdown; with `section`, only that section and its breadcrumb |
+| `outline` | `url`, `mode="main"`, `fresh=false`, `section` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
+| `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
+| `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
+| `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
+| `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `fallback=None`, `out_dir` | One section per URL, or an index when `out_dir` is set |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000` | Numbered results (title, URL, snippet, date, engines), engine health line |
+| `batch_search` | `queries` (1–10), shared search options | Ordered query sections, each with results/errors and engine health, bounded to 60,000 characters |
+| `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
+| `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
+| `crawl_status` | `job_id` | Progress or the final index |
+
+Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
+14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
+`A > B` breadcrumb, title prefix or fragment) returns one section with its subsections.
+Headings inside code fences are not sections; link and bold syntax is removed from titles.
+Sizes are characters / 4. Video transcripts outline by chapter.
+
+Web content in a tool result is delimited and labelled as untrusted page content.
+Truncation is stated at the top and the bottom with the next `offset`. `save_to` and
+`out_dir` must resolve inside an allowed root: the client's working directory, the
+system temp directories, `~/.hearth/out`, or roots added in config. `save_to` with
+`section` writes only that section, and the reply gives the size written. A crawl, batch
+or library index longer than 30 pages comes back as counts by status, the failed pages and
+the first pages, with the path of the full `index.md`.
+
+### CLI
+
+`hearth scrape | search | batch-search | map | crawl | mcp | daemon start|stop|status | doctor |
+stats | cache stats|clear | eval capture|run|baseline|compare`
+
+### Library
+
+```python
+from hearth import Engine, ScrapeOptions
+
+async with Engine() as engine:
+    doc = await engine.scrape("https://example.com", ScrapeOptions())
+```
+
+### Docs library
+
+Documentation an agent will consult repeatedly is mirrored as Markdown files in
+`$HEARTH_HOME/library` (default `~/.hearth/library`), where the agent's own Grep, Glob and
+Read tools work and `library_search` ranks sections.
+
+```
+library/
+  AGENTS.md                    what is mirrored and how to search it (rewritten on every change)
+  index.db                     SQLite FTS5 over each heading's own text, with file line ranges
+  docs/<host>/<root>--<time>/  one generation of one mirror
+    mirror.json                root URL, limit, depth, refreshed time
+    index.json, index.md       the crawl's page list (done=true when complete)
+    NNN-<page>.md              front matter (url, title, fetched_at) then the page Markdown
+```
+
+- **Scope.** A folder URL (`/tutorial/`) or an index page mirrors the folder and below. A
+  page URL mirrors its named siblings: `/3/library/asyncio.html` mirrors
+  `/3/library/asyncio*` (20 pages), not the whole standard library. The crawl is the normal
+  robots-aware, paced crawl.
+- **Generations.** A mirror is its root URL. Every add or refresh writes a new timestamped
+  generation, so MCP needs no overwrite permission and a failed or running refresh never
+  removes live docs. The newest complete generation is live; older ones are pruned only
+  once a newer one completes.
+- **No completion hook.** Every library command prunes, applies the budget, and rewrites
+  `AGENTS.md`; every search re-reads only pages whose size or mtime changed. A crawl that
+  outlived its MCP call is picked up by the next command.
+- **Budget.** `library.max_bytes` (default 2 GiB). When exceeded, whole mirrors are evicted,
+  least recently searched first; the mirror being written is never evicted. Measured: 20
+  asyncio pages are 0.4 MB, 30 standard-library pages 0.8 MB.
+- **Discovery.** The MCP server instructions tell agents to search the library before the
+  web; `AGENTS.md` in the library lists mirrors with folders and search commands;
+  `hearth library path` prints the location. Agent configuration is never edited.
+- **Search.** All words first, then any word. BM25 weights headings 4:1 over body text.
+  Each hit names the heading path, `file:first-last` (1-based, matching the file), the
+  source URL and a snippet, so an agent reads ~50 lines instead of a whole page.
+- **Project sync.** `hearth library sync` (MCP `library_sync`) reads the project's direct
+  dependencies at their locked versions: `uv.lock` (root package and dev groups) or
+  `requirements*.txt`, `package.json` with `package-lock.json`, `Cargo.toml` with
+  `Cargo.lock`, and `go.mod` (indirect requirements skipped). Transitive dependencies are
+  not mirrored. Docs roots: docs.rs and pkg.go.dev URLs at the exact version; PyPI and npm
+  metadata (registry lookups pass the same admission and private-address checks)
+  otherwise. Read the Docs layouts, including custom domains, try the `<version>` and
+  `v<version>` slugs before the unpinned URL; an attempt whose root page fails is removed.
+  Measured: hearth's own 18 dependencies resolve in one dry run, mypy and zstandard pin to
+  their versions, pytest-asyncio has neither slug and falls back to its latest docs.
+  `library/pins/<project>.json` records which mirror serves which package and version;
+  `AGENTS.md` lists them per project, and a synced project's mirrors count as used at its
+  last sync, so eviction keeps them.
+- **CLI.** `hearth library add|refresh|sync|search|list|remove|path`.
+
+## 9. Daemon
+
+- `hearthd` serves FastAPI over `~/.hearth/run/hearthd-<hash8>.sock` (mode 0600). A home too
+  deep for a Unix socket path keeps only the socket in a user-owned `/tmp/hearth-<uid>/`.
+- A client that cannot connect takes a lock file, starts the daemon detached, and waits
+  for `/v1/health`. The health response carries the code version, build and loaded policy
+  identity; a client that sees a mismatch asks the daemon to exit and starts a new one.
+- Exits after 30 idle minutes. Nothing runs when nothing is used.
+- Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl`, rotated at 10 MB,
+  three files kept: host, tier, status, block kind, milliseconds, words, cache hit.
+  No page content. JSON logs, rotated backups and process stderr logs are mode 0600.
+- `hearth stats` reads the log: success rate by host and tier, block kinds, empty
+  searches. `hearth doctor` checks Chrome, the daemon, the cache, a fresh daemon scrape of
+  `https://example.com` (tier, status, milliseconds), and every search engine with a canary
+  query. It exits non-zero when the scrape is not `ok` or general search has fewer than
+  two working engines.
+
+## 10. Search
+
+- Backend: SearXNG JSON API at `search.searxng_url` (compose file in this repo, image
+  pinned by dated tag, engine list curated).
+- A query containing CJK characters is sent to `search.cjk_engines` when that is set, so
+  English searches never pay for those engines.
+- Results are normalised, de-duplicated by canonical URL, and carry the engines that
+  returned them.
+- Zero results is reported with the list of unresponsive engines and is never cached.
+  Non-empty results are cached for 15 minutes on the full parameter set.
+- `scrape_top=N` scrapes the first N results through the engine, each within its own
+  character budget.
+- One daemon-owned client limits backend requests (including inventory reads) to two
+  in flight. Query starts remain at least `search.min_interval_s` apart (default two
+  seconds). The pacing lock is released before waiting for the HTTP response, and
+  queue time is outside the individual HTTP timeout.
+- Batch search preserves input order and each query's failure/health information.
+  Its 110-second deadline retains completed results, marks unfinished queries timed out,
+  and cancels their work. Optional scraping shares the engine's browser and host limits.
+  Text output shares a 60,000-character budget. Structured responses are capped at 1 MB
+  per query before daemon serialization; oversized documents retain bounded excerpts,
+  continuation offsets, route provenance and provider/credit attribution.
+
+### Mac installation
+
+`scripts/setup-mac.sh` checks uv, Docker and Chrome, installs the locked Python 3.12
+environment, creates a private ignored `.env` secret when absent, and starts a
+checkout-specific SearXNG Compose project. It waits for health before doctor. Existing
+secrets and configuration are preserved; an alternate port is persisted for a new
+configuration, while an existing endpoint mismatch is reported for deliberate correction.
+Chrome discovery checks system and user Applications and Playwright's installed browser.
+`browser.chrome_app` can select an explicit bundle or executable; invalid overrides fail.
+Doctor and launch use the same discovery. Optional provider/proxy credentials belong to
+each Mac and are not part of installation. Other operating systems are outside the
+current installation acceptance scope. Both Mac architectures are required during uv
+resolution; pypdfium2 is installed from its wheel, which carries the PDFium binary, and
+Intel cryptography is constrained to the latest available wheel series. These native
+packages cannot silently fall back to compilation during setup.
+
+## 11. Evals
+
+The eval kit answers one question on every change: is the output at least as good as
+Firecrawl's, and better than the last accepted run?
+
+**Case** (`evals/cases/*.yaml`, committed):
+
+```yaml
+- id: docs-k8s-disruptions
+  url: https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
+  category: docs
+  expect: ok                 # ok | blocked | login_wall | not_found | error | unsupported
+  needles:                   # verbatim main-content strings that must appear
+    - "..."
+  anti_needles:              # boilerplate strings that must not appear
+    - "..."
+  structure:
+    min_headings: 8
+    min_code_blocks: 2
+    min_tables: 0
+    links: ["https://..."]   # hrefs that must survive
+```
+
+Needles are chosen from the rendered page's visible text by someone other than the code's
+author, spread across the start, middle and end of the content, and include table cells,
+code lines and the last comment of a thread. Anti-needles come from navigation, footers
+and banners.
+
+**Metrics**, per case and aggregated by category:
+
+- `status_ok` — the returned status equals `expect`.
+- `recall` — share of needles present after normalisation (case, whitespace, Unicode
+  form, Markdown syntax).
+- `noise` — share of anti-needles present.
+- `structure` — share of structure checks satisfied.
+- `words`, `ms`.
+
+**Modes**
+
+- `hearth eval capture` stores a `PageSnapshot` (or raw bytes) per case in
+  `~/.hearth/evals/snapshots`.
+- `hearth eval run --offline` scores extraction from stored snapshots. This is the inner
+  loop: about 100 pages in seconds.
+- `hearth eval run --live` runs the whole ladder against the live web.
+- `hearth eval baseline --system firecrawl` stores Firecrawl's Markdown for every case in
+  `~/.hearth/evals/baselines/firecrawl` and scores it with the same scorer. It spends
+  API credits, so it is run by the maintainer, not in automated loops.
+- `hearth eval compare` prints hearth against a baseline or a previous run.
+- `hearth eval check` is the short form for a change under review: the latest run (or a
+  named one) against `evals/accepted.json`, a few lines naming each case that lost
+  content or changed status, and exit code 1 on a regression. A capture a site refused
+  is listed apart and not scored. It checks only the cases the run contains.
+- `evals/accepted.json` is the ratchet: a run is accepted only if no category's recall
+  drops by more than two points and no case that passed now fails.
+
+**Parity definition.** On cases where `expect: ok`:
+
+1. success rate at least Firecrawl's,
+2. mean recall at least Firecrawl's,
+3. mean noise at most Firecrawl's,
+4. mean structure at least Firecrawl's,
+
+each also holding per category within two points. On `expect: blocked` cases the target
+is correct classification: the right status and kind, and no challenge page passed off as
+content. A blind pairwise review of paired outputs on a sample is the final check.
+
+## 12. Layout
+
+```
+src/hearth/
+  models.py            contracts: ScrapeOptions, Document, SearchResult, ...
+  config.py            settings and paths
+  engine/              router, browser, settle, snapshot, distill, markdown,
+                       detect, direct, pdf, adapters/
+  policy.py            host policy, pacing, private-network guard
+  cache.py             SQLite cache
+  search/              SearXNG client, query routing
+  crawl.py             map and crawl
+  output.py            budgets, paging, rendering for agents, save_to
+  daemon/              app, lifecycle, client
+  mcp_server.py        stdio MCP server
+  cli.py
+  evalkit/             cases, capture, run, score, report, baselines
+evals/cases/           committed eval cases
+tests/unit/            core logic only
+tests/browser/         fixture-server tests that need Chrome (not run in CI)
+tests/support/         fakes, fixture servers and manual product checks
+scripts/check.sh       the gates, run locally and by CI
+AGENTS.md, CLAUDE.md   instructions for coding agents; .claude/settings.json holds
+                       their pre-approved and denied commands
+```
+
+## 13. Testing
+
+Unit tests cover the logic that can be wrong in interesting ways: snapshot decoding,
+distillation, the Markdown emitter, block detection, policy and pacing, URL
+normalisation, the private-network guard, cache keys and expiry, search routing and
+normalisation, output budgets and paging, adapter parsers on recorded payloads.
+
+Not unit-tested: CLI argument plumbing, daemon wiring, Playwright calls, trivial models.
+Those are exercised by the fixture-server tests and the evals. Coverage is reported, not
+gated, and is not pushed past 80%.
+
+CI runs `scripts/check.sh` (ruff, mypy and the unit tests). It needs no browser and no
+network. `tests/unit/test_repo_rules.py` turns three hard rules into failures: no stealth,
+CAPTCHA-solver or copyleft package, no import of one, no home-directory path in a tracked
+file.

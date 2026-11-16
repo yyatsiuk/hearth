@@ -1,0 +1,216 @@
+"""Evidence-based failures. Mentioning a WAF in an article is not a block."""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from hearth.engine.content import content_units
+from hearth.models import BlockInfo, Status
+
+_HUMAN = "This site requires a human-operated browser. Do not retry; open it in your own browser."
+# A paywall leaves a teaser. Complete free pages also carry paywall markup: stockanalysis.com
+# transcripts have a paywall class at 1,500-9,000 words, Yahoo's premium teaser has 216.
+_TEASER_UNITS = 1_000
+# An error message served with HTTP 200 (Medium's "PAGE NOT FOUND" is 32 words, its
+# "something went wrong" page 22). A title that is nothing but the error marks a page of up
+# to _ERROR_TITLE_UNITS; the phrase in the text alone needs a page of a few lines. Longer
+# pages that discuss an error are articles.
+_ERROR_TITLE_UNITS = 120
+_ERROR_TEXT_UNITS = 60
+_NOT_FOUND_TEXT = re.compile(
+    r"\b(?:page|post|story|article|file|document)\s+(?:was\s+|could\s+)?not\s+(?:be\s+)?found\b"
+    r"|\b404\s+not\s+found\b|\berror\s+404\b|\b404\s+error\b"
+    r"|\bpage\s+(?:that\s+)?(?:doesn['\u2019]t|does\s+not)\s+exist\b"
+    r"|\bpage\s+you\s+(?:are|were)\s+looking\s+for\b"
+)
+_FAILED_TEXT = re.compile(
+    r"\bsomething\s+went\s+wrong\b|\binternal\s+server\s+error\b|\bbad\s+gateway\b"
+    r"|\bservice\s+(?:is\s+)?(?:temporarily\s+)?unavailable\b|\bgateway\s+time-?out\b"
+    r"|\ban?\s+(?:unexpected\s+)?error\s+(?:has\s+)?occurred\b"
+    r"|\b50[0234]\s+error\b|\berror\s+50[0234]\b"
+)
+_NOT_FOUND_TITLE = re.compile(
+    r"(?:404\s*[-:]?\s*)?(?:page\s+)?not\s+found(?:\s*[-:]?\s*404)?|404(?:\s+error)?|error\s+404"
+)
+_FAILED_TITLE = re.compile(
+    r"(?:50[0234]\s*[-:]?\s*)?(?:internal\s+server\s+error|bad\s+gateway|gateway\s+time-?out"
+    r"|service\s+(?:temporarily\s+)?unavailable)|50[0234](?:\s+error)?|error(?:\s+50[0234])?"
+    r"|something\s+went\s+wrong|oops!?"
+)
+_TITLE_PARTS = re.compile(r"\s+[-|\u00b7\u2022\u2013\u2014]\s+|\s*[|\u00b7\u2022\u2013\u2014]\s*")
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    status: Status = "ok"
+    block: BlockInfo | None = None
+    warnings: tuple[str, ...] = ()
+
+
+def _blocked(kind: str, evidence: str) -> Verdict:
+    return Verdict("blocked", BlockInfo(kind=kind, evidence=evidence, suggestion=_HUMAN))
+
+
+def _error_page(heading: str, text: str, read: int, http_status: int | None) -> Verdict | None:
+    """A rendered page whose only content is an error message, whatever the HTTP status."""
+    parts = [part.strip() for part in _TITLE_PARTS.split(heading) if part.strip()]
+    for status, title, body, step in (
+        ("not_found", _NOT_FOUND_TITLE, _NOT_FOUND_TEXT, "Check the URL or use an archive."),
+        ("error", _FAILED_TITLE, _FAILED_TEXT, "Try later if the site recovers."),
+    ):
+        titled = read < _ERROR_TITLE_UNITS and next(
+            (part for part in parts if title.fullmatch(part)), None
+        )
+        said = read < _ERROR_TEXT_UNITS and body.search(text)
+        phrase = titled or (said.group(0) if said else None)
+        if phrase:
+            served = f"HTTP {http_status}" if http_status is not None else "no HTTP status"
+            return Verdict(
+                status,  # type: ignore[arg-type]
+                BlockInfo(
+                    kind="error_page",
+                    evidence=f'The page says "{" ".join(phrase.split())}" ({served})',
+                    suggestion=step,
+                ),
+            )
+    return None
+
+
+def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
+    http_status: int | None,
+    headers: Mapping[str, str],
+    final_url: str,
+    title: str,
+    visible_text: str,
+    markers: str,
+    content_units_read: int | None = None,
+    *,
+    rendered: bool = False,
+) -> Verdict:
+    headers = {k.lower(): v.lower() for k, v in headers.items()}
+    rate_headers = {
+        key: value
+        for key, value in headers.items()
+        if key.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-")) or key == "retry-after"
+    }
+    exhausted = any(
+        key.endswith("remaining") and value.strip() == "0" for key, value in rate_headers.items()
+    )
+    limited = exhausted or "retry-after" in rate_headers or http_status == 429
+    if http_status in {403, 429, 503} and rate_headers and limited:
+        return Verdict(
+            "blocked",
+            BlockInfo(
+                kind="rate_limited",
+                evidence=f"HTTP {http_status}; "
+                + "; ".join(f"{k}: {v}" for k, v in rate_headers.items()),
+                suggestion="Do not retry before the reported reset or retry-after time.",
+            ),
+        )
+    text, heading, dom = visible_text.lower(), title.lower(), markers.lower()
+    short = content_units(text) < 350
+    security_heading = (
+        re.fullmatch(
+            r"(?:安全验证|security check|security verification)(?:\s*[-|\u2013\u2014].*)?", heading
+        )
+        is not None
+    )
+    if headers.get("cf-mitigated") == "challenge":
+        return _blocked("cloudflare_challenge", "cf-mitigated: challenge")
+    if short and (heading.startswith("just a moment") or "cf-chl-" in dom):
+        return _blocked("cloudflare_challenge", "Cloudflare interstitial did not clear")
+    vendors = [
+        ("datadome", ("captcha-delivery.com", "datadome-captcha")),
+        ("perimeterx", ("px-captcha", "px-block", "perimeterx")),
+        ("akamai", ("errors.edgesuite.net", "akamai-error", "akamai-reference")),
+    ]
+    for kind, signals in vendors:
+        if short and any(s in dom for s in signals):
+            return _blocked(kind, f"{kind} challenge marker with withheld content")
+    if http_status in {404, 410}:
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind=f"http_{http_status}",
+                evidence=f"HTTP {http_status}",
+                suggestion="Check the URL or use an archive.",
+            ),
+        )
+    login = heading.startswith(("sign in", "log in", "login")) or any(
+        p in urlsplit(final_url).path.lower()
+        for p in ("/login", "/signin", "/authwall", "-signin", "/sign-in")
+    )
+    # protected-zhihu-question: a security title plus an explicit login gate, even at HTTP 200.
+    login = login or (security_heading and "请您登录后查看更多" in text)
+    if http_status in {401, 999} or (short and login):
+        return Verdict(
+            "login_wall",
+            BlockInfo(
+                kind="login_required",
+                evidence="Content needs an account",
+                suggestion="Use an account-specific tool or your own browser.",
+            ),
+        )
+    if short and (
+        "consent required" in heading
+        or ("before you continue" in text and "consent" in text and "dialog" in dom)
+    ):
+        return Verdict(
+            "consent_wall",
+            BlockInfo(
+                kind="consent_required",
+                evidence="Content is withheld pending consent",
+                suggestion="Choose in your own browser.",
+            ),
+        )
+    if short and (
+        "prove your humanity" in text
+        or (security_heading and "verify you are human" in text)
+        or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
+    ):
+        return _blocked("waf_generic", "Human verification challenge with withheld content")
+    if http_status in {403, 406, 429}:
+        return _blocked("http_429" if http_status == 429 else "http_403", f"HTTP {http_status}")
+    if http_status is not None and http_status >= 500:
+        # A complete rendered article can accompany a server error (see design section 5).
+        if not short:
+            return Verdict(warnings=(f"http_{http_status}_with_content",))
+        return Verdict(
+            "error",
+            BlockInfo(
+                kind="http_error",
+                evidence=f"HTTP {http_status}",
+                suggestion="Try later if the site recovers.",
+            ),
+        )
+    # Thinness depends on extracted content and type, not raw text (text/API exemptions).
+    warnings: tuple[str, ...] = ()
+    # Publishers can put their name inside the subscription prompt (news-verge-alphago).
+    read = content_units(text) if content_units_read is None else content_units_read
+    # Only a rendered page has a title and main content to judge; raw API or text bodies
+    # are short for other reasons.
+    if rendered and (error := _error_page(heading, text, read, http_status)) is not None:
+        return error
+    if read < _TEASER_UNITS and (
+        "paywall" in dom
+        or "subscription to read" in text
+        or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", text)
+    ):
+        warnings += ("possible_paywall",)
+    return Verdict(warnings=warnings)
+
+
+def network_kind(message: str) -> str:
+    message = message.lower()
+    for kind, signals in [
+        ("egress_unavailable", ("egress_unavailable",)),
+        ("private_address", ("private_address", "private or non-public")),
+        ("timeout", ("timeout", "timed out")),
+        ("dns", ("name_not_resolved", "name or service", "nodename")),
+        ("tls", ("ssl", "certificate", "cert_", "tls")),
+        ("refused", ("refused", "connection reset")),
+    ]:
+        if any(s in message for s in signals):
+            return kind
+    return "network"

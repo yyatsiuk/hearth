@@ -1,0 +1,176 @@
+"""Local socket coverage for authenticated routing and fail-closed bridge behavior."""
+
+import asyncio
+import base64
+import ssl
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Literal
+from urllib.parse import urlsplit
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from hearth.config import HostPolicy, PolicySettings, Settings
+from hearth.egress.bridge import ProxyBridge
+from hearth.egress.credentials import ProxyCredentials
+from hearth.egress.errors import EgressUnavailable
+from hearth.egress.selection import ResolvedRoute
+from hearth.policy import PolicyGate
+from hearth.ports import Gatekeeper
+from tests.support.auth_proxy import PASSWORD, USERNAME, AuthProxy
+
+
+@asynccontextmanager
+async def origin(
+    ssl_context: ssl.SSLContext | None = None,
+) -> AsyncIterator[tuple[str, list[bytes]]]:
+    requests: list[bytes] = []
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            requests.append(await reader.readuntil(b"\r\n\r\n"))
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\nowned response"
+            )
+            await writer.drain()
+        except asyncio.IncompleteReadError:
+            pass
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(serve, "127.0.0.1", 0, ssl=ssl_context) as server:
+        port = server.sockets[0].getsockname()[1]
+        yield f"{'https' if ssl_context else 'http'}://127.0.0.1:{port}/article", requests
+
+
+def proxy(bridge: ProxyBridge) -> httpx.Proxy:
+    config = bridge.proxy
+    return httpx.Proxy(config["server"], auth=(config["username"], config["password"]))
+
+
+@pytest.fixture
+def synthetic_credentials(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    references: list[str] = []
+
+    async def load(reference: str) -> ProxyCredentials:
+        references.append(reference)
+        return ProxyCredentials(username=SecretStr(USERNAME), password=SecretStr(PASSWORD))
+
+    monkeypatch.setattr("hearth.egress.selection.load_proxy_credentials", load)
+    return references
+
+
+def routed_gate(endpoint: str, *, private: bool = True) -> PolicyGate:
+    return PolicyGate(
+        Settings(
+            policy_defaults=PolicySettings(allow_private_hosts=private),
+            egress={"fixed": {"proxy": endpoint, "credentials": "keychain:synthetic-proxy"}},
+            routing={"scrape": "fixed"},
+        )
+    )
+
+
+@pytest.mark.parametrize("kind", ["http", "socks5"])
+async def test_rejected_upstream_auth_cannot_fall_back_direct(
+    kind: Literal["http", "socks5"], synthetic_credentials: list[str]
+) -> None:
+    async with origin() as (url, requests):
+        port = urlsplit(url).port
+        assert port is not None
+        async with (
+            AuthProxy(kind, (port,)) as upstream,
+            ProxyBridge(routed_gate(upstream.url)) as bridge,
+        ):
+            upstream.reject_auth = True
+            async with httpx.AsyncClient(proxy=proxy(bridge), trust_env=False) as client:
+                result = await client.get(url)
+            assert result.status_code == 502 and result.content == b""
+            assert upstream.auth_attempts == 1 and not upstream.targets and not requests
+            with pytest.raises(EgressUnavailable, match="fixed"):
+                bridge.check()
+            assert USERNAME not in str(bridge.failure) and PASSWORD not in str(bridge.failure)
+
+
+async def test_private_target_is_refused_before_proxy_or_credentials(
+    synthetic_credentials: list[str],
+) -> None:
+    async with origin() as (url, requests):
+        port = urlsplit(url).port
+        assert port is not None
+        async with (
+            AuthProxy("http", (port,)) as upstream,
+            ProxyBridge(routed_gate(upstream.url, private=False)) as bridge,
+        ):
+            async with httpx.AsyncClient(proxy=proxy(bridge), trust_env=False) as client:
+                result = await client.get(url)
+            assert result.status_code == 502
+            assert not upstream.targets and not requests and not synthetic_credentials
+            assert upstream.auth_attempts == 0
+
+
+async def test_policy_change_closes_existing_connect_tunnel() -> None:
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    async with origin() as (url, requests), ProxyBridge(gate) as bridge:
+        server = urlsplit(bridge.proxy["server"])
+        reader, writer = await asyncio.open_connection(server.hostname, server.port)
+        token = base64.b64encode(
+            f"{bridge.proxy['username']}:{bridge.proxy['password']}".encode()
+        ).decode()
+        writer.write(
+            (
+                f"CONNECT {urlsplit(url).netloc} HTTP/1.1\r\n"
+                f"Proxy-Authorization: Basic {token}\r\n\r\n"
+            ).encode()
+        )
+        await writer.drain()
+        assert b"200" in await reader.readuntil(b"\r\n\r\n")
+        gate.settings = gate.settings.model_copy(
+            update={"policy": (HostPolicy(host="127.0.0.1", deny=True),)}
+        )
+        with pytest.raises(EgressUnavailable):
+            bridge.check()
+        async with asyncio.timeout(1):
+            assert await reader.read() == b""
+        writer.close()
+        await writer.wait_closed()
+        assert not requests
+
+
+async def test_policy_change_cancels_inflight_upstream_setup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entering, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def stalled(
+        route: ResolvedRoute, address: str, port: int, gate: Gatekeeper
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        entering.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        raise AssertionError("Revoked setup cannot continue")
+
+    monkeypatch.setattr("hearth.egress.bridge.open_tunnel", stalled)
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    async with (
+        origin() as (url, _),
+        ProxyBridge(gate) as bridge,
+        httpx.AsyncClient(proxy=proxy(bridge), trust_env=False) as client,
+    ):
+        pending = asyncio.create_task(client.get(url))
+        try:
+            await asyncio.wait_for(entering.wait(), 1)
+            gate.settings = gate.settings.model_copy(
+                update={"policy": (HostPolicy(host="127.0.0.1", deny=True),)}
+            )
+            with pytest.raises(EgressUnavailable):
+                bridge.check()
+            await asyncio.wait_for(cancelled.wait(), 1)
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)

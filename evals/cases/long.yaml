@@ -1,0 +1,140 @@
+- id: long-wcag21
+  url: https://www.w3.org/TR/WCAG21/
+  category: long
+  expect: ok
+  aside_is_content: true
+  needles:
+    - "An online store has a series of pages that are used to select and purchase products"
+    - "NOAA is an acronym made from the initial letters of the National Oceanic and Atmospheric Administration"
+    - "will make content more accessible to a wider range of people with disabilities"
+    - "WCAG 2.1 success criteria are written as testable statements that are not technology-specific"
+    - "Content that conforms to WCAG 2.1 also conforms to WCAG 2.0"
+    - "If an input error is automatically detected, the item that is in error"
+    - "Changes of context are initiated only by user request or a mechanism is available"
+    - "authors are encouraged to report (in their claim) any progress toward meeting success criteria"
+    - "six year time period that begins between the ages of five and seven"
+    - "Key words for use in RFCs to Indicate Requirement Levels"
+    - "Requirements, analysis and compliance test methods for the reduction of photosensitive seizures"
+    - "This publication has been funded in part with U.S. Federal funds from the Health"
+  anti_needles:
+    - "Table of Contents"
+  structure:
+    min_headings: 78
+    links:
+      - "https://www.w3.org/WAI/standards-guidelines/uaag/"
+      - "https://www.w3.org/WAI/standards-guidelines/atag/"
+  notes: "The capture has no MAIN region; the whole document is BODY. The only chrome-region line that is safe as an anti-needle is the table of contents heading, because the contents entries repeat the section headings."
+
+- id: long-go-spec
+  url: https://go.dev/ref/spec
+  category: long
+  expect: ok
+  needles:
+    - "Go is a general-purpose language designed with systems programming in mind"
+    - "It is strongly typed and garbage-collected and has explicit support for concurrent programming"
+    - "Numeric constants represent exact values of arbitrary precision and do not overflow"
+    - "'aa' // illegal: too many characters"
+    - "If the type assertion holds, the value of the expression is the value"
+    - "var x interface{} = 7 // x has dynamic type int and value 7"
+    - "Calling a nil function value causes a run-time panic"
+    - "Type unification is controlled by a matching mode, which may be exact or loose"
+    - "Function type inference applies in all assignment contexts involving functions"
+    - "Two distinct zero-size variables may have the same address in memory"
+  anti_needles:
+    - "Skip to Main Content"
+    - "Get connected"
+    - "Brand Guidelines"
+    - "Golang Weekly"
+    - "go.dev uses cookies from Google"
+  structure:
+    min_headings: 100
+    min_code_blocks: 196
+    links:
+      - "https://go.dev/doc/go1compat"
+      - "https://en.wikipedia.org/wiki/Wirth_syntax_notation"
+  notes: "Code blocks in the capture are one text line each, with newlines collapsed to spaces, so the two code needles are single source lines that sit inside a longer block."
+
+- id: long-python-whatsnew312
+  url: https://docs.python.org/3.12/whatsnew/3.12.html
+  category: long
+  expect: ok
+  needles:
+    - "This article explains the new features in Python 3.12, compared to 3.11"
+    - "Python 3.12 is a stable release of the Python programming language"
+    - "Generic classes and functions under PEP 484 were declared using a verbose syntax"
+    - "These two modules have been removed according to the schedule in PEP 594"
+    - "Remove the bundled setuptools wheel from ensurepip, and stop installing setuptools"
+    - "Mixing tabs and spaces as indentation in the same file is not supported anymore"
+    - "Headers with embedded newlines are now quoted on output"
+    - "data_filter() now normalizes symbolic link targets in order to avoid path traversal attacks"
+    - "The ssl module now rejects TLS certificate chains that contain one of a set"
+    - "Remove the filename attribute of gzip’s gzip.GzipFile, deprecated since Python 2.6"
+  anti_needles:
+    - "Previous topic"
+    - "Next topic"
+    - "Show Source"
+    - "Report a Bug"
+  structure:
+    min_headings: 59
+    min_code_blocks: 13
+    min_tables: 1
+    links:
+      - "https://peps.python.org/pep-0695/"
+      - "https://peps.python.org/pep-0701/"
+  notes: "Code blocks in this capture have their whitespace removed (for example defmax[T](args:Iterable[T])), so there is no code needle."
+
+- id: long-wiki-ww2
+  url: https://en.wikipedia.org/wiki/World_War_II
+  category: long
+  expect: ok
+  needles:
+    - "was a global conflict between two coalitions: the Allies and the Axis powers"
+    - "The causes of World War II included unresolved tensions in the aftermath"
+    - "Hitler defied the Versailles and Locarno Treaties by remilitarising the Rhineland in March 1936"
+    - "the Soviet Union occupied the entire territories of Estonia, Latvia, Lithuania"
+    - "Britain and the United States together controlled almost 75% of world mineral output"
+    - "The United States produced about two-thirds of all munitions used by the Allies"
+    - "Most major belligerents attempted to solve the problems of complexity and security"
+    - "Main Axis leaders:"
+    - "Zetterling, Niklas; Tamelander, Michael (2009). Bismarck: The Final Days of Germany's Greatest Battleship"
+    - "Atlas of the World Battle Fronts (July 1943 – August 1945)"
+  anti_needles:
+    - "Create account"
+    - "Cookie statement"
+    - "Contact Wikipedia"
+    - "Mobile view"
+  structure:
+    min_headings: 23
+    min_tables: 1
+    links:
+      - "https://en.wikipedia.org/wiki/Axis_powers"
+      - "https://en.wikipedia.org/wiki/Allies_of_World_War_II"
+
+- id: long-effective-go
+  url: https://go.dev/doc/effective_go
+  category: long
+  expect: ok
+  needles:
+    - "Go is an open-source programming language that focuses on simplicity, reliability, and efficiency"
+    - "This document gives tips for writing clear, idiomatic Go code"
+    - "Formatting issues are the most contentious but the least consequential"
+    - "Go's arrays and slices are one-dimensional"
+    - "use the delete built-in function, whose arguments are the map and the key"
+    - "For maps, Printf and friends sort the output lexicographically by key"
+    - "delete(timeZone, \"PDT\") // Now on Standard Time"
+    - "offset := timeZone[\"EST\"]"
+    - "The HTML template package automatically provides appropriate escaping so the text"
+    - "And there you have it: a useful web server in a few lines"
+  anti_needles:
+    - "Skip to Main Content"
+    - "Get connected"
+    - "Brand Guidelines"
+    - "Golang Weekly"
+    - "go.dev uses cookies from Google"
+  structure:
+    min_headings: 36
+    min_code_blocks: 91
+    links:
+      - "https://go.dev/tour/"
+      - "https://go.dev/doc/code.html"
+  notes: "Code blocks in the capture are one text line each, with newlines collapsed to spaces, so the two code needles are single source lines."

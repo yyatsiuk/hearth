@@ -1,0 +1,447 @@
+"""Immutable rendered trees, decoded from CDP's columnar snapshot format."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import zstandard
+from playwright.async_api import CDPSession, Frame, Page, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from hearth.engine.snapshot_articles import ArticleHistory, restore_articles
+from hearth.engine.snapshot_deferred import restore_hidden_styles
+from hearth.engine.snapshot_frames import attach_frames
+
+STYLES = (
+    "display",
+    "visibility",
+    "opacity",
+    "position",
+    "font-size",
+    "font-weight",
+    "white-space",
+    "content-visibility",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Rect:
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True, slots=True)
+class Node:
+    tag: str
+    attrs: Mapping[str, str] = field(default_factory=dict)
+    text: str = ""
+    rect: Rect | None = None
+    styles: Mapping[str, str] = field(default_factory=dict)
+    children: tuple[Node, ...] = ()
+    shadow_root: bool = False
+    frame_url: str | None = None
+    backend_node_id: int | None = None
+    was_visible: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "attrs", MappingProxyType(dict(self.attrs)))
+        object.__setattr__(self, "styles", MappingProxyType(dict(self.styles)))
+
+
+def walk(node: Node) -> Iterator[Node]:
+    stack = [node]
+    while stack:
+        item = stack.pop()
+        yield item
+        stack.extend(reversed(item.children))
+
+
+def text_content(node: Node) -> str:
+    return "".join(n.text for n in walk(node))
+
+
+def _with_children(node: Node, children: tuple[Node, ...]) -> Node:
+    if len(children) == len(node.children) and all(
+        child is original for child, original in zip(children, node.children, strict=True)
+    ):
+        return node
+    return replace(node, children=children)
+
+
+def _flat_text(root: Node) -> tuple[Node, ...]:
+    """Retain deep prose in document order without bringing hidden/script text into view."""
+    result: list[Node] = []
+    pending = [(root, False)]
+    while pending:
+        node, reveal = pending.pop()
+        reveal = reveal or node.tag == "details" or node.attrs.get("role") == "tabpanel"
+        if node.tag in {"script", "style", "template", "noscript", "head"}:
+            continue
+        hidden = (
+            node.styles.get("display") == "none"
+            or node.styles.get("visibility") in {"hidden", "collapse"}
+            or (node.styles.get("opacity") == "0" and not node.was_visible)
+        )
+        if hidden and not reveal:
+            continue
+        if node.text:
+            result.append(replace(node, tag="#text", children=()))
+        pending.extend((child, reveal) for child in reversed(node.children))
+    return tuple(result)
+
+
+def flatten_dom(root: Node) -> Node:
+    """Bound recursive consumers while keeping text beyond the supported DOM depth."""
+    built: dict[int, Node] = {}
+    pending = [(root, 0, False)]
+    while pending:
+        node, depth, visited = pending.pop()
+        if depth >= 127 and node.children:
+            built[id(node)] = replace(
+                node, children=tuple(text for child in node.children for text in _flat_text(child))
+            )
+        elif visited:
+            built[id(node)] = _with_children(node, tuple(built[id(c)] for c in node.children))
+        else:
+            pending.append((node, depth, True))
+            pending.extend((child, depth + 1, False) for child in reversed(node.children))
+    return built[id(root)]
+
+
+class _NodeData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tag: str
+    attrs: dict[str, str]
+    text: str
+    rect: tuple[float, float, float, float] | None
+    styles: dict[str, str]
+    children: tuple[_NodeData, ...]
+    shadow_root: bool
+    frame_url: str | None
+    backend_node_id: int | None = None
+    was_visible: bool = False
+
+    def node(self) -> Node:
+        return Node(
+            self.tag,
+            self.attrs,
+            self.text,
+            Rect(*self.rect) if self.rect else None,
+            self.styles,
+            tuple(c.node() for c in self.children),
+            self.shadow_root,
+            self.frame_url,
+            self.backend_node_id,
+            self.was_visible,
+        )
+
+
+def _node_data(node: Node) -> dict[str, Any]:
+    r = node.rect
+    return {
+        "tag": node.tag,
+        "attrs": dict(node.attrs),
+        "text": node.text,
+        "rect": (r.x, r.y, r.width, r.height) if r else None,
+        "styles": dict(node.styles),
+        "children": [_node_data(c) for c in node.children],
+        "shadow_root": node.shadow_root,
+        "frame_url": node.frame_url,
+        "backend_node_id": node.backend_node_id,
+        "was_visible": node.was_visible,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class PageSnapshot:
+    url: str
+    final_url: str
+    root: Node
+    http_status: int | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
+    title: str = ""
+    viewport: tuple[int, int] = (1280, 900)
+    scroll_size: tuple[int, int] = (1280, 900)
+    captured_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # Text labels of SVG diagrams loaded as images, keyed by absolute image URL.
+    diagrams: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        pending = [(self.root, 0)]
+        while pending:
+            node, depth = pending.pop()
+            if depth > 128:
+                raise ValueError("Snapshot DOM nesting limit exceeded (128)")
+            pending.extend((child, depth + 1) for child in node.children)
+        object.__setattr__(
+            self,
+            "headers",
+            MappingProxyType(
+                {
+                    k.lower(): v
+                    for k, v in self.headers.items()
+                    if k.lower() not in {"set-cookie", "cookie", "authorization"}
+                }
+            ),
+        )
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "url": self.url,
+                "final_url": self.final_url,
+                "root": _node_data(self.root),
+                "http_status": self.http_status,
+                "headers": dict(self.headers),
+                "title": self.title,
+                "viewport": self.viewport,
+                "scroll_size": self.scroll_size,
+                "captured_at": self.captured_at.isoformat(),
+                "diagrams": dict(self.diagrams),
+            },
+            ensure_ascii=False,
+        )
+
+    @classmethod
+    def from_json(cls, value: str | bytes) -> PageSnapshot:
+        # Pydantic's JSON parser hits its own limit before a supported 100-level DOM.
+        try:
+            data = _SnapshotData.model_validate(json.loads(value))
+        except RecursionError as exc:
+            raise ValueError("Snapshot DOM nesting limit exceeded") from exc
+        return cls(**data.model_dump(exclude={"root"}), root=data.root.node())
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(zstandard.ZstdCompressor().compress(self.to_json().encode()))
+
+    @classmethod
+    def load(cls, path: Path) -> PageSnapshot:
+        return cls.from_json(zstandard.ZstdDecompressor().decompress(path.read_bytes()))
+
+
+class _SnapshotData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str
+    final_url: str
+    root: _NodeData
+    http_status: int | None
+    headers: dict[str, str]
+    title: str
+    viewport: tuple[int, int]
+    scroll_size: tuple[int, int]
+    captured_at: datetime
+    diagrams: dict[str, str] = {}
+
+
+class _Rare(BaseModel):
+    index: tuple[int, ...] = ()
+    value: tuple[int, ...] = ()
+
+    def values(self) -> dict[int, int]:
+        return dict(zip(self.index, self.value, strict=True))
+
+
+class _Nodes(BaseModel):
+    parentIndex: tuple[int, ...]
+    nodeType: tuple[int, ...]
+    nodeName: tuple[int, ...]
+    nodeValue: tuple[int, ...]
+    attributes: tuple[tuple[int, ...], ...]
+    backendNodeId: tuple[int, ...] = ()
+    shadowRootType: _Rare = _Rare()
+    contentDocumentIndex: _Rare = _Rare()
+    inputChecked: _Rare = _Rare()
+    textValue: _Rare = _Rare()
+
+
+class _Layout(BaseModel):
+    nodeIndex: tuple[int, ...]
+    styles: tuple[tuple[int, ...], ...]
+    bounds: tuple[tuple[float, float, float, float], ...]
+
+
+class _DocumentData(BaseModel):
+    documentURL: int
+    title: int
+    nodes: _Nodes
+    layout: _Layout
+    contentWidth: float = 0
+    contentHeight: float = 0
+
+
+class _RawSnapshot(BaseModel):
+    strings: tuple[str, ...]
+    documents: tuple[_DocumentData, ...] = Field(min_length=1)
+
+    def string(self, index: int) -> str:
+        # CDP uses -1 for an absent string, including element nodeValue fields.
+        if index == -1:
+            return ""
+        if not 0 <= index < len(self.strings):
+            raise ValueError("Invalid snapshot string index")
+        return self.strings[index]
+
+
+def _decode_nodes(raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, Node]) -> Node:
+    doc = raw.documents[index]
+    nodes = doc.nodes
+    count = len(nodes.nodeName)
+    if not all(
+        len(v) == count
+        for v in (nodes.parentIndex, nodes.nodeType, nodes.nodeValue, nodes.attributes)
+    ):
+        raise ValueError("Snapshot node arrays have different lengths")
+    boxes = dict(zip(doc.layout.nodeIndex, doc.layout.bounds, strict=True))
+    styles = dict(zip(doc.layout.nodeIndex, doc.layout.styles, strict=True))
+    frames = nodes.contentDocumentIndex.values()
+    checked = frozenset(nodes.inputChecked.index)
+    shadows = frozenset(nodes.shadowRootType.index)
+    child_indices: list[list[int]] = [[] for _ in range(count)]
+    for child, parent in enumerate(nodes.parentIndex):
+        if child and not 0 <= parent < child:
+            raise ValueError("Invalid snapshot parent index")
+        if child:
+            child_indices[parent].append(child)
+    built: dict[int, Node] = {}
+    for i in reversed(range(count)):
+        attrs = nodes.attributes[i]
+        if len(attrs) % 2:
+            raise ValueError("Unpaired snapshot attribute")
+        attributes = {
+            raw.string(attrs[j]): raw.string(attrs[j + 1]) for j in range(0, len(attrs), 2)
+        }
+        if i in checked:
+            attributes["checked"] = ""
+        children = tuple(built[c] for c in child_indices[i])
+        if i in frames:
+            children += (decoded_frames[frames[i]],)
+        built[i] = Node(
+            tag=raw.string(nodes.nodeName[i]).lower(),
+            attrs=attributes,
+            text=raw.string(nodes.nodeValue[i]),
+            rect=Rect(*boxes[i]) if i in boxes else None,
+            styles=dict(zip(STYLES, (raw.string(s) for s in styles.get(i, ())), strict=False)),
+            children=children,
+            shadow_root=i in shadows,
+            frame_url=raw.string(doc.documentURL) if index and i == 0 else None,
+            backend_node_id=nodes.backendNodeId[i] if nodes.backendNodeId else None,
+        )
+    return built[0]
+
+
+def _decode_document(raw: _RawSnapshot, index: int, ancestors: frozenset[int]) -> Node:
+    built: dict[int, Node] = {}
+    active = set(ancestors)
+    pending = [(index, False)]
+    while pending:
+        current, visited = pending.pop()
+        if visited:
+            built[current] = flatten_dom(_decode_nodes(raw, current, built))
+            active.remove(current)
+            continue
+        if current in active:
+            raise ValueError("Cyclic snapshot frame reference")
+        if not 0 <= current < len(raw.documents):
+            raise ValueError("Invalid snapshot frame reference")
+        if current in built:
+            continue
+        active.add(current)
+        pending.append((current, True))
+        pending.extend(
+            (child, False) for child in raw.documents[current].nodes.contentDocumentIndex.value
+        )
+    return built[index]
+
+
+def decode_snapshot(
+    raw: Mapping[str, Any],
+    *,
+    url: str,
+    final_url: str | None = None,
+    http_status: int | None = None,
+    headers: Mapping[str, str] | None = None,
+    viewport: tuple[int, int] = (1280, 900),
+) -> PageSnapshot:
+    data = _RawSnapshot.model_validate(raw)
+    doc = data.documents[0]
+    return PageSnapshot(
+        url=url,
+        final_url=final_url or url,
+        root=_decode_document(data, 0, frozenset()),
+        http_status=http_status,
+        headers=headers or {},
+        title=data.string(doc.title),
+        viewport=viewport,
+        scroll_size=(int(doc.contentWidth), int(doc.contentHeight)),
+    )
+
+
+def _mark_visible(
+    root: Node, identifiers: frozenset[int], *, observed_parent: bool = False
+) -> Node:
+    # CDP gives a direct text node its parent's opacity; observing that element observes its text.
+    # Do not carry this through descendant elements, which can be independently hidden.
+    observed = root.backend_node_id in identifiers or (root.tag == "#text" and observed_parent)
+    children = tuple(
+        _mark_visible(child, identifiers, observed_parent=observed) for child in root.children
+    )
+    if observed == root.was_visible:
+        return _with_children(root, children)
+    return replace(root, was_visible=observed, children=children)
+
+
+async def capture(
+    page: Page,
+    url: str,
+    response: Response | None = None,
+    *,
+    seen_visible: frozenset[int] = frozenset(),
+    observed_articles: ArticleHistory | None = None,
+    diagrams: Mapping[str, str] | None = None,
+) -> PageSnapshot:
+    session = await page.context.new_cdp_session(page)
+
+    # bounds are always captured; includeDOMRects adds unused offset, client and scroll rects.
+    async def read_frame(child_session: CDPSession, frame: Frame) -> Node:
+        raw = await child_session.send(
+            "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+        )
+        root = (await asyncio.to_thread(decode_snapshot, raw, url=frame.url)).root
+        return await restore_hidden_styles(child_session, root)
+
+    try:
+        raw = await session.send("DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)})
+        metrics = await session.send("Page.getLayoutMetrics")
+        # CDP bounds and its legacy layout viewport both use device pixels on Retina Chrome.
+        viewport = metrics["layoutViewport"]
+        snapshot = await asyncio.to_thread(
+            decode_snapshot,
+            raw,
+            url=url,
+            final_url=page.url,
+            http_status=response.status if response else None,
+            headers=await response.all_headers() if response else {},
+            viewport=(int(viewport["clientWidth"]), int(viewport["clientHeight"])),
+        )
+        root = await restore_hidden_styles(session, snapshot.root)
+        if observed_articles:
+            root = await asyncio.to_thread(restore_articles, root, observed_articles)
+        root = await asyncio.to_thread(_mark_visible, root, seen_visible)
+        if observed_articles and observed_articles.articles:
+            root = await asyncio.to_thread(flatten_dom, root)
+        attached = await attach_frames(page, session, root, read_frame)
+        return await asyncio.to_thread(
+            replace, snapshot, root=attached, diagrams=dict(diagrams or {})
+        )
+    finally:
+        await session.detach()

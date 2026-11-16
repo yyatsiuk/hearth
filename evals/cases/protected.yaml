@@ -1,0 +1,51 @@
+# Pages that refuse an honest automated browser. The correct result is `blocked` with the
+# reason, never a challenge page returned as content. Each was observed blocked from this
+# machine in at least two separate runs on 2026-11-14 with a headed Chrome that reports
+# automation truthfully.
+
+- id: protected-glassdoor-overview
+  url: https://www.glassdoor.com/Overview/Working-at-Google-EI_IE9079.11,17.htm
+  category: protected
+  expect: blocked
+  block_kind: cloudflare_challenge
+  notes: HTTP 403, "Just a moment..." that does not clear.
+
+- id: protected-so-listing
+  url: https://stackoverflow.com/questions/tagged/python
+  category: protected
+  expect: blocked
+  block_kind: cloudflare_challenge
+  notes: A listing page, so the Stack Exchange adapter does not apply.
+
+- id: protected-g2-slack
+  url: https://www.g2.com/products/slack/reviews
+  category: protected
+  expect: blocked
+  notes: HTTP 403 with an empty body.
+
+- id: protected-reuters-tech
+  url: https://www.reuters.com/technology/
+  category: protected
+  expect: blocked
+  notes: HTTP 401 with an empty body.
+
+- id: protected-zhihu-question
+  url: https://www.zhihu.com/question/19550225
+  category: protected
+  expect: blocked
+  notes: HTTP 403 with a short error body.
+
+- id: protected-yelp-search
+  url: https://www.yelp.com/search?find_desc=coffee&find_loc=San+Francisco%2C+CA
+  category: protected
+  expect: blocked
+  notes: HTTP 403 with an empty body.
+
+- id: protected-reddit-thread
+  url: https://www.reddit.com/r/programming/comments/8j5tm/ask_proggit_what_programming_book_has_been_your/
+  category: protected
+  expect: blocked
+  notes: >
+    HTTP 200 with a "Prove your humanity" page. The thread's .json endpoints return 403 to
+    an honest user agent. Reddit's supported route is its OAuth API; when credentials are
+    configured this case becomes `ok` and needs needles.

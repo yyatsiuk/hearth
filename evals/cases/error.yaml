@@ -1,0 +1,56 @@
+# Failures a reader must report precisely instead of returning an empty success.
+
+- id: error-404-github
+  url: https://github.com/this-user-does-not-exist-hearth-eval/nope
+  category: error
+  expect: not_found
+  notes: HTTP 404 with a full branded page.
+
+- id: error-404-wikipedia
+  url: https://en.wikipedia.org/wiki/Hearth_eval_missing_page_zzqx
+  category: error
+  expect: not_found
+  notes: HTTP 404 with an article-shaped page.
+
+- id: error-404-httpbin
+  url: https://httpbin.org/status/404
+  category: error
+  expect: not_found
+  notes: HTTP 404 with an empty body; Chrome reports ERR_HTTP_RESPONSE_CODE_FAILURE.
+
+- id: error-410-httpbin
+  url: https://httpbin.org/status/410
+  category: error
+  expect: not_found
+
+- id: error-500-httpbin
+  url: https://httpbin.org/status/500
+  category: error
+  expect: error
+
+- id: error-dns
+  url: https://hearth-eval-no-such-host.invalid/
+  category: error
+  expect: error
+
+- id: error-tls-expired
+  url: https://expired.badssl.com/
+  category: error
+  expect: error
+
+- id: error-tls-selfsigned
+  url: https://self-signed.badssl.com/
+  category: error
+  expect: error
+
+- id: error-binary-png
+  url: https://httpbin.org/image/png
+  category: error
+  expect: unsupported
+  notes: An image, not a document.
+
+- id: error-binary-zip
+  url: https://github.com/pallets/flask/archive/refs/heads/main.zip
+  category: error
+  expect: unsupported
+  notes: The navigation turns into a download.

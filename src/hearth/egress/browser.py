@@ -1,0 +1,52 @@
+"""Bind Chrome callbacks to a job and verify its configured relay peer."""
+
+from urllib.parse import urlsplit
+
+from hearth.egress.bridge import ProxyBridge
+from hearth.egress.context import current_trace
+from hearth.egress.errors import EgressUnavailable
+from hearth.ports import Admission, Gatekeeper
+from hearth.request_context import current_job, request_scope
+
+
+class BrowserRouting:
+    def __init__(self, gate: Gatekeeper, proxy: ProxyBridge | None) -> None:
+        self.gate, self.proxy = gate, proxy
+        self.job, self.trace = current_job.get(), current_trace.get()
+
+    @property
+    def route(self) -> str:
+        return self.trace.primary if self.trace else "configured"
+
+    def check(self) -> None:
+        if self.proxy:
+            self.proxy.check()
+
+    async def admit(self, url: str) -> Admission:
+        # Playwright callbacks may run outside the caller's task context.
+        with request_scope(self.job):
+            admission = await self.gate.allows(url)
+            if admission.allowed:
+                if self.trace:
+                    self.trace.record(admission.egress)
+                if self.proxy:
+                    await self.proxy.validate(url)
+                elif admission.egress != "direct":
+                    raise EgressUnavailable(admission.egress)
+            return admission
+
+    def check_peer(self, address: str, port: object) -> None:
+        if self.proxy:
+            self.proxy.check()
+            endpoint = urlsplit(self.proxy.proxy["server"])
+            if address != endpoint.hostname or port != endpoint.port:
+                raise EgressUnavailable(self.route)
+        elif not self.gate.address_allowed(address):
+            raise PermissionError(f"private_address: connected address {address} is denied")
+
+    def check_download_peer(self, url: str) -> None:
+        assert self.proxy is not None
+        self.proxy.check()
+        # Intercepted proxy downloads report Unknown space; require the bridge's verified send.
+        if not self.proxy.was_forwarded(url):
+            raise EgressUnavailable(self.route)

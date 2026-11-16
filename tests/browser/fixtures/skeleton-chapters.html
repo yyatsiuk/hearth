@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Workshop notes</title>
+  <style>
+    main { max-width: 780px; }
+    section { min-height: 920px; }
+    .skeleton { height: 12px; width: 70%; background: #ddd; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Workshop notes</h1>
+  <p>The introduction is available immediately. Each chapter reserves space for notes
+     that arrive after the reader scrolls its heading into view.</p>
+  <section data-chapter="1"><h2>Chapter 1</h2><div class="skeleton"></div></section>
+  <section data-chapter="2"><h2>Chapter 2</h2><div class="skeleton"></div></section>
+  <section data-chapter="3"><h2>Chapter 3</h2><div class="skeleton"></div></section>
+  <section data-chapter="4"><h2>Chapter 4</h2><div class="skeleton"></div></section>
+  <section data-chapter="5"><h2>Chapter 5</h2><div class="skeleton"></div></section>
+  <section data-chapter="6"><h2>Chapter 6</h2><div class="skeleton"></div></section>
+</main>
+<script>
+const delay = Number(new URLSearchParams(location.search).get('delay'));
+const observer = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    observer.unobserve(entry.target);
+    const chapter = entry.target.dataset.chapter;
+    setTimeout(() => {
+      const notes = document.createElement('p');
+      notes.textContent = `WORKSHOPCHAPTER${chapter} ` + Array.from(
+        {length: 60}, (_, index) => `chapter${chapter}note${index}`
+      ).join(' ');
+      entry.target.querySelector('.skeleton').replaceWith(notes);
+    }, delay);
+  }
+});
+document.querySelectorAll('section').forEach(section => observer.observe(section));
+</script>
+</body>
+</html>

@@ -1,0 +1,399 @@
+"""Fetch ladder and the stable public Engine interface."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+
+import httpx
+from playwright.async_api import Error, Page, ProxySettings
+
+from hearth.cache import SQLiteCache
+from hearth.config import Settings, paths
+from hearth.egress.bridge import ProxyBridge
+from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
+from hearth.egress.errors import EgressUnavailable
+from hearth.egress.selection import selected_route_name
+from hearth.engine import video
+from hearth.engine.adapters import reddit
+from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
+from hearth.engine.adapters.fetch import fetch as fetch_adapter
+from hearth.engine.browser import ChromeManager
+from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.detect import network_kind
+from hearth.engine.diagrams import svg_labels
+from hearth.engine.direct import DirectClient, RawResource, looks_direct
+from hearth.engine.documents import from_snapshot
+from hearth.engine.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.resources import from_raw
+from hearth.engine.settle import settle
+from hearth.engine.shots import capture_shots, render_shots
+from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.urls import clean_url
+from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
+from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
+from hearth.ports import DocumentCache, Gatekeeper
+from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.request_context import current_job
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ScrapeResult:
+    document: Document
+    snapshot: PageSnapshot | None = None
+    raw: RawResource | None = None
+    adapter: AdapterCapture | None = None
+
+
+class Engine:
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        *,
+        cache: DocumentCache | None = None,
+        gate: Gatekeeper | None = None,
+        fallback: FallbackProvider | None = None,
+    ) -> None:
+        self.settings = settings or Settings()
+        self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
+        self.gate = gate if gate is not None else PolicyGate(self.settings)
+        slots = asyncio.Semaphore(self.settings.browser.max_tabs)
+        self.browser = ChromeManager(self.settings.browser, slots=slots)
+        self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
+        self.direct = DirectClient(self.gate)
+        self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
+
+    async def __aenter__(self) -> Engine:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        await self.browser.close()
+        await self.proxy_browser.close()
+        await self.direct.close()
+        await self._fallback.close()
+
+    @asynccontextmanager
+    async def operation(self) -> AsyncIterator[None]:
+        """Retain both owned browser pools until the surrounding operation ends."""
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(self.browser.operation())
+            await stack.enter_async_context(self.proxy_browser.operation())
+            yield
+
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        return (await self.scrape_with_artifact(url, options)).document
+
+    async def scrape_with_artifact(
+        self, url: str, options: ScrapeOptions | None = None
+    ) -> ScrapeResult:
+        async with self.operation():
+            return await self._scrape_with_artifact(url, options)
+
+    async def _scrape_with_artifact(
+        self, url: str, options: ScrapeOptions | None = None
+    ) -> ScrapeResult:
+        options = options or ScrapeOptions()
+        start = time.monotonic()
+        bulk = current_job.get() in {"crawl", "batch"}
+        normalized = clean_url(url)
+        if not normalized or not normalized.startswith(("http://", "https://")):
+            return ScrapeResult(self._error(url, "Invalid HTTP(S) URL"))
+        trace: RouteTrace | None = None
+        route = "direct"
+        try:
+            async with RequestBudget(options.timeout_s, exclude_queue=bulk) as budget:
+                admission = await self.gate.allows(normalized)
+                route = admission.egress
+                if not admission.allowed:
+                    raise PermissionError(admission.reason or "Denied by policy")
+                route = await selected_route_name(self.gate, normalized)
+                with route_scope(route, route_partition(self.gate)) as trace:
+                    return await self._read_admitted(
+                        normalized, options, budget, start, admission.retry_on_block, trace
+                    )
+        except Exception as exc:
+            # All failures of reader machinery become values; CancelledError still propagates.
+            # URLs and exception strings may contain private query parameters; log only the kind.
+            message = str(exc).splitlines()[0] if str(exc) else "timeout"
+            log.warning("Scrape failed: kind=%s", network_kind(message))
+            route = exc.route if isinstance(exc, EgressUnavailable) else route
+            trace = trace or RouteTrace(route, "")
+            trace.record(route)
+            error = self._error(url, message, elapsed_ms=int((time.monotonic() - start) * 1000))
+            return ScrapeResult(trace.stamp(error))
+
+    async def _read_admitted(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        budget: RequestBudget,
+        started: float,
+        retry_on_block: bool,
+        trace: RouteTrace,
+    ) -> ScrapeResult:
+        requested_fallback = options.fallback
+        options = await self._fallback.options(url, options)
+        # Screenshot files are written per read; a cached document would point at old images.
+        reuse = not options.fresh and not options.screenshots
+        cached = await self.cache.get(url, options) if reuse else None
+        # A cache may coalesce fragments, but adapters can render distinct fragment views.
+        if (
+            cached
+            and clean_url(cached.url) == url
+            and await self._fallback.can_reuse(cached, options)
+        ):
+            tier = "fallback" if cached.tier == "fallback" else "cache"
+            return ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
+        result = await self._ladder(url, options, budget.deadline, retry_on_block)
+        document = await self._fallback.recover(
+            reddit.explain_block(result.document),
+            options,
+            budget.deadline,
+            requested=requested_fallback,
+        )
+        document = trace.stamp(document)
+        document = document.model_copy(
+            update={
+                "diagnostics": document.diagnostics.model_copy(
+                    update={"total_ms": int((time.monotonic() - started) * 1000)}
+                )
+            }
+        )
+        if not options.screenshots:
+            await self.cache.put(url, options, document)
+        # The original blocked snapshot/raw input cannot replay provider Markdown.
+        return (
+            ScrapeResult(document)
+            if document.tier == "fallback"
+            else replace(result, document=document)
+        )
+
+    async def _ladder(
+        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+    ) -> ScrapeResult:
+        if video.handles(url):
+            return ScrapeResult(await video.read(url, self.gate, deadline))
+        adapted = await self._adapter(url, options, deadline)
+        if adapted:
+            return adapted
+        if looks_direct(url):
+            raw = await self.direct.fetch(url, timeout=options.timeout_s)
+            document = await asyncio.to_thread(from_raw, raw, deadline=request_deadline(deadline))
+            limited = (
+                document is not None and document.block and document.block.kind == "rate_limited"
+            )
+            retry = raw.status in {401, 403, 406, 429} and retry_on_block and not limited
+            if document is not None and not retry:
+                return ScrapeResult(document, raw=raw)
+        for attempt in range(2):
+            try:
+                return await self._browser_scrape(url, options, deadline)
+            except Error as exc:
+                if attempt or not any(
+                    word in str(exc).lower() for word in ("has been closed", "crashed")
+                ):
+                    raise
+                log.warning("Browser closed during scrape; relaunching once")
+        raise RuntimeError("Unreachable browser retry state")
+
+    async def _adapter(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult | None:
+        # An adapter must finish within the caller's deadline, including CPU parsing.
+        seconds = min(request_deadline(deadline) - time.monotonic(), options.timeout_s * 0.6)
+        adapter_deadline = time.monotonic() + seconds
+
+        async def browser_bytes(endpoint: str) -> RawResource:
+            result = await self._browser_scrape(endpoint, options, adapter_deadline)
+            if result.raw is None:
+                raise ValueError("Adapter JSON endpoint returned HTML or a block")
+            return result.raw
+
+        context = FetchContext(
+            url, self.direct, self.gate, browser_bytes, self.settings, adapter_deadline
+        )
+        try:
+            async with RequestBudget(
+                seconds, exclude_queue=current_job.get() in {"crawl", "batch"}
+            ):
+                captured = await fetch_adapter(context, options)
+                if captured is None:
+                    return None
+                document = await asyncio.to_thread(captured.parse, options)
+                return ScrapeResult(document, adapter=captured)
+        except AdapterEndpointError as exc:
+            failed_document = await asyncio.to_thread(
+                from_raw, exc.resource, deadline=request_deadline(deadline)
+            )
+            if failed_document is None or failed_document.status == "ok":
+                failed_document = self._error(url, str(exc))
+            return ScrapeResult(
+                failed_document.model_copy(
+                    update={"url": url, "final_url": url, "tier": "adapter"}
+                ),
+                raw=exc.resource,
+            )
+        except EgressUnavailable:
+            raise
+        except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
+            log.info("Public adapter failed (%s)", type(exc).__name__)
+            document = self._error(url, str(exc).splitlines()[0] if str(exc) else "Adapter timeout")
+            return ScrapeResult(document.model_copy(update={"tier": "adapter"}))
+
+    async def _browser_scrape(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult:
+        budget = current_budget.get()
+        async with (
+            self._browser_page() as (page, proxy, manager),
+            BrowserFetch(
+                page, self.gate, url, budget=budget, proxy=proxy, abort=manager.abort
+            ) as reader,
+        ):
+            navigation_start = budget.active_s if budget else time.monotonic()
+            response = None
+            try:
+                response = await page.goto(
+                    url,
+                    wait_until="domcontentloaded",
+                    timeout=(
+                        0
+                        if budget and budget.exclude_queue
+                        else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
+                    ),
+                )
+            except Error as exc:
+                if reader.failure:
+                    raise reader.failure from exc
+                if reader.raw is None:
+                    raise
+            reader.navigation_done()
+            navigation_end = budget.active_s if budget else time.monotonic()
+            navigation_ms = int((navigation_end - navigation_start) * 1000)
+            if reader.raw:
+                document = await asyncio.to_thread(
+                    from_raw, reader.raw, deadline=request_deadline(deadline)
+                )
+                if document is not None:
+                    reader.observe(document)
+                    return ScrapeResult(
+                        document.model_copy(update={"tier": "browser"}), raw=reader.raw
+                    )
+                raise ValueError("HTML attachment cannot be rendered without a page navigation")
+            for attempt in range(2):
+                try:
+                    settled = await settle(
+                        page,
+                        self.settings.settle,
+                        deadline=request_deadline(deadline),
+                        wait_for=options.wait_for,
+                        mode=options.mode,
+                    )
+                    snapshot_start = time.monotonic()
+                    remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
+                    diagrams = await svg_labels(page, page.url, remaining_ms / 4)
+                    snapshot = await capture(
+                        page,
+                        url,
+                        response,
+                        seen_visible=settled.visible_nodes,
+                        observed_articles=settled.articles,
+                        diagrams=diagrams,
+                    )
+                    snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
+                    break
+                except Error as exc:
+                    # A client-side navigation can replace the DOM during settling (CSDN eval).
+                    if attempt or "Execution context was destroyed" not in str(exc):
+                        raise
+                    log.debug("Document navigated while settling; observing the replacement")
+                    await page.wait_for_load_state(
+                        "domcontentloaded",
+                        timeout=max(1, (request_deadline(deadline) - time.monotonic()) * 1000),
+                    )
+            if reader.failure:
+                raise reader.failure
+            if reader.response:
+                snapshot = await asyncio.to_thread(
+                    replace, snapshot, http_status=reader.response[0], headers=reader.response[1]
+                )
+            extraction_start = time.monotonic()
+            document = await asyncio.to_thread(
+                from_snapshot, snapshot, options, settled.elapsed_ms - settled.scroll_ms
+            )
+            extraction_ms = int((time.monotonic() - extraction_start) * 1000)
+            document = document.model_copy(
+                update={
+                    "diagnostics": document.diagnostics.model_copy(
+                        update={
+                            "navigation_ms": navigation_ms,
+                            "scroll_ms": settled.scroll_ms,
+                            "snapshot_ms": snapshot_ms,
+                            "extraction_ms": extraction_ms,
+                            "closed_child_targets": reader.closed_child_targets,
+                            "connected_ip_version": reader.connected_ip_version,
+                            "warnings": document.diagnostics.warnings
+                            + (
+                                ("virtualized_content_limit",) if settled.articles.truncated else ()
+                            ),
+                        }
+                    )
+                }
+            )
+            if options.screenshots:
+                budget_s = (request_deadline(deadline) - time.monotonic()) / 2
+                shots = await capture_shots(page, url, paths().home, budget_s)
+                document = document.model_copy(
+                    update={"markdown": document.markdown + render_shots(shots)}
+                )
+            reader.observe(document)
+            return ScrapeResult(document, snapshot)
+
+    @asynccontextmanager
+    async def _browser_page(
+        self,
+    ) -> AsyncIterator[tuple[Page, ProxyBridge | None, ChromeManager]]:
+        if routing_active(self.gate):
+            async with ProxyBridge(self.gate) as bridge:
+                config = bridge.proxy
+                proxy = ProxySettings(
+                    server=config["server"],
+                    username=config["username"],
+                    password=config["password"],
+                    bypass=config["bypass"],
+                )
+                async with self.proxy_browser.page(proxy=proxy) as page:
+                    yield page, bridge, self.proxy_browser
+        else:
+            async with self.browser.page() as page:
+                yield page, None, self.browser
+
+    @staticmethod
+    def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:
+        kind = network_kind(error)
+        return Document(
+            url=url,
+            final_url=url,
+            status="error",
+            error=error,
+            fetched_at=datetime.now(UTC),
+            diagnostics=Diagnostics(total_ms=elapsed_ms),
+            block=BlockInfo(
+                kind=kind,
+                evidence=error,
+                suggestion=PRIVATE_ADDRESS_GUIDANCE
+                if kind == "private_address"
+                else "Check the URL and network connection.",
+            ),
+        )

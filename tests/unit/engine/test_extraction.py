@@ -1,0 +1,224 @@
+from dataclasses import replace
+
+from hearth.engine.distill import distill
+from hearth.engine.markdown import to_markdown
+from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.models import ScrapeOptions
+
+
+def n(tag: str, text: str = "", *children: Node, **attrs: str) -> Node:
+    parts = ((Node(tag="#text", text=text, rect=Rect(0, 0, 600, 20)),) if text else ()) + children
+    return Node(tag=tag, attrs=attrs, rect=Rect(200, 100, 700, 400), children=parts)
+
+
+def md(*nodes: Node, images: bool = False) -> str:
+    snap = PageSnapshot(
+        url="https://example.com/docs/",
+        final_url="https://example.com/docs/",
+        root=n("body", "", *nodes),
+    )
+    return to_markdown(distill(snap).tree, ScrapeOptions(include_images=images))
+
+
+def test_headings_links_and_escaping() -> None:
+    assert (
+        md(
+            n("h2", "Hello"),
+            n(
+                "p",
+                "A ",
+                n("a", "link", href="../path?utm_source=x&ok=1"),
+                n("a", " bad", href="javascript:void(0)"),
+            ),
+        )
+        == "## Hello\n\nA [link](https://example.com/path?ok=1) bad"
+    )
+
+
+def test_fenced_code_keeps_whitespace_and_uses_safe_fence() -> None:
+    output = md(
+        n(
+            "pre",
+            "",
+            n("span", "1", **{"class": "line-number"}),
+            n("code", "  a\n\n```\n", **{"class": "language-python"}),
+        )
+    )
+    assert output == "````python\n  a\n\n```\n````"
+
+
+def test_slate_code_lines_preserve_indentation_and_empty_lines() -> None:
+    def line(*parts: Node) -> Node:
+        return n("div", "", *parts, **{"data-slate-node": "element"})
+
+    output = md(
+        n(
+            "pre",
+            "",
+            line(n("span", "class "), n("span", "Example:")),
+            line(n("span", "    return 1\n")),
+            line(n("span", "\ufeff", **{"data-slate-zero-width": "n", "data-slate-length": "0"})),
+            line(n("span", "    return 2")),
+        )
+    )
+    assert output == "```\nclass Example:\n    return 1\n\n    return 2\n```"
+
+
+def test_tables_expand_spans_and_unwrap_layout() -> None:
+    output = md(
+        n(
+            "table",
+            "",
+            n("tr", "", n("th", "Name"), n("th", "Value")),
+            n("tr", "", n("td", "x", rowspan="2"), n("td", "a")),
+            n("tr", "", n("td", "b")),
+        )
+    )
+    assert "| x | a |" in output and "| x | b |" in output
+    assert "| --- | --- |" in output
+    assert md(n("table", "", n("tr", "", n("td", "layout")), role="presentation")) == "layout"
+
+
+def test_lists_tasks_definitions_and_details() -> None:
+    output = md(
+        n(
+            "ol",
+            "",
+            n("li", "first", n("ul", "", n("li", "child"))),
+            n("li", "", n("input", type="checkbox", checked=""), n("span", "done")),
+            start="3",
+        ),
+        n("dl", "", n("dt", "Term"), n("dd", "Meaning")),
+        n("details", "", n("summary", "Reveal"), n("p", "Hidden answer")),
+    )
+    assert "3. first\n   - child" in output
+    assert "4. [x] done" in output
+    assert "**Term**" in output and "Meaning" in output
+    assert "<details>" in output and "<summary>Reveal</summary>" in output
+
+
+def test_math_and_images() -> None:
+    assert (
+        md(n("math", "", n("semantics", "", n("annotation", "x^2", encoding="application/x-tex"))))
+        == "$x^2$"
+    )
+    img = n("img", alt="chart", src="/chart.png")
+    assert md(img) == ""
+    assert md(img, images=True) == "![chart](https://example.com/chart.png)"
+
+
+def test_distill_keeps_threads_hidden_panels_and_all_links() -> None:
+    hidden = replace(
+        n("section", "Secret tab", role="tabpanel"), rect=None, styles={"display": "none"}
+    )
+    body = n(
+        "body",
+        "",
+        n("nav", "", n("a", "Menu", href="/menu")),
+        n("article", "Story " * 10),
+        n("section", "Comment " * 12),
+        hidden,
+        n("footer", "Footer noise"),
+    )
+    snap = PageSnapshot(url="https://example.com", final_url="https://example.com", root=body)
+    result = distill(snap)
+    output = to_markdown(result.tree, ScrapeOptions())
+    assert "Story" in output and "Comment" in output and "Secret tab" in output
+    assert "Menu" not in output and "Footer noise" not in output
+    assert result.links == ("https://example.com/menu",)
+    assert "Menu" in to_markdown(distill(snap, "full").tree, ScrapeOptions())
+
+
+def test_density_fallback_preserves_original_post_before_dense_comments() -> None:
+    output = md(
+        n("section", "", n("h1", "Question"), n("p", "Original post " * 30)),
+        n("div", "", n("p", "Comment body " * 100)),
+    )
+    assert "Original post" in output and "Comment body" in output
+
+
+def test_code_wrapping_pre_is_still_a_block_and_summary_keeps_heading() -> None:
+    output = md(
+        n("code", "", n("pre", "", n("code", "  x = 1\n"))),
+        n("details", "", n("summary", "", n("h3", "Question")), n("p", "Answer")),
+    )
+    assert "```\n  x = 1\n```" in output
+    assert "\n### Question\n" in output
+
+
+def test_a_small_download_link_is_not_a_navigation_sidebar() -> None:
+    link = n("a", "Read paper", href="/paper.pdf")
+    download = replace(n("div", "", link), rect=Rect(1000, 500, 100, 30))
+    assert "[Read paper](https://example.com/paper.pdf)" in md(
+        n("article", "", n("p", "Paper abstract " * 60), download)
+    )
+
+
+def test_legacy_nested_layout_tables_unwrap_article_paragraphs() -> None:
+    output = md(
+        n(
+            "table",
+            "",
+            n(
+                "tr",
+                "",
+                n("td"),
+                n(
+                    "td",
+                    "",
+                    n(
+                        "table",
+                        "",
+                        n(
+                            "tr",
+                            "",
+                            n("td", "", n("p", "First paragraph."), n("p", "Second paragraph.")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    assert output == "First paragraph.\n\nSecond paragraph."
+    data = md(
+        n(
+            "table",
+            "",
+            n("tr", "", n("td", "a"), n("td", "1")),
+            n("tr", "", n("td", "b"), n("td", "2")),
+        )
+    )
+    assert "| a | 1 |" in data and "| b | 2 |" in data
+
+
+def test_duplicate_responsive_details_are_emitted_once_with_single_line_headings() -> None:
+    question = n(
+        "details",
+        "",
+        n("summary", "", n("h3", "A question", n("br"), n("span", "continued"))),
+        n("p", "A substantive answer with enough text to distinguish a duplicated FAQ. " * 2),
+    )
+    different = n(
+        "details", "", n("summary", "A question continued"), n("p", "A different answer.")
+    )
+    output = md(n("section", "", question), n("section", "", question), different)
+    assert output.count("A substantive answer") == 2
+    assert "### A question continued\n" in output
+    assert "A different answer." in output
+
+
+def test_short_duplicate_faq_does_not_leave_an_empty_tab_panel_heading() -> None:
+    answer = n("details", "", n("summary", "Get started?"), n("p", "Read the guide."))
+    duplicate = n("section", "", n("h2", "Empty group"), answer, role="tabpanel")
+    unique = n(
+        "section",
+        "",
+        n("h2", "Useful group"),
+        n("p", "A unique introduction."),
+        answer,
+        role="tabpanel",
+    )
+    output = md(answer, duplicate, unique)
+    assert output.count("Read the guide.") == 1
+    assert "Empty group" not in output
+    assert "Useful group" in output and "A unique introduction." in output

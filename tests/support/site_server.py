@@ -1,0 +1,174 @@
+"""Small documentation site owned by the test suite, for manual service checks."""
+
+import contextlib
+import gzip
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: ThreadingHTTPServer
+    hits: ClassVar[list[str]] = []
+
+    def do_GET(self) -> None:
+        self.hits.append(self.path)
+        host = f"http://127.0.0.1:{self.server.server_port}"
+        if self.path == "/slow-parsing-head":
+            head = b"<!doctype html><html><head><title>Delayed body</title>"
+            body = (
+                b"</head><body><main><h1>Delayed parsed article</h1>"
+                b"<p>The body arrived after an incomplete head-only document.</p>"
+                b"</main></body></html>"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(head) + len(body)))
+            self.end_headers()
+            self.wfile.write(head)
+            self.wfile.flush()
+            time.sleep(3.4)
+            with contextlib.suppress(BrokenPipeError):
+                self.wfile.write(body)
+            return
+        if self.path == "/peer-redirect":
+            self.send_response(302)
+            self.send_header("Location", "/peer-final")
+            self.end_headers()
+            return
+        pages = {
+            "/navigate-to-delayed-body": (
+                "<title>Navigation shell</title><p>Preparing the article.</p>"
+                "<script>setTimeout(() => location.assign('/slow-parsing-head'), 100)</script>"
+            ),
+            "/shared-worker": (
+                "<h1>Shared worker fixture</h1><p>Public article.</p>"
+                "<script>window.worker = new SharedWorker('/shared-worker.js');</script>"
+            ),
+            "/shared-worker.js": "fetch('/denied-worker'); onconnect = () => {};",
+            "/denied-worker": "Worker secret must not be requested.",
+            "/peer-final": "<h1>Private peer secret</h1>",
+            "/peer-download": "Private peer download secret",
+            "/breadcrumb-shell": (
+                "<title>Deferred article</title><main>"
+                "<header>Product documentation</header><nav>Section menu</nav>"
+                "<div><a href='/'>Home</a> &gt; <a href='/guide'>Guide</a> &gt; </div>"
+                "<div id='article'></div><footer>Copyright Example Documentation</footer>"
+                "</main><script>setTimeout(() => document.querySelector('#article').innerHTML = "
+                "'<h1>Hydrated breadcrumb article</h1><p>"
+                "The complete article arrived after the unlabelled breadcrumb shell.</p>'"
+                ", 1000);</script>"
+            ),
+            "/static-heading-only": "<title>Static heading</title><main><h1>Readme</h1></main>",
+            "/static-unicode-prose": (
+                "<meta charset='utf-8'><title>Static Unicode prose</title>"
+                "<main><p>具体的な手順を説明します。</p></main>"
+            ),
+            "/loading-shell": (
+                "<title>Public report</title><header>Product Docs Log in Sign up</header>"
+                "<main><div role='progressbar' aria-label='Loading report' "
+                "style='width:30px;height:10px'></div></main><script>"
+                "setTimeout(() => document.querySelector('main').innerHTML = "
+                "'<h1>Hydrated report</h1><p>"
+                "The article arrived after the chrome shell settled.</p>'"
+                ", 3000);</script>"
+            ),
+            "/static-hidden-loader": (
+                "<title>Static report</title><div role='progressbar' style='display:none'></div>"
+                "<main><h1>Static report</h1><p>Already readable without waiting for hidden UI.</p>"
+                "</main>"
+            ),
+            "/staged-loading-shell": (
+                "<title>Public report</title><header>Product Docs Log in Sign up</header>"
+                "<main><div role='progressbar' aria-label='Loading application' "
+                "style='width:30px;height:10px'></div></main><script>"
+                "setTimeout(() => document.querySelector('main').innerHTML = "
+                "`<a href='#article' style='opacity:0'>Skip to article</a>"
+                "<div style='width:30px;height:10px;background:gray'></div>`, 600);"
+                "setTimeout(() => document.querySelector('main').innerHTML = "
+                "'<h1>Hydrated report</h1><p>Article content follows both loading stages.</p>'"
+                ", 3000);</script>"
+            ),
+            "/static-contents-wrapper": (
+                "<title>Static contents</title><main style='display:contents'>"
+                "<div style='display:contents'>"
+                "Static prose can render through a wrapper without its own layout box."
+                "</div></main>"
+            ),
+            "/static-hidden-main": (
+                "<title>Responsive static report</title><main style='display:none'></main>"
+                "<main><h1>Visible static report</h1>"
+                "<p>The hidden responsive container is not a pending article.</p></main>"
+            ),
+            "/cross-frame": (
+                '<h1>Parent article</h1><iframe src="http://localhost:'
+                f'{self.server.server_port}/cross-child"></iframe>'
+            ),
+            "/cross-child": "<h2>Independent origin</h2><p>Cross-origin prose survives.</p>",
+            "/offscreen": (
+                "<style>.hidden-trap { display:none }</style>"
+                "<main><h1>Virtualised article</h1><div style='height:20000px'></div>"
+                "<section style='content-visibility:auto;contain-intrinsic-size:200px'>"
+                "<p>Offscreen content remains readable without a layout box.</p>"
+                "<p style='display:none'>Nested hidden trap must remain hidden.</p>"
+                "<p class='hidden-trap'>Stylesheet hidden trap must remain hidden.</p>"
+                "</section><p style='display:none'>Hidden trap must remain hidden.</p></main>"
+            ),
+            "/": (
+                "<title>Fixture docs</title><h1>Documentation</h1>"
+                '<a href="/guide">Guide</a><a href="/api">API</a>'
+                '<a href="/private">Private</a><a href="/missing">Missing</a>'
+            ),
+            "/guide": (
+                "<title>Guide</title><h1>Guide</h1><p>First steps.</p>"
+                '<a href="/guide/next">Next</a>'
+            ),
+            "/api": '<title>API</title><h1>API</h1><p>Reference.</p><a href="/">Home</a>',
+            "/guide/next": "<title>Next</title><h1>Next</h1><p>Further reading.</p>",
+            "/private": "<title>Private</title><p>Robots exclusion must prevent this fetch.</p>",
+            "/robots.txt": f"User-agent: *\nDisallow: /private\nSitemap: {host}/sitemap.xml\n",
+            "/sitemap.xml": (
+                f"<sitemapindex><sitemap><loc>{host}/pages.xml.gz</loc></sitemap></sitemapindex>"
+            ),
+            "/pages.xml.gz": (
+                f"<urlset><url><loc>{host}/guide</loc></url>"
+                f"<url><loc>{host}/api</loc></url></urlset>"
+            ),
+        }
+        payload = pages.get(self.path)
+        data = (payload or "Not found").encode()
+        if self.path.endswith(".gz"):
+            data = gzip.compress(data)
+        self.send_response(200 if payload is not None else 404)
+        self.send_header(
+            "Content-Type",
+            "application/javascript"
+            if self.path.endswith(".js")
+            else "text/plain"
+            if self.path == "/peer-download"
+            else "application/gzip"
+            if self.path.endswith(".gz")
+            else "text/html",
+        )
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return None
+
+
+@contextmanager
+def fixture_site() -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

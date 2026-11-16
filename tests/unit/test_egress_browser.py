@@ -1,0 +1,72 @@
+"""Only the configured relay peer is accepted, and proxied Chrome prevents UDP escape."""
+
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from hearth.config import BrowserSettings, Settings
+from hearth.egress.browser import BrowserRouting
+from hearth.egress.errors import EgressUnavailable
+from hearth.engine.browser import ChromeManager, hidden_launch_args
+from hearth.engine.browser_fetch import BrowserFetch
+from hearth.policy import PolicyGate
+
+
+@pytest.mark.parametrize(
+    "address,port", [("127.0.0.1", 4567), ("127.0.0.2", 4567), ("127.0.0.1", 1)]
+)
+def test_proxy_peer_must_match_exact_relay_endpoint(address: str, port: int) -> None:
+    bridge = SimpleNamespace(proxy={"server": "http://127.0.0.1:4567"}, check=lambda: None)
+    gate = PolicyGate(Settings())
+    reader = BrowserFetch(SimpleNamespace(), gate, "https://example-forum.com/", proxy=bridge)
+    version = reader._check_address({"remoteIPAddress": address, "remotePort": port})
+    if address == "127.0.0.1" and port == 4567:
+        assert version == 4 and reader.failure is None
+    else:
+        assert version is None and isinstance(reader.failure, EgressUnavailable)
+    direct = BrowserFetch(SimpleNamespace(), gate, "https://example-forum.com/")
+    assert direct._check_address({"remoteIPAddress": address, "remotePort": port}) is None
+    assert isinstance(direct.failure, PermissionError)
+
+
+async def test_only_proxy_browser_disables_non_proxied_udp_and_keeps_automation_visible(
+    tmp_path: Path,
+) -> None:
+    for proxied in (False, True):
+        launch = AsyncMock()
+        manager = ChromeManager(BrowserSettings(mode="headless"), proxied=proxied)
+        manager._playwright = SimpleNamespace(chromium=SimpleNamespace(launch=launch))
+        await manager._launch()
+        args = launch.call_args.kwargs["args"]
+        expected = "--webrtc-ip-handling-policy=disable_non_proxied_udp"
+        assert (expected in args) is proxied
+        assert "--enable-automation" in args
+        assert not any("user-agent" in arg or "stealth" in arg for arg in args)
+        hidden = hidden_launch_args(tmp_path, BrowserSettings(), proxied=proxied)
+        assert (expected in hidden) is proxied
+
+
+def test_hidden_chrome_disables_its_background_networking(tmp_path: Path) -> None:
+    args = hidden_launch_args(tmp_path, BrowserSettings())
+    assert "--disable-background-networking" in args
+    disabled = next(
+        (arg.split("=", 1)[1] for arg in args if arg.startswith("--disable-features=")), ""
+    )
+    assert {"AimEnabled", "PreconnectToSearch"} <= set(disabled.split(","))
+
+
+@pytest.mark.parametrize("forwarded", [False, True])
+def test_intercepted_download_requires_the_bridges_verified_delivery(forwarded: bool) -> None:
+    url = "https://example-forum.com/download"
+    bridge = SimpleNamespace(
+        check=lambda: None,
+        was_forwarded=lambda candidate: forwarded and candidate == url,
+    )
+    routing = BrowserRouting(PolicyGate(Settings()), bridge)
+    if forwarded:
+        routing.check_download_peer(url)
+    else:
+        with pytest.raises(EgressUnavailable):
+            routing.check_download_peer(url)

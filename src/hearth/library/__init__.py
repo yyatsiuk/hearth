@@ -1,0 +1,63 @@
+"""Docs mirrored as local Markdown files that agents can grep, read and search."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from hearth.config import LibrarySettings
+from hearth.library.index import Hit, LibraryIndex
+from hearth.library.layout import Mirror, current, enforce_budget, pinned, prune, write_guide
+
+
+def maintain(library: Path, settings: LibrarySettings, keep: Path | None = None) -> list[Mirror]:
+    """Prune superseded generations, apply the size budget and rewrite the guide.
+
+    Returns the live mirrors; runs on every library command, so a crawl that finished in the
+    background is picked up without a completion hook.
+    """
+    prune(library)
+    used = LibraryIndex(library).last_used()
+    projects = pinned(library)
+    # A mirror a synced project depends on counts as used when that project last synced.
+    for project in projects:
+        roots = {package.get("docs") for package in project.get("packages", [])}
+        for mirror in current(library):
+            if mirror.root in roots:
+                used[mirror.directory] = max(used.get(mirror.directory, 0.0), project["synced_at"])
+    enforce_budget(library, settings.max_bytes, used, keep)
+    live = current(library)
+    write_guide(library, live, settings.max_bytes, projects)
+    return live
+
+
+def render_hits(query: str, hits: Sequence[Hit], library: Path) -> str:
+    if not hits:
+        return (
+            f"No mirrored section matches {query!r}. Add docs with library_add, or search the web."
+        )
+    lines = [f"{len(hits)} sections for {query!r} in {library} (read only the listed lines):", ""]
+    for number, hit in enumerate(hits, 1):
+        lines += [
+            f"{number}. {hit.heading or hit.url}",
+            f"   {hit.path}:{hit.first}-{hit.last}",
+            f"   {hit.url}",
+            f"   {hit.snippet[:300]}",
+        ]
+    return "\n".join(lines)
+
+
+def render_mirrors(present: Sequence[Mirror], library: Path, max_bytes: int) -> str:
+    total = sum(mirror.size for mirror in present)
+    lines = [
+        f"Library {library}: {len(present)} mirrors, {total / 1e6:.1f} MB "
+        f"of {max_bytes / 1e9:.1f} GB. Guide for agents: {library / 'AGENTS.md'}",
+    ]
+    lines += [
+        f"- {m.host}/{m.directory.name}: {m.pages} pages, {m.size / 1e6:.1f} MB, root {m.root}"
+        for m in present
+    ]
+    return "\n".join(lines)
+
+
+__all__ = ["Hit", "LibraryIndex", "Mirror", "maintain", "render_hits", "render_mirrors"]

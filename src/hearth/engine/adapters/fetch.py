@@ -1,0 +1,289 @@
+"""Public endpoint orchestration; every request goes through admission and caps."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from hearth.config import Settings
+from hearth.engine.adapters import arxiv, github, hackernews, reddit, registries, stackexchange
+from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.adapters.reddit_auth import application_token
+from hearth.engine.direct import DirectClient, RawResource, content_kind
+from hearth.models import ScrapeOptions
+from hearth.ports import Gatekeeper
+from hearth.request_budget import request_deadline
+
+
+class _MoreData(BaseModel):
+    things: tuple[reddit.Thing, ...]
+
+
+class _MoreResult(BaseModel):
+    data: _MoreData
+    errors: tuple[object, ...] = ()
+
+
+class _More(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    # Use an alias because BaseModel already has a json method.
+    result: _MoreResult = Field(alias="json")
+
+
+class AdapterEndpointError(ValueError):
+    """Keep the endpoint response available to classify without a misleading fallback."""
+
+    def __init__(self, resource: RawResource) -> None:
+        super().__init__(f"Adapter endpoint returned HTTP {resource.status}")
+        self.resource = resource
+
+
+def _without_key(url: str) -> str:
+    parts = urlsplit(url)
+    query = urlencode([(key, value) for key, value in parse_qsl(parts.query) if key != "key"])
+    return urlunsplit(parts._replace(query=query))
+
+
+class FetchContext:
+    def __init__(
+        self,
+        url: str,
+        direct: DirectClient,
+        gate: Gatekeeper,
+        browser: Callable[[str], Awaitable[RawResource]],
+        settings: Settings,
+        deadline: float,
+    ) -> None:
+        self.url, self.direct, self.gate = url, direct, gate
+        self.browser, self.settings, self._deadline = browser, settings, deadline
+        self.resources: list[RawResource] = []
+
+    @property
+    def deadline(self) -> float:
+        return request_deadline(self._deadline)
+
+    async def fetch(
+        self, url: str, *, browser: bool = False, headers: Mapping[str, str] | None = None
+    ) -> RawResource:
+        resource = await self._fetch(url, browser, headers)
+        # Stack Exchange keys are request-only, never part of replay artifacts.
+        resource = replace(
+            resource, url=_without_key(resource.url), final_url=_without_key(resource.final_url)
+        )
+        if resource.status != 200:
+            raise AdapterEndpointError(resource)
+        self.resources.append(resource)
+        return resource
+
+    async def _fetch(
+        self, url: str, browser: bool, headers: Mapping[str, str] | None
+    ) -> RawResource:
+        return (
+            await self.browser(url)
+            if browser
+            else await self.direct.fetch(
+                url, timeout=max(0.01, self.deadline - time.monotonic()), headers=headers
+            )
+        )
+
+
+async def _reddit(ctx: FetchContext, endpoint: str) -> str:
+    token = await application_token(ctx)
+    headers = {"Authorization": "Bearer " + token}
+    match = re.search(r"/comments/([a-z0-9]+)", endpoint)
+    if match is None:
+        raise ValueError("Invalid Reddit thread URL")
+    endpoint = f"https://oauth.reddit.com/comments/{match[1]}?raw_json=1&limit=500&depth=10"
+    resource = await ctx.fetch(endpoint, headers=headers)
+    initial = await asyncio.to_thread(json.loads, resource.body)
+    post, _ = await asyncio.to_thread(reddit.parts, initial)
+    extra: tuple[object, ...] = ()
+    attempted: set[str] = set()
+    while pending := await asyncio.to_thread(reddit.pending, initial, extra):
+        batch = tuple(c for c in pending if c not in attempted)[:100]
+        if not batch:
+            raise ValueError("Reddit did not supply all requested comments")
+        attempted.update(batch)
+        parts = urlsplit(endpoint)
+        query = urlencode(
+            {
+                "api_type": "json",
+                "raw_json": 1,
+                "link_id": post.name or "t3_" + post.id,
+                "children": ",".join(batch),
+                "sort": "confidence",
+            }
+        )
+        raw = await ctx.fetch(
+            f"{parts.scheme}://{parts.netloc}/api/morechildren?{query}", headers=headers
+        )
+        extra += await asyncio.to_thread(_more_things, raw.body)
+    return "reddit"
+
+
+def _more_things(body: bytes) -> tuple[object, ...]:
+    result = _More.model_validate_json(body).result
+    if result.errors:
+        raise ValueError("Reddit morechildren returned an API error")
+    return tuple(thing.model_dump() for thing in result.data.things)
+
+
+async def _stack(ctx: FetchContext, match: tuple[str, str]) -> str:
+    site, identifier = match
+    params: dict[str, str | int] = {
+        "site": site,
+        "filter": "withbody",
+        "pagesize": 100,
+        "sort": "votes",
+        "order": "desc",
+    }
+    if key := ctx.settings.adapters.stackexchange.api_key:
+        params["key"] = key.get_secret_value()
+    query = urlencode(params)
+    base = f"https://api.stackexchange.com/2.3/questions/{identifier}"
+    raw = await ctx.fetch(f"{base}?{query}")
+    question = await asyncio.to_thread(stackexchange.Envelope.model_validate_json, raw.body)
+    post_ids = [entry.question_id for entry in question.items if entry.question_id]
+    if question.backoff:
+        await asyncio.sleep(question.backoff)
+    for page in range(1, 101):
+        raw = await ctx.fetch(f"{base}/answers?{query}&page={page}")
+        envelope = await asyncio.to_thread(stackexchange.Envelope.model_validate_json, raw.body)
+        post_ids.extend(entry.answer_id for entry in envelope.items if entry.answer_id)
+        if not envelope.has_more:
+            if envelope.quota_remaining == 0 and post_ids:
+                raise ValueError("Stack Exchange quota exhausted before comments arrived")
+            if envelope.backoff:
+                await asyncio.sleep(envelope.backoff)
+            await _stack_comments(ctx, post_ids, query)
+            return "stackexchange"
+        if envelope.quota_remaining == 0:
+            raise ValueError("Stack Exchange quota exhausted before all answers arrived")
+        if envelope.backoff:
+            await asyncio.sleep(envelope.backoff)
+    raise ValueError("Stack Exchange pagination limit reached")
+
+
+async def _stack_comments(ctx: FetchContext, post_ids: list[int], query: str) -> None:
+    # Batch post ids, then paginate: one popular post must not hide another answer's correction.
+    for start in range(0, len(post_ids), 100):
+        identifiers = ";".join(str(value) for value in post_ids[start : start + 100])
+        for page in range(1, 101):
+            raw = await ctx.fetch(
+                f"https://api.stackexchange.com/2.3/posts/{identifiers}/comments?{query}&page={page}"
+            )
+            envelope = await asyncio.to_thread(
+                stackexchange.CommentEnvelope.model_validate_json, raw.body
+            )
+            more = envelope.has_more or start + 100 < len(post_ids)
+            if envelope.quota_remaining == 0 and more:
+                raise ValueError("Stack Exchange quota exhausted before comments arrived")
+            if envelope.backoff and more:
+                await asyncio.sleep(envelope.backoff)
+            if not envelope.has_more:
+                break
+        else:
+            raise ValueError("Stack Exchange comment pagination limit reached")
+
+
+def _github_headers(ctx: FetchContext) -> Mapping[str, str]:
+    variable = ctx.settings.adapters.github.token_env
+    token = os.environ.get(variable, "") if variable else ""
+    return {"Authorization": "Bearer " + token} if token else {}
+
+
+async def _github_pages(ctx: FetchContext, url: str) -> None:
+    for _ in range(100):
+        raw = await ctx.fetch(url, headers=_github_headers(ctx))
+        await asyncio.to_thread(TypeAdapter(tuple[dict[str, object], ...]).validate_json, raw.body)
+        next_link = re.search(r'<([^>]+)>;\s*rel="next"', raw.headers.get("link", ""))
+        if not next_link:
+            return
+        url = next_link[1]
+        if urlsplit(url).scheme != "https" or urlsplit(url).netloc != "api.github.com":
+            raise ValueError("GitHub pagination left its API host")
+    raise ValueError("GitHub pagination limit reached")
+
+
+async def _github(ctx: FetchContext, match: tuple[str, str]) -> str:
+    kind, endpoint = match
+    await ctx.fetch(endpoint, headers=_github_headers(ctx) if kind != "blob" else None)
+    if kind in {"blob", "readme"}:
+        return "github_" + kind
+    await _github_pages(ctx, endpoint + "/comments?per_page=100")
+    if kind == "pull":
+        pull = endpoint.replace("/issues/", "/pulls/")
+        await _github_pages(ctx, pull + "/comments?per_page=100")
+        await _github_pages(ctx, pull + "/reviews?per_page=100")
+    return "github_thread"
+
+
+async def _npm(ctx: FetchContext, endpoint: str) -> None:
+    raw = await ctx.fetch(endpoint + "/latest")
+    source = await asyncio.to_thread(registries.npm_version_source, raw.body)
+    if source is None:
+        return
+    # The registry omits README from current /latest payloads; fetch that exact package file.
+    listing = await ctx.fetch(f"https://data.jsdelivr.com/v1/package/npm/{source}/flat")
+    path = await asyncio.to_thread(registries.npm_readme_path, listing.body)
+    readme = await ctx.fetch(f"https://cdn.jsdelivr.net/npm/{source}{path}")
+    if (
+        not readme.body.strip()
+        or content_kind(readme.body, readme.headers.get("content-type", "")) == "html"
+    ):
+        raise ValueError("npm README endpoint did not return readable Markdown")
+
+
+async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
+    await ctx.fetch(item.metadata_url)
+    try:
+        await ctx.fetch(item.text_url)
+    except AdapterEndpointError:
+        if item.pdf:
+            raise
+        # Papers without a LaTeX source have no HTML edition; read the PDF instead.
+        await ctx.fetch(item.pdf_url)
+    # Citations are an addition: an unavailable index must not fail the paper.
+    try:
+        work = await ctx.fetch(item.work_url)
+        work_id = str(json.loads(work.body).get("id", "")).rsplit("/", 1)[-1]
+        if work_id:
+            await ctx.fetch(arxiv.citing_url(work_id))
+    except (AdapterEndpointError, ValueError):
+        pass
+    return "arxiv"
+
+
+async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | None:
+    name: str
+    if endpoint := hackernews.endpoint(ctx.url):
+        await ctx.fetch(endpoint)
+        name = "hackernews"
+    elif endpoint := reddit.endpoint(ctx.url):
+        credentials = ctx.settings.adapters.reddit
+        if not credentials.client_id or not credentials.client_secret:
+            return None
+        name = await _reddit(ctx, endpoint)
+    elif question := stackexchange.question(ctx.url):
+        name = await _stack(ctx, question)
+    elif target := github.target(ctx.url):
+        name = await _github(ctx, target)
+    elif item := arxiv.paper(ctx.url):
+        name = await _arxiv(ctx, item)
+    elif registry := registries.target(ctx.url):
+        name, endpoint = registry
+        if name == "npm":
+            await _npm(ctx, endpoint)
+        else:
+            await ctx.fetch(endpoint)
+    else:
+        return None
+    return AdapterCapture(name, ctx.url, tuple(ctx.resources))
