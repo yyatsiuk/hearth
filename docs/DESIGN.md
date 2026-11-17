@@ -422,7 +422,8 @@ original read failed in a way they can help with. `engine/recovery/`.
   takes a capture of any age, since nothing newer exists.
 - **On by default** (`[recovery] open_copy`, `archive`), for gone pages, where nothing else
   can help, and for blocked pages, because the copy is always labelled and dated. Never in
-  a crawl (it mirrors the live site) or an eval (it measures the reader). Not for rate
+  a crawl (it mirrors the live site), an eval (it measures the reader) or the pages a deep
+  search reads to order its results (section 10). Not for rate
   limits (`rate_limited`, `http_429`: the page will open again), login or consent walls, a
   paywall warning, or other errors.
 - **Disclosure.** A URL is sent to OpenAlex or the Internet Archive only under the paid
@@ -883,8 +884,8 @@ note = "Use the dedicated tool for this site."
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `fallback=None`, `out_dir` | One section per URL, or an index when `out_dir` is set |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000` | Numbered results (title, URL, snippet, date, engines), engine health line |
-| `batch_search` | `queries` (1–10), shared search options | Ordered query sections, each with results/errors and engine health, bounded to 60,000 characters |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors and engine health, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
 | `crawl_status` | `job_id` | Progress or the final index |
@@ -1001,11 +1002,90 @@ library/
   engines are `options.engines` when given, else the enabled engines of the requested
   categories; `categories` is not forwarded, because SearXNG adds every engine of a named
   category to an `engines=` list.
-- Fusion keeps SearXNG's order by construction; it is not a new ranking. A page's rank in
-  one engine is its 1-based place in that engine's list (SearXNG's `positions`) after
-  that engine's own duplicates are removed. `score = len(ranks) * sum(1 / rank)`. Ties
-  break on the best rank, then the engine requested first, then the URL. The per-engine
-  ranks stay inside the fusion module for a learned scorer to replace the formula.
+- Fusion merges the lists and puts them in the formula's order, which is SearXNG's own.
+  A page's rank in one engine is its 1-based place in that engine's list (SearXNG's
+  `positions`) after that engine's own duplicates are removed.
+  `score = len(ranks) * sum(1 / rank)`. Ties break on the best rank, then the engine
+  requested first, then the URL. Every result is kept for the ranker, with its
+  per-engine ranks.
+- **Order.** A small learned model (`search/ranker.py`, weights in `search/ranker.json`)
+  reorders the fused results, and `max_results` cuts after that. It is 200
+  gradient-boosted trees of at most 7 leaves, evaluated in pure Python
+  (`search/trees.py`), so hearth carries no numerical dependency. Per result it reads
+  (`search/features.py`): each engine's reciprocal rank and whether that engine
+  answered; how many engines listed the page, counting the three that draw on Bing's
+  index apart from the others; the formula's score and place; how the query's words are
+  covered by the title, the snippet and the URL (and BM25 over the results of this
+  search); the kind of site (documentation, Q&A, code host, paper, forum, blog host,
+  video, social), the URL's depth and length, how many results share the host; and the
+  shape of the query (search syntax, code-like, versioned, a question).
+- The model orders only searches that asked exactly the engines it was trained on (the
+  default general engines) and got an answer from at least two. Any other search (other
+  categories, the CJK engines, an `engines=` list) keeps the formula's order, as does a
+  query with no word the tokenizer can match (another script) and a hearth whose model
+  file is missing. `hearth doctor` says which order default searches get, so a changed
+  engine list does not switch the model off silently. The model sees the query as the
+  engines did, with the `site:` prefix the `site` option adds, and the lists are fused
+  in the model's engine order, both as in training.
+- **Deep search.** `deep=true` reads the first `search.deep_results` results (default 10)
+  of that order through the engine: cache first, then the usual ladder under host
+  policy, with the paid fallback refused and no archived or open copy taken (a copy is
+  read after the deadline, and every blocked result of every deep search would be sent to
+  the archive). All reads share one deadline,
+  `search.deep_timeout_s` (default 10 s), and two searches read at a time. The same
+  model then orders every result again, now with page evidence for the ones that were
+  read: whether the page is readable, its length, how much of the query its text covers
+  (whole page, first 1,500 characters, best 900-character passage), quoted phrases, the
+  title, BM25, code blocks. A result that was not read has that evidence missing, which
+  the model was trained to expect: every training query is shown with nothing read, with
+  the first 5, 10 and 20 read, with everything read and with random subsets. A read that
+  ends in a timeout, a rate limit, a failed site API or an unavailable proxy route says
+  nothing about the page and counts as not read. When at least three reads, and half of
+  those that came back, fail with errors, the cause is this machine (no network, a
+  crashed browser) rather than that many dead pages: those reads are not used and the
+  response carries a warning. A deep search that read fewer than half its pages before
+  the deadline also carries a warning; either warning keeps the response out of the
+  search cache, so the same search reads again instead of repeating an order with no page
+  evidence. Each result that was read carries `page` (status, block kind, words),
+  rendered as `Page: read, 1,840 words`, `Page: nearly empty, 12 words` (under 25 words
+  the ranker counts a page as unreadable) or
+  `Page: unreadable, blocked (cloudflare_challenge)`, so an agent does not open a dead
+  link. Where the model does not apply, a deep search keeps the formula's order and moves
+  the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
+  ten deep searches in one batch, reading two at a time, fit the batch deadline.
+- Measured 2026-11-17 on the ranking eval (`evals/ranking`: the candidate pages of a
+  query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable
+  page counts 0), on 69 of the maintainer's own queries that the model was never trained
+  or tuned on. The formula scores 0.585 there. The model, with 95% intervals:
+
+  | Search | nDCG@10 over the formula | Unreadable page in the first five |
+  |---|---|---|
+  | Formula | | 11.6% |
+  | Nothing read (every search) | +0.080 [+0.052, +0.109], better on 51 queries, worse on 17 | 8.9% |
+  | Deep, first 5 read | +0.116 [+0.082, +0.151] | 3.6% |
+  | Deep, first 10 read | +0.146 [+0.109, +0.184] | 0.6% |
+  | Deep, first 10, only the pages back within 10 s | +0.120 [+0.085, +0.155] | 5.2% |
+  | Deep, first 20 read | +0.171 [+0.133, +0.211] | 0.1% |
+  | One engine down, nothing read | +0.081 [+0.057, +0.105] against the formula on the same lists | |
+
+  Up to a tenth of a query's pages were still waiting for another read when this was
+  measured, and more queries were being collected; the table is for the model stored with
+  it. Deep search's latency on a quiet machine has not been measured.
+  What did not help: reordering by a neural reranker over titles and snippets was worse
+  than the formula (three models, -0.08 to -0.10); a 4-billion-parameter model reading
+  the pages scored +0.007 alone and added +0.006 to plain text matching, at 55 s a
+  query. No model is run at search time.
+- The weights are trained by `evals/ranking/train.py` on the public queries
+  (`evals/ranking/queries.jsonl`) and on two in three of the maintainer's private
+  queries, which are closer to real use: on the held-out queries a model trained on both
+  was better by +0.014 [+0.007, +0.021] with nothing read in a five-fold test. The third
+  private query is the test set, drawn by a hash of the query's ID and never trained or
+  tuned on (`pool.held_out`). Only the weights are in the repository: the private queries
+  and the pages read for them stay on the maintainer's machine, and the model file holds
+  thresholds and leaf values over the features above, no query text or URL. The
+  trainer builds its rows through this same fusion and feature code, and refuses to write
+  a model unless hearth's evaluator reproduces the trained scores and `rank` reproduces
+  the trained order on every query.
 - Results are normalised, de-duplicated by canonical URL, and carry the engines that
   returned them. Merged pages keep the longer snippet, the first title and date present.
   A result attributed to another engine than the one asked is dropped: SearXNG answers
@@ -1138,7 +1218,8 @@ src/hearth/
                        detect, direct, pdf, adapters/
   policy.py            host policy, pacing, private-network guard
   cache.py             SQLite cache
-  search/              SearXNG client, query routing
+  search/              SearXNG client, query routing, fusion, the learned ranker
+                       (features, trees, ranker.json) and deep-search reads
   crawl.py             map and crawl
   output.py            budgets, paging, rendering for agents, save_to
   daemon/              app, lifecycle, client

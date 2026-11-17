@@ -152,6 +152,7 @@ hearth batch-scrape https://example.com https://example.org -o ./notes/batch
 
 # Search
 hearth search "python asyncio taskgroup" -n 5 --site docs.python.org --scrape 2
+hearth search "postgres advisory lock vs select for update" --deep   # read the first results, then order
 hearth batch-search "kafka consumer lag" "kafka rebalance protocol" -n 5
 
 # Sites

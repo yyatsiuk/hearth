@@ -25,9 +25,15 @@ only the page. Neither sees the other's input.
 
 - `queries.jsonl` (committed): 299 written coding and research queries in ten categories.
   110 of them use search syntax (a quoted phrase, `site:`), as real agent queries do:
-  45% of the maintainer's 10,931 did. Weights that ship are trained on these alone.
+  45% of the maintainer's 10,931 did.
 - A private set drawn from the maintainer's own agent search history. It lives under
-  `~/.hearth/ranking/queries/` and is never committed.
+  `~/.hearth/ranking/queries/` and is never committed; nor are the pages read for it.
+  Two private queries in three are training data beside the public ones. The third,
+  drawn by a hash of the query's ID (`pool.held_out`), is the test set: nothing is trained
+  or tuned on it. Private training queries numbered from 301 were collected for volume and
+  have one result in two read and graded (`pool.graded`); a held-out query keeps them all.
+  Only weights are committed. On a machine without private queries every step runs on the
+  public ones alone.
 
 ## Steps
 
@@ -47,6 +53,11 @@ python -m evals.ranking.judge --max-index 30
 
 # 4. Compare.
 python -m evals.ranking.score --by-category
+
+# 5. Train the ranker hearth ships (needs lightgbm; see the module docstring).
+PYTHONPATH=src:. python -m evals.ranking.train                      # folds over the training queries: choose settings here
+PYTHONPATH=src:. python -m evals.ranking.train --protocol holdout   # then score on the held-out private queries
+PYTHONPATH=src:. python -m evals.ranking.train --no-report --write  # src/hearth/search/ranker.json
 ```
 
 The eval environment is separate from hearth's own, which has no numerical packages:
@@ -54,7 +65,7 @@ The eval environment is separate from hearth's own, which has no numerical packa
 ```bash
 uv venv ~/.hearth/ranking/venv --python 3.12
 uv pip install --python ~/.hearth/ranking/venv/bin/python -e . \
-    onnxruntime tokenizers numpy safetensors huggingface_hub torch transformers
+    onnxruntime tokenizers numpy safetensors huggingface_hub torch transformers lightgbm
 ```
 
 Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
@@ -74,6 +85,6 @@ Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
   first collection run blamed its pace and waited for hours. `collect.py` now asks
   DuckDuckGo for the plain words of such a query under the name `duckduckgo plain`;
   `load_pool(path, plain_fallback=True)` lets that list stand in, so the eval can measure
-  what the fallback is worth. hearth itself does not do this yet.
+  what the fallback is worth. hearth's search does the same (`search/parsing.py`).
 - **The daemon refuses connections when it is busy.** `fetch_pages.py` retries those and
   does not record them as page failures.

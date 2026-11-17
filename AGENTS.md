@@ -41,7 +41,7 @@ MCP and CLI 8, daemon 9, search 10, evals 11.
 | `engine/pdf*.py`, `office.py`, `video.py`, `transcript.py` | Readers for files and video |
 | `engine/adapters/` | Site APIs (GitHub, Hacker News, Stack Exchange, arXiv, Hugging Face, registries); has its own README |
 | `policy.py`, `throttle.py`, `egress/` | Host admission, pacing, the private-network guard, proxy routes |
-| `search/`, `searxng/settings.yml` | Search client, and the engine list with the measurements behind it |
+| `search/`, `searxng/settings.yml` | Search client, fusion, the learned ranker and deep search; the engine list with the measurements behind it |
 | `crawl*.py`, `library/` | Map, crawl and the local docs mirror |
 | `output.py`, `sections.py` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
