@@ -1,10 +1,13 @@
 """PDFs that used to come back with nothing: astral characters, long files, parser crashes."""
 
+import subprocess
+import sys
 from datetime import UTC, datetime
 
+from hearth.engine import pdf as pdf_module
 from hearth.engine.direct import RawResource
-from hearth.engine.pdf import read_pdf
-from tests.support.pdf_builder import remapped_text_pdf
+from hearth.engine.pdf import PDF_PAGE_CAP, read_pdf
+from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf
 
 
 def resource(body: bytes) -> RawResource:
@@ -33,3 +36,86 @@ def test_lone_surrogate_becomes_the_replacement_character() -> None:
     doc = read_pdf(resource(pdf))
     assert doc.status == "ok", doc.error
     assert "value \ufffd here" in doc.markdown
+
+
+def _fake_parser(monkeypatch, code: str) -> None:
+    real_popen = subprocess.Popen
+
+    def parser(*args, **kwargs):
+        return real_popen([sys.executable, "-c", code], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", parser)
+
+
+def test_parser_crash_reports_its_exception(monkeypatch) -> None:
+    # "exited without a result" hid 30 encoding crashes behind one message; say what died.
+    _fake_parser(monkeypatch, "raise MemoryError('page 3 needs more memory')")
+    doc = read_pdf(resource(b"%PDF-1.7\n"))
+    assert doc.status == "error" and doc.block is not None
+    assert doc.block.kind == "invalid_pdf"
+    assert doc.error == "PDF parser failed: MemoryError: page 3 needs more memory"
+
+
+def test_parser_killed_by_a_signal_says_so(monkeypatch) -> None:
+    _fake_parser(monkeypatch, "import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
+    doc = read_pdf(resource(b"%PDF-1.7\n"))
+    assert doc.status == "error" and doc.block is not None
+    assert doc.block.kind == "parser_killed"
+    assert doc.error == "PDF parser was killed by SIGKILL (the system may be short of memory)"
+
+
+def _numbered_pages(count: int) -> bytes:
+    pdf = PdfBuilder()
+    for number in range(1, count + 1):
+        pdf.page().text(72, 72, f"Text on page {number}.")
+    return pdf.build()
+
+
+def test_long_pdf_returns_its_opening_pages_with_the_page_range() -> None:
+    # 165 PDFs over the old 500-page refusal came back with nothing on 2026-11-17.
+    doc = read_pdf(resource(_numbered_pages(PDF_PAGE_CAP + 3)))
+    assert doc.status == "ok", doc.error
+    assert doc.diagnostics.warnings == ("pdf_partial",)
+    assert doc.meta == {
+        "pdf_pages": str(PDF_PAGE_CAP + 3),
+        "pdf_first_page": "1",
+        "pdf_last_page": str(PDF_PAGE_CAP),
+    }
+    assert doc.stats.pages == PDF_PAGE_CAP
+    assert f"<!-- page {PDF_PAGE_CAP} -->\n\nText on page {PDF_PAGE_CAP}." in doc.markdown
+    assert f"Text on page {PDF_PAGE_CAP + 1}." not in doc.markdown
+
+
+def test_first_page_reads_a_later_window_with_true_page_numbers() -> None:
+    doc = read_pdf(resource(_numbered_pages(PDF_PAGE_CAP + 3)), first_page=PDF_PAGE_CAP + 2)
+    assert doc.status == "ok", doc.error
+    assert doc.meta["pdf_first_page"] == str(PDF_PAGE_CAP + 2)
+    assert doc.meta["pdf_last_page"] == str(PDF_PAGE_CAP + 3)
+    assert doc.markdown.startswith(f"<!-- page {PDF_PAGE_CAP + 2} -->\n\nText on page")
+    assert "Text on page 1." not in doc.markdown
+    assert doc.diagnostics.warnings == ("pdf_partial", "thin_content")
+
+
+def test_short_pdf_read_whole_carries_no_page_range() -> None:
+    doc = read_pdf(resource(_numbered_pages(3)))
+    assert doc.diagnostics.warnings == ("thin_content",) and doc.meta == {}
+
+
+def test_first_page_past_the_end_is_an_error_naming_the_page_count() -> None:
+    doc = read_pdf(resource(_numbered_pages(3)), first_page=4)
+    assert doc.status == "error" and doc.block is not None
+    assert doc.block.kind == "pdf_page_range"
+    assert doc.error == "first_page 4 is past the end; the PDF has 3 pages"
+
+
+def test_parse_stops_before_the_time_limit_and_keeps_the_pages_read(monkeypatch) -> None:
+    # A dense 487-page report needed 67 s, so the whole read timed out and returned nothing.
+    clock = iter(range(0, 10_000, 3))
+    monkeypatch.setattr(pdf_module.time, "monotonic", lambda: float(next(clock)))
+    raw = resource(_numbered_pages(5))
+    # Each call advances 3 s: the read stops once two slowest pages no longer fit 10 s.
+    doc = pdf_module._parse_pdf(raw, budget_s=10.5)
+    assert doc.status == "ok"
+    assert doc.diagnostics.warnings == ("pdf_partial", "pdf_time_limit", "thin_content")
+    assert doc.meta == {"pdf_pages": "5", "pdf_first_page": "1", "pdf_last_page": "1"}
+    assert "Text on page 1." in doc.markdown and "page 2." not in doc.markdown

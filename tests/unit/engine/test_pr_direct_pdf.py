@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 
 from hearth.engine.direct import RawResource
-from hearth.engine.pdf import read_pdf
+from hearth.engine.pdf import PDF_PAGE_CAP, read_pdf
 from tests.support.pdf_builder import PdfBuilder
 
 
@@ -63,13 +63,16 @@ def test_password_protected_pdf_is_saved_as_unsupported(tmp_path, monkeypatch) -
 
 
 def test_item13_pdf_page_cap_bounds_work(tmp_path, monkeypatch) -> None:
+    # Was: a PDF over the cap was refused. Now only its first PDF_PAGE_CAP pages are read.
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
     pdf = PdfBuilder()
-    for _ in range(501):
-        pdf.page()
+    for number in range(1, PDF_PAGE_CAP + 2):
+        pdf.page().text(72, 72, f"Text on page {number}.")
     document = read_pdf(resource(pdf.build()))
-    assert document.status == "unsupported"
-    assert document.block is not None and document.block.kind == "pdf_page_limit"
+    assert document.status == "ok"
+    assert document.stats.pages == PDF_PAGE_CAP
+    assert f"Text on page {PDF_PAGE_CAP}." in document.markdown
+    assert f"Text on page {PDF_PAGE_CAP + 1}." not in document.markdown
 
 
 def test_item13_timeout_kills_and_reaps_parser_process(tmp_path, monkeypatch) -> None:
