@@ -8,6 +8,18 @@ from the endpoint is final (`not_found`). URLs the adapter cannot represent fait
 continue to the browser. Adapter inputs are
 retained as `AdapterCapture` values for offline parser evaluation.
 
+Every adapter request passes through `FetchContext.fetch`, which consults the engine's
+`EndpointCooldown` (`cooldown.py`) keyed by endpoint host. HTTP 429, a 403 with
+`x-ratelimit-remaining: 0` or `retry-after`, a Stack Exchange 400 naming
+`throttle_violation`, an adapter's "quota exhausted" error, or three consecutive timeouts
+start a cool-down for as long as the server asks (capped at one hour; ten minutes when it
+does not say). Until it ends, requests to that host fail immediately with the remembered
+failure, so pages go straight to the direct and browser tiers instead of spending the
+deadline on an exhausted API (measured 2026-11-17: 56 Stack Overflow pages timed out in
+15 minutes once the anonymous quota was gone). 404 and 410 never start one; other hosts,
+such as `raw.githubusercontent.com` while `api.github.com` cools, are unaffected. The
+Reddit token request goes straight to the token endpoint and is not covered.
+
 - Reddit: application-only OAuth with optional `[adapters.reddit]` `client_id` and
   `client_secret`, then serial `/api/morechildren` requests in batches of at most 100 IDs.
   The token is reused in memory until its reported expiry, with a small renewal margin.

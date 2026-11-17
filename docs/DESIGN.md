@@ -611,6 +611,25 @@ the fallback on Stack Exchange ends at the challenge it serves an automated brow
 (decision 8). A 404 or 410 from the endpoint is the site's answer about the page; it is
 returned as `not_found` with no second read.
 
+An endpoint that says it is out of quota is not asked again for a while. The engine (one
+per daemon) keeps a cool-down per endpoint host, such as `api.stackexchange.com` or
+`api.github.com`, started by HTTP 429; a 403 with `x-ratelimit-remaining: 0` or a
+`retry-after` header (GitHub); an HTTP 400 whose JSON body names `throttle_violation`
+(Stack Exchange; other 400s do not count); an adapter's own "quota exhausted" error; or
+three timeouts in a row from one host with no answer between them (one slow answer on a
+busy machine must not switch an API off). It lasts as long as the server says
+(`retry-after`, `x-ratelimit-reset`, Stack Exchange's "more requests available in N
+seconds" or `backoff`), at most one hour, otherwise ten minutes; the first request after
+it asks the API again. While a host cools down, every adapter request to it fails at once
+with the remembered failure and no network request, so the fallback above reads the page
+and an unreadable page still reports the quota. A 404 or 410 never starts one. The key is
+the endpoint host, not the page host: GitHub blobs come from `raw.githubusercontent.com`,
+which has no such quota, and keep working while `api.github.com` cools down. Measured on
+2026-11-17 while reading several thousand pages: with the Stack Exchange quota used up,
+56 Stack Overflow pages in 15 minutes ended in `timeout`, because the adapter spent most
+of the 30 s deadline (it gets up to 60%, and sleeps for the `backoff` the API asks for)
+before the browser could start; every GitHub issue page also spent one refused request.
+
 Hugging Face: the rendered card keeps the licence and paper tags inside buttons, which
 the reader drops as controls, and a dataset page opens with rows of its viewer (45,000
 characters for a 3,500-character card). The API states them as data. The browser reads
