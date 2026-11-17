@@ -1,4 +1,4 @@
-"""Validated SearXNG payloads and pure query/result normalisation."""
+"""Validated SearXNG payloads and pure query routing and rewriting."""
 
 import logging
 import re
@@ -6,16 +6,13 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from hearth.models import SearchOptions, SearchResult
-from hearth.policy import normalize_url
+from hearth.models import SearchOptions
 
 logger = logging.getLogger(__name__)
-# Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as
-# the page's date (a 2023 paper was "4 days ago") and is stale once the response is cached.
-_CRAWL_AGE = re.compile(
-    r"^\s*(?:\d+|an?)\s+(?:second|minute|hour|day|week|month|year)s?\s+ago\s+[\u00b7\u2013\u2014|-]\s+",
-    re.IGNORECASE,
-)
+# SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).
+PLAIN_WORDS_ENGINE = "duckduckgo web"
+_SYNTAX = re.compile(r'"|\w:')
+_OPERATORS = re.compile(r"\b(?:site|inurl|intitle|filetype|ext):", re.IGNORECASE)
 
 
 class Payload(BaseModel):
@@ -28,6 +25,8 @@ class RawResult(Payload):
     content: str = ""
     publishedDate: str | None = None
     engines: tuple[str, ...] = ()
+    # SearXNG's 1-based place of this result in each engine list that contained it.
+    positions: tuple[int, ...] = ()
     score: float | None = None
 
     @field_validator("title", "content", mode="before")
@@ -93,32 +92,21 @@ def on_site(url: str, site: str) -> bool:
     return host == site or host.endswith("." + site)
 
 
-def normalize_results(
-    payload: SearchPayload, limit: int, site: str | None = None
-) -> tuple[SearchResult, ...]:
-    canonical: dict[str, SearchResult] = {}
-    for raw in payload.results:
-        try:
-            url = normalize_url(raw.url)
-        except (ValueError, UnicodeError):
-            logger.warning({"operation": "diagnostic", "event": "search_invalid_url"})
-            continue
-        # Some engines (Bing) ignore site:, so the restriction is enforced here.
-        if site and not on_site(url, site):
-            continue
-        result = SearchResult(
-            title=raw.title,
-            url=url,
-            snippet=_CRAWL_AGE.sub("", raw.content),
-            published=raw.publishedDate,
-            engines=tuple(sorted(set(raw.engines))),
-            score=raw.score,
-        )
-        previous = canonical.get(url)
-        if previous:
-            best = result if (result.score or 0) > (previous.score or 0) else previous
-            result = best.model_copy(
-                update={"engines": tuple(sorted(set(previous.engines + result.engines)))}
-            )
-        canonical[url] = result
-    return tuple(sorted(canonical.values(), key=lambda r: r.score or 0, reverse=True)[:limit])
+def engine_query(query: str, options: SearchOptions) -> str:
+    """The query text every engine is sent before any per-engine rewrite."""
+    return f"site:{options.site} {query}" if options.site else query
+
+
+def has_search_syntax(query: str) -> bool:
+    return _SYNTAX.search(query) is not None
+
+
+def plain_words(query: str) -> str:
+    """Drop operator keywords (keeping their values), quotes and colons."""
+    return " ".join(re.sub('[":]', " ", _OPERATORS.sub("", query)).split())
+
+
+def engine_queries(query: str, engines: tuple[str, ...]) -> dict[str, str]:
+    """The text each engine is asked for: only duckduckgo web loses the search syntax."""
+    plain = plain_words(query) if has_search_syntax(query) else query
+    return {e: (plain or query) if e == PLAIN_WORDS_ENGINE else query for e in engines}

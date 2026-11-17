@@ -1,0 +1,112 @@
+"""Merge per-engine result lists into one ranked list; pure functions of their input.
+
+The score is SearXNG's own: ``len(ranks) * sum(1 / rank)``, where a rank is the page's
+1-based place in one engine's list after that engine's duplicates are removed. Fusing in
+hearth keeps the order agents saw before while the per-engine ranks stay available here
+for a learned scorer to replace the formula.
+"""
+
+import logging
+import re
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+
+from hearth.models import SearchResult
+from hearth.policy import normalize_url
+from hearth.search.parsing import RawResult, on_site
+
+logger = logging.getLogger(__name__)
+# Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as
+# the page's date (a 2023 paper was "4 days ago") and is stale once the response is cached.
+_CRAWL_AGE = re.compile(
+    r"^\s*(?:\d+|an?)\s+(?:second|minute|hour|day|week|month|year)s?\s+ago\s+[\u00b7\u2013\u2014|-]\s+",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class EngineList:
+    """One engine's answer, in that engine's order."""
+
+    engine: str
+    results: tuple[RawResult, ...]
+
+
+@dataclass(frozen=True)
+class FusedResult:
+    result: SearchResult
+    # (engine, rank) for every engine that listed the page, in requested engine order.
+    ranks: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
+class _Listing:
+    engine: str
+    rank: int
+    raw: RawResult
+
+
+def fuse(
+    lists: Sequence[EngineList], limit: int, site: str | None = None
+) -> tuple[FusedResult, ...]:
+    """Merge engine lists given in requested engine order, best first, at most ``limit``."""
+    order = {item.engine: index for index, item in enumerate(lists)}
+    pages: dict[str, list[_Listing]] = {}
+    for item in lists:
+        for rank, (url, raw) in enumerate(_engine_pages(item), start=1):
+            pages.setdefault(url, []).append(_Listing(item.engine, rank, raw))
+    # Some engines (Bing) ignore site:, so the restriction is enforced here.
+    kept = [(url, ls) for url, ls in pages.items() if not site or on_site(url, site)]
+    ranked = sorted(kept, key=lambda page: _sort_key(page[0], page[1], order))
+    return tuple(_merge(url, listings) for url, listings in ranked[:limit])
+
+
+def _engine_pages(item: EngineList) -> Iterator[tuple[str, RawResult]]:
+    """Canonical URLs in the engine's own order, each once, at its first place."""
+    # SearXNG reorders one engine's list when it merges a duplicate; positions keep the
+    # order the engine returned. Fakes and older payloads without positions keep list order.
+    ordered = sorted(
+        enumerate(item.results),
+        key=lambda pair: (min(pair[1].positions, default=pair[0] + 1), pair[0]),
+    )
+    seen: set[str] = set()
+    for _, raw in ordered:
+        # SearXNG answers an engine name it does not know with its default engines.
+        if raw.engines and item.engine not in raw.engines:
+            continue
+        try:
+            url = normalize_url(raw.url)
+        except (ValueError, UnicodeError):
+            logger.warning({"operation": "diagnostic", "event": "search_invalid_url"})
+            continue
+        if url not in seen:
+            seen.add(url)
+            yield url, raw
+
+
+def _score(listings: Sequence[_Listing]) -> Fraction:
+    # Exact arithmetic so equal scores tie exactly and the tie-breaks decide.
+    return len(listings) * sum((Fraction(1, x.rank) for x in listings), Fraction(0))
+
+
+def _sort_key(
+    url: str, listings: Sequence[_Listing], order: dict[str, int]
+) -> tuple[Fraction, int, int, str]:
+    best_rank = min(x.rank for x in listings)
+    first_engine = min(order[x.engine] for x in listings)
+    return (-_score(listings), best_rank, first_engine, url)
+
+
+def _merge(url: str, listings: Sequence[_Listing]) -> FusedResult:
+    snippets = [_CRAWL_AGE.sub("", x.raw.content) for x in listings]
+    result = SearchResult(
+        title=next((x.raw.title for x in listings if x.raw.title), ""),
+        url=url,
+        # max keeps the first of equally long snippets, so the earlier engine wins ties.
+        snippet=max(snippets, key=len),
+        published=next((x.raw.publishedDate for x in listings if x.raw.publishedDate), None),
+        engines=tuple(sorted({x.engine for x in listings})),
+        score=float(_score(listings)),
+    )
+    return FusedResult(result=result, ranks=tuple((x.engine, x.rank) for x in listings))

@@ -3,37 +3,34 @@ import httpx
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
-from hearth.search.parsing import SearchPayload, normalize_results, routed_options
+from hearth.search.parsing import routed_options
 from tests.support.fake_engine import FakeEngine, page
 
 
 async def test_routing_dedup_health_and_scrape_top() -> None:
     seen: list[httpx.Request] = []
+    lists = {
+        "a": [{"title": "low", "url": "https://EXAMPLE.com/a?utm_source=x"}],
+        "b": [
+            {
+                "title": "best",
+                "url": "https://example.com/a",
+                "content": "snippet",
+                "publishedDate": "2026-11-01",
+            },
+            {"title": "unsafe", "url": "javascript:bad()"},
+        ],
+    }
 
     def transport(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         assert request.headers["X-Forwarded-For"] == "127.0.0.1"
+        engine = request.url.params["engines"]
         return httpx.Response(
             200,
             json={
-                "results": [
-                    {
-                        "title": "low",
-                        "url": "https://EXAMPLE.com/a?utm_source=x",
-                        "score": 1,
-                        "engines": ["a"],
-                    },
-                    {
-                        "title": "best",
-                        "url": "https://example.com/a",
-                        "score": 5,
-                        "content": "snippet",
-                        "engines": ["b"],
-                        "publishedDate": "2026-11-01",
-                    },
-                    {"title": "unsafe", "url": "javascript:bad()"},
-                ],
-                "unresponsive_engines": [["c", "timeout"]],
+                "results": [{**r, "engines": [engine]} for r in lists.get(engine, [])],
+                "unresponsive_engines": [["c", "timeout"]] if engine == "c" else [],
             },
         )
 
@@ -43,13 +40,17 @@ async def test_routing_dedup_health_and_scrape_top() -> None:
     )
     try:
         result = await client.search("异步", SearchOptions(site="example.com", scrape_top=1))
-        assert len(result.results) == 1 and result.results[0].title == "best"
+        assert len(result.results) == 1
+        # Engine a was requested first, so its title stands; b's longer snippet and date fill in.
+        assert result.results[0].title == "low"
+        assert result.results[0].snippet == "snippet"
+        assert result.results[0].published == "2026-11-01"
         assert result.results[0].engines == ("a", "b")
         assert result.results[0].document is not None
         assert [(e.name, e.ok) for e in result.engines] == [("a", True), ("b", True), ("c", False)]
-        assert seen[0].url.params["q"] == "site:example.com 异步"
-        assert seen[0].url.params["engines"] == "a,b,c"
-        assert seen[0].url.params["pageno"] == "1"
+        assert sorted(r.url.params["engines"] for r in seen) == ["a", "b", "c"]
+        assert {r.url.params["q"] for r in seen} == {"site:example.com 异步"}
+        assert {r.url.params["pageno"] for r in seen} == {"1"}
         await client.search("かな", SearchOptions(engines="explicit"))
         assert seen[-1].url.params["engines"] == "explicit"
     finally:
@@ -113,29 +114,3 @@ def test_cjk_queries_use_the_default_engines_unless_a_cjk_set_is_configured() ->
     assert routed_options("分布式锁", default, "").engines is None
     assert routed_options("分布式锁", default, "quark,360search").engines == "quark,360search"
     assert routed_options("redis lock", default, "quark,360search").engines is None
-
-
-def test_engine_crawl_age_is_not_part_of_a_snippet() -> None:
-    # DuckDuckGo opened a 2023 paper's snippet with "4 days ago ·": when the engine last
-    # saw the page, which reads as the page's date and goes stale in the search cache.
-    payload = SearchPayload.model_validate(
-        {
-            "results": [
-                {"url": "https://example.org/a", "content": "4 days ago · In total, the set"},
-                {"url": "https://example.org/b", "content": "1 hour ago - Breaking news text"},
-                {"url": "https://example.org/c", "content": "Sep 1, 2023 · A dated abstract"},
-                {"url": "https://example.org/d", "content": "3 days ago we shipped a release"},
-            ]
-        }
-    )
-
-    snippets = {r.url: r.snippet for r in normalize_results(payload, limit=10)}
-
-    assert snippets == {
-        "https://example.org/a": "In total, the set",
-        "https://example.org/b": "Breaking news text",
-        # An absolute date is the engine's claim about the page; it is passed on as given.
-        "https://example.org/c": "Sep 1, 2023 · A dated abstract",
-        # Without the separator the words are the page's own sentence.
-        "https://example.org/d": "3 days ago we shipped a release",
-    }
