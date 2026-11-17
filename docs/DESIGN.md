@@ -89,6 +89,8 @@ extraction offline in seconds.
   and durable monthly credit accounting.
 - Fixed named egress routes for every fetch path, with job defaults, machine host pins,
   and failure rather than a direct retry when the required route is unavailable.
+- `hearth unlock <url>`: a person passes a site's interactive check once in hearth's own
+  Chrome window; the cookies the site sets become a pass that later reads carry.
 - Content cache, structured logs, `doctor`, usage stats.
 - An eval kit: cases, snapshot capture, scoring, baseline comparison, a ratchet.
 
@@ -120,7 +122,7 @@ Each row is a decision with the alternative it beat and the evidence.
 | 9 | SQLite cache | Redis | No server to run. The old search cache hit 0.16% of the time and froze empty results for three days; here failures are never cached and every result reports its age. |
 | 10 | SearXNG as the search backend, pinned and curated | Direct engine scraping, paid search APIs | The only keyless multi-engine option. Its failure mode (engines dying silently) is handled by pinning the image, listing engines explicitly, and reporting engine health on every search. |
 | 11 | Output budgets with loud truncation and `save_to` | Returning the whole page | Tool results stay in an agent's context. Default budget 30,000 characters; a truncated result says so at the top and the bottom and gives the next `offset`. |
-| 12 | Throwaway browser context per scrape | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. |
+| 12 | Throwaway browser context per scrape, plus explicit passes | A persistent profile | No state leaks between sites, concurrency is safe, and eval runs are reproducible. Amended 2026-11-17: of ~14,600 pages read, 3.6% were stopped by bot protection, many by a check a person passes in a moment (312 Cloudflare challenge pages, 27 DataDome, 6 PerimeterX), and a throwaway context forgets a passed check. So the cookies one site set after a person passed its check (`hearth unlock`) are stored as a pass and added to that site's fresh contexts; nothing else persists. Evals never use passes. |
 | 13 | PDFium (pypdfium2) for PDFs | PyMuPDF, pypdf, pdfminer.six | Permissive license (BSD-3-Clause / Apache-2.0) and fast: RFC 9110, 194 pages, converts in 1.9 s. PyMuPDF read PDFs until the Apache-2.0 release and was replaced because it is AGPL-3.0. PDFium returns characters, not lines, so hearth builds spans, lines and paragraph blocks itself (`engine/pdf_layout.py`) with thresholds measured against MuPDF's output; on the nine PDF eval cases recall, section counts and word counts (within 0.1%) were unchanged by the move. |
 | 14 | Eval cache outside the repo (`~/.hearth/evals`) | Committing snapshots | Snapshots are third-party page content and tens of megabytes. Cases (URL plus short needles) are committed; captures are reproducible with one command. |
 | 15 | Bounded parallel BFS and one shared adaptive host scheduler | Serial crawls or independent job limiters | Workers can overlap slow pages while host limits and cooldowns hold across jobs and sessions. Discovery order, exact page limits and numbered output remain deterministic. |
@@ -450,6 +452,64 @@ relay yet, and a pin must never fall back to direct.
   machine; shared pages may be counted more than once by summed RSS. Per-host caps
   still bound each site independently of this browser-wide ceiling.
 
+### Unlock and passes
+
+`hearth unlock <url>` (CLI only) lets a person pass a check once. hearth never clicks, types
+or solves anything: only the person touches the page; hearth watches. The browser stays
+honest (`--enable-automation`, real user agent, nothing patched).
+
+- **Refusals**, one line and exit 1: the URL fails admission; the host's policy has
+  `retry_on_block = false`; another unlock holds `$HEARTH_HOME/unlock.lock`; no macOS
+  desktop session (`launchctl managername` is not `Aqua`) or `browser.mode = "headless"`;
+  a fresh read that is a login wall, `not_found`, `error`, `unsupported` or a rate limit
+  (nothing a person can pass). A fresh read that is already `ok` stores nothing and exits 0.
+- **The window.** One visible window in a short-lived Chrome instance of its own, launched
+  with the same arguments as the reader's but without `open -g -j` and with a foreground
+  target, so macOS brings it to the front: the one place hearth takes focus, because the
+  person asked. It is never the daemon's hidden instance: macOS hides, shows and activates
+  whole applications, so showing one window of that instance would put every page being
+  read at the same time on screen. Closing the instance puts everything back; the hidden
+  reader was never touched. The window's requests pass host policy and the private-network
+  guard like a read's.
+- **Watching.** About once a second the page is captured with `DOMSnapshot` (no scrolling,
+  no script in the page) and classified by the ordinary block detection, using the latest
+  main-frame response, since a passed check reloads the page. Success is two consecutive
+  looks that read as content without `thin_content`: one good look can be a page between
+  documents. Up to `unlock.timeout_s` (default 180 s). Timeout, Ctrl-C or the person
+  closing the window store nothing.
+- **The pass.** On success the cookies whose domain belongs to the unlocked host (or the
+  host it ended on) are stored, the instance is closed, and the page is read again the
+  normal way; the command prints the usual header and when the pass expires, never the
+  body. If that read meets the check again, the pass is removed and the command says so.
+- **Site.** A pass is stored under the unlocked URL's host. It applies to a URL whose host
+  is that host, a parent or subdomain of it, or within one of its cookies' `Domain`. All
+  cookies are added to the throwaway context; Chrome enforces domain, path and `Secure`.
+  No public-suffix list is needed: Chrome already refuses cookies for a public suffix, so
+  cookie domains are at most the registrable domain.
+- **Storage.** `$HEARTH_HOME/passes.json`, mode 0600, `{"version": 1, "passes": [...]}`;
+  each pass has site, hosts, created, refreshed, expires, last_used and its cookies as
+  Playwright reports them (host-only cookies keep their host-only domain). Every change is
+  a read-modify-write under an `flock` and an atomic rename, so several processes can
+  share a home. Cookie values never reach a `Document`, the cache, a log, a repr or an
+  error message.
+- **Lifetime.** A pass expires with its check cookie (`cf_clearance`, `datadome`, `_px2`,
+  `_px3`, `_pxhd`), otherwise with its longest-lived cookie, otherwise a day after its last
+  refresh. Cloudflare remembers a passed check for 30 minutes by default (its
+  documentation; site owners can change it), so on many sites a pass is short-lived.
+- **Use.** A browser read on the direct route of a host with a pass adds the pass's cookies
+  before navigating. Not for proxy routes (the check was passed from this machine's
+  address), headless mode, adapter endpoints or hosts with `retry_on_block = false`. An
+  `ok` read refreshes the stored cookies from the context (at most one write a minute when
+  nothing changed); expired cookies are dropped and an empty pass is removed. A read that
+  meets the check again removes the pass and says "The pass for <site> expired and was
+  removed", naming the command.
+- **Cache.** A blocked result cached before a pass was made for its site is not served; the
+  page is read again with the pass.
+- **Evals** never read or write passes: the runner builds its engine without a store, and
+  the eval job context disables them in any engine.
+- `hearth passes` lists site, created, expires and last used; `--forget <site>` and
+  `--forget-all` remove passes.
+
 ### Settle
 
 Sample `document.body.innerText.length` immediately after `domcontentloaded`, then every
@@ -623,6 +683,13 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site.
+
+A check a person can pass (`cloudflare_challenge`, `datadome`, `perimeterx`, `waf_generic`,
+which is detected only from a human-verification prompt, and every `consent_wall`) gets a
+next step naming `hearth unlock '<url>'`, for the agent to relay. Not a bare 403, a rate
+limit, a login wall or an Akamai reference page (a refusal with nothing to pass), and not
+for a host whose policy forbids retries or a reader that cannot use a pass (headless, not
+macOS). The hint is added at read time, never cached.
 
 Successful HTML and PDF documents with fewer than 50 content units carry `thin_content`.
 Each Han, Kana or Hangul character counts as one unit; other text uses whitespace-separated
@@ -825,8 +892,12 @@ the first pages, with the path of the full `index.md`.
 
 ### CLI
 
-`hearth scrape | search | batch-search | map | crawl | mcp | daemon start|stop|status | doctor |
-stats | cache stats|clear | eval capture|run|baseline|compare`
+`hearth scrape | search | batch-search | map | crawl | unlock | passes | mcp |
+daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
+
+`unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and
+passes); `passes [--forget SITE | --forget-all]` lists or removes stored passes. Neither has
+an MCP tool: a window must only open when a person asks for it.
 
 `scrape` and `outline` take `--first-page N`, the MCP tools' `first_page`.
 
@@ -1061,8 +1132,10 @@ src/hearth/
   crawl.py             map and crawl
   output.py            budgets, paging, rendering for agents, save_to
   daemon/              app, lifecycle, client
+  passes.py            the pass store (cookies kept after a passed check)
+  unlock.py            the unlock flow; engine/unlock_window.py drives its window
   mcp_server.py        stdio MCP server
-  cli.py
+  cli.py, cli_unlock.py
   evalkit/             cases, capture, run, score, report, baselines
 evals/cases/           committed eval cases
 tests/unit/            core logic only

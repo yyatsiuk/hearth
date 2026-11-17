@@ -174,10 +174,37 @@ hearth daemon stop
 `--json` on `scrape`, `search` and `map` returns structured output. `hearth --help` and
 `hearth <command> --help` list every option.
 
+## Pages behind a check
+
+Some sites put a check in front of the page: "Just a moment...", a captcha, a consent
+dialog. hearth reports those as blocked, and when a person can pass the check the result
+names the command, so your agent can ask you to run it:
+
+```bash
+hearth unlock 'https://example.com/article'
+```
+
+A Chrome window opens on the page. Pass the check there; hearth only watches and never
+clicks. Once the page shows its content, hearth closes the window, keeps the cookies the
+site set as a *pass*, and reads the page the normal way. Later reads of that site carry
+the pass until it expires. Cloudflare remembers a passed check for 30 minutes by default,
+so on many sites a pass is short-lived; when one stops working hearth removes it and says
+to run unlock again. Ctrl-C or closing the window cancels, and nothing is kept.
+
+```bash
+hearth passes                        # sites with a pass: created, expires, last used
+hearth passes --forget example.com
+hearth passes --forget-all
+```
+
+Passes live in `~/.hearth/passes.json`, readable only by you, and are never shown. Unlock
+refuses logins, sites whose policy says not to retry, and pages with nothing to pass.
+
 ## What hearth will not do
 
 - Today it does not solve CAPTCHAs, patch browser fingerprints, spoof the user agent,
-  impersonate TLS or rotate proxies. A page behind bot protection is reported as blocked.
+  impersonate TLS or rotate proxies. A page behind bot protection is reported as blocked;
+  `hearth unlock` lets you pass a check yourself, once, in hearth's own window.
 - Click, type or accept dialogs on a page.
 - Read anything behind a login. Use your own browser for those pages.
 - Reach private or local network addresses, unless you allow it in config.
@@ -219,8 +246,8 @@ end to end. Windows is not supported: the daemon uses Unix sockets.
 - **No Google results?** Google refuses automated searches and its search API is closed to
   new customers; [docs/CONFIGURATION.md](docs/CONFIGURATION.md#engines) explains the engine
   choice.
-- **A page is `blocked`.** Do not retry in a loop. Open it in your own browser, or enable
-  Firecrawl recovery.
+- **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
+  it; otherwise open the page in your own browser, or enable Firecrawl recovery.
 - **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
 - **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
   daemon.
