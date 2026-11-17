@@ -14,6 +14,7 @@ from hearth.config import HostPolicy, PolicySettings, Settings
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
+from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.direct import DirectClient
 from hearth.policy import PolicyGate
 from hearth.request_context import request_scope
@@ -159,10 +160,21 @@ async def test_batch_observes_engine_retry_after_without_counting_cached_results
     assert starts == [0, 12]
 
 
+def no_browser(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed adapter endpoint makes the router read the page; never the real one here."""
+
+    async def launch() -> None:
+        raise RuntimeError("unit tests never open a real page")
+
+    monkeypatch.setattr(engine.browser, "_launch", launch)
+
+
 @pytest.mark.parametrize(
     "url", ["http://127.0.0.1/slow.txt", "https://www.npmjs.com/package/synthetic"]
 )
-async def test_timeout_feedback_slows_next_batch_start(tmp_path: Path, url: str) -> None:
+async def test_timeout_feedback_slows_next_batch_start(
+    tmp_path: Path, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
 
     clock = [0.0]
     starts: list[float] = []
@@ -177,6 +189,7 @@ async def test_timeout_feedback_slows_next_batch_start(tmp_path: Path, url: str)
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     gate = PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0)
     async with Engine(settings, gate=gate) as engine:
+        no_browser(engine, monkeypatch)
         await engine.direct.close()
         engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
         for _ in range(2):
@@ -315,7 +328,9 @@ async def test_explicit_defaults_remain_bulk_caps() -> None:
         assert gate._limits("127.0.0.1")[0] == 1
 
 
-async def test_adapter_aliases_share_endpoint_retry_after(tmp_path: Path) -> None:
+async def test_adapter_aliases_share_endpoint_retry_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clock = [0.0]
     starts: list[float] = []
 
@@ -332,12 +347,23 @@ async def test_adapter_aliases_share_endpoint_retry_after(tmp_path: Path) -> Non
     async with Engine(settings, gate=gate) as engine:
         await engine.direct.close()
         engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
-        for host in ("www.npmjs.com", "npmjs.com"):
+        engine.endpoints = EndpointCooldown(clock=lambda: clock[0])
+        no_browser(engine, monkeypatch)
+
+        async def read(host: str, package: str = "synthetic") -> None:
             docs = await batch_scrape(
                 engine,
-                BatchRequest(urls=(f"https://{host}/package/synthetic",), cwd=str(tmp_path)),
+                BatchRequest(urls=(f"https://{host}/package/{package}",), cwd=str(tmp_path)),
                 settings,
             )
             assert docs[0].http_status == 429
+
+        await read("www.npmjs.com")
+        # The alias shares the endpoint: inside the Retry-After window it is not asked at
+        # all, and the page still reports the 429.
+        await read("npmjs.com")
+        assert starts == [0]
+        clock[0] = 12.0
+        await read("npmjs.com", "another")  # a page that is not in the document cache
     assert starts == [0, 12]
     assert gate._throttle.limits("registry.npmjs.org") == (1, 2)
