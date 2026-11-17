@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -27,17 +28,20 @@ from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.checks import passable, with_unlock_hint
 from hearth.engine.detect import network_kind
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.pass_use import PassUse
 from hearth.engine.resources import from_raw
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
+from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
@@ -69,8 +73,15 @@ class Engine:
         cache: DocumentCache | None = None,
         gate: Gatekeeper | None = None,
         fallback: FallbackProvider | None = None,
+        passes: PassStore | None = HOME_PASSES,
     ) -> None:
         self.settings = settings or Settings()
+        # Cookies a person's passed check left behind (`hearth unlock`); None disables them.
+        self.passes = PassUse(passes)
+        # Unlock opens real Chrome on macOS; a pass from it does not fit a headless reader.
+        self.unlock_available = (
+            sys.platform == "darwin" and self.settings.browser.mode != "headless"
+        )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self.gate = gate if gate is not None else PolicyGate(self.settings)
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
@@ -157,6 +168,8 @@ class Engine:
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
         cached = await self.cache.get(url, options) if reuse else None
+        if cached and passable(cached) and await self.passes.newer_than(url, cached.fetched_at):
+            cached = None  # the cached block predates a pass for this site; read with it
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
@@ -164,7 +177,8 @@ class Engine:
             and await self._fallback.can_reuse(cached, options)
         ):
             tier = "fallback" if cached.tier == "fallback" else "cache"
-            return ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
+            hinted = self._hint(cached, url, retry_on_block)
+            return ScrapeResult(hinted.model_copy(update={"cached": True, "tier": tier}))
         result = await self._ladder(url, options, budget.deadline, retry_on_block)
         document = await self._fallback.recover(
             reddit.explain_block(result.document),
@@ -182,6 +196,7 @@ class Engine:
         )
         if not options.screenshots:
             await self.cache.put(url, options, document)
+        document = self._hint(document, url, retry_on_block)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
             ScrapeResult(document)
@@ -248,7 +263,7 @@ class Engine:
                 return ScrapeResult(document, raw=raw)
         for attempt in range(2):
             try:
-                return await self._browser_scrape(url, options, deadline)
+                return await self._browser_scrape(url, options, deadline, use_passes=retry_on_block)
             except Error as exc:
                 if attempt or not any(
                     word in str(exc).lower() for word in ("has been closed", "crashed")
@@ -316,7 +331,7 @@ class Engine:
             )
 
     async def _browser_scrape(
-        self, url: str, options: ScrapeOptions, deadline: float
+        self, url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
     ) -> ScrapeResult:
         budget = current_budget.get()
         async with (
@@ -325,107 +340,119 @@ class Engine:
                 page, self.gate, url, budget=budget, proxy=proxy, abort=manager.abort
             ) as reader,
         ):
-            navigation_start = budget.active_s if budget else time.monotonic()
-            response = None
-            try:
-                response = await page.goto(
-                    url,
-                    wait_until="domcontentloaded",
-                    timeout=(
-                        0
-                        if budget and budget.exclude_queue
-                        else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
-                    ),
-                )
-            except Error as exc:
-                if reader.failure:
-                    raise reader.failure from exc
-                if reader.raw is None:
-                    raise
-            reader.navigation_done()
-            navigation_end = budget.active_s if budget else time.monotonic()
-            navigation_ms = int((navigation_end - navigation_start) * 1000)
-            if reader.raw:
-                document = await asyncio.to_thread(
-                    from_raw,
-                    reader.raw,
-                    deadline=request_deadline(deadline),
-                    first_page=options.first_page,
-                )
-                if document is not None:
-                    reader.observe(document)
-                    return ScrapeResult(
-                        document.model_copy(update={"tier": "browser"}), raw=reader.raw
-                    )
-                raise ValueError("HTML attachment cannot be rendered without a page navigation")
-            for attempt in range(2):
-                try:
-                    settled = await settle(
-                        page,
-                        self.settings.settle,
-                        deadline=request_deadline(deadline),
-                        wait_for=options.wait_for,
-                        mode=options.mode,
-                    )
-                    snapshot_start = time.monotonic()
-                    remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
-                    diagrams = await svg_labels(page, page.url, remaining_ms / 4)
-                    snapshot = await capture(
-                        page,
-                        url,
-                        response,
-                        seen_visible=settled.visible_nodes,
-                        observed_articles=settled.articles,
-                        diagrams=diagrams,
-                    )
-                    snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
-                    break
-                except Error as exc:
-                    # A client-side navigation can replace the DOM during settling (CSDN eval).
-                    if attempt or "Execution context was destroyed" not in str(exc):
-                        raise
-                    log.debug("Document navigated while settling; observing the replacement")
-                    await page.wait_for_load_state(
-                        "domcontentloaded",
-                        timeout=max(1, (request_deadline(deadline) - time.monotonic()) * 1000),
-                    )
+            # A pass was made from this machine's own address in real Chrome; a relayed or
+            # headless read would present it from elsewhere, so it is never sent there.
+            if use_passes and proxy is None and self.unlock_available:
+                used = await self.passes.apply(page.context, url)
+            else:
+                used = ()
+            result = await self._read_page(page, reader, url, options, deadline)
+            if used:
+                settled = await self.passes.settle(page.context, used, url, result.document)
+                result = replace(result, document=settled)
+            return result
+
+    async def _read_page(
+        self, page: Page, reader: BrowserFetch, url: str, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult:
+        budget = current_budget.get()
+        navigation_start = budget.active_s if budget else time.monotonic()
+        response = None
+        try:
+            response = await page.goto(
+                url,
+                wait_until="domcontentloaded",
+                timeout=(
+                    0
+                    if budget and budget.exclude_queue
+                    else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
+                ),
+            )
+        except Error as exc:
             if reader.failure:
-                raise reader.failure
-            if reader.response:
-                snapshot = await asyncio.to_thread(
-                    replace, snapshot, http_status=reader.response[0], headers=reader.response[1]
-                )
-            extraction_start = time.monotonic()
+                raise reader.failure from exc
+            if reader.raw is None:
+                raise
+        reader.navigation_done()
+        navigation_end = budget.active_s if budget else time.monotonic()
+        navigation_ms = int((navigation_end - navigation_start) * 1000)
+        if reader.raw:
             document = await asyncio.to_thread(
-                from_snapshot, snapshot, options, settled.elapsed_ms - settled.scroll_ms
+                from_raw,
+                reader.raw,
+                deadline=request_deadline(deadline),
+                first_page=options.first_page,
             )
-            extraction_ms = int((time.monotonic() - extraction_start) * 1000)
-            document = document.model_copy(
-                update={
-                    "diagnostics": document.diagnostics.model_copy(
-                        update={
-                            "navigation_ms": navigation_ms,
-                            "scroll_ms": settled.scroll_ms,
-                            "snapshot_ms": snapshot_ms,
-                            "extraction_ms": extraction_ms,
-                            "closed_child_targets": reader.closed_child_targets,
-                            "connected_ip_version": reader.connected_ip_version,
-                            "warnings": document.diagnostics.warnings
-                            + (
-                                ("virtualized_content_limit",) if settled.articles.truncated else ()
-                            ),
-                        }
-                    )
-                }
-            )
-            if options.screenshots:
-                budget_s = (request_deadline(deadline) - time.monotonic()) / 2
-                shots = await capture_shots(page, url, paths().home, budget_s)
-                document = document.model_copy(
-                    update={"markdown": document.markdown + render_shots(shots)}
+            if document is not None:
+                reader.observe(document)
+                return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
+            raise ValueError("HTML attachment cannot be rendered without a page navigation")
+        for attempt in range(2):
+            try:
+                settled = await settle(
+                    page,
+                    self.settings.settle,
+                    deadline=request_deadline(deadline),
+                    wait_for=options.wait_for,
+                    mode=options.mode,
                 )
-            reader.observe(document)
-            return ScrapeResult(document, snapshot)
+                snapshot_start = time.monotonic()
+                remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
+                diagrams = await svg_labels(page, page.url, remaining_ms / 4)
+                snapshot = await capture(
+                    page,
+                    url,
+                    response,
+                    seen_visible=settled.visible_nodes,
+                    observed_articles=settled.articles,
+                    diagrams=diagrams,
+                )
+                snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
+                break
+            except Error as exc:
+                # A client-side navigation can replace the DOM during settling (CSDN eval).
+                if attempt or "Execution context was destroyed" not in str(exc):
+                    raise
+                log.debug("Document navigated while settling; observing the replacement")
+                await page.wait_for_load_state(
+                    "domcontentloaded",
+                    timeout=max(1, (request_deadline(deadline) - time.monotonic()) * 1000),
+                )
+        if reader.failure:
+            raise reader.failure
+        if reader.response:
+            snapshot = await asyncio.to_thread(
+                replace, snapshot, http_status=reader.response[0], headers=reader.response[1]
+            )
+        extraction_start = time.monotonic()
+        document = await asyncio.to_thread(
+            from_snapshot, snapshot, options, settled.elapsed_ms - settled.scroll_ms
+        )
+        extraction_ms = int((time.monotonic() - extraction_start) * 1000)
+        document = document.model_copy(
+            update={
+                "diagnostics": document.diagnostics.model_copy(
+                    update={
+                        "navigation_ms": navigation_ms,
+                        "scroll_ms": settled.scroll_ms,
+                        "snapshot_ms": snapshot_ms,
+                        "extraction_ms": extraction_ms,
+                        "closed_child_targets": reader.closed_child_targets,
+                        "connected_ip_version": reader.connected_ip_version,
+                        "warnings": document.diagnostics.warnings
+                        + (("virtualized_content_limit",) if settled.articles.truncated else ()),
+                    }
+                )
+            }
+        )
+        if options.screenshots:
+            budget_s = (request_deadline(deadline) - time.monotonic()) / 2
+            shots = await capture_shots(page, url, paths().home, budget_s)
+            document = document.model_copy(
+                update={"markdown": document.markdown + render_shots(shots)}
+            )
+        reader.observe(document)
+        return ScrapeResult(document, snapshot)
 
     @asynccontextmanager
     async def _browser_page(
@@ -445,6 +472,12 @@ class Engine:
         else:
             async with self.browser.page() as page:
                 yield page, None, self.browser
+
+    def _hint(self, document: Document, url: str, retry_on_block: bool) -> Document:
+        # Added at read time, never cached: host policy can forbid unlock after a block.
+        if not retry_on_block or not self.unlock_available:
+            return document
+        return with_unlock_hint(document, url)
 
     @staticmethod
     def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:

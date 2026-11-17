@@ -100,7 +100,9 @@ async def test_cache_does_not_replace_repository_page_with_readme_view(
             engine.gate, transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
         )
 
-        async def browser(requested: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
+        async def browser(
+            requested: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+        ) -> ScrapeResult:
             return ScrapeResult(
                 Document(
                     url=requested,
