@@ -52,8 +52,15 @@ class QwenReranker:
             inputs = self._tokenizer(
                 prompts[start : start + batch], padding=True, return_tensors="pt"
             ).to(self._device)
-            logits = self._model(**inputs).logits[:, -1, :].float()
+            # Only the last position decides yes or no, so the vocabulary head runs on that
+            # one position. Scoring every position, and letting the MPS allocator keep each
+            # batch shape it has seen, grew the 4B model to 23 GB on the pilot.
+            hidden = self._model.model(**inputs).last_hidden_state[:, -1, :]
+            logits = self._model.lm_head(hidden).float()
             scores.extend((logits[:, self._yes] - logits[:, self._no]).cpu().tolist())
+            del inputs, hidden, logits
+            if self._device == "mps":
+                torch.mps.empty_cache()
         return scores
 
 

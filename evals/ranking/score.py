@@ -57,12 +57,29 @@ def bootstrap(deltas: list[float], rounds: int = 5000) -> tuple[float, float]:
     return means[int(rounds * 0.025)], means[int(rounds * 0.975)]
 
 
+def split_judgments(record: dict[str, dict[str, object]]) -> tuple[Grades, set[str]]:
+    """The grades of one query, and the pages whose outcome is unknown (see pool.volume_failure)."""
+    unknown = {url for url, item in record.items() if item.get("unknown")}
+    grades: Grades = {}
+    for url, item in record.items():
+        grade = item["grade"]
+        if url not in unknown and (grade is None or isinstance(grade, int)):
+            grades[url] = grade
+    return grades, unknown
+
+
 def load_judgments() -> dict[str, Grades]:
-    judged: dict[str, Grades] = {}
-    for path in (HOME / "judgments").glob("*.json"):
-        record = json.loads(path.read_text())
-        judged[path.stem] = {url: item["grade"] for url, item in record.items()}
-    return judged
+    return {
+        path.stem: split_judgments(json.loads(path.read_text()))[0]
+        for path in (HOME / "judgments").glob("*.json")
+    }
+
+
+def load_unknown() -> dict[str, set[str]]:
+    return {
+        path.stem: split_judgments(json.loads(path.read_text()))[1]
+        for path in (HOME / "judgments").glob("*.json")
+    }
 
 
 def main() -> int:
@@ -72,12 +89,12 @@ def main() -> int:
     parser.add_argument("--readable-only", action="store_true")
     parser.add_argument("--match", default="", help="only systems whose name contains this")
     args = parser.parse_args()
-    judged = load_judgments()
+    judged, unknown = load_judgments(), load_unknown()
     runs = {p.stem: json.loads(p.read_text()) for p in sorted((HOME / "runs").glob("*.json"))}
     base_run = runs[args.baseline]["run"]
     usable = sorted(
         q for q, grades in judged.items()
-        if q in base_run and all(url in grades for url, _ in base_run[q])
+        if q in base_run and all(url in grades or url in unknown[q] for url, _ in base_run[q])
     )  # fmt: skip
     print(f"{len(usable)} queries with a fully judged pool (of {len(base_run)} in the runs)")
     if not usable:
@@ -88,7 +105,7 @@ def main() -> int:
             continue
         for q in usable:
             if q in data["run"]:
-                urls = [url for url, _ in data["run"][q]]
+                urls = [url for url, _ in data["run"][q] if url not in unknown[q]]
                 scores[name][q] = metrics(urls, judged[q], args.readable_only)
     groups = {"all": usable}
     if args.by_category:

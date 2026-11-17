@@ -18,7 +18,15 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.ranking.pool import HOME, Pool, index_of, load_pool, page_path, settled
+from evals.ranking.pool import (
+    HOME,
+    Pool,
+    index_of,
+    load_pool,
+    page_path,
+    settled,
+    volume_failure,
+)
 
 BATCH = 10
 HEAD_CHARS, WINDOW_CHARS, WINDOWS = 1500, 900, 3
@@ -124,18 +132,39 @@ def ask(model: str, prompt: str) -> dict[int, dict[str, object]]:
     return {int(item["id"]): item for item in grades if int(item["grade"]) in (0, 1, 2, 3)}
 
 
+def unreadable_entry(page: dict[str, object]) -> dict[str, object] | None:
+    """The judgment of a page hearth could not read, or None when it could.
+
+    A dead page is graded like a useless one. A page that failed only because of this
+    eval's volume is marked unknown, and scoring leaves it out.
+    """
+    words = page.get("words")
+    if page.get("status") == "ok" and isinstance(words, int) and words >= MIN_WORDS:
+        return None
+    entry: dict[str, object] = {"readable": False, "status": page.get("status"), "grade": None}
+    if volume_failure(page):
+        entry["unknown"] = True
+    return entry
+
+
 def judge_query(pool: Pool, model: str) -> tuple[str, int, int]:
     path = HOME / "judgments" / f"{pool.id}.json"
     record: dict[str, dict[str, object]] = json.loads(path.read_text()) if path.exists() else {}
     todo: list[tuple[str, str]] = []
     for candidate in pool.candidates:
-        if candidate.url in record or not page_path(candidate.url).exists():
+        if not page_path(candidate.url).exists():
             continue
+        known = record.get(candidate.url)
+        if known and known.get("readable"):
+            continue
+        # An unreadable entry is derived again each run: the page may have been read since.
+        record.pop(candidate.url, None)
         page = json.loads(page_path(candidate.url).read_text())
         if not settled(page):
             continue  # a timeout or rate limit: wait for the page to be read again
-        if page["status"] != "ok" or (page.get("words") or 0) < MIN_WORDS:
-            record[candidate.url] = {"readable": False, "status": page["status"], "grade": None}
+        dead = unreadable_entry(page)
+        if dead is not None:
+            record[candidate.url] = dead
             continue
         title = page.get("title") or candidate.title
         todo.append(

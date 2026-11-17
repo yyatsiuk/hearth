@@ -18,7 +18,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
-from evals.ranking.pool import HOME, index_of, load_pool, page_path, settled
+from evals.ranking.pool import HOME, index_of, load_pool, page_path, settled, volume_failure
 
 KEEP_CHARS = 60_000
 RETRY_GAP_S = 5.0
@@ -71,6 +71,12 @@ def main() -> int:
     parser.add_argument("--max-index", type=int, default=30, help="queries numbered up to this")
     parser.add_argument("--hearth", default="hearth")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--retry-unknown",
+        action="store_true",
+        help="read again the pages that failed only because of the eval's volume (quota, 429, "
+        "timeout), however often they were tried; for a quiet machine or the day after",
+    )
     args = parser.parse_args()
     (HOME / "pages").mkdir(parents=True, exist_ok=True)
     urls: dict[str, None] = {}
@@ -85,8 +91,10 @@ def main() -> int:
             stored = page_path(candidate.url)
             if not stored.exists():
                 urls[candidate.url] = None
-            elif not settled(json.loads(stored.read_text())):
-                again[candidate.url] = None
+            else:
+                page = json.loads(stored.read_text())
+                if not settled(page) or (args.retry_unknown and volume_failure(page)):
+                    again[candidate.url] = None
     print(f"{len(urls)} pages to read, {len(again)} to read again", flush=True)
 
     def work(url: str) -> str:

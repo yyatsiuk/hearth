@@ -50,6 +50,24 @@ def settled(page: dict[str, object]) -> bool:
     return not transient(page) or (isinstance(attempts, int) and attempts >= MAX_ATTEMPTS)
 
 
+def volume_failure(page: dict[str, object]) -> bool:
+    """A failure caused by how many pages this eval reads, not by the page itself.
+
+    Stack Exchange allows an anonymous client 300 API calls a day, arXiv and GitHub answer
+    429 to a burst, and a loaded machine times out. A person running one search meets none
+    of these, so such a page is unknown, not dead: it is left out of the pools instead of
+    being graded 0. Measured on the pilot: 48 of 275 "unreadable" pages were of this kind.
+    """
+    block = page.get("block")
+    kind = block.get("kind") if isinstance(block, dict) else None
+    error = str(page.get("error") or "")
+    if page.get("status") == "blocked":
+        return kind in _TRANSIENT_BLOCKS
+    if page.get("status") != "error":
+        return False
+    return error.startswith("Adapter ") or error == "timeout"
+
+
 @dataclass(frozen=True)
 class Candidate:
     url: str

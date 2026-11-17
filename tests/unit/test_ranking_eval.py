@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from evals.ranking.collect import plain, sent, wanted
-from evals.ranking.judge import excerpt
+from evals.ranking.judge import excerpt, unreadable_entry
 from evals.ranking.pool import (
     current_score,
     load_pool,
@@ -15,8 +15,9 @@ from evals.ranking.pool import (
     text_of,
     transient,
     url_words,
+    volume_failure,
 )
-from evals.ranking.score import metrics, ndcg, reciprocal_rank
+from evals.ranking.score import metrics, ndcg, reciprocal_rank, split_judgments
 
 
 def result(url: str, title: str = "t", snippet: str = "s") -> dict[str, object]:
@@ -179,3 +180,46 @@ def test_duckduckgo_gets_the_plain_words_of_a_query_that_uses_search_syntax() ->
         assert wanted("duckduckgo plain", query) and not wanted("duckduckgo web", query)
         assert wanted("yandex", query)
     assert wanted("duckduckgo web", "plain query") and not wanted("duckduckgo plain", "plain query")
+
+
+def test_a_failure_caused_by_the_eval_volume_is_unknown_not_dead() -> None:
+    quota = {"status": "error", "error": "Adapter endpoint returned HTTP 400", "attempts": 3}
+    slow_api = {"status": "error", "error": "Adapter timeout", "block": {"kind": "timeout"}}
+    limited = {"status": "blocked", "block": {"kind": "http_429"}, "attempts": 3}
+    timed_out = {"status": "error", "error": "timeout", "block": {"kind": "timeout"}}
+    for page in (quota, slow_api, limited, timed_out):
+        assert volume_failure(page)
+    gone = {"status": "not_found", "block": {"kind": "http_404"}}
+    wall = {"status": "blocked", "block": {"kind": "cloudflare_challenge"}}
+    too_big = {"status": "error", "error": "Response exceeds size cap of 52428800 bytes"}
+    broken_pdf = {"status": "error", "error": "PDF parsing timed out", "block": {"kind": "timeout"}}
+    for page in (gone, wall, too_big, broken_pdf, {"status": "ok", "words": 900}):
+        assert not volume_failure(page)
+
+
+def test_unreadable_entries_say_whether_the_page_is_dead_or_unknown() -> None:
+    assert unreadable_entry({"status": "not_found", "block": {"kind": "http_404"}}) == {
+        "readable": False,
+        "status": "not_found",
+        "grade": None,
+    }
+    quota = unreadable_entry({"status": "error", "error": "Adapter endpoint returned HTTP 400"})
+    assert quota == {"readable": False, "status": "error", "grade": None, "unknown": True}
+    assert unreadable_entry({"status": "ok", "words": 900}) is None
+    assert unreadable_entry({"status": "ok", "words": 3}) is not None
+
+
+def test_unknown_pages_are_left_out_of_every_order_and_of_the_ideal() -> None:
+    record = {
+        "https://a.example/": {"readable": True, "grade": 3},
+        "https://b.example/": {
+            "readable": False,
+            "status": "error",
+            "grade": None,
+            "unknown": True,
+        },
+        "https://c.example/": {"readable": False, "status": "not_found", "grade": None},
+    }
+    grades, unknown = split_judgments(record)
+    assert grades == {"https://a.example/": 3, "https://c.example/": None}
+    assert unknown == {"https://b.example/"}
