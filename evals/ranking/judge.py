@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import subprocess
@@ -103,10 +104,29 @@ def excerpt(markdown: str, query: str) -> str:
     return "\n".join(parts).strip()
 
 
+def model_command(environ: dict[str, str]) -> str:
+    """The Claude Code to grade with.
+
+    Inside the desktop app `claude` on PATH can be an older install that does not know the
+    grading model (2026-11-17: 2.1.44 answered "does not support this model"); the app
+    names its own in CLAUDE_CODE_EXECPATH. HEARTH_JUDGE_CLAUDE overrides both.
+    """
+    return environ.get("HEARTH_JUDGE_CLAUDE") or environ.get("CLAUDE_CODE_EXECPATH") or "claude"
+
+
+def clean_env(environ: dict[str, str]) -> dict[str, str]:
+    """The environment without a surrounding Claude Code session's variables.
+
+    A grading call is an independent print-mode run. Started from inside a session it
+    inherits the session's marker and is refused as a nested session.
+    """
+    return {name: value for name, value in environ.items() if not name.startswith("CLAUDE")}
+
+
 def ask(model: str, prompt: str) -> dict[int, dict[str, object]]:
     done = subprocess.run(
         [
-            "claude",
+            model_command(dict(os.environ)),
             "-p",
             "--model",
             model,
@@ -127,8 +147,18 @@ def ask(model: str, prompt: str) -> dict[int, dict[str, object]]:
         text=True,
         timeout=600,
         check=False,
+        env=clean_env(dict(os.environ)),
     )
-    text = str(json.loads(done.stdout)["result"]).strip()
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError as exc:
+        said = " ".join((done.stderr or done.stdout).split())[:200]
+        raise ValueError(
+            f"the model command gave no JSON (exit {done.returncode}): {said}"
+        ) from exc
+    if answer.get("is_error"):
+        raise ValueError(f"the model command failed: {str(answer.get('result'))[:200]}")
+    text = str(answer["result"]).strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
     grades = json.loads(text)["grades"]
     return {int(item["id"]): item for item in grades if int(item["grade"]) in (0, 1, 2, 3)}
@@ -184,7 +214,14 @@ def judge_query(pool: Pool, model: str) -> tuple[str, int, int]:
         pages = "\n\n".join(f"=== PAGE {i} ===\n{text}" for i, (_, text) in enumerate(batch, 1))
         try:
             grades = ask(model, f"QUERY: {pool.query}\n\n{pages}")
-        except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
+            # Said, not only counted: a whole collection once went ungraded for 25 minutes
+            # behind a quiet failure count.
+            print(
+                f"{pool.id}: grading failed: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
             failed += len(batch)
             continue
         for i, (url, _) in enumerate(batch, 1):
@@ -218,10 +255,13 @@ def main() -> int:
         if args.min_index <= index_of(path.stem) <= args.max_index
         and (not args.only or path.stem in args.only)
     ]
+    total_failed = 0
     with ThreadPoolExecutor(args.workers) as executor:
         for query_id, judged, failed in executor.map(lambda p: judge_query(p, args.model), pools):
+            total_failed += failed
             print(f"{query_id}: {judged} recorded, {failed} failed", flush=True)
-    return 0
+    print(f"grading pass finished: {len(pools)} queries, {total_failed} results failed", flush=True)
+    return 1 if total_failed else 0
 
 
 if __name__ == "__main__":

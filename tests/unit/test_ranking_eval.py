@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from evals.ranking.collect import plain, sent, wanted
-from evals.ranking.judge import excerpt, unreadable_entry
+from evals.ranking.judge import clean_env, excerpt, model_command, unreadable_entry
 from evals.ranking.pool import (
     current_score,
     graded,
@@ -274,3 +274,18 @@ def test_a_copy_read_instead_of_the_page_counts_as_the_page_itself() -> None:
     assert entry is not None and entry["readable"] is False and entry["grade"] is None
     assert "unknown" not in entry  # dead, not a failure of this eval's volume
     assert is_copy(copy) and is_copy({"warnings": ["open_copy"]}) and not is_copy(live)
+
+
+def test_the_grader_runs_outside_the_session_that_started_it_with_a_current_claude() -> None:
+    inside = {
+        "PATH": "/bin",
+        "CLAUDECODE": "1",
+        "CLAUDE_CODE_EXECPATH": "/app/claude",
+        "HOME": "/h",
+    }
+    # The session's marker would have the call refused as a nested session.
+    assert clean_env(inside) == {"PATH": "/bin", "HOME": "/h"}
+    # The app's own Claude Code before whatever `claude` is on PATH; an override before both.
+    assert model_command(inside) == "/app/claude"
+    assert model_command({**inside, "HEARTH_JUDGE_CLAUDE": "/mine"}) == "/mine"
+    assert model_command({"PATH": "/bin"}) == "claude"
