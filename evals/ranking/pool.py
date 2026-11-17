@@ -40,6 +40,27 @@ def held_out(query_id: str) -> bool:
     return int.from_bytes(digest[:4], "big") % HOLDOUT_ONE_IN == 0
 
 
+# Private training queries numbered from here were collected for volume: one result in two
+# is read and graded. On the held-out queries a model trained with 20 random results of
+# about 41 graded per query scored no worse than one trained with all of them (2026-11-17,
+# nDCG@10: nothing read +0.010 [+0.002, +0.018], first ten read +0.004 [-0.005, +0.012]).
+# Held-out queries keep every result: they are scored, and a score needs the whole pool.
+SAMPLED_FROM = 301
+_SAMPLE_SALT = "hearth-ranker-sample-1"
+
+
+def graded(query_id: str, url: str) -> bool:
+    """Whether this result of this query is read and graded.
+
+    Decided result by result, so an engine list that arrives later changes nothing that
+    was already decided.
+    """
+    if query_id.startswith("pub") or index_of(query_id) < SAMPLED_FROM or held_out(query_id):
+        return True
+    digest = hashlib.sha256(f"{_SAMPLE_SALT}:{query_id}:{url}".encode()).digest()
+    return digest[0] % 2 == 0
+
+
 MAX_ATTEMPTS = 3
 _TRANSIENT_ERRORS = ("timeout", "network")
 _TRANSIENT_BLOCKS = ("http_429", "rate_limited")

@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from evals.ranking.pool import (
     HOME,
     Pool,
+    graded,
     index_of,
     load_pool,
     page_path,
@@ -152,7 +153,7 @@ def judge_query(pool: Pool, model: str) -> tuple[str, int, int]:
     record: dict[str, dict[str, object]] = json.loads(path.read_text()) if path.exists() else {}
     todo: list[tuple[str, str]] = []
     for candidate in pool.candidates:
-        if not page_path(candidate.url).exists():
+        if not graded(pool.id, candidate.url) or not page_path(candidate.url).exists():
             continue
         known = record.get(candidate.url)
         if known and known.get("readable"):
@@ -200,6 +201,7 @@ def judge_query(pool: Pool, model: str) -> tuple[str, int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--max-index", type=int, default=30)
+    parser.add_argument("--min-index", type=int, default=0)
     parser.add_argument("--model", default="claude-opus-5-5")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--only", nargs="*", default=[])
@@ -210,7 +212,8 @@ def main() -> int:
         # variant be scored against the same judged set.
         load_pool(path, plain_fallback=True)
         for path in sorted((HOME / "candidates").glob("*.json"))
-        if index_of(path.stem) <= args.max_index and (not args.only or path.stem in args.only)
+        if args.min_index <= index_of(path.stem) <= args.max_index
+        and (not args.only or path.stem in args.only)
     ]
     with ThreadPoolExecutor(args.workers) as executor:
         for query_id, judged, failed in executor.map(lambda p: judge_query(p, args.model), pools):

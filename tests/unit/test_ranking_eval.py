@@ -8,6 +8,7 @@ from evals.ranking.collect import plain, sent, wanted
 from evals.ranking.judge import excerpt, unreadable_entry
 from evals.ranking.pool import (
     current_score,
+    graded,
     held_out,
     load_pool,
     ordered,
@@ -240,3 +241,23 @@ def test_the_holdout_is_fixed_by_the_query_id_and_holds_only_private_queries() -
         False,
         True,
     ]
+
+
+def test_only_new_training_queries_are_graded_on_one_result_in_two() -> None:
+    urls = [f"https://example.org/page/{number}" for number in range(400)]
+    new = [f"prv-{number}" for number in range(301, 400)]
+    training = next(query for query in new if not held_out(query))
+    held = next(query for query in new if held_out(query))
+    # Public queries, the first private ones and every held-out query keep all their results.
+    for query in ("pub-010", "prv-150", held):
+        assert all(graded(query, url) for url in urls)
+    kept = [url for url in urls if graded(training, url)]
+    assert 160 <= len(kept) <= 240
+    # Decided result by result: a list that arrives later changes nothing already decided.
+    assert kept == [url for url in reversed(urls) if graded(training, url)][::-1]
+    assert [graded(training, url) for url in urls[:3]] == [
+        graded(training, url) for url in urls[:3]
+    ]
+    # Another query draws another half.
+    other = next(query for query in new if not held_out(query) and query != training)
+    assert kept != [url for url in urls if graded(other, url)]

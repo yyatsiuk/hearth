@@ -18,7 +18,15 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
-from evals.ranking.pool import HOME, index_of, load_pool, page_path, settled, volume_failure
+from evals.ranking.pool import (
+    HOME,
+    graded,
+    index_of,
+    load_pool,
+    page_path,
+    settled,
+    volume_failure,
+)
 
 KEEP_CHARS = 60_000
 RETRY_GAP_S = 5.0
@@ -69,6 +77,14 @@ def fetch(hearth: str, url: str) -> dict[str, object] | None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--max-index", type=int, default=30, help="queries numbered up to this")
+    parser.add_argument("--min-index", type=int, default=0, help="queries numbered from this")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="read at most this many new pages, then stop; a chain of short runs can pause "
+        "between them when the machine is needed for something else",
+    )
     parser.add_argument("--hearth", default="hearth")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument(
@@ -94,9 +110,11 @@ def main() -> int:
         reverse=args.reverse,
     )
     for path in paths:
-        if index_of(path.stem) > args.max_index:
+        if not args.min_index <= index_of(path.stem) <= args.max_index:
             continue
         for candidate in load_pool(path, plain_fallback=True).candidates:
+            if not graded(path.stem, candidate.url):
+                continue
             stored = page_path(candidate.url)
             if not stored.exists():
                 urls[candidate.url] = None
@@ -105,6 +123,10 @@ def main() -> int:
                 if not settled(page) or (args.retry_unknown and volume_failure(page)):
                     again[candidate.url] = None
     print(f"{len(urls)} pages to read, {len(again)} to read again", flush=True)
+    if args.limit and len(urls) > args.limit:
+        urls = dict.fromkeys(list(urls)[: args.limit])
+        again = {}  # retries wait for the run that has no new page left
+        print(f"reading the first {args.limit} of them in this run", flush=True)
 
     def work(url: str, *, first: bool = False) -> str:
         stored = page_path(url)
