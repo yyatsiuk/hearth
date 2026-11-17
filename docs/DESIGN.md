@@ -600,7 +600,16 @@ with a suggestion that names the config keys. Measured on 2026-11-14: the render
 shows "Prove your humanity", and `www`, `old` and `api` `.json` routes return 403 to an
 honest user agent.
 
-When an adapter's endpoint fails, the router falls back to the browser tier.
+When an adapter's endpoint fails for a reason about the endpoint rather than the page
+(any HTTP status other than 404 or 410, a timeout, a network error, or a payload the
+adapter cannot parse), the router continues down the ladder (direct, then browser) within
+what is left of the request deadline. An `ok` page from those tiers is returned with the
+warning `site_api_unavailable`. Any other outcome returns the adapter's own failure
+document, because it is the more accurate report: an anonymous API quota that ran out
+(GitHub allows 60 requests an hour, Stack Exchange 300 a day) says when to retry, while
+the fallback on Stack Exchange ends at the challenge it serves an automated browser
+(decision 8). A 404 or 410 from the endpoint is the site's answer about the page; it is
+returned as `not_found` with no second read.
 
 Hugging Face: the rendered card keeps the licence and paper tags inside buttons, which
 the reader drops as controls, and a dataset page opens with rows of its viewer (45,000

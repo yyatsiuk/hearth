@@ -1,8 +1,11 @@
 # Public adapters
 
-The router tries these public APIs before rendering the original URL. An unavailable,
-malformed, rate-limited or blocked endpoint returns its own failure as an adapter document.
-URLs the adapter cannot represent faithfully continue to the browser. Adapter inputs are
+The router tries these public APIs before rendering the original URL. When an endpoint
+is unavailable, malformed, rate-limited or blocked, the router reads the page through the
+direct and browser tiers; an `ok` page is returned with the warning `site_api_unavailable`,
+anything else returns the endpoint's own failure as an adapter document. A 404 or 410
+from the endpoint is final (`not_found`). URLs the adapter cannot represent faithfully
+continue to the browser. Adapter inputs are
 retained as `AdapterCapture` values for offline parser evaluation.
 
 - Reddit: application-only OAuth with optional `[adapters.reddit]` `client_id` and

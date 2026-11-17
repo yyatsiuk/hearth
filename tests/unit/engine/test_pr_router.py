@@ -40,7 +40,7 @@ async def test_engine_cancellation_propagates(monkeypatch: pytest.MonkeyPatch) -
             await engine.scrape("https://example.com/page")
 
 
-async def test_adapter_endpoint_failure_is_reported_without_browser_fallback(
+async def test_adapter_endpoint_failure_is_kept_when_the_page_read_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     launched = False
@@ -50,7 +50,7 @@ async def test_adapter_endpoint_failure_is_reported_without_browser_fallback(
         async def launch() -> None:
             nonlocal launched
             launched = True
-            raise RuntimeError("Browser should not hide adapter failure")
+            raise RuntimeError("Browser failure must not hide the adapter failure")
 
         monkeypatch.setattr(engine.browser, "_launch", launch)
         await engine.direct.close()
@@ -61,7 +61,7 @@ async def test_adapter_endpoint_failure_is_reported_without_browser_fallback(
             ),
         )
         result = await engine.scrape("https://www.npmjs.com/package/example")
-    assert not launched
+    assert launched
     assert result.status == "blocked" and result.tier == "adapter"
     assert result.http_status == 429
     assert result.block and "60" in result.block.evidence
