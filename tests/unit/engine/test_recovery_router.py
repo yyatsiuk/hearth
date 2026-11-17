@@ -22,7 +22,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.ports import Admission
-from hearth.request_context import Job, request_scope
+from hearth.request_context import Job, live_only, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
@@ -447,15 +447,23 @@ async def test_a_paper_without_an_open_copy_goes_to_the_archive(
     assert "open_copy" not in result.diagnostics.warnings
 
 
-@pytest.mark.parametrize("job", ["crawl", "eval", "search"])
-async def test_crawls_evals_and_search_ordering_read_only_the_live_site(
+@pytest.mark.parametrize("job", ["crawl", "eval"])
+async def test_crawls_and_evals_read_only_the_live_site(
     job: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A crawl mirrors the live site and an eval measures the reader; a copy would mislead
-    # both. A deep search reads pages only to order them, within seconds.
+    # A crawl mirrors the live site and an eval measures the reader; a copy would mislead both.
     services = Services(captures={PAGE: RECENT})
     browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
     with request_scope(job):
+        result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_a_read_marked_live_only_takes_no_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A deep search reads pages only to order them, within seconds (hearth.search.deep).
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    with live_only():
         result = await _scrape(monkeypatch, PAGE, services, browser)
     assert result.status == "blocked" and services.requests == []
 

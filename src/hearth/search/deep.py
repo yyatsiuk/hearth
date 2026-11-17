@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.request_context import request_scope
+from hearth.request_context import live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
 
 logger = logging.getLogger(__name__)
@@ -26,10 +26,10 @@ async def read_pages(
 ) -> dict[str, Document]:
     """The documents that came back within `timeout_s`, by URL."""
     options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
-    # A task keeps the job it was created under. Marked as search reads, these skip the
+    # A task keeps the context it was created under. Marked live only, these skip the
     # engine's archive and open-copy routes: a copy would send every blocked result of
     # every deep search to the archive, and it is read after the deadline these reads share.
-    with request_scope("search"):
+    with live_only():
         tasks = {url: asyncio.create_task(engine.scrape(url, options)) for url in urls}
     if not tasks:
         return {}

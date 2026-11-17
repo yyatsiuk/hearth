@@ -10,7 +10,8 @@ import pytest
 
 import hearth.search as search_module
 from hearth.cache import SQLiteCache
-from hearth.config import SearchSettings
+from hearth.config import PolicySettings, SearchSettings, Settings
+from hearth.daemon.documents import AdmittedEngine
 from hearth.models import (
     BlockInfo,
     DocStats,
@@ -22,7 +23,8 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.output import render_search
-from hearth.request_context import current_job
+from hearth.policy import PolicyGate
+from hearth.request_context import copies_allowed, current_job
 from hearth.search import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
@@ -372,13 +374,19 @@ async def test_max_results_cuts_after_ordering_so_a_good_page_can_move_in() -> N
 async def test_pages_read_to_order_a_search_are_marked_as_such() -> None:
     # The engine skips its archive and open-copy routes for these reads: a copy would send
     # every blocked result of every deep search to the archive and outlast the deadline.
-    seen: list[str] = []
+    seen: list[tuple[str, bool]] = []
 
-    class Engine:
+    class Inner:
         async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
-            seen.append(current_job.get())
+            seen.append((current_job.get(), copies_allowed.get()))
             return Document(url=url, final_url=url, status="ok", fetched_at=datetime.now(UTC))
 
-    await read_pages(Engine(), ["https://example.org/a", "https://example.org/b"], 1.0)
-    assert seen == ["search", "search"]
-    assert current_job.get() == "scrape"  # the scope ends with the reads
+    # Through the daemon's own admission, routing included: a first version marked these
+    # reads with a new job kind, which the routing settings have no route for, and every
+    # deep read failed while a fake engine passed the test.
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    engine = AdmittedEngine(Inner(), PolicyGate(settings))
+    read = await read_pages(engine, ["http://127.0.0.1/a", "http://127.0.0.1/b"], 5.0)
+    assert sorted(read) == ["http://127.0.0.1/a", "http://127.0.0.1/b"]
+    assert seen == [("scrape", False), ("scrape", False)]
+    assert copies_allowed.get() is True  # the mark ends with the reads
