@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from hearth.config import Settings
@@ -24,11 +25,14 @@ from hearth.engine.adapters import (
     stackexchange,
 )
 from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.adapters.cooldown import EndpointCooldown, endpoint_host
 from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.request_budget import request_deadline
+from hearth.request_budget import current_budget, request_deadline
+
+STACK_API = "api.stackexchange.com"
 
 
 class _MoreData(BaseModel):
@@ -69,9 +73,11 @@ class FetchContext:
         browser: Callable[[str], Awaitable[RawResource]],
         settings: Settings,
         deadline: float,
+        cooldown: EndpointCooldown | None = None,
     ) -> None:
         self.url, self.direct, self.gate = url, direct, gate
         self.browser, self.settings, self._deadline = browser, settings, deadline
+        self.cooldown = cooldown if cooldown is not None else EndpointCooldown()
         self.resources: list[RawResource] = []
 
     @property
@@ -81,7 +87,24 @@ class FetchContext:
     async def fetch(
         self, url: str, *, browser: bool = False, headers: Mapping[str, str] | None = None
     ) -> RawResource:
-        resource = await self._fetch(url, browser, headers)
+        host = endpoint_host(url)
+        remembered = self.cooldown.remembered(host)
+        if isinstance(remembered, RawResource):
+            raise AdapterEndpointError(remembered)
+        if remembered is not None:
+            # A new exception for each page: one instance must not be raised in several tasks.
+            raise type(remembered)(*remembered.args)
+        try:
+            resource = await self._fetch(url, browser, headers)
+        except (httpx.TimeoutException, TimeoutError):
+            self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
+            raise
+        except asyncio.CancelledError:
+            # The request deadline ran out while this endpoint had not answered.
+            if (budget := current_budget.get()) is not None and budget.expired:
+                self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
+            raise
+        self.cooldown.answered(resource)
         # Stack Exchange keys are request-only, never part of replay artifacts.
         resource = replace(
             resource, url=_without_key(resource.url), final_url=_without_key(resource.final_url)
@@ -168,13 +191,13 @@ async def _stack(ctx: FetchContext, match: tuple[str, str]) -> str:
         post_ids.extend(entry.answer_id for entry in envelope.items if entry.answer_id)
         if not envelope.has_more:
             if envelope.quota_remaining == 0 and post_ids:
-                raise ValueError("Stack Exchange quota exhausted before comments arrived")
+                raise _stack_exhausted(ctx, "comments", envelope)
             if envelope.backoff:
                 await asyncio.sleep(envelope.backoff)
             await _stack_comments(ctx, post_ids, query)
             return "stackexchange"
         if envelope.quota_remaining == 0:
-            raise ValueError("Stack Exchange quota exhausted before all answers arrived")
+            raise _stack_exhausted(ctx, "all answers", envelope)
         if envelope.backoff:
             await asyncio.sleep(envelope.backoff)
     raise ValueError("Stack Exchange pagination limit reached")
@@ -193,13 +216,20 @@ async def _stack_comments(ctx: FetchContext, post_ids: list[int], query: str) ->
             )
             more = envelope.has_more or start + 100 < len(post_ids)
             if envelope.quota_remaining == 0 and more:
-                raise ValueError("Stack Exchange quota exhausted before comments arrived")
+                raise _stack_exhausted(ctx, "comments", envelope)
             if envelope.backoff and more:
                 await asyncio.sleep(envelope.backoff)
             if not envelope.has_more:
                 break
         else:
             raise ValueError("Stack Exchange comment pagination limit reached")
+
+
+def _stack_exhausted(
+    ctx: FetchContext, missing: str, envelope: stackexchange.Envelope
+) -> Exception:
+    error = ValueError(f"Stack Exchange quota exhausted before {missing} arrived")
+    return ctx.cooldown.exhausted(STACK_API, error, envelope.backoff or None)
 
 
 def _github_headers(ctx: FetchContext) -> Mapping[str, str]:
