@@ -143,6 +143,11 @@ class RecoverySettings(_Section):
     # How old an archived copy of a page that is only blocked may be. A gone page takes a
     # copy of any age: nothing newer exists.
     archive_max_age_days: int = Field(default=730, ge=1)
+    # Time a route has after the page itself failed, even when that read used up the
+    # request deadline: a Cloudflare challenge is waited out for up to 15 s, and on
+    # 2026-11-17 blocked reads took 24-40 s of a 30 s deadline under load. A blocked
+    # page can therefore take this much longer to answer.
+    min_time_s: float = Field(default=20.0, ge=0, le=60)
 
 
 class Settings(BaseSettings):

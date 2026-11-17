@@ -6,9 +6,10 @@ what they read instead, and any failure of the route returns the original result
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from hearth.config import RecoverySettings
 from hearth.engine.recovery import wayback, works
@@ -23,6 +24,53 @@ Read = Callable[[str], Awaitable[Document]]
 
 # Transient refusals: the page itself is likely readable again soon.
 _TRANSIENT = frozenset({"rate_limited", "http_429"})
+# Query parameters that may carry a credential (signed S3 links, tokens, API keys). A URL
+# with one is never sent to a third party: the walls eval holds signed S3 links.
+_SECRET = re.compile(r"sig|token|key|secret|pass|auth|credential|session|x-amz-|x-goog-", re.I)
+# Names that only resolve inside a private network (RFC 6762, RFC 8375, ICANN's .internal
+# and common private-use names). Off that network they fail DNS like a dead site.
+_PRIVATE_SUFFIXES = frozenset(
+    {
+        "local",
+        "localhost",
+        "internal",
+        "intranet",
+        "lan",
+        "home",
+        "corp",
+        "private",
+        "test",
+        "example",
+        "invalid",
+        "onion",
+        "arpa",
+        "localdomain",
+        "home.arpa",
+    }
+)
+
+
+def secret_free(url: str) -> bool:
+    """False when the URL carries user info or a parameter that may be a credential."""
+    parts = urlsplit(url)
+    if parts.username or parts.password:
+        return False
+    return not any(_SECRET.search(name) for name, _ in parse_qsl(parts.query))
+
+
+def public_name(host: str) -> bool:
+    """A host name that could belong to the public web; an address or a private name cannot."""
+    labels = host.lower().rstrip(".").split(".")
+    return (
+        len(labels) >= 2
+        and labels[-1].isalpha()
+        and labels[-1] not in _PRIVATE_SUFFIXES
+        and ".".join(labels[-2:]) not in _PRIVATE_SUFFIXES
+    )
+
+
+def gone_by_dns(document: Document) -> bool:
+    return document.status == "error" and bool(document.block and document.block.kind == "dns")
 
 
 def _blocked(document: Document) -> bool:
@@ -31,8 +79,7 @@ def _blocked(document: Document) -> bool:
 
 
 def _gone(document: Document) -> bool:
-    kind = document.block.kind if document.block else ""
-    return document.status == "not_found" or (document.status == "error" and kind == "dns")
+    return document.status == "not_found" or gone_by_dns(document)
 
 
 def original_state(document: Document) -> str:

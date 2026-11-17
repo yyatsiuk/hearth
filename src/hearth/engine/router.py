@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
@@ -40,7 +41,7 @@ from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
-from hearth.ports import DocumentCache, Gatekeeper
+from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import current_job
 
@@ -231,12 +232,19 @@ class Engine:
     ) -> ScrapeResult:
         """Read an open or archived copy instead; any failure of the route keeps `failed`."""
         settings = self.settings.recovery
-        if not recovery.eligible(failed.document, settings):
+        # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
+        if current_job.get() in {"crawl", "eval"} or not recovery.eligible(
+            failed.document, settings
+        ):
             return failed
         admission = await self.gate.allows(url)
         # A host rule against second attempts or fallbacks covers copies from elsewhere too.
         if not (admission.allowed and admission.retry_on_block and admission.fallback):
             return failed
+        if not await self._may_disclose(url, failed.document):
+            return failed
+        if (budget := current_budget.get()) is not None:
+            budget.extend_to(settings.min_time_s + RECOVERY_MARGIN_S)
         ends = request_deadline(deadline) - RECOVERY_MARGIN_S
         if ends <= time.monotonic():
             return failed
@@ -261,6 +269,23 @@ class Engine:
             return failed
         # The copy's snapshot cannot replay as the original page, so no artifacts travel.
         return failed if found is None else ScrapeResult(found)
+
+    async def _may_disclose(self, url: str, failed: Document) -> bool:
+        """Whether `url` may be sent to OpenAlex or the Internet Archive.
+
+        The same rule as the paid fallback: only public addresses, judged by the production
+        gate (a test double without that judgement never discloses). A host that no longer
+        resolves cannot be shown public, so its name must be one the public web could hold.
+        """
+        if not recovery.secret_free(url):
+            return False
+        judge = getattr(self.gate, "allows_fallback", None)
+        if judge is None:
+            return False
+        if recovery.gone_by_dns(failed):
+            return recovery.public_name(urlsplit(url).hostname or "")
+        verdict: Admission = await judge(url)
+        return verdict.allowed
 
     async def _ladder(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool

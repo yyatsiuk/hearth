@@ -22,6 +22,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.ports import Admission
+from hearth.request_context import Job, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
@@ -135,7 +136,19 @@ class StoreCache:
         self.puts.append(document)
 
 
-class RestrictedGate(SchemeGate):
+class PublicGate(SchemeGate):
+    """Admits URLs and, like the production gate, says whether one may leave the machine."""
+
+    def __init__(self, public: bool = True) -> None:
+        self.public = public
+        self.disclosures: list[str] = []
+
+    async def allows_fallback(self, url: str) -> Admission:
+        self.disclosures.append(url)
+        return (await self.allows(url)).model_copy(update={"allowed": self.public})
+
+
+class RestrictedGate(PublicGate):
     """A host rule that forbids a second attempt after a block."""
 
     async def allows(self, url: str) -> Admission:
@@ -161,7 +174,7 @@ async def _scrape(
     timeout_s: float = 30.0,
 ) -> Document:
     settings = Settings(recovery=recovery or RecoverySettings())
-    async with Engine(settings, cache=cache or NullCache(), gate=gate or SchemeGate()) as engine:
+    async with Engine(settings, cache=cache or NullCache(), gate=gate or PublicGate()) as engine:
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(services))
         monkeypatch.setattr(engine, "_browser_scrape", browser)
@@ -276,10 +289,34 @@ async def test_a_route_that_runs_out_of_time_returns_the_original_result(
         delay={_snapshot(): 10.0},
     )
     result = await _scrape(
-        monkeypatch, PAGE, Services(captures={PAGE: RECENT}), browser, timeout_s=2.0
+        monkeypatch,
+        PAGE,
+        Services(captures={PAGE: RECENT}),
+        browser,
+        timeout_s=2.0,
+        recovery=RecoverySettings(min_time_s=1.0),
     )
     # Not a timeout error: the blocked page is still the answer.
     assert result.status == "blocked" and result.block == CHALLENGE
+
+
+async def test_a_route_has_its_own_time_when_the_page_used_up_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A challenge is waited out for most of the deadline before it counts as blocked.
+    browser = FakeBrowser(
+        {PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): _doc(_snapshot(), markdown=BODY)},
+        delay={PAGE: 1.8, _snapshot(): 1.0},
+    )
+    result = await _scrape(
+        monkeypatch,
+        PAGE,
+        Services(captures={PAGE: RECENT}),
+        browser,
+        timeout_s=2.0,
+        recovery=RecoverySettings(min_time_s=3.0),
+    )
+    assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
 
 
 @pytest.mark.parametrize(
@@ -408,3 +445,75 @@ async def test_a_paper_without_an_open_copy_goes_to_the_archive(
     assert len(services.requests) == 2
     assert "archived_copy" in result.diagnostics.warnings
     assert "open_copy" not in result.diagnostics.warnings
+
+
+@pytest.mark.parametrize("job", ["crawl", "eval"])
+async def test_crawls_and_evals_read_only_the_live_site(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A crawl mirrors the live site and an eval measures the reader; a copy would mislead both.
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    with request_scope(job):
+        result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_a_page_on_a_private_address_is_never_sent_to_an_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    gate = PublicGate(public=False)
+    result = await _scrape(monkeypatch, PAGE, services, browser, gate=gate)
+    assert gate.disclosures == [PAGE]
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_a_gate_that_cannot_judge_disclosure_never_sends_a_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    result = await _scrape(monkeypatch, PAGE, services, browser, gate=SchemeGate())
+    assert result.status == "blocked" and services.requests == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://s3.amazonaws.com/bucket/sample?X-Amz-Credential=AKIA&X-Amz-Signature=ab",
+        "https://docs.example.org/page?token=abc",
+        "https://docs.example.org/page?api_key=abc",
+        "https://user:pass@docs.example.org/page",
+    ],
+)
+async def test_a_url_carrying_a_credential_is_never_sent_to_an_archive(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services = Services(captures={url: RECENT})
+    browser = FakeBrowser({url: _doc(url, "blocked", CHALLENGE)})
+    result = await _scrape(monkeypatch, url, services, browser)
+    assert result.status != "ok" and services.requests == []
+
+
+@pytest.mark.parametrize(
+    ("host", "sent"),
+    [("gone.example.org", True), ("wiki.corp", False), ("intranet", False), ("db.internal", False)],
+)
+async def test_a_host_that_does_not_resolve_is_sent_only_with_a_public_name(
+    host: str, sent: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"https://{host}/page"
+    snapshot = _snapshot(original=url)
+    browser = FakeBrowser(
+        {
+            url: Error(f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {url}"),
+            snapshot: _doc(snapshot, markdown=BODY),
+        }
+    )
+    services = Services(captures={url: RECENT})
+    # The name does not resolve, so the address check cannot pass; the name decides.
+    result = await _scrape(monkeypatch, url, services, browser, gate=PublicGate(public=False))
+    assert (services.requests != []) is sent
+    assert (result.status == "ok") is sent
