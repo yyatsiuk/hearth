@@ -5,7 +5,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Literal
 
-Job = Literal["scrape", "batch", "crawl", "eval"]
+# "search" marks pages read only to order a deep search (hearth.search.deep).
+Job = Literal["scrape", "batch", "crawl", "eval", "search"]
 current_job: ContextVar[Job] = ContextVar("hearth_job", default="scrape")
 
 

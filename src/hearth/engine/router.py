@@ -233,7 +233,8 @@ class Engine:
         """Read an open or archived copy instead; any failure of the route keeps `failed`."""
         settings = self.settings.recovery
         # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
-        if current_job.get() in {"crawl", "eval"} or not recovery.eligible(
+        # A deep search reads pages only to order them, within seconds.
+        if current_job.get() in {"crawl", "eval", "search"} or not recovery.eligible(
             failed.document, settings
         ):
             return failed

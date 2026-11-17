@@ -447,11 +447,12 @@ async def test_a_paper_without_an_open_copy_goes_to_the_archive(
     assert "open_copy" not in result.diagnostics.warnings
 
 
-@pytest.mark.parametrize("job", ["crawl", "eval"])
-async def test_crawls_and_evals_read_only_the_live_site(
+@pytest.mark.parametrize("job", ["crawl", "eval", "search"])
+async def test_crawls_evals_and_search_ordering_read_only_the_live_site(
     job: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A crawl mirrors the live site and an eval measures the reader; a copy would mislead both.
+    # A crawl mirrors the live site and an eval measures the reader; a copy would mislead
+    # both. A deep search reads pages only to order them, within seconds.
     services = Services(captures={PAGE: RECENT})
     browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
     with request_scope(job):
