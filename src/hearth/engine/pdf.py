@@ -1,11 +1,14 @@
 """PDF reading order using text blocks, column bands and font evidence."""
 
 import hashlib
+import logging
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from pypdfium2 import PdfiumError
@@ -32,9 +35,13 @@ from hearth.engine.pdf_structure import (
 from hearth.engine.pdf_tables import RuledTable, place_tables, ruled_tables
 from hearth.models import BlockInfo, Diagnostics, Document
 
-PDF_PAGE_CAP = 500
+# Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
+# on 2026-11-17, within the parse budget below; page 500 took up to 13.5 s (DESIGN.md 5).
+PDF_PAGE_CAP = 300
 PDF_TIMEOUT_S = 15.0
+_STOP_MARGIN_S = 0.5  # Parse time kept back to assemble and write a document stopped early.
 _ROW = 0.25  # Body sizes within which block tops count as one row.
+logger = logging.getLogger(__name__)
 _SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)+\.?\s+[^\W\d_]")
 
 
@@ -127,20 +134,39 @@ def _page_markdown(
     return "\n\n".join(result), words, floor
 
 
-def _pages_markdown(pdf: PdfSource) -> tuple[tuple[str, ...], int, tuple[str, ...]]:
-    """Each page's Markdown, the word count, and the document's web links in page order."""
-    marks = bookmarks_by_page(pdf.outline(), pdf.page_count)
+def _floor_before(marks: dict[int, tuple[Bookmark, ...]], first: int) -> int:
+    """The level of the last bookmark before the first page read, as if it had been read."""
+    earlier = [page for page in marks if page < first]
+    return marks[max(earlier)][-1].level if earlier else 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Read:
+    pages: tuple[str, ...]  # Markdown of each page read, from the window's first page on.
+    words: int
+    links: tuple[str, ...]  # Web links in page order.
+
+
+def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
+    """Pages of the window in order, stopping early when the next page might miss stop_at."""
+    marks = bookmarks_by_page(pdf.outline(window), pdf.page_count)
     pages: list[str] = []
     links: list[str] = []
     words = 0
-    floor = 0
-    for number in range(pdf.page_count):
+    floor = _floor_before(marks, window.start)
+    slowest = 0.0
+    for number in window:
+        # Twice the slowest page so far: one dense page can take seconds (pdf-cases tokio).
+        if pages and time.monotonic() + 2 * slowest > stop_at:
+            break
+        started = time.monotonic()
         page = pdf.page(number)
         markdown, count, floor = _page_markdown(page, marks.get(number, ()), floor)
         pages.append(markdown)
         links.extend(page.links)
         words += count
-    return tuple(pages), words, tuple(dict.fromkeys(links))
+        slowest = max(slowest, time.monotonic() - started)
+    return _Read(tuple(pages), words, tuple(dict.fromkeys(links)))
 
 
 def save_bytes(raw: RawResource, suffix: str) -> Path:
@@ -163,7 +189,8 @@ def _base(raw: RawResource) -> Document:
     )
 
 
-def _parse_pdf(raw: RawResource) -> Document:
+def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIMEOUT_S) -> Document:
+    stop_at = time.monotonic() + budget_s - _STOP_MARGIN_S
     base = _base(raw)
     try:
         with opened(raw.body) as pdf:
@@ -171,29 +198,46 @@ def _parse_pdf(raw: RawResource) -> Document:
                 if pdf.kind == "pdf_encrypted":
                     return _unsupported(base, raw, pdf.kind, pdf.reason)
                 return _failure(base, pdf.kind, pdf.reason)
-            if pdf.page_count > PDF_PAGE_CAP:
-                return _unsupported(
-                    base, raw, "pdf_page_limit", f"PDF exceeds {PDF_PAGE_CAP} page limit"
-                )
-            pages, words, links = _pages_markdown(pdf)
+            total = pdf.page_count
+            if first_page > total:
+                reason = f"first_page {first_page} is past the end; the PDF has {total} pages"
+                return _failure(base, "pdf_page_range", reason)
+            window = range(first_page - 1, min(total, first_page - 1 + PDF_PAGE_CAP))
+            read = _pages_markdown(pdf, window, stop_at)
             title = pdf.title
     except PdfiumError as exc:
         # A document that opens can still hold pages PDFium cannot load.
         return _failure(base, "invalid_pdf", f"Invalid PDF: {exc}")
-    if not any(pages):
-        return _unsupported(base, raw, "pdf_no_text_layer", "PDF has no extractable text layer")
-    markdown = "\n\n".join(f"<!-- page {i} -->\n\n{text}" for i, text in enumerate(pages, 1))
-    warnings: tuple[str, ...] = ("pdf_pages_without_text",) if not all(pages) else ()
+    last = window.start + len(read.pages)
+    partial = window.start > 0 or last < total
+    if not any(read.pages):
+        where = f"Pages {first_page}-{last} of the PDF have" if partial else "PDF has"
+        return _unsupported(base, raw, "pdf_no_text_layer", f"{where} no extractable text layer")
+    markdown = "\n\n".join(
+        f"<!-- page {number} -->\n\n{text}"
+        for number, text in enumerate(read.pages, window.start + 1)
+    )
+    warnings: tuple[str, ...] = ("pdf_pages_without_text",) if not all(read.pages) else ()
+    if partial:
+        warnings += ("pdf_partial",)
+    if last < window.stop:
+        warnings += ("pdf_time_limit",)
     # Count extracted page text, excluding our synthetic page-number comments.
-    if words < 50:
+    if read.words < 50:
         warnings += ("thin_content",)
+    meta = (
+        {"pdf_pages": str(total), "pdf_first_page": str(first_page), "pdf_last_page": str(last)}
+        if partial
+        else {}
+    )
     return base.model_copy(
         update={
             "title": title,
             "markdown": markdown,
-            "links": links,
-            "stats": stats(markdown, links).model_copy(
-                update={"pages": len(pages), "words": words}
+            "links": read.links,
+            "meta": meta,
+            "stats": stats(markdown, read.links).model_copy(
+                update={"pages": len(read.pages), "words": read.words}
             ),
             "diagnostics": Diagnostics(warnings=warnings),
         }
@@ -225,7 +269,24 @@ def _failure(base: Document, kind: str, reason: str) -> Document:
     )
 
 
-def read_pdf(raw: RawResource, *, deadline: float | None = None) -> Document:
+def _exit_reason(returncode: int, stderr: Path) -> tuple[str, str]:
+    """The block kind and one line on why the parser process ended without a document."""
+    if returncode < 0:
+        try:
+            name = signal.Signals(-returncode).name
+        except ValueError:
+            name = f"signal {-returncode}"
+        reason = f"PDF parser was killed by {name}"
+        if -returncode == signal.SIGKILL:
+            reason += " (the system may be short of memory)"
+        return "parser_killed", reason
+    lines = stderr.read_text(errors="replace").strip().splitlines() if stderr.is_file() else []
+    # The last line of a traceback names the exception and its message.
+    last = lines[-1].strip() if lines else f"exit status {returncode}"
+    return "invalid_pdf", f"PDF parser failed: {last}"
+
+
+def read_pdf(raw: RawResource, *, deadline: float | None = None, first_page: int = 1) -> Document:
     """Isolate native PDF work so the scrape deadline can terminate it, not abandon a thread."""
     deadline = min(deadline or float("inf"), time.monotonic() + PDF_TIMEOUT_S)
     root = paths().home / "run" / "pdf"
@@ -237,28 +298,42 @@ def read_pdf(raw: RawResource, *, deadline: float | None = None) -> Document:
         remaining = deadline - time.monotonic() - 0.05
         if remaining <= 0:
             return _failure(base, "timeout", "PDF parsing timed out")
-        with subprocess.Popen(  # noqa: S603 - fixed interpreter/module, generated local path
-            [sys.executable, "-m", "hearth.engine.pdf", str(directory)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        ) as process:
+        # The worker gets a wall-clock deadline: monotonic clocks are not shared by processes.
+        stop = time.time() + remaining
+        with (
+            (directory / "stderr.txt").open("wb") as errors,
+            subprocess.Popen(  # noqa: S603 - fixed interpreter/module, generated local path
+                [
+                    sys.executable,
+                    "-m",
+                    "hearth.engine.pdf",
+                    str(directory),
+                    str(stop),
+                    str(first_page),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=errors,
+            ) as process,
+        ):
             try:
                 process.wait(timeout=max(0, deadline - time.monotonic() - 0.05))
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
                 return _failure(base, "timeout", "PDF parsing timed out")
-            output = directory / "document.json"
-            if process.returncode or not output.is_file():
-                return _failure(base, "invalid_pdf", "PDF parser exited without a result")
-            return Document.model_validate_json(output.read_bytes())
+        output = directory / "document.json"
+        if process.returncode or not output.is_file():
+            kind, reason = _exit_reason(process.returncode, directory / "stderr.txt")
+            logger.warning("PDF parser failed for %s: %s", raw.url, reason)
+            return _failure(base, kind, reason)
+        return Document.model_validate_json(output.read_bytes())
 
 
-def _worker(directory: Path) -> None:
-    document = _parse_pdf(RawResource.load(directory / "input"))
+def _worker(directory: Path, stop: float, first_page: int) -> None:
+    document = _parse_pdf(RawResource.load(directory / "input"), first_page, stop - time.time())
     (directory / "document.json").write_text(document.model_dump_json())
 
 
 if __name__ == "__main__":
-    _worker(Path(sys.argv[1]))
+    _worker(Path(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3]))

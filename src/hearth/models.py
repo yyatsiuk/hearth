@@ -43,6 +43,8 @@ class ScrapeOptions(Frozen):
     # Save the page top and its visuals as PNG files for agents that can view images.
     screenshots: bool = False
     fallback: bool | None = None
+    # PDF only: the 1-based page to start reading at; long PDFs are read a window at a time.
+    first_page: int = Field(default=1, ge=1)
 
 
 class BlockInfo(Frozen):

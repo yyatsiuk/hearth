@@ -110,3 +110,39 @@ def _draw(pdf: canvas.Canvas, page: _Page, kind: str, args: tuple[Any, ...]) -> 
     elif kind == "link":
         x0, y0, x1, y1, url = args
         pdf.linkURL(url, (x0, height - y1, x1, height - y0), relative=0)
+
+
+def remapped_text_pdf(text: bytes, to_unicode: dict[int, str]) -> bytes:
+    """One page showing `text` in Helvetica whose ToUnicode CMap maps single-byte codes to
+    UTF-16BE hex, the way producers of math fonts map glyphs beyond the Basic Multilingual
+    Plane (a surrogate pair) or map them wrongly (a lone surrogate)."""
+    entries = "".join(f"<{code:02X}> <{target}>\n" for code, target in to_unicode.items())
+    cmap = (
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n/CMapName /M def\n"
+        "1 begincodespacerange <00> <FF> endcodespacerange\n"
+        f"{len(to_unicode)} beginbfchar\n{entries}endbfchar\n"
+        "endcmap CMapName currentdict /CMap defineresource pop end end\n"
+    ).encode()
+    content = b"BT /F1 12 Tf 72 720 Td (" + text + b") Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(cmap), cmap),
+    ]
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)

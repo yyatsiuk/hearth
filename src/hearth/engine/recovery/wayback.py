@@ -1,0 +1,112 @@
+"""Route 2: the Internet Archive's stored copy of the same URL.
+
+Identity is the URL itself: the availability API answers with the capture closest to now
+(https://archive.org/help/wayback_api.php), and a capture counts only when it recorded HTTP
+200 for this page. The snapshot is read in `if_` mode, which serves the archived page and
+its archived resources without the Wayback toolbar; the links the archive rewrote are
+turned back into the page's own URLs. `id_` mode (the original bytes) was tried and
+rejected: on 2026-11-17 it returned a page still compressed with the original server's
+encoding and no header saying so.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+_AVAILABLE = "https://archive.org/wayback/available"
+_ARCHIVE = "https://web.archive.org/web"
+_STAMP = re.compile(r"^\d{14}$")
+# An archive URL: the 14-digit (or shorter) capture time, an optional mode such as im_ or
+# if_, then the original URL.
+_ARCHIVE_URL = re.compile(r"^https?://web\.archive\.org/web/(\d{1,14})(?:[a-z]{2}_)?/(.+)$")
+_ARCHIVE_LINK = re.compile(r"https?://web\.archive\.org/web/\d{1,14}(?:[a-z]{2}_)?/")
+
+
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    timestamp: str
+    original: str
+
+    @property
+    def captured(self) -> datetime:
+        return datetime.strptime(self.timestamp.ljust(14, "0"), "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+
+    @property
+    def page_url(self) -> str:
+        return f"{_ARCHIVE}/{self.timestamp}if_/{self.original}"
+
+    @property
+    def public_url(self) -> str:
+        return f"{_ARCHIVE}/{self.timestamp}/{self.original}"
+
+
+class _Closest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    available: bool = False
+    status: str = ""
+    url: str = ""
+    timestamp: str = ""
+
+
+class _Snapshots(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    closest: _Closest | None = None
+
+
+class _Availability(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    archived_snapshots: _Snapshots
+
+
+def availability_url(url: str) -> str:
+    return f"{_AVAILABLE}?url={quote(url, safe='')}"
+
+
+def _canonical(url: str) -> tuple[str, str, str]:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if parts.port and parts.port not in {80, 443}:
+        host += f":{parts.port}"
+    query = urlencode(sorted(parse_qsl(parts.query, keep_blank_values=True)))
+    return host, parts.path.rstrip("/") or "/", query
+
+
+def same_page(a: str, b: str) -> bool:
+    """True when two URLs name one page: scheme, `www.`, a trailing slash, the order of
+    query parameters and the fragment do not change which page it is."""
+    return _canonical(a) == _canonical(b)
+
+
+def snapshot_of(url: str) -> Snapshot | None:
+    match = _ARCHIVE_URL.match(url)
+    return Snapshot(match[1], match[2]) if match else None
+
+
+def parse_availability(body: bytes, url: str) -> Snapshot | None:
+    """The archive's 200 capture of `url`, or None. Raises ValueError on an invalid answer."""
+    try:
+        answer = _Availability.model_validate_json(body)
+    except ValidationError as exc:
+        raise ValueError("Wayback availability answer is invalid") from exc
+    closest = answer.archived_snapshots.closest
+    if closest is None or not closest.available or closest.status != "200":
+        return None
+    snapshot = snapshot_of(closest.url)
+    if (
+        snapshot is None
+        or not _STAMP.match(closest.timestamp)
+        or snapshot.timestamp != closest.timestamp
+        or not same_page(snapshot.original, url)
+    ):
+        return None
+    return snapshot
+
+
+def unwrap(text: str) -> str:
+    """Archive links back to the page's own URLs."""
+    return _ARCHIVE_LINK.sub("", text)

@@ -35,6 +35,8 @@ def document_key(url: str, options: ScrapeOptions) -> str:
             options.screenshots,
             bool(options.fallback),
             cache_partition(),
+            # Appended only when set, so keys cached before the option existed stay valid.
+            *([options.first_page] if options.first_page != 1 else []),
         ]
     )
 
@@ -171,9 +173,16 @@ class SQLiteCache:
         return document.model_copy(update={"cached": True, "tier": tier})
 
     async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:
-        if document.status == "blocked":
+        # A copy read instead of the page stands in for it only as long as a block is
+        # remembered; after that the live page is asked again.
+        if document.status == "blocked" or {"archived_copy", "open_copy"} & set(
+            document.diagnostics.warnings
+        ):
             ttl = self.settings.ttl_blocked_s
-        elif document.ok and "thin_content" not in document.diagnostics.warnings:
+        elif document.ok and not {"thin_content", "pdf_time_limit"} & set(
+            document.diagnostics.warnings
+        ):
+            # A read stopped by the clock depends on load; a later read may get further.
             ttl = (
                 self.settings.ttl_file_s
                 if document.tier != "fallback"

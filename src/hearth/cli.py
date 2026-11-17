@@ -129,6 +129,10 @@ Fallback = Annotated[
         help="Allow or refuse a paid Firecrawl read of a blocked page (default: config)",
     ),
 ]
+FirstPage = Annotated[
+    int,
+    typer.Option(min=1, help="PDF only: read the window of pages starting at this page"),
+]
 
 
 @app.command()
@@ -147,6 +151,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         bool, typer.Option(help="Save the page top and its visuals as PNG files")
     ] = False,
     fallback: Fallback = None,
+    first_page: FirstPage = 1,
 ) -> None:
     """Read a URL as Markdown, or save the complete document with -o."""
     settings = _guard(Settings)
@@ -171,6 +176,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
                 include_images=images,
                 screenshots=screenshots,
                 fallback=fallback,
+                first_page=first_page,
             ),
             save_to=str(output) if output else None,
             section=section if output else None,
@@ -194,12 +200,13 @@ def outline(
     section: Annotated[
         str | None, typer.Option(help="List only this section's subsections")
     ] = None,
+    first_page: FirstPage = 1,
 ) -> None:
     """Show a page's numbered sections with token sizes; read one with scrape --section."""
     request = ScrapeRequest(
         cwd=str(Path.cwd()),
         url=url,
-        options=ScrapeOptions(mode="full" if full else "main", fresh=fresh),
+        options=ScrapeOptions(mode="full" if full else "main", fresh=fresh, first_page=first_page),
     )
     document = _guard(lambda: Document.model_validate(request_sync("POST", "/v1/scrape", request)))
     typer.echo(render_outline_document(document, section))

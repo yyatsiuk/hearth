@@ -176,8 +176,8 @@ hearth daemon stop
 
 ## What hearth will not do
 
-- Solve CAPTCHAs, patch browser fingerprints, spoof the user agent, impersonate TLS or
-  rotate proxies.
+- Today it does not solve CAPTCHAs, patch browser fingerprints, spoof the user agent,
+  impersonate TLS or rotate proxies. A page behind bot protection is reported as blocked.
 - Click, type or accept dialogs on a page.
 - Read anything behind a login. Use your own browser for those pages.
 - Reach private or local network addresses, unless you allow it in config.
@@ -221,6 +221,11 @@ end to end. Windows is not supported: the daemon uses Unix sockets.
   choice.
 - **A page is `blocked`.** Do not retry in a loop. Open it in your own browser, or enable
   Firecrawl recovery.
+- **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
+  Internet Archive's copy or an open-access copy of the paper; the note gives the capture
+  date. hearth sends such a page's URL to the archive to look the copy up;
+  [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
+  and how to turn it off.
 - **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
 - **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
   daemon.

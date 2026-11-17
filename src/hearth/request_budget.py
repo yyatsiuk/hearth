@@ -55,6 +55,14 @@ class RequestBudget:
         current_budget.reset(self._token)
         await self._timeout.__aexit__(exc_type, exc, traceback)
 
+    def extend_to(self, seconds: float) -> None:
+        """Leave at least `seconds` from now before the deadline; never shortens it."""
+        now = asyncio.get_running_loop().time()
+        if self._paused:
+            self._remaining = max(self._remaining, seconds)
+        elif self.deadline < now + seconds:
+            self._timeout.reschedule(now + seconds)
+
     @contextmanager
     def queued(self) -> Iterator[None]:
         self._pause()

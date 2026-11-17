@@ -101,13 +101,61 @@ _WARNING_NOTES = {
     "site_api_unavailable": (
         "The site's API did not answer (quota or outage); this is the rendered page instead."
     ),
+    # A long PDF is read a window of pages at a time; the rest needs another request.
+    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
+    # A copy read instead of the page must never pass for a live read (docs/DESIGN.md 5).
+    "archived_copy": (
+        "Archived copy, not the live page: the page {original_state}, so this is the "
+        "Internet Archive's capture of {archived_at}. It may be out of date."
+    ),
+    "open_copy": (
+        "Open copy: the page {original_state}, so this is an open-access copy of the same "
+        "work ({identifier}{version}). Its text may differ from the publisher's version."
+    ),
 }
+_COPY_VERSIONS = {
+    "submittedVersion": ", the submitted manuscript",
+    "acceptedVersion": ", the accepted manuscript",
+    "publishedVersion": ", the published version",
+}
+
+
+def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
+    return {
+        "original_state": _line(meta.get("original_state", "could not be read")),
+        "archived_at": _line(meta.get("archived_at", "an unknown date")),
+        "identifier": _line(meta.get("identifier", "unknown identifier")),
+        "version": _COPY_VERSIONS.get(meta.get("copy_version", ""), ""),
+    }
+
+
+def _note_fields(doc: Document) -> dict[str, object]:
+    fields: dict[str, object] = {"words": doc.stats.words, **_copy_fields(doc.meta)}
+    meta = doc.meta
+    if "pdf_partial" not in doc.diagnostics.warnings or not all(
+        meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
+    ):
+        return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
+    first, last, total = (
+        int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
+    )
+    if "pdf_time_limit" in doc.diagnostics.warnings:
+        why = "; parsing stopped at the time limit."
+    elif last < total:
+        why = f"; hearth reads at most {last - first + 1:,} pages per request."
+    else:
+        why = f" (from first_page={first})."
+    if last < total:
+        why += f" Continue with first_page={last + 1}."
+    return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
 def _head(doc: Document) -> list[str]:
     lines = [f"URL: {_line(doc.url)}"]
     if doc.title:
         lines.append(f"Title: {_line(doc.title)}")
+    if doc.ok and (instead := doc.meta.get("read_instead")):
+        lines.append(f"Read instead: {_line(instead)}")
     routes = tuple(
         route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
     )
@@ -131,8 +179,9 @@ def _head(doc: Document) -> list[str]:
     lines.append(status + _status_routes(doc))
     if doc.diagnostics.warnings:
         lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
+        fields = _note_fields(doc)
         lines.extend(
-            note.format(words=doc.stats.words)
+            note.format(**fields)
             for warning, note in _WARNING_NOTES.items()
             if warning in doc.diagnostics.warnings
         )

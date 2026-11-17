@@ -87,21 +87,31 @@ class PdfSource:
     def title(self) -> str | None:
         return str(self._document.get_metadata_value("Title")).strip() or None
 
-    def outline(self) -> tuple[OutlineEntry, ...]:
+    def outline(self, pages: range) -> tuple[OutlineEntry, ...]:
+        """Every bookmark; destinations are located only on the pages that will be read."""
         entries = []
         frames: dict[int, Frame] = {}
         for bookmark in self._document.get_toc():
             dest = bookmark.get_dest()
             page = dest.get_index() if dest is not None else None
             y = None
-            if page is not None and 0 <= page < self.page_count:
+            # Loading a page to find its frame cost 13 s for every bookmarked page of a
+            # 2,953-page manual (Django's PDF, 2026-11-17); pages not read need no position.
+            if page is not None and page in pages and 0 <= page < self.page_count:
                 if page not in frames:
-                    frames[page] = _frame(self._document[page])
+                    frames[page] = self._frame(page)
                 if (top := _dest_y(dest)) is not None:
                     frame = frames[page]
                     y = frame.point(frame.left, top)[1]
             entries.append(OutlineEntry(bookmark.level + 1, bookmark.get_title(), page, y))
         return tuple(entries)
+
+    def _frame(self, number: int) -> Frame:
+        page = self._document[number]
+        try:
+            return _frame(page)
+        finally:
+            page.close()
 
     def page(self, number: int) -> PageContent:
         page = self._document[number]

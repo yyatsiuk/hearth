@@ -12,35 +12,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Rule 1 (honest automation): the stealth and CAPTCHA-solver family.
-# Rule 6 (permissive dependencies): packages under GPL, AGPL or LGPL that once looked useful.
+# Rule 6 (permissive dependencies): packages under GPL, AGPL or LGPL that once looked
+# useful. Licences as GitHub reported them on 2026-11-17. The ban on packages that hide
+# automation (rule 1 before that date) was lifted by the owner; the permissive ones among
+# them (patchright, curl_cffi and the like) are no longer listed.
 FORBIDDEN_PACKAGES = {
-    "playwright-stealth": "stealth patches",
-    "patchright": "stealth patches",
-    "undetected-chromedriver": "stealth patches",
-    "undetected-playwright": "stealth patches",
-    "nodriver": "stealth patches",
-    "selenium-stealth": "stealth patches",
-    "curl-cffi": "TLS impersonation",
-    "cloudscraper": "challenge bypass",
-    "2captcha-python": "CAPTCHA solving",
-    "anticaptchaofficial": "CAPTCHA solving",
-    "capsolver": "CAPTCHA solving",
+    "undetected-chromedriver": "GPL-3.0",
+    "nodriver": "AGPL-3.0",
     "pymupdf": "AGPL-3.0",
     "pymupdf4llm": "AGPL-3.0",
 }
 FORBIDDEN_MODULES = {
-    "playwright_stealth",
-    "patchright",
     "undetected_chromedriver",
-    "undetected_playwright",
     "nodriver",
-    "selenium_stealth",
-    "curl_cffi",
-    "cloudscraper",
-    "twocaptcha",
-    "anticaptchaofficial",
-    "capsolver",
     "fitz",
     "pymupdf",
     "pymupdf4llm",
@@ -60,7 +44,7 @@ def test_no_forbidden_package_is_declared_or_locked() -> None:
     locked = tomllib.loads((ROOT / "uv.lock").read_text())
     names |= {_normal(package["name"]) for package in locked.get("package", [])}
     found = {name: FORBIDDEN_PACKAGES[name] for name in names & FORBIDDEN_PACKAGES.keys()}
-    assert not found, f"Forbidden dependencies (see AGENTS.md hard rules 1 and 6): {found}"
+    assert not found, f"Forbidden dependencies (see AGENTS.md hard rule 6): {found}"
 
 
 def test_no_forbidden_module_is_imported() -> None:
@@ -80,7 +64,7 @@ def test_no_forbidden_module_is_imported() -> None:
                     for module in modules
                     if module.split(".")[0] in FORBIDDEN_MODULES
                 ]
-    assert not offenders, f"Forbidden imports (see AGENTS.md hard rules 1 and 6): {offenders}"
+    assert not offenders, f"Forbidden imports (see AGENTS.md hard rule 6): {offenders}"
 
 
 def test_no_personal_paths_in_tracked_files() -> None:
