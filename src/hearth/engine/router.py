@@ -22,6 +22,7 @@ from hearth.egress.selection import selected_route_name
 from hearth.engine import video
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
@@ -76,6 +77,8 @@ class Engine:
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
+        # One per daemon: an API that said it is out of quota is skipped for every page.
+        self.endpoints = EndpointCooldown()
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
 
     async def __aenter__(self) -> Engine:
@@ -264,7 +267,13 @@ class Engine:
             return result.raw
 
         context = FetchContext(
-            url, self.direct, self.gate, browser_bytes, self.settings, adapter_deadline
+            url,
+            self.direct,
+            self.gate,
+            browser_bytes,
+            self.settings,
+            adapter_deadline,
+            self.endpoints,
         )
         try:
             async with RequestBudget(
