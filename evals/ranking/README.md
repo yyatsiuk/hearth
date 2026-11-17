@@ -14,14 +14,18 @@ order, query by query, with a bootstrap interval.
 
 A page hearth cannot read counts as grade 0. For an agent using hearth that result is a
 dead end, so an order that puts it first is a worse order. `score --readable-only` drops
-those pages instead and scores relevance alone.
+those pages instead and scores relevance alone. The exception is a page that failed only
+because of this eval's own volume (an exhausted API quota, a 429, a timeout): it is
+unknown, and is left out of every order (`pool.volume_failure`).
 
 Rerankers see only what a search result carries: title, URL and snippet. The judge sees
 only the page. Neither sees the other's input.
 
 ## Queries
 
-- `queries.jsonl` (committed): written coding and research queries in eight categories.
+- `queries.jsonl` (committed): 299 written coding and research queries in ten categories.
+  110 of them use search syntax (a quoted phrase, `site:`), as real agent queries do:
+  45% of the maintainer's 10,931 did. Weights that ship are trained on these alone.
 - A private set drawn from the maintainer's own agent search history. It lives under
   `~/.hearth/ranking/queries/` and is never committed.
 
