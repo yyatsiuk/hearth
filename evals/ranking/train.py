@@ -67,7 +67,7 @@ PARAMS: dict[str, Any] = {
     "objective": "lambdarank", "n_estimators": 200, "learning_rate": 0.04, "num_leaves": 7,
     "min_child_samples": 15, "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8,
     "reg_lambda": 5.0, "label_gain": [0, 1, 3, 7], "lambdarank_truncation_level": 15,
-    "verbose": -1,
+    "verbose": -1, "n_jobs": 4,
 }  # fmt: skip
 Scores = dict[str, dict[str, float]]  # query id -> metric -> value
 
@@ -141,8 +141,13 @@ def engine_lists(
 class Data:
     """Every usable query with its feature matrix, built by hearth's own feature code."""
 
-    def __init__(self, engines: tuple[str, ...], max_index: int, public_only: bool) -> None:
+    def __init__(
+        self, engines: tuple[str, ...], max_index: int, public_only: bool, missing: float = 0.0
+    ) -> None:
         self.engines = engines
+        # Share of a query's results that may still be ungraded (pages waiting for another
+        # read); they are left out like unknown pages. For a look before grading ends.
+        self.missing = missing
         self.names: list[str] = []
         self.skipped: Counter[str] = Counter()
         self.examples: dict[str, Example] = {}
@@ -181,10 +186,9 @@ class Data:
             return None
         lists, failed = built
         # Pages that failed only because of this eval's volume are unknown: in no order.
-        fused: tuple[FusedResult, ...] = tuple(
-            f for f in fuse(lists) if f.result.url not in unknown
-        )
-        if not fused or any(f.result.url not in grades for f in fused):
+        known = tuple(f for f in fuse(lists) if f.result.url not in unknown)
+        fused: tuple[FusedResult, ...] = tuple(f for f in known if f.result.url in grades)
+        if not fused or len(known) - len(fused) > self.missing * len(known):
             return None
         listing = listing_features(query, fused, self.engines, failed)
         pages = page_features(query, fused, [page_text(f.result.url) for f in fused])
@@ -408,6 +412,8 @@ def main() -> int:
     ap.add_argument("--queries", choices=("all", "public"), default="all",
                     help="public: load only the public queries, to choose a setting "
                     "without looking at the private ones")  # fmt: skip
+    ap.add_argument("--allow-missing", type=float, default=0.0,
+                    help="score a query although this share of its results is not graded yet")  # fmt: skip
     ap.add_argument("--trees", type=int, default=PARAMS["n_estimators"])
     ap.add_argument("--leaves", type=int, default=PARAMS["num_leaves"])
     ap.add_argument("--write", action="store_true",
@@ -415,7 +421,7 @@ def main() -> int:
     args = ap.parse_args()
     PARAMS.update(n_estimators=args.trees, num_leaves=args.leaves)
     engines = tuple(e for e in ENGINE_ORDER if e != args.without)
-    data = Data(engines, args.max_index, args.queries == "public")
+    data = Data(engines, args.max_index, args.queries == "public", args.allow_missing)
     print(f"{len(data.ids)} queries ({len(data.public)} public), "
           f"{sum(len(e.base.urls) for e in data.examples.values())} results, "
           f"{len(data.names)} features; skipped {dict(data.skipped)}"
