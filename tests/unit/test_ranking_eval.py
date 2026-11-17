@@ -8,6 +8,7 @@ from evals.ranking.collect import plain, sent, wanted
 from evals.ranking.judge import excerpt, unreadable_entry
 from evals.ranking.pool import (
     current_score,
+    held_out,
     load_pool,
     ordered,
     rrf_score,
@@ -223,3 +224,19 @@ def test_unknown_pages_are_left_out_of_every_order_and_of_the_ideal() -> None:
     grades, unknown = split_judgments(record)
     assert grades == {"https://a.example/": 3, "https://c.example/": None}
     assert unknown == {"https://b.example/"}
+
+
+def test_the_holdout_is_fixed_by_the_query_id_and_holds_only_private_queries() -> None:
+    private = [f"prv-{number:03d}" for number in range(1, 601)]
+    held = [query for query in private if held_out(query)]
+    # About one private query in three, and never a public one.
+    assert 170 <= len(held) <= 230
+    assert not any(held_out(f"pub-{number:03d}") for number in range(1, 400))
+    # The line is drawn by the ID alone: collecting more queries later moves nobody across.
+    assert held[:5] == [query for query in private[:40] if held_out(query)][:5]
+    assert [held_out(query) for query in ("prv-001", "prv-002", "prv-003", "prv-004")] == [
+        False,
+        False,
+        False,
+        True,
+    ]

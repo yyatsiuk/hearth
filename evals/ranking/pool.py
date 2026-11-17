@@ -26,6 +26,20 @@ def index_of(query_id: str) -> int:
     return int(query_id.rsplit("-", 1)[1])
 
 
+# One private query in three is the test set of the shipped model: never trained on and
+# never used to choose a setting. The line is drawn by the query's ID alone, so collecting
+# more queries later moves none across it. Public queries are always training data.
+_HOLDOUT_SALT = "hearth-ranker-holdout-1"
+HOLDOUT_ONE_IN = 3
+
+
+def held_out(query_id: str) -> bool:
+    if query_id.startswith("pub"):
+        return False
+    digest = hashlib.sha256(f"{_HOLDOUT_SALT}:{query_id}".encode()).digest()
+    return int.from_bytes(digest[:4], "big") % HOLDOUT_ONE_IN == 0
+
+
 MAX_ATTEMPTS = 3
 _TRANSIENT_ERRORS = ("timeout", "network")
 _TRANSIENT_BLOCKS = ("http_429", "rate_limited")

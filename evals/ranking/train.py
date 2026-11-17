@@ -1,10 +1,13 @@
 """Train the result ranker hearth ships, and measure how much better it orders results.
 
     PYTHONPATH=src:. python -m evals.ranking.train                     # cross-validated report
+    PYTHONPATH=src:. python -m evals.ranking.train --protocol holdout  # train on the training
+                                                                       # queries, score on the
+                                                                       # held-out private ones
     PYTHONPATH=src:. python -m evals.ranking.train --protocol public   # train on public queries,
-                                                                       # score on the private ones
-    PYTHONPATH=src:. python -m evals.ranking.train --write             # train on every public
-                                                                       # query and write the model
+                                                                       # score on every private one
+    PYTHONPATH=src:. python -m evals.ranking.train --write             # train on the training
+                                                                       # queries, write the model
 
 Training rows are built by hearth's own code: the stored engine lists go through
 `hearth.search.fusion.fuse` and `hearth.search.features`, so the shipped model is scored
@@ -12,9 +15,11 @@ on exactly the features it was trained on. numpy and lightgbm are needed only he
 hearth evaluates the stored trees itself (`hearth.search.trees`), and `--write` refuses to
 store a model whose scores hearth does not reproduce.
 
-To choose a setting (`--trees`, `--leaves`, `--engine-dropout`, `--without ENGINE`),
-compare cross-validated runs with `--queries public`, so the private queries stay a test
-set that no choice was made on.
+The training queries are every public query (`queries.jsonl`) and two private queries in
+three. The third private query (`pool.held_out`, fixed by the query's ID) is the test set:
+`--protocol holdout` scores on it, and nothing is trained or chosen on it. To choose a
+setting (`--trees`, `--leaves`, `--engine-dropout`, `--without ENGINE`), compare
+cross-validated runs: they use the training queries only.
 
 One model serves every search. Each training query is shown several times with a
 different set of pages "read" (none, the first 5, 10 or 20 of the formula's order, all,
@@ -22,8 +27,9 @@ random subsets); a page that was not read has its page features missing. With
 `--engine-dropout` each query is also shown once with one engine's list removed, as when
 an engine is rate-limited.
 
-Only weights trained on the public queries (`queries.jsonl`) may be committed. Private
-queries are for scoring on the machine that owns them.
+Private queries and the pages read for them never leave the machine that owns them; only
+the model's weights are committed. On a machine without private queries, every command
+runs on the public ones alone.
 """
 
 from __future__ import annotations
@@ -41,7 +47,15 @@ from typing import Any
 
 import lightgbm as lgb
 import numpy as np
-from evals.ranking.pool import DUCKDUCKGO, DUCKDUCKGO_PLAIN, ENGINE_ORDER, HOME, index_of, page_path
+from evals.ranking.pool import (
+    DUCKDUCKGO,
+    DUCKDUCKGO_PLAIN,
+    ENGINE_ORDER,
+    HOME,
+    held_out,
+    index_of,
+    page_path,
+)
 from evals.ranking.score import bootstrap, load_judgments, load_unknown, metrics
 from evals.ranking.tree_export import export_model
 
@@ -171,6 +185,9 @@ class Data:
             )
         self.ids = sorted(self.examples)
         self.public = [q for q in self.ids if q.startswith("pub")]
+        # Training queries, and the private queries nothing is trained or chosen on.
+        self.train = [q for q in self.ids if not held_out(q)]
+        self.held = [q for q in self.ids if held_out(q)]
         self.page_cols = [i for i, n in enumerate(self.names) if n in PAGE_FEATURES]
 
     def _variant(
@@ -300,10 +317,16 @@ def report(data: Data, label: str, per_repeat: list[Scores], ref: Scores) -> Non
 
 
 def evaluate(data: Data, args: argparse.Namespace) -> None:
-    public_only = args.protocol == "public"
-    scored = [q for q in data.ids if not q.startswith("pub")] if public_only else data.ids
+    # A fixed training set scored on queries outside it, or folds over the training queries.
+    fixed: list[str] | None = {"public": data.public, "holdout": data.train}.get(args.protocol)
+    if fixed is None:
+        scored = data.train
+    elif args.protocol == "public":
+        scored = [q for q in data.ids if not q.startswith("pub")]
+    else:
+        scored = data.held
     print(f"protocol {args.protocol}: {len(scored)} queries scored"
-          + (f", trained on {len(data.public)} public" if public_only else ""), flush=True)  # fmt: skip
+          + (f", trained on {trained_on(data, fixed)}" if fixed is not None else ""), flush=True)  # fmt: skip
 
     def grade(q: str, urls: list[str] | tuple[str, ...]) -> dict[str, float]:
         return metrics(list(urls), data.examples[q].grades, False)
@@ -315,12 +338,16 @@ def evaluate(data: Data, args: argparse.Namespace) -> None:
     down_ref: Scores = {}
     results: dict[str, list[Scores]] = {}
     for seed in range(args.repeats):
-        shuffled = data.ids[:]
+        shuffled = data.train[:]
         random.Random(seed).shuffle(shuffled)
-        folds = [scored] if public_only else [shuffled[i :: args.folds] for i in range(args.folds)]
+        folds = (
+            [scored]
+            if fixed is not None
+            else [shuffled[i :: args.folds] for i in range(args.folds)]
+        )
         run: dict[str, Scores] = {}
         for held in folds:
-            train = data.public if public_only else [q for q in data.ids if q not in set(held)]
+            train = fixed if fixed is not None else [q for q in data.train if q not in set(held)]
             model = fit(data, train, seed, args.engine_dropout)
             for q in held:
                 for name, urls in conditions(model, data, q).items():
@@ -348,11 +375,22 @@ def evaluate(data: Data, args: argparse.Namespace) -> None:
         report(data, "model, one engine down, nothing read", results["down"], down_ref)
 
 
+def trained_on(data: Data, train: list[str]) -> str:
+    public = sum(q.startswith("pub") for q in train)
+    private = len(train) - public
+    return f"{public} public queries" + (f" and {private} private ones" if private else "")
+
+
 def write(data: Data, engine_dropout: bool) -> int:
-    model = fit(data, data.public, 0, engine_dropout)
+    model = fit(data, data.train, 0, engine_dropout)
     notes = (
-        f"LambdaMART, {PARAMS['n_estimators']} trees, trained on {len(data.public)} public "
-        "queries of evals/ranking/queries.jsonl"
+        f"LambdaMART, {PARAMS['n_estimators']} trees, trained on {trained_on(data, data.train)}"
+        " (public: evals/ranking/queries.jsonl)"
+        + (
+            f"; {len(data.held)} more private queries are held out as its test set"
+            if data.held
+            else ""
+        )
     )
     payload = export_model(model.booster_.dump_model(), data.names, data.engines, notes)
     stored = TreeModel(ModelPayload.model_validate(payload))
@@ -374,7 +412,7 @@ def write(data: Data, engine_dropout: bool) -> int:
         return 1
     MODEL_PATH.write_text(json.dumps(payload, separators=(",", ":")) + "\n")
     print(f"wrote {MODEL_PATH} ({MODEL_PATH.stat().st_size // 1024} KB, "
-          f"trained on {len(data.public)} public queries)")  # fmt: skip
+          f"trained on {trained_on(data, data.train)})")  # fmt: skip
     return 0
 
 
@@ -402,7 +440,7 @@ def orders_differ(data: Data, model: Any, stored: TreeModel) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--protocol", choices=("cv", "public"), default="cv")
+    ap.add_argument("--protocol", choices=("cv", "holdout", "public"), default="cv")
     ap.add_argument("--folds", type=int, default=10)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--max-index", type=int, default=0)
@@ -417,12 +455,12 @@ def main() -> int:
     ap.add_argument("--trees", type=int, default=PARAMS["n_estimators"])
     ap.add_argument("--leaves", type=int, default=PARAMS["num_leaves"])
     ap.add_argument("--write", action="store_true",
-                    help=f"train on the public queries and write {MODEL_PATH.name}")  # fmt: skip
+                    help=f"train on the training queries and write {MODEL_PATH.name}")  # fmt: skip
     args = ap.parse_args()
     PARAMS.update(n_estimators=args.trees, num_leaves=args.leaves)
     engines = tuple(e for e in ENGINE_ORDER if e != args.without)
     data = Data(engines, args.max_index, args.queries == "public", args.allow_missing)
-    print(f"{len(data.ids)} queries ({len(data.public)} public), "
+    print(f"{len(data.ids)} queries ({len(data.public)} public, {len(data.held)} held out), "
           f"{sum(len(e.base.urls) for e in data.examples.values())} results, "
           f"{len(data.names)} features; skipped {dict(data.skipped)}"
           + (f"; without {args.without}" if args.without else ""), flush=True)  # fmt: skip
