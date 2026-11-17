@@ -104,6 +104,24 @@ async def test_an_ok_read_refreshes_and_a_returning_check_removes_the_pass(
     assert f"hearth unlock {URL}" in stale.block.suggestion
 
 
+async def test_a_check_on_a_host_the_cookies_never_reached_keeps_the_pass(
+    store: PassStore,
+) -> None:
+    # The pass applies to the parent host (it may redirect to www), but a host-only cookie
+    # of www is never sent to the parent: a check met there says nothing about the pass.
+    parent = "https://example.com/article"
+    host_only = StoredCookie("cf_clearance", SECRET, "www.example.com", expires=4e9, secure=True)
+    store.save("www.example.com", [], [host_only])
+    use = PassUse(store)
+    used = await use.apply(context(FakeContext()), parent)
+    assert [p.site for p in used] == ["www.example.com"]
+    checked = doc("blocked", "cloudflare_challenge").model_copy(
+        update={"url": parent, "final_url": parent}
+    )
+    assert await use.settle(context(FakeContext()), used, parent, checked) == checked
+    assert len(store.list()) == 1
+
+
 async def test_a_rate_limit_says_nothing_about_the_pass(store: PassStore) -> None:
     store.save("www.example.com", [], [clearance()])
     use = PassUse(store)

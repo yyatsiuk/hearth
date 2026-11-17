@@ -2,6 +2,7 @@
 
 import shlex
 
+from hearth.engine.detect import GENERIC_ADVICE
 from hearth.models import BlockInfo, Document
 
 # Interactive checks a person passes in a moment (detect.py). waf_generic is detected only
@@ -29,12 +30,16 @@ def with_unlock_hint(document: Document, url: str) -> Document:
     """Name the unlock command in a passable result's next step."""
     if not passable(document) or document.block is None:
         return document
-    if "hearth unlock" in document.block.suggestion:
+    current = document.block.suggestion
+    if "hearth unlock" in current:
         return document  # already says so (a stale pass)
-    suggestion = (
-        "A person can pass this check once in hearth's own Chrome window: ask the user to "
+    hint = (
+        "person can pass this check once in hearth's own Chrome window: ask the user to "
         f"run `{unlock_command(url)}`, then retry once. Do not retry before that."
     )
+    # Advice written for one site (Reddit's API credentials) is the lasting fix: it stays
+    # first and unlock is the second option. The detector's generic advice is replaced.
+    suggestion = f"A {hint}" if current in GENERIC_ADVICE else f"{current} Or a {hint}"
     return _with_block(document, document.block.model_copy(update={"suggestion": suggestion}))
 
 

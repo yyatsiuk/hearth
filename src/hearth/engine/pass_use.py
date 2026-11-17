@@ -70,7 +70,9 @@ class PassUse:
         if not passable(document):
             return document  # a rate limit or an outage says nothing about the pass
         final = urlsplit(document.final_url).hostname or urlsplit(url).hostname or ""
-        stale = tuple(item for item in used if item.sent_to(final) or item.applies_to(final))
+        # A pass also applies to a parent host its cookies are never sent to; a check met
+        # there says nothing about the pass.
+        stale = tuple(item for item in used if item.sent_to(final))
         for item in stale:
             await asyncio.to_thread(store.remove, item.site, item.created)
         return stale_pass(document, url, stale[0].site) if stale else document

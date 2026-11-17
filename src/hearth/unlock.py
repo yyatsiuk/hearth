@@ -205,11 +205,10 @@ async def _store_and_read(
     document = await deps.read(url)
     deps.say(render_header(document))
     current = await asyncio.to_thread(deps.store.for_host, site)
-    if document.ok and current:
-        deps.say(pass_line(current[0]))
-        return 0
-    if not current:
+    # An older pass for a related host can apply too; report the one this unlock made.
+    mine = next((item for item in current if item.created == made.created), None)
+    if mine is None:
         deps.say("The pass did not work in hearth's reader and was removed.")
-    else:
-        deps.say(pass_line(made))
-    return 1
+        return 1
+    deps.say(pass_line(mine))
+    return 0 if document.ok else 1

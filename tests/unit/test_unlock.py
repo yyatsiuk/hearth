@@ -12,7 +12,7 @@ import pytest
 
 from hearth.config import PolicySettings, Settings, paths
 from hearth.models import BlockInfo, Diagnostics, Document, Status
-from hearth.passes import PassStore
+from hearth.passes import PassStore, StoredCookie
 from hearth.policy import PolicyGate
 from hearth.policy_files import HostPolicy
 from hearth.unlock import UnlockDeps, Window, unlock, wait_for_pass
@@ -223,6 +223,16 @@ class StaleRun(Run):
         if self.read_urls:
             self.store.forget_all()  # what the reader does when the check comes back
         return await super().read(url)
+
+
+async def test_the_reported_pass_is_the_one_just_made() -> None:
+    # An older pass for the parent host also applies; its expiry is not this pass's.
+    run = Run([CHECK, CONTENT], FakeWindow([CONTENT], Clock()))
+    old = StoredCookie("session", "old", "example-forum.com", expires=4e9)
+    run.store.save("example-forum.com", [], [old])
+    assert await run() == 0
+    assert run.said[2].startswith("Pass stored for www.example-forum.com; it expires ")
+    assert "(in 30 min)" in run.said[2]
 
 
 async def test_a_pass_that_fails_in_the_reader_is_reported() -> None:

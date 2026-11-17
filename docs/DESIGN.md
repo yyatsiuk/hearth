@@ -501,8 +501,9 @@ honest (`--enable-automation`, real user agent, nothing patched).
   address), headless mode, adapter endpoints or hosts with `retry_on_block = false`. An
   `ok` read refreshes the stored cookies from the context (at most one write a minute when
   nothing changed); expired cookies are dropped and an empty pass is removed. A read that
-  meets the check again removes the pass and says "The pass for <site> expired and was
-  removed", naming the command.
+  meets the check again on a host the pass's cookies were sent to removes the pass and
+  says "The pass for <site> expired and was removed", naming the command. A check met on
+  a host they were not sent to (a parent host of a host-only cookie) leaves it alone.
 - **Cache.** A blocked result cached before a pass was made for its site is not served; the
   page is read again with the pass.
 - **Evals** never read or write passes: the runner builds its engine without a store, and
@@ -689,7 +690,9 @@ which is detected only from a human-verification prompt, and every `consent_wall
 next step naming `hearth unlock '<url>'`, for the agent to relay. Not a bare 403, a rate
 limit, a login wall or an Akamai reference page (a refusal with nothing to pass), and not
 for a host whose policy forbids retries or a reader that cannot use a pass (headless, not
-macOS). The hint is added at read time, never cached.
+macOS). The hint replaces the detector's generic advice. Advice written for one site
+(Reddit's API credentials, the lasting fix there) stays first and unlock is added as the
+second option. The hint is added at read time, never cached.
 
 Successful HTML and PDF documents with fewer than 50 content units carry `thin_content`.
 Each Han, Kana or Hangul character counts as one unit; other text uses whitespace-separated
