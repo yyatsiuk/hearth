@@ -18,7 +18,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.ranking.pool import HOME, Pool, index_of, load_pool, page_path
+from evals.ranking.pool import HOME, Pool, index_of, load_pool, page_path, settled
 
 BATCH = 10
 HEAD_CHARS, WINDOW_CHARS, WINDOWS = 1500, 900, 3
@@ -132,6 +132,8 @@ def judge_query(pool: Pool, model: str) -> tuple[str, int, int]:
         if candidate.url in record or not page_path(candidate.url).exists():
             continue
         page = json.loads(page_path(candidate.url).read_text())
+        if not settled(page):
+            continue  # a timeout or rate limit: wait for the page to be read again
         if page["status"] != "ok" or (page.get("words") or 0) < MIN_WORDS:
             record[candidate.url] = {"readable": False, "status": page["status"], "grade": None}
             continue

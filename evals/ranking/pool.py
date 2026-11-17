@@ -24,6 +24,30 @@ def index_of(query_id: str) -> int:
     return int(query_id.rsplit("-", 1)[1])
 
 
+MAX_ATTEMPTS = 3
+_TRANSIENT_ERRORS = ("timeout", "network")
+_TRANSIENT_BLOCKS = ("http_429", "rate_limited")
+
+
+def transient(page: dict[str, object]) -> bool:
+    """A failure that says more about the moment than the page: worth reading again.
+
+    Measured on the pilot: 25 of the 35 unreadable top-5 results were timeouts, network
+    errors or rate limits caused by reading thousands of pages at once.
+    """
+    block = page.get("block")
+    kind = block.get("kind") if isinstance(block, dict) else None
+    if page.get("status") == "error":
+        return kind in _TRANSIENT_ERRORS or "timeout" in str(page.get("error")).lower()
+    return page.get("status") == "blocked" and kind in _TRANSIENT_BLOCKS
+
+
+def settled(page: dict[str, object]) -> bool:
+    """True once a page's stored result can be trusted as its real outcome."""
+    attempts = page.get("attempts")
+    return not transient(page) or (isinstance(attempts, int) and attempts >= MAX_ATTEMPTS)
+
+
 @dataclass(frozen=True)
 class Candidate:
     url: str

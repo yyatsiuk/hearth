@@ -5,7 +5,16 @@ from pathlib import Path
 
 import pytest
 from evals.ranking.judge import excerpt
-from evals.ranking.pool import current_score, load_pool, ordered, rrf_score, text_of, url_words
+from evals.ranking.pool import (
+    current_score,
+    load_pool,
+    ordered,
+    rrf_score,
+    settled,
+    text_of,
+    transient,
+    url_words,
+)
 from evals.ranking.score import metrics, ndcg, reciprocal_rank
 
 
@@ -123,3 +132,14 @@ def test_excerpt_keeps_the_start_and_the_passages_that_share_words_with_the_quer
     assert "checkpoint runs when the WAL file" in text
     assert text.count("[...]") >= 1
     assert len(text) < 1500 + 3 * 900 + 100
+
+
+def test_a_timeout_or_rate_limit_is_read_again_before_it_counts_as_unreadable() -> None:
+    timeout = {"status": "error", "block": {"kind": "timeout"}, "error": "timeout"}
+    limited = {"status": "blocked", "block": {"kind": "http_429"}}
+    wall = {"status": "blocked", "block": {"kind": "cloudflare_challenge"}}
+    assert transient(timeout) and transient(limited)
+    assert not transient(wall) and not transient({"status": "ok"})
+    assert not settled({**timeout, "attempts": 1})
+    assert settled({**timeout, "attempts": 3})  # tried enough: now it is the page's outcome
+    assert settled(wall) and settled({"status": "ok"})

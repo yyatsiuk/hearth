@@ -17,7 +17,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
-from evals.ranking.pool import HOME, index_of, load_pool, page_path
+from evals.ranking.pool import HOME, index_of, load_pool, page_path, settled
 
 KEEP_CHARS = 60_000
 
@@ -72,6 +72,7 @@ def main() -> int:
     args = parser.parse_args()
     (HOME / "pages").mkdir(parents=True, exist_ok=True)
     urls: dict[str, None] = {}
+    again: dict[str, None] = {}
     # Query by query, so whole pools finish early and judging can start before the run ends.
     # The daemon paces each host itself.
     paths = sorted((HOME / "candidates").glob("*.json"), key=lambda p: (index_of(p.stem), p.stem))
@@ -79,16 +80,22 @@ def main() -> int:
         if index_of(path.stem) > args.max_index:
             continue
         for candidate in load_pool(path).candidates:
-            if not page_path(candidate.url).exists():
+            stored = page_path(candidate.url)
+            if not stored.exists():
                 urls[candidate.url] = None
-    queue = list(urls)
-    print(f"{len(queue)} pages to read", flush=True)
+            elif not settled(json.loads(stored.read_text())):
+                again[candidate.url] = None
+    # Pages that failed for a passing reason go last, so the retry is spaced from the failure.
+    queue = [*urls, *(url for url in again if url not in urls)]
+    print(f"{len(urls)} pages to read, {len(again)} to read again", flush=True)
 
     def work(url: str) -> str:
+        stored = page_path(url)
+        before = json.loads(stored.read_text()).get("attempts", 1) if stored.exists() else 0
         page = fetch(args.hearth, url)
         if page is None:
             return "daemon busy, not stored"
-        page_path(url).write_text(json.dumps(page, ensure_ascii=False))
+        stored.write_text(json.dumps({**page, "attempts": before + 1}, ensure_ascii=False))
         return str(page["status"])
 
     counts: dict[str, int] = defaultdict(int)
