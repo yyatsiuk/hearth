@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hearth.engine.adapters.common import document
-from hearth.engine.adapters.source import close_fences
+from hearth.engine.adapters.source import close_fences, split_front_matter
 from hearth.engine.markdown import fence
 from hearth.models import Document, ScrapeOptions
 
@@ -112,7 +112,6 @@ def parse_blob(url: str, content: bytes, options: ScrapeOptions) -> Document:
         ".rs": "rust",
         ".go": "go",
         ".java": "java",
-        ".md": "markdown",
         ".json": "json",
         ".yaml": "yaml",
         ".yml": "yaml",
@@ -120,5 +119,12 @@ def parse_blob(url: str, content: bytes, options: ScrapeOptions) -> Document:
         ".html": "html",
         ".css": "css",
     }
-    language = languages.get(PurePosixPath(name).suffix, "")
-    return document(url, name, fence(content.decode("utf-8"), language), options)
+    suffix = PurePosixPath(name).suffix.lower()
+    text = content.decode("utf-8")
+    if suffix in {".md", ".markdown"}:
+        # A Markdown file is a document, like a README. Fenced as source it had no
+        # headings of its own, and its outline was the comments in its code blocks.
+        metadata, body = split_front_matter(text)
+        front = fence(metadata.rstrip("\n"), "yaml") + "\n\n" if metadata else ""
+        return document(url, name, front + body, options)
+    return document(url, name, fence(text, languages.get(suffix, "")), options)

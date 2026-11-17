@@ -66,6 +66,14 @@ def _autolink(text: str, i: int) -> tuple[int, str] | None:
     return end, raw
 
 
+def _alone(text: str, start: int, end: int) -> bool:
+    """Whether text[start:end] is everything on its line."""
+    before = text[text.rfind("\n", 0, start) + 1 : start]
+    line_end = text.find("\n", end)
+    after = text[end : len(text) if line_end == -1 else line_end]
+    return not before.strip() and not after.strip()
+
+
 def _inline(
     text: str,
     base: str,
@@ -113,7 +121,10 @@ def _inline(
                 if resolved and resolved.startswith(("http://", "https://")) and not image:
                     links.append(resolved)
                 if image and not options.include_images:
-                    label = ""
+                    # An image alone on its line is a figure, and a section can be nothing
+                    # else; badges sit inside links or beside text and stay out.
+                    figure = depth == 0 and label.strip() and _alone(text, i, end + 1)
+                    label = f"[Image: {label.strip()}]" if figure else ""
                 elif resolved and options.include_links and label:
                     resolved = resolved.replace("(", "%28").replace(")", "%29")
                     label = ("!" if image else "") + f"[{label}]({resolved})"
@@ -159,6 +170,29 @@ def clean_markdown(markdown: str, base: str, options: ScrapeOptions) -> tuple[st
             prose.append(line)
     result.append(_inline("".join(prose), base, options, links, references))
     return "".join(result), tuple(dict.fromkeys(links))
+
+
+_FRONT_MATTER = re.compile(r"\A---[ \t]*\r?\n(.*?\r?\n)??---[ \t]*(?:\r?\n|\Z)", re.S)
+# A line of YAML: a comment, a list item, a flow value, a continuation, or `key:`.
+_YAML_LINE = re.compile(r"""[ \t]|#|-(?:[ \t]|$)|[\[\]{}]|[\w"'][^:\n]*:(?:[ \t]|$)""")
+
+
+def split_front_matter(markdown: str) -> tuple[str, str]:
+    """A Markdown file's leading YAML block (without its `---` lines) and the document after it.
+
+    Left in place, the closing `---` turns the last metadata line into a setext heading.
+    A page can also open with a horizontal rule: the block counts only when every line in
+    it reads as YAML and at least one is more than a comment ("# Title" between two rules
+    is a heading).
+    """
+    match = _FRONT_MATTER.match(markdown)
+    if match is None:
+        return "", markdown
+    lines = [line for line in (match.group(1) or "").splitlines() if line.strip()]
+    data = [line for line in lines if not line.lstrip().startswith("#")]
+    if not data or not all(_YAML_LINE.match(line) for line in lines):
+        return "", markdown
+    return match.group(1), markdown[match.end() :]
 
 
 def close_fences(markdown: str) -> str:
