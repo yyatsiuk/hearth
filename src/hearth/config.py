@@ -114,6 +114,11 @@ class DaemonSettings(_Section):
     log_backups: int = 3
 
 
+class UnlockSettings(_Section):
+    # How long `hearth unlock` waits for a person to pass a check in its window.
+    timeout_s: float = Field(default=180, gt=0, le=1800)
+
+
 class RedditSettings(_Section):
     client_id: str | None = Field(default=None, min_length=1)
     client_secret: SecretStr | None = None
@@ -155,6 +160,7 @@ class Settings(BaseSettings):
     policy_defaults: PolicySettings = PolicySettings()
     policy: tuple[HostPolicy, ...] = ()
     daemon: DaemonSettings = DaemonSettings()
+    unlock: UnlockSettings = UnlockSettings()
     adapters: AdapterSettings = AdapterSettings()
 
     @field_validator("egress")
