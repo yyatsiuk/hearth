@@ -48,6 +48,8 @@ _FORMATTED = _CONTAINERS | {
     "hr",
 }
 _GUTTERS = re.compile(r"(?:^|\s)(?:line-numbers?|linenos?|gutter|hljs-ln-numbers)(?:\s|$)")
+# Rendered width and height from which an image is a figure; the size a diagram needs too.
+_FIGURE_MIN = (200.0, 100.0)
 
 
 def _walk(node: ContentNode) -> Iterator[ContentNode]:
@@ -124,6 +126,14 @@ class _Emitter:
         self.base = tree.base_url
         self.options = options
         self.diagrams = tree.diagrams
+        # Images that are links: banners and sponsor logos, not figures of the text.
+        self.linked = frozenset(
+            id(image)
+            for anchor in _walk(tree.root)
+            if anchor.tag == "a"
+            for image in _walk(anchor)
+            if image.tag == "img"
+        )
 
     def children(self, node: ContentNode) -> str:
         parts: list[str] = []
@@ -189,17 +199,21 @@ class _Emitter:
         if not alt:
             return ""
         try:
-            sized = (
-                float(node.attrs.get("rendered-width", "0")) > 1
-                and float(node.attrs.get("rendered-height", "0")) > 1
-            )
+            width = float(node.attrs.get("rendered-width", "0"))
+            height = float(node.attrs.get("rendered-height", "0"))
         except ValueError:
             return ""
-        if not sized:
+        if width <= 1 or height <= 1:
             return ""
         if not self.options.include_images:
-            # Long alt text describes content; short logos and icons are usually chrome.
-            return f"[Image: {_escape(alt)}]" if len(alt.split()) >= 3 else ""
+            # Long alt text describes content; short logos and icons are usually chrome. A
+            # figure-sized image that is not a link is content whatever its alt: a model
+            # card's "Evaluation" section was one chart with a two-word alt and came back
+            # empty. Linked ones are ad banners (paper-acm-taso, article-devto-eventloop).
+            figure = (
+                width >= _FIGURE_MIN[0] and height >= _FIGURE_MIN[1] and id(node) not in self.linked
+            )
+            return f"[Image: {_escape(alt)}]" if figure or len(alt.split()) >= 3 else ""
         return f"![{_escape(alt)}]({url})" if url else ""
 
     def _special(self, node: ContentNode) -> str | None:  # noqa: PLR0911 - semantic tag dispatch

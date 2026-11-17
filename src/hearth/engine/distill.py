@@ -56,6 +56,8 @@ _BLOCKS = {
 }
 _LANDMARKS = {"navigation", "banner", "contentinfo", "complementary", "dialog", "menu"}
 _HINT = re.compile(r"\b(cookie|consent|newsletter|share|related|breadcrumb|promo|sidebar)\b")
+# Consent managers name themselves inside longer ids ("CybotCookiebotDialog" on dl.acm.org).
+_CONSENT = re.compile(r"cookie|consent")
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +165,7 @@ def _boilerplate(
         1.5 if navigation_links and not _document_resources(anchors, snapshot.final_url) else 0.0
     )
     hints = re.sub(r"[-_]", " ", node.attrs.get("class", "") + " " + node.attrs.get("id", ""))
-    score += 1.5 if _HINT.search(hints.lower()) else 0
+    score += 1.5 if _HINT.search(hints.lower()) or _CONSENT.search(hints.lower()) else 0
     # Newsletter styling plus a fieldset identifies in-flow signup UI (news-verge-alphago).
     if "newsletter" in hints.lower().split() and any(n.tag == "fieldset" for n in walk(node)):
         score += 1.5
@@ -174,7 +176,8 @@ def _boilerplate(
         score += 1.5
     box = node.rect
     peripheral = False
-    if box:
+    # Content in a closed <details> has an empty box at the origin; that is no position.
+    if box and (box.width > 0 or box.height > 0):
         # Narrow peripheral columns and short top/bottom bars are likely site chrome.
         width, height = snapshot.viewport
         peripheral = box.width < width * 0.25 and (box.x < width * 0.15 or box.x > width * 0.75)
