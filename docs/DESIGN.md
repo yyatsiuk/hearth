@@ -100,7 +100,7 @@ extraction offline in seconds.
 | Scraping behind a login | Account risk belongs in purpose-built, paced tooling, not a general reader. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
-| OCR for scanned PDFs | Rare in measured use. Returns `unsupported` with the saved file path so an agent can read the file directly. |
+| OCR for scanned PDFs | Rare in measured use. Returns `unsupported` with the saved file path so an agent can read the file directly. On 2026-11-17, of ~17,400 search-result reads, 5 PDFs had no text layer and 85 had some pages without one; in the 17 of those from public queries, 2 were wholly scanned, and of the 98 textless pages in the other 15, 6 were scanned images (mostly covers), 70 slides or figures and 22 blank. macOS Vision would read them with no new Python dependency (a small Swift helper): 0.45-0.67 s a page accurate, 0.16-0.19 s fast, after a one-off 48 s model load, plus 0.1-0.25 s to render a page at 200 dpi. Not built. |
 | A second search backend | Paid APIs need keys and spend; the interface allows one later, none is implemented. |
 
 ## 4. Decisions
@@ -307,10 +307,59 @@ hung parse and the native library never shares a thread:
   bookmarks, headings come from font size and numbering.
 - Tables drawn with ruled borders become Markdown tables (`pdf_tables.py`); figure boxes
   and chart gridlines are rejected.
-- A password-protected file is `unsupported` (`pdf_encrypted`), as are files over 500 pages
-  (`pdf_page_limit`) and files with no text layer (`pdf_no_text_layer`). Bytes that are not
-  a PDF, or a file cut off before its end marker, are `error` (`invalid_pdf`). A complete
-  file with a damaged cross-reference table is rebuilt by PDFium and read.
+- A password-protected file is `unsupported` (`pdf_encrypted`), as are files with no text
+  layer in the pages read (`pdf_no_text_layer`). Bytes that are not a PDF, or a file cut off
+  before its end marker, are `error` (`invalid_pdf`). A complete file with a damaged
+  cross-reference table is rebuilt by PDFium and read.
+- Characters beyond U+FFFF (math italic and bold letters) arrive from PDFium as two UTF-16
+  halves and are joined into one character; an unpaired half becomes U+FFFD. Left apart they
+  could not be written as UTF-8 and the parser died: 34 of the 36 public PDFs that failed
+  with "PDF parser exited without a result" on 2026-11-17 (research papers from vldb.org,
+  usenix.org, microsoft.com, ceur-ws.org, papers.nips.cc) reproduced exactly this crash.
+- A parser that dies says why: the last line of its traceback (`invalid_pdf`, "PDF parser
+  failed: ...") or the signal that killed it (`parser_killed`).
+- **Long PDFs are read a window at a time.** A read converts at most 300 pages
+  (`PDF_PAGE_CAP`), from page 1 or from `first_page`. A document that holds only some of
+  the PDF's pages carries `pdf_partial`, the page count and range in `meta`
+  (`pdf_pages`, `pdf_first_page`, `pdf_last_page`), and one line under the warnings:
+  "Partial PDF: only pages 1-300 of 2,727 were read; hearth reads at most 300 pages per
+  request. Continue with first_page=301." Page comments keep the PDF's own page numbers,
+  and a heading level inherited from a bookmark before the window still nests the window's
+  headings. A `first_page` past the end is `error` (`pdf_page_range`).
+- **Why 300.** Parsing has 15 s (`PDF_TIMEOUT_S`) inside the 30 s scrape deadline. CPU
+  time to page N, which is close to wall time on an idle machine, measured on 12 public
+  PDFs of 181 to 2,953 pages on 2026-11-17: page 300 took 4.7-8.9 s on 9 of the 10 that
+  reach it; page 400 took up to 11.3 s; page 500 took up to 13.5 s, before opening, the
+  outline and writing the result. The earlier 500-page cap (with a refusal above it) was
+  not recorded with a reason and did not fit the budget even idle. Under that day's load
+  (load average 20-50 on 12 cores) wall time to page 300 was 7.3-23 s on the manuals and
+  36 s on the dense report; the time limit below covers those reads.
+- **The time limit.** No page count bounds time: a dense 487-page annual report needed 18 s
+  of CPU for 300 pages and a 181-page proceedings 15.9 s for 150. The worker checks the
+  clock before each page and stops when twice its slowest page so far would pass the
+  deadline less 0.5 s; the pages read are returned with `pdf_partial` and `pdf_time_limit`
+  ("parsing stopped at the time limit"), and the read is not cached. The parent still kills
+  a parser that hangs inside one page (`timeout`).
+- The bookmark tree is read whole, but destinations are located only on pages that are
+  read: loading every bookmarked page took 13 s on Django's 2,953-page manual.
+- **Measured coverage** (2026-11-17, the 104 public PDFs from that day's search-result
+  reads, re-read one at a time): all 42 that had failed with a parser error or timeout now
+  read (37 whole, 4 to page 300, 1 to the time limit at page 136); 31 of the 32 over the old 500-page cap read their
+  first window (1 stopped at the time limit; 1 had grown past the size cap); the 15 with
+  some textless pages read as before, except two of 447 and 457 pages, now read to page
+  300; 13 remain over the size cap and 2 have no text layer.
+- **Size cap.** The direct and browser-download tiers stop reading a PDF at 50 MiB
+  (`PDF_CAP`) and anything else at 5 MiB (`TEXT_CAP`), so one read's memory, temporary file
+  and download time stay bounded. 10 of the 13 public reads over the cap were PDFs of 55 to
+  103 MB (the other 3 were two PowerPoint decks and a mail archive at the 5 MiB cap). A
+  50 MiB prefix cannot be read: PDFium refused all 4 tried ("Data format error"), since the
+  cross-reference table sits at the end. Range requests could do it: 8 of the 10 servers
+  answered `Range` with 206, and PDFium's lazy reads for the first 300 pages touched 7.7 MB
+  of a 55 MB file (three 4 MiB blocks) and 26.6 MB of a 61 MB one (nine). With the first
+  46 MiB plus the last 4 MiB and zeros between, the 55 MB file read all 300 pages with the
+  same 116,114 words as the whole file; the 61 MB one read 300 pages but silently lost
+  1,158 of 81,579 words whose bytes fell in the gap. Not built: it needs a ranged tail request in the fetch layer, a sparse `RawResource`, and a
+  worker that stops at the first page reading a byte it was not given.
 
 Office files (`content_type="office"`), recognised by content type or by the parts inside
 the ZIP (`word/document.xml`, `ppt/presentation.xml`, `xl/workbook.xml`), so a link without
@@ -568,9 +617,9 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `login_wall` | — | The content needs an account. |
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. |
-| `unsupported` | `pdf_no_text_layer`, `binary` | Saved file path, when there is one. |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence` | Content returned with the warning on top. `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. |
+| `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text` | Content returned with the warning on top. `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. |
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site.
@@ -579,7 +628,8 @@ Successful HTML and PDF documents with fewer than 50 content units carry `thin_c
 Each Han, Kana or Hangul character counts as one unit; other text uses whitespace-separated
 words. Document word statistics use the same rule, so unspaced CJK articles are not thin.
 Plain text, JSON, XML and adapters are naturally short and exempt. Warnings appear in the
-rendered document header and crawl/batch indexes; thin results are not cached.
+rendered document header and crawl/batch indexes; thin results are not cached, nor are PDF
+reads that stopped at the time limit (`pdf_time_limit`), since a later read may get further.
 
 ## 6. Adapters
 
@@ -745,8 +795,8 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `save_to`, `section`, `images=false`, `screenshots=false` | Header (URL, title, status, tier, words, age, warnings) then Markdown; with `section`, only that section and its breadcrumb |
-| `outline` | `url`, `mode="main"`, `fresh=false`, `section` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, status, tier, words, age, warnings) then Markdown; with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
@@ -777,6 +827,8 @@ the first pages, with the path of the full `index.md`.
 
 `hearth scrape | search | batch-search | map | crawl | mcp | daemon start|stop|status | doctor |
 stats | cache stats|clear | eval capture|run|baseline|compare`
+
+`scrape` and `outline` take `--first-page N`, the MCP tools' `first_page`.
 
 ### Library
 

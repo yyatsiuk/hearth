@@ -22,6 +22,7 @@ _FIXED, _SERIF, _ITALIC, _FORCE_BOLD = 1, 2, 64, 1 << 18
 _BOLD_NAME = re.compile(r"bold|black|heavy|^cm\w*?b(?:x|sy|\d)", re.IGNORECASE)
 _MONO_NAME = re.compile(r"tt\d", re.IGNORECASE)
 _HYPHENS = {0x02, 0xFFFE}  # PDFium's marks for a hyphen that ends a line.
+_HIGH, _LOW, _END = 0xD800, 0xDC00, 0xE000  # UTF-16 surrogate halves.
 # TeX's math symbol fonts (OMS encoding). PDFium maps their glyph names only where the Adobe
 # list knows them and falls back to the raw code, so "⟨x⟩" read as "hxi" (pdf-mapreduce).
 _TEX_SYMBOL_FONT = re.compile(r"^CMB?SY\d+$")
@@ -116,7 +117,11 @@ def _chars(
     found: list[tuple[int, Glyph]] = []
     rank = 0
     gap = False
-    for index in range(pdfium_c.FPDFText_CountChars(textpage)):
+    count = pdfium_c.FPDFText_CountChars(textpage)
+    paired = -1  # The low half of a surrogate pair already joined to the character before.
+    for index in range(count):
+        if index == paired:
+            continue
         key = _TEXT_OBJECT(page_address, index)
         if not key:
             # PDFium's own spaces and line breaks; a space is a hint, as below.
@@ -139,6 +144,13 @@ def _chars(
             # read from TJ kerning is not (pdf-arxiv "PE(pos,2i)").
             gap = gap or bool(pdfium_c.FPDFText_IsGenerated(textpage, index))
             continue
+        if _HIGH <= code < _LOW and index + 1 < count:
+            # PDFium reports a character beyond U+FFFF (math italic and bold letters) as two
+            # UTF-16 halves; apart they cannot be encoded and the whole parse fails.
+            low = pdfium_c.FPDFText_GetUnicode(textpage, index + 1)
+            if _LOW <= low < _END:
+                code = 0x10000 + ((code - _HIGH) << 10) + (low - _LOW)
+                paired = index + 1
         style, size, dx, dy = info
         text = _text(textpage, index, code, style in styles.tex_symbols)
         origin_x, origin_y = frame.point(x.value, y.value)
@@ -155,7 +167,10 @@ def _text(textpage: Any, index: int, code: int, tex_symbol: bool) -> str:
         and (code < 0x20 or pdfium_c.FPDFText_HasUnicodeMapError(textpage, index))
     ):
         code = ord(_OMS[code])
-    return "-" if code in _HYPHENS else chr(code) if 0 < code < 0x110000 else "\ufffd"
+    if code in _HYPHENS:
+        return "-"
+    # A surrogate left unpaired is a broken ToUnicode map; it cannot be written as UTF-8.
+    return chr(code) if 0 < code < 0x110000 and not _HIGH <= code < _END else "\ufffd"
 
 
 def _pitches(chars: list[tuple[int, Glyph]], ranks: set[int]) -> dict[int, float]:

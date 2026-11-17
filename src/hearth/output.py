@@ -101,7 +101,30 @@ _WARNING_NOTES = {
     "site_api_unavailable": (
         "The site's API did not answer (quota or outage); this is the rendered page instead."
     ),
+    # A long PDF is read a window of pages at a time; the rest needs another request.
+    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
 }
+
+
+def _note_fields(doc: Document) -> dict[str, object]:
+    fields: dict[str, object] = {"words": doc.stats.words}
+    meta = doc.meta
+    if "pdf_partial" not in doc.diagnostics.warnings or not all(
+        meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
+    ):
+        return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
+    first, last, total = (
+        int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
+    )
+    if "pdf_time_limit" in doc.diagnostics.warnings:
+        why = "; parsing stopped at the time limit."
+    elif last < total:
+        why = f"; hearth reads at most {last - first + 1:,} pages per request."
+    else:
+        why = f" (from first_page={first})."
+    if last < total:
+        why += f" Continue with first_page={last + 1}."
+    return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
 def _head(doc: Document) -> list[str]:
@@ -131,8 +154,9 @@ def _head(doc: Document) -> list[str]:
     lines.append(status + _status_routes(doc))
     if doc.diagnostics.warnings:
         lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
+        fields = _note_fields(doc)
         lines.extend(
-            note.format(words=doc.stats.words)
+            note.format(**fields)
             for warning, note in _WARNING_NOTES.items()
             if warning in doc.diagnostics.warnings
         )

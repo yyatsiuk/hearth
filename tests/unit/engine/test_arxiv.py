@@ -5,7 +5,9 @@ import pytest
 
 from hearth.engine.adapters.arxiv import Paper, citing_url, paper, parse
 from hearth.engine.direct import RawResource
+from hearth.engine.pdf import PDF_PAGE_CAP
 from hearth.models import ScrapeOptions
+from hearth.output import render_document
 from tests.support.pdf_builder import PdfBuilder
 
 ATOM = b"""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
@@ -221,3 +223,34 @@ def test_a_pdf_link_reads_the_pdf_and_an_abstract_link_reads_the_html() -> None:
     assert "## 1 Introduction" not in doc.markdown
     # An asked-for PDF is not the fallback for a paper without an HTML edition.
     assert "arxiv_pdf_only" not in doc.diagnostics.warnings
+
+
+def test_a_long_arxiv_pdf_says_which_pages_were_read() -> None:
+    item = paper("https://arxiv.org/pdf/1706.03762")
+    assert item is not None
+    builder = PdfBuilder()
+    for number in range(1, PDF_PAGE_CAP + 3):
+        builder.page().text(72, 72, f"Text on page {number}.")
+    pdf = RawResource(
+        item.pdf_url,
+        item.pdf_url,
+        200,
+        {"content-type": "application/pdf"},
+        builder.build(),
+        datetime.now(UTC),
+    )
+    resources = [_raw(item.metadata_url, CATEGORIES), pdf]
+
+    doc = parse("https://arxiv.org/pdf/1706.03762", resources, ScrapeOptions())
+
+    # The paper's header is the adapter's, but the reader must still learn the PDF was cut.
+    assert "pdf_partial" in doc.diagnostics.warnings
+    assert doc.meta["pdf_pages"] == str(PDF_PAGE_CAP + 2)
+    assert f"Text on page {PDF_PAGE_CAP}." in doc.markdown
+    assert f"Text on page {PDF_PAGE_CAP + 1}." not in doc.markdown
+    assert f"only pages 1-{PDF_PAGE_CAP} of {PDF_PAGE_CAP + 2} were read" in render_document(doc)
+
+    later = parse(
+        "https://arxiv.org/pdf/1706.03762", resources, ScrapeOptions(first_page=PDF_PAGE_CAP + 1)
+    )
+    assert f"Text on page {PDF_PAGE_CAP + 2}." in later.markdown

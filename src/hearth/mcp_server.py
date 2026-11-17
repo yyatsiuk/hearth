@@ -156,6 +156,8 @@ async def _call[T](
         "their text labels. screenshots=true saves the page top and its charts, figures and "
         "visuals as PNG files and lists their paths, for agents that can view images. "
         "Use offset to continue a truncated page, or save_to for large pages. "
+        "A long PDF is read a window of pages at a time and the reply says which pages it "
+        "holds; first_page=N reads the window starting at page N. "
         "fallback=false refuses a paid Firecrawl read of a blocked page; by default the "
         "user's config decides. Login or interactive challenges need the user's browser."
     ),
@@ -173,6 +175,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     section: str | None = None,
     images: bool = False,
     screenshots: bool = False,
+    first_page: Annotated[int, Field(ge=1)] = 1,
 ) -> str:
     request = await asyncio.to_thread(
         ScrapeRequest,
@@ -185,6 +188,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             fallback=fallback,
             include_images=images,
             screenshots=screenshots,
+            first_page=first_page,
         ),
         save_to=save_to,
         section=section if save_to else None,
@@ -201,20 +205,25 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "hundred tokens. Then call scrape with section set to a number or title to read only "
         "that part. A document with more than 80 sections lists its upper levels; pass "
         "section here to list one section's subsections. Works on documentation, PDFs "
-        "(bookmarks become sections) and video transcripts (chapters)."
+        "(bookmarks become sections; first_page=N maps a long PDF's window starting at "
+        "page N) and video transcripts (chapters)."
     ),
     structured_output=False,
 )
 @_output_errors
 async def outline(
-    url: str, mode: Mode = "main", fresh: bool = False, section: str | None = None
+    url: str,
+    mode: Mode = "main",
+    fresh: bool = False,
+    section: str | None = None,
+    first_page: Annotated[int, Field(ge=1)] = 1,
 ) -> str:
     request = await asyncio.to_thread(
         ScrapeRequest,
         cwd=str(Path.cwd()),
         source="mcp",
         url=url,
-        options=ScrapeOptions(mode=mode, fresh=fresh),
+        options=ScrapeOptions(mode=mode, fresh=fresh, first_page=first_page),
     )
     return await _call(
         lambda client: client.scrape(request), lambda doc: render_outline_document(doc, section)

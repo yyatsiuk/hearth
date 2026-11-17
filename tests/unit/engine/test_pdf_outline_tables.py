@@ -159,7 +159,7 @@ def test_named_destination_is_measured_from_the_page_top() -> None:
     pdf.bookmark(1, "Placed", 1, 71.6).bookmark(1, "Whole page", 1, None)
     with opened(pdf.build()) as source:
         assert not isinstance(source, Rejected)
-        placed, whole = source.outline()
+        placed, whole = source.outline(range(1))
     assert (placed.level, placed.page, round(placed.y or 0, 1)) == (1, 0, 71.6)
     # A destination that fits the whole page has no position to place a heading at.
     assert (whole.page, whole.y) == (0, None)
