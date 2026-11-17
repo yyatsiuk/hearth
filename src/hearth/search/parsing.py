@@ -10,6 +10,12 @@ from hearth.models import SearchOptions, SearchResult
 from hearth.policy import normalize_url
 
 logger = logging.getLogger(__name__)
+# Engines open a snippet with when they last saw the page ("4 days ago · ..."). It reads as
+# the page's date (a 2023 paper was "4 days ago") and is stale once the response is cached.
+_CRAWL_AGE = re.compile(
+    r"^\s*(?:\d+|an?)\s+(?:second|minute|hour|day|week|month|year)s?\s+ago\s+[\u00b7\u2013\u2014|-]\s+",
+    re.IGNORECASE,
+)
 
 
 class Payload(BaseModel):
@@ -103,7 +109,7 @@ def normalize_results(
         result = SearchResult(
             title=raw.title,
             url=url,
-            snippet=raw.content,
+            snippet=_CRAWL_AGE.sub("", raw.content),
             published=raw.publishedDate,
             engines=tuple(sorted(set(raw.engines))),
             score=raw.score,

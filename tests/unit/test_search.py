@@ -3,7 +3,7 @@ import httpx
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
-from hearth.search.parsing import routed_options
+from hearth.search.parsing import SearchPayload, normalize_results, routed_options
 from tests.support.fake_engine import FakeEngine, page
 
 
@@ -113,3 +113,29 @@ def test_cjk_queries_use_the_default_engines_unless_a_cjk_set_is_configured() ->
     assert routed_options("分布式锁", default, "").engines is None
     assert routed_options("分布式锁", default, "quark,360search").engines == "quark,360search"
     assert routed_options("redis lock", default, "quark,360search").engines is None
+
+
+def test_engine_crawl_age_is_not_part_of_a_snippet() -> None:
+    # DuckDuckGo opened a 2023 paper's snippet with "4 days ago ·": when the engine last
+    # saw the page, which reads as the page's date and goes stale in the search cache.
+    payload = SearchPayload.model_validate(
+        {
+            "results": [
+                {"url": "https://example.org/a", "content": "4 days ago · In total, the set"},
+                {"url": "https://example.org/b", "content": "1 hour ago - Breaking news text"},
+                {"url": "https://example.org/c", "content": "Sep 1, 2023 · A dated abstract"},
+                {"url": "https://example.org/d", "content": "3 days ago we shipped a release"},
+            ]
+        }
+    )
+
+    snippets = {r.url: r.snippet for r in normalize_results(payload, limit=10)}
+
+    assert snippets == {
+        "https://example.org/a": "In total, the set",
+        "https://example.org/b": "Breaking news text",
+        # An absolute date is the engine's claim about the page; it is passed on as given.
+        "https://example.org/c": "Sep 1, 2023 · A dated abstract",
+        # Without the separator the words are the page's own sentence.
+        "https://example.org/d": "3 days ago we shipped a release",
+    }
