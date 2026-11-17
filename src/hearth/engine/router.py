@@ -237,7 +237,9 @@ class Engine:
     ) -> ScrapeResult:
         if looks_direct(url):
             raw = await self.direct.fetch(url, timeout=options.timeout_s)
-            document = await asyncio.to_thread(from_raw, raw, deadline=request_deadline(deadline))
+            document = await asyncio.to_thread(
+                from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
+            )
             limited = (
                 document is not None and document.block and document.block.kind == "rate_limited"
             )
@@ -286,7 +288,10 @@ class Engine:
                 return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
         except AdapterEndpointError as exc:
             failed_document = await asyncio.to_thread(
-                from_raw, exc.resource, deadline=request_deadline(deadline)
+                from_raw,
+                exc.resource,
+                deadline=request_deadline(deadline),
+                first_page=options.first_page,
             )
             if failed_document is None or failed_document.status == "ok":
                 failed_document = self._error(url, str(exc))
@@ -342,7 +347,10 @@ class Engine:
             navigation_ms = int((navigation_end - navigation_start) * 1000)
             if reader.raw:
                 document = await asyncio.to_thread(
-                    from_raw, reader.raw, deadline=request_deadline(deadline)
+                    from_raw,
+                    reader.raw,
+                    deadline=request_deadline(deadline),
+                    first_page=options.first_page,
                 )
                 if document is not None:
                     reader.observe(document)

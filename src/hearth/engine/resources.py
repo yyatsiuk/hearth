@@ -19,7 +19,9 @@ def decode_text(raw: RawResource) -> str:
         return raw.body.decode("utf-8", errors="replace")
 
 
-def from_raw(raw: RawResource, *, deadline: float | None = None) -> Document | None:
+def from_raw(
+    raw: RawResource, *, deadline: float | None = None, first_page: int = 1
+) -> Document | None:
     kind = content_kind(raw.body, raw.headers.get("content-type", ""))
     text = decode_text(raw) if kind not in {"pdf", "binary"} else ""
     verdict = detect(raw.status, raw.headers, raw.final_url, "", text, "")
@@ -38,7 +40,7 @@ def from_raw(raw: RawResource, *, deadline: float | None = None) -> Document | N
     if kind == "html":
         return None
     if kind == "pdf":
-        return read_pdf(raw, deadline=deadline)
+        return read_pdf(raw, deadline=deadline, first_page=first_page)
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)
     if kind == "binary":
