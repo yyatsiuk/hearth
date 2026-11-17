@@ -138,6 +138,23 @@ class AdapterSettings(_Section):
     stackexchange: StackExchangeSettings = StackExchangeSettings()
 
 
+class RecoverySettings(_Section):
+    """Routes for a page the ladder could not read (docs/DESIGN.md section 5, Copies)."""
+
+    # An open-access copy of a blocked paper, found by the DOI in its URL through OpenAlex.
+    open_copy: bool = True
+    # The Internet Archive's copy of a blocked or gone page, labelled with its date.
+    archive: bool = True
+    # How old an archived copy of a page that is only blocked may be. A gone page takes a
+    # copy of any age: nothing newer exists.
+    archive_max_age_days: int = Field(default=730, ge=1)
+    # Time a route has after the page itself failed, even when that read used up the
+    # request deadline: a Cloudflare challenge is waited out for up to 15 s, and on
+    # 2026-11-17 blocked reads took 24-40 s of a 30 s deadline under load. A blocked
+    # page can therefore take this much longer to answer.
+    min_time_s: float = Field(default=20.0, ge=0, le=60)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="HEARTH_",
@@ -162,6 +179,7 @@ class Settings(BaseSettings):
     daemon: DaemonSettings = DaemonSettings()
     unlock: UnlockSettings = UnlockSettings()
     adapters: AdapterSettings = AdapterSettings()
+    recovery: RecoverySettings = RecoverySettings()
 
     @field_validator("egress")
     @classmethod

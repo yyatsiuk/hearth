@@ -92,6 +92,11 @@ log_backups = 3
 # token_env = "GITHUB_TOKEN"  # the name of an environment variable holding a token
 [adapters.stackexchange]
 # api_key = "..."
+[recovery]
+open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
+archive = true                # a blocked or gone page is read from the Internet Archive
+archive_max_age_days = 730    # oldest capture accepted for a page that is only blocked
+min_time_s = 20               # time the routes get after the page itself failed
 
 # Optional host policy: the longest matching host wins, including subdomains.
 # [[policy]]
@@ -283,6 +288,23 @@ sitemaps and provider API calls. SearXNG traffic leaves its container and is out
 setting. A daemon-owned loopback relay lets Chrome use authenticated SOCKS5 and applies
 destination pins; HTTPS stays encrypted through CONNECT, with no TLS interception. There is
 no route rotation.
+
+## Copies of blocked and gone pages
+
+When a page is `blocked`, `not_found` or its host no longer resolves, hearth looks for the
+same page elsewhere before it returns the failure: an open-access copy of a paper whose URL
+carries a DOI (found through OpenAlex), then the Internet Archive's latest capture of the
+same URL. A copy comes back as `ok` with the warning `open_copy` or `archived_copy`, a
+`Read instead:` line naming the URL that was read, and a note with the capture date; it is
+never presented as the live page. A capture of a page that is only blocked may be at most
+`archive_max_age_days` old; a gone page takes a capture of any age.
+
+To look a copy up, hearth sends the page's URL to `api.openalex.org` (the DOI only) or
+`archive.org`. It does so only for public addresses, never for a URL with user info or a
+query parameter that may hold a credential, and never for a host whose policy has
+`retry_on_block = false` or `fallback = false`. Set `[recovery] open_copy = false` and
+`archive = false` to send nothing. Crawls and evals never take a copy. A blocked page can
+answer up to `min_time_s` later than the request deadline while a copy is read.
 
 ## Firecrawl recovery (optional)
 

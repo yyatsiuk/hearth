@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
@@ -35,6 +36,7 @@ from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.pass_use import PassUse
+from hearth.engine.recovery import routes as recovery
 from hearth.engine.resources import from_raw
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
@@ -43,11 +45,17 @@ from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
-from hearth.ports import DocumentCache, Gatekeeper
+from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import current_job
 
 log = logging.getLogger(__name__)
+# Time kept back from a copy route so the original result can still be returned.
+RECOVERY_MARGIN_S = 0.5
+
+
+async def _no_browser(url: str) -> RawResource:
+    raise ValueError("Copy lookups are JSON APIs read directly, never through the browser")
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,9 +185,19 @@ class Engine:
             and await self._fallback.can_reuse(cached, options)
         ):
             tier = "fallback" if cached.tier == "fallback" else "cache"
-            hinted = self._hint(cached, url, retry_on_block)
-            return ScrapeResult(hinted.model_copy(update={"cached": True, "tier": tier}))
-        result = await self._ladder(url, options, budget.deadline, retry_on_block)
+            reused = ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
+            # A remembered block keeps the site from being asked again; a copy asks others.
+            recovered = (
+                reused
+                if cached.tier == "fallback"
+                else await self._recover(url, options, budget.deadline, reused)
+            )
+            if recovered is reused:
+                # No copy: the remembered result stands, with the unlock step where one applies.
+                return replace(reused, document=self._hint(reused.document, url, retry_on_block))
+            result = recovered
+        else:
+            result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = await self._fallback.recover(
             reddit.explain_block(result.document),
             options,
@@ -203,6 +221,86 @@ class Engine:
             if document.tier == "fallback"
             else replace(result, document=document)
         )
+
+    async def _page_or_copy(
+        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+    ) -> ScrapeResult:
+        """The ladder, then an open or archived copy when the page is blocked or gone."""
+        try:
+            result = await self._ladder(url, options, deadline, retry_on_block)
+        except (EgressUnavailable, asyncio.CancelledError):
+            raise
+        except Exception as exc:
+            # A host that no longer resolves is a gone page; other failures stay errors.
+            message = str(exc).splitlines()[0] if str(exc) else "timeout"
+            if network_kind(message) != "dns":
+                raise
+            failed = ScrapeResult(self._error(url, message))
+            recovered = await self._recover(url, options, deadline, failed)
+            if recovered is failed:
+                raise
+            return recovered
+        return await self._recover(url, options, deadline, result)
+
+    async def _recover(
+        self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult
+    ) -> ScrapeResult:
+        """Read an open or archived copy instead; any failure of the route keeps `failed`."""
+        settings = self.settings.recovery
+        # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
+        if current_job.get() in {"crawl", "eval"} or not recovery.eligible(
+            failed.document, settings
+        ):
+            return failed
+        admission = await self.gate.allows(url)
+        # A host rule against second attempts or fallbacks covers copies from elsewhere too.
+        if not (admission.allowed and admission.retry_on_block and admission.fallback):
+            return failed
+        if not await self._may_disclose(url, failed.document):
+            return failed
+        if (budget := current_budget.get()) is not None:
+            budget.extend_to(settings.min_time_s + RECOVERY_MARGIN_S)
+        ends = request_deadline(deadline) - RECOVERY_MARGIN_S
+        if ends <= time.monotonic():
+            return failed
+        context = FetchContext(
+            url, self.direct, self.gate, _no_browser, self.settings, ends, self.endpoints
+        )
+
+        async def lookup(endpoint: str) -> bytes:
+            return (await context.fetch(endpoint)).body
+
+        async def read(copy_url: str) -> Document:
+            verdict = await self.gate.allows(copy_url)
+            if not verdict.allowed:
+                raise PermissionError(verdict.reason or "Denied by policy")
+            return (await self._ladder(copy_url, options, ends, False)).document
+
+        try:
+            async with asyncio.timeout_at(ends):
+                found = await recovery.recover(url, failed.document, lookup, read, settings)
+        except TimeoutError:
+            log.info("No copy was read before the deadline")
+            return failed
+        # The copy's snapshot cannot replay as the original page, so no artifacts travel.
+        return failed if found is None else ScrapeResult(found)
+
+    async def _may_disclose(self, url: str, failed: Document) -> bool:
+        """Whether `url` may be sent to OpenAlex or the Internet Archive.
+
+        The same rule as the paid fallback: only public addresses, judged by the production
+        gate (a test double without that judgement never discloses). A host that no longer
+        resolves cannot be shown public, so its name must be one the public web could hold.
+        """
+        if not recovery.secret_free(url):
+            return False
+        judge = getattr(self.gate, "allows_fallback", None)
+        if judge is None:
+            return False
+        if recovery.gone_by_dns(failed):
+            return recovery.public_name(urlsplit(url).hostname or "")
+        verdict: Admission = await judge(url)
+        return verdict.allowed
 
     async def _ladder(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool

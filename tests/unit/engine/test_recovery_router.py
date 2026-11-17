@@ -1,0 +1,526 @@
+"""Blocked and gone pages are answered from an open copy or an archived copy, labelled as such.
+
+The original page is always read first. Every fake here validates what it receives and
+counts requests; nothing reaches the network or opens a real page.
+"""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from urllib.parse import quote
+
+import httpx
+import pytest
+from playwright.async_api import Error
+
+from hearth.config import RecoverySettings, Settings
+from hearth.engine import Engine
+from hearth.engine.direct import DirectClient
+from hearth.engine.router import ScrapeResult
+from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output import render_document
+from hearth.ports import Admission
+from hearth.request_context import Job, request_scope
+from tests.support.engine_defaults import NullCache, SchemeGate
+
+PAGE = "https://docs.example.org/en/latest/quickstart/"
+PAPER = "https://dl.acm.org/doi/10.1145/1294261.1294281"
+REPO = "https://repo.example.edu/item/7"
+RECENT = "20261116170239"
+OLD = "20190301000000"
+CHALLENGE = BlockInfo(kind="cloudflare_challenge", evidence="Just a moment", suggestion="x")
+GONE = BlockInfo(kind="http_404", evidence="HTTP 404", suggestion="x")
+BODY = "Install the package, start the server and send a first request. " * 30
+
+
+def _doc(
+    url: str, status: str = "ok", block: BlockInfo | None = None, markdown: str = ""
+) -> Document:
+    return Document(
+        url=url,
+        final_url=url,
+        status=status,  # type: ignore[arg-type]
+        markdown=markdown,
+        title="Quickstart" if status == "ok" else None,
+        block=block,
+        tier="browser",
+        fetched_at=datetime.now(UTC),
+    )
+
+
+def _snapshot(timestamp: str = RECENT, original: str = PAGE) -> str:
+    return f"https://web.archive.org/web/{timestamp}if_/{original}"
+
+
+class Services:
+    """The Internet Archive and OpenAlex, answering only the requests the routes may make."""
+
+    def __init__(
+        self,
+        captures: dict[str, str] | None = None,
+        works: dict[str, bytes] | None = None,
+        archive_status: int = 200,
+    ) -> None:
+        self.captures = captures or {}
+        self.works = works or {}
+        self.archive_status = archive_status
+        self.requests: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        # The honest client identity goes to every service.
+        assert request.headers["user-agent"].startswith("hearth/"), request.headers
+        assert request.method == "GET"
+        self.requests.append(str(request.url))
+        if request.url.host == "archive.org":
+            assert request.url.path == "/wayback/available", request.url
+            assert set(request.url.params) == {"url"}, request.url
+            if self.archive_status != 200:
+                return httpx.Response(self.archive_status, text="busy")
+            page = request.url.params["url"]
+            stamp = self.captures.get(page)
+            closest = (
+                {
+                    "status": "200",
+                    "available": True,
+                    "url": f"http://web.archive.org/web/{stamp}/{page}",
+                    "timestamp": stamp,
+                }
+                if stamp
+                else None
+            )
+            snapshots = {"closest": closest} if closest else {}
+            return httpx.Response(200, json={"url": page, "archived_snapshots": snapshots})
+        if request.url.host == "api.openalex.org":
+            assert request.url.path.startswith("/works/doi:"), request.url
+            # A keyless single-entity lookup: no search, no filter, no contact address.
+            assert not {"search", "filter", "mailto", "email"} & set(request.url.params)
+            doi = request.url.path.removeprefix("/works/doi:")
+            body = self.works.get(doi)
+            return httpx.Response(200, content=body) if body else httpx.Response(404, json={})
+        raise AssertionError(f"unexpected request {request.url}")
+
+
+class FakeBrowser:
+    """Answers only the pages a test names, records the order they were asked for."""
+
+    def __init__(
+        self, pages: dict[str, Document | Exception], delay: dict[str, float] | None = None
+    ) -> None:
+        self.pages = pages
+        self.delay = delay or {}
+        self.calls: list[str] = []
+
+    async def __call__(
+        self, url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+    ) -> ScrapeResult:
+        # Recorded before the check: a route swallows its own failures, so an unexpected
+        # read must still show up in `calls`.
+        self.calls.append(url)
+        assert url in self.pages, f"browser asked for {url}"
+        await asyncio.sleep(self.delay.get(url, 0))
+        page = self.pages[url]
+        if isinstance(page, Exception):
+            raise page
+        return ScrapeResult(page)
+
+
+class StoreCache:
+    def __init__(self, stored: Document | None = None) -> None:
+        self.stored = stored
+        self.puts: list[Document] = []
+
+    async def get(self, url: str, options: ScrapeOptions) -> Document | None:
+        return self.stored
+
+    async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:
+        self.puts.append(document)
+
+
+class PublicGate(SchemeGate):
+    """Admits URLs and, like the production gate, says whether one may leave the machine."""
+
+    def __init__(self, public: bool = True) -> None:
+        self.public = public
+        self.disclosures: list[str] = []
+
+    async def allows_fallback(self, url: str) -> Admission:
+        self.disclosures.append(url)
+        return (await self.allows(url)).model_copy(update={"allowed": self.public})
+
+
+class RestrictedGate(PublicGate):
+    """A host rule that forbids a second attempt after a block."""
+
+    async def allows(self, url: str) -> Admission:
+        admission = await super().allows(url)
+        if "docs.example.org" in url:
+            return admission.model_copy(update={"retry_on_block": False})
+        return admission
+
+    @asynccontextmanager
+    async def slot(self, url: str) -> AsyncIterator[Admission]:
+        yield await self.allows(url)
+
+
+async def _scrape(
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    services: Services,
+    browser: FakeBrowser,
+    *,
+    recovery: RecoverySettings | None = None,
+    cache: StoreCache | NullCache | None = None,
+    gate: SchemeGate | None = None,
+    timeout_s: float = 30.0,
+) -> Document:
+    settings = Settings(recovery=recovery or RecoverySettings())
+    async with Engine(
+        settings, cache=cache or NullCache(), gate=gate or PublicGate(), passes=None
+    ) as engine:
+        # These tests are about copies. Without this, a blocked result would also carry the
+        # unlock step on macOS and not on Linux; that step has its own tests (test_pass_use).
+        engine.unlock_available = False
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(services))
+        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        return await engine.scrape(url, ScrapeOptions(timeout_s=timeout_s))
+
+
+def _availability(url: str) -> str:
+    return "https://archive.org/wayback/available?url=" + quote(url, safe="")
+
+
+async def test_a_blocked_page_is_answered_from_a_labelled_archived_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archived = _doc(
+        _snapshot(),
+        markdown=BODY
+        + f"\n[Next](https://web.archive.org/web/{RECENT}/https://docs.example.org/b/)",
+    ).model_copy(
+        update={
+            "meta": {"canonical": f"https://web.archive.org/web/{RECENT}/{PAGE}"},
+            "links": (f"https://web.archive.org/web/{RECENT}/https://docs.example.org/b/",),
+        }
+    )
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): archived})
+    services = Services(captures={PAGE: RECENT})
+    result = await _scrape(monkeypatch, PAGE, services, browser)
+    # The live page first, then exactly one archive question and one snapshot read.
+    assert browser.calls == [PAGE, _snapshot()]
+    assert services.requests == [_availability(PAGE)]
+    assert result.status == "ok" and result.url == PAGE
+    assert "archived_copy" in result.diagnostics.warnings
+    assert result.final_url == f"https://web.archive.org/web/{RECENT}/{PAGE}"
+    assert result.meta["read_instead"] == result.final_url
+    assert result.meta["archived_at"] == "2026-11-16"
+    assert result.meta["original_state"] == "is blocked (cloudflare_challenge)"
+    # The archive's rewritten links point back at the page's own URLs.
+    assert "[Next](https://docs.example.org/b/)" in result.markdown
+    assert "web.archive.org" not in result.markdown
+    assert result.meta["canonical"] == PAGE
+    assert result.links == ("https://docs.example.org/b/",)
+    rendered = render_document(result)
+    assert f"Read instead: {result.final_url}" in rendered
+    assert "Archived copy, not the live page" in rendered and "2026-11-16" in rendered
+
+
+async def test_a_gone_page_takes_an_old_copy_and_a_blocked_page_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gone = FakeBrowser(
+        {PAGE: _doc(PAGE, "not_found", GONE), _snapshot(OLD): _doc(_snapshot(OLD), markdown=BODY)}
+    )
+    result = await _scrape(monkeypatch, PAGE, Services(captures={PAGE: OLD}), gone)
+    assert result.status == "ok" and result.meta["archived_at"] == "2019-03-01"
+    assert result.meta["original_state"] == "is gone (HTTP 404)"
+
+    blocked = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    services = Services(captures={PAGE: OLD})
+    result = await _scrape(monkeypatch, PAGE, services, blocked)
+    # A live page that is only blocked has changed since; a copy this old is not offered.
+    assert result.status == "blocked" and result.block == CHALLENGE
+    assert blocked.calls == [PAGE] and len(services.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        _doc(_snapshot(), "blocked", CHALLENGE),
+        _doc(
+            _snapshot(),
+            "not_found",
+            BlockInfo(kind="error_page", evidence="Not found", suggestion="x"),
+        ),
+        _doc(_snapshot(), markdown="Just a moment"),  # ok but thin: a shell is never content
+        # The archive redirected to another page of the site: not a copy of this URL.
+        _doc(_snapshot(), markdown=BODY).model_copy(
+            update={"final_url": _snapshot(original="https://docs.example.org/en/latest/")}
+        ),
+    ],
+    ids=["challenge", "not_found", "thin", "redirected_elsewhere"],
+)
+async def test_a_snapshot_that_is_not_the_page_is_refused(
+    copy: Document, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if copy.markdown == "Just a moment":
+        copy = copy.model_copy(
+            update={
+                "diagnostics": copy.diagnostics.model_copy(update={"warnings": ("thin_content",)})
+            }
+        )
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): copy})
+    result = await _scrape(monkeypatch, PAGE, Services(captures={PAGE: RECENT}), browser)
+    assert result.status == "blocked" and result.block == CHALLENGE
+    assert "archived_copy" not in result.diagnostics.warnings
+
+
+@pytest.mark.parametrize("archive_status", [503, 429])
+async def test_an_archive_failure_returns_the_original_result(
+    archive_status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    services = Services(captures={PAGE: RECENT}, archive_status=archive_status)
+    result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert result.status == "blocked" and result.block == CHALLENGE
+    assert browser.calls == [PAGE] and len(services.requests) == 1
+
+
+async def test_a_route_that_runs_out_of_time_returns_the_original_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    browser = FakeBrowser(
+        {PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): _doc(_snapshot(), markdown=BODY)},
+        delay={_snapshot(): 10.0},
+    )
+    result = await _scrape(
+        monkeypatch,
+        PAGE,
+        Services(captures={PAGE: RECENT}),
+        browser,
+        timeout_s=2.0,
+        recovery=RecoverySettings(min_time_s=1.0),
+    )
+    # Not a timeout error: the blocked page is still the answer.
+    assert result.status == "blocked" and result.block == CHALLENGE
+
+
+async def test_a_route_has_its_own_time_when_the_page_used_up_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A challenge is waited out for most of the deadline before it counts as blocked.
+    browser = FakeBrowser(
+        {PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): _doc(_snapshot(), markdown=BODY)},
+        delay={PAGE: 1.8, _snapshot(): 1.0},
+    )
+    result = await _scrape(
+        monkeypatch,
+        PAGE,
+        Services(captures={PAGE: RECENT}),
+        browser,
+        timeout_s=2.0,
+        recovery=RecoverySettings(min_time_s=3.0),
+    )
+    assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    "original",
+    [
+        _doc(
+            PAGE, "login_wall", BlockInfo(kind="login_required", evidence="Sign in", suggestion="x")
+        ),
+        _doc(PAGE, "blocked", BlockInfo(kind="rate_limited", evidence="HTTP 429", suggestion="x")),
+        _doc(PAGE, "error", BlockInfo(kind="tls", evidence="certificate", suggestion="x")),
+        _doc(PAGE, markdown=BODY),
+    ],
+    ids=["login_wall", "rate_limited", "tls_error", "ok"],
+)
+async def test_other_outcomes_never_ask_an_archive(
+    original: Document, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services = Services(captures={PAGE: RECENT})
+    result = await _scrape(monkeypatch, PAGE, services, FakeBrowser({PAGE: original}))
+    assert services.requests == []
+    assert result.status == original.status
+
+
+async def test_a_host_rule_against_retries_keeps_the_original_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    result = await _scrape(monkeypatch, PAGE, services, browser, gate=RestrictedGate())
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_the_routes_can_be_switched_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    off = RecoverySettings(archive=False, open_copy=False)
+    result = await _scrape(monkeypatch, PAGE, services, browser, recovery=off)
+    assert result.status == "blocked" and services.requests == []
+
+
+def test_both_routes_are_on_by_default() -> None:
+    assert RecoverySettings().archive and RecoverySettings().open_copy
+
+
+async def test_a_host_that_does_not_resolve_is_answered_from_the_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    browser = FakeBrowser(
+        {
+            PAGE: Error(f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {PAGE}"),
+            _snapshot(): _doc(_snapshot(), markdown=BODY),
+        }
+    )
+    result = await _scrape(monkeypatch, PAGE, Services(captures={PAGE: RECENT}), browser)
+    assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
+    assert result.meta["original_state"] == "is gone (the host name does not resolve)"
+
+
+async def test_a_cached_block_is_still_answered_without_reading_the_page_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cache = StoreCache(_doc(PAGE, "blocked", CHALLENGE))
+    browser = FakeBrowser({_snapshot(): _doc(_snapshot(), markdown=BODY)})
+    result = await _scrape(
+        monkeypatch, PAGE, Services(captures={PAGE: RECENT}), browser, cache=cache
+    )
+    assert browser.calls == [_snapshot()]
+    assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
+    assert [d.status for d in cache.puts] == ["ok"]
+
+
+def _work(*locations: dict[str, object]) -> bytes:
+    return json.dumps(
+        {
+            "id": "https://openalex.org/W1",
+            "doi": "https://doi.org/10.1145/1294261.1294281",
+            "title": "Dynamo: Amazon's highly available key-value store",
+            "type": "article",
+            "locations": list(locations),
+        }
+    ).encode()
+
+
+async def test_a_blocked_paper_is_answered_from_an_open_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    work = _work(
+        {"is_oa": True, "landing_page_url": "https://doi.org/10.1145/1294261.1294281"},
+        {
+            "is_oa": True,
+            "landing_page_url": REPO,
+            "version": "acceptedVersion",
+            "source": {"display_name": "Repo", "type": "repository"},
+        },
+    )
+    services = Services(works={"10.1145/1294261.1294281": work})
+    copy = _doc(REPO, markdown=BODY).model_copy(update={"title": "Dynamo"})
+    browser = FakeBrowser({PAPER: _doc(PAPER, "blocked", CHALLENGE), REPO: copy})
+    result = await _scrape(monkeypatch, PAPER, services, browser)
+    assert browser.calls == [PAPER, REPO]
+    assert [r.split("?")[0] for r in services.requests] == [
+        "https://api.openalex.org/works/doi:10.1145/1294261.1294281"
+    ]
+    assert result.status == "ok" and result.url == PAPER and result.final_url == REPO
+    assert "open_copy" in result.diagnostics.warnings
+    assert result.meta["read_instead"] == REPO
+    assert result.meta["identifier"] == "doi:10.1145/1294261.1294281"
+    assert result.meta["copy_version"] == "acceptedVersion"
+    rendered = render_document(result)
+    assert f"Read instead: {REPO}" in rendered and "Open copy" in rendered
+
+
+async def test_a_paper_without_an_open_copy_goes_to_the_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = Services(
+        captures={PAPER: RECENT},
+        works={"10.1145/1294261.1294281": _work({"is_oa": False, "landing_page_url": REPO})},
+    )
+    snapshot = _snapshot(original=PAPER)
+    browser = FakeBrowser(
+        {PAPER: _doc(PAPER, "blocked", CHALLENGE), snapshot: _doc(snapshot, markdown=BODY)}
+    )
+    result = await _scrape(monkeypatch, PAPER, services, browser)
+    assert browser.calls == [PAPER, snapshot]
+    assert len(services.requests) == 2
+    assert "archived_copy" in result.diagnostics.warnings
+    assert "open_copy" not in result.diagnostics.warnings
+
+
+@pytest.mark.parametrize("job", ["crawl", "eval"])
+async def test_crawls_and_evals_read_only_the_live_site(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A crawl mirrors the live site and an eval measures the reader; a copy would mislead both.
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    with request_scope(job):
+        result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_a_page_on_a_private_address_is_never_sent_to_an_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    gate = PublicGate(public=False)
+    result = await _scrape(monkeypatch, PAGE, services, browser, gate=gate)
+    assert gate.disclosures == [PAGE]
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_a_gate_that_cannot_judge_disclosure_never_sends_a_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    result = await _scrape(monkeypatch, PAGE, services, browser, gate=SchemeGate())
+    assert result.status == "blocked" and services.requests == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://s3.amazonaws.com/bucket/sample?X-Amz-Credential=AKIA&X-Amz-Signature=ab",
+        "https://docs.example.org/page?token=abc",
+        "https://docs.example.org/page?api_key=abc",
+        "https://user:pass@docs.example.org/page",
+    ],
+)
+async def test_a_url_carrying_a_credential_is_never_sent_to_an_archive(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services = Services(captures={url: RECENT})
+    browser = FakeBrowser({url: _doc(url, "blocked", CHALLENGE)})
+    result = await _scrape(monkeypatch, url, services, browser)
+    assert result.status != "ok" and services.requests == []
+
+
+@pytest.mark.parametrize(
+    ("host", "sent"),
+    [("gone.example.org", True), ("wiki.corp", False), ("intranet", False), ("db.internal", False)],
+)
+async def test_a_host_that_does_not_resolve_is_sent_only_with_a_public_name(
+    host: str, sent: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"https://{host}/page"
+    snapshot = _snapshot(original=url)
+    browser = FakeBrowser(
+        {
+            url: Error(f"Page.goto: net::ERR_NAME_NOT_RESOLVED at {url}"),
+            snapshot: _doc(snapshot, markdown=BODY),
+        }
+    )
+    services = Services(captures={url: RECENT})
+    # The name does not resolve, so the address check cannot pass; the name decides.
+    result = await _scrape(monkeypatch, url, services, browser, gate=PublicGate(public=False))
+    assert (services.requests != []) is sent
+    assert (result.status == "ok") is sent

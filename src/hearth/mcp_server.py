@@ -159,6 +159,8 @@ async def _call[T](
         "Use offset to continue a truncated page, or save_to for large pages. "
         "A long PDF is read a window of pages at a time and the reply says which pages it "
         "holds; first_page=N reads the window starting at page N. "
+        "A blocked or gone page may come back as an open-access copy of the same paper or "
+        "the Internet Archive's dated copy; the header then says 'Read instead' and why. "
         "fallback=false refuses a paid Firecrawl read of a blocked page; by default the "
         "user's config decides. Logins need the user's browser; a blocked result that names "
         "`hearth unlock` is for the user to run, then retry once."
