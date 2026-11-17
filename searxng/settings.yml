@@ -98,6 +98,10 @@ engines:
   - name: duckduckgo web
     # The duckduckgo.com endpoint. The html.duckduckgo.com one (`duckduckgo`) answered
     # 0 of 24 with a CAPTCHA from the same connection.
+    # It fails ("parsing error", a KeyError on "results" inside the engine) on every
+    # query with a quoted phrase or a `word:` form (site:, RuntimeError:): measured
+    # 2026-11-17, 0 of 75 such queries answered, all 49 answers were to plain queries.
+    # hearth therefore sends this engine the plain words (search/parsing.py).
     disabled: false
   - name: swisscows
     disabled: false
