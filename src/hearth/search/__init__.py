@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import httpx
 from pydantic import ValidationError
@@ -11,12 +12,32 @@ from pydantic import ValidationError
 from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.daemon.http import BoundedTransport
-from hearth.models import EngineHealth, SearchOptions, SearchResponse
+from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult
 from hearth.ports import ScrapeEngine
-from hearth.search.parsing import ConfigPayload, SearchPayload, normalize_results, routed_options
+from hearth.search.fusion import EngineList, fuse
+from hearth.search.parsing import (
+    PLAIN_WORDS_ENGINE,
+    PLAIN_WORDS_NOTE,
+    ConfigPayload,
+    SearchPayload,
+    engine_queries,
+    engine_query,
+    has_search_syntax,
+    routed_options,
+)
 
 logger = logging.getLogger(__name__)
 BATCH_TIMEOUT_S = 110.0
+
+
+@dataclass(frozen=True)
+class EngineOutcome:
+    """One engine's answer, or why its request failed."""
+
+    engine: str
+    payload: SearchPayload | None = None
+    reason: str | None = None
+    connection_failed: bool = False
 
 
 class SearxngClient:
@@ -70,12 +91,12 @@ class SearxngClient:
         self, query: str, options: SearchOptions | None = None, *, fresh: bool = False
     ) -> SearchResponse:
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
+        sent = engine_query(query, options)
         if self._cache and not fresh:
             cached = await self._cache.get_search(query, options)
             if cached is not None:
                 return cached
         requested: tuple[str, ...] = ()
-        warnings: tuple[str, ...] = ()
         try:
             if options.engines:
                 requested = tuple(
@@ -83,63 +104,70 @@ class SearxngClient:
                 )
             else:
                 requested = await self.enabled_engines(options.categories)
-            payload = await self._search_payload(query, options)
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
-            logger.warning(
-                {
-                    "operation": "diagnostic",
-                    "event": "search_backend_failed",
-                    "reason": type(exc).__name__,
-                }
-            )
-            warning = (
-                "Search backend connection failed. Start it with docker compose up -d "
-                "in the hearth repository; check search.searxng_url."
-                if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
-                else "Search backend returned an invalid or failed response "
-                f"({type(exc).__name__}); "
-                "check the backend response and engine health."
-            )
-            return SearchResponse(
-                query=query,
-                engines=tuple(
-                    EngineHealth(name=name, ok=False, reason=type(exc).__name__)
-                    for name in requested
-                ),
-                warnings=(warning,),
-            )
-        failed = dict(payload.unresponsive_engines)
+            return _failed_search(query, requested, (_failure("", exc),))
         if not requested:
-            warnings = ("Engine inventory is empty; search health is unknown.",)
-        names = tuple(dict.fromkeys((*requested, *failed)))
-        health = tuple(
-            EngineHealth(name=name, ok=name not in failed, reason=failed.get(name))
-            for name in names
-        )
-        results = normalize_results(payload, options.max_results, options.site)
-        if options.scrape_top:
-            if self._engine is None:
-                warnings += ("scrape_top requires a configured scrape engine.",)
-            else:
-                tasks = [
-                    asyncio.create_task(self._engine.scrape(r.url))
-                    for r in results[: options.scrape_top]
-                ]
-                try:
-                    documents = await asyncio.gather(*tasks)
-                finally:
-                    for task in tasks:
-                        if not task.done():
-                            task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-                results = tuple(
-                    r.model_copy(update={"document": documents[i]}) if i < len(documents) else r
-                    for i, r in enumerate(results)
-                )
-        response = SearchResponse(query=query, results=results, engines=health, warnings=warnings)
+            return SearchResponse(
+                query=query, warnings=("Engine inventory is empty; search health is unknown.",)
+            )
+        outcomes = await self._ask_engines(sent, options, requested)
+        if all(o.payload is None for o in outcomes):
+            return _failed_search(query, requested, outcomes)
+        response = await self._fused_response(query, sent, options, requested, outcomes)
         if self._cache and not fresh:
             await self._cache.put_search(query, options, response)
         return response
+
+    async def _fused_response(
+        self,
+        query: str,
+        sent: str,
+        options: SearchOptions,
+        requested: tuple[str, ...],
+        outcomes: tuple[EngineOutcome, ...],
+    ) -> SearchResponse:
+        failed = {o.engine: o.reason for o in outcomes if o.payload is None}
+        lists: list[EngineList] = []
+        for outcome in outcomes:
+            if outcome.payload is not None:
+                # Only an engine's own response speaks for it: SearXNG answers an unknown
+                # engine name with its default engines and reports their failures there.
+                own = dict(outcome.payload.unresponsive_engines).get(outcome.engine)
+                if own is not None:
+                    failed[outcome.engine] = own
+                lists.append(EngineList(outcome.engine, outcome.payload.results))
+        # An engine that answered a rewritten query says so; it is a note, not a failure.
+        notes = {PLAIN_WORDS_ENGINE: PLAIN_WORDS_NOTE} if has_search_syntax(sent) else {}
+        health = tuple(
+            EngineHealth(name=name, ok=name not in failed, reason=failed.get(name, notes.get(name)))
+            for name in requested
+        )
+        fused = fuse(lists, options.max_results, options.site)
+        results, warnings = await self._scrape_top(
+            tuple(f.result for f in fused), options.scrape_top
+        )
+        return SearchResponse(query=query, results=results, engines=health, warnings=warnings)
+
+    async def _scrape_top(
+        self, results: tuple[SearchResult, ...], count: int
+    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
+        if not count:
+            return results, ()
+        if self._engine is None:
+            return results, ("scrape_top requires a configured scrape engine.",)
+        engine = self._engine
+        tasks = [asyncio.create_task(engine.scrape(r.url)) for r in results[:count]]
+        try:
+            documents = await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        return tuple(
+            r.model_copy(update={"document": documents[i]}) if i < len(documents) else r
+            for i, r in enumerate(results)
+        ), ()
 
     async def batch_search(
         self, queries: tuple[str, ...], options: SearchOptions | None = None
@@ -185,19 +213,11 @@ class SearxngClient:
                 warnings=(f"Search query failed ({type(exc).__name__}); check daemon logs.",),
             )
 
-    async def _search_payload(self, query: str, options: SearchOptions) -> SearchPayload:
-        params = {
-            "format": "json",
-            "q": f"site:{options.site} {query}" if options.site else query,
-            "pageno": "1",
-        }
-        optional = {
-            "language": options.lang,
-            "time_range": options.time_range,
-            "categories": options.categories,
-            "engines": options.engines,
-        }
-        params.update({name: value for name, value in optional.items() if value is not None})
+    async def _ask_engines(
+        self, query: str, options: SearchOptions, engines: tuple[str, ...]
+    ) -> tuple[EngineOutcome, ...]:
+        """One search is one paced query: a slot and a start, then every engine at once."""
+        queries = engine_queries(query, engines)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         async with self._query_slots:
             async with self._query_lock:
@@ -205,6 +225,60 @@ class SearxngClient:
                 if delay > 0:
                     await asyncio.sleep(delay)
                 self._last_query = self._clock()
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(self._ask_engine(queries[engine], options, engine))
+                    for engine in engines
+                ]
+        return tuple(task.result() for task in tasks)
+
+    async def _ask_engine(self, query: str, options: SearchOptions, engine: str) -> EngineOutcome:
+        params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
+        # No categories: SearXNG adds every engine of a named category to an engines= list.
+        optional = {"language": options.lang, "time_range": options.time_range}
+        params.update({name: value for name, value in optional.items() if value is not None})
+        try:
             response = await self._http.get("/search", params=params)
-        response.raise_for_status()
-        return SearchPayload.model_validate(response.json())
+            response.raise_for_status()
+            return EngineOutcome(engine, SearchPayload.model_validate(response.json()))
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            return _failure(engine, exc)
+
+
+def _failure(engine: str, exc: Exception) -> EngineOutcome:
+    logger.warning(
+        {
+            "operation": "diagnostic",
+            "event": "search_backend_failed",
+            "engine": engine or None,
+            "reason": type(exc).__name__,
+        }
+    )
+    connection = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+    return EngineOutcome(engine, reason=type(exc).__name__, connection_failed=connection)
+
+
+def _failed_search(
+    query: str, requested: tuple[str, ...], failures: tuple[EngineOutcome, ...]
+) -> SearchResponse:
+    """Every request failed: the backend, not one engine, is the problem."""
+    if all(f.connection_failed for f in failures):
+        warning = (
+            "Search backend connection failed. Start it with docker compose up -d "
+            "in the hearth repository; check search.searxng_url."
+        )
+    else:
+        reason = next(f.reason for f in failures if not f.connection_failed)
+        warning = (
+            f"Search backend returned an invalid or failed response ({reason}); "
+            "check the backend response and engine health."
+        )
+    reasons = {f.engine: f.reason for f in failures}
+    return SearchResponse(
+        query=query,
+        engines=tuple(
+            EngineHealth(name=name, ok=False, reason=reasons.get(name, failures[0].reason))
+            for name in requested
+        ),
+        warnings=(warning,),
+    )

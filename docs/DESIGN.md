@@ -860,18 +860,49 @@ library/
   pinned by dated tag, engine list curated).
 - A query containing CJK characters is sent to `search.cjk_engines` when that is set, so
   English searches never pay for those engines.
+- Each search asks SearXNG once per engine (`engines=<one name>`), concurrently, and
+  hearth fuses the lists itself (`search/fusion.py`). SearXNG's merged JSON gives each
+  result an unordered engine set and position list, so it cannot say which rank came
+  from which engine; every better ordering measured needs those per-engine ranks. The
+  engines are `options.engines` when given, else the enabled engines of the requested
+  categories; `categories` is not forwarded, because SearXNG adds every engine of a named
+  category to an `engines=` list.
+- Fusion keeps SearXNG's order by construction; it is not a new ranking. A page's rank in
+  one engine is its 1-based place in that engine's list (SearXNG's `positions`) after
+  that engine's own duplicates are removed. `score = len(ranks) * sum(1 / rank)`. Ties
+  break on the best rank, then the engine requested first, then the URL. The per-engine
+  ranks stay inside the fusion module for a learned scorer to replace the formula.
 - Results are normalised, de-duplicated by canonical URL, and carry the engines that
-  returned them. An engine's crawl age at the start of a snippet ("4 days ago · ...") is
-  removed: it reads as the page's date (a 2023 paper was "4 days ago") and is stale once
-  cached. An absolute date there is the engine's claim about the page and is passed on.
+  returned them. Merged pages keep the longer snippet, the first title and date present.
+  A result attributed to another engine than the one asked is dropped: SearXNG answers
+  an engine name it does not know with its default engines. An engine's crawl age at the
+  start of a snippet ("4 days ago · ...") is removed: it reads as the page's date (a 2023
+  paper was "4 days ago") and is stale once cached. An absolute date there is the engine's
+  claim about the page and is passed on.
+- SearXNG's `duckduckgo web` engine fails ("parsing error") on every query with search
+  syntax: a quoted phrase or a `word:` form such as `site:github.com` or `RuntimeError:`.
+  Measured 2026-11-17: 0 of 75 such queries answered, all 49 answers were to plain
+  queries, and 45% of 10,931 real agent queries use that syntax. When the query sent to
+  engines (including the `site:` prefix the `site` option adds) matches `"` or `\w:`,
+  that engine alone gets the plain words: `site:`, `inurl:`, `intitle:`, `filetype:` and
+  `ext:` are removed with their values kept, remaining quotes and colons become spaces.
+  Its health line then reads `ok (asked for the plain words)`. That is a note, not a
+  warning: the rewrite happens on 45% of real queries and nothing is wrong with the
+  search. The site filter still applies to its results.
+- Each engine is reported ok or not from its own request: the exception type when the
+  request failed, or the reason in its own response's `unresponsive_engines`. One
+  engine's failure does not fail the search. Only when every request fails does the
+  response carry the backend warning (connection failed, or an invalid response).
 - Zero results is reported with the list of unresponsive engines and is never cached.
   Non-empty results are cached for 15 minutes on the full parameter set.
 - `scrape_top=N` scrapes the first N results through the engine, each within its own
   character budget.
-- One daemon-owned client limits backend requests (including inventory reads) to two
-  in flight. Query starts remain at least `search.min_interval_s` apart (default two
-  seconds). The pacing lock is released before waiting for the HTTP response, and
-  queue time is outside the individual HTTP timeout.
+- One daemon-owned client limits searches (and inventory reads) to two in flight; a
+  search holds its slot while its per-engine requests run together, so SearXNG sees at
+  most two requests per engine at once. Search starts remain at least
+  `search.min_interval_s` apart (default two seconds), taken once per search, not per
+  engine. The pacing lock is released before waiting for the HTTP responses, and queue
+  time is outside the individual HTTP timeout.
 - Batch search preserves input order and each query's failure/health information.
   Its 110-second deadline retains completed results, marks unfinished queries timed out,
   and cancels their work. Optional scraping shares the engine's browser and host limits.

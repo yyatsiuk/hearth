@@ -28,8 +28,9 @@ async def test_shared_search_limit_spacing_and_cancellation_release(
 
     async def advance_clock(delay: float) -> None:
         nonlocal now
-        now += delay
+        # Like a real sleep, work that is already due (dispatched requests) runs first.
         await yield_once(0)
+        now += delay
 
     # Exercise dispatch pacing deterministically; HTTP request construction can vary under load.
     monkeypatch.setattr(search_module.asyncio, "sleep", advance_clock)

@@ -1,0 +1,247 @@
+"""The client asks SearXNG once per engine and fuses the lists itself."""
+
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+import hearth.search as search_module
+from hearth.cache import SQLiteCache
+from hearth.config import SearchSettings
+from hearth.models import SearchOptions
+from hearth.search import SearxngClient
+from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE
+
+ENGINES = f"yahoo,{PLAIN_WORDS_ENGINE},yandex"
+
+
+class EngineBackend:
+    """A SearXNG fake that refuses anything but a one-engine JSON search."""
+
+    def __init__(self, lists: dict[str, list[str]], status: dict[str, int] | None = None) -> None:
+        self.lists, self.status = lists, status or {}
+        self.queries: dict[str, str] = {}
+        self.calls = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        assert request.url.path == "/search"
+        assert params["format"] == "json" and params["pageno"] == "1"
+        assert "categories" not in params, "categories would add that category's engines"
+        engines = params["engines"].split(",")
+        assert len(engines) == 1, f"one request named {len(engines)} engines"
+        engine = engines[0]
+        assert engine not in self.queries, f"{engine} was asked twice"
+        self.queries[engine] = params["q"]
+        self.calls += 1
+        if engine in self.status:
+            return httpx.Response(self.status[engine])
+        results: list[dict[str, Any]] = [
+            {"url": url, "title": url, "engines": [engine], "positions": [rank]}
+            for rank, url in enumerate(self.lists.get(engine, []), start=1)
+        ]
+        return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
+
+    def reset(self) -> None:
+        self.queries = {}
+
+
+def client_for(backend: EngineBackend, **kwargs: Any) -> SearxngClient:
+    settings = SearchSettings(min_interval_s=0)
+    return SearxngClient(settings, transport=httpx.MockTransport(backend), **kwargs)
+
+
+async def test_plain_query_goes_unchanged_to_every_engine_and_is_fused() -> None:
+    backend = EngineBackend(
+        {
+            "yahoo": ["https://example.com/a", "https://example.com/b"],
+            PLAIN_WORDS_ENGINE: ["https://example.com/b"],
+            "yandex": ["https://example.com/c"],
+        }
+    )
+    client = client_for(backend)
+    try:
+        response = await client.search("postgres advisory locks", SearchOptions(engines=ENGINES))
+    finally:
+        await client.close()
+
+    assert backend.queries == dict.fromkeys(ENGINES.split(","), "postgres advisory locks")
+    assert not response.warnings
+    assert [(e.name, e.ok) for e in response.engines] == [
+        ("yahoo", True),
+        (PLAIN_WORDS_ENGINE, True),
+        ("yandex", True),
+    ]
+    assert [(r.url, r.engines) for r in response.results] == [
+        ("https://example.com/b", (PLAIN_WORDS_ENGINE, "yahoo")),
+        ("https://example.com/a", ("yahoo",)),
+        ("https://example.com/c", ("yandex",)),
+    ]
+
+
+async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_so() -> None:
+    backend = EngineBackend(
+        {
+            PLAIN_WORDS_ENGINE: ["https://github.com/x/issues/1", "https://other.org/off-site"],
+            "yahoo": ["https://github.com/x/issues/1"],
+        }
+    )
+    client = client_for(backend)
+    query = '"RuntimeError: CUDA out of memory" fix'
+    try:
+        response = await client.search(query, SearchOptions(engines=ENGINES, site="github.com"))
+    finally:
+        await client.close()
+
+    sent = f"site:github.com {query}"
+    assert backend.queries == {
+        "yahoo": sent,
+        PLAIN_WORDS_ENGINE: "github.com RuntimeError CUDA out of memory fix",
+        "yandex": sent,
+    }
+    # A note on the engine's health line, not a warning: nothing is wrong with the search.
+    assert not response.warnings
+    assert [(e.name, e.ok, e.reason) for e in response.engines] == [
+        ("yahoo", True, None),
+        (PLAIN_WORDS_ENGINE, True, PLAIN_WORDS_NOTE),
+        ("yandex", True, None),
+    ]
+    # The site filter still applies to what DuckDuckGo returned for the plain words.
+    assert [(r.url, r.engines) for r in response.results] == [
+        ("https://github.com/x/issues/1", (PLAIN_WORDS_ENGINE, "yahoo")),
+    ]
+
+
+async def test_syntax_without_duckduckgo_changes_nothing() -> None:
+    backend = EngineBackend({"yahoo": ["https://example.com/a"]})
+    client = client_for(backend)
+    try:
+        response = await client.search('"exact"', SearchOptions(engines="yahoo,yandex"))
+    finally:
+        await client.close()
+    assert backend.queries == {"yahoo": '"exact"', "yandex": '"exact"'}
+    assert not response.warnings and all(e.reason is None for e in response.engines)
+
+
+async def test_a_failed_duckduckgo_keeps_its_failure_reason_on_a_syntax_query() -> None:
+    backend = EngineBackend({"yahoo": ["https://example.com/a"]}, status={PLAIN_WORDS_ENGINE: 500})
+    client = client_for(backend)
+    try:
+        response = await client.search('"exact"', SearchOptions(engines=ENGINES))
+    finally:
+        await client.close()
+    health = {e.name: (e.ok, e.reason) for e in response.engines}
+    assert health[PLAIN_WORDS_ENGINE] == (False, "HTTPStatusError")
+
+
+async def test_one_engine_failing_does_not_fail_the_search() -> None:
+    backend = EngineBackend(
+        {"yahoo": ["https://example.com/a"], "yandex": ["https://example.com/b"]},
+        status={PLAIN_WORDS_ENGINE: 500},
+    )
+    client = client_for(backend)
+    try:
+        response = await client.search("q", SearchOptions(engines=ENGINES))
+    finally:
+        await client.close()
+
+    assert [r.url for r in response.results] == ["https://example.com/a", "https://example.com/b"]
+    assert [(e.name, e.ok, e.reason) for e in response.engines] == [
+        ("yahoo", True, None),
+        (PLAIN_WORDS_ENGINE, False, "HTTPStatusError"),
+        ("yandex", True, None),
+    ]
+    assert not response.warnings
+
+
+async def test_every_engine_failing_reports_the_backend_warning() -> None:
+    backend = EngineBackend({}, status={"yahoo": 500, "yandex": 502})
+    client = client_for(backend)
+    try:
+        response = await client.search("q", SearchOptions(engines="yahoo,yandex"))
+    finally:
+        await client.close()
+    assert not response.results
+    assert response.warnings and "invalid or failed" in response.warnings[0]
+    assert [(e.name, e.ok) for e in response.engines] == [("yahoo", False), ("yandex", False)]
+
+
+async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    starts: list[tuple[float, str]] = []
+    all_three = asyncio.Event()
+    yield_once = asyncio.sleep
+
+    async def advance_clock(delay: float) -> None:
+        nonlocal now
+        # Like a real sleep, work that is already due (dispatched requests) runs first.
+        await yield_once(0)
+        now += delay
+
+    monkeypatch.setattr(search_module.asyncio, "sleep", advance_clock)
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        engine = request.url.params["engines"]
+        assert "," not in engine
+        starts.append((now, engine))
+        if len(starts) % 3 == 0:
+            all_three.set()
+        # Each request waits for its siblings: a serial fan-out would never get here.
+        await asyncio.wait_for(all_three.wait(), 1)
+        return httpx.Response(200, json={"results": []})
+
+    client = SearxngClient(
+        SearchSettings(min_interval_s=5), transport=httpx.MockTransport(backend), clock=lambda: now
+    )
+    options = SearchOptions(engines="a,b,c")
+    try:
+        await client.search("first", options)
+        all_three.clear()
+        await client.search("second", options)
+    finally:
+        await client.close()
+
+    assert [time for time, _ in starts] == [0.0, 0.0, 0.0, 5.0, 5.0, 5.0]
+    assert sorted(engine for _, engine in starts) == ["a", "a", "b", "b", "c", "c"]
+
+
+async def test_a_syntax_search_is_cached_with_its_health_note(tmp_path: Path) -> None:
+    backend = EngineBackend({"yahoo": ["https://example.com/a"]})
+    cache = SQLiteCache(tmp_path / "cache.db")
+    client = client_for(backend, cache=cache)
+    options = SearchOptions(engines=ENGINES)
+    try:
+        first = await client.search('"exact phrase"', options)
+        backend.reset()
+        second = await client.search('"exact phrase"', options)
+    finally:
+        await client.close()
+    assert not first.cached and not first.warnings
+    assert second.cached and second.engines == first.engines
+    assert PLAIN_WORDS_NOTE in [e.reason for e in second.engines]
+    assert backend.calls == 3
+
+
+async def test_an_engine_is_judged_only_by_its_own_response() -> None:
+    def backend(request: httpx.Request) -> httpx.Response:
+        engine = request.url.params["engines"]
+        # SearXNG fell back to its defaults for "typo" and reports one of them failing.
+        failed = [["yahoo", "timeout"]] if engine == "typo" else []
+        if engine == "yandex":
+            failed = [["yandex", "Too Many Requests"]]
+        return httpx.Response(200, json={"results": [], "unresponsive_engines": failed})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    try:
+        response = await client.search("q", SearchOptions(engines="yahoo,typo,yandex"))
+    finally:
+        await client.close()
+    assert [(e.name, e.ok, e.reason) for e in response.engines] == [
+        ("yahoo", True, None),
+        ("typo", True, None),
+        ("yandex", False, "rate-limited: Too Many Requests"),
+    ]
