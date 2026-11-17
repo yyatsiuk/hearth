@@ -25,7 +25,7 @@ Read = Callable[[str], Awaitable[Document]]
 # Transient refusals: the page itself is likely readable again soon.
 _TRANSIENT = frozenset({"rate_limited", "http_429"})
 # Query parameters that may carry a credential (signed S3 links, tokens, API keys). A URL
-# with one is never sent to a third party: the walls eval holds signed S3 links.
+# with one is never sent to a third party: search results do hold signed S3 links.
 _SECRET = re.compile(r"sig|token|key|secret|pass|auth|credential|session|x-amz-|x-goog-", re.I)
 # Names that only resolve inside a private network (RFC 6762, RFC 8375, ICANN's .internal
 # and common private-use names). Off that network they fail DNS like a dead site.

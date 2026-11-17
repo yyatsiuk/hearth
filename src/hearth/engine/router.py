@@ -183,7 +183,7 @@ class Engine:
                 return reused
             result = recovered
         else:
-            result = await self._read_page(url, options, budget.deadline, retry_on_block)
+            result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = await self._fallback.recover(
             reddit.explain_block(result.document),
             options,
@@ -207,7 +207,7 @@ class Engine:
             else replace(result, document=document)
         )
 
-    async def _read_page(
+    async def _page_or_copy(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
