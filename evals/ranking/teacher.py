@@ -61,8 +61,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", default=list(MODELS))
     parser.add_argument("--styles", nargs="+", default=["tus"])
+    parser.add_argument("--max-index", type=int, default=0)
     args = parser.parse_args()
-    all_pools = pools()
+    all_pools = pools(max_index=args.max_index)
     for name in args.models:
         model = QwenReranker(HOME / "models" / MODELS[name])
         for style in args.styles:

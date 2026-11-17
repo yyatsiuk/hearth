@@ -18,6 +18,7 @@ from evals.ranking.pool import (
     HOME,
     Pool,
     current_score,
+    index_of,
     load_pool,
     ordered,
     rrf_score,
@@ -37,8 +38,12 @@ MODELS = {
 }
 
 
-def pools(minimum_engines: int = 3) -> list[Pool]:
-    loaded = [load_pool(path) for path in sorted((HOME / "candidates").glob("*.json"))]
+def pools(minimum_engines: int = 3, max_index: int = 0) -> list[Pool]:
+    loaded = [
+        load_pool(path)
+        for path in sorted((HOME / "candidates").glob("*.json"))
+        if not max_index or index_of(path.stem) <= max_index
+    ]
     return [p for p in loaded if 5 - len(p.failed_engines) >= minimum_engines and p.candidates]
 
 
@@ -89,8 +94,9 @@ def main() -> int:
     parser.add_argument("--models", nargs="*", default=list(MODELS))
     parser.add_argument("--styles", nargs="*", default=["ts", "tus"])
     parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument("--max-index", type=int, default=0, help="only queries numbered up to this")
     args = parser.parse_args()
-    all_pools = pools()
+    all_pools = pools(max_index=args.max_index)
     sizes = [len(p.candidates) for p in all_pools]
     print(f"{len(all_pools)} pools; candidates median {statistics.median(sizes)}, max {max(sizes)}")
     if args.only != "rerank":
