@@ -52,6 +52,7 @@ from evals.ranking.pool import (
     DUCKDUCKGO_PLAIN,
     ENGINE_ORDER,
     HOME,
+    graded,
     held_out,
     index_of,
     page_path,
@@ -90,9 +91,13 @@ Scores = dict[str, dict[str, float]]  # query id -> metric -> value
 class Variant:
     """One query's results under one set of answering engines, every page read."""
 
-    fused: tuple[FusedResult, ...]  # the formula's order
+    fused: tuple[FusedResult, ...]  # the graded results, in the formula's order
     labels: tuple[int, ...]
-    matrix: Any  # one row per result, one column per feature
+    matrix: Any  # one row per graded result, one column per feature
+    # Every result the engines returned, as hearth is asked to rank them, and where each
+    # graded result stands in that list.
+    full: tuple[FusedResult, ...]
+    place: tuple[int, ...]
 
     @property
     def urls(self) -> tuple[str, ...]:
@@ -126,9 +131,11 @@ def page_text(url: str) -> PageText:
 def engine_lists(
     record: dict[str, Any], engines: tuple[str, ...], drop: str | None = None
 ) -> tuple[list[EngineList], frozenset[str]] | None:
-    """The lists hearth would fuse, or None while DuckDuckGo's list is not collected yet."""
+    """The lists hearth would fuse, or None while an engine has not been asked yet."""
     lists, failed = [], set()
     for engine in engines:
+        if engine != DUCKDUCKGO and engine not in record["engines"]:
+            return None  # the collector stores an entry, results or failure, once it asked
         entry = record["engines"].get(engine) or {"results": [], "error": "missing"}
         stand_in = record["engines"].get(DUCKDUCKGO_PLAIN)
         if engine == DUCKDUCKGO and entry["error"] and stand_in:
@@ -202,18 +209,35 @@ class Data:
         if built is None:
             return None
         lists, failed = built
-        # Pages that failed only because of this eval's volume are unknown: in no order.
-        known = tuple(f for f in fuse(lists) if f.result.url not in unknown)
-        fused: tuple[FusedResult, ...] = tuple(f for f in known if f.result.url in grades)
-        if not fused or len(known) - len(fused) > self.missing * len(known):
+        full: tuple[FusedResult, ...] = tuple(fuse(lists))
+        # Results that are meant to be graded. Pages that failed only because of this
+        # eval's volume are unknown, in no order; a training query collected for volume
+        # has one result in two graded on purpose (pool.graded).
+        wanted = [
+            i
+            for i, f in enumerate(full)
+            if f.result.url not in unknown and graded(record["id"], f.result.url)
+        ]
+        place = tuple(i for i in wanted if full[i].result.url in grades)
+        if not place or len(wanted) - len(place) > self.missing * len(wanted):
             return None
-        listing = listing_features(query, fused, self.engines, failed)
-        pages = page_features(query, fused, [page_text(f.result.url) for f in fused])
-        rows = [{**a, **b} for a, b in zip(listing, pages, strict=True)]
+        # Features come from the whole list, as hearth computes them when it ranks; a list
+        # cut down to its graded results would report another pool, other siblings and
+        # other word rarity than the search the model is served on. Then the graded rows
+        # are kept.
+        kept = set(place)
+        listing = listing_features(query, full, self.engines, failed)
+        pages = page_features(
+            query,
+            full,
+            [page_text(f.result.url) if i in kept else None for i, f in enumerate(full)],
+        )
+        rows = [{**listing[i], **pages[i]} for i in place]
         self.names = self.names or list(rows[0])
+        fused = tuple(full[i] for i in place)
         labels = tuple(grades[f.result.url] or 0 for f in fused)
         matrix = np.array([[row[n] for n in self.names] for row in rows], float)
-        return Variant(fused, labels, matrix), failed
+        return Variant(fused, labels, matrix, full, place), failed
 
     def dropped(self, q: str, engine: str) -> Variant | None:
         """The query as it would look with one more engine not answering."""
@@ -244,14 +268,16 @@ def fit(data: Data, train: list[str], seed: int, engine_dropout: bool) -> Any:
 
     for q in train:
         example = data.examples[q]
-        place = np.arange(len(example.base.labels))
+        # Where each result stands in the whole list: "the first 10 read" means the first
+        # 10 hearth would read, also when only some of them are graded.
+        place = np.array(example.base.place)
         random_reads = [rng.random(len(place)) < share for share in (0.3, 0.6)]
         add(example.base, [place < 0, place < 5, place < 10, place < 20, place >= 0, *random_reads])
         if engine_dropout:
             alive = [e for e in data.engines if e not in example.failed]
             down = data.dropped(q, alive[int(rng.integers(len(alive)))])
             if down:
-                place = np.arange(len(down.labels))
+                place = np.array(down.place)
                 add(down, [place < 0, place < 10, place >= 0])
     model = lgb.LGBMRanker(**PARAMS, random_state=seed)
     model.fit(np.vstack(X), np.concatenate(y), group=group)
@@ -430,11 +456,13 @@ def orders_differ(data: Data, model: Any, stored: TreeModel) -> int:
             continue
         v = example.base
         pages = {url: page_text(url) for url in v.urls}
+        graded_urls = set(v.urls)
         for read, known in ((nothing_read(v), None), (~nothing_read(v), pages)):
-            served = rank(example.query, v.fused, data.engines, example.failed,
+            # hearth ranks the whole list; the graded results are then read off its order.
+            served = rank(example.query, v.full, data.engines, example.failed,
                           pages=known, model=stored)  # fmt: skip
             trained = order(v.urls, model.predict(data.masked(v.matrix, read)))
-            differ += [f.result.url for f in served] != trained
+            differ += [f.result.url for f in served if f.result.url in graded_urls] != trained
     return differ
 
 

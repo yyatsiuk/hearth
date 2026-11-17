@@ -120,6 +120,20 @@ def store(path: Path, row: dict[str, str], engine: str, results: list[dict[str, 
     path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
 
 
+def store_given_up(path: Path, row: dict[str, str], engine: str) -> None:
+    """Record that the engine was asked and never answered. An absent entry means the
+    engine has not been asked yet; the next run asks again for every stored error."""
+    record = load(path, row)
+    engines = record["engines"]
+    assert isinstance(engines, dict)
+    engines[engine] = {
+        "results": [],
+        "error": "gave up",
+        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    path.write_text(json.dumps(record, ensure_ascii=False, indent=1))
+
+
 def pending_for(engine: str, rows: list[dict[str, str]], out: Path) -> deque[dict[str, str]]:
     todo: deque[dict[str, str]] = deque()
     for row in rows:
@@ -175,6 +189,8 @@ def main() -> int:
                 print(f"{engine}: {error}; cooling down {wait:.0f}s", flush=True)
                 if failures[engine] >= GIVE_UP_AFTER:
                     print(f"{engine}: giving up with {len(todo[engine])} queries left", flush=True)
+                    for left in todo[engine]:
+                        store_given_up(out / f"{left['id']}.json", left, engine)
                     todo[engine].clear()
                 continue
             failures[engine] = 0
