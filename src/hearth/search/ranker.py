@@ -13,7 +13,7 @@ from importlib import resources
 
 from pydantic import ValidationError
 
-from hearth.search.features import PageText, listing_features, page_features
+from hearth.search.features import PageText, listing_features, page_features, query_terms
 from hearth.search.fusion import FusedResult
 from hearth.search.trees import ModelPayload, TreeModel
 
@@ -59,7 +59,9 @@ def rank(
     formula's order stands and pages that turned out unreadable move below the rest.
     """
     read = pages or {}
-    if model is None or not model_applies(model, requested, failed):
+    # A query the tokenizer finds no word in (another script) gives the model nothing to
+    # match on, and it was never trained on one.
+    if model is None or not model_applies(model, requested, failed) or not query_terms(query):
         dead = {url for url, page in read.items() if not page.readable}
         alive = (f for f in fused if f.result.url not in dead)
         return (*alive, *(f for f in fused if f.result.url in dead))

@@ -7,7 +7,7 @@ one deadline; a page that is not back by then is simply not read.
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
@@ -16,6 +16,8 @@ from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
 logger = logging.getLogger(__name__)
 # Failures that say more about the moment than about the page: a rate limit, a timeout.
 _PASSING_BLOCKS = frozenset({"http_429", "rate_limited"})
+# Errors that are about this machine's route to the web, never about the page.
+_LOCAL_ERRORS = frozenset({"egress_unavailable"})
 
 
 async def read_pages(
@@ -64,7 +66,10 @@ def page_text(document: Document) -> PageText | None:
     error = document.error or ""
     # A site API that is out of quota or slow fails the same way for every page it serves.
     if document.status == "error" and (
-        kind == "timeout" or "timeout" in error.lower() or error.startswith("Adapter ")
+        kind == "timeout"
+        or kind in _LOCAL_ERRORS
+        or "timeout" in error.lower()
+        or error.startswith("Adapter ")
     ):
         return None
     if document.status != "ok" or document.stats.words < READABLE_WORDS:
@@ -75,3 +80,30 @@ def page_text(document: Document) -> PageText | None:
         text=document.markdown[:PAGE_CHARS],
         words=document.stats.words,
     )
+
+
+def page_evidence(
+    documents: Mapping[str, Document], asked: int
+) -> tuple[dict[str, PageText], tuple[str, ...]]:
+    """What the reads of one deep search say, by URL, and a warning when that is little.
+
+    A warning also keeps the response out of the search cache, so the next identical
+    search reads again instead of repeating an order that had no page evidence.
+    """
+    texts = {url: text for url, doc in documents.items() if (text := page_text(doc)) is not None}
+    errors = [url for url in texts if documents[url].status == "error"]
+    # One page in forty fails with an error. Half of a search's reads failing that way
+    # points at this machine (no network, a crashed browser), not at that many dead pages.
+    if len(errors) >= 3 and 2 * len(errors) >= len(documents):
+        for url in errors:
+            del texts[url]
+        return texts, (
+            f"Deep search: {len(errors)} of {asked} page reads failed with errors and were "
+            "not used to order the results; check the network and `hearth doctor`.",
+        )
+    if 2 * len(texts) < asked:
+        return texts, (
+            f"Deep search read {len(texts)} of {asked} pages before its deadline; the order "
+            "rests mostly on the engines.",
+        )
+    return texts, ()

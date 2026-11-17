@@ -22,7 +22,8 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.ports import ScrapeEngine
-from hearth.search.deep import page_text, read_pages
+from hearth.search.deep import page_evidence, read_pages
+from hearth.search.features import READABLE_WORDS
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
@@ -34,7 +35,7 @@ from hearth.search.parsing import (
     has_search_syntax,
     routed_options,
 )
-from hearth.search.ranker import packaged_model, rank
+from hearth.search.ranker import model_applies, packaged_model, rank
 from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
@@ -158,9 +159,16 @@ class SearxngClient:
             EngineHealth(name=name, ok=name not in failed, reason=failed.get(name, notes.get(name)))
             for name in requested
         )
+        model = self._model()
+        if model_applies(model, requested, frozenset(failed)) and model is not None:
+            # Ties in the formula go to the engine listed first; the model was trained with
+            # the lists in its own engine order.
+            lists.sort(key=lambda item: model.engines.index(item.engine))
         fused = fuse(lists, None, options.site)
+        # The ranker sees the query as the engines did, with the site: prefix the site
+        # option adds: that is how a site-restricted query looked in training.
         ordered, unread = await self._ordered(
-            query, fused, requested, frozenset(failed), options.deep
+            sent, fused, requested, frozenset(failed), options.deep
         )
         results, warnings = await self._scrape_top(
             ordered[: options.max_results], options.scrape_top
@@ -188,14 +196,12 @@ class SearxngClient:
         async with self._deep_slots:
             documents = await read_pages(self._engine, first, self.settings.deep_timeout_s)
         # A read that timed out or met a rate limit says nothing about the page.
-        pages = {
-            url: text for url, doc in documents.items() if (text := page_text(doc)) is not None
-        }
+        pages, warnings = page_evidence(documents, len(first))
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
         return tuple(
             _with_page(f.result, documents[f.result.url]) if f.result.url in pages else f.result
             for f in ordered
-        ), ()
+        ), warnings
 
     async def _scrape_top(
         self, results: tuple[SearchResult, ...], count: int
@@ -295,11 +301,10 @@ class SearxngClient:
 
 
 def _with_page(result: SearchResult, document: Document) -> SearchResult:
-    note = PageRead(
-        status=document.status,
-        reason=document.block.kind if document.block else None,
-        words=document.stats.words,
-    )
+    reason = document.block.kind if document.block else None
+    if document.status == "ok" and document.stats.words < READABLE_WORDS:
+        reason = "nearly_empty"  # the ranker counts such a page as unreadable
+    note = PageRead(status=document.status, reason=reason, words=document.stats.words)
     return result.model_copy(update={"page": note})
 
 

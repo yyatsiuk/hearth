@@ -90,11 +90,20 @@ def test_page_evidence_reaches_the_model_and_an_unread_page_is_missing_not_dead(
         "https://example.com/third": PageText(readable=True, text="some words", words=40),
     }
 
-    ordered = rank("q", RESULTS, ENGINES, NONE, pages=pages, model=PAGE_MODEL)
+    ordered = rank("query", RESULTS, ENGINES, NONE, pages=pages, model=PAGE_MODEL)
 
     # third was read and is fine (1.0), second was not read (-0.5), first is unreadable (-2.0).
     assert names(ordered) == ["third", "second", "first"]
-    assert names(rank("q", RESULTS, ENGINES, NONE, model=PAGE_MODEL)) == [
+    unread = rank("query", RESULTS, ENGINES, NONE, model=PAGE_MODEL)
+    assert names(unread) == ["first", "second", "third"]
+
+
+def test_a_query_with_no_word_the_tokenizer_knows_keeps_the_formulas_order() -> None:
+    # Prefers whatever the formula put last, whatever the query is.
+    reversing = model(stump(0, 0.4, left=1.0, right=0.0, missing_left=True), features=("today_rr",))
+
+    assert names(rank("query", RESULTS, ENGINES, NONE, model=reversing))[0] == "third"
+    assert names(rank("検索 エンジン", RESULTS, ENGINES, NONE, model=reversing)) == [
         "first",
         "second",
         "third",

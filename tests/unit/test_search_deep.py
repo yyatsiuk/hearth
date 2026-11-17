@@ -2,15 +2,28 @@
 
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
+import hearth.search as search_module
+from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
-from hearth.models import BlockInfo, DocStats, Document, ScrapeOptions, SearchOptions
+from hearth.models import (
+    BlockInfo,
+    DocStats,
+    Document,
+    PageRead,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+)
 from hearth.output import render_search
 from hearth.search import SearxngClient
-from hearth.search.deep import page_text, read_pages
+from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
 
 ENGINES = ("yahoo", "yandex")
@@ -40,9 +53,12 @@ class ReadingEngine:
         self.pages, self.slow = pages, slow
         self.asked: list[tuple[str, ScrapeOptions | None]] = []
         self.cancelled: list[str] = []
+        self.three_asked = asyncio.Event()
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         self.asked.append((url, options))
+        if len(self.asked) == 3:
+            self.three_asked.set()
         if url in self.slow:
             try:
                 await asyncio.sleep(3600)
@@ -79,8 +95,34 @@ def test_a_read_says_readable_unreadable_or_nothing() -> None:
         document(A, "error", kind="timeout", error="timeout"),
         document(A, "error", error="Adapter timeout"),
         document(A, "error", error="Adapter endpoint returned HTTP 400"),
+        # The proxy route is down: that is this machine, not the page.
+        document(A, "error", kind="egress_unavailable", error="egress_unavailable: proxy"),
     ):
         assert page_text(passing) is None
+
+
+def test_many_errors_at_once_are_this_machine_and_few_reads_are_said_out_loud() -> None:
+    urls = [f"https://example.com/{n}" for n in range(10)]
+    dns = {u: document(u, "error", kind="dns", error="DNS resolution failed") for u in urls[:5]}
+    fine = {u: document(u) for u in urls[5:]}
+
+    # Half the reads failed with errors: no network, not five dead pages.
+    texts, warnings = page_evidence({**dns, **fine}, asked=10)
+    assert set(texts) == set(urls[5:]) and "5 of 10 page reads failed" in warnings[0]
+
+    # Two errors among ten reads are two dead pages.
+    texts, warnings = page_evidence({**dict(list(dns.items())[:2]), **fine}, asked=10)
+    assert len(texts) == 7 and not warnings
+    assert not texts[urls[0]].readable
+
+    # Blocked pages are classified, not errors: a search of ten walled pages is ten dead ends.
+    walled = {u: document(u, "blocked", kind="cloudflare_challenge") for u in urls}
+    texts, warnings = page_evidence(walled, asked=10)
+    assert len(texts) == 10 and not warnings
+
+    # Most reads missed the deadline: the order has little page evidence behind it.
+    texts, warnings = page_evidence(dict(list(fine.items())[:4]), asked=10)
+    assert len(texts) == 4 and "read 4 of 10 pages" in warnings[0]
 
 
 async def test_reads_share_one_deadline_and_never_use_the_paid_fallback() -> None:
@@ -121,10 +163,13 @@ def backend(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"results": results, "unresponsive_engines": []})
 
 
-def client(engine: ReadingEngine | None, **settings: Any) -> SearxngClient:
+def client(
+    engine: ReadingEngine | None, cache: SQLiteCache | None = None, **settings: Any
+) -> SearxngClient:
     return SearxngClient(
         SearchSettings(min_interval_s=0, **settings),
         engine=engine,
+        cache=cache,
         transport=httpx.MockTransport(backend),
         model=lambda: PAGE_MODEL,
     )
@@ -175,6 +220,99 @@ async def test_a_plain_search_reads_nothing_and_deep_needs_an_engine() -> None:
     assert unread.warnings == ("deep requires a configured scrape engine.",)
 
 
+async def test_a_deep_search_that_read_too_little_warns_and_is_not_cached(tmp_path: Path) -> None:
+    engine = ReadingEngine({C: document(C)}, slow=frozenset({A, B}))
+    cache = SQLiteCache(tmp_path / "cache.db")
+    searcher = client(engine, deep_results=3, deep_timeout_s=0.05, cache=cache)
+    try:
+        first = await searcher.search("query", SearchOptions(deep=True))
+        plain = await searcher.search("query")
+        again = await searcher.search("query", SearchOptions(deep=True))
+        plain_again = await searcher.search("query")
+    finally:
+        await searcher.close()
+
+    assert first.warnings == (
+        "Deep search read 1 of 3 pages before its deadline; the order rests mostly on the engines.",
+    )
+    # The thin deep answer was not stored, so the same search reads again; the plain
+    # search has its own entry and is served from it.
+    assert not again.cached and len(engine.asked) == 6
+    assert not plain.cached and plain_again.cached
+    assert all(r.page is None for r in plain_again.results)
+
+
+async def test_cancelling_the_search_cancels_its_reads() -> None:
+    engine = ReadingEngine({}, slow=frozenset({A, B, C}))
+    searcher = client(engine, deep_results=3, deep_timeout_s=5)
+    try:
+        task = asyncio.create_task(searcher.search("query", SearchOptions(deep=True)))
+        await engine.three_asked.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        await searcher.close()
+
+    assert sorted(engine.cancelled) == [A, B, C]
+
+
+async def test_the_ranker_sees_the_site_restriction_as_the_engines_did(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    real = search_module.rank
+
+    def recording(query: str, *args: Any, **kwargs: Any) -> Any:
+        seen.append(query)
+        return real(query, *args, **kwargs)
+
+    monkeypatch.setattr(search_module, "rank", recording)
+    searcher = client(ReadingEngine({}))
+    try:
+        await searcher.search("query", SearchOptions(site="example.com"))
+    finally:
+        await searcher.close()
+
+    # Training queries carry an inline site:, so the option must look the same to the model.
+    assert seen == ["site:example.com query"]
+
+
+async def test_formula_ties_follow_the_models_engine_order_not_the_backends() -> None:
+    def tied(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            listed = [{"name": n, "enabled": True, "categories": ["general"]}
+                      for n in reversed(ENGINES)]  # fmt: skip
+            return httpx.Response(200, json={"engines": listed})
+        engine = request.url.params["engines"]
+        url = {"yahoo": A, "yandex": B}[engine]
+        result = {"url": url, "title": url, "engines": [engine], "positions": [1]}
+        return httpx.Response(200, json={"results": [result], "unresponsive_engines": []})
+
+    searcher = SearxngClient(
+        SearchSettings(min_interval_s=0),
+        transport=httpx.MockTransport(tied),
+        model=lambda: PAGE_MODEL,
+    )
+    try:
+        response = await searcher.search("query")
+    finally:
+        await searcher.close()
+
+    # Both pages are first in one engine. The model was trained with yahoo's list first.
+    assert [r.url for r in response.results] == [A, B]
+
+
+def test_a_nearly_empty_page_is_not_reported_as_read() -> None:
+    result = SearchResult(
+        title="t", url=A, page=PageRead(status="ok", reason="nearly_empty", words=12)
+    )
+
+    assert "Page: nearly empty, 12 words" in render_search(
+        SearchResponse(query="q", results=(result,))
+    )
+
+
 async def test_two_deep_searches_read_at_a_time() -> None:
     reading, most = 0, 0
 
@@ -197,6 +335,24 @@ async def test_two_deep_searches_read_at_a_time() -> None:
         await searcher.close()
 
     assert most == 4  # two searches, two pages each
+
+
+async def test_a_page_that_reads_as_a_shell_is_marked_and_moves_down() -> None:
+    engine = ReadingEngine({A: document(A, words=12), B: document(B), C: document(C)})
+    searcher = client(engine, deep_results=3)
+    try:
+        response = await searcher.search("query", SearchOptions(deep=True))
+    finally:
+        await searcher.close()
+
+    assert [r.url for r in response.results] == [B, C, D, A]
+    shell = response.results[-1].page
+    assert shell is not None and (shell.status, shell.reason, shell.words) == (
+        "ok",
+        "nearly_empty",
+        12,
+    )
+    assert "Page: nearly empty, 12 words" in render_search(response)
 
 
 async def test_max_results_cuts_after_ordering_so_a_good_page_can_move_in() -> None:

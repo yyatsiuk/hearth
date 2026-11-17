@@ -232,8 +232,10 @@ def _health(engine: EngineHealth) -> str:
 
 def _page_read(page: PageRead) -> str:
     """What a deep search found when it read the page, so an agent can skip a dead link."""
-    if page.status == "ok":
+    if page.status == "ok" and page.reason is None:
         return f"Page: read, {page.words:,} words"
+    if page.status == "ok":
+        return f"Page: nearly empty, {page.words:,} words"
     reason = f" ({_line(page.reason)})" if page.reason else ""
     return f"Page: unreadable, {page.status}{reason}"
 

@@ -51,6 +51,7 @@ from hearth.search.features import (
     PageText,
     listing_features,
     page_features,
+    query_terms,
 )
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.parsing import RawResult, has_search_syntax
@@ -248,6 +249,11 @@ def nothing_read(v: Variant) -> Any:
 def conditions(model: Any, data: Data, q: str) -> dict[str, list[str]]:
     """The orders one model gives a query: nothing read, its own first N read, all read."""
     v = data.examples[q].base
+    names = ("instant", "all", *(f"deep {d}" for d in DEPTHS),
+             *(f"deep 10 in {s}" for s in DEADLINES_S))  # fmt: skip
+    if not query_terms(data.examples[q].query):
+        # hearth keeps the formula's order for a query with no word it can match.
+        return {name: list(v.urls) for name in names}
     instant = model.predict(data.masked(v.matrix, nothing_read(v)))
     out = {"instant": order(v.urls, instant), "all": order(v.urls, model.predict(v.matrix))}
     rank = np.argsort(np.argsort(-instant, kind="stable"), kind="stable")
@@ -377,6 +383,8 @@ def orders_differ(data: Data, model: Any, stored: TreeModel) -> int:
     differ = 0
     for example in data.examples.values():
         if not model_applies(stored, data.engines, example.failed):
+            continue
+        if not query_terms(example.query):
             continue
         v = example.base
         pages = {url: page_text(url) for url in v.urls}
