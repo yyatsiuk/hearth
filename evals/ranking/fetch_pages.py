@@ -16,10 +16,12 @@ import sys
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 
 from evals.ranking.pool import HOME, index_of, load_pool, page_path, settled
 
 KEEP_CHARS = 60_000
+RETRY_GAP_S = 5.0
 
 
 def fetch(hearth: str, url: str) -> dict[str, object] | None:
@@ -85,8 +87,6 @@ def main() -> int:
                 urls[candidate.url] = None
             elif not settled(json.loads(stored.read_text())):
                 again[candidate.url] = None
-    # Pages that failed for a passing reason go last, so the retry is spaced from the failure.
-    queue = [*urls, *(url for url in again if url not in urls)]
     print(f"{len(urls)} pages to read, {len(again)} to read again", flush=True)
 
     def work(url: str) -> str:
@@ -100,10 +100,24 @@ def main() -> int:
 
     counts: dict[str, int] = defaultdict(int)
     with ThreadPoolExecutor(args.workers) as pool:
-        for number, status in enumerate(pool.map(work, queue), 1):
+        for number, status in enumerate(pool.map(work, list(urls)), 1):
             counts[status] += 1
             if number % 50 == 0:
-                print(f"{number}/{len(queue)} {dict(counts)}", flush=True)
+                print(f"{number}/{len(urls)} {dict(counts)}", flush=True)
+    # Retries go one at a time with a gap per host: most of them failed because a site
+    # (arXiv, GitHub) was asked too often, or because the machine was saturated.
+    last: dict[str, float] = {}
+    retried: dict[str, int] = defaultdict(int)
+    for number, url in enumerate((u for u in again if u not in urls), 1):
+        host = urlsplit(url).hostname or ""
+        wait = RETRY_GAP_S - (time.monotonic() - last.get(host, float("-inf")))
+        if wait > 0:
+            time.sleep(wait)
+        retried[work(url)] += 1
+        last[host] = time.monotonic()
+        if number % 25 == 0:
+            print(f"again {number}/{len(again)} {dict(retried)}", flush=True)
+    print("read again", dict(retried), flush=True)
     print("finished", dict(counts), flush=True)
     return 0
 
