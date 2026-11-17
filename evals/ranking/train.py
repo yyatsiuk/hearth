@@ -59,6 +59,9 @@ from hearth.search.trees import ModelPayload, TreeModel
 
 MODEL_PATH = Path(__file__).resolve().parents[2] / "src" / "hearth" / "search" / "ranker.json"
 DEPTHS = (5, 10, 20)
+# A deep search stops waiting at its deadline. How long each page took was recorded when
+# the eval read it, under the eval's own load, so these are pessimistic.
+DEADLINES_S = (5, 10, 15)
 PARAMS: dict[str, Any] = {
     "objective": "lambdarank", "n_estimators": 200, "learning_rate": 0.04, "num_leaves": 7,
     "min_child_samples": 15, "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8,
@@ -90,6 +93,11 @@ class Example:
     unknown: frozenset[str]
     failed: frozenset[str]
     base: Variant
+
+
+@cache
+def page_seconds(url: str) -> float:
+    return float(json.loads(page_path(url).read_text()).get("ms") or 0) / 1000
 
 
 @cache
@@ -245,6 +253,10 @@ def conditions(model: Any, data: Data, q: str) -> dict[str, list[str]]:
     rank = np.argsort(np.argsort(-instant, kind="stable"), kind="stable")
     for depth in DEPTHS:
         out[f"deep {depth}"] = order(v.urls, model.predict(data.masked(v.matrix, rank < depth)))
+    took = np.array([page_seconds(url) for url in v.urls])
+    for limit in DEADLINES_S:
+        in_time = (rank < 10) & (took <= limit)
+        out[f"deep 10 in {limit}"] = order(v.urls, model.predict(data.masked(v.matrix, in_time)))
     return out
 
 
@@ -317,6 +329,10 @@ def evaluate(data: Data, args: argparse.Namespace) -> None:
     for depth in DEPTHS:
         report(data, f"model, its first {depth} read", results[f"deep {depth}"], ref)
     report(data, "model, every page read", results["all"], ref)
+    for limit in DEADLINES_S:
+        report(
+            data, f"model, first 10, those back in {limit} s", results[f"deep 10 in {limit}"], ref
+        )
     if "down" in results:
         report(data, "formula, one engine down", [down_ref], down_ref)
         report(data, "model, one engine down, nothing read", results["down"], down_ref)
