@@ -6,7 +6,15 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hearth.engine.adapters import arxiv, github, hackernews, reddit, registries, stackexchange
+from hearth.engine.adapters import (
+    arxiv,
+    github,
+    hackernews,
+    huggingface,
+    reddit,
+    registries,
+    stackexchange,
+)
 from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions
 
@@ -47,6 +55,8 @@ class AdapterCapture:
             return registries.parse_npm(self.url, self.resources, options)
         if self.name == "arxiv":
             return arxiv.parse(self.url, self.resources, options)
+        if self.name == "huggingface":
+            return huggingface.parse(self.url, self.resources, options)
         payloads = tuple(json.loads(resource.body) for resource in self.resources)
         if self.name == "hackernews":
             return hackernews.parse(self.url, payloads[0], options)

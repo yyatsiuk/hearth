@@ -14,7 +14,15 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from hearth.config import Settings
-from hearth.engine.adapters import arxiv, github, hackernews, reddit, registries, stackexchange
+from hearth.engine.adapters import (
+    arxiv,
+    github,
+    hackernews,
+    huggingface,
+    reddit,
+    registries,
+    stackexchange,
+)
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource, content_kind
@@ -262,6 +270,24 @@ async def _arxiv(ctx: FetchContext, item: arxiv.Paper) -> str:
     return "arxiv"
 
 
+async def _huggingface(ctx: FetchContext, card: huggingface.Card) -> bool:
+    try:
+        metadata = await ctx.fetch(card.api_url)
+    except AdapterEndpointError:
+        # Not a public repository (a private one, or another page with a two-part path):
+        # the browser shows whatever the site shows.
+        return False
+    if not await asyncio.to_thread(huggingface.is_repository, metadata.body):
+        return False
+    try:
+        await ctx.fetch(card.readme_url)
+    except AdapterEndpointError as error:
+        # A repository without a README still has its metadata. Any other answer (a gated
+        # repository refuses its files) hides a card the page itself still shows.
+        return error.resource.status == 404
+    return True
+
+
 async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | None:
     name: str
     if endpoint := hackernews.endpoint(ctx.url):
@@ -278,6 +304,10 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
         name = await _github(ctx, target)
     elif item := arxiv.paper(ctx.url):
         name = await _arxiv(ctx, item)
+    elif card := huggingface.target(ctx.url):
+        if not await _huggingface(ctx, card):
+            return None
+        name = "huggingface"
     elif registry := registries.target(ctx.url):
         name, endpoint = registry
         if name == "npm":
