@@ -604,10 +604,14 @@ When an adapter's endpoint fails, the router falls back to the browser tier.
 
 Hugging Face: the rendered card keeps the licence and paper tags inside buttons, which
 the reader drops as controls, and a dataset page opens with rows of its viewer (45,000
-characters for a 3,400-character card). The API states them as data. A repository the
-API does not serve (gated, private, or a two-part path that is not a model) is left to
-the browser; a repository without a README still returns its metadata. File, commit,
-discussion and viewer pages are not cards and render in the browser.
+characters for a 3,500-character card). The API states them as data. The browser reads
+the page instead when the API does not serve the repository (private, renamed, or a
+two-part path that is not a model), when its answer is not a repository, or when the
+README answers anything but 200 or 404 (a gated repository refuses its files while its
+page still shows the card). A repository with no README returns its metadata. The card's
+front matter is not repeated, so evaluation results recorded there (`model-index`) are
+not in the output. File, commit, discussion and viewer pages are not cards and render in
+the browser.
 
 arXiv: the PDF loses math, structure and captions, so the HTML edition is read first (math
 arrives as MathML with its TeX source). A `/pdf/` link asked for the PDF, so it reads the
