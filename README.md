@@ -176,8 +176,8 @@ hearth daemon stop
 
 ## What hearth will not do
 
-- Solve CAPTCHAs, patch browser fingerprints, spoof the user agent, impersonate TLS or
-  rotate proxies.
+- Today it does not solve CAPTCHAs, patch browser fingerprints, spoof the user agent,
+  impersonate TLS or rotate proxies. A page behind bot protection is reported as blocked.
 - Click, type or accept dialogs on a page.
 - Read anything behind a login. Use your own browser for those pages.
 - Reach private or local network addresses, unless you allow it in config.

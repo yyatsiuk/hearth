@@ -52,22 +52,26 @@ MCP and CLI 8, daemon 9, search 10, evals 11.
 
 ## Hard rules
 
-Rules 1, 5 and 6 are also checked by `tests/unit/test_repo_rules.py`, which fails on a
-forbidden package, a forbidden import or a home-directory path in a tracked file.
+Rules 5 and 6 are also checked by `tests/unit/test_repo_rules.py`, which fails on a
+copyleft package, an import of one or a home-directory path in a tracked file.
 
-1. **Honest automation only.** No CAPTCHA solving. No stealth or fingerprint patches. No
-   user-agent override. No tampering with `navigator.webdriver`. No TLS impersonation. No
-   proxy rotation. Do not add `playwright-stealth`, `patchright`, `undetected-*`,
-   `curl_cffi`, `cloudscraper`, any CAPTCHA-solver SDK, or anything in that family. A
-   blocked page is classified and reported; that is the feature.
-   **The one exception: video transcripts.** Platforms withhold captions from automated
-   browsers (YouTube returns empty caption bodies to DevTools-controlled Chrome, even with
-   the player's own token), and a video page is useless to an agent without its transcript.
-   The video tier (`engine/video.py`) therefore uses yt-dlp, which requests captions and
-   metadata as the platforms' own clients do. The exception is limited to that tier:
-   captions and metadata only, never media, no login, and every request still goes through
-   host admission and pacing. A video without captions has no transcript; there is no
-   speech-to-text. Pages still use honest Chrome.
+1. **Bot protection: no standing ban.** This file used to forbid anything that hides
+   automation: CAPTCHA solving, stealth or fingerprint patches, a user-agent override,
+   tampering with `navigator.webdriver`, TLS impersonation, proxy rotation. The owner
+   lifted that ban on 2026-11-17: he wants hearth to read pages behind bot protection, as
+   other open-source readers do. Such work is allowed when a task asks for it.
+   Today's reader does none of it. It launches real Chrome that identifies itself as
+   automated, and a page it cannot read is classified and reported as blocked
+   (`docs/DESIGN.md` sections 4 and 5). Two things hold whatever the reader can do: a host
+   with a rule in the machine policy keeps every restriction of that rule, and a wall is
+   never returned as content.
+   **Video transcripts.** Platforms withhold captions from automated browsers (YouTube
+   returns empty caption bodies to DevTools-controlled Chrome, even with the player's own
+   token), and a video page is useless to an agent without its transcript. The video tier
+   (`engine/video.py`) therefore uses yt-dlp, which requests captions and metadata as the
+   platforms' own clients do: captions and metadata only, never media, no login, and every
+   request still goes through host admission and pacing. A video without captions has no
+   transcript; there is no speech-to-text.
 2. **Never click on a page.** The engine navigates, waits, scrolls and reads. It does not
    press buttons, accept dialogs or fill forms.
 3. **Stay inside the repository.** Do not edit files outside this worktree. Do not change
