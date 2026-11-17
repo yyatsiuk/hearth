@@ -77,13 +77,22 @@ def main() -> int:
         help="read again the pages that failed only because of the eval's volume (quota, 429, "
         "timeout), however often they were tried; for a quiet machine or the day after",
     )
+    parser.add_argument(
+        "--reverse",
+        action="store_true",
+        help="start from the last query; a second run started this way meets the first in the middle",
+    )
     args = parser.parse_args()
     (HOME / "pages").mkdir(parents=True, exist_ok=True)
     urls: dict[str, None] = {}
     again: dict[str, None] = {}
     # Query by query, so whole pools finish early and judging can start before the run ends.
     # The daemon paces each host itself.
-    paths = sorted((HOME / "candidates").glob("*.json"), key=lambda p: (index_of(p.stem), p.stem))
+    paths = sorted(
+        (HOME / "candidates").glob("*.json"),
+        key=lambda p: (index_of(p.stem), p.stem),
+        reverse=args.reverse,
+    )
     for path in paths:
         if index_of(path.stem) > args.max_index:
             continue
@@ -97,8 +106,10 @@ def main() -> int:
                     again[candidate.url] = None
     print(f"{len(urls)} pages to read, {len(again)} to read again", flush=True)
 
-    def work(url: str) -> str:
+    def work(url: str, *, first: bool = False) -> str:
         stored = page_path(url)
+        if first and stored.exists():
+            return "read by another run"
         before = json.loads(stored.read_text()).get("attempts", 1) if stored.exists() else 0
         page = fetch(args.hearth, url)
         if page is None:
@@ -108,7 +119,7 @@ def main() -> int:
 
     counts: dict[str, int] = defaultdict(int)
     with ThreadPoolExecutor(args.workers) as pool:
-        for number, status in enumerate(pool.map(work, list(urls)), 1):
+        for number, status in enumerate(pool.map(lambda url: work(url, first=True), list(urls)), 1):
             counts[status] += 1
             if number % 50 == 0:
                 print(f"{number}/{len(urls)} {dict(counts)}", flush=True)
