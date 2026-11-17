@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -27,17 +28,59 @@ from collections import deque
 from itertools import zip_longest
 from pathlib import Path
 
-# Seconds between two requests to the same engine.
-# DuckDuckGo answered with its challenge page ("parsing error") after about sixty requests
-# at one per six to ten seconds, so it gets the slowest pace.
-PACE = {"yahoo": 8.0, "duckduckgo web": 45.0, "swisscows": 12.0, "yandex": 20.0, "naver": 20.0}
+DUCKDUCKGO = "duckduckgo web"
+# SearXNG's DuckDuckGo engine fails ("parsing error", a KeyError on "results") on every
+# query that uses search syntax: a quoted phrase or a `word:` form such as `site:` or
+# `RuntimeError:`. Measured 2026-11-17: none of 75 quoted queries was answered while every
+# one of its answers was to a plain query; in direct tests the same words were answered
+# without the quotes, and without the colon, seconds after failing with them. An earlier
+# note here blamed throttling; the failures began where the quoted queries begin.
+# This name asks the same engine for the plain words of such a query, so the eval can say
+# what that fallback is worth.
+DUCKDUCKGO_PLAIN = "duckduckgo plain"
+_SYNTAX = re.compile(r'"|\w:')
+_OPERATOR = re.compile(r"\b(?:site|inurl|intitle|filetype|ext):", re.IGNORECASE)
+# Seconds between two requests to the same engine. The two DuckDuckGo names share one
+# site, so together they send one request every ten seconds.
+PACE = {
+    "yahoo": 8.0,
+    DUCKDUCKGO: 20.0,
+    DUCKDUCKGO_PLAIN: 20.0,
+    "swisscows": 12.0,
+    "yandex": 20.0,
+    "naver": 20.0,
+}
 COOLDOWN_S = 90.0
 MAX_COOLDOWN_S = 900.0
 GIVE_UP_AFTER = 8  # failures in a row
 HOME = Path(os.environ.get("HEARTH_HOME", Path.home() / ".hearth")) / "ranking"
 
 
-def ask(base: str, query: str, engine: str) -> tuple[list[dict[str, object]], str | None]:
+def plain(query: str) -> str:
+    """The words of a query with the search syntax taken out."""
+    text = _OPERATOR.sub(" ", query).replace('"', " ").replace(":", " ")
+    return " ".join(text.split())
+
+
+def sent(engine: str, query: str) -> tuple[str, str]:
+    """The engine and query that actually go to SearXNG for one of our engine names."""
+    if engine == DUCKDUCKGO_PLAIN:
+        return DUCKDUCKGO, plain(query)
+    return engine, query
+
+
+def wanted(engine: str, query: str) -> bool:
+    """Whether this engine name is asked for this query at all."""
+    syntax = bool(_SYNTAX.search(query))
+    if engine == DUCKDUCKGO:
+        return not syntax
+    if engine == DUCKDUCKGO_PLAIN:
+        return syntax
+    return True
+
+
+def ask(base: str, query: str, name: str) -> tuple[list[dict[str, object]], str | None]:
+    engine, query = sent(name, query)
     params = urllib.parse.urlencode({"q": query, "format": "json", "engines": engine})
     request = urllib.request.Request(
         f"{base}/search?{params}", headers={"X-Forwarded-For": "127.0.0.1"}
@@ -80,6 +123,8 @@ def store(path: Path, row: dict[str, str], engine: str, results: list[dict[str, 
 def pending_for(engine: str, rows: list[dict[str, str]], out: Path) -> deque[dict[str, str]]:
     todo: deque[dict[str, str]] = deque()
     for row in rows:
+        if not wanted(engine, row["q"]):
+            continue
         engines = load(out / f"{row['id']}.json", row)["engines"]
         assert isinstance(engines, dict)
         entry = engines.get(engine)

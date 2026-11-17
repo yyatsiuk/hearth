@@ -177,7 +177,9 @@ def main() -> int:
     args = parser.parse_args()
     (HOME / "judgments").mkdir(parents=True, exist_ok=True)
     pools = [
-        load_pool(path)
+        # The widest pool: grading a page no order uses yet costs little and lets every
+        # variant be scored against the same judged set.
+        load_pool(path, plain_fallback=True)
         for path in sorted((HOME / "candidates").glob("*.json"))
         if index_of(path.stem) <= args.max_index and (not args.only or path.stem in args.only)
     ]

@@ -12,7 +12,9 @@ from urllib.parse import unquote, urlsplit
 
 from hearth.policy import normalize_url
 
-ENGINE_ORDER = ("yahoo", "duckduckgo web", "swisscows", "yandex", "naver")
+DUCKDUCKGO = "duckduckgo web"
+DUCKDUCKGO_PLAIN = "duckduckgo plain"  # see collect.py
+ENGINE_ORDER = ("yahoo", DUCKDUCKGO, "swisscows", "yandex", "naver")
 HOME = Path(os.environ.get("HEARTH_HOME", Path.home() / ".hearth")) / "ranking"
 
 
@@ -70,12 +72,21 @@ class Pool:
     failed_engines: tuple[str, ...]
 
 
-def load_pool(path: Path) -> Pool:
+def load_pool(path: Path, *, plain_fallback: bool = False) -> Pool:
+    """Merge the engine lists of one query.
+
+    `plain_fallback` lets the list DuckDuckGo gave for the plain words of the query stand
+    in where DuckDuckGo failed on the query as written. hearth does not do that today, so
+    the default pool leaves it out.
+    """
     record = json.loads(path.read_text())
     merged: dict[str, Candidate] = {}
     failed = []
     for engine in ENGINE_ORDER:
         entry = record["engines"].get(engine) or {"results": [], "error": "missing"}
+        stand_in = record["engines"].get(DUCKDUCKGO_PLAIN)
+        if plain_fallback and engine == DUCKDUCKGO and entry["error"] and stand_in:
+            entry = stand_in
         if entry["error"]:
             failed.append(engine)
         seen: set[str] = set()

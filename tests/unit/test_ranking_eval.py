@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from evals.ranking.collect import plain, sent, wanted
 from evals.ranking.judge import excerpt
 from evals.ranking.pool import (
     current_score,
@@ -143,3 +144,38 @@ def test_a_timeout_or_rate_limit_is_read_again_before_it_counts_as_unreadable() 
     assert not settled({**timeout, "attempts": 1})
     assert settled({**timeout, "attempts": 3})  # tried enough: now it is the page's outcome
     assert settled(wall) and settled({"status": "ok"})
+
+
+def test_plain_duckduckgo_list_stands_in_only_when_asked(tmp_path: Path) -> None:
+    path = write_pool(
+        tmp_path / "pool.json",
+        {
+            "yahoo": [result("https://a.example/1")],
+            "duckduckgo web": None,
+            "duckduckgo plain": [result("https://b.example/2"), result("https://a.example/1")],
+        },
+    )
+    today = load_pool(path)
+    assert [c.url for c in today.candidates] == ["https://a.example/1"]
+    assert "duckduckgo web" in today.failed_engines
+
+    widened = load_pool(path, plain_fallback=True)
+    by_url = {c.url: dict(c.positions) for c in widened.candidates}
+    assert by_url["https://b.example/2"] == {"duckduckgo web": 1}
+    assert by_url["https://a.example/1"] == {"yahoo": 1, "duckduckgo web": 2}
+    assert "duckduckgo web" not in widened.failed_engines
+
+
+def test_duckduckgo_gets_the_plain_words_of_a_query_that_uses_search_syntax() -> None:
+    assert plain('"RuntimeError: CUDA out of memory" site:github.com fix') == (
+        "RuntimeError CUDA out of memory github.com fix"
+    )
+    assert sent("duckduckgo plain", '"deadlock detected" postgres') == (
+        "duckduckgo web",
+        "deadlock detected postgres",
+    )
+    assert sent("yahoo", '"lock" pg') == ("yahoo", '"lock" pg')
+    for query in ('"q" x', "TypeError: x is not a function", "site:example.com x"):
+        assert wanted("duckduckgo plain", query) and not wanted("duckduckgo web", query)
+        assert wanted("yandex", query)
+    assert wanted("duckduckgo web", "plain query") and not wanted("duckduckgo plain", "plain query")

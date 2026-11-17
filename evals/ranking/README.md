@@ -62,7 +62,14 @@ Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
   scores match the PyTorch reference to three decimals. Reading the first output as a
   score gives noise.
 - **Engines throttle a collection run.** At one request per ten seconds yandex and naver
-  timed out after about twenty requests, and DuckDuckGo answered with its challenge page
-  after about sixty. `collect.py` paces each engine on its own and cools a failing one down.
+  timed out after about twenty requests. `collect.py` paces each engine on its own and
+  cools a failing one down.
+- **DuckDuckGo fails on search syntax, and it looked like throttling.** SearXNG's
+  `duckduckgo web` engine answers "parsing error" to every query with a quoted phrase or a
+  `word:` form (`site:`, `RuntimeError:`), and answers the same words without them. The
+  first collection run blamed its pace and waited for hours. `collect.py` now asks
+  DuckDuckGo for the plain words of such a query under the name `duckduckgo plain`;
+  `load_pool(path, plain_fallback=True)` lets that list stand in, so the eval can measure
+  what the fallback is worth. hearth itself does not do this yet.
 - **The daemon refuses connections when it is busy.** `fetch_pages.py` retries those and
   does not record them as page failures.

@@ -81,7 +81,7 @@ def main() -> int:
     for path in paths:
         if index_of(path.stem) > args.max_index:
             continue
-        for candidate in load_pool(path).candidates:
+        for candidate in load_pool(path, plain_fallback=True).candidates:
             stored = page_path(candidate.url)
             if not stored.exists():
                 urls[candidate.url] = None
