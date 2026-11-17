@@ -215,10 +215,14 @@ async def test_bulk_queue_wait_does_not_exhaust_page_timeout(tmp_path: Path) -> 
                 lambda _: httpx.Response(200, text="queued page content")
             ),
         )
+        # The second URL waits 0.5 s for its turn on the host (the bulk interval), longer
+        # than the page timeout: it must still be read. 0.4 s and not less, because the
+        # timeout runs on the real clock and 0.1 s was missed on loaded machines and once
+        # in CI; any value under the 0.5 s wait proves the same thing.
         request = BatchRequest(
             urls=("http://127.0.0.1/a.txt", "http://127.0.0.1/b.txt"),
             cwd=str(tmp_path),
-            options={"timeout_s": 0.1},
+            options={"timeout_s": 0.4},
         )
         documents = await batch_scrape(engine, request, settings)
     assert [doc.status for doc in documents] == ["ok", "ok"]
