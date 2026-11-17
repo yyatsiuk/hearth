@@ -12,6 +12,10 @@ on exactly the features it was trained on. numpy and lightgbm are needed only he
 hearth evaluates the stored trees itself (`hearth.search.trees`), and `--write` refuses to
 store a model whose scores hearth does not reproduce.
 
+To choose a setting (`--trees`, `--leaves`, `--engine-dropout`, `--without ENGINE`),
+compare cross-validated runs with `--queries public`, so the private queries stay a test
+set that no choice was made on.
+
 One model serves every search. Each training query is shown several times with a
 different set of pages "read" (none, the first 5, 10 or 20 of the formula's order, all,
 random subsets); a page that was not read has its page features missing. With
@@ -128,7 +132,7 @@ def engine_lists(
 class Data:
     """Every usable query with its feature matrix, built by hearth's own feature code."""
 
-    def __init__(self, engines: tuple[str, ...], max_index: int) -> None:
+    def __init__(self, engines: tuple[str, ...], max_index: int, public_only: bool) -> None:
         self.engines = engines
         self.names: list[str] = []
         self.skipped: Counter[str] = Counter()
@@ -137,6 +141,8 @@ class Data:
         judged, unknown = load_judgments(), load_unknown()
         for path in sorted((HOME / "candidates").glob("*.json")):
             if max_index and index_of(path.stem) > max_index:
+                continue
+            if public_only and not path.stem.startswith("pub"):
                 continue
             record = json.loads(path.read_text())
             grades = judged.get(record["id"], {})
@@ -375,10 +381,17 @@ def main() -> int:
     ap.add_argument("--engine-dropout", action="store_true")
     ap.add_argument("--without", help="train and score as if this engine were never asked")
     ap.add_argument("--no-report", action="store_true")
+    ap.add_argument("--queries", choices=("all", "public"), default="all",
+                    help="public: load only the public queries, to choose a setting "
+                    "without looking at the private ones")  # fmt: skip
+    ap.add_argument("--trees", type=int, default=PARAMS["n_estimators"])
+    ap.add_argument("--leaves", type=int, default=PARAMS["num_leaves"])
     ap.add_argument("--write", action="store_true",
                     help=f"train on the public queries and write {MODEL_PATH.name}")  # fmt: skip
     args = ap.parse_args()
-    data = Data(tuple(e for e in ENGINE_ORDER if e != args.without), args.max_index)
+    PARAMS.update(n_estimators=args.trees, num_leaves=args.leaves)
+    engines = tuple(e for e in ENGINE_ORDER if e != args.without)
+    data = Data(engines, args.max_index, args.queries == "public")
     print(f"{len(data.ids)} queries ({len(data.public)} public), "
           f"{sum(len(e.base.urls) for e in data.examples.values())} results, "
           f"{len(data.names)} features; skipped {dict(data.skipped)}"

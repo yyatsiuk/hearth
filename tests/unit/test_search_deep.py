@@ -175,6 +175,30 @@ async def test_a_plain_search_reads_nothing_and_deep_needs_an_engine() -> None:
     assert unread.warnings == ("deep requires a configured scrape engine.",)
 
 
+async def test_two_deep_searches_read_at_a_time() -> None:
+    reading, most = 0, 0
+
+    class CountingEngine(ReadingEngine):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            nonlocal reading, most
+            reading += 1
+            most = max(most, reading)
+            await asyncio.sleep(0.02)
+            reading -= 1
+            return document(url)
+
+    searcher = client(CountingEngine({}), deep_results=2)
+    try:
+        # Different queries, so no search is answered from another's result.
+        await asyncio.gather(
+            *(searcher.search(f"query {n}", SearchOptions(deep=True)) for n in range(5))
+        )
+    finally:
+        await searcher.close()
+
+    assert most == 4  # two searches, two pages each
+
+
 async def test_max_results_cuts_after_ordering_so_a_good_page_can_move_in() -> None:
     engine = ReadingEngine(
         {A: document(A, "not_found", kind="http_404"), B: document(B), C: document(C)}

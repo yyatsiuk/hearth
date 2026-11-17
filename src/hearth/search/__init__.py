@@ -78,6 +78,9 @@ class SearxngClient:
         self._config_lock = asyncio.Lock()
         self._query_lock = asyncio.Lock()
         self._query_slots = asyncio.Semaphore(2)
+        # Two deep searches read at a time, so a batch does not queue a hundred pages at
+        # once and lose them all to the deadline.
+        self._deep_slots = asyncio.Semaphore(2)
         self._last_query = float("-inf")
 
     async def close(self) -> None:
@@ -182,7 +185,8 @@ class SearxngClient:
         if self._engine is None:
             return tuple(f.result for f in ordered), ("deep requires a configured scrape engine.",)
         first = [f.result.url for f in ordered[: self.settings.deep_results]]
-        documents = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+        async with self._deep_slots:
+            documents = await read_pages(self._engine, first, self.settings.deep_timeout_s)
         # A read that timed out or met a rate limit says nothing about the page.
         pages = {
             url: text for url, doc in documents.items() if (text := page_text(doc)) is not None
