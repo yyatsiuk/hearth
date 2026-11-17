@@ -1,0 +1,118 @@
+"""The candidate pool of one query and the label-free ways to order it. Pure functions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from hearth.policy import normalize_url
+
+ENGINE_ORDER = ("yahoo", "duckduckgo web", "swisscows", "yandex", "naver")
+HOME = Path(os.environ.get("HEARTH_HOME", Path.home() / ".hearth")) / "ranking"
+
+
+def page_path(url: str) -> Path:
+    return HOME / "pages" / f"{hashlib.sha1(url.encode()).hexdigest()[:20]}.json"
+
+
+def index_of(query_id: str) -> int:
+    return int(query_id.rsplit("-", 1)[1])
+
+
+@dataclass(frozen=True)
+class Candidate:
+    url: str
+    title: str
+    snippet: str
+    published: str | None
+    positions: tuple[tuple[str, int], ...]  # (engine, 1-based rank in that engine's list)
+
+    @property
+    def best_position(self) -> int:
+        return min(position for _, position in self.positions)
+
+
+@dataclass(frozen=True)
+class Pool:
+    id: str
+    category: str
+    query: str
+    candidates: tuple[Candidate, ...]
+    failed_engines: tuple[str, ...]
+
+
+def load_pool(path: Path) -> Pool:
+    record = json.loads(path.read_text())
+    merged: dict[str, Candidate] = {}
+    failed = []
+    for engine in ENGINE_ORDER:
+        entry = record["engines"].get(engine) or {"results": [], "error": "missing"}
+        if entry["error"]:
+            failed.append(engine)
+        seen: set[str] = set()
+        for rank, item in enumerate(entry["results"], 1):
+            try:
+                url = normalize_url(item["url"])
+            except (ValueError, UnicodeError):
+                continue
+            if url in seen:  # an engine listing one page twice counts once, at its best rank
+                continue
+            seen.add(url)
+            previous = merged.get(url)
+            if previous is None:
+                merged[url] = Candidate(
+                    url, item["title"], item["snippet"], item.get("published"), ((engine, rank),)
+                )
+                continue
+            # Like SearXNG's own merge: keep the longer snippet, and a title if one was missing.
+            longer = len(item["snippet"]) > len(previous.snippet)
+            merged[url] = Candidate(
+                url,
+                previous.title or item["title"],
+                item["snippet"] if longer else previous.snippet,
+                previous.published or item.get("published"),
+                (*previous.positions, (engine, rank)),
+            )
+    return Pool(
+        record["id"], record.get("category", ""), record["q"], tuple(merged.values()), tuple(failed)
+    )
+
+
+def current_score(candidate: Candidate) -> float:
+    """SearXNG's merge score, which is the order hearth returns today."""
+    return len(candidate.positions) * sum(1.0 / position for _, position in candidate.positions)
+
+
+def rrf_score(candidate: Candidate, k: int = 60) -> float:
+    return sum(1.0 / (k + position) for _, position in candidate.positions)
+
+
+def ordered(pool: Pool, scores: list[float]) -> list[tuple[Candidate, float]]:
+    """Highest score first; ties go to the better engine rank, then the engine list order."""
+
+    def key(pair: tuple[Candidate, float]) -> tuple[float, int, int, str]:
+        candidate, score = pair
+        first_engine = min(ENGINE_ORDER.index(engine) for engine, _ in candidate.positions)
+        return (-score, candidate.best_position, first_engine, candidate.url)
+
+    return sorted(zip(pool.candidates, scores, strict=True), key=key)
+
+
+def url_words(url: str) -> str:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").removeprefix("www.")
+    path = re.sub(r"[-_/+.]+", " ", unquote(parts.path)).strip()
+    return f"{host} {path}".strip()
+
+
+def text_of(candidate: Candidate, style: str) -> str:
+    if style == "ts":
+        return f"{candidate.title}\n{candidate.snippet}".strip()
+    if style == "tus":
+        return f"{candidate.title}\n{url_words(candidate.url)}\n{candidate.snippet}".strip()
+    raise ValueError(f"unknown text style {style!r}")

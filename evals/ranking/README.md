@@ -1,0 +1,68 @@
+# Ranking eval
+
+Does a different order of the search results put more useful pages at the top than the
+order hearth returns today? This folder measures that on hearth's own candidate lists,
+with every candidate page read and graded.
+
+## What is measured
+
+For each query the collection holds the full candidate pool: every result each engine
+returned, with its rank in that engine's list. A system is any function that orders that
+pool. A judge reads each candidate page as hearth extracts it and grades it 0 to 3 for the
+query. Systems are scored on those grades (nDCG@10 first) and compared with the current
+order, query by query, with a bootstrap interval.
+
+A page hearth cannot read counts as grade 0. For an agent using hearth that result is a
+dead end, so an order that puts it first is a worse order. `score --readable-only` drops
+those pages instead and scores relevance alone.
+
+Rerankers see only what a search result carries: title, URL and snippet. The judge sees
+only the page. Neither sees the other's input.
+
+## Queries
+
+- `queries.jsonl` (committed): written coding and research queries in eight categories.
+- A private set drawn from the maintainer's own agent search history. It lives under
+  `~/.hearth/ranking/queries/` and is never committed.
+
+## Steps
+
+All state is under `~/.hearth/ranking/`. Every step skips what is already done.
+
+```bash
+# 1. Candidate pools: one request per engine per query, slowly (engines rate-limit).
+python -m evals.ranking.collect --queries evals/ranking/queries.jsonl
+
+# 2. Orders. Fusion needs nothing; rerankers need the eval environment below.
+python -m evals.ranking.run_systems
+python -m evals.ranking.teacher --models qwen-0.6b qwen-4b     # quality ceiling, needs torch
+
+# 3. Read the candidate pages through hearth (paid fallback refused), then grade them.
+python -m evals.ranking.fetch_pages --max-index 30 --hearth "$(command -v hearth)"
+python -m evals.ranking.judge --max-index 30
+
+# 4. Compare.
+python -m evals.ranking.score --by-category
+```
+
+The eval environment is separate from hearth's own, which has no numerical packages:
+
+```bash
+uv venv ~/.hearth/ranking/venv --python 3.12
+uv pip install --python ~/.hearth/ranking/venv/bin/python -e . \
+    onnxruntime tokenizers numpy safetensors huggingface_hub torch transformers
+```
+
+Models are downloaded from Hugging Face into `~/.hearth/ranking/models/<name>`.
+
+## Things that cost time here
+
+- **The Ettin ONNX files are the encoder only.** Their output is `last_hidden_state`; the
+  scoring head ships as separate safetensors files. `rerankers.py` applies it and its
+  scores match the PyTorch reference to three decimals. Reading the first output as a
+  score gives noise.
+- **Engines throttle a collection run.** At one request per ten seconds yandex and naver
+  timed out after about twenty requests, and DuckDuckGo answered with its challenge page
+  after about sixty. `collect.py` paces each engine on its own and cools a failing one down.
+- **The daemon refuses connections when it is busy.** `fetch_pages.py` retries those and
+  does not record them as page failures.

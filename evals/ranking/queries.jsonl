@@ -1,0 +1,121 @@
+{"id": "pub-001", "category": "docs", "q": "PostgreSQL CREATE INDEX CONCURRENTLY lock behavior documentation"}
+{"id": "pub-002", "category": "docs", "q": "Kubernetes PodDisruptionBudget maxUnavailable vs minAvailable docs"}
+{"id": "pub-003", "category": "docs", "q": "Python asyncio TaskGroup exception handling ExceptionGroup documentation"}
+{"id": "pub-004", "category": "docs", "q": "Redis SET NX PX distributed lock official documentation Redlock"}
+{"id": "pub-005", "category": "docs", "q": "AWS S3 strong read-after-write consistency documentation"}
+{"id": "pub-006", "category": "docs", "q": "Go context.WithTimeout cancel defer documentation"}
+{"id": "pub-007", "category": "docs", "q": "Docker Compose healthcheck depends_on condition service_healthy"}
+{"id": "pub-008", "category": "docs", "q": "Kafka consumer max.poll.interval.ms rebalance documentation"}
+{"id": "pub-009", "category": "docs", "q": "SQLite WAL mode checkpoint busy_timeout documentation"}
+{"id": "pub-010", "category": "docs", "q": "Rust tokio select! macro cancellation safety docs"}
+{"id": "pub-011", "category": "docs", "q": "nginx proxy_read_timeout upstream keepalive configuration"}
+{"id": "pub-012", "category": "docs", "q": "GitHub Actions reusable workflows secrets inherit syntax"}
+{"id": "pub-013", "category": "docs", "q": "Terraform lifecycle prevent_destroy ignore_changes documentation"}
+{"id": "pub-014", "category": "docs", "q": "TypeScript satisfies operator handbook"}
+{"id": "pub-015", "category": "docs", "q": "pandas merge_asof tolerance direction documentation"}
+{"id": "pub-016", "category": "docs", "q": "gRPC keepalive parameters client server documentation"}
+{"id": "pub-017", "category": "docs", "q": "Prometheus histogram_quantile rate buckets documentation"}
+{"id": "pub-018", "category": "docs", "q": "Playwright Python wait_for_load_state networkidle documentation"}
+{"id": "pub-019", "category": "docs", "q": "OpenTelemetry Collector batch processor configuration send_batch_size"}
+{"id": "pub-020", "category": "docs", "q": "Elasticsearch search_after point in time pagination docs"}
+{"id": "pub-021", "category": "error", "q": "\"RuntimeError: CUDA out of memory\" PyTorch fragmentation max_split_size_mb"}
+{"id": "pub-022", "category": "error", "q": "\"ERR_REQUIRE_ESM\" Node.js require of ES module fix"}
+{"id": "pub-023", "category": "error", "q": "\"error: externally-managed-environment\" pip install Python 3.12"}
+{"id": "pub-024", "category": "error", "q": "Postgres \"deadlock detected\" \"ShareLock on transaction\" cause"}
+{"id": "pub-025", "category": "error", "q": "\"x509: certificate signed by unknown authority\" Docker pull private registry"}
+{"id": "pub-026", "category": "error", "q": "Kubernetes pod CrashLoopBackOff OOMKilled exit code 137 memory limit"}
+{"id": "pub-027", "category": "error", "q": "\"TypeError: Object of type datetime is not JSON serializable\" Python"}
+{"id": "pub-028", "category": "error", "q": "git \"fatal: refusing to merge unrelated histories\""}
+{"id": "pub-029", "category": "error", "q": "\"java.lang.OutOfMemoryError: Metaspace\" Spring Boot cause"}
+{"id": "pub-030", "category": "error", "q": "\"SSL: CERTIFICATE_VERIFY_FAILED\" Python requests macOS"}
+{"id": "pub-031", "category": "error", "q": "Rust \"cannot borrow as mutable because it is also borrowed as immutable\" E0502"}
+{"id": "pub-032", "category": "error", "q": "\"EADDRINUSE: address already in use\" Node port 3000 macOS find process"}
+{"id": "pub-033", "category": "error", "q": "\"ModuleNotFoundError: No module named '_ctypes'\" pyenv build"}
+{"id": "pub-034", "category": "error", "q": "Kafka \"CommitFailedException\" group has already rebalanced"}
+{"id": "pub-035", "category": "error", "q": "\"Too many open files\" ulimit Linux nginx worker_rlimit_nofile"}
+{"id": "pub-036", "category": "error", "q": "\"Hydration failed because the initial UI does not match\" Next.js React"}
+{"id": "pub-037", "category": "howto", "q": "how to implement exponential backoff with jitter retries Python"}
+{"id": "pub-038", "category": "howto", "q": "zero-downtime Postgres schema migration add NOT NULL column large table"}
+{"id": "pub-039", "category": "howto", "q": "how to stream LLM responses server-sent events FastAPI"}
+{"id": "pub-040", "category": "howto", "q": "implement rate limiter token bucket Redis Lua script"}
+{"id": "pub-041", "category": "howto", "q": "Python multiprocessing shared memory numpy array between processes"}
+{"id": "pub-042", "category": "howto", "q": "how to profile memory leak Node.js heap snapshot"}
+{"id": "pub-043", "category": "howto", "q": "set up pre-commit hooks ruff mypy Python project"}
+{"id": "pub-044", "category": "howto", "q": "idempotency keys API design POST retries implementation"}
+{"id": "pub-045", "category": "howto", "q": "graceful shutdown Go HTTP server SIGTERM Kubernetes"}
+{"id": "pub-046", "category": "howto", "q": "how to paginate large table keyset pagination SQL"}
+{"id": "pub-047", "category": "howto", "q": "cache invalidation strategy write-through vs cache-aside Redis"}
+{"id": "pub-048", "category": "howto", "q": "blue green deployment database migrations backward compatible"}
+{"id": "pub-049", "category": "howto", "q": "how to debounce input React hook useEffect"}
+{"id": "pub-050", "category": "howto", "q": "bash script safe mode set -euo pipefail explanation pitfalls"}
+{"id": "pub-051", "category": "howto", "q": "how to run ONNX model inference Python onnxruntime CPU threads"}
+{"id": "pub-052", "category": "howto", "q": "structured logging Python JSON logger contextvars request id"}
+{"id": "pub-053", "category": "compare", "q": "uv vs poetry vs pip-tools Python dependency management 2026"}
+{"id": "pub-054", "category": "compare", "q": "Postgres pgvector vs dedicated vector database benchmark"}
+{"id": "pub-055", "category": "compare", "q": "gRPC vs REST vs GraphQL performance tradeoffs"}
+{"id": "pub-056", "category": "compare", "q": "Parquet vs ORC vs Avro columnar format comparison"}
+{"id": "pub-057", "category": "compare", "q": "SQLite vs DuckDB analytical queries benchmark"}
+{"id": "pub-058", "category": "compare", "q": "Kafka vs Pulsar vs Redpanda throughput latency comparison"}
+{"id": "pub-059", "category": "compare", "q": "Bun vs Node.js vs Deno performance benchmark"}
+{"id": "pub-060", "category": "compare", "q": "Rust async runtimes tokio vs async-std vs smol"}
+{"id": "pub-061", "category": "compare", "q": "zstd vs lz4 vs snappy compression ratio speed benchmark"}
+{"id": "pub-062", "category": "compare", "q": "Playwright vs Selenium vs Puppeteer browser automation comparison"}
+{"id": "pub-063", "category": "compare", "q": "FastAPI vs Litestar vs Django Ninja performance"}
+{"id": "pub-064", "category": "compare", "q": "ClickHouse vs Druid vs Pinot real-time analytics comparison"}
+{"id": "pub-065", "category": "compare", "q": "Protobuf vs FlatBuffers vs Cap'n Proto serialization benchmark"}
+{"id": "pub-066", "category": "compare", "q": "Terraform vs Pulumi vs OpenTofu infrastructure as code"}
+{"id": "pub-067", "category": "paper", "q": "Attention Is All You Need Vaswani 2017 arxiv"}
+{"id": "pub-068", "category": "paper", "q": "Dynamo Amazon's highly available key-value store SOSP 2007 pdf"}
+{"id": "pub-069", "category": "paper", "q": "Raft In Search of an Understandable Consensus Algorithm Ongaro Ousterhout"}
+{"id": "pub-070", "category": "paper", "q": "MapReduce simplified data processing on large clusters Dean Ghemawat"}
+{"id": "pub-071", "category": "paper", "q": "Spanner Google's globally distributed database OSDI 2012 TrueTime"}
+{"id": "pub-072", "category": "paper", "q": "ColBERT efficient and effective passage search late interaction Khattab Zaharia"}
+{"id": "pub-073", "category": "paper", "q": "BERT pre-training of deep bidirectional transformers arxiv"}
+{"id": "pub-074", "category": "paper", "q": "LoRA low-rank adaptation of large language models Hu 2021"}
+{"id": "pub-075", "category": "paper", "q": "Bigtable distributed storage system for structured data paper"}
+{"id": "pub-076", "category": "paper", "q": "FlashAttention fast and memory-efficient exact attention IO-awareness"}
+{"id": "pub-077", "category": "paper", "q": "Kafka a distributed messaging system for log processing Kreps NetDB 2011"}
+{"id": "pub-078", "category": "paper", "q": "Time, Clocks, and the Ordering of Events in a Distributed System Lamport"}
+{"id": "pub-079", "category": "paper", "q": "BM25 probabilistic relevance framework Robertson Zaragoza"}
+{"id": "pub-080", "category": "paper", "q": "Dense Passage Retrieval for open-domain question answering Karpukhin"}
+{"id": "pub-081", "category": "paper", "q": "The Google File System Ghemawat Gobioff Leung SOSP 2003"}
+{"id": "pub-082", "category": "paper", "q": "Learning to rank using gradient descent RankNet Burges ICML 2005"}
+{"id": "pub-083", "category": "concept", "q": "how does MVCC work in PostgreSQL vacuum dead tuples explained"}
+{"id": "pub-084", "category": "concept", "q": "consistent hashing virtual nodes explained"}
+{"id": "pub-085", "category": "concept", "q": "LSM tree compaction strategies leveled vs size-tiered"}
+{"id": "pub-086", "category": "concept", "q": "how does TCP congestion control BBR work"}
+{"id": "pub-087", "category": "concept", "q": "CRDT conflict-free replicated data types explained examples"}
+{"id": "pub-088", "category": "concept", "q": "vector clocks vs hybrid logical clocks"}
+{"id": "pub-089", "category": "concept", "q": "how KV cache works transformer inference"}
+{"id": "pub-090", "category": "concept", "q": "write-ahead log crash recovery ARIES explained"}
+{"id": "pub-091", "category": "concept", "q": "what is backpressure in stream processing reactive streams"}
+{"id": "pub-092", "category": "concept", "q": "bloom filter false positive rate formula optimal number of hash functions"}
+{"id": "pub-093", "category": "concept", "q": "how does TLS 1.3 handshake work 0-RTT"}
+{"id": "pub-094", "category": "concept", "q": "quorum reads writes R + W > N explained Dynamo style"}
+{"id": "pub-095", "category": "concept", "q": "copy-on-write fork memory Linux explained"}
+{"id": "pub-096", "category": "concept", "q": "how does HNSW approximate nearest neighbor index work"}
+{"id": "pub-097", "category": "release", "q": "Python 3.13 free-threaded build GIL removal status"}
+{"id": "pub-098", "category": "release", "q": "PostgreSQL 17 release notes new features incremental backup"}
+{"id": "pub-099", "category": "release", "q": "Node.js LTS release schedule current version"}
+{"id": "pub-100", "category": "release", "q": "Kubernetes latest release notes sidecar containers GA"}
+{"id": "pub-101", "category": "release", "q": "React 19 release notes actions use hook"}
+{"id": "pub-102", "category": "release", "q": "Rust 2024 edition changes"}
+{"id": "pub-103", "category": "release", "q": "Java 21 virtual threads LTS release features"}
+{"id": "pub-104", "category": "release", "q": "TypeScript latest release notes"}
+{"id": "pub-105", "category": "release", "q": "Ubuntu 24.04 LTS kernel version support end date"}
+{"id": "pub-106", "category": "release", "q": "Go 1.23 range over function iterators release notes"}
+{"id": "pub-107", "category": "release", "q": "Django 5 release notes async support"}
+{"id": "pub-108", "category": "release", "q": "Docker Engine latest release notes containerd image store"}
+{"id": "pub-109", "category": "blog", "q": "Discord how we store trillions of messages ScyllaDB blog"}
+{"id": "pub-110", "category": "blog", "q": "Cloudflare outage postmortem regular expression CPU 2019"}
+{"id": "pub-111", "category": "blog", "q": "Stripe idempotency keys blog designing robust APIs"}
+{"id": "pub-112", "category": "blog", "q": "Figma multiplayer technology how it works blog"}
+{"id": "pub-113", "category": "blog", "q": "Uber engineering Schemaless datastore MySQL blog"}
+{"id": "pub-114", "category": "blog", "q": "GitHub October 2018 incident analysis MySQL orchestrator"}
+{"id": "pub-115", "category": "blog", "q": "Slack scaling datastores with Vitess engineering blog"}
+{"id": "pub-116", "category": "blog", "q": "Dropbox Magic Pocket exabyte storage blog"}
+{"id": "pub-117", "category": "blog", "q": "Netflix Chaos Monkey Simian Army blog"}
+{"id": "pub-118", "category": "blog", "q": "Shopify resiliency Black Friday pods architecture blog"}
+{"id": "pub-119", "category": "blog", "q": "Instagram sharding IDs at Instagram blog"}
+{"id": "pub-120", "category": "blog", "q": "LinkedIn the log what every software engineer should know Jay Kreps"}
+{"id": "pub-121", "category": "blog", "q": "Amazon Builders' Library timeouts retries and backoff with jitter"}

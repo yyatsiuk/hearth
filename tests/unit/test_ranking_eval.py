@@ -1,0 +1,125 @@
+"""The ranking eval's own logic: merging engine lists, the label-free orders, the metrics."""
+
+import json
+from pathlib import Path
+
+import pytest
+from evals.ranking.judge import excerpt
+from evals.ranking.pool import current_score, load_pool, ordered, rrf_score, text_of, url_words
+from evals.ranking.score import metrics, ndcg, reciprocal_rank
+
+
+def result(url: str, title: str = "t", snippet: str = "s") -> dict[str, object]:
+    return {"url": url, "title": title, "snippet": snippet, "published": None}
+
+
+def write_pool(path: Path, engines: dict[str, list[dict[str, object]] | None]) -> Path:
+    record = {
+        "id": "pub-001",
+        "category": "docs",
+        "q": "a query",
+        "engines": {
+            name: {"results": results or [], "error": None if results is not None else "timeout"}
+            for name, results in engines.items()
+        },
+    }
+    path.write_text(json.dumps(record))
+    return path
+
+
+def test_one_page_from_two_engines_is_one_candidate_with_both_ranks(tmp_path: Path) -> None:
+    pool = load_pool(
+        write_pool(
+            tmp_path / "pub-001.json",
+            {
+                "yahoo": [result("https://a.example/x"), result("https://b.example/")],
+                "duckduckgo web": [
+                    result("https://b.example/#frag", snippet="a much longer snippet"),
+                    result("https://b.example/"),  # listed twice by one engine: counts once
+                ],
+                "yandex": None,
+            },
+        )
+    )
+    by_url = {c.url: c for c in pool.candidates}
+    assert set(by_url) == {"https://a.example/x", "https://b.example/"}
+    assert by_url["https://b.example/"].positions == (("yahoo", 2), ("duckduckgo web", 1))
+    assert by_url["https://b.example/"].snippet == "a much longer snippet"
+    assert "yandex" in pool.failed_engines
+
+
+def test_current_score_is_searxngs_formula_and_rrf_is_reciprocal_rank(tmp_path: Path) -> None:
+    pool = load_pool(
+        write_pool(
+            tmp_path / "pub-001.json",
+            {
+                "yahoo": [result("https://a.example/"), result("https://b.example/")],
+                "yandex": [result("https://b.example/"), result("https://c.example/")],
+            },
+        )
+    )
+    by_url = {c.url: c for c in pool.candidates}
+    # SearXNG: number of engines times the sum of 1/position.
+    assert current_score(by_url["https://b.example/"]) == pytest.approx(2 * (1 / 2 + 1 / 1))
+    assert current_score(by_url["https://a.example/"]) == pytest.approx(1.0)
+    assert rrf_score(by_url["https://b.example/"]) == pytest.approx(1 / 62 + 1 / 61)
+    order = [c.url for c, _ in ordered(pool, [current_score(c) for c in pool.candidates])]
+    assert order == ["https://b.example/", "https://a.example/", "https://c.example/"]
+
+
+def test_ties_go_to_the_better_rank_then_the_engine_list_order(tmp_path: Path) -> None:
+    pool = load_pool(
+        write_pool(
+            tmp_path / "pub-001.json",
+            {
+                "yandex": [result("https://y1.example/"), result("https://y2.example/")],
+                "yahoo": [result("https://h1.example/")],
+            },
+        )
+    )
+    order = [c.url for c, _ in ordered(pool, [0.0] * len(pool.candidates))]
+    assert order == ["https://h1.example/", "https://y1.example/", "https://y2.example/"]
+
+
+def test_reranker_text_carries_title_url_words_and_snippet(tmp_path: Path) -> None:
+    assert (
+        url_words("https://www.sqlite.org/wal-mode_notes.html") == "sqlite.org wal mode notes html"
+    )
+    pool = load_pool(
+        write_pool(
+            tmp_path / "pub-001.json",
+            {"yahoo": [result("https://docs.example/a/b", "Title", "Snippet")]},
+        )
+    )
+    assert text_of(pool.candidates[0], "ts") == "Title\nSnippet"
+    assert text_of(pool.candidates[0], "tus") == "Title\ndocs.example a b\nSnippet"
+
+
+def test_ndcg_rewards_the_best_page_first_and_is_one_for_the_ideal_order() -> None:
+    assert ndcg([3, 2, 0], [3, 2, 0], 10) == pytest.approx(1.0)
+    assert ndcg([0, 2, 3], [3, 2, 0], 10) < ndcg([2, 3, 0], [3, 2, 0], 10) < 1.0
+    assert ndcg([0, 0], [0, 0], 10) == 0.0
+    assert reciprocal_rank([1, 0, 2]) == pytest.approx(1 / 3)
+    assert reciprocal_rank([1, 1]) == 0.0
+
+
+def test_an_unreadable_page_scores_zero_unless_relevance_alone_is_asked_for() -> None:
+    grades: dict[str, int | None] = {"dead": None, "good": 3, "ok": 2}
+    with_dead = metrics(["dead", "good", "ok"], grades, readable_only=False)
+    without = metrics(["dead", "good", "ok"], grades, readable_only=True)
+    assert with_dead["ndcg10"] < 1.0
+    assert with_dead["dead5"] == pytest.approx(1 / 5)
+    assert without["ndcg10"] == pytest.approx(1.0)
+    assert with_dead["useful5"] == 1.0
+    assert with_dead["exact3"] == 1.0
+
+
+def test_excerpt_keeps_the_start_and_the_passages_that_share_words_with_the_query() -> None:
+    head = "Intro. " * 300  # longer than the head budget
+    filler = "nothing here at all. " * 60
+    hit = "The checkpoint runs when the WAL file reaches 1000 pages. " * 5
+    text = excerpt(head + filler + hit + filler, "sqlite wal checkpoint pages")
+    assert text.startswith("Intro.")
+    assert "checkpoint runs when the WAL file" in text
+    assert text.count("[...]") >= 1
+    assert len(text) < 1500 + 3 * 900 + 100
