@@ -29,6 +29,12 @@ retained as `AdapterCapture` values for offline parser evaluation.
   the token is sent only to the GitHub API and is never part of a capture or config file.
   [Contents](https://docs.github.com/en/rest/repos/contents) and
   [comments](https://docs.github.com/en/rest/issues/comments) documentation.
+- Hugging Face: model and dataset cards from the Hub API (`api/models/<id>`,
+  `api/datasets/<id>`) and the card's `raw/main/README.md`. The header states licence,
+  access gate, languages, base model, papers, parameter count and tags; the README
+  follows without its front matter. A repository the API does not serve continues to the
+  browser, and so do file, commit, discussion and viewer pages.
+  [API documentation](https://huggingface.co/docs/hub/api).
 - npm: compact `/<package>/latest` metadata, without downloading all historical versions.
   When that response omits README content, a jsDelivr file manifest for that exact published
   version identifies the root README, which is fetched as one file. Endpoint failures are
@@ -39,8 +45,11 @@ retained as `AdapterCapture` values for offline parser evaluation.
 - PyPI: public registry JSON with project description, version and links. Explicit version
   views use the browser. [API documentation](https://docs.pypi.org/api/json/).
 
-Source files are fenced; README Markdown remains readable Markdown. Each supplied Markdown
-fragment closes any unfinished code fence before the next comment or generated link.
+Source files are fenced; READMEs and Markdown files remain readable Markdown, with any
+front matter fenced as YAML. With images off, an image alone on its line keeps a label
+(`[Image: alt]`), so a section that is only a figure is not empty; badges inside links
+stay out. Each supplied Markdown fragment closes any unfinished code fence before the next
+comment or generated link.
 Parsers validate API payloads, reuse the engine's Markdown emitter for HTML fragments,
 resolve links, and respect output options. API tokens and secrets are never part of a
 capture. All direct and token responses share the bounded body reader and connected-address

@@ -506,7 +506,11 @@ skips steps 3 and 4.
    threshold: landmark tags and ARIA roles (nav, banner, contentinfo, complementary,
    dialog, menu); `position: fixed|sticky`; geometry (narrow side columns, top bars,
    page-bottom regions); link density; weak class/id hints (cookie, consent, newsletter,
-   share, related, breadcrumb, promo).
+   share, related, breadcrumb, promo). A box with no size has no position: content in a
+   closed `<details>` reports an empty box at the origin, which is not a side column
+   (a results table of model links inside one was dropped). "cookie" and "consent"
+   also count inside longer names, since consent managers name themselves that way
+   (`CybotCookiebotDialog`: fixed, and 40% of an ACM page's text).
 4. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
@@ -522,7 +526,11 @@ Rules the emitter must satisfy (each has unit tests):
   links reduced to their text.
 - Fenced code with the language taken from the element's class; whitespace preserved
   exactly; line-number gutters removed; fence longer than any backtick run inside.
-- GFM tables; colspan and rowspan expanded; layout tables unwrapped.
+- GFM tables; colspan and rowspan expanded; layout tables unwrapped; rows with no text
+  omitted (a side-by-side diff pads an added file with one blank row per line). In a
+  LaTeXML table the rows above the first rule that spans the table are the header and
+  are joined per column (`BM25 / DL 19`); LaTeXML's own `<thead>` guess is not used,
+  because it takes a first data row for a header.
 - Nested lists, ordered-list start values, task lists, definition lists, `<details>`.
 - Math: TeX recovered from MathML annotations and KaTeX/MathJax data, emitted as
   `$…$` and `$$…$$`.
@@ -543,7 +551,10 @@ Rules the emitter must satisfy (each has unit tests):
   removed before each capture. A read with screenshots skips the document cache, since its
   files are per read.
 - Images: `images=true` (CLI `--images`) emits content images as `![alt](url)`; otherwise
-  only images with descriptive alt text (three or more words) appear, as `[Image: alt]`.
+  images with descriptive alt text (three or more words) appear as `[Image: alt]`, and so
+  does a figure-sized image (200×100 px or more) that is not a link, whatever its alt:
+  a section whose whole body is one chart must not read as empty. Linked images of that
+  size with a short alt are ad banners and logos and stay out.
 - Images off by default; when on, only images with alt text and a real size.
 
 ### Block detection
@@ -577,10 +588,11 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 |---|---|---|
 | Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
-| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated) | File as fenced code; issue or PR as a thread |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
+| Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
 | npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
 | PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
-| arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
+| arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
 
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
@@ -589,6 +601,13 @@ shows "Prove your humanity", and `www`, `old` and `api` `.json` routes return 40
 honest user agent.
 
 When an adapter's endpoint fails, the router falls back to the browser tier.
+
+Hugging Face: the rendered card keeps the licence and paper tags inside buttons, which
+the reader drops as controls, and a dataset page opens with rows of its viewer (45,000
+characters for a 3,400-character card). The API states them as data. A repository the
+API does not serve (gated, private, or a two-part path that is not a model) is left to
+the browser; a repository without a README still returns its metadata. File, commit,
+discussion and viewer pages are not cards and render in the browser.
 
 arXiv: the PDF loses math, structure and captions, so the HTML edition is read first (math
 arrives as MathML with its TeX source). A `/pdf/` link asked for the PDF, so it reads the
@@ -707,7 +726,8 @@ note = "Use the dedicated tool for this site."
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
 `A > B` breadcrumb, title prefix or fragment) returns one section with its subsections.
-Headings inside code fences are not sections; link and bold syntax is removed from titles.
+Headings inside code fences are not sections (a fence closes only on a run of the same
+character at least as long, as in CommonMark); link and bold syntax is removed from titles.
 Sizes are characters / 4. Video transcripts outline by chapter.
 
 Web content in a tool result is delimited and labelled as untrusted page content.
@@ -807,7 +827,9 @@ library/
 - A query containing CJK characters is sent to `search.cjk_engines` when that is set, so
   English searches never pay for those engines.
 - Results are normalised, de-duplicated by canonical URL, and carry the engines that
-  returned them.
+  returned them. An engine's crawl age at the start of a snippet ("4 days ago · ...") is
+  removed: it reads as the page's date (a 2023 paper was "4 days ago") and is stale once
+  cached. An absolute date there is the engine's claim about the page and is passed on.
 - Zero results is reported with the list of unresponsive engines and is never cached.
   Non-empty results are cached for 15 minutes on the full parameter set.
 - `scrape_top=N` scrapes the first N results through the engine, each within its own
