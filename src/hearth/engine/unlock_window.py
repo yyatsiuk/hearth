@@ -30,9 +30,10 @@ _NAVIGATION_TIMEOUT_MS = 30_000
 class ChromeWindow:
     """Looks at the page without scrolling, clicking or typing: the person works in it."""
 
-    def __init__(self, page: Page, url: str) -> None:
+    def __init__(self, page: Page, url: str, pid: int | None = None) -> None:
         self.page = page
         self.url = url
+        self.pid = pid
         self._response: Response | None = None
         self._closed = False
         page.on("response", self._on_response)
@@ -102,7 +103,7 @@ async def chrome_window(
     try:
         async with manager.page() as page:
             await page.context.route("**/*", lambda route, request: _guard(gate, route, request))
-            window = ChromeWindow(page, url)
+            window = ChromeWindow(page, url, manager.pid)
             await window.open()
             yield window
     finally:

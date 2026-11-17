@@ -161,6 +161,11 @@ class ChromeManager:
         self._unsafe = False
         self._idle_task: asyncio.Task[None] | None = None
 
+    @property
+    def pid(self) -> int | None:
+        """The owned Chrome's process ID while it runs (macOS hidden or visible instance)."""
+        return self._pid
+
     async def _launch(self) -> Browser:
         if self._playwright is None:
             await reap_orphans()
