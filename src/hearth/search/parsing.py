@@ -11,6 +11,8 @@ from hearth.models import SearchOptions
 logger = logging.getLogger(__name__)
 # SearXNG's duckduckgo web fails on quotes and word: forms (2026-11-17: 0 of 75 answered).
 PLAIN_WORDS_ENGINE = "duckduckgo web"
+# Shown on that engine's health line when it answered a rewritten query.
+PLAIN_WORDS_NOTE = "asked for the plain words"
 _SYNTAX = re.compile(r'"|\w:')
 _OPERATORS = re.compile(r"\b(?:site|inurl|intitle|filetype|ext):", re.IGNORECASE)
 

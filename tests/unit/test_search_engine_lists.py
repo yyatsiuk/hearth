@@ -12,7 +12,7 @@ from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.models import SearchOptions
 from hearth.search import SearxngClient
-from hearth.search.parsing import PLAIN_WORDS_ENGINE
+from hearth.search.parsing import PLAIN_WORDS_ENGINE, PLAIN_WORDS_NOTE
 
 ENGINES = f"yahoo,{PLAIN_WORDS_ENGINE},yandex"
 
@@ -81,7 +81,7 @@ async def test_plain_query_goes_unchanged_to_every_engine_and_is_fused() -> None
     ]
 
 
-async def test_search_syntax_reaches_duckduckgo_as_plain_words_with_a_warning() -> None:
+async def test_search_syntax_reaches_duckduckgo_as_plain_words_and_health_says_so() -> None:
     backend = EngineBackend(
         {
             PLAIN_WORDS_ENGINE: ["https://github.com/x/issues/1", "https://other.org/off-site"],
@@ -101,15 +101,20 @@ async def test_search_syntax_reaches_duckduckgo_as_plain_words_with_a_warning() 
         PLAIN_WORDS_ENGINE: "github.com RuntimeError CUDA out of memory fix",
         "yandex": sent,
     }
-    assert len(response.warnings) == 1 and PLAIN_WORDS_ENGINE in response.warnings[0]
-    assert "github.com RuntimeError CUDA out of memory fix" in response.warnings[0]
+    # A note on the engine's health line, not a warning: nothing is wrong with the search.
+    assert not response.warnings
+    assert [(e.name, e.ok, e.reason) for e in response.engines] == [
+        ("yahoo", True, None),
+        (PLAIN_WORDS_ENGINE, True, PLAIN_WORDS_NOTE),
+        ("yandex", True, None),
+    ]
     # The site filter still applies to what DuckDuckGo returned for the plain words.
     assert [(r.url, r.engines) for r in response.results] == [
         ("https://github.com/x/issues/1", (PLAIN_WORDS_ENGINE, "yahoo")),
     ]
 
 
-async def test_syntax_without_duckduckgo_sends_no_warning() -> None:
+async def test_syntax_without_duckduckgo_changes_nothing() -> None:
     backend = EngineBackend({"yahoo": ["https://example.com/a"]})
     client = client_for(backend)
     try:
@@ -117,7 +122,18 @@ async def test_syntax_without_duckduckgo_sends_no_warning() -> None:
     finally:
         await client.close()
     assert backend.queries == {"yahoo": '"exact"', "yandex": '"exact"'}
-    assert not response.warnings
+    assert not response.warnings and all(e.reason is None for e in response.engines)
+
+
+async def test_a_failed_duckduckgo_keeps_its_failure_reason_on_a_syntax_query() -> None:
+    backend = EngineBackend({"yahoo": ["https://example.com/a"]}, status={PLAIN_WORDS_ENGINE: 500})
+    client = client_for(backend)
+    try:
+        response = await client.search('"exact"', SearchOptions(engines=ENGINES))
+    finally:
+        await client.close()
+    health = {e.name: (e.ok, e.reason) for e in response.engines}
+    assert health[PLAIN_WORDS_ENGINE] == (False, "HTTPStatusError")
 
 
 async def test_one_engine_failing_does_not_fail_the_search() -> None:
@@ -193,7 +209,7 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
     assert sorted(engine for _, engine in starts) == ["a", "a", "b", "b", "c", "c"]
 
 
-async def test_cached_syntax_search_keeps_its_duckduckgo_warning(tmp_path: Path) -> None:
+async def test_a_syntax_search_is_cached_with_its_health_note(tmp_path: Path) -> None:
     backend = EngineBackend({"yahoo": ["https://example.com/a"]})
     cache = SQLiteCache(tmp_path / "cache.db")
     client = client_for(backend, cache=cache)
@@ -204,8 +220,9 @@ async def test_cached_syntax_search_keeps_its_duckduckgo_warning(tmp_path: Path)
         second = await client.search('"exact phrase"', options)
     finally:
         await client.close()
-    assert first.warnings and not first.cached
-    assert second.cached and second.warnings == first.warnings
+    assert not first.cached and not first.warnings
+    assert second.cached and second.engines == first.engines
+    assert PLAIN_WORDS_NOTE in [e.reason for e in second.engines]
     assert backend.calls == 3
 
 

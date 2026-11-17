@@ -845,9 +845,10 @@ library/
 - Results are normalised, de-duplicated by canonical URL, and carry the engines that
   returned them. Merged pages keep the longer snippet, the first title and date present.
   A result attributed to another engine than the one asked is dropped: SearXNG answers
-  an engine name it does not know with its default engines. An engine's crawl age at the start of a snippet ("4 days ago · ...") is
-  removed: it reads as the page's date (a 2023 paper was "4 days ago") and is stale once
-  cached. An absolute date there is the engine's claim about the page and is passed on.
+  an engine name it does not know with its default engines. An engine's crawl age at the
+  start of a snippet ("4 days ago · ...") is removed: it reads as the page's date (a 2023
+  paper was "4 days ago") and is stale once cached. An absolute date there is the engine's
+  claim about the page and is passed on.
 - SearXNG's `duckduckgo web` engine fails ("parsing error") on every query with search
   syntax: a quoted phrase or a `word:` form such as `site:github.com` or `RuntimeError:`.
   Measured 2026-11-17: 0 of 75 such queries answered, all 49 answers were to plain
@@ -855,16 +856,15 @@ library/
   engines (including the `site:` prefix the `site` option adds) matches `"` or `\w:`,
   that engine alone gets the plain words: `site:`, `inurl:`, `intitle:`, `filetype:` and
   `ext:` are removed with their values kept, remaining quotes and colons become spaces.
-  The response carries a warning naming the words sent; the site filter still applies to
-  its results.
+  Its health line then reads `ok (asked for the plain words)`. That is a note, not a
+  warning: the rewrite happens on 45% of real queries and nothing is wrong with the
+  search. The site filter still applies to its results.
 - Each engine is reported ok or not from its own request: the exception type when the
   request failed, or the reason in its own response's `unresponsive_engines`. One
   engine's failure does not fail the search. Only when every request fails does the
   response carry the backend warning (connection failed, or an invalid response).
 - Zero results is reported with the list of unresponsive engines and is never cached.
-  Non-empty results are cached for 15 minutes on the full parameter set. The plain-words
-  warning is informational: it is stored without it and added back on a cache hit, so
-  searches with syntax are cached like the rest.
+  Non-empty results are cached for 15 minutes on the full parameter set.
 - `scrape_top=N` scrapes the first N results through the engine, each within its own
   character budget.
 - One daemon-owned client limits searches (and inventory reads) to two in flight; a

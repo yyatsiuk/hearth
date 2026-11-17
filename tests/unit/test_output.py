@@ -123,3 +123,19 @@ def test_large_maps_return_a_summary_instead_of_every_url() -> None:
     )
     small = [f"https://docs.example/p{i}" for i in range(3)]
     assert render_map(small).startswith("3 URLs") and "https://docs.example/p2" in render_map(small)
+
+
+def test_engine_health_shows_a_note_on_an_engine_that_answered() -> None:
+    response = SearchResponse(
+        query="q",
+        engines=(
+            EngineHealth(name="plain", ok=True, reason="asked for the plain words"),
+            EngineHealth(name="good", ok=True),
+            EngineHealth(name="bad", ok=False, reason="timeout"),
+        ),
+        results=(SearchResult(title="t", url="https://example.com/a"),),
+    )
+    assert render_search(response).endswith(
+        "Engine health: plain: ok (asked for the plain words); good: ok; "
+        "bad: unresponsive (timeout)"
+    )

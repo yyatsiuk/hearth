@@ -14,7 +14,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.config import Settings, paths
-from hearth.models import CrawlResult, Document, SearchResponse
+from hearth.models import CrawlResult, Document, EngineHealth, SearchResponse
 from hearth.sections import render_outline, section_document, sections
 
 
@@ -224,6 +224,12 @@ def _failure(doc: Document) -> list[str]:
     return result
 
 
+def _health(engine: EngineHealth) -> str:
+    if not engine.ok:
+        return f": unresponsive ({_line(engine.reason or 'unknown')})"
+    return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
+
+
 def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
     lines: list[str] = []
     if response.degraded:
@@ -249,10 +255,7 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
         if result.document:
             lines.append(_aggregate_document(result.document, max_chars_each))
     lines.append(closing)
-    health = "; ".join(
-        _line(e.name) + (": ok" if e.ok else f": unresponsive ({_line(e.reason or 'unknown')})")
-        for e in response.engines
-    )
+    health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
     lines.append("Engine health: " + (health or "unknown; no engine inventory available"))
     return "\n".join(lines)
 

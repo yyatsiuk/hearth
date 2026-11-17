@@ -17,12 +17,12 @@ from hearth.ports import ScrapeEngine
 from hearth.search.fusion import EngineList, fuse
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
+    PLAIN_WORDS_NOTE,
     ConfigPayload,
     SearchPayload,
     engine_queries,
     engine_query,
     has_search_syntax,
-    plain_words,
     routed_options,
 )
 
@@ -95,8 +95,7 @@ class SearxngClient:
         if self._cache and not fresh:
             cached = await self._cache.get_search(query, options)
             if cached is not None:
-                note = _plain_words_note(sent, tuple(e.name for e in cached.engines))
-                return cached.model_copy(update={"warnings": (*cached.warnings, *note)})
+                return cached
         requested: tuple[str, ...] = ()
         try:
             if options.engines:
@@ -112,18 +111,17 @@ class SearxngClient:
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
         outcomes = await self._ask_engines(sent, options, requested)
-        note = _plain_words_note(sent, requested)
         if all(o.payload is None for o in outcomes):
-            failure = _failed_search(query, requested, outcomes)
-            return failure.model_copy(update={"warnings": (*failure.warnings, *note)})
-        response = await self._fused_response(query, options, requested, outcomes)
+            return _failed_search(query, requested, outcomes)
+        response = await self._fused_response(query, sent, options, requested, outcomes)
         if self._cache and not fresh:
             await self._cache.put_search(query, options, response)
-        return response.model_copy(update={"warnings": (*response.warnings, *note)})
+        return response
 
     async def _fused_response(
         self,
         query: str,
+        sent: str,
         options: SearchOptions,
         requested: tuple[str, ...],
         outcomes: tuple[EngineOutcome, ...],
@@ -138,8 +136,10 @@ class SearxngClient:
                 if own is not None:
                     failed[outcome.engine] = own
                 lists.append(EngineList(outcome.engine, outcome.payload.results))
+        # An engine that answered a rewritten query says so; it is a note, not a failure.
+        notes = {PLAIN_WORDS_ENGINE: PLAIN_WORDS_NOTE} if has_search_syntax(sent) else {}
         health = tuple(
-            EngineHealth(name=name, ok=name not in failed, reason=failed.get(name))
+            EngineHealth(name=name, ok=name not in failed, reason=failed.get(name, notes.get(name)))
             for name in requested
         )
         fused = fuse(lists, options.max_results, options.site)
@@ -281,13 +281,4 @@ def _failed_search(
             for name in requested
         ),
         warnings=(warning,),
-    )
-
-
-def _plain_words_note(query: str, engines: tuple[str, ...]) -> tuple[str, ...]:
-    if PLAIN_WORDS_ENGINE not in engines or not has_search_syntax(query):
-        return ()
-    return (
-        f"{PLAIN_WORDS_ENGINE} fails on quotes and operators, so it was asked for the plain "
-        f"words: {plain_words(query)}",
     )
