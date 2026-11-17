@@ -85,6 +85,19 @@ def settled(page: dict[str, object]) -> bool:
     return not transient(page) or (isinstance(attempts, int) and attempts >= MAX_ATTEMPTS)
 
 
+# hearth can answer a blocked or gone page from an archived or an open copy, and says so in
+# a warning. For this eval the page is what it was itself: every query read before that
+# route existed has such a page as dead, and the queries can only be compared under one
+# rule. Counting copies as readable is a later, deliberate step: read the dead pages of
+# every query again with the route on, then grade them.
+_COPY_WARNINGS = frozenset({"archived_copy", "open_copy"})
+
+
+def is_copy(page: dict[str, object]) -> bool:
+    warnings = page.get("warnings")
+    return isinstance(warnings, list) and bool(_COPY_WARNINGS.intersection(warnings))
+
+
 def volume_failure(page: dict[str, object]) -> bool:
     """A failure caused by how many pages this eval reads, not by the page itself.
 

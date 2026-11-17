@@ -23,6 +23,7 @@ from evals.ranking.pool import (
     Pool,
     graded,
     index_of,
+    is_copy,
     load_pool,
     page_path,
     settled,
@@ -140,9 +141,11 @@ def unreadable_entry(page: dict[str, object]) -> dict[str, object] | None:
     eval's volume is marked unknown, and scoring leaves it out.
     """
     words = page.get("words")
-    if page.get("status") == "ok" and isinstance(words, int) and words >= MIN_WORDS:
+    copy = is_copy(page)  # the page itself was blocked or gone (pool.is_copy)
+    if page.get("status") == "ok" and isinstance(words, int) and words >= MIN_WORDS and not copy:
         return None
-    entry: dict[str, object] = {"readable": False, "status": page.get("status"), "grade": None}
+    status = "copy of a blocked or gone page" if copy else page.get("status")
+    entry: dict[str, object] = {"readable": False, "status": status, "grade": None}
     if volume_failure(page):
         entry["unknown"] = True
     return entry

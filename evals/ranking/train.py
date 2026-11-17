@@ -55,6 +55,7 @@ from evals.ranking.pool import (
     graded,
     held_out,
     index_of,
+    is_copy,
     page_path,
 )
 from evals.ranking.score import bootstrap, load_judgments, load_unknown, metrics
@@ -123,7 +124,7 @@ def page_seconds(url: str) -> float:
 @cache
 def page_text(url: str) -> PageText:
     page = json.loads(page_path(url).read_text())
-    if page.get("status") != "ok" or (page.get("words") or 0) < READABLE_WORDS:
+    if page.get("status") != "ok" or (page.get("words") or 0) < READABLE_WORDS or is_copy(page):
         return PageText(readable=False)
     return PageText(True, page.get("title") or "", page.get("markdown") or "", page["words"])
 

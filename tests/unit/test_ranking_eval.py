@@ -10,6 +10,7 @@ from evals.ranking.pool import (
     current_score,
     graded,
     held_out,
+    is_copy,
     load_pool,
     ordered,
     rrf_score,
@@ -261,3 +262,15 @@ def test_only_new_training_queries_are_graded_on_one_result_in_two() -> None:
     # Another query draws another half.
     other = next(query for query in new if not held_out(query) and query != training)
     assert kept != [url for url in urls if graded(other, url)]
+
+
+def test_a_copy_read_instead_of_the_page_counts_as_the_page_itself() -> None:
+    # hearth can answer a blocked or gone page from an archived copy and says so. The
+    # queries read before that route existed had such a page as dead, so it stays dead.
+    live = {"status": "ok", "words": 900, "warnings": []}
+    copy = {"status": "ok", "words": 900, "warnings": ["archived_copy"]}
+    assert unreadable_entry(live) is None
+    entry = unreadable_entry(copy)
+    assert entry is not None and entry["readable"] is False and entry["grade"] is None
+    assert "unknown" not in entry  # dead, not a failure of this eval's volume
+    assert is_copy(copy) and is_copy({"warnings": ["open_copy"]}) and not is_copy(live)
