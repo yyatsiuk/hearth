@@ -103,11 +103,34 @@ _WARNING_NOTES = {
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
     "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
+    # A copy read instead of the page must never pass for a live read (docs/DESIGN.md 5).
+    "archived_copy": (
+        "Archived copy, not the live page: the page {original_state}, so this is the "
+        "Internet Archive's capture of {archived_at}. It may be out of date."
+    ),
+    "open_copy": (
+        "Open copy: the page {original_state}, so this is an open-access copy of the same "
+        "work ({identifier}{version}). Its text may differ from the publisher's version."
+    ),
+}
+_COPY_VERSIONS = {
+    "submittedVersion": ", the submitted manuscript",
+    "acceptedVersion": ", the accepted manuscript",
+    "publishedVersion": ", the published version",
 }
 
 
+def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
+    return {
+        "original_state": _line(meta.get("original_state", "could not be read")),
+        "archived_at": _line(meta.get("archived_at", "an unknown date")),
+        "identifier": _line(meta.get("identifier", "unknown identifier")),
+        "version": _COPY_VERSIONS.get(meta.get("copy_version", ""), ""),
+    }
+
+
 def _note_fields(doc: Document) -> dict[str, object]:
-    fields: dict[str, object] = {"words": doc.stats.words}
+    fields: dict[str, object] = {"words": doc.stats.words, **_copy_fields(doc.meta)}
     meta = doc.meta
     if "pdf_partial" not in doc.diagnostics.warnings or not all(
         meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
@@ -131,6 +154,8 @@ def _head(doc: Document) -> list[str]:
     lines = [f"URL: {_line(doc.url)}"]
     if doc.title:
         lines.append(f"Title: {_line(doc.title)}")
+    if doc.ok and (instead := doc.meta.get("read_instead")):
+        lines.append(f"Read instead: {_line(instead)}")
     routes = tuple(
         route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
     )

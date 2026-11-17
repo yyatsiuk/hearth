@@ -1,0 +1,150 @@
+"""Two honest routes for a page hearth could not read: an open copy of the same paper, and
+an archived copy of the same URL. Both run only after the page itself failed, both name
+what they read instead, and any failure of the route returns the original result.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+
+from hearth.config import RecoverySettings
+from hearth.engine.recovery import wayback, works
+from hearth.models import Document
+
+log = logging.getLogger(__name__)
+
+# Asks a JSON API and returns the body; raises when it does not answer 200.
+Lookup = Callable[[str], Awaitable[bytes]]
+# Reads a URL through the normal ladder.
+Read = Callable[[str], Awaitable[Document]]
+
+# Transient refusals: the page itself is likely readable again soon.
+_TRANSIENT = frozenset({"rate_limited", "http_429"})
+
+
+def _blocked(document: Document) -> bool:
+    kind = document.block.kind if document.block else ""
+    return document.status == "blocked" and kind not in _TRANSIENT
+
+
+def _gone(document: Document) -> bool:
+    kind = document.block.kind if document.block else ""
+    return document.status == "not_found" or (document.status == "error" and kind == "dns")
+
+
+def original_state(document: Document) -> str:
+    kind = document.block.kind if document.block else document.status
+    if document.status == "blocked":
+        return f"is blocked ({kind})"
+    if document.status == "error":
+        return "is gone (the host name does not resolve)"
+    if kind.startswith("http_"):
+        return f"is gone (HTTP {kind.removeprefix('http_')})"
+    return "is gone (the site says the page was not found)"
+
+
+def _usable(copy: Document) -> bool:
+    # Block detection ran on the copy: a challenge, login or "not found" page is no copy,
+    # and an ok page with almost no text is likely a shell.
+    return copy.ok and "thin_content" not in copy.diagnostics.warnings
+
+
+def _label(original: Document, copy: Document, warning: str, meta: dict[str, str]) -> Document:
+    return copy.model_copy(
+        update={
+            "url": original.url,
+            "meta": {**copy.meta, "original_state": original_state(original), **meta},
+            "diagnostics": copy.diagnostics.model_copy(
+                update={"warnings": (*copy.diagnostics.warnings, warning)}
+            ),
+        }
+    )
+
+
+async def open_copy(url: str, original: Document, lookup: Lookup, read: Read) -> Document | None:
+    work = works.identify(url)
+    if work is None or not _blocked(original):
+        return None
+    try:
+        locations = works.open_locations(
+            await lookup(work.openalex_url), work, blocked_host=urlsplit(url).hostname or ""
+        )
+    except Exception as exc:
+        log.info("OpenAlex lookup failed (%s)", type(exc).__name__)
+        return None
+    for location in locations:
+        copy = await _read(read, location.url)
+        if copy is None or not _usable(copy):
+            continue
+        meta = {"read_instead": copy.final_url or location.url, "identifier": work.label}
+        if location.version:
+            meta["copy_version"] = location.version
+        return _label(original, copy, "open_copy", meta)
+    return None
+
+
+async def _read(read: Read, url: str) -> Document | None:
+    try:
+        return await read(url)
+    except Exception as exc:
+        log.info("Reading a copy failed (%s)", type(exc).__name__)
+        return None
+
+
+def _too_old(original: Document, captured: datetime, settings: RecoverySettings) -> bool:
+    # A gone page has no newer version; a live page that is only blocked has moved on.
+    if not _blocked(original):
+        return False
+    return original.fetched_at - captured > timedelta(days=settings.archive_max_age_days)
+
+
+async def archived_copy(
+    url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
+) -> Document | None:
+    if not (_blocked(original) or _gone(original)):
+        return None
+    try:
+        snapshot = wayback.parse_availability(await lookup(wayback.availability_url(url)), url)
+    except Exception as exc:
+        log.info("Wayback availability lookup failed (%s)", type(exc).__name__)
+        return None
+    if snapshot is None or _too_old(original, snapshot.captured, settings):
+        return None
+    copy = await _read(read, snapshot.page_url)
+    if copy is None or not _usable(copy):
+        return None
+    # The archive may redirect to the nearest capture; it must still be this page.
+    landed = wayback.snapshot_of(copy.final_url) or snapshot
+    if not wayback.same_page(landed.original, url) or _too_old(original, landed.captured, settings):
+        return None
+    meta = {"read_instead": landed.public_url, "archived_at": landed.captured.date().isoformat()}
+    unwrapped = copy.model_copy(
+        update={
+            "final_url": landed.public_url,
+            "markdown": wayback.unwrap(copy.markdown),
+            "links": tuple(dict.fromkeys(wayback.unwrap(link) for link in copy.links)),
+            # The page's own canonical link, not the archive's rewrite of it.
+            "meta": {key: wayback.unwrap(value) for key, value in copy.meta.items()},
+        }
+    )
+    return _label(original, unwrapped, "archived_copy", meta)
+
+
+def eligible(original: Document, settings: RecoverySettings) -> bool:
+    return (
+        settings.open_copy and _blocked(original) and works.identify(original.url) is not None
+    ) or (settings.archive and (_blocked(original) or _gone(original)))
+
+
+async def recover(
+    url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
+) -> Document | None:
+    """An open copy, else an archived copy, else None (the caller keeps the original)."""
+    if settings.open_copy and (found := await open_copy(url, original, lookup, read)):
+        return found
+    if settings.archive:
+        return await archived_copy(url, original, lookup, read, settings)
+    return None
