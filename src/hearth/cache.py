@@ -173,7 +173,11 @@ class SQLiteCache:
         return document.model_copy(update={"cached": True, "tier": tier})
 
     async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:
-        if document.status == "blocked":
+        # A copy read instead of the page stands in for it only as long as a block is
+        # remembered; after that the live page is asked again.
+        if document.status == "blocked" or {"archived_copy", "open_copy"} & set(
+            document.diagnostics.warnings
+        ):
             ttl = self.settings.ttl_blocked_s
         elif document.ok and not {"thin_content", "pdf_time_limit"} & set(
             document.diagnostics.warnings

@@ -124,3 +124,19 @@ async def test_capacity_prunes_oldest_and_wal(tmp_path: Path) -> None:
     assert path.stat().st_size <= 40_000
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+@pytest.mark.parametrize("warning", ["archived_copy", "open_copy"])
+async def test_a_copy_read_instead_of_the_page_is_kept_only_as_long_as_a_block(
+    tmp_path: Path, warning: str
+) -> None:
+    # The live page may open again; a copy must not stand in for it for a day.
+    now = [1000.0]
+    settings = CacheSettings(ttl_html_s=86_400, ttl_blocked_s=600)
+    cache = SQLiteCache(tmp_path / "cache.db", settings, clock=lambda: now[0])
+    doc = document(diagnostics=Diagnostics(warnings=(warning,)), meta={"read_instead": "x"})
+    await cache.put(doc.url, ScrapeOptions(), doc)
+    hit = await cache.get(doc.url, ScrapeOptions())
+    assert hit and warning in hit.diagnostics.warnings and hit.meta["read_instead"] == "x"
+    now[0] += 601
+    assert await cache.get(doc.url, ScrapeOptions()) is None

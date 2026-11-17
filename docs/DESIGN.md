@@ -127,6 +127,7 @@ Each row is a decision with the alternative it beat and the evidence.
 | 16 | Optional Firecrawl handoff after an eligible block | Automatic escalation on every failure | Some public pages are walled for every automated browser; a paid provider can still read them. This adds recovery without changing the local reader's honesty rules. Status, host policy, public-address checks and a durable budget constrain every call. |
 | 17 | Fixed named routes through an authenticated local relay | Direct fallback or rotating exits | Bulk traffic can leave through a chosen endpoint. The relay handles authenticated SOCKS5, which Chromium cannot authenticate to itself, and applies per-destination machine pins to subresources. |
 | 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Honest Chrome, the page's caption track, the transcript panel's private API | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request (measured 2026-11-16, `content-length: 0`). A video page is useless to an agent without its transcript, so this tier is an explicit, scoped exception to the honesty rule (see `AGENTS.md`). |
+| 19 | A blocked or gone page is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching text was wrong 4 times out of 5 (a conference digest, a proceedings index, the paper a commentary was about). See Copies in section 5. |
 
 ### Crawl scheduling
 
@@ -285,6 +286,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
    reader.
 6. **Classify.** Thin or blocked results are labelled, never returned as plain success.
+7. **Copies.** A blocked or gone page is read from an open copy of the same paper or an
+   archived copy of the same URL, labelled as such (see Copies). Otherwise the failure
+   from step 6 stands.
 
 Three behaviours observed while building the eval set that the ladder must handle:
 
@@ -379,6 +383,83 @@ an extension or a browser download works too:
 - Measured: calibre's DOCX demo 1,665 words; Microsoft's Financial Sample workbook (a
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
+
+### Copies
+
+A page the ladder could not read may still exist elsewhere. After the ladder (and before
+the paid fallback, so a free copy is tried first), two routes run, each only after the
+original read failed in a way they can help with. `engine/recovery/`.
+
+| Route | Runs when | Identity | Source |
+|---|---|---|---|
+| Open copy | `blocked` on a publisher whose URL carries a DOI: `dl.acm.org/doi/...` (not `/doi/proceedings/`), SAGE, Wiley, Taylor & Francis, ACS, Springer, `doi.org`, `dx.doi.org`, `oadoi.org` | The DOI in the URL; OpenAlex's answer must be about that DOI and not a proceedings record | The open-access locations OpenAlex lists for the DOI: arXiv first (its abstract page, so the arXiv adapter reads the HTML edition), then repositories, never a walled publisher host |
+| Archived copy | `blocked`; `not_found` (404, 410, a page that says not found); a host that no longer resolves | The URL itself: the archive's latest capture of the same page (scheme, `www.`, a trailing slash and query order aside) that recorded HTTP 200 | The Internet Archive: the availability API, then the capture in `if_` mode (no toolbar) |
+
+- **Never by text.** On 2026-11-17 a first try that accepted any page containing the
+  walled page's quoted text was wrong 4 times out of 5. Pages with no identifier in the URL
+  (ResearchGate, Semantic Scholar) are not routed: a title lookup is an OpenAlex search,
+  which costs the keyless budget ($0.10 a day shared by everyone behind one address) and
+  answered 429 to anonymous use while this was built, and no public dev case could measure
+  how often an exact title match is the same work. ScienceDirect's PII would need a lookup
+  OpenAlex does not offer. OpenReview's API (`api2.openreview.net/notes`) answered
+  `ChallengeRequiredError` to an anonymous client on 2026-11-17, so an adapter would read
+  nothing; its pages take the archive route.
+- **The copy is read through the ladder** (adapter, direct, browser) under host admission,
+  pacing and the private-network guard, and its block detection decides: a challenge,
+  login or "not found" page, an `ok` page with `thin_content`, or a capture the archive
+  redirected to another page is refused, and the original result is returned.
+- **The answer says what it is.** Status `ok`, the original `url`, `final_url` the URL
+  read instead, the warning `open_copy` or `archived_copy`, and in the header
+  `Read instead: <url>` and a note: "Archived copy, not the live page: the page is gone
+  (HTTP 404), so this is the Internet Archive's capture of 2026-04-30. It may be out of
+  date." or "Open copy: the page is blocked (cloudflare_challenge), so this is an
+  open-access copy of the same work (doi:..., the accepted manuscript)." `meta` holds
+  `read_instead`, `original_state`, `archived_at` or `identifier` and `copy_version`.
+  Links the archive rewrote (`web.archive.org/web/<time>/...`) are turned back into the
+  page's own URLs, in the Markdown, the links and the metadata.
+- **Age.** A copy of a page that is only blocked may be at most 730 days old
+  (`[recovery] archive_max_age_days`): the live page exists and has moved on. A gone page
+  takes a capture of any age, since nothing newer exists.
+- **On by default** (`[recovery] open_copy`, `archive`), for gone pages, where nothing else
+  can help, and for blocked pages, because the copy is always labelled and dated. Never in
+  a crawl (it mirrors the live site) or an eval (it measures the reader). Not for rate
+  limits (`rate_limited`, `http_429`: the page will open again), login or consent walls, a
+  paywall warning, or other errors.
+- **Disclosure.** A URL is sent to OpenAlex or the Internet Archive only under the paid
+  fallback's rule: the production gate judges it public, and a host rule with
+  `retry_on_block = false` or `fallback = false` keeps the original result. A URL with
+  user info or a query parameter that may hold a credential (signed S3 links, `token`,
+  `key`, `auth`, `session`) is never sent. A host that does not resolve cannot be shown
+  public, so its name must be one the public web could hold (not a single label, not
+  `.local`, `.internal`, `.corp`, `.lan`, `.home` and the like).
+- **Time.** A Cloudflare challenge is waited out for up to 15 s before a page counts as
+  blocked, and under load blocked reads took 24-40 s of the 30 s deadline, which left a
+  copy no time. The routes therefore get at least 20 s (`[recovery] min_time_s`) after the
+  page failed: a blocked page can answer that much later than the deadline. Running out of
+  that time, or any failure of the route, returns the original result.
+- **Cache.** A copy is cached under the original URL for as long as a block (10 minutes),
+  never for the day an HTML page gets, so it does not stand in for the live page. A
+  remembered block is answered from a copy without asking the site again.
+- **Cost.** OpenAlex single-work lookups by DOI are free and need no key (checked
+  2026-11-17); Unpaywall, the same team's older API with the same data, wants an e-mail
+  address on every call and is not used. The availability API and the archive are asked
+  under the normal host pacing (at most two requests at a time per host), and an answer of
+  429 or three timeouts in a row starts the endpoint cool-down (section 6).
+- **Common Crawl was evaluated and not built.** Its index is one query per crawl (about a
+  hundred crawls). On 2026-11-17, for the first 14 public dev cases, the four most recent
+  crawl indexes were asked once each: 35 of 56 queries failed with 502 or 504 after 6-10 s,
+  the other 21 were 404 (not in that crawl), and none found a page.
+
+**Measured 2026-11-17** on 162 public pages from search results, at most 12 a site, one
+run. Of 70 pages that were blocked when the set was built, 22 read live in this run (the
+block had passed), 10 more were answered from the archive, 1 archived capture was too short
+to count and 37 stayed blocked. Each of the 10 contains a sentence a search engine had
+quoted from the original page. Of 38 pages that were gone, 12 were answered from an archived
+copy (the engine's quote is in 10 of them) and 2 read live again. No archived copy was a
+challenge or login page. The open-copy route answered none: OpenAlex lists no open location
+away from the publisher for the DOIs in the set, and the route has not been seen to work on
+a live paper. The same pages were not read without the routes in the same run, so the live
+recoveries are not a before and after.
 
 ### Video tier
 
@@ -619,7 +700,7 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text` | Content returned with the warning on top. `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. |
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site.
@@ -795,7 +876,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, status, tier, words, age, warnings) then Markdown; with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
