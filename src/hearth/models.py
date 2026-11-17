@@ -120,6 +120,17 @@ class SearchOptions(Frozen):
     engines: str | None = None
     scrape_top: int = Field(default=0, ge=0, le=5)
     max_chars_each: int = Field(default=6000, ge=500)
+    # Read the first results and order them by what the pages say; slower.
+    deep: bool = False
+
+
+class PageRead(Frozen):
+    """What a deep search found when it read a result's page."""
+
+    status: Status
+    # The kind of block or error when the page could not be read.
+    reason: str | None = None
+    words: int = 0
 
 
 class SearchResult(Frozen):
@@ -130,6 +141,8 @@ class SearchResult(Frozen):
     engines: tuple[str, ...] = ()
     score: float | None = None
     document: Document | None = None
+    # Set by a deep search for the results it read.
+    page: PageRead | None = None
 
 
 class EngineHealth(Frozen):

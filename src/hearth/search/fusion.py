@@ -1,9 +1,8 @@
 """Merge per-engine result lists into one ranked list; pure functions of their input.
 
-The score is SearXNG's own: ``len(ranks) * sum(1 / rank)``, where a rank is the page's
-1-based place in one engine's list after that engine's duplicates are removed. Fusing in
-hearth keeps the order agents saw before while the per-engine ranks stay available here
-for a learned scorer to replace the formula.
+The score is SearXNG's own formula: ``len(ranks) * sum(1 / rank)``, where a rank is the
+page's 1-based place in one engine's list after that engine's duplicates are removed. Its
+order is the starting point; `ranker.py` reorders it from the per-engine ranks kept here.
 """
 
 import logging
@@ -48,9 +47,12 @@ class _Listing:
 
 
 def fuse(
-    lists: Sequence[EngineList], limit: int, site: str | None = None
+    lists: Sequence[EngineList], limit: int | None = None, site: str | None = None
 ) -> tuple[FusedResult, ...]:
-    """Merge engine lists given in requested engine order, best first, at most ``limit``."""
+    """Merge engine lists given in requested engine order, best first.
+
+    At most ``limit`` results; every result when it is None, for a ranker to reorder.
+    """
     order = {item.engine: index for index, item in enumerate(lists)}
     pages: dict[str, list[_Listing]] = {}
     for item in lists:

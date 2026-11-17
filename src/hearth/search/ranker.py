@@ -1,0 +1,71 @@
+"""Order one search's results: the learned model where it applies, the formula elsewhere.
+
+The model reads the features of `features.py`. It was trained on searches answered by one
+fixed set of engines, so it orders only searches that asked exactly those engines; any
+other search (other categories, the CJK engines, a custom engine list) keeps the formula's
+order. Pure functions of their input.
+"""
+
+import logging
+from collections.abc import Mapping, Sequence
+from functools import lru_cache
+from importlib import resources
+
+from pydantic import ValidationError
+
+from hearth.search.features import PageText, listing_features, page_features
+from hearth.search.fusion import FusedResult
+from hearth.search.trees import ModelPayload, TreeModel
+
+logger = logging.getLogger(__name__)
+MODEL_FILE = "ranker.json"
+# With one engine left the model would be ordering on evidence it never trained on.
+_MIN_ENGINES = 2
+
+
+@lru_cache(maxsize=1)
+def packaged_model() -> TreeModel | None:
+    """The model shipped with hearth, or None when it is absent or unreadable."""
+    try:
+        text = resources.files("hearth.search").joinpath(MODEL_FILE).read_text("utf-8")
+        return TreeModel(ModelPayload.model_validate_json(text))
+    except (OSError, ValidationError) as exc:
+        logger.warning(
+            {"operation": "diagnostic", "event": "ranker_unavailable", "reason": type(exc).__name__}
+        )
+        return None
+
+
+def model_applies(
+    model: TreeModel | None, requested: Sequence[str], failed: frozenset[str]
+) -> bool:
+    if model is None or set(requested) != set(model.engines):
+        return False
+    return len(set(requested) - failed) >= _MIN_ENGINES
+
+
+def rank(
+    query: str,
+    fused: Sequence[FusedResult],
+    requested: Sequence[str],
+    failed: frozenset[str],
+    *,
+    pages: Mapping[str, PageText] | None = None,
+    model: TreeModel | None = None,
+) -> tuple[FusedResult, ...]:
+    """Best first. `fused` is every result in the formula's order; `pages` those read.
+
+    A result missing from `pages` was not read. Without a model that applies, the
+    formula's order stands and pages that turned out unreadable move below the rest.
+    """
+    read = pages or {}
+    if model is None or not model_applies(model, requested, failed):
+        dead = {url for url, page in read.items() if not page.readable}
+        alive = (f for f in fused if f.result.url not in dead)
+        return (*alive, *(f for f in fused if f.result.url in dead))
+    rows = listing_features(query, fused, model.engines, failed)
+    evidence = page_features(query, fused, [read.get(f.result.url) for f in fused])
+    scores = model.score([{**row, **page} for row, page in zip(rows, evidence, strict=True)])
+    # Equal scores keep the formula's order.
+    order = sorted(range(len(fused)), key=lambda index: (-scores[index], index))
+    return tuple(fused[index] for index in order)

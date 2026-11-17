@@ -1,0 +1,125 @@
+"""Ordering results: the learned model where it applies, the formula everywhere else."""
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from hearth.models import SearchResult
+from hearth.search.features import PAGE_FEATURES, PageText, listing_features
+from hearth.search.fusion import FusedResult
+from hearth.search.ranker import model_applies, packaged_model, rank
+from hearth.search.trees import ModelPayload, TreeModel
+
+ENGINES = ("yahoo", "yandex", "naver")
+NONE: frozenset[str] = frozenset()
+
+
+def fused(name: str, ranks: dict[str, int], title: str = "") -> FusedResult:
+    result = SearchResult(title=title, url=f"https://example.com/{name}", engines=tuple(ranks))
+    return FusedResult(result=result, ranks=tuple(ranks.items()))
+
+
+def stump(
+    feature: int, threshold: float, left: float, right: float, missing_left: bool
+) -> dict[str, Any]:
+    return {
+        "feature": [feature], "threshold": [threshold], "left": [-1], "right": [-2],
+        "missing_left": [missing_left], "leaf": [left, right],
+    }  # fmt: skip
+
+
+def model(*trees: dict[str, Any], features: tuple[str, ...]) -> TreeModel:
+    payload = {"version": 1, "trained": "2026-11-17", "engines": list(ENGINES),
+               "features": list(features), "trees": list(trees)}  # fmt: skip
+    return TreeModel(ModelPayload.model_validate(payload))
+
+
+def names(ordered: tuple[FusedResult, ...]) -> list[str]:
+    return [f.result.url.rsplit("/", 1)[1] for f in ordered]
+
+
+# Prefers a title that covers the query; knows nothing else.
+TITLE_MODEL = model(stump(0, 0.5, left=0.0, right=1.0, missing_left=True), features=("lex:title",))
+# Unreadable pages far down, readable pages up, unread pages in between.
+PAGE_MODEL = model(
+    stump(0, 0.5, left=-2.0, right=1.0, missing_left=True),
+    stump(0, -1.0, left=1.5, right=0.0, missing_left=True),
+    features=("pl:ok",),
+)
+RESULTS = (
+    fused("first", {"yahoo": 1, "yandex": 1}),
+    fused("second", {"yahoo": 2}, title="retry budget"),
+    fused("third", {"naver": 3}),
+)
+
+
+def test_the_model_reorders_and_equal_scores_keep_the_formulas_order() -> None:
+    ordered = rank("retry budget", RESULTS, ENGINES, NONE, model=TITLE_MODEL)
+
+    assert names(ordered) == ["second", "first", "third"]
+
+
+def test_the_model_orders_only_searches_of_the_engines_it_was_trained_on() -> None:
+    assert model_applies(TITLE_MODEL, ("naver", "yandex", "yahoo"), NONE)
+    assert not model_applies(TITLE_MODEL, ("yahoo", "yandex"), NONE)
+    assert not model_applies(TITLE_MODEL, (*ENGINES, "brave"), NONE)
+    assert not model_applies(None, ENGINES, NONE)
+    # One engine left is evidence the model never trained on.
+    assert model_applies(TITLE_MODEL, ENGINES, frozenset({"naver"}))
+    assert not model_applies(TITLE_MODEL, ENGINES, frozenset({"naver", "yandex"}))
+
+    other_engines = rank("retry budget", RESULTS, ("yahoo", "brave"), NONE, model=TITLE_MODEL)
+
+    assert names(other_engines) == ["first", "second", "third"]
+
+
+def test_without_a_model_the_formula_stands_and_unreadable_pages_move_below() -> None:
+    pages = {
+        "https://example.com/first": PageText(readable=False),
+        "https://example.com/second": PageText(readable=True, text="words", words=40),
+    }
+
+    assert names(rank("q", RESULTS, ENGINES, NONE)) == ["first", "second", "third"]
+    assert names(rank("q", RESULTS, ENGINES, NONE, pages=pages)) == ["second", "third", "first"]
+
+
+def test_page_evidence_reaches_the_model_and_an_unread_page_is_missing_not_dead() -> None:
+    pages = {
+        "https://example.com/first": PageText(readable=False),
+        "https://example.com/third": PageText(readable=True, text="some words", words=40),
+    }
+
+    ordered = rank("q", RESULTS, ENGINES, NONE, pages=pages, model=PAGE_MODEL)
+
+    # third was read and is fine (1.0), second was not read (-0.5), first is unreadable (-2.0).
+    assert names(ordered) == ["third", "second", "first"]
+    assert names(rank("q", RESULTS, ENGINES, NONE, model=PAGE_MODEL)) == [
+        "first",
+        "second",
+        "third",
+    ]
+
+
+def test_the_shipped_model_reads_only_features_the_code_computes() -> None:
+    shipped = packaged_model()
+    assert shipped is not None, "src/hearth/search/ranker.json is missing or does not validate"
+
+    computed = set(listing_features("q", RESULTS[:1], shipped.engines, NONE)[0]) | set(
+        PAGE_FEATURES
+    )
+
+    assert set(shipped.payload.features) <= computed
+    assert len(shipped.payload.trees) > 0
+
+
+def test_the_shipped_search_still_asks_every_engine_the_model_knows() -> None:
+    """A removed or disabled engine would silently switch the model off for every search."""
+    shipped = packaged_model()
+    assert shipped is not None
+    settings = yaml.safe_load(
+        (Path(__file__).parents[2] / "searxng" / "settings.yml").read_text("utf-8")
+    )
+    enabled = {e["name"] for e in settings["engines"] if not e.get("disabled", False)}
+
+    assert set(shipped.engines) <= enabled
