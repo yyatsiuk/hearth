@@ -96,7 +96,7 @@ extraction offline in seconds.
 
 | Feature | Reason |
 |---|---|
-| CAPTCHA solving, stealth or fingerprint patches, user-agent spoofing, TLS impersonation, proxy rotation | Not built, by policy. A blocked page is classified; only an explicit provider opt-in permits a commercial handoff. |
+| CAPTCHA solving, stealth or fingerprint patches, user-agent spoofing, TLS impersonation, proxy rotation | Not built today. Until 2026-11-17 this was excluded by policy; the owner lifted that ban and decides this work (`AGENTS.md` rule 1). A blocked page is classified; only an explicit provider opt-in permits a commercial handoff. |
 | Scraping behind a login | Account risk belongs in purpose-built, paced tooling, not a general reader. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
@@ -384,9 +384,10 @@ relay yet, and a pin must never fall back to direct.
   per launch, before macOS applies `-j`, with no window yet.
 - If Google Chrome is not installed, use Playwright's Chromium the same way. On Linux,
   or when `browser.mode = "headless"`, launch headless through Playwright.
-- Never set a user agent, never patch `navigator`, never add stealth scripts. A unit test
-  asserts the launch arguments contain `--enable-automation` and contain none of the
-  flags that hide automation.
+- The launch sets no user agent, patches nothing in `navigator` and adds no stealth
+  script. A unit test asserts the launch arguments contain `--enable-automation` and
+  contain none of the flags that hide automation. This is how the reader works today, not
+  a ban (`AGENTS.md` rule 1).
 - Lazy start on the first browser-tier request; owned instances close when the last
   operation ends, including concurrent and queued work. `browser.idle_close_s` can
   explicitly retain them longer. Browser teardown adds to operation wall time but is
@@ -1032,6 +1033,5 @@ Those are exercised by the fixture-server tests and the evals. Coverage is repor
 gated, and is not pushed past 80%.
 
 CI runs `scripts/check.sh` (ruff, mypy and the unit tests). It needs no browser and no
-network. `tests/unit/test_repo_rules.py` turns three hard rules into failures: no stealth,
-CAPTCHA-solver or copyleft package, no import of one, no home-directory path in a tracked
-file.
+network. `tests/unit/test_repo_rules.py` turns two hard rules into failures: no copyleft
+package, no import of one, no home-directory path in a tracked file.

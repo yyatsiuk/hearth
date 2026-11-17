@@ -4,8 +4,9 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing behaviour: it says what is
 what is out, and the evidence for each choice. [AGENTS.md](AGENTS.md) holds the rules every
 change follows, whether a person or a coding agent writes it. The most important ones:
 
-- Honest automation only: no CAPTCHA solving, stealth patches, user-agent spoofing, TLS
-  impersonation or proxy rotation. A blocked page is classified and reported.
+- Bot protection: no standing ban since 2026-11-17 (AGENTS.md rule 1). Today's reader
+  identifies itself as automated, and a blocked page is classified and reported, never
+  returned as content.
 - The engine never clicks, types or accepts dialogs.
 - Never fetch a page that needs a login, and never send more than two concurrent requests
   to one host while testing.
