@@ -98,6 +98,9 @@ _WARNING_NOTES = {
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
     ),
+    "site_api_unavailable": (
+        "The site's API did not answer (quota or outage); this is the rendered page instead."
+    ),
 }
 
 

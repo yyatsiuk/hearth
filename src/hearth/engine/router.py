@@ -22,6 +22,7 @@ from hearth.egress.selection import selected_route_name
 from hearth.engine import video
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
@@ -53,6 +54,13 @@ class ScrapeResult:
     adapter: AdapterCapture | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class _Adapted:
+    result: ScrapeResult
+    # True when the endpoint failed for its own reasons; the page itself may still be readable.
+    endpoint_failed: bool
+
+
 class Engine:
     def __init__(
         self,
@@ -69,6 +77,8 @@ class Engine:
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
+        # One per daemon: an API that said it is out of quota is skipped for every page.
+        self.endpoints = EndpointCooldown()
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
 
     async def __aenter__(self) -> Engine:
@@ -185,8 +195,46 @@ class Engine:
         if video.handles(url):
             return ScrapeResult(await video.read(url, self.gate, deadline))
         adapted = await self._adapter(url, options, deadline)
-        if adapted:
-            return adapted
+        if adapted is None:
+            return await self._page_tiers(url, options, deadline, retry_on_block)
+        if not adapted.endpoint_failed:
+            return adapted.result
+        return await self._after_endpoint_failure(
+            url, options, deadline, retry_on_block, adapted.result
+        )
+
+    async def _after_endpoint_failure(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        retry_on_block: bool,
+        failed: ScrapeResult,
+    ) -> ScrapeResult:
+        """Read the page itself; keep the endpoint's failure unless that read is ok."""
+        try:
+            result = await self._page_tiers(url, options, deadline, retry_on_block)
+        except (EgressUnavailable, asyncio.CancelledError):
+            raise
+        except Exception as exc:
+            # The endpoint's reason (quota, outage) is the more accurate report than ours.
+            log.info("Page read after an adapter endpoint failure failed (%s)", type(exc).__name__)
+            return failed
+        if result.document.status != "ok":
+            return failed
+        diagnostics = result.document.diagnostics
+        warned = result.document.model_copy(
+            update={
+                "diagnostics": diagnostics.model_copy(
+                    update={"warnings": (*diagnostics.warnings, "site_api_unavailable")}
+                )
+            }
+        )
+        return replace(result, document=warned)
+
+    async def _page_tiers(
+        self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
+    ) -> ScrapeResult:
         if looks_direct(url):
             raw = await self.direct.fetch(url, timeout=options.timeout_s)
             document = await asyncio.to_thread(from_raw, raw, deadline=request_deadline(deadline))
@@ -207,9 +255,7 @@ class Engine:
                 log.warning("Browser closed during scrape; relaunching once")
         raise RuntimeError("Unreachable browser retry state")
 
-    async def _adapter(
-        self, url: str, options: ScrapeOptions, deadline: float
-    ) -> ScrapeResult | None:
+    async def _adapter(self, url: str, options: ScrapeOptions, deadline: float) -> _Adapted | None:
         # An adapter must finish within the caller's deadline, including CPU parsing.
         seconds = min(request_deadline(deadline) - time.monotonic(), options.timeout_s * 0.6)
         adapter_deadline = time.monotonic() + seconds
@@ -221,7 +267,13 @@ class Engine:
             return result.raw
 
         context = FetchContext(
-            url, self.direct, self.gate, browser_bytes, self.settings, adapter_deadline
+            url,
+            self.direct,
+            self.gate,
+            browser_bytes,
+            self.settings,
+            adapter_deadline,
+            self.endpoints,
         )
         try:
             async with RequestBudget(
@@ -231,25 +283,32 @@ class Engine:
                 if captured is None:
                     return None
                 document = await asyncio.to_thread(captured.parse, options)
-                return ScrapeResult(document, adapter=captured)
+                return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
         except AdapterEndpointError as exc:
             failed_document = await asyncio.to_thread(
                 from_raw, exc.resource, deadline=request_deadline(deadline)
             )
             if failed_document is None or failed_document.status == "ok":
                 failed_document = self._error(url, str(exc))
-            return ScrapeResult(
+            result = ScrapeResult(
                 failed_document.model_copy(
                     update={"url": url, "final_url": url, "tier": "adapter"}
                 ),
                 raw=exc.resource,
             )
+            # 404/410 is the site's answer about the page (detect.py: not_found); any other
+            # status is about the endpoint (quota, outage, refusal), so the page is still read.
+            return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
         except EgressUnavailable:
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
             log.info("Public adapter failed (%s)", type(exc).__name__)
             document = self._error(url, str(exc).splitlines()[0] if str(exc) else "Adapter timeout")
-            return ScrapeResult(document.model_copy(update={"tier": "adapter"}))
+            # Timeouts, network errors and invalid payloads say nothing about the page itself.
+            return _Adapted(
+                ScrapeResult(document.model_copy(update={"tier": "adapter"})),
+                endpoint_failed=True,
+            )
 
     async def _browser_scrape(
         self, url: str, options: ScrapeOptions, deadline: float
