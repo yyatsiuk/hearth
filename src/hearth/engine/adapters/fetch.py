@@ -92,8 +92,8 @@ class FetchContext:
         if isinstance(remembered, RawResource):
             raise AdapterEndpointError(remembered)
         if remembered is not None:
-            # A fresh traceback each time: the same instance is raised for every cooled page.
-            raise remembered.with_traceback(None)
+            # A new exception for each page: one instance must not be raised in several tasks.
+            raise type(remembered)(*remembered.args)
         try:
             resource = await self._fetch(url, browser, headers)
         except (httpx.TimeoutException, TimeoutError):

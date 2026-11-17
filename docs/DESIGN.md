@@ -606,10 +606,12 @@ adapter cannot parse), the router continues down the ladder (direct, then browse
 what is left of the request deadline. An `ok` page from those tiers is returned with the
 warning `site_api_unavailable`. Any other outcome returns the adapter's own failure
 document, because it is the more accurate report: an anonymous API quota that ran out
-(GitHub allows 60 requests an hour, Stack Exchange 300 a day) says when to retry, while
-the fallback on Stack Exchange ends at the challenge it serves an automated browser
-(decision 8). A 404 or 410 from the endpoint is the site's answer about the page; it is
-returned as `not_found` with no second read.
+(GitHub allows 60 requests an hour, Stack Exchange 300 a day) says when to retry.
+Measured on 2026-11-17 with the Stack Exchange quota used up: of the question pages whose
+browser read finished, 46 were read and 1 met a challenge (decision 8 expected a
+challenge on all of them), and 120 more ran out of the deadline the API had already
+spent, which the cool-down below prevents. A 404 or 410 from the endpoint is the site's
+answer about the page; it is returned as `not_found` with no second read.
 
 An endpoint that says it is out of quota is not asked again for a while. The engine (one
 per daemon) keeps a cool-down per endpoint host, such as `api.stackexchange.com` or
