@@ -33,6 +33,7 @@ _PATH = re.compile(
 _ATOM = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 _OPENALEX = "https://api.openalex.org/works"
 _CITED_BY = 15
+_PDF_WINDOW_WARNINGS = ("pdf_partial", "pdf_time_limit")
 # LaTeXML repeats the title, authors and abstract that the metadata already gives.
 _DUPLICATES = ("ltx_title_document", "ltx_authors", "ltx_abstract")
 _TAG = re.compile(r"<(/?)(\w+)[^>]*?(/?)>")
@@ -234,11 +235,17 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
     # tool output, and an agent should see the paper's impact without paging to the end.
     lines += _citations(resources)
     warnings: tuple[str, ...] = ()
+    meta: dict[str, str] = {}
     if html:
         lines += ["", _full_text(text, item.html_url)]
     elif pdf := by_url.get(item.pdf_url):
         from hearth.engine.pdf import read_pdf  # noqa: PLC0415 - only for PDF reads
 
-        lines += ["", read_pdf(pdf).markdown]
+        read = read_pdf(pdf, first_page=options.first_page)
+        lines += ["", read.markdown]
         warnings = () if item.pdf else ("arxiv_pdf_only",)
-    return document(url, title, "\n".join(lines), options, warnings, base_url=item.html_url + "/")
+        # A long PDF is read a window of pages at a time; the reader must still be told.
+        warnings += tuple(w for w in read.diagnostics.warnings if w in _PDF_WINDOW_WARNINGS)
+        meta = read.meta
+    result = document(url, title, "\n".join(lines), options, warnings, base_url=item.html_url + "/")
+    return result.model_copy(update={"meta": meta}) if meta else result
