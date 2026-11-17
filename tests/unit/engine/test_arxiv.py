@@ -79,7 +79,13 @@ def test_paper_reads_metadata_full_text_math_figures_and_citations() -> None:
     assert "Figure 1: The Transformer model architecture." in markdown
     # Citations come before the full text, inside the first page of tool output.
     assert markdown.index("## Cited by (136431 works") < markdown.index("## 1 Introduction")
-    assert "- [BERT](https://doi.org/10.48550/arxiv.1810.04805) (2018, 77072 citations)" in markdown
+    # Every line says which way the citation runs: a grep hit on one of them was taken for
+    # an entry in the paper's own reference list.
+    assert "not this paper's reference list" in markdown
+    assert (
+        "- Cited by: [BERT](https://doi.org/10.48550/arxiv.1810.04805) (2018, 77072 citations)"
+        in markdown
+    )
 
 
 # The author block, numbers set as math and display equations, as LaTeXML emits them.

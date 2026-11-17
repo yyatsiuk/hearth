@@ -5,7 +5,9 @@ import pytest
 
 from hearth.engine.adapters import github, hackernews, reddit, stackexchange
 from hearth.engine.adapters.common import document, html_markdown
+from hearth.engine.adapters.source import split_front_matter
 from hearth.models import ScrapeOptions
+from hearth.sections import sections
 
 DATA = json.loads(Path("tests/fixtures/adapters.json").read_text())
 
@@ -106,3 +108,83 @@ def test_source_markdown_nested_badges_and_balanced_urls_respect_options() -> No
     assert "[Type](https://example.com/Type_%28name%29)" in result.markdown
     assert "`[literal](../keep)`" in result.markdown
     assert "https://example.com/project" in result.links
+
+
+def test_github_markdown_file_is_readable_markdown_with_its_own_outline() -> None:
+    # huggingface/blog ettin-reranker.md: fenced as source, its outline was 16 code comments.
+    source = (
+        "---\n"
+        'title: "A post"\n'
+        "authors:\n"
+        "- user: someone\n"
+        "---\n\n"
+        "# A post\n\n"
+        "See the [guide](docs/guide.md).\n\n"
+        "```python\n"
+        "# Step 1: encode\n"
+        "scores = model.predict(pairs)\n"
+        "```\n\n"
+        "## Training\n\n"
+        "### Dataset\n\n"
+        "Rows come from public sources.\n"
+    )
+    url = "https://github.com/owner/repo/blob/main/posts/a-post.md"
+
+    doc = github.parse_blob(url, source.encode(), ScrapeOptions())
+
+    assert [(s.level, s.title) for s in sections(doc.markdown)] == [
+        (1, "A post"),
+        (2, "Training"),
+        (3, "Dataset"),
+    ]
+    # Front matter is data, not a setext heading; relative links resolve against the file.
+    assert doc.markdown.startswith('```yaml\ntitle: "A post"\nauthors:\n- user: someone\n```\n')
+    assert "[guide](https://github.com/owner/repo/blob/main/posts/docs/guide.md)" in doc.markdown
+    assert "# Step 1: encode\nscores = model.predict(pairs)" in doc.markdown
+    # Other source files stay fenced.
+    code = github.parse_blob(url.replace(".md", ".py"), b"# comment\nx = 1\n", ScrapeOptions())
+    assert code.markdown == "```python\n# comment\nx = 1\n```"
+    assert sections(code.markdown) == ()
+
+
+def test_source_markdown_keeps_a_label_for_an_image_alone_on_its_line() -> None:
+    source = (
+        "## Evaluation\n\n"
+        "![Model benchmarks](assets/benchmarks.png)\n\n"
+        "## Usage\n\n"
+        "[![Open In Colab](https://colab.example/badge.svg)](https://colab.example/run)\n"
+        "Text with an ![inline icon](icon.png) in it.\n"
+    )
+
+    doc = document("https://example.com/repo/", "card", source, ScrapeOptions())
+
+    # A section that is only a figure is not empty; badges and inline icons stay out.
+    assert "## Evaluation\n\n[Image: Model benchmarks]\n\n## Usage" in doc.markdown
+    assert "Colab" not in doc.markdown and "inline icon" not in doc.markdown
+    shown = document(
+        "https://example.com/repo/", "card", source, ScrapeOptions(include_images=True)
+    )
+    assert "![Model benchmarks](https://example.com/repo/assets/benchmarks.png)" in shown.markdown
+
+
+@pytest.mark.parametrize(
+    ("source", "metadata", "body"),
+    [
+        (
+            "---\nlicense: mit\ntags:\n- a\n  - b\n---\n# Card\n",
+            "license: mit\ntags:\n- a\n  - b\n",
+            "# Card\n",
+        ),
+        # The Hub's card template: comments and an empty mapping.
+        ("---\n# See the spec\n{}\n---\nText\n", "# See the spec\n{}\n", "Text\n"),
+        # Rules around a title, a rule over prose, an unclosed block: all are the document.
+        ("---\n# Title\n---\nBody\n", "", "---\n# Title\n---\nBody\n"),
+        ("---\nSome prose here.\n---\nBody\n", "", "---\nSome prose here.\n---\nBody\n"),
+        ("---\ntitle: x\n\n# Heading\n\nProse.\n...\nmore\n", "", None),
+        ("# No front matter\n", "", "# No front matter\n"),
+    ],
+)
+def test_front_matter_is_only_a_leading_yaml_block(
+    source: str, metadata: str, body: str | None
+) -> None:
+    assert split_front_matter(source) == (metadata, source if body is None else body)

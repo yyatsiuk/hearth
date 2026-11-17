@@ -195,12 +195,14 @@ def _cited_by(work: dict[str, Any] | None, citing: dict[str, Any] | None) -> lis
     lines = ["", f"## Cited by ({work.get('cited_by_count') or 0} works, per OpenAlex)"]
     rows: list[dict[str, Any]] = [r for r in (citing or {}).get("results") or [] if r.get("title")]
     if rows:
-        lines += ["", "Most cited of them:", ""]
+        # Readers who grep a saved paper land on one line; each line names its direction.
+        note = "Later works that cite this paper, most cited first. This is not this paper's"
+        lines += ["", f"{note} reference list; that is in the full text below.", ""]
     for row in rows:
         link = row.get("doi") or row.get("id") or ""
         title = f"[{row['title']}]({link})" if link else row["title"]
         year, cited = row.get("publication_year") or "n.d.", row.get("cited_by_count") or 0
-        lines.append(f"- {title} ({year}, {cited} citations)")
+        lines.append(f"- Cited by: {title} ({year}, {cited} citations)")
     return lines
 
 

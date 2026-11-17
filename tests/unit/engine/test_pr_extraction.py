@@ -125,7 +125,12 @@ def test_item17_meaningful_sized_image_alt_is_content_by_default() -> None:
         markdown(image, images=True)
         == "![Diagram of the two branches](https://example.com/diagram.png)"
     )
-    assert markdown(element("img", alt="Company logo", src="/logo.png")) == ""
+    # A short alt is a logo at logo size. At figure size, and not a link, it is labelled:
+    # a section whose whole body is one chart with a two-word alt must not read as empty.
+    logo = element("img", alt="Company logo", src="/logo.png")
+    assert markdown(replace(logo, rect=Rect(200, 20, 120, 40))) == ""
+    assert markdown(logo) == "[Image: Company logo]"
+    assert markdown(element("a", "", logo, href="https://ads.example/")) == ""
     assert markdown(replace(image, rect=Rect(200, 200, 1, 1))) == ""
 
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from hearth.models import Document
 
 _HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
-_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 # Docs sites often make each heading a link to itself; the outline needs only its words.
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _CHARS_PER_TOKEN = 4  # The common estimate for English prose with Markdown.
@@ -41,8 +41,7 @@ def sections(markdown: str) -> tuple[Section, ...]:
     for line in markdown.splitlines(keepends=True):
         stripped = line.rstrip("\n")
         if marker := _FENCE.match(stripped):
-            token = marker.group(1)[0] * 3
-            fence = None if fence == token else fence or token
+            fence = _fence_after(fence, marker.group(1), marker.group(2))
         elif fence is None and (match := _HEADING.match(stripped)):
             level = len(match.group(1))
             title = _LINK.sub(r"\1", match.group(2)).replace("**", "").strip() or match.group(2)
@@ -60,6 +59,20 @@ def sections(markdown: str) -> tuple[Section, ...]:
             stack.append(section)
         offset += len(line)
     return tuple(_closed(found))
+
+
+def _fence_after(fence: str | None, run: str, rest: str) -> str | None:
+    """The open fence after a fence line, by the CommonMark rules.
+
+    A fence closes only on a run of the same character at least as long, with nothing after
+    it. A Markdown file shown as source is one four-backtick fence around its own
+    three-backtick blocks; treating those as closers turned their comments into sections.
+    """
+    if fence is None:
+        # A backtick fence's info string cannot contain a backtick; that line is inline code.
+        return None if run[0] == "`" and "`" in rest else run
+    closes = run[0] == fence[0] and len(run) >= len(fence) and not rest.strip()
+    return None if closes else fence
 
 
 def _closed(found: list[Section]) -> list[Section]:

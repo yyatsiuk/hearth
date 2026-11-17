@@ -103,7 +103,9 @@ def test_math_and_images() -> None:
         == "$x^2$"
     )
     img = n("img", alt="chart", src="/chart.png")
-    assert md(img) == ""
+    # A figure-sized image keeps a label; an icon with the same alt is chrome.
+    assert md(img) == "[Image: chart]"
+    assert md(replace(img, rect=Rect(200, 100, 48, 48))) == ""
     assert md(img, images=True) == "![chart](https://example.com/chart.png)"
 
 

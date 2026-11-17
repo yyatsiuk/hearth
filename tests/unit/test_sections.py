@@ -48,3 +48,36 @@ def test_sections_are_found_by_number_title_path_or_fragment() -> None:
     assert find(found, "## inst") is found[1]
     assert find(found, "mac") is found[2]
     assert find(found, "missing") is None
+
+
+def test_longer_fence_is_not_closed_by_a_shorter_one_inside_it() -> None:
+    # A Markdown file shown as source sits in a four-backtick fence; its own code blocks
+    # used to end that fence, so their comments became sections and the headings did not.
+    page = (
+        "# Example\n\n"
+        "````markdown\n"
+        "## Not a section\n\n"
+        "```python\n"
+        "# Step 1: encode\n"
+        "```\n\n"
+        "## Still source\n"
+        "````\n\n"
+        "## After\n\n"
+        "~~~text\n"
+        "# tilde code\n"
+        "```\n"
+        "# a backtick fence does not close a tilde fence\n"
+        "~~~\n\n"
+        "```python title\n"
+        "# an opening fence with an info string\n"
+        "``` not a closing fence\n"
+        "# still code\n"
+        "```\n\n"
+        "### Last\n"
+    )
+
+    assert [(s.level, s.title) for s in sections(page)] == [
+        (1, "Example"),
+        (2, "After"),
+        (3, "Last"),
+    ]
