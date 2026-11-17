@@ -22,7 +22,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.ports import Admission
-from hearth.request_context import Job, request_scope
+from hearth.request_context import Job, live_only, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
@@ -455,6 +455,15 @@ async def test_crawls_and_evals_read_only_the_live_site(
     services = Services(captures={PAGE: RECENT})
     browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
     with request_scope(job):
+        result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert result.status == "blocked" and services.requests == []
+
+
+async def test_a_read_marked_live_only_takes_no_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A deep search reads pages only to order them, within seconds (hearth.search.deep).
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    with live_only():
         result = await _scrape(monkeypatch, PAGE, services, browser)
     assert result.status == "blocked" and services.requests == []
 

@@ -91,6 +91,8 @@ ignore = [
 "tests/**" = ["S", "PLR"]
 # Case-author scripts: subprocess calls and long procedural functions are expected.
 "evals/tools/**" = ["S", "PLR", "ASYNC", "SIM105", "BLE", "E501"]
+# Ranking eval scripts: the same, plus long report lines.
+"evals/ranking/**" = ["S", "PLR", "E501"]
 
 [tool.ruff.lint.pylint]
 max-args = 7

@@ -91,6 +91,10 @@ class SearchSettings(_Section):
     # web, swisscows and naver each found all 8, while quark and baidu returned CAPTCHAs,
     # 360search answered only the Chinese ones at 3.8 s median, and sogou crashed.
     cjk_engines: str = ""
+    # A deep search reads this many of its first results, all within the one deadline.
+    deep_results: int = Field(default=10, ge=1, le=20)
+    # At most 15 s: a batch of ten deep searches reads two at a time inside 110 s.
+    deep_timeout_s: float = Field(default=10.0, gt=0, le=15)
 
 
 class OutputSettings(_Section):

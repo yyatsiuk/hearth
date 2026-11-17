@@ -258,9 +258,12 @@ async def batch_scrape(
 
 @server.tool(
     description=(
-        "Discover public URLs with search-engine health. scrape_top reads the first results "
-        "too, each cut to max_chars_each characters (default 6,000); lower it to keep the "
-        "reply small, and scrape a result on its own to read all of it."
+        "Discover public URLs with search-engine health. deep=true reads the first results "
+        "before ordering them, so pages that cannot be read move down and pages whose text "
+        "matches the query move up; it takes about 10 seconds longer and marks each result "
+        "it read. scrape_top reads the first results too, each cut to max_chars_each "
+        "characters (default 6,000); lower it to keep the reply small, and scrape a result "
+        "on its own to read all of it."
     ),
     structured_output=False,
 )
@@ -273,6 +276,7 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     categories: str | None = None,
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
     max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
+    deep: bool = False,
 ) -> str:
     request = SearchRequest(
         cwd=str(Path.cwd()),
@@ -284,6 +288,7 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             lang=lang,
             categories=categories,
             scrape_top=scrape_top,
+            deep=deep,
         ),
     )
     return await _call(
@@ -294,8 +299,10 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 
 @server.tool(
     description=(
-        "Search 1-10 queries concurrently with individual engine health. scrape_top reads "
-        "the first results of each query, each cut to max_chars_each characters."
+        "Search 1-10 queries concurrently with individual engine health. deep=true reads "
+        "the first results of each query before ordering them (slower; see search). "
+        "scrape_top reads the first results of each query, each cut to max_chars_each "
+        "characters."
     ),
     structured_output=False,
 )
@@ -309,6 +316,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     categories: str | None = None,
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
     max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
+    deep: bool = False,
 ) -> str:
     request = BatchSearchRequest(
         cwd=str(Path.cwd()),
@@ -321,6 +329,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
             lang=lang,
             categories=categories,
             scrape_top=scrape_top,
+            deep=deep,
         ),
     )
     return await _call(

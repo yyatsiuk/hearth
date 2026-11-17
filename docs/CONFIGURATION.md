@@ -290,7 +290,8 @@ To look a copy up, hearth sends the page's URL to `api.openalex.org` (the DOI on
 `archive.org`. It does so only for public addresses, never for a URL with user info or a
 query parameter that may hold a credential, and never for a host whose policy has
 `retry_on_block = false` or `fallback = false`. Set `[recovery] open_copy = false` and
-`archive = false` to send nothing. Crawls and evals never take a copy. A blocked page can
+`archive = false` to send nothing. Crawls, evals and the pages a deep search
+reads to order its results never take a copy. A blocked page can
 answer up to `min_time_s` later than the request deadline while a copy is read.
 
 ## Firecrawl recovery (optional)

@@ -43,7 +43,7 @@ from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
-from hearth.request_context import current_job
+from hearth.request_context import copies_allowed, current_job
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -233,8 +233,11 @@ class Engine:
         """Read an open or archived copy instead; any failure of the route keeps `failed`."""
         settings = self.settings.recovery
         # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
-        if current_job.get() in {"crawl", "eval"} or not recovery.eligible(
-            failed.document, settings
+        # A deep search reads pages only to order them, within seconds, and marks them.
+        if (
+            current_job.get() in {"crawl", "eval"}
+            or not copies_allowed.get()
+            or not recovery.eligible(failed.document, settings)
         ):
             return failed
         admission = await self.gate.allows(url)
