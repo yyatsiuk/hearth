@@ -50,6 +50,7 @@ from hearth.search.features import (
 )
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.parsing import RawResult, has_search_syntax
+from hearth.search.ranker import model_applies, rank
 from hearth.search.trees import ModelPayload, TreeModel
 
 MODEL_PATH = Path(__file__).resolve().parents[2] / "src" / "hearth" / "search" / "ranker.json"
@@ -67,9 +68,13 @@ Scores = dict[str, dict[str, float]]  # query id -> metric -> value
 class Variant:
     """One query's results under one set of answering engines, every page read."""
 
-    urls: tuple[str, ...]  # the formula's order
+    fused: tuple[FusedResult, ...]  # the formula's order
     labels: tuple[int, ...]
     matrix: Any  # one row per result, one column per feature
+
+    @property
+    def urls(self) -> tuple[str, ...]:
+        return tuple(f.result.url for f in self.fused)
 
 
 @dataclass(frozen=True)
@@ -170,9 +175,9 @@ class Data:
         pages = page_features(query, fused, [page_text(f.result.url) for f in fused])
         rows = [{**a, **b} for a, b in zip(listing, pages, strict=True)]
         self.names = self.names or list(rows[0])
-        urls = tuple(f.result.url for f in fused)
+        labels = tuple(grades[f.result.url] or 0 for f in fused)
         matrix = np.array([[row[n] for n in self.names] for row in rows], float)
-        return Variant(urls, tuple(grades[u] or 0 for u in urls), matrix), failed
+        return Variant(fused, labels, matrix), failed
 
     def dropped(self, q: str, engine: str) -> Variant | None:
         """The query as it would look with one more engine not answering."""
@@ -330,13 +335,35 @@ def write(data: Data, engine_dropout: bool) -> int:
             worst = max(worst, float(np.max(gap)))
     print(f"hearth reproduces the trained model's scores within {worst:.2e} "
           f"({len(data.ids)} queries, 3 read sets each)")  # fmt: skip
-    if worst > 1e-9:
+    differ = orders_differ(data, model, stored)
+    print(f"hearth's own ranking gives another order than the trained model on {differ} queries")
+    if worst > 1e-9 or differ:
         print("NOT WRITTEN: the stored model does not reproduce the trained one", file=sys.stderr)
         return 1
     MODEL_PATH.write_text(json.dumps(payload, separators=(",", ":")) + "\n")
     print(f"wrote {MODEL_PATH} ({MODEL_PATH.stat().st_size // 1024} KB, "
           f"trained on {len(data.public)} public queries)")  # fmt: skip
     return 0
+
+
+def orders_differ(data: Data, model: Any, stored: TreeModel) -> int:
+    """Queries that `hearth.search.ranker.rank` orders differently from the trained model.
+
+    The whole serving path (features, stored trees, tie-breaks) against the path the
+    report was computed on: with nothing read, and with every page read.
+    """
+    differ = 0
+    for example in data.examples.values():
+        if not model_applies(stored, data.engines, example.failed):
+            continue
+        v = example.base
+        pages = {url: page_text(url) for url in v.urls}
+        for read, known in ((nothing_read(v), None), (~nothing_read(v), pages)):
+            served = rank(example.query, v.fused, data.engines, example.failed,
+                          pages=known, model=stored)  # fmt: skip
+            trained = order(v.urls, model.predict(data.masked(v.matrix, read)))
+            differ += [f.result.url for f in served] != trained
+    return differ
 
 
 def main() -> int:
