@@ -18,6 +18,21 @@ def request_scope(job: Job) -> Iterator[None]:
         current_job.reset(token)
 
 
+# Public copies must not send a second request back to a host that refused identified HTTP.
+copy_excluded_hosts: ContextVar[frozenset[str]] = ContextVar(
+    "hearth_copy_excluded_hosts", default=frozenset()
+)
+
+
+@contextmanager
+def copy_host_scope(hosts: frozenset[str]) -> Iterator[None]:
+    token = copy_excluded_hosts.set(hosts)
+    try:
+        yield
+    finally:
+        copy_excluded_hosts.reset(token)
+
+
 # False for a read that must be the live page or nothing: the pages a deep search reads to
 # order its results. Not a job kind: routing has one route per job and no other meaning.
 copies_allowed: ContextVar[bool] = ContextVar("hearth_copies_allowed", default=True)

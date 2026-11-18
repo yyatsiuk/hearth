@@ -1,18 +1,27 @@
 """Bind Chrome callbacks to a job and verify its configured relay peer."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import current_trace
 from hearth.egress.errors import EgressUnavailable
 from hearth.ports import Admission, Gatekeeper
-from hearth.request_context import current_job, request_scope
+from hearth.request_context import copy_excluded_hosts, copy_host_scope, current_job, request_scope
 
 
 class BrowserRouting:
     def __init__(self, gate: Gatekeeper, proxy: ProxyBridge | None) -> None:
         self.gate, self.proxy = gate, proxy
         self.job, self.trace = current_job.get(), current_trace.get()
+        self._excluded_hosts = copy_excluded_hosts.get()
+
+    @contextmanager
+    def request_scope(self) -> Iterator[None]:
+        # Playwright callbacks may run outside the caller's task context.
+        with request_scope(self.job), copy_host_scope(self._excluded_hosts):
+            yield
 
     @property
     def route(self) -> str:
@@ -23,8 +32,7 @@ class BrowserRouting:
             self.proxy.check()
 
     async def admit(self, url: str) -> Admission:
-        # Playwright callbacks may run outside the caller's task context.
-        with request_scope(self.job):
+        with self.request_scope():
             admission = await self.gate.allows(url)
             if admission.allowed:
                 if self.trace:

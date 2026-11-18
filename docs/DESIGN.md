@@ -404,7 +404,12 @@ For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, 
 Site adapters and file readers retain priority. The request uses the guarded direct
 client, advertises HTML, and accepts HTTP/2 where the server negotiates it.
 A self-contained page can return Markdown with tier `direct` and
-`meta.html_source="http"`. Explicit refusals end the attempt. For complex HTML, Chrome can
+`meta.html_source="http"`. A refusal ends the origin read. An eligible public block can still be answered
+from an open paper or a dated archive under the copy policy in section 5. This also applies
+to a cached refusal. During a copy lookup or read, requests back to the original or
+refusing host are denied, including redirects and browser subresources. Login,
+consent and rate limits keep their original result.
+For complex HTML, Chrome can
 render the already received document, apply its original security headers and load
 its resources through normal admission. This has tier
 `browser` and `meta.html_source="http_rendered"`. Responses requiring a session,
@@ -1054,7 +1059,9 @@ every running client take the daemon for a foreign one and stop it on each call,
 the maintainer's install down on 2026-11-18. Health also retains loaded file paths,
 absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
 so it watches the client's files for later edits, even when their current rules are equal.
-A busy, unverifiable daemon is reported as unavailable. `hearth doctor` reports the daemon's
+A daemon that takes longer than a second to answer health is busy, not gone: the client
+keeps asking for up to 12 s (29 late answers in one hour of heavy use on 2026-11-18, the
+longest 17 s) and reports it as unavailable only after that; it is never replaced. `hearth doctor` reports the daemon's
 loaded effective hash, file identities and counts.
 
 **A client that outlived an update never stops a healthy daemon.** A client stops the daemon

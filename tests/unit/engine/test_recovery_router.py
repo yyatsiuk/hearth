@@ -259,8 +259,9 @@ async def test_a_gone_page_takes_an_old_copy_and_a_blocked_page_does_not(
         _doc(_snapshot(), markdown=BODY).model_copy(
             update={"final_url": _snapshot(original="https://docs.example.org/en/latest/")}
         ),
+        _doc(_snapshot(), markdown=BODY).model_copy(update={"final_url": PAGE}),
     ],
-    ids=["challenge", "not_found", "thin", "redirected_elsewhere"],
+    ids=["challenge", "not_found", "thin", "redirected_elsewhere", "left_archive"],
 )
 async def test_a_snapshot_that_is_not_the_page_is_refused(
     copy: Document, monkeypatch: pytest.MonkeyPatch
