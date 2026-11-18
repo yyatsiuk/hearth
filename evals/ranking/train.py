@@ -79,11 +79,13 @@ DEPTHS = (5, 10, 20)
 # A deep search stops waiting at its deadline. How long each page took was recorded when
 # the eval read it, under the eval's own load, so these are pessimistic.
 DEADLINES_S = (5, 10, 15)
+# Chosen 2026-11-18 by a cross-validated search on the training queries, 67 finished trials
+# (docs/DESIGN.md section 10). The settings before it were set by hand: lambdarank, 7
+# leaves, learning rate 0.04.
 PARAMS: dict[str, Any] = {
-    "objective": "lambdarank", "n_estimators": 200, "learning_rate": 0.04, "num_leaves": 7,
-    "min_child_samples": 15, "subsample": 0.8, "subsample_freq": 1, "colsample_bytree": 0.8,
-    "reg_lambda": 5.0, "label_gain": [0, 1, 3, 7], "lambdarank_truncation_level": 15,
-    "verbose": -1, "n_jobs": 4,
+    "objective": "rank_xendcg", "n_estimators": 200, "learning_rate": 0.052, "num_leaves": 23,
+    "min_child_samples": 37, "subsample": 0.906, "subsample_freq": 1, "colsample_bytree": 0.763,
+    "reg_lambda": 5.9, "reg_alpha": 0.0015, "verbose": -1, "n_jobs": 4,
 }  # fmt: skip
 Scores = dict[str, dict[str, float]]  # query id -> metric -> value
 
@@ -411,7 +413,8 @@ def trained_on(data: Data, train: list[str]) -> str:
 def write(data: Data, engine_dropout: bool) -> int:
     model = fit(data, data.train, 0, engine_dropout)
     notes = (
-        f"LambdaMART, {PARAMS['n_estimators']} trees, trained on {trained_on(data, data.train)}"
+        f"{PARAMS['n_estimators']} boosted trees of at most {PARAMS['num_leaves']} leaves "
+        f"({PARAMS['objective']}), trained on {trained_on(data, data.train)}"
         " (public: evals/ranking/queries.jsonl)"
         + (
             f"; {len(data.held)} more private queries are held out as its test set"
