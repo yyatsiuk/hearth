@@ -76,6 +76,7 @@ extraction offline in seconds.
 **In**
 
 - `scrape` — URL to Markdown: HTML (rendered), PDF, plain text, JSON, XML.
+- OCR of scanned PDF pages on macOS, on the machine, with Apple's Vision framework.
 - `batch_scrape` — several URLs in one call, optionally written to files.
 - `search` — web search with optional scrape of the top results.
 - `batch_search` — 1–10 independent queries with shared options and ordered results.
@@ -105,7 +106,7 @@ extraction offline in seconds.
 | Automatic login or unrestricted use of a personal session | The operator connects an existing profile and grants exact origins. Ordinary single-page scrapes may retry an application login wall only for origins separately configured for login fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
-| OCR for scanned PDFs | Rare in measured use. Returns `unsupported` with the saved file path so an agent can read the file directly. On 2026-11-17, of ~17,400 search-result reads, 5 PDFs had no text layer and 85 had some pages without one; in the 17 of those from public queries, 2 were wholly scanned, and of the 98 textless pages in the other 15, 6 were scanned images (mostly covers), 70 slides or figures and 22 blank. macOS Vision would read them with no new Python dependency (a small Swift helper): 0.45-0.67 s a page accurate, 0.16-0.19 s fast, after a one-off 48 s model load, plus 0.1-0.25 s to render a page at 200 dpi. Not built. |
+| OCR off macOS | The engine is Apple's Vision framework, which only macOS has. The permissive alternatives measured on 2026-11-18 each failed a rule: Tesseract (Apache-2.0) is a system package (`brew`, `apt`), and RapidOCR (Apache-2.0) needs `opencv-python`, whose wheels redistribute FFmpeg under the LGPL. On Linux scanned pages come back without text, as before, and `hearth doctor` says so. |
 | A second search backend | Paid APIs need keys and spend; the interface allows one later, none is implemented. |
 
 ## 4. Decisions
@@ -133,6 +134,7 @@ Each row is a decision with the alternative it beat and the evidence.
 | 17 | Fixed named routes through an authenticated local relay | Direct fallback or rotating exits | Bulk traffic can leave through a chosen endpoint. The relay handles authenticated SOCKS5, which Chromium cannot authenticate to itself, and applies per-destination machine pins to subresources. |
 | 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Honest Chrome, the page's caption track, the transcript panel's private API | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request (measured 2026-11-16, `content-length: 0`). A video page is useless to an agent without its transcript, so this tier is an explicit, scoped exception to the honesty rule (see `AGENTS.md`). |
 | 19 | A blocked or gone page is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching text was wrong 4 times out of 5 (a conference digest, a proceedings index, the paper a commentary was about). See Copies in section 5. |
+| 20 | Scanned PDF pages read by Apple's Vision framework through PyObjC (MIT), a macOS-only dependency | Tesseract, RapidOCR, a compiled Swift helper | Measured on 2026-11-18 on eight synthetic scans (Helvetica, Times, Courier at 7-11 pt, two columns, 2 degrees of rotation, 100 and 72 dpi with blur): Vision's accurate level read 99.4-100% of characters at 0.13-0.16 s a page; Tesseract 5.5 (already on this Mac through Homebrew) 90.8-99.9% at 0.48-0.72 s; RapidOCR 1.4 (PP-OCRv4) 32-98% with lines out of order and words run together, at 0.74-1.03 s, after a 208 MB install that includes LGPL FFmpeg. Vision needs no model download and adds 31 MB of wheels; PyObjC wheels need no compiler, unlike a Swift helper. See Scanned pages in section 5. |
 
 ### Crawl scheduling
 
@@ -325,7 +327,8 @@ hung parse and the native library never shares a thread:
 - Tables drawn with ruled borders become Markdown tables (`pdf_tables.py`); figure boxes
   and chart gridlines are rejected.
 - A password-protected file is `unsupported` (`pdf_encrypted`), as are files with no text
-  layer in the pages read (`pdf_no_text_layer`). Bytes that are not a PDF, or a file cut off
+  in the pages read, from the text layer or from OCR (`pdf_no_text_layer`; the evidence says
+  whether OCR was unavailable, and why, or found nothing). Bytes that are not a PDF, or a file cut off
   before its end marker, are `error` (`invalid_pdf`). A complete file with a damaged
   cross-reference table is rebuilt by PDFium and read.
 - Characters beyond U+FFFF (math italic and bold letters) arrive from PDFium as two UTF-16
@@ -377,6 +380,50 @@ hung parse and the native library never shares a thread:
   same 116,114 words as the whole file; the 61 MB one read 300 pages but silently lost
   1,158 of 81,579 words whose bytes fell in the gap. Not built: it needs a ranged tail request in the fetch layer, a sparse `RawResource`, and a
   worker that stops at the first page reading a byte it was not given.
+
+**Scanned pages (OCR).** On macOS a page without usable text is read by OCR in the same
+parser subprocess, page by page, inside the same deadline (`engine/pdf_ocr.py`):
+
+- **Which pages.** A page with no text layer, or with fewer than 20 words over one image (or
+  a form holding one) that covers half the page or more: a scan stamped with a filing header
+  or a Bates number. Every other page keeps its text layer, so a mixed PDF is read both ways.
+- **How.** The page is rendered in grey at 200 dpi (at most 12 million pixels) and read by
+  Apple's Vision framework through PyObjC: accurate level, language correction, automatic
+  language detection (Chinese came back as Latin noise without it; English read the same).
+  The recognised lines become paragraph blocks (`pdf_ocr_layout.py`: pieces of a row join, a
+  step beyond 1.4 typical line steps or an indented first line opens a paragraph, the size is
+  the block's median box height) and pass through the same reading-order, heading and list
+  rules as a text layer, so two columns read left then right and a larger title is a heading.
+- **What the caller sees.** `pdf_ocr` in the warnings, `pdf_ocr_pages` in `meta`, `(OCR)` in
+  those pages' comments (`<!-- page 3 (OCR) -->`) and a header line: "OCR text: 2 pages read had
+  no usable text layer, so their text was recognised from the page image on this machine and
+  may misread characters, numbers and names." Pages OCR finds nothing on stay empty and keep
+  `pdf_pages_without_text`.
+- **Time.** OCR pages count toward the existing stop rule (twice the slowest page), so a long
+  scan returns the pages read with `pdf_partial` and `pdf_time_limit` and continues with
+  `first_page`. Each recognition also gets the time left as its own limit: on 2026-11-18 the
+  first recognition in a process took 30-35 s three times, and two processes in a row gave
+  up after 60 s and 120 s before the next took 31 s, against 0.1-0.6 s otherwise. The cause
+  was not established: 3, 5 and 10 idle minutes, a new image size, a fresh copy of the
+  interpreter and 58 fresh processes over 24 minutes (0.2-0.5 s each) did not reproduce it. A recognition that runs out of time
+  ends the read with what came before it; when nothing came before, the read is `error`
+  (`timeout`) with a retry hint rather than `pdf_no_text_layer`. It also starts one detached
+  process (at most one per 180 s) that recognises a sample line, so the slow load finishes
+  and the next read is quick.
+- **Measured** (2026-11-18, M3 Pro, load average 25-48 from other work): through `read_pdf`
+  the eight synthetic scans read 99.4-100% of characters; a 20-page scan read in 3.4 s at
+  150 dpi and 3.7-4.3 s at 300 dpi (4.6-5.9 pages a second, including the subprocess start);
+  a one-page scan took 1.8-2.0 s against 0.8-0.9 s for the same page as text. Text PDFs do
+  not load PyObjC (a unit test checks it), and the nine PDF eval cases parsed in 6.2 s against
+  6.7 s on `main` (the least of nine runs each, load average 6-7) with identical output.
+- **Not covered,** measured on the same synthetic scans: a page turned 90 degrees returns no
+  text; a ruled table is read column by column, not as a table; Chinese lines are joined with a
+  space. Ukrainian (Cyrillic), a handwriting-style font (Bradley Hand) and 10 degrees of
+  rotation read fully. Real handwriting was not tested.
+- **Without OCR** (Linux, or PyObjC missing) the reader behaves as before and the
+  `pdf_no_text_layer` evidence says why OCR was unavailable. `hearth doctor` has a `PDF OCR`
+  line: it recognises a sample line in a fresh process, as a worker would, and reports the
+  engine and the time; off macOS it says OCR is unavailable without failing.
 
 Office files (`content_type="office"`), recognised by content type or by the parts inside
 the ZIP (`word/document.xml`, `ppt/presentation.xml`, `xl/workbook.xml`), so a link without
@@ -906,7 +953,7 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site.
@@ -1284,8 +1331,9 @@ library/
   No page content. JSON logs, rotated backups and process stderr logs are mode 0600.
 - `hearth stats` reads the log: success rate by host and tier, block kinds, empty
   searches. `hearth doctor` checks Chrome, the daemon, the cache, a fresh daemon scrape of
-  `https://example.com` (tier, status, milliseconds), and every search engine with a canary
-  query. It exits non-zero when the scrape is not `ok` or general search has fewer than
+  `https://example.com` (tier, status, milliseconds), PDF OCR (a sample line recognised in a
+  fresh process; informational, it never changes the exit code), and every search engine with
+  a canary query. It exits non-zero when the scrape is not `ok` or general search has fewer than
   two working engines.
 
 ## 10. Search

@@ -607,7 +607,7 @@ def daemon_logs(lines: Annotated[int, typer.Option(min=1)] = 20) -> None:
 
 @app.command()
 def doctor() -> None:
-    """Check Chrome, daemon, cache, and individually paced search canaries."""
+    """Check Chrome, daemon, cache, PDF OCR, and individually paced search canaries."""
     report = _guard(lambda: asyncio.run(diagnose()))
     typer.echo(render_doctor(report))
     raise typer.Exit(report.exit_code)

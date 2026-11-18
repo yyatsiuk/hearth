@@ -14,10 +14,12 @@ from pathlib import Path
 from pypdfium2 import PdfiumError
 
 from hearth.config import paths
+from hearth.engine import pdf_ocr
 from hearth.engine.content import content_units
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.engine.markdown import fence
+from hearth.engine.pdf_ocr_layout import ocr_blocks
 from hearth.engine.pdf_outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf_source import PageContent, PdfSource, Rejected, opened
 from hearth.engine.pdf_structure import (
@@ -145,6 +147,22 @@ class _Read:
     pages: tuple[str, ...]  # Markdown of each page read, from the window's first page on.
     words: int
     links: tuple[str, ...]  # Web links in page order.
+    ocr: tuple[int, ...] = ()  # Page numbers (0-based) whose text came from OCR.
+    ocr_late: int | None = None  # A page whose OCR did not finish before the time limit.
+    wanted_ocr: bool = False  # A page had no usable text layer.
+
+
+def _recognised(
+    pdf: PdfSource, number: int, page: PageContent, stop_at: float
+) -> PageContent | None:
+    """The page read by OCR, the page as it was when OCR found nothing, or None out of time."""
+    raster = pdf.raster(number, pdf_ocr.OCR_DPI)
+    lines = pdf_ocr.recognise(raster, stop_at - time.monotonic())
+    if lines is None:
+        pdf_ocr.start_warm_up()
+        return None
+    blocks = ocr_blocks(lines)
+    return PageContent(raster.width / raster.scale, blocks, (), page.links) if blocks else page
 
 
 def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
@@ -152,21 +170,41 @@ def _pages_markdown(pdf: PdfSource, window: range, stop_at: float) -> _Read:
     marks = bookmarks_by_page(pdf.outline(window), pdf.page_count)
     pages: list[str] = []
     links: list[str] = []
+    ocr: list[int] = []
     words = 0
     floor = _floor_before(marks, window.start)
     slowest = 0.0
+    wanted = False
+    late: int | None = None
     for number in window:
         # Twice the slowest page so far: one dense page can take seconds (pdf-cases tokio).
         if pages and time.monotonic() + 2 * slowest > stop_at:
             break
         started = time.monotonic()
         page = pdf.page(number)
+        if not page.blocks or page.scanned:
+            wanted = True
+            if pdf_ocr.unavailable() is None:
+                recognised = _recognised(pdf, number, page, stop_at)
+                if recognised is None:
+                    late = number
+                    break
+                if recognised is not page:
+                    ocr.append(number)
+                page = recognised
         markdown, count, floor = _page_markdown(page, marks.get(number, ()), floor)
         pages.append(markdown)
         links.extend(page.links)
         words += count
         slowest = max(slowest, time.monotonic() - started)
-    return _Read(tuple(pages), words, tuple(dict.fromkeys(links)))
+    return _Read(
+        tuple(pages),
+        words,
+        tuple(dict.fromkeys(links)),
+        ocr=tuple(ocr),
+        ocr_late=late,
+        wanted_ocr=wanted,
+    )
 
 
 def save_bytes(raw: RawResource, suffix: str) -> Path:
@@ -211,13 +249,15 @@ def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIME
     last = window.start + len(read.pages)
     partial = window.start > 0 or last < total
     if not any(read.pages):
-        where = f"Pages {first_page}-{last} of the PDF have" if partial else "PDF has"
-        return _unsupported(base, raw, "pdf_no_text_layer", f"{where} no extractable text layer")
+        return _without_text(base, raw, read, f"{first_page}-{last}" if partial else "")
+    ocr = set(read.ocr)
     markdown = "\n\n".join(
-        f"<!-- page {number} -->\n\n{text}"
+        f"<!-- page {number}{' (OCR)' if number - 1 in ocr else ''} -->\n\n{text}"
         for number, text in enumerate(read.pages, window.start + 1)
     )
     warnings: tuple[str, ...] = ("pdf_pages_without_text",) if not all(read.pages) else ()
+    if ocr:
+        warnings += ("pdf_ocr",)
     if partial:
         warnings += ("pdf_partial",)
     if last < window.stop:
@@ -230,6 +270,8 @@ def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIME
         if partial
         else {}
     )
+    if ocr:
+        meta = {**meta, "pdf_ocr_pages": str(len(ocr))}
     return base.model_copy(
         update={
             "title": title,
@@ -242,6 +284,24 @@ def _parse_pdf(raw: RawResource, first_page: int = 1, budget_s: float = PDF_TIME
             "diagnostics": Diagnostics(warnings=warnings),
         }
     )
+
+
+def _without_text(base: Document, raw: RawResource, read: _Read, pages: str) -> Document:
+    """No page read gave text: say whether OCR was missing, found nothing or ran out of time."""
+    if read.ocr_late is not None:
+        reason = (
+            f"Text recognition (OCR) of page {read.ocr_late + 1} did not finish before the "
+            f"time limit{', and the pages before it have no text' if read.pages else ''}. "
+            "A first recognition took about 35 s in testing, under a second after that; "
+            "retry the read."
+        )
+        return _failure(base, "timeout", reason)
+    evidence = f"Pages {pages} of the PDF have" if pages else "PDF has"
+    evidence += " no extractable text layer"
+    if read.wanted_ocr:
+        missing = pdf_ocr.unavailable()
+        evidence += f"; OCR is unavailable: {missing}" if missing else "; OCR found no text"
+    return _unsupported(base, raw, "pdf_no_text_layer", evidence)
 
 
 def _unsupported(base: Document, raw: RawResource, kind: str, evidence: str) -> Document:

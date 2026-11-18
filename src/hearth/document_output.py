@@ -39,6 +39,12 @@ _WARNING_NOTES = {
     ),
     # A long PDF is read a window of pages at a time; the rest needs another request.
     "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
+    # Recognised text misreads characters a text layer never would; say which pages it is.
+    "pdf_ocr": (
+        "OCR text: {ocr_pages} read had no usable text layer, so their text was recognised "
+        "from the page image on this machine and may misread characters, numbers and names. "
+        "Their page comments are marked (OCR)."
+    ),
     # A copy read instead of the page must never pass for a live read (docs/DESIGN.md 5).
     "archived_copy": (
         "Archived copy, not the live page: the page {original_state}, so this is the "
@@ -65,9 +71,20 @@ def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
     }
 
 
+def _ocr_pages(meta: dict[str, str]) -> str:
+    count = meta.get("pdf_ocr_pages", "")
+    if not count.isdecimal():
+        return "Some pages"
+    return "1 page" if count == "1" else f"{int(count):,} pages"
+
+
 def _note_fields(doc: Document) -> dict[str, object]:
-    fields: dict[str, object] = {"words": doc.stats.words, **_copy_fields(doc.meta)}
     meta = doc.meta
+    fields: dict[str, object] = {
+        "words": doc.stats.words,
+        "ocr_pages": _ocr_pages(meta),
+        **_copy_fields(meta),
+    }
     if "pdf_partial" not in doc.diagnostics.warnings or not all(
         meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
     ):
