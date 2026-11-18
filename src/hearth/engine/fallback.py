@@ -76,7 +76,13 @@ class FallbackRouter:
         *,
         requested: bool | None = None,
     ) -> Document:
-        if document.status != "blocked" or not options.fallback:
+        if (
+            document.status != "blocked"
+            or not options.fallback
+            or document.http_status == 429
+            or (document.block and document.block.kind in {"rate_limited", "http_429"})
+            or document.meta.get("retry_after")
+        ):
             return document
         if not await self._admit_document(document):
             return _withheld(document)
