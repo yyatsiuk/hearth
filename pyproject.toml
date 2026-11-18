@@ -14,6 +14,10 @@ dependencies = [
     "mcp>=2.3,<3",
     "openpyxl>=3.1.5",
     "playwright>=1.49",
+    # OCR for scanned PDF pages through Apple's Vision framework (MIT; macOS only).
+    "pyobjc-framework-Cocoa>=12; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=12; sys_platform == 'darwin'",
+    "pyobjc-framework-Vision>=12; sys_platform == 'darwin'",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "pypdfium2>=5,<6",
@@ -110,5 +114,5 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*", "curl_cffi.*"]
+module = ["pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*", "curl_cffi.*", "objc.*", "Vision.*", "Quartz.*", "Foundation.*"]
 ignore_missing_imports = true

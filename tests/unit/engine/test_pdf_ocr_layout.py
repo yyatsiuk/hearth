@@ -44,7 +44,8 @@ def test_an_indented_first_line_opens_a_paragraph_without_extra_space() -> None:
 
 def test_pieces_of_one_line_join_with_a_space() -> None:
     # Vision split a Courier line at a word gap (synthetic courier page, 2026-11-18).
-    blocks = ocr_blocks([line("less than one year is", 56, 130, 381), line("for three", 385, 130, 450)])
+    pieces = [line("less than one year is", 56, 130, 381), line("for three", 385, 130, 450)]
+    blocks = ocr_blocks(pieces)
     assert blocks[0].text == "less than one year is for three"
 
 
