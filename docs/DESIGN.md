@@ -1046,7 +1046,12 @@ Route selection (`resolve_target`) resolves afresh and checks the addresses it r
 includes a SHA-256 hash of canonically serialized effective policy: machine rules, the
 home/environment/constructor rules after settings precedence, and all policy defaults.
 Clients compare this hash during daemon reuse and on every service request before side
-effects, including requests from long-lived clients. Health also retains loaded file paths,
+effects, including requests from long-lived clients. A long-lived client (an MCP server
+lives as long as its session) computes the hash with the code it was started with, so a
+settings field added to a hashed section later is left out of the hash while it holds its
+default (`_LATER_FIELDS` in `config.py`, guarded by a test). Without that, an update makes
+every running client take the daemon for a foreign one and stop it on each call, which took
+the maintainer's install down on 2026-11-18. Health also retains loaded file paths,
 absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
 so it watches the client's files for later edits, even when their current rules are equal.
 A busy, unverifiable daemon is reported as unavailable. `hearth doctor` reports the daemon's

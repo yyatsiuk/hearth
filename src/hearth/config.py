@@ -188,6 +188,24 @@ class RecoverySettings(_Section):
     min_time_s: float = Field(default=20.0, ge=0, le=60)
 
 
+# Fields added to a fingerprinted section after clients began comparing fingerprints. A
+# hearth process that was started before such a field existed (an MCP server lives as long
+# as its session) computes the fingerprint without it, takes the daemon for a foreign one
+# and stops it on every call. So a later field is left out while it holds its default.
+# 2026-11-18: `public_html` took the live install down for every open session.
+_LATER_FIELDS: dict[str, frozenset[str]] = {"browser_http": frozenset({"public_html"})}
+
+
+def _fingerprinted(name: str, section: BaseModel) -> dict[str, Any]:
+    later = _LATER_FIELDS.get(name, frozenset())
+    fields = type(section).model_fields
+    return {
+        key: value
+        for key, value in section.model_dump(mode="json").items()
+        if key not in later or getattr(section, key) != fields[key].default
+    }
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="HEARTH_",
@@ -251,30 +269,30 @@ class Settings(BaseSettings):
     @property
     def policy_hash(self) -> str:
         """Fingerprint exactly the policy inputs enforced by the gate, after precedence."""
-        return policy_token(
-            {
-                "machine": [rule.model_dump(mode="json") for rule in self._machine.rules],
-                "policy": [rule.model_dump(mode="json") for rule in self.policy],
-                "defaults": self.policy_defaults.model_dump(mode="json"),
-                "explicit_bulk_defaults": sorted(
-                    self.policy_defaults.model_fields_set
-                    & {"default_min_interval_s", "default_max_concurrency"}
-                ),
-                "bulk_caps": {
-                    "concurrency": self.crawl.max_host_concurrency,
-                    "interval_s": self.crawl.min_host_interval_s,
-                },
-                # Paid-call authorization is part of daemon reuse; references contain no keys.
-                "fallback": self.fallback.model_dump(mode="json"),
-                "browser_recovery": self.browser_recovery.model_dump(mode="json"),
-                "browser_http": self.browser_http.model_dump(mode="json"),
-                "connected_browser": self.connected_browser.model_dump(mode="json"),
-                "egress": {
-                    name: route.model_dump(mode="json") for name, route in self.egress.items()
-                },
-                "routing": self.routing.model_dump(mode="json"),
-            }
-        )
+        return policy_token(self.policy_inputs())
+
+    def policy_inputs(self) -> dict[str, Any]:
+        """What the fingerprint is taken over."""
+        return {
+            "machine": [rule.model_dump(mode="json") for rule in self._machine.rules],
+            "policy": [rule.model_dump(mode="json") for rule in self.policy],
+            "defaults": self.policy_defaults.model_dump(mode="json"),
+            "explicit_bulk_defaults": sorted(
+                self.policy_defaults.model_fields_set
+                & {"default_min_interval_s", "default_max_concurrency"}
+            ),
+            "bulk_caps": {
+                "concurrency": self.crawl.max_host_concurrency,
+                "interval_s": self.crawl.min_host_interval_s,
+            },
+            # Paid-call authorization is part of daemon reuse; references contain no keys.
+            "fallback": _fingerprinted("fallback", self.fallback),
+            "browser_recovery": _fingerprinted("browser_recovery", self.browser_recovery),
+            "browser_http": _fingerprinted("browser_http", self.browser_http),
+            "connected_browser": _fingerprinted("connected_browser", self.connected_browser),
+            "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
+            "routing": _fingerprinted("routing", self.routing),
+        }
 
     def policy_files_changed(self) -> bool:
         return any(
