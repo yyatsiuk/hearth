@@ -5,6 +5,7 @@ import re
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
+from hearth.engine.email_login import has_email_code_form
 from hearth.engine.markdown import to_markdown
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
@@ -66,6 +67,8 @@ def _login_evidence(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> str | No
         ("log in", "login", "sign in")
     ):
         return "http_401"
+    if snapshot.http_status == 200 and has_email_code_form(snapshot):
+        return "email_code_form"
     return None
 
 

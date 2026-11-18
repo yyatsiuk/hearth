@@ -461,7 +461,9 @@ CDP command is exposed. The default single-page CLI/MCP scrape can perform one s
 read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`
 origin, within the remaining deadline. The public login page must end on the requested origin. Every connected document
 navigation must stay on that origin. The same extension grant and MCP opt-in apply. See [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for limits
-and the synthetic CLI/MCP signed-in acceptance test.
+and the CLI/MCP acceptance tests. A visible same-origin email-code form on a rendered
+HTTP 200 sign-in page can supply login evidence alongside password forms and HTTP 401.
+The reader uses an already granted session for the original URL and leaves the form untouched.
 
 ### Copies
 

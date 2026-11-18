@@ -24,7 +24,10 @@ allow_mcp = true  # needed only for MCP
 With the profile connected, use ordinary `hearth scrape URL` or MCP `scrape(url=...)`.
 The public reader runs first. A freshly rendered HTTP 401 with a sign-in title or
 password field, or an HTTP 200 login page with a password field, permits one read of the original
-URL with the granted session. Only list applications where a caller may open any path
+URL with the granted session. An HTTP 200 email-code login also qualifies when it has a
+recognized English sign-in title and a visible same-origin POST form containing an email
+field and a submit button such as “Request Code”. Hearth opens the requested page using the existing session.
+The form stays untouched. Only list applications where a caller may open any path
 using your session. Origin entries include scheme and non-default port, with no path,
 wildcard, or trailing slash. The default list is empty.
 
@@ -65,6 +68,11 @@ After expiry or a daemon/browser restart, start Hearth and click Connect again. 
 the install command again upgrades Hearth-owned files and preserves the extension ID.
 Reload the unpacked extension after an upgrade. `hearth browser uninstall` removes the
 native host and staged assets; remove the extension in Chrome too.
+
+In a local test with django-allauth 65.22.1 on Django 5.2.19, a signed-out read
+redirected to the stock email-code page. Before this change, both normal CLI and MCP
+reads returned the login wall. Afterward, both returned the protected note via the
+granted session. The two reads sent zero form submissions or emails. [Stock login form](https://github.com/pennersr/django-allauth/blob/65.22.1/allauth/templates/account/request_login_code.html)
 
 Setup currently supports macOS and Linux. The real-browser integration fixture has been
 run on macOS with Chrome for Testing 156; Linux has not been live-verified.
