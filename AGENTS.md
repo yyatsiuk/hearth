@@ -48,6 +48,7 @@ MCP and CLI 8, daemon 9, search 10, evals 11.
 | `crawl*.py`, `library/` | Map, crawl and the local docs mirror |
 | `output.py`, `sections.py` | Everything a calling agent reads: rendering, size budgets, outlines |
 | `mcp_server.py`, `cli.py` | The two front doors; thin, they call the daemon |
+| `unlock.py`, `passes.py`, `cli_unlock.py`, `engine/plain_window.py`, `engine/pass_use.py` | `hearth unlock`: a person passes a site's check in an ordinary Chrome window hearth does not drive, and the cookies it leaves are reused as a pass |
 | `daemon/` | The Unix-socket service that owns the browser, cache and pacing |
 | `fallback/` | Optional Firecrawl recovery and its credit ledger |
 | `evalkit/`, `evals/` | Eval runner, the cases, the accepted record, the search eval |
@@ -131,7 +132,9 @@ Each of these already cost time in this repository.
   failed whenever that folder already existed.
 - **Chrome must never take focus.** Pages open as background targets, and
   `tests/browser/test_focus.py` guards it. Run the browser suite after touching how Chrome
-  is launched or how a page is opened.
+  is launched or how a page is opened. The one exception is the ordinary Chrome window
+  `hearth unlock` opens, because the person asked for it; the test that shows it runs only
+  with `HEARTH_VISIBLE_TESTS=1`.
 - **A fake that accepts anything proves nothing.** A request body passed every test and
   was rejected by the real API. Make fakes validate what they receive, and check the real
   shape once by hand.

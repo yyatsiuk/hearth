@@ -188,6 +188,11 @@ def _head(doc: Document) -> list[str]:
     return lines
 
 
+def render_header(doc: Document) -> str:
+    """The document header alone: URL, title, route, status and warnings or the failure."""
+    return "\n".join(_head(doc))
+
+
 def render_outline_document(doc: Document, section: str | None = None) -> str:
     """Numbered headings with token sizes, so an agent reads only the section it needs."""
     lines = _head(doc)

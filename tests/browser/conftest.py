@@ -77,6 +77,16 @@ scrollY > 500 && scrollY < 2000 ? '1' : '0'})</script>""",
 }
 
 
+GATE_CHECK = """<!doctype html><title>Just a moment...</title><main><p>Checking your browser.</p>
+<button id="pass" onclick="document.cookie='fixture_clearance=ok; path=/; max-age=1800';
+location.reload()">I am a person</button></main>"""
+GATE_CONTENT = """<!doctype html><title>Gated article</title><main><h1>Gated article {path}</h1>
+<p>The content behind the check is a plain article. It has enough words to read as real
+content rather than a thin page: a person passed the check once in hearth's own window, and
+the site remembered that with a cookie which hearth now carries into its throwaway contexts.
+</p></main>"""
+
+
 class FixtureHandler(BaseHTTPRequestHandler):
     hits: ClassVar[list[str]] = []
 
@@ -166,6 +176,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"<title>Just a moment...</title><p>Checking your browser</p>")
             return
+        if path.startswith("/gate/"):
+            self._gate(path)
+            return
         if path == "/slow":
             time.sleep(0.5)
         if path == "/flow.svg":
@@ -188,6 +201,28 @@ class FixtureHandler(BaseHTTPRequestHandler):
             ARTICLE if path == "/misleading.txt" else PAGES.get(path, "<h1>Missing</h1>")
         ).encode()
         self.send_response(200 if path in PAGES or path == "/misleading.txt" else 404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        with contextlib.suppress(BrokenPipeError):
+            self.wfile.write(body)
+
+    def _gate(self, path: str) -> None:
+        """A check like Cloudflare's: a button stands in for the person passing it."""
+        passed = "fixture_clearance=ok" in self.headers.get("Cookie", "")
+        check = GATE_CHECK
+        if path.startswith("/gate/auto"):
+            # Presses its own button after a moment, as a person would, but not in a browser
+            # under automation: like a real check, it lets the ordinary window through and
+            # keeps the reader out. No test can press it: that window is not driven.
+            check += (
+                "<script>setTimeout(() => { if (!navigator.webdriver) "
+                "document.querySelector('#pass').click(); }, 400)</script>"
+            )
+        body = (GATE_CONTENT.format(path=path) if passed else check).encode()
+        self.send_response(200 if passed else 403)
+        if not passed:
+            self.send_header("cf-mitigated", "challenge")
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

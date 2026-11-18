@@ -68,7 +68,8 @@ def _save_capture(case: Case, result: ScrapeResult, root: Path) -> None:
 async def capture_cases(cases: tuple[Case, ...], root: Path | None = None) -> tuple[Document, ...]:
     root = root or paths().evals
     documents = []
-    async with Engine() as engine:
+    # Evals are reproducible: a person's stored passes never change what they read.
+    async with Engine(passes=None) as engine:
         # Deliberately serial: a small eval must not become a load test for its sources.
         for case in cases:
             with request_scope("eval"):
@@ -164,7 +165,8 @@ async def run_cases(
     directory = new_run_dir(root, label)
     results: list[CaseScore] = []
     reused: list[str] = []
-    async with Engine() as engine:
+    # Evals are reproducible: a person's stored passes never change what they read.
+    async with Engine(passes=None) as engine:
         for case in cases:
             start = time.monotonic()
             failure = None
