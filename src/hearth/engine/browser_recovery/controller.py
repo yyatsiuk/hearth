@@ -72,11 +72,12 @@ class BrowserRecovery:
         if not await self.allowed(document) or not self.enabled(options):
             return None
         seconds = self.settings.browser_recovery.timeout_s
+        reserve = 12 if self.settings.browser_recovery.profile == "persistent" else 2
         budget = current_budget.get()
         if budget is not None and options.timeout_s is None:
-            # Leave two seconds for cleanup and one for admission/queue bookkeeping.
-            budget.extend_to(seconds + 3)
-        if request_deadline(deadline) - time.monotonic() < seconds + 2:
+            # Kept cookies need time for Chrome's graceful flush, beyond normal cleanup.
+            budget.extend_to(seconds + reserve + 1)
+        if request_deadline(deadline) - time.monotonic() < seconds + reserve:
             return RecoveryRead(
                 _noted(document, "browser_recovery_skipped_deadline"), retained_original=True
             )
@@ -85,7 +86,7 @@ class BrowserRecovery:
             wait_until = (
                 None
                 if budget and budget.exclude_queue
-                else request_deadline(deadline) - (seconds + 2)
+                else request_deadline(deadline) - (seconds + reserve)
             )
             try:
                 async with asyncio.timeout_at(wait_until):
@@ -100,8 +101,8 @@ class BrowserRecovery:
             if not await self.allowed(document) or not self.enabled(options):
                 return None
             if budget is not None and options.timeout_s is None:
-                budget.extend_to(seconds + 3)
-            if request_deadline(deadline) - time.monotonic() < seconds + 2:
+                budget.extend_to(seconds + reserve + 1)
+            if request_deadline(deadline) - time.monotonic() < seconds + reserve:
                 return RecoveryRead(
                     _noted(document, "browser_recovery_skipped_deadline"), retained_original=True
                 )

@@ -405,6 +405,12 @@ deep-read do not invoke it; batch and eval require an explicit per-request opt-i
 See [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) for the guards, configuration and measured
 limitations. Open and archived copies follow this tier, then optional paid fallback.
 
+`browser_recovery.profile = "persistent"` retains only the dedicated browser's cookie
+store after successful reads. Per-host/route/browser identities and file locks prevent
+cross-route reuse and concurrent writers. Workers and caches are removed before launch
+and after shutdown; expiry, count and size bounds limit retained state. Fresh is the
+default. `hearth recovery reset` removes idle kept profiles; active readers are skipped.
+
 ### Copies
 
 A page the ladder could not read may still exist elsewhere. After the ladder (and before
@@ -979,6 +985,7 @@ note = "Use the dedicated tool for this site."
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` overrides the off-by-default recovery config; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |

@@ -19,6 +19,7 @@ fallback automatically. No separate script or service is needed.
 [browser_recovery]
 enabled = false
 timeout_s = 40
+profile = "fresh" # fresh | persistent
 ```
 
 The ordinary read starts with 30 seconds. With no explicit caller timeout, recovery
@@ -27,7 +28,7 @@ can extend that budget, up to 120 seconds of active time across all tiers. An ex
 skips when there is insufficient time for the attempt and cleanup. Queue time is
 excluded only for the existing bulk scheduling contract.
 
-The new browser has a fresh disposable profile. It removes Chrome's automation flag
+By default the new browser has a fresh disposable profile. It removes Chrome's automation flag
 and uses `AutomationControlled` disabling; the ordinary reader still announces
 automation. Initial navigation uses a small raw CDP guard, then stock Playwright reads
 the rendered page. There are no page clicks, CAPTCHA-solving service, personal cookies,
@@ -42,7 +43,42 @@ enabled and disabled reads; cached blocks do not start another browser attempt.
 Crawls and deep-search glances never use this tier. Config defaults do not enable it
 for batch or eval jobs; those require an explicit per-request selection. Recovery
 shares ordinary browser capacity and starts at most two additional Chrome processes
-concurrently. Recovery profiles are removed when the attempt finishes.
+concurrently. Fresh profiles are removed when the attempt finishes.
+
+## Keeping clearance between runs
+
+Set `[browser_recovery] profile = "persistent"` to retain the recovery browser's cookie
+store after a successful, non-thin read. CLI and MCP use this setting through the same
+engine. Each host, route configuration/credential identity, browser binary and mode gets
+separate state under `$HEARTH_HOME/chrome`. No personal browser profile is imported.
+
+Only cookies and Hearth's ownership metadata survive. Workers, caches, preferences and
+old debugging endpoints are removed before launch and after shutdown. This deliberately
+does not preserve a complete browsing profile: cached pages and background workers must
+not stand in for a newly admitted network read. Cookie files are credentials; profile
+directories are private, and their values never enter the returned document or logs.
+
+A nonblocking file lock allows one writer per profile. A busy profile uses a disposable
+one; expired or unaccepted idle profiles are reclaimed before each persistent launch.
+Profiles expire seven days after creation. At most 24 kept profiles are allocated;
+at capacity, new hosts use disposable state until expiry or reset. Each kept cookie store is capped
+at 10 MiB. A failed, blocked or thin read discards its kept profile after verified shutdown.
+No browser remains running between successful reads. After a killed owner, the next read
+of that profile verifies and stops the orphan before launch; immediate cleanup after
+SIGKILL is not promised.
+
+`meta.recovery_profile` reports `fresh`, `kept_new`, `warm`, `fresh_busy` or
+`fresh_capacity`. Warm means a retained cookie store was loaded; it does not prove the
+site accepted a clearance cookie. Fresh remains the default pending repeat-read evidence.
+Kept profiles reserve extra cleanup time for Chrome to flush its cookies.
+
+```bash
+hearth recovery reset
+```
+
+Reset deletes idle kept profiles and reports busy profiles it skipped. It is independent
+of the user-assisted `hearth unlock` / `hearth passes` store; resetting recovery profiles
+does not remove those passes.
 
 This is an experimental access improvement, not a promise of complete content. The
 earlier 24-page panel had eight useful-content gains, one control with missing passages,

@@ -18,11 +18,13 @@ class Site(ThreadingHTTPServer):
         self.tls = tls
         self.accepts = 0
         self.hits: list[tuple[str, float]] = []
+        self.requests: list[tuple[str, dict[str, str]]] = []
         self.html: dict[str, str] = {}
         self.redirects: dict[str, str] = {}
         self.javascript: dict[str, str] = {}
         self.rate_limited: set[str] = set()
         self.statuses: dict[str, int] = {}
+        self.headers: dict[str, dict[str, str]] = {}
 
     def get_request(self) -> tuple[socket.socket, tuple[str, int]]:
         connection, address = super().get_request()
@@ -45,6 +47,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         self.server.hits.append((path, time.monotonic()))
+        self.server.requests.append((path, dict(self.headers.items())))
         if path in self.server.rate_limited:
             self.send_response(429)
             self.send_header("Retry-After", "120")
@@ -72,6 +75,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(self.server.statuses.get(path, 200 if body else 404))
             self.send_header("Content-Type", "application/javascript" if script else "text/html")
             self.send_header("Content-Length", str(len(body.encode())))
+            for name, value in self.server.headers.get(path, {}).items():
+                self.send_header(name, value)
             self.end_headers()
             with suppress(BrokenPipeError, ConnectionResetError):
                 self.wfile.write(body.encode())

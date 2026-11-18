@@ -61,6 +61,7 @@ class BrowserRecoverySettings(_Section):
     # Opt-in until the larger public development and holdout comparison is accepted.
     enabled: bool = False
     timeout_s: float = Field(default=40.0, ge=5, le=90)
+    profile: Literal["fresh", "persistent"] = "fresh"
 
 
 class SettleSettings(_Section):
