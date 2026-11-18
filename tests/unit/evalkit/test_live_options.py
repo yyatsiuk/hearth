@@ -17,6 +17,10 @@ class _Stop(Exception):
 class _Engine:
     seen: ClassVar[list[ScrapeOptions]] = []
 
+    def __init__(self, *, passes: None) -> None:
+        # The runner must build its engine without a person's stored passes.
+        assert passes is None
+
     async def __aenter__(self) -> "_Engine":
         return self
 

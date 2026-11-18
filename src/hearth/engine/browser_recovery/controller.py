@@ -82,9 +82,21 @@ class BrowserRecovery:
             )
         async with AsyncExitStack() as capacity:
             # Keep the ordinary global tab limit as well as the process-specific cap.
-            with budget.queued() if budget is not None else nullcontext():
-                await capacity.enter_async_context(self.processes)
-                await capacity.enter_async_context(self.slots)
+            wait_until = (
+                None
+                if budget and budget.exclude_queue
+                else request_deadline(deadline) - (seconds + 2)
+            )
+            try:
+                async with asyncio.timeout_at(wait_until):
+                    with budget.queued() if budget is not None else nullcontext():
+                        await capacity.enter_async_context(self.processes)
+                        await capacity.enter_async_context(self.slots)
+            except TimeoutError:
+                # A busy optional tier must not consume the wall's remaining reply time.
+                return RecoveryRead(
+                    _noted(document, "browser_recovery_skipped_deadline"), retained_original=True
+                )
             if not await self.allowed(document) or not self.enabled(options):
                 return None
             if budget is not None and options.timeout_s is None:

@@ -38,7 +38,9 @@ class FakeBrowser:
         self.document = document
         self.calls: list[str] = []
 
-    async def __call__(self, url: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
+    async def __call__(
+        self, url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+    ) -> ScrapeResult:
         assert url == ISSUE, f"browser asked for {url}"
         assert deadline > 0
         self.calls.append(url)
@@ -113,7 +115,9 @@ async def test_browser_machinery_failure_reports_the_adapter_failure(
 ) -> None:
     transport = _api(lambda _: httpx.Response(403, headers=RATE_LIMITED, json={"message": "x"}))
 
-    async def broken(url: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
+    async def broken(
+        url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+    ) -> ScrapeResult:
         raise RuntimeError("Chrome launch failed")
 
     async with Engine(cache=NullCache(), gate=SchemeGate()) as engine:

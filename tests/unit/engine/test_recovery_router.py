@@ -112,7 +112,9 @@ class FakeBrowser:
         self.delay = delay or {}
         self.calls: list[str] = []
 
-    async def __call__(self, url: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
+    async def __call__(
+        self, url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+    ) -> ScrapeResult:
         # Recorded before the check: a route swallows its own failures, so an unexpected
         # read must still show up in `calls`.
         self.calls.append(url)
@@ -174,7 +176,12 @@ async def _scrape(
     timeout_s: float | None = None,
 ) -> Document:
     settings = Settings(recovery=recovery or RecoverySettings())
-    async with Engine(settings, cache=cache or NullCache(), gate=gate or PublicGate()) as engine:
+    async with Engine(
+        settings, cache=cache or NullCache(), gate=gate or PublicGate(), passes=None
+    ) as engine:
+        # These tests are about copies. Without this, a blocked result would also carry the
+        # unlock step on macOS and not on Linux; that step has its own tests (test_pass_use).
+        engine.unlock_available = False
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(services))
         monkeypatch.setattr(engine, "_browser_scrape", browser)
