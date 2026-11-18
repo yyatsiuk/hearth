@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from hearth.config import Settings
 from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser_recovery.controller import BOT_CHALLENGES
-from hearth.engine.direct import RawResource
+from hearth.engine.direct import RawResource, looks_direct
 from hearth.engine.resources import from_raw
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
@@ -33,19 +33,19 @@ class BrowserHTTP:
     def settings(self) -> Settings:
         return self.gate.settings if isinstance(self.gate, PolicyGate) else self._settings
 
-    def enabled(self, options: ScrapeOptions) -> bool:
+    def enabled(self, options: ScrapeOptions, *, public_html: bool = False) -> bool:
         if glancing.get() or not copies_allowed.get() or current_job.get() == "crawl":
             return False
         if options.browser_http is None and current_job.get() in {"batch", "eval"}:
             return False
-        return (
-            self.settings.browser_http.enabled
-            if options.browser_http is None
-            else options.browser_http
-        )
+        if options.browser_http is not None:
+            return options.browser_http
+        config = self.settings.browser_http
+        return config.public_html if public_html else config.enabled
 
-    def options(self, options: ScrapeOptions) -> ScrapeOptions:
-        return options.model_copy(update={"browser_http": self.enabled(options)})
+    def options(self, options: ScrapeOptions, url: str) -> ScrapeOptions:
+        enabled = self.enabled(options, public_html=not looks_direct(url))
+        return options.model_copy(update={"browser_http": enabled})
 
     async def allowed(self, document: Document) -> bool:
         for url in {document.url, document.final_url}:

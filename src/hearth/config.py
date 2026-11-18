@@ -66,6 +66,7 @@ class BrowserRecoverySettings(_Section):
 
 class BrowserHTTPSettings(_Section):
     enabled: bool = False
+    public_html: bool = False
     timeout_s: float = Field(default=8, ge=1, le=30)
 
 

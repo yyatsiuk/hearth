@@ -87,6 +87,34 @@ async def test_normal_scrape_reads_public_article_without_chrome_or_session_cook
 
 
 @pytest.mark.parametrize(
+    ("configured", "html_on", "file_on"),
+    [({"enabled": True}, False, True), ({"public_html": True}, True, False)],
+)
+async def test_independent_config_defaults_use_the_matching_explicit_cache_partition(
+    monkeypatch: pytest.MonkeyPatch, configured: dict[str, bool], html_on: bool, file_on: bool
+) -> None:
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(".txt"):
+            return httpx.Response(200, text="Public text file")
+        return httpx.Response(200, html=ARTICLE)
+
+    routes(monkeypatch, serve)
+    async with Engine(Settings(browser_http=configured), gate=SchemeGate(), passes=None) as engine:
+        for url, expected in ((URL, html_on), (URL + ".txt", file_on)):
+            initial = await engine.scrape(url)
+            assert initial.ok and not initial.cached
+            if url == URL:
+                assert (initial.meta.get("html_source") == "http") == html_on
+            same = await engine.scrape(url, ScrapeOptions(browser_http=expected))
+            different = await engine.scrape(url, ScrapeOptions(browser_http=not expected))
+            assert same.cached and not different.cached
+            assert (await engine.scrape(url)).cached
+            if url == URL:
+                assert (different.meta.get("html_source") == "http") != html_on
+        assert engine._browser_http.enabled(ScrapeOptions()) == file_on
+
+
+@pytest.mark.parametrize(
     ("status", "headers", "expected"),
     [
         (401, {}, "login_wall"),

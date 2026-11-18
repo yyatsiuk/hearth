@@ -184,7 +184,7 @@ class Engine:
         options = await self._fallback.options(url, options)
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
-        cache_options = self._browser_http.options(self._recovery.options(options))
+        cache_options = self._browser_http.options(self._recovery.options(options), url)
         cached = await self.cache.get(url, cache_options) if reuse else None
         if cached and passable(cached) and await self.passes.newer_than(url, cached.fetched_at):
             cached = None  # the cached block predates a pass for this site; read with it
@@ -231,7 +231,7 @@ class Engine:
         # A glance can hold less than the page; the next scrape must read the page itself.
         if not options.screenshots and not glancing.get():
             await self.cache.put(
-                url, self._browser_http.options(self._recovery.options(options)), document
+                url, self._browser_http.options(self._recovery.options(options), url), document
             )
         document = self._hint(document, url, retry_on_block)
         # The original blocked snapshot/raw input cannot replay provider Markdown.

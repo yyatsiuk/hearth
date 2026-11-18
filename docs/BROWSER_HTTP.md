@@ -1,12 +1,12 @@
 # HTTP reading for public HTML and typed files
 
 Enable HTTP reading for one CLI or MCP scrape with `hearth scrape URL --browser-http`
-or `browser_http=true`. To enable it for ordinary scrapes by default, set the following
-in Hearth's config.
+or `browser_http=true`. For automatic use on ordinary HTML, set `public_html` in
+Hearth's config. The existing `enabled` key controls typed files independently.
 
 ```toml
 [browser_http]
-enabled = true
+public_html = true
 timeout_s = 8
 ```
 

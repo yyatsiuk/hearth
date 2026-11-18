@@ -400,7 +400,7 @@ an extension or a browser download works too:
 ### Optional HTTP reading
 
 For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, or
-`[browser_http] enabled = true` tries an identified HTTP GET before opening Chrome.
+`[browser_http] public_html = true` tries an identified HTTP GET before opening Chrome.
 Site adapters and file readers retain priority. The request uses the guarded direct
 client, advertises HTML, and accepts HTTP/2 where the server negotiates it.
 A self-contained page can return Markdown with tier `direct` and
