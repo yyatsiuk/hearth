@@ -248,6 +248,8 @@ class Settings(BaseSettings):
                 },
                 # Paid-call authorization is part of daemon reuse; references contain no keys.
                 "fallback": self.fallback.model_dump(mode="json"),
+                "browser_recovery": self.browser_recovery.model_dump(mode="json"),
+                "browser_http": self.browser_http.model_dump(mode="json"),
                 "egress": {
                     name: route.model_dump(mode="json") for name, route in self.egress.items()
                 },

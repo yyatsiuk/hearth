@@ -12,6 +12,12 @@ from hearth.models import ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 
+def test_experimental_settings_change_daemon_identity():
+    baseline = Settings().policy_hash
+    assert Settings(browser_http={"enabled": True}).policy_hash != baseline
+    assert Settings(browser_recovery={"enabled": True}).policy_hash != baseline
+
+
 async def test_missing_extra_preserves_warning_on_browser_result(monkeypatch):
     url = "https://example-forum.com/file.pdf"
     source = RawResource(
