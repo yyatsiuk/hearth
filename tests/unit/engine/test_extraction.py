@@ -228,7 +228,7 @@ def test_short_duplicate_faq_does_not_leave_an_empty_tab_panel_heading() -> None
 
 def test_svg_sprite_definitions_do_not_become_diagram_labels() -> None:
     symbols = tuple(n("symbol", "", n("title", name)) for name in ("Add", "Save", "Delete"))
-    sprite = n("svg", "", *symbols)
+    sprite = n("svg", "", Node(tag="#comment", text="Icons"), *symbols)
     hidden_sprite = replace(sprite, styles={"visibility": "hidden", "opacity": "0"})
     # A visible group can override visibility inherited from the outer SVG.
     labels = n("g", "", *(n("text", label) for label in ("Ingress", "Queue", "Worker")))

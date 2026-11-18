@@ -216,7 +216,17 @@ def _content_flow(node: Node, snapshot: PageSnapshot) -> bool:
 # A diagram is an SVG large enough to read with several labels; icons and logos are not.
 _DIAGRAM_MIN = (200.0, 100.0)
 _DIAGRAM_LABELS = 3
-_SVG_NON_RENDERING = {"#text", "defs", "symbol", "title", "desc", "metadata", "style", "script"}
+_SVG_NON_RENDERING = {
+    "#comment",
+    "#text",
+    "defs",
+    "symbol",
+    "title",
+    "desc",
+    "metadata",
+    "style",
+    "script",
+}
 
 
 def _diagram(node: Node) -> Node | None:
