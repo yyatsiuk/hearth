@@ -787,6 +787,17 @@ class Node:
 A snapshot also records the URL, final URL, HTTP status, response headers, title,
 viewport and scroll size. It serialises to JSON (zstd-compressed on disk).
 
+The snapshot reply is read from Playwright's implementation object (`engine/cdp_reply.py`),
+not through the async API's `CDPSession.send`. That method passes every reply through a
+wrapper that rebuilds each dict and list in Python on the event loop; a CDP reply is plain
+JSON, so the pass only copies it. Measured on 2026-11-18 with real Chrome: 0.10 s for a
+2.4 MB snapshot, 0.23 s for 7.9 MB, 1.3 s for 24 MB on a quiet machine, and loop stalls of
+up to 2.8 s in a local load run at load average 40-47, during which the daemon answered
+nothing. The stalls also expired five 2 s context closes at once, and each expiry aborts
+the shared Chrome with every read in it. A test against the real wrapper pins the
+Playwright behaviour this relies on; without the implementation object the public method
+is used.
+
 DOMSnapshot omits styles for subtrees whose layout is deferred by
 `content-visibility: auto`. Their hidden descendants are recovered with
 `DOM.getNodesForSubtreeByStyle` per deferred root and `DOM.describeNode` per match. These
