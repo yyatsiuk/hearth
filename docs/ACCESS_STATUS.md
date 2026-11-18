@@ -11,7 +11,7 @@ is enabled or proven to improve every site.
 | Recovery cookies retained between runs | [PR15](https://github.com/yyatsiuk/hearth/pull/15) | Dedicated bounded profiles, one writer, expiry/reset and crash recovery. Real-browser tests prove cookie reuse and fresh content; additional live clearance benefit is unmeasured. Fresh remains the default. |
 | Browser-like HTTP/TLS using curl_cffi | [PR16](https://github.com/yyatsiuk/hearth/pull/16) | Optional typed-document recovery through the existing relay and parsers. Functional CLI/MCP tests pass; tiny public pilot found no gain. Off by default. |
 | Read through a granted signed-in browser | [PR17](https://github.com/yyatsiuk/hearth/pull/17) | Explicit single-page CLI/MCP reader. Installed-wheel fixture proves the native host/extension/authenticated JavaScript path. Automatic CLI/MCP login fallback additionally verified on stock Django admin 5.2.19, served locally with a disposable account. External account and subscription coverage is untested. |
-| Paid hosted fallback | Existing [Firecrawl integration](CONFIGURATION.md) | Opt-in, blocked-only, monthly budget and credit ledger; runs after local/copy recovery. No second provider was added. Cost per recovered page on the new residue remains unmeasured. |
+| Paid hosted fallback | [Firecrawl integration](CONFIGURATION.md) | Opt-in after local and copy recovery, with a monthly budget. Stats and doctor show credits per recovered read for tracked calls. |
 
 ## Use the shipped features
 
@@ -61,8 +61,11 @@ a Gutenberg capture is rate-limited. The accepted record was not rewritten.
   clearance improvement.
 - The driver/inspection comparison is closed; no Patchright adoption, new delay
   setting or custom replacement driver is supported by the current evidence.
-- No new paid-browser account, declared-agent registration or paid-access enrollment
-  was created. Existing Firecrawl fallback remains separately configured and budgeted;
-  its cost per recovered page on this new residue has not been measured.
+- Firecrawl's monthly cost per recovered read is available in `hearth stats` and
+  `hearth doctor`. The 119 archived Firecrawl benchmark responses lack billing
+  metadata and cover none of the 881 URLs in the blocked-page benchmark. A
+  real-world cost per recovery for the remaining blocked pages requires
+  paired reads with recorded charges. Declared-agent registration and paid-access
+  enrollment remain open.
 - No default-on promotion or held-out confirmation followed the missed development
   gain threshold.

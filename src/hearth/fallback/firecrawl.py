@@ -251,11 +251,13 @@ class FirecrawlClient:
             timeout_s, exclude_queue=bool(budget and budget.exclude_queue)
         )
 
-        def sending(updated: CreditReservation, dispatched: bool) -> None:
+        def sending(updated: CreditReservation, dispatched: bool | None) -> None:
             nonlocal reported, sent, reservation
             reservation = updated
-            if dispatched:
-                reported, sent = None, True
+            if dispatched is not False:
+                reported = None
+            if dispatched is True:
+                sent = True
 
         try:
             async with provider_budget:
@@ -279,21 +281,21 @@ class FirecrawlClient:
             reported, sent = 0, False
             result = _failed(document, "credit cap reached or credit accounting unavailable.")
         except CreditLedgerError:
-            reason = (
+            result = _failed(
+                document,
                 "credit accounting unavailable; request usage is unknown."
-                if sent
-                else "credit accounting unavailable; no provider request sent."
+                if sent or reported is None
+                else "credit accounting unavailable; no provider request sent.",
             )
-            result = _failed(document, reason)
         except _PeerRefused:
             result = _failed(document, "connected API peer was refused; credit usage is unknown.")
         except (TimeoutError, httpx.TimeoutException):
-            reason = (
+            result = _failed(
+                document,
                 "request timeout; no document recovered."
-                if sent
-                else "policy timeout; no provider request sent."
+                if sent or reported is None
+                else "policy timeout; no provider request sent.",
             )
-            result = _failed(document, reason)
         except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
             result = _failed(document, "HTTP request failed; no document recovered.")
         except _ResponseRefused:
@@ -301,9 +303,14 @@ class FirecrawlClient:
                 document, "response exceeded decoding limits; credit usage is unknown."
             )
         finally:
-            result = await self._finish(result, reservation, reported)
-        if sent and reported is None:
-            result = await self._reconcile(result, reservation, before, key, admit)
+            recovered = (
+                (result.ok and result.tier == "fallback" and bool(result.markdown.strip()))
+                if sent
+                else None
+            )
+            result = await self._finish(result, reservation, reported, recovered)
+        if reported is None:
+            result = await self._reconcile(result, reservation, before, key, admit, recovered)
         return result.model_copy(
             update={
                 "diagnostics": result.diagnostics.model_copy(
@@ -323,6 +330,7 @@ class FirecrawlClient:
         before: Balance | None,
         key: SecretStr,
         admit: Callable[[], Awaitable[bool]] | None,
+        recovered: bool | None,
     ) -> Document:
         after = (
             await read_balance(
@@ -340,16 +348,25 @@ class FirecrawlClient:
         if reconciled is None:
             return _failed(document, "unknown credit usage; reservation counts toward cap.")
         try:
-            await self.ledger.finish(reservation, max(reservation.credits, reconciled))
+            await self.ledger.finish(
+                reservation,
+                max(reservation.credits, reconciled),
+                recovered=recovered,
+                attributed=False,
+            )
         except CreditLedgerError:
             return _failed(document, "credit accounting could not be finalized.")
         return _failed(document, "credit usage reconciled from team balance delta.")
 
     async def _finish(
-        self, document: Document, reservation: CreditReservation, reported: int | None
+        self,
+        document: Document,
+        reservation: CreditReservation,
+        reported: int | None,
+        recovered: bool | None,
     ) -> Document:
         try:
-            await self.ledger.finish(reservation, reported)
+            await self.ledger.finish(reservation, reported, recovered=recovered)
         except CreditLedgerError:
             logger.warning("Firecrawl credit accounting could not be finalized")
             return _failed(document, "credit accounting could not be finalized.")
@@ -361,7 +378,7 @@ class FirecrawlClient:
         key: SecretStr,
         timeout_s: float,
         admit: Callable[[], Awaitable[bool]] | None,
-        sending: Callable[[CreditReservation, bool], None],
+        sending: Callable[[CreditReservation, bool | None], None],
         reservation: CreditReservation,
     ) -> tuple[int, bytes]:
         manager = (
@@ -384,7 +401,7 @@ class FirecrawlClient:
         key: SecretStr,
         timeout_s: float,
         admit: Callable[[], Awaitable[bool]] | None,
-        sending: Callable[[CreditReservation, bool], None],
+        sending: Callable[[CreditReservation, bool | None], None],
         dispatch: CreditDispatch,
         lease: DispatchLease | None,
     ) -> tuple[int, bytes]:
@@ -403,10 +420,11 @@ class FirecrawlClient:
                 await lease.acknowledge()
 
         traced = False
+        writing_https_post = False
         authorized = await authorize()
 
         async def trace(event: str, info: dict[str, object]) -> None:
-            nonlocal traced, authorized
+            nonlocal traced, authorized, writing_https_post
             traced = True
             if event in {
                 "http11.send_request_headers.started",
@@ -414,12 +432,26 @@ class FirecrawlClient:
             }:
                 # A slow connection can cross UTC month or outlive another call's billing.
                 authorized = await authorize()
-                sending(authorized, True)
+                sending(authorized, None)  # A partial write can cost credits.
             elif event in {
                 "http11.send_request_headers.complete",
                 "http2.send_request_headers.complete",
             }:
+                sending(authorized, True)
                 await acknowledge()
+            elif event in {"http11.send_request_body.started", "http2.send_request_body.started"}:
+                request = info.get("request")
+                writing_https_post = (
+                    getattr(request, "method", None) == b"POST"
+                    and getattr(getattr(request, "url", None), "scheme", None) == b"https"
+                )
+            elif writing_https_post and event in {
+                "http11.send_request_body.complete",
+                "http2.send_request_body.complete",
+            }:
+                # A tunneled HTTPS POST was written to the origin. CONNECT and the local
+                # HTTP relay use separate requests; pacing still waits for the response.
+                sending(authorized, True)
 
         try:
             async with self._http.stream(
@@ -447,8 +479,8 @@ class FirecrawlClient:
                 return response.status_code, await _read_response(response)
         except BaseException:
             if not traced:
-                # An opaque injected transport cannot prove that a failed attempt was unsent.
-                sending(authorized, True)
+                # Potential charge, but an opaque failure provides no evidence of dispatch.
+                sending(authorized, None)
             raise
 
     def _check_peer(self, response: httpx.Response) -> None:

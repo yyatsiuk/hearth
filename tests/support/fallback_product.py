@@ -127,6 +127,9 @@ def check_accounting(
     result = command(home, env, "stats-fallback", "stats")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Firecrawl: 2 credits used" in result.stdout and "0 reserved; cap 2" in result.stdout
+    assert "2 of 2 tracked reads recovered (2 settled credits, 1.00 credits per recovery)" in (
+        result.stdout
+    )
     usage = asyncio.run(CreditLedger(home / "cache.db").usage())
     assert (usage.used, usage.reserved, usage.uncertain, usage.calls) == (2, 0, 0, 2), usage
     logger.info("PASS fallback accounting: 2 credits / cap 2; provider start gap=%.6fs", gap)
