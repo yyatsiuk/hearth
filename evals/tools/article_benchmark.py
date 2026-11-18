@@ -5,12 +5,15 @@ import asyncio
 import gzip
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 from playwright.async_api import Browser, Route, async_playwright
 
+from hearth.engine.direct import RawResource
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import capture
+from hearth.engine.static_html import read_html
 from hearth.evalkit.normalization import strip_links
 from hearth.models import ScrapeOptions
 
@@ -52,12 +55,15 @@ async def extract(browser: Browser, html: bytes, url: str) -> str:
         await context.close()
 
 
-async def export(dataset: Path, chrome: Path | None, output: Path, version: str) -> None:
+async def export(
+    dataset: Path, chrome: Path | None, output: Path, version: str, public_html: bool = False
+) -> None:
     references = json.loads((dataset / "ground-truth.json").read_text())
     html_ids = {p.name.removesuffix(".html.gz") for p in (dataset / "html").glob("*.html.gz")}
     if html_ids != references.keys() or not all(re.fullmatch("[0-9a-f]{64}", i) for i in html_ids):
         raise ValueError("HTML IDs must match all ground-truth IDs")
     predictions = {}
+    direct_reads = refusals = 0
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=chrome, headless=True)
         print(
@@ -66,8 +72,29 @@ async def export(dataset: Path, chrome: Path | None, output: Path, version: str)
         for item in sorted(html_ids):
             url = references[item]["url"]
             html = gzip.decompress((dataset / "html" / f"{item}.html.gz").read_bytes())
+            if public_html:
+                raw = RawResource(
+                    url,
+                    url,
+                    200,
+                    {"content-type": "text/html; charset=utf-8"},
+                    html,
+                    datetime.fromtimestamp(0, UTC),
+                )
+                document = read_html(raw, ScrapeOptions())
+                if document is not None:
+                    predictions[item] = {"articleBody": strip_links(document.markdown)}
+                    if document.ok:
+                        direct_reads += 1
+                    else:
+                        refusals += 1
+                    continue
             predictions[item] = {"articleBody": await extract(browser, html, url)}
         await browser.close()
+    if public_html:
+        print(
+            f"Direct HTML {direct_reads}, refusals {refusals}, rendered {len(html_ids) - direct_reads - refusals}."
+        )
     output.write_text(json.dumps({"version": version, "output": predictions}, ensure_ascii=False))
     print(
         f"Exported {len(predictions)} articles, {sum(bool(p['articleBody']) for p in predictions.values())} nonempty."
@@ -84,8 +111,13 @@ def main() -> None:
     parser.add_argument(
         "--chrome", type=Path, help="Chrome executable (defaults to Playwright Chromium)"
     )
+    parser.add_argument(
+        "--public-html",
+        action="store_true",
+        help="Try the identified HTTP reader on each archived 200 response before rendering.",
+    )
     args = parser.parse_args()
-    asyncio.run(export(args.dataset, args.chrome, args.out, args.version))
+    asyncio.run(export(args.dataset, args.chrome, args.out, args.version, args.public_html))
 
 
 if __name__ == "__main__":

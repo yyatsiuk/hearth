@@ -12,8 +12,9 @@ from pydantic import BaseModel, ConfigDict
 from hearth.config import paths
 from hearth.engine import Engine
 from hearth.engine.adapters.capture import AdapterCapture
-from hearth.engine.direct import RawResource
+from hearth.engine.direct import RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
+from hearth.engine.public_html_http import read_response
 from hearth.engine.resources import from_raw
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot import PageSnapshot
@@ -44,20 +45,16 @@ def _save_capture(case: Case, result: ScrapeResult, root: Path) -> None:
     snapshots = root / "snapshots"
     snapshots.mkdir(parents=True, exist_ok=True)
     doc = result.document
-    kind = (
-        "adapter"
-        if result.adapter
-        else "snapshot"
-        if result.snapshot
-        else "raw"
-        if result.raw
-        else "document"
-    )
-    if result.snapshot:
-        result.snapshot.save(snapshots / f"{case.id}.json.zst")
+    kind = "document"
     if result.raw:
+        kind = "public_http" if doc.meta.get("public_http") == "true" else "raw"
         result.raw.save(root / "raw" / case.id)
+    if result.snapshot:
+        # A rendered HTTP response can carry both its source and its layout.
+        kind = "snapshot"
+        result.snapshot.save(snapshots / f"{case.id}.json.zst")
     if result.adapter:
+        kind = "adapter"
         result.adapter.save(root / "raw" / case.id)
     (snapshots / f"{case.id}.document.json").write_text(doc.model_dump_json(indent=2))
     (snapshots / f"{case.id}.capture.json").write_text(
@@ -65,7 +62,21 @@ def _save_capture(case: Case, result: ScrapeResult, root: Path) -> None:
     )
 
 
-async def capture_cases(cases: tuple[Case, ...], root: Path | None = None) -> tuple[Document, ...]:
+def _live_options(case: Case, public_html: bool) -> ScrapeOptions:
+    if not public_html:
+        return LIVE_OPTIONS
+    return LIVE_OPTIONS.model_copy(
+        update={
+            "browser_http": not looks_direct(case.url),
+            "browser": "public",
+            "browser_recovery": False,
+        }
+    )
+
+
+async def capture_cases(
+    cases: tuple[Case, ...], root: Path | None = None, *, public_html: bool = False
+) -> tuple[Document, ...]:
     root = root or paths().evals
     documents = []
     # Evals are reproducible: a person's stored passes never change what they read.
@@ -73,7 +84,9 @@ async def capture_cases(cases: tuple[Case, ...], root: Path | None = None) -> tu
         # Deliberately serial: a small eval must not become a load test for its sources.
         for case in cases:
             with request_scope("eval"):
-                result = await engine.scrape_with_artifact(case.url, LIVE_OPTIONS)
+                result = await engine.scrape_with_artifact(
+                    case.url, _live_options(case, public_html)
+                )
             await asyncio.to_thread(_save_capture, case, result, root)
             documents.append(result.document)
     return tuple(documents)
@@ -89,6 +102,11 @@ def replay(case: Case, root: Path) -> Document:
         document = from_snapshot(
             PageSnapshot.load(directory / f"{case.id}.json.zst"), ScrapeOptions()
         )
+    elif manifest["kind"] == "public_http":
+        html_document = read_response(RawResource.load(root / "raw" / case.id), ScrapeOptions())
+        if html_document is None:
+            raise ValueError("The static HTML reader now requires a rendered snapshot")
+        document = html_document
     elif manifest["kind"] == "raw":
         raw_document = from_raw(RawResource.load(root / "raw" / case.id))
         if raw_document is None:
@@ -160,6 +178,7 @@ async def run_cases(
     label: str,
     root: Path | None = None,
     reuse_blocked: bool = False,
+    public_html: bool = False,
 ) -> tuple[Run, Path]:
     root = root or paths().evals
     directory = new_run_dir(root, label)
@@ -180,7 +199,9 @@ async def run_cases(
                     reused.append(case.id)
                 else:
                     with request_scope("eval"):
-                        result = await engine.scrape_with_artifact(case.url, LIVE_OPTIONS)
+                        result = await engine.scrape_with_artifact(
+                            case.url, _live_options(case, public_html)
+                        )
                     # Keep the exact live inputs for reproducible follow-up offline scoring.
                     await asyncio.to_thread(_save_capture, case, result, root)
                     doc = result.document
