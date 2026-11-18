@@ -24,6 +24,8 @@ class Observation(Frozen):
     fingerprint: str
     capture_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     status: Status | None = None
+    url_in_metadata: bool | None = None
+    failed_structure_indices: str | None = None
     exact_status: bool | None = None
     returned: bool | None = None
     full_pass: bool | None = None
@@ -34,8 +36,15 @@ class Observation(Frozen):
 
     @model_validator(mode="after")
     def check_observation(self) -> "Observation":
-        required = (self.capture_sha256, self.returned, self.full_pass, self.exact_status)
-        metrics = (self.recall, self.structure, self.noise, self.ms)
+        required = (self.capture_sha256, self.returned, self.url_in_metadata, self.exact_status)
+        metrics = (
+            self.recall,
+            self.structure,
+            self.noise,
+            self.ms,
+            self.full_pass,
+            self.failed_structure_indices,
+        )
         if self.status is None and any(value is not None for value in required + metrics):
             raise ValueError("Unobserved case has scores")
         if self.status is not None and any(value is None for value in required):
@@ -65,7 +74,7 @@ def observe(case: Case, name: str, directory: Path) -> Observation:
     raw_body = body.read_bytes() if body.is_file() else b""
     result = score(
         case,
-        raw_body.decode(),
+        raw_body.decode("utf-8-sig"),
         status=meta.status,
         block_kind=meta.block_kind or (meta.block.kind if meta.block else None),
         error=meta.execution_failure or (meta.error if case.expect != "error" else None),
@@ -77,7 +86,9 @@ def observe(case: Case, name: str, directory: Path) -> Observation:
         status=result.status,
         exact_status=result.status_ok,
         returned=result.returned,
-        full_pass=result.passed,
+        full_pass=result.passed if case.expect == "ok" else None,
+        url_in_metadata="url" in data,
+        failed_structure_indices="|".join(result.failed_structure) or None,
         recall=result.recall if result.recall_defined else None,
         structure=result.structure if result.structure_defined else None,
         noise=result.noise if result.noise_defined else None,
@@ -129,6 +140,12 @@ def group_scores(cases: Sequence[Case], scores: Sequence[Observation]) -> Groups
             or index[s.case_id].fingerprint != s.fingerprint
         ):
             raise ValueError(f"Duplicate, unknown or changed case: {s.reader}/{s.case_id}")
+        case = index[s.case_id]
+        if s.status is not None and (
+            (s.full_pass is not None) != (case.expect == "ok")
+            or (s.recall is not None) != bool(case.needles)
+        ):
+            raise ValueError(f"Incomplete or inapplicable scores: {s.reader}/{s.case_id}")
         group[s.case_id] = s
     if len(groups) < 2 or any(g.keys() != index.keys() for g in groups.values()):
         raise ValueError(
@@ -183,14 +200,25 @@ def report(cases: Sequence[Case], scores: Sequence[Observation], skip: set[str])
             "",
             "Exact matches include the expected block subtype when specified. API wrappers differ in the detail they preserve.",
             "",
-            *header("Reader", "Exact status", "Nonempty output"),
+            *header(
+                "Reader",
+                "Label alone",
+                "Label and subtype",
+                "Nonempty output",
+                "Label and subtype / all observed alternatives",
+            ),
         ]
         for name, group in groups.items():
+            observed = [
+                group[c.id] for c in eligible if c.expect != "ok" and group[c.id].status is not None
+            ]
             lines.append(
                 line(
                     name,
+                    f"{sum(group[i].status == index[i].expect for i in negative)}/{len(negative)}",
                     f"{sum(bool(group[i].exact_status) for i in negative)}/{len(negative)}",
                     f"{sum(bool(group[i].returned) for i in negative)}/{len(negative)}",
+                    f"{sum(bool(r.exact_status) for r in observed)}/{len(observed)}",
                 )
             )
     lines += timing_table(groups, positive)
@@ -207,6 +235,7 @@ def extraction_tables(groups: Groups, positive: list[str], eligible: list[Case])
         *header(
             "Reader",
             "Nonempty",
+            "All passages and OK status",
             "Full pass",
             "Passage recall",
             "Structure retained",
@@ -219,6 +248,7 @@ def extraction_tables(groups: Groups, positive: list[str], eligible: list[Case])
             line(
                 name,
                 f"{sum(bool(r.returned) for r in rows)}/{len(rows)}",
+                f"{sum(r.status == 'ok' and r.recall == 1 for r in rows)}/{len(rows)}",
                 f"{sum(bool(r.full_pass) for r in rows)}/{len(rows)}",
                 pct(r.recall for r in rows),
                 pct(r.structure for r in rows),
@@ -243,7 +273,7 @@ def extraction_tables(groups: Groups, positive: list[str], eligible: list[Case])
     ref = next(iter(groups))
     lines += [
         "",
-        "## Paired full passes on shared expected reads",
+        "## Paired full passes on all expected reads observed by each pair",
         "",
         *header(
             "Reader pair", "First alone passed", "Both passed", "Both failed", "Second alone passed"
@@ -251,7 +281,13 @@ def extraction_tables(groups: Groups, positive: list[str], eligible: list[Case])
     ]
     for name, group in groups.items():
         if name != ref:
-            pairs = [(groups[ref][i].full_pass, group[i].full_pass) for i in positive]
+            pairs = [
+                (groups[ref][c.id].full_pass, group[c.id].full_pass)
+                for c in eligible
+                if c.expect == "ok"
+                and groups[ref][c.id].status is not None
+                and group[c.id].status is not None
+            ]
             lines.append(
                 line(
                     f"{ref} / {name}",
@@ -290,17 +326,30 @@ def timing_table(groups: Groups, positive: list[str]) -> list[str]:
         "",
         "Only shared expected reads timed by every reader enter this table. Recorded failures are included. Client boundaries and capture dates differ. Archive cache states were uncontrolled.",
         "",
-        *header("Reader", "Timed cases", "Median ms", "p90 ms (nearest rank)"),
+        *header(
+            "Reader",
+            "Timed cases",
+            "Empty outputs",
+            "Median ms",
+            "p90 ms (nearest rank)",
+            "All readers passed (n)",
+            "Median ms on shared passes",
+        ),
     ]
     timed = [i for i in positive if all(g[i].ms is not None for g in groups.values())]
+    clean = [i for i in timed if all(g[i].full_pass for g in groups.values())]
     for name, group in groups.items():
+        clean_times = [t for i in clean if (t := group[i].ms) is not None]
         durations = sorted(t for i in timed if (t := group[i].ms) is not None)
         lines.append(
             line(
                 name,
                 len(durations),
+                sum(not group[i].returned for i in timed),
                 f"{median(durations):g}" if durations else "—",
                 durations[ceil(0.9 * len(durations)) - 1] if durations else "—",
+                len(clean_times),
+                f"{median(clean_times):g}" if clean_times else "—",
             )
         )
     return lines
