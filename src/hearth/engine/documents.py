@@ -6,7 +6,7 @@ from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
 from hearth.engine.markdown import to_markdown
-from hearth.engine.snapshot import PageSnapshot, walk
+from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
 
@@ -47,6 +47,28 @@ def metadata(snapshot: PageSnapshot) -> dict[str, str]:
     return meta
 
 
+def _login_evidence(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> str | None:
+    headers = snapshot.headers
+    if snapshot.http_status not in {200, 401} or "www-authenticate" in headers:
+        return None
+    if "retry-after" in headers or any(
+        key.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-"))
+        and key.endswith("remaining")
+        and value.strip() == "0"
+        for key, value in headers.items()
+    ):
+        return None
+    if any(
+        node.tag == "input" and node.attrs.get("type", "").lower() == "password" for node in nodes
+    ):
+        return "password_form"
+    if snapshot.http_status == 401 and snapshot.title.lower().startswith(
+        ("log in", "login", "sign in")
+    ):
+        return "http_401"
+    return None
+
+
 def from_snapshot(
     snapshot: PageSnapshot, options: ScrapeOptions, settle_ms: int | None = None
 ) -> Document:
@@ -76,6 +98,9 @@ def from_snapshot(
     )
     if verdict.status != "ok":
         markdown = ""
+    meta = metadata(snapshot)
+    if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, nodes)):
+        meta["login_evidence"] = evidence
     return Document(
         url=snapshot.url,
         final_url=snapshot.final_url,
@@ -85,7 +110,7 @@ def from_snapshot(
         http_status=snapshot.http_status,
         markdown=markdown,
         links=result.links,
-        meta=metadata(snapshot),
+        meta=meta,
         stats=stats(markdown, result.links).model_copy(update={"words": words}),
         fetched_at=snapshot.captured_at,
         diagnostics=Diagnostics(

@@ -36,6 +36,8 @@ def hearth_command(path: str) -> str:
             "--fresh",
             "--no-fallback",
             "--no-browser-recovery",
+            "--browser",
+            "public",
             "--json",
         ]
     )

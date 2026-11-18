@@ -824,4 +824,5 @@ def test_baseline_command_disables_configured_browser_recovery():
     argv = reader.command_argv(reader.hearth_command("/example/bin/hearth"), "https://example.org/")
     assert argv[0] == "/example/bin/hearth"
     assert "--no-browser-recovery" in argv
+    assert argv[argv.index("--browser") + 1] == "public"
     assert all(not arg.startswith("HEARTH_") for arg in argv)

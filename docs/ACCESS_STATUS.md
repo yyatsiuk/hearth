@@ -10,7 +10,7 @@ is enabled or proven to improve every site.
 | Reproducible blocked-page benchmark | [PR14](https://github.com/yyatsiuk/hearth/pull/14) | Frozen readers, separate baselines, durable attempts, rate-limit stops and paired scoring. Larger run: 48 hosts, 143 calls. |
 | Recovery cookies retained between runs | [PR15](https://github.com/yyatsiuk/hearth/pull/15) | Dedicated bounded profiles, one writer, expiry/reset and crash recovery. Real-browser tests prove cookie reuse and fresh content; additional live clearance benefit is unmeasured. Fresh remains the default. |
 | Browser-like HTTP/TLS using curl_cffi | [PR16](https://github.com/yyatsiuk/hearth/pull/16) | Optional typed-document recovery through the existing relay and parsers. Functional CLI/MCP tests pass; tiny public pilot found no gain. Off by default. |
-| Read through a granted signed-in browser | [PR17](https://github.com/yyatsiuk/hearth/pull/17) | Explicit single-page CLI/MCP reader. Installed-wheel fixture proves the native host/extension/authenticated JavaScript path. No personal browser installed or account read; real-app coverage is unproven. |
+| Read through a granted signed-in browser | [PR17](https://github.com/yyatsiuk/hearth/pull/17) | Explicit single-page CLI/MCP reader. Installed-wheel fixture proves the native host/extension/authenticated JavaScript path. Automatic CLI/MCP login fallback additionally verified on stock Django admin 5.2.19, served locally with a disposable account. External account and subscription coverage is untested. |
 | Paid hosted fallback | Existing [Firecrawl integration](CONFIGURATION.md) | Opt-in, blocked-only, monthly budget and credit ledger; runs after local/copy recovery. No second provider was added. Cost per recovered page on the new residue remains unmeasured. |
 
 ## Use the shipped features
@@ -24,7 +24,8 @@ is enabled or proven to improve every site.
 - Existing session: install and grant the extension, then
   `hearth scrape URL --browser connected`. MCP additionally requires
   `[connected_browser] allow_mcp = true`. See [connected browser](CONNECTED_BROWSER.md).
-  This never becomes an automatic public-to-personal-browser fallback.
+  For automatic login fallback on ordinary single-page scrapes, also add the application
+  origin to `connected_browser.login_fallback_origins`. The default list is empty.
 
 ## Evaluation
 
@@ -54,7 +55,7 @@ a Gutenberg capture is rate-limited. The accepted record was not rewritten.
 ## Pending or conditional
 
 - Reddit credentials remain pending at the owner's request.
-- Real signed-in application/subscription coverage and branded-Chrome/Linux setup
+- External signed-in application/subscription coverage and branded-Chrome/Linux setup
   have not been established; personal-account cases require the operator's own grants.
 - Recovery profile persistence has local mechanism evidence, not a measured public
   clearance improvement.

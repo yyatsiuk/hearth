@@ -6,9 +6,42 @@ the document, closes its tab, and sends the snapshot through Hearth's existing e
 The MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
 
-This is an explicit reader, not an automatic fallback. Installations start disconnected;
+Installations start disconnected. By default, reads through a profile require an explicit request;
 the person using the browser chooses each exact site origin and clicks Connect. A site
 may still present a login or human-verification challenge. Hearth does not click it.
+
+## Automatic fallback for a signed-in application
+
+After installing the extension, add the application origin to your Hearth configuration
+and grant that same origin in the extension. For example:
+
+```toml
+[connected_browser]
+login_fallback_origins = ["https://docs.example.com"]
+allow_mcp = true  # needed only for MCP
+```
+
+With the profile connected, use ordinary `hearth scrape URL` or MCP `scrape(url=...)`.
+The public reader runs first. A freshly rendered HTTP 401 with a sign-in title or
+password field, or an HTTP 200 login page with a password field, permits one read of the original
+URL with the granted session. Only list applications where a caller may open any path
+using your session. Origin entries include scheme and non-default port, with no path,
+wildcard, or trailing slash. The default list is empty.
+
+Fallback document navigations stay on the original origin, even if you granted another
+origin. Rate limits, host policy and `retry_on_block=false` stop automatic reads. The
+connected attempt shares the ordinary scrape's deadline. Successful reads carry the
+`connected_browser` tier and `connected_login_fallback` warning. If the session is
+unavailable or expired the original login result is returned. A rate limit received
+during the connected read is returned to the caller. Automatic reads do not renew the
+profile's idle timer. A failed attempt or less than three seconds remaining adds the
+`connected_login_fallback_unavailable` warning to the public result. HTTP
+authentication prompts such as Basic or Negotiate are excluded.
+
+Use `--browser public` or MCP `browser="public"` to force a public-only read. Use
+`--browser connected` for an explicitly requested private intranet page when the public
+reader cannot reach its address, or when a login uses an external identity provider.
+Bulk operations, outline and search use the public reader.
 
 ## Setup
 
@@ -60,8 +93,8 @@ Grants and Hearth policy govern **documents opened and captured**, not every res
 page loads. Dependencies execute with normal browser access, including requests to other
 origins. Browser DNS, VPN and network settings apply; this path does not use the public
 reader's DNS/private-address guard. Grant only sites you want to run in this profile.
-`retry_on_block=false` and `fallback=false` still prohibit their respective public retry
-and paid recovery paths; they do not prohibit this separately requested read. Set
+`retry_on_block=false` also vetoes automatic login fallback. Explicit connected reads
+remain available under a separate host permission. The paid provider uses `fallback=false`. Set
 `connected_browser=false` or `deny=true` to prohibit this reader for a host.
 
 The tab's added CSP allows scripts and same-origin behavior but prevents popups, downloads,
@@ -79,8 +112,12 @@ cap; a still-loading page carries `connected_browser_incomplete`. Blocked and in
 nodes are excluded and marked `connected_browser_frames_omitted`; any actual foreign
 frame document refuses the entire capture.
 
-This does not establish recovery on arbitrary real login-protected sites or bot walls.
-The reproducible acceptance test uses a synthetic session, not anyone's personal account.
+A local Django 5.2.19 admin installation provided a second application check. A fresh
+SQLite database contained one test group. Anonymous access to the groups list
+redirected to Django's HTTP 200 login form. Using a disposable staff session and the
+stock Django admin templates, the ordinary CLI and MCP both returned the named group.
+The group text did not appear in Hearth's runtime files. External account coverage
+remains unverified.
 
 ## Evidence and source reuse
 

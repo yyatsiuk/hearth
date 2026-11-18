@@ -102,7 +102,7 @@ extraction offline in seconds.
 | Feature | Reason |
 |---|---|
 | CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The owner lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
-| Automatic login or automatic use of a personal session | Connected reads require an explicit request, an installed extension and exact-origin grants; bulk and public recovery never select them. |
+| Automatic login or unrestricted use of a personal session | The operator connects an existing profile and grants exact origins. Ordinary single-page scrapes may retry an application login wall only for origins separately configured for login fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
 | OCR for scanned PDFs | Rare in measured use. Returns `unsupported` with the saved file path so an agent can read the file directly. On 2026-11-17, of ~17,400 search-result reads, 5 PDFs had no text layer and 85 had some pages without one; in the 17 of those from public queries, 2 were wholly scanned, and of the 98 textless pages in the other 15, 6 were scanned images (mostly covers), 70 slides or figures and 22 blank. macOS Vision would read them with no new Python dependency (a small Swift helper): 0.45-0.67 s a page accurate, 0.16-0.19 s fast, after a one-off 48 s model load, plus 0.1-0.25 s to render a page at 200 dpi. Not built. |
@@ -450,8 +450,11 @@ subresource. A restrictive appended CSP blocks form submission, popups, download
 frames. Service-worker interception is bypassed. Form values and editable drafts are
 omitted before extraction; static form labels remain. Incomplete loads and omitted
 frames produce warnings; settling has an eight-second cap. HTTP 429 or Retry-After stops
-document redirects. No click, form fill, automatic public escalation or arbitrary
-CDP command is exposed. See [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for limits
+document redirects. No click, form fill or arbitrary
+CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
+read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`
+origin, within the remaining deadline. The public login page must end on the requested origin. Every connected document
+navigation must stay on that origin. The same extension grant and MCP opt-in apply. See [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for limits
 and the synthetic CLI/MCP signed-in acceptance test.
 
 ### Copies
@@ -1027,7 +1030,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="public"`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default recovery configs; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default recovery configs; `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |

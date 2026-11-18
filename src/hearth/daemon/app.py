@@ -16,6 +16,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from hearth import __version__
 from hearth.cache import SQLiteCache
 from hearth.config import Settings, paths
+from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import SiteReader, map_site
@@ -249,11 +250,18 @@ def _register_reads(app: FastAPI, service: Service) -> None:
             if body.save_to
             else None
         )
+        started = asyncio.get_running_loop().time()
         document = await (
             service.connected.scrape(body.url, body.options)
             if body.browser == "connected"
             else service.engine.scrape(body.url, body.options)
         )
+        if body.browser == "auto" and (
+            body.source == "cli" or service.gate.settings.connected_browser.allow_mcp
+        ):
+            document = await after_login(
+                service.connected, body.url, body.options, document, started
+            )
         if target and document.ok:
             # The whole document goes back so the client can name the section and its size;
             # an unknown section writes nothing and the client reports the mismatch.

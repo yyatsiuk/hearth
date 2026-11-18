@@ -159,8 +159,11 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     fallback: Fallback = None,
     first_page: FirstPage = 1,
     browser: Annotated[
-        BrowserChoice, typer.Option(help="Public reader or explicitly connected browser")
-    ] = "public",
+        BrowserChoice,
+        typer.Option(
+            help="Auto follows login fallback config; public or connected selects one reader"
+        ),
+    ] = "auto",
     browser_recovery: Annotated[
         bool | None,
         typer.Option(

@@ -71,6 +71,18 @@ class BrowserHTTPSettings(_Section):
 
 class ConnectedBrowserSettings(_Section):
     allow_mcp: bool = False
+    login_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
+
+    @field_validator("login_fallback_origins")
+    @classmethod
+    def exact_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        # The URL normalizer also uses policy, which imports these settings.
+        from hearth.connected_browser.origins import normalize_origin  # noqa: PLC0415
+
+        for value in values:
+            if normalize_origin(value) != value:
+                raise ValueError("Use a canonical HTTP(S) origin with no trailing slash or path")
+        return tuple(dict.fromkeys(values))
 
 
 class SettleSettings(_Section):
