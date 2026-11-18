@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.article_chrome import prune_article_chrome
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
+from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
 from hearth.engine.story_lists import prune_story_lists
 from hearth.engine.urls import clean_url
@@ -438,6 +439,8 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
     if mode == "main":
         selected, count = prune_article_chrome(selected, snapshot, base)
+        removed += count
+        selected, count = prune_gallery_captions(selected)
         removed += count
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
