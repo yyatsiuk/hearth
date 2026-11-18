@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError
 from hearth import __version__
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceClient, ServiceError
-from hearth.daemon.lifecycle import DaemonUnavailable
+from hearth.daemon.lifecycle import DaemonUnavailable, SessionOutdated
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
@@ -82,6 +82,8 @@ def _error_reason(exc: Exception) -> str:
         )
     ):
         return "Policy configuration could not be loaded. Check the local policy files."
+    if isinstance(exc, SessionOutdated):
+        return str(exc)  # a fixed sentence that tells the person what to do
     if isinstance(exc, DaemonUnavailable):
         # Startup errors may contain raw daemon stderr, including local policy paths.
         return "Local daemon is unavailable. Check hearth daemon status and local daemon logs."

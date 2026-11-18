@@ -34,12 +34,12 @@ async def test_environment_policy_requires_daemon_replacement(
         async def probe() -> Health:
             return health
 
-        async def stop(*, expected_pid: int) -> bool:
+        async def stop(*, expected_pid: int, presented: object) -> bool:
             assert expected_pid == health.pid
             raise RuntimeError("replacement requested")
 
         monkeypatch.setattr(lifecycle, "probe_health", probe)
-        monkeypatch.setattr(lifecycle, "stop_daemon", stop)
+        monkeypatch.setattr(lifecycle, "replace_daemon", stop)
         with pytest.raises(RuntimeError, match="replacement requested"):
             await lifecycle.ensure_running()
 
