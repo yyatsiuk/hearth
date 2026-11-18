@@ -206,6 +206,7 @@ The optional [browser-like HTTP transport](docs/BROWSER_HTTP.md) can retry a typ
 file URL that met a bot wall using curl_cffi. It is off by default and has no established
 live-site benefit yet. The [48-host recovery comparison](docs/evals/browser-recovery-2026-11-17.md)
 records the broader browser results and their quality limits.
+See [delivery status](docs/ACCESS_STATUS.md) for shipped features and remaining work.
 
 ## What hearth will not do
 

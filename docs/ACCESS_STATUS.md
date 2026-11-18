@@ -1,0 +1,57 @@
+# Web access delivery status
+
+The access features below are merged into main. Availability does not mean a feature
+is enabled or proven to improve every site.
+
+| Feature | Delivery | Evidence and limits |
+|---|---|---|
+| Stop after a rate limit | [PR12](https://github.com/yyatsiuk/hearth/pull/12) | Prevents later paid escalation, including Retry-After: 0. Native HTTP and connected redirects also stop at response headers. |
+| Automatic owned-browser recovery | [PR13](https://github.com/yyatsiuk/hearth/pull/13) | Normal CLI/MCP fallback when enabled. Five inspected wins where both baselines failed; off by default because the preset promotion bar was missed. |
+| Reproducible blocked-page benchmark | [PR14](https://github.com/yyatsiuk/hearth/pull/14) | Frozen readers, separate baselines, durable attempts, rate-limit stops and paired scoring. Larger run: 48 hosts, 143 calls. |
+| Recovery cookies retained between runs | [PR15](https://github.com/yyatsiuk/hearth/pull/15) | Dedicated bounded profiles, one writer, expiry/reset and crash recovery. Real-browser tests prove cookie reuse and fresh content; additional live clearance benefit is unmeasured. Fresh remains the default. |
+| Browser-like HTTP/TLS using curl_cffi | [PR16](https://github.com/yyatsiuk/hearth/pull/16) | Optional typed-document recovery through the existing relay and parsers. Functional CLI/MCP tests pass; tiny public pilot found no gain. Off by default. |
+| Read through a granted signed-in browser | [PR17](https://github.com/yyatsiuk/hearth/pull/17) | Explicit single-page CLI/MCP reader. Installed-wheel fixture proves the native host/extension/authenticated JavaScript path. No personal browser installed or account read; real-app coverage is unproven. |
+| Paid hosted fallback | Existing [Firecrawl integration](CONFIGURATION.md) | Opt-in, blocked-only, monthly budget and credit ledger; runs after local/copy recovery. No second provider was added. Cost per recovered page on the new residue remains unmeasured. |
+
+## Use the shipped features
+
+- Automatic fallback: `hearth scrape URL --browser-recovery`, or enable
+  `[browser_recovery] enabled = true`. See [browser recovery](BROWSER_RECOVERY.md).
+- Keep recovery cookies: `[browser_recovery] profile = "persistent"`.
+  `hearth recovery reset` removes idle kept state.
+- Optional HTTP transport: install the `browser-http` extra and use
+  `hearth scrape URL --browser-http`. See [browser-like HTTP](BROWSER_HTTP.md).
+- Existing session: install and grant the extension, then
+  `hearth scrape URL --browser connected`. MCP additionally requires
+  `[connected_browser] allow_mcp = true`. See [connected browser](CONNECTED_BROWSER.md).
+  This never becomes an automatic public-to-personal-browser fallback.
+
+## Evaluation
+
+[The larger comparison](evals/browser-recovery-2026-11-17.md) reports both baselines
+separately: readable wall pairs 6→12, six gains and zero losses; control passages
+59/60 and 57/60→60/60. Five gains are attributable recovery-tier wins after both
+baselines failed. Quote matching does not prove completeness; some returned pages
+include advertising or navigation noise.
+
+[The HTTP pilot](evals/browser-http-2026-11-17.md) has one valid pair, both Cloudflare
+walls, plus an ordinary timeout. It provides no reason to enable native HTTP by default.
+
+The offline extraction set has 129 captures. Two accepted-record failures (Blind's
+saved timeout and TechCrunch missing passages) reproduced on main before these changes;
+a Gutenberg capture is rate-limited. The accepted record was not rewritten.
+
+## Pending or conditional
+
+- Reddit credentials remain pending at the owner's request.
+- Real signed-in application/subscription coverage and branded-Chrome/Linux setup
+  have not been established; personal-account cases require the operator's own grants.
+- Recovery profile persistence has local mechanism evidence, not a measured public
+  clearance improvement.
+- Additional driver/attachment results are reported separately before adoption.
+  A custom replacement driver is conditional on demonstrated patched-driver gains.
+- No new paid-browser account, declared-agent registration or paid-access enrollment
+  was created. Existing Firecrawl fallback remains separately configured and budgeted;
+  its cost per recovered page on this new residue has not been measured.
+- No default-on promotion or held-out confirmation followed the missed development
+  gain threshold.
