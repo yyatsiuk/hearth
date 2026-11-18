@@ -813,8 +813,10 @@ Rules the emitter must satisfy (each has unit tests):
 - Diagrams: an agent cannot see a picture, but an SVG diagram carries its words. An inline
   `<svg>` at least 200×100 px with three or more distinct text labels becomes one
   `Diagram text: a · b · c` line where it sits; smaller or label-poor SVGs (icons, logos)
-  are dropped as before. For `<img>` SVGs of that size, the page's own fetch reads the SVG
-  it already loaded (bounded to 3 s and 12 images, through normal request admission) and
+  are dropped. An inline SVG with only definitions or metadata at its top level contributes
+  no diagram text, even with a full-size layout box. For `<img>` SVGs of that size, the
+  page's own fetch reads the SVG it already loaded (bounded to 3 s and 12 images, through
+  normal request admission) and
   the labels follow the image. Measured: the Kubernetes components diagram, previously
   absent, now yields "Kubernetes cluster · Control Plane · Node · kubelet · … · Scheduler".
 - Screenshots: `screenshots=true` (CLI `--screenshots`) saves the first screen and up to 12

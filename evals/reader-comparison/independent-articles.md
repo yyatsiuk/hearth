@@ -27,3 +27,7 @@ uv run python evals/tools/article_benchmark.py "$dataset" \
 ```
 
 The measured engine was the version at Hearth commit `50087cd`. The exporter was added in the benchmark pull request without changing that engine. Two complete offline runs produced byte-identical predictions on all 181 articles. The November 17 export, including the version label `50087cd`, had SHA-256 `4c1744b96a87c35b61ba0379bf46d480912043e3974d012fdc9952b366a259f9`.
+
+## Follow-up on SVG icon labels
+
+The archived RT article included the names of 47 icons defined in an inline SVG. Ignoring definition-only SVGs shortened the extraction from 804 to 647 whitespace-delimited words. Four-word precision on that article rose from 29.00% to 34.82%. Recall held at 98.54%. Across all 181 articles, F1 moved from 82.900% to 82.921%. The other 180 article bodies and all 129 Markdown outputs from the same Hearth offline captures were byte-identical to the baseline. The export command above reproduces this comparison when run at each revision.
