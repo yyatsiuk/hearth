@@ -55,6 +55,25 @@ def _blocked(kind: str, evidence: str) -> Verdict:
     return Verdict("blocked", BlockInfo(kind=kind, evidence=evidence, suggestion=_HUMAN))
 
 
+def standalone_verification(title: str, text: str) -> bool:
+    """A short, explicitly titled prompt until the visitor completes verification."""
+    heading = _TITLE_PARTS.split(title.lower().strip())[0]
+    message = " ".join(text.lower().split())
+    return (
+        (
+            heading in {"security check", "security verification", "安全验证"}
+            and (
+                "complete the security check to continue" in message
+                or "verify you are human" in message
+            )
+        )
+        or (
+            heading == "verifying your browser"
+            and "complete the check below to continue" in message
+        )
+    ) and content_units(message) < 80
+
+
 def _error_page(heading: str, text: str, read: int, http_status: int | None) -> Verdict | None:
     """A rendered page whose only content is an error message, whatever the HTTP status."""
     parts = [part.strip() for part in _TITLE_PARTS.split(heading) if part.strip()]
@@ -112,7 +131,8 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
             ),
         )
     text, heading, dom = visible_text.lower(), title.lower(), markers.lower()
-    short = content_units(text) < 350
+    units = content_units(text)
+    short = units < 350
     security_heading = (
         re.fullmatch(
             r"(?:安全验证|security check|security verification)(?:\s*[-|\u2013\u2014].*)?", heading
@@ -144,6 +164,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
         "prove your humanity" in text
         or (security_heading and "verify you are human" in text)
         or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
+        or standalone_verification(heading, text)
     ):
         return _blocked("waf_generic", "Human verification challenge with withheld content")
     login = heading.startswith(("sign in", "log in", "login")) or any(

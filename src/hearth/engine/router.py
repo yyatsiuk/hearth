@@ -38,6 +38,7 @@ from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.pass_use import PassUse
+from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
 from hearth.engine.resources import from_raw
 from hearth.engine.settle import settle
@@ -103,6 +104,7 @@ class Engine:
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
         self._recovery = BrowserRecovery(self.settings, self.gate, slots)
         self._browser_http = BrowserHTTP(self.settings, self.gate)
+        self._public_html = PublicHTMLHTTP(self._browser_http, self.passes)
 
     async def __aenter__(self) -> Engine:
         return self
@@ -114,6 +116,7 @@ class Engine:
         await self.browser.close()
         await self.proxy_browser.close()
         await self.direct.close()
+        await self._public_html.close()
         await self._fallback.close()
 
     @asynccontextmanager
@@ -192,6 +195,7 @@ class Engine:
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
             and await self._browser_http.can_reuse(cached, options)
+            and await self._public_html.can_reuse(cached, options)
         ):
             tier = (
                 cached.tier
@@ -211,12 +215,11 @@ class Engine:
             result = recovered
         else:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
-        document = await self._fallback.recover(
-            reddit.explain_block(result.document),
-            options,
-            budget.deadline,
-            requested=requested_fallback,
-        )
+        document = reddit.explain_block(result.document)
+        if not refused_public_http(document):
+            document = await self._fallback.recover(
+                document, options, budget.deadline, requested=requested_fallback
+            )
         document = trace.stamp(document)
         document = document.model_copy(
             update={
@@ -256,6 +259,8 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
+        if refused_public_http(result.document):
+            return result
         result = await self._recover_browser(result, options, deadline)
         return await self._recover(url, options, deadline, result)
 
@@ -278,6 +283,7 @@ class Engine:
         # A deep search reads pages only to order them, within seconds, and marks them.
         if (
             current_job.get() in {"crawl", "eval"}
+            or refused_public_http(failed.document)
             or not copies_allowed.get()
             or not recovery.eligible(failed.document, settings)
         ):
@@ -363,6 +369,8 @@ class Engine:
             # The endpoint's reason (quota, outage) is the more accurate report than ours.
             log.info("Page read after an adapter endpoint failure failed (%s)", type(exc).__name__)
             return failed
+        if refused_public_http(result.document):
+            return result
         if result.document.status != "ok":
             return failed
         diagnostics = result.document.diagnostics
@@ -379,6 +387,7 @@ class Engine:
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         warnings: tuple[str, ...] = ()
+        prefetched: RawResource | None = None
         if looks_direct(url):
             raw = await self.direct.fetch(url, timeout=options.budget_s)
             document = await asyncio.to_thread(
@@ -404,10 +413,21 @@ class Engine:
             )
             if document is not None and not retry:
                 return ScrapeResult(document, raw=raw)
+        elif retry_on_block:
+            public = await self._public_html.read(url, options, deadline)
+            if public is not None:
+                if public.document is not None:
+                    return ScrapeResult(public.document, raw=public.raw)
+                if public.raw.render_reusable:
+                    prefetched = public.raw
         for attempt in range(2):
             try:
                 result = await self._browser_scrape(
-                    url, options, deadline, use_passes=retry_on_block
+                    url,
+                    options,
+                    deadline,
+                    use_passes=retry_on_block and prefetched is None,
+                    **({"prefetched": prefetched} if prefetched is not None else {}),
                 )
                 if warnings:
                     result = replace(
@@ -493,13 +513,25 @@ class Engine:
             )
 
     async def _browser_scrape(
-        self, url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        *,
+        use_passes: bool = False,
+        prefetched: RawResource | None = None,
     ) -> ScrapeResult:
         budget = current_budget.get()
         async with (
             self._browser_page() as (page, proxy, manager),
             BrowserFetch(
-                page, self.gate, url, budget=budget, proxy=proxy, abort=manager.abort
+                page,
+                self.gate,
+                url,
+                budget=budget,
+                proxy=proxy,
+                abort=manager.abort,
+                prefetched=prefetched,
             ) as reader,
         ):
             # A pass was made from this machine's own address in real Chrome; a relayed or
@@ -509,6 +541,21 @@ class Engine:
             else:
                 used = ()
             result = await self._read_page(page, reader, url, options, deadline)
+            if (
+                prefetched
+                and reader.rendered_prefetch
+                and result.document.final_url == prefetched.final_url
+            ):
+                document = result.document.model_copy(
+                    update={
+                        "meta": {
+                            **result.document.meta,
+                            "html_source": "http_rendered",
+                            "public_http": "true",
+                        }
+                    }
+                )
+                result = replace(result, document=document, raw=prefetched if document.ok else None)
             if used:
                 settled = await self.passes.settle(page.context, used, url, result.document)
                 result = replace(result, document=settled)
