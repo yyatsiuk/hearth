@@ -1224,8 +1224,9 @@ library/
   per-engine ranks.
 - **Order.** A small learned model (`search/ranker.py`, weights in `search/ranker.json`)
   reorders the fused results, and `max_results` cuts after that. It is 200
-  gradient-boosted trees of at most 7 leaves, evaluated in pure Python
-  (`search/trees.py`), so hearth carries no numerical dependency. Per result it reads
+  gradient-boosted trees of at most 23 leaves, evaluated in pure Python
+  (`search/trees.py`; about 6 ms for 100 results on the maintainer's machine), so hearth
+  carries no numerical dependency. Per result it reads
   (`search/features.py`): each engine's reciprocal rank and whether that engine
   answered; how many engines listed the page, counting the three that draw on Bing's
   index apart from the others; the formula's score and place; how the query's words are
@@ -1269,45 +1270,49 @@ library/
   link. Where the model does not apply, a deep search keeps the formula's order and moves
   the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
-- Measured 2026-11-17 on the ranking eval (`evals/ranking`: the candidate pages of a
+- Measured 2026-11-18 on the ranking eval (`evals/ranking`: the candidate pages of a
   query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable
-  page counts 0), on 131 of the maintainer's own queries that the model was never trained
-  or tuned on. The formula scores 0.574 there. The model, with 95% intervals:
+  page counts 0), on 223 of the maintainer's own queries that the model was never trained
+  or tuned on. The formula scores 0.583 there. The model, with 95% intervals:
 
   | Search | nDCG@10 over the formula | Unreadable page in the first five |
   |---|---|---|
-  | Formula | | 10.5% |
-  | Nothing read (every search) | +0.128 [+0.105, +0.152], better on 113 queries, worse on 17 | 8.5% |
-  | Deep, first 5 read | +0.165 [+0.139, +0.191] | 2.3% |
-  | Deep, first 10 read | +0.189 [+0.161, +0.217] | 0.1% |
-  | Deep, first 10, only the pages back within 10 s, simulated from the eval's own read times | +0.158 [+0.133, +0.183] | 5.0% |
-  | Deep, first 20 read | +0.209 [+0.180, +0.238] | 0.0% |
-  | One engine down, nothing read | +0.125 [+0.107, +0.144] against the formula on the same lists | |
+  | Formula | | 9.1% |
+  | Nothing read (every search) | +0.140 [+0.122, +0.159], better on 192 queries, worse on 30 | 7.5% |
+  | Deep, first 5 read | +0.169 [+0.150, +0.189] | 1.9% |
+  | Deep, first 10 read | +0.189 [+0.169, +0.210] | 0.1% |
+  | Deep, first 10, only the pages back within 10 s, simulated from the eval's own read times | +0.164 [+0.145, +0.184] | 4.1% |
+  | Deep, first 20 read | +0.210 [+0.190, +0.232] | 0.0% |
+  | One engine down, nothing read | +0.140 [+0.126, +0.155] against the formula on the same lists | |
 
-  This is the second model, trained on 272 public and 300 private queries. The first,
-  trained on 272 and 163 and measured on 69 held-out queries, scored +0.080 there with
-  nothing read. On the 131 the two stored model files compare as: nothing read, +0.113
-  for the first and +0.127 for the second, a difference of +0.015 [+0.005, +0.025]; first
-  10 read, +0.010 [+0.001, +0.021]. Up to a tenth of a query's pages were still waiting
-  for another read when this was measured. The deep rows assume the pages are read; what
-  a deep search gets end to end is measured further down.
-- More queries of this kind no longer change the model. Measured 2026-11-18, when 713 of
-  the maintainer's queries were collected, read and graded far enough to use (93 more
-  were not): a third model, trained on 272 public and 498 private queries, against the
-  second on the 215 held out of those 713, which neither model trained on. The formula
-  scores 0.585 there.
+  The model is trained on 272 public and 505 private queries. 78 more private queries
+  were left out: over a tenth of their pages were still waiting for a read or a grade.
+  The deep rows assume the pages are read; what a deep search gets end to end is measured
+  further down.
+- How the model got here. The first three models used settings set by hand (lambdarank,
+  200 trees of at most 7 leaves). The first, trained on 272 public and 163 private
+  queries, scored +0.080 with nothing read on its 69 held-out queries. The second had 300
+  private queries: on 131 held-out queries the two stored files differed by +0.015
+  [+0.005, +0.025] with nothing read. A third, with 498 private queries, was no better
+  than the second on 215 held-out queries (nothing read +0.001 [-0.006, +0.007], first 10
+  read -0.003 [-0.008, +0.002]) and was not shipped: more queries of this kind had
+  stopped helping.
 
-  | Search | Second model (stored) | Third model | Third over second |
-  |---|---|---|---|
-  | Nothing read | +0.127 | +0.128 | +0.001 [-0.006, +0.007], better on 84 queries, worse on 105 |
-  | Deep, first 5 read | +0.158 | +0.159 | +0.000 [-0.005, +0.006] |
-  | Deep, first 10 read | +0.181 | +0.178 | -0.003 [-0.008, +0.002] |
-  | Deep, first 10, only the pages back within 10 s | +0.156 | +0.153 | -0.003 [-0.009, +0.003] |
-  | Deep, first 20 read | +0.200 | +0.204 | +0.004 [-0.001, +0.010] |
-
-  No difference is outside its interval, so the second model stays the stored one and
-  the third is not shipped. Collecting more queries of this kind is not the next step
-  towards a better order.
+  The settings were then searched (2026-11-18). LightGBM, XGBoost and CatBoost were each
+  tuned for 20 minutes by five-fold cross-validation on the 777 training queries (67, 29
+  and 32 finished trials), with model size capped at 600 trees and 31 leaves or depth 6,
+  and each library's best settings were scored again on two other splits. The value is
+  the mean of the gain with nothing read and with the first ten read: +0.1301 for the
+  hand-set recipe, +0.1385 for LightGBM, +0.1384 for CatBoost, +0.1383 for XGBoost. On
+  the 223 held-out queries, fitted on the same training queries and compared with the
+  hand-set recipe with nothing read: LightGBM +0.010 [+0.002, +0.018], XGBoost +0.010
+  [+0.002, +0.018], CatBoost +0.006 [-0.002, +0.015]. The three reach the same level, so
+  LightGBM's settings were taken (`PARAMS` in `evals/ranking/train.py`): its trees need
+  no converter and are the smallest, 200 trees of 23 leaves against 500 of depth 6. The
+  stored file against the one before it, on the same 223 queries: nothing read +0.012
+  [+0.004, +0.021], first 10 read +0.009 [+0.000, +0.017], first 20 read +0.011 [+0.003,
+  +0.018]. Three tree libraries stopping at the same value suggests the learner is no
+  longer what limits the order on these features.
 - Deep search end to end, measured 2026-11-17 with the first model on its held-out
   queries, with fresh reads and the 10 s deadline. Ten pages read at once slow each other
   in one browser: a full read took a median of 13.6 s then, against 6.6 s with three at
