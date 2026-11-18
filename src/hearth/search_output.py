@@ -1,0 +1,114 @@
+"""Search replies with a shared, display-only budget and passage history."""
+
+from collections.abc import Sequence
+
+from hearth.document_output import _delimiters, _line, aggregate_document
+from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
+from hearth.passage_history import History
+
+
+def _health(engine: EngineHealth) -> str:
+    if not engine.ok:
+        return f": unresponsive ({_line(engine.reason or 'unknown')})"
+    return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
+
+
+def _page_read(page: PageRead) -> str:
+    """What a deep search found when it read the page, so an agent can skip a dead link."""
+    if page.status == "ok" and page.reason is None:
+        return f"Page: read, {page.words:,} words"
+    if page.status == "ok":
+        return f"Page: nearly empty, {page.words:,} words"
+    reason = f" ({_line(page.reason)})" if page.reason else ""
+    return f"Page: unreadable, {page.status}{reason}"
+
+
+def _listing(index: int, result: SearchResult) -> str:
+    details = [f"Engines: {', '.join(result.engines)}"]
+    if result.published:
+        details.append(f"Date: {_line(result.published)}")
+    if result.page:
+        details.append(_page_read(result.page))
+    return "\n".join(
+        (
+            f"{index}. {_line(result.title)}",
+            f"   {_line(result.url)}",
+            f"   {_line(result.snippet)}",
+            "   " + " · ".join(details),
+        )
+    )
+
+
+def _header(response: SearchResponse, bounded: bool) -> str:
+    lines: list[str] = []
+    if response.degraded:
+        lines.append("WARNING: search is degraded; at least half the requested engines failed.")
+    lines.extend(f"Warning: {_line(w)}" for w in response.warnings)
+    lines.append(f"Search: {_line(response.query)}" + (" (cached)" if response.cached else ""))
+    if not response.results:
+        lines.append("Zero results.")
+    header = "\n".join(lines)
+    if bounded and len(header) > 1000:
+        warnings = " ".join(_line(w) for w in response.warnings)[:400]
+        header = (
+            ("WARNING: search is degraded.\n" if response.degraded else "")
+            + (f"Warning: {warnings}\n" if warnings else "")
+            + f"Search: {_line(response.query)[:500]} (header truncated)"
+        )
+    return header
+
+
+def _body(response: SearchResponse, limit: int, seen: History, room: int | None) -> list[str]:
+    lines: list[str] = []
+    marker = "TRUNCATED: search results exceeded the batch output budget."
+    for index, result in enumerate(response.results, 1):
+        listing = _listing(index, result)
+        if room is not None:
+            if len(listing) + len(marker) + 2 > room:
+                lines.extend((listing[: max(0, room - len(marker) - 2)], marker))
+                break
+            room -= len(listing) + 1
+        lines.append(listing)
+        if result.document:
+            if room is None:
+                lines.append(aggregate_document(result.document, limit, response.query, seen))
+                continue
+            # Commit history only after the complete page and its delimiters fit in the reply.
+            available = room - len(marker) - 2
+            size = min(limit, available)
+            while size > 0:
+                history = seen.copy()
+                page = aggregate_document(result.document, size, response.query, history)
+                if len(page) <= available:
+                    lines.append(page)
+                    seen.update(history)
+                    room -= len(page) + 1
+                    break
+                size = min(size // 2, size - (len(page) - available))
+            else:
+                lines.append(marker)
+                break
+    return lines
+
+
+def _render(response: SearchResponse, limit: int, seen: History, budget: int | None) -> str:
+    header = _header(response, budget is not None)
+    opening, closing = _delimiters("search results")
+    health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
+    health = "Engine health: " + (health or "unknown; no engine inventory available")
+    if budget is not None and len(health) > 1000:
+        health = health[:980] + "… (health truncated)"
+    room = budget - sum(map(len, (header, opening, closing, health))) - 3 if budget else None
+    return "\n".join((header, opening, *_body(response, limit, seen, room), closing, health))
+
+
+def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
+    return _render(response, max_chars_each, {}, None)
+
+
+def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
+    """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
+    seen: History = {}
+    return "\n\n".join(
+        _render(r, max_chars_each, seen, 59_000 // len(responses)) for r in responses
+    )

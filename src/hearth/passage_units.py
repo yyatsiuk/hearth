@@ -1,0 +1,171 @@
+"""Read examples and short runs as units while retaining each block's source position."""
+
+import re
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+
+from hearth.passage_blocks import Block, is_list_item
+
+# Some extractors emit the filename and line-number gutter as paragraphs before the code.
+_GUTTER = re.compile(r"(?:\d+|[\w.-]+\.\w+)")
+_STATEMENT = re.compile(r"^[^\s=]+\s*=\S|[;{}]$|^`[^`]+`$")
+_MAX_RUN = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class Unit:
+    indices: tuple[int, ...]
+    # Shorter, independently readable pieces to try when the whole example cannot fit.
+    alternatives: tuple[tuple[int, ...], ...] = ()
+
+
+def _line_kind(block: Block) -> str:
+    if block.kind != "prose":
+        return block.kind
+    if is_list_item(block.text):
+        return "list"
+    if len(block.text) <= 150 and "\n" not in block.text:
+        if _STATEMENT.search(block.text):
+            return "statement"
+        if 0 < block.words <= 8 and block.text[-1] not in ":?!":
+            return "step" if block.text.endswith(".") else "label"
+    return ""
+
+
+def _run_end(page: tuple[Block, ...], i: int, kind: str, limit: int) -> int:
+    end, size = i + 1, len(page[i].text)
+    if kind in ("code", "table"):
+        return end
+    while end < len(page) and page[end].path == page[i].path:
+        size += len(page[end].text) + 2
+        if size > min(_MAX_RUN, limit) or _line_kind(page[end]) != kind:
+            break
+        end += 1
+    return end
+
+
+def _example(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
+    block = page[i]
+    j = i + 1
+    if (
+        block.kind != "prose"
+        or j == len(page)
+        or page[j].path != block.path
+        or not block.text.endswith((":", ".", "!", "?"))
+    ):
+        return None
+    colon = block.text.endswith(":")
+    if colon:
+        while j < len(page) and page[j].path == block.path and _GUTTER.fullmatch(page[j].text):
+            j += 1
+        if (
+            j == len(page)
+            or page[j].path != block.path
+            or _line_kind(page[j]) not in ("code", "statement")
+        ):
+            j = i + 1
+    kind = _line_kind(page[j])
+    if kind in ("code", "table", "list"):
+        if not colon and (is_list_item(block.text)):
+            return None
+    elif not colon or kind not in ("statement", "label", "step"):
+        return None
+    end = _run_end(page, j, kind, limit)
+    if kind in ("step", "label") and end == j + 1:
+        return None
+    core = tuple(range(j, end))
+    return Unit((i, *core), (core,))
+
+
+def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
+    i = 0
+    while i < len(page):
+        if i + 1 == len(page) or page[i].path != page[i + 1].path:
+            yield Unit((i,))
+            i += 1
+            continue
+        unit = _example(page, i, limit)
+        if unit is None:
+            end = i + 1
+            if _line_kind(page[i]) == "statement":
+                end = _run_end(page, i, "statement", limit)
+            unit = Unit(tuple(range(i, end)))
+        i = unit.indices[-1] + 1
+        # An example and the paragraph explaining its result often answer the question
+        # together. Require body evidence on both sides and stay inside the same section.
+        if (
+            page[i - 1].kind in ("code", "table")
+            and i < len(page)
+            and hits[i]
+            and any(hits[j] for j in unit.indices)
+            and page[i].path == page[i - 1].path
+            and page[i].kind == "prose"
+            and not page[i].text.endswith(":")
+            and len(page[i].text) <= 450
+        ):
+            unit = Unit((*unit.indices, i), (unit.indices, *unit.alternatives, (i,)))
+            i += 1
+        yield unit
+
+
+def _bridge(page: tuple[Block, ...], a: int, b: int) -> bool:
+    if b != a + 2 or page[a + 1].path != page[a].path:
+        return False
+    middle = page[a + 1]
+    # A short connecting sentence can carry a pronoun or an instruction between hits.
+    return (
+        middle.kind == "prose"
+        and 2 <= middle.words <= 16
+        and middle.text.endswith((".", "?", "!"))
+        and not middle.text.startswith("[")
+    )
+
+
+def passages(
+    page: tuple[Block, ...], anchors: Sequence[Unit], limit: int, copies: dict[int, str]
+) -> Iterator[Unit]:
+    run: list[int] = []
+    size = room = 0
+    for unit in anchors:
+        first, last = unit.indices[0], unit.indices[-1]
+        block = page[first]
+        if not run and (last + 1 == len(page) or block.path != page[last + 1].path):
+            yield unit
+            continue
+        # Preserve independently usable examples. Group short, supported prose up to one
+        # paragraph's worth, with at most one intervening sentence at each join.
+        small = len(unit.indices) == 1 and block.kind == "prose" and len(block.text) <= 300
+        if not small:
+            # A short preceding paragraph can state the problem the example solves.
+            if (
+                run
+                and run[-1] == first - 1
+                and page[run[-1]].path == block.path
+                and size + sum(len(page[i].text) + 2 for i in unit.indices) <= room
+            ):
+                before = tuple(run)
+                yield Unit((*before, *unit.indices), (unit.indices, *unit.alternatives, before))
+            else:
+                if run:
+                    yield Unit(tuple(run))
+                yield unit
+            run = []
+            continue
+        bridge = bool(run) and _bridge(page, run[-1], first) and first - 1 not in copies
+        extra = len(block.text) + 2 + (len(page[first - 1].text) + 2 if bridge else 0)
+        if run and (
+            page[run[-1]].path != block.path
+            or (first != run[-1] + 1 and not bridge)
+            or size + extra > room
+            or (first in copies) != (run[-1] in copies)
+        ):
+            yield Unit(tuple(run))
+            run = []
+        if run and bridge:
+            run.append(first - 1)
+        if not run:
+            room = min(_MAX_RUN, limit - sum(len(h.line) + 2 for h in block.path))
+        size = size + extra if run else len(block.text)
+        run.append(last)
+    if run:
+        yield Unit(tuple(run))

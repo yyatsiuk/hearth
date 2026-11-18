@@ -1174,16 +1174,16 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default browser recovery and HTTP reading settings; `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` and `browser_http` override their off-by-default browser recovery and HTTP reading settings; `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `fallback=None`, `out_dir` | One section per URL, or an index when `out_dir` is set |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line; with `deep`, each result that was read also says whether its page is readable and how long it is |
-| `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors and engine health, bounded to 60,000 characters |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
 | `crawl_status` | `job_id` | Progress or the final index |
@@ -1195,8 +1195,52 @@ Headings inside code fences are not sections (a fence closes only on a run of th
 character at least as long, as in CommonMark); link and bold syntax is removed from titles.
 Sizes are characters / 4. Video transcripts outline by chapter.
 
+**Passages for a question.** The client shows a page that fits whole. On longer pages it
+ranks passages by words and quoted phrases in their bodies, including parts of identifiers.
+Words common across the page carry less weight. The nearest heading can support a body match
+in its own section. Its credit halves after 35 words, and a heading above more than half the
+blocks gives no credit. A body match at the start can receive twice its lexical score for
+selection. The multiplier falls to 1.05 at 3,000 characters. A passage cannot use this
+bonus to pass a higher intrinsic score covering at least 25% more weighted query evidence.
+
+Short related blocks compete together. Introductions stay with examples, fences and tables
+stay intact, and a short connecting sentence can join two matches. The next passage earns
+most of its value from query terms and phrases still missing. A new section gets preference
+over another mention in one already shown. The floor for weak repeats uses the original
+lexical scores. After direct matches have had their turn, a prose match can use spare
+budget for one adjacent paragraph in the same section, trying the following paragraph
+first. It must contain a sentence outside link labels and occur only once on the page.
+These context paragraphs cannot pull in further neighbors. The reply shows the passages
+in page order, with their headings, skipped-word counts, and the number
+of source words shown. It names up to four omitted matching sections, excludes a root
+enclosing the entire outline, and points to `save_to`. Later pages in the reply refer to the
+earlier URL for repeated passages. With no match the reply labels the page start. An
+explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
+File output and raw CLI JSON keep their existing contents.
+
+Measured 2026-11-18 on pairs the selector was not developed on: a query, a stored page
+longer than the budget, and the text a search engine quoted from that page for that query
+(749 pairs from public queries, 960 from the maintainer's own). Passages against the
+page's first characters, which is what hearth returned before, at the same budget:
+
+| Measure | First characters | Passages |
+|---|---|---|
+| A judge model, blind, 160 public pairs at 3,000 characters: which reply lets it answer the query better | 36 | 104 (20 the same) |
+| Same pairs: the answer is mostly or fully there | 43.8% | 79.4% |
+| The reply holds the engine's quote at 1,500 / 3,000 / 6,000 characters, public pairs | 45.7% / 59.9% / 73.0% | 47.7% / 60.6% / 70.6% |
+| Same, the maintainer's pairs | 44.1% / 59.0% / 74.4% | 46.9% / 60.0% / 70.4% |
+
+No reply exceeded its budget on 1,709 pairs at three budgets, and the slowest page took
+14 ms. The quote measure is weak evidence: engines often quote a page's generic opening,
+which says nothing about the query. An earlier build that multiplied a block's score by up
+to five for being near the top held the quote more often (67.8% at 3,000 characters) and
+the judge preferred it to this one slightly more often (71 to 54 on public pairs, 37 to 34
+on the maintainer's; the answer mostly or fully there on 73.1% for both). It showed page
+furniture and returned little but the page start on some pages, so this build was kept for
+its rules. That small gap is open.
+
 Web content in a tool result is delimited and labelled as untrusted page content.
-Truncation is stated at the top and the bottom with the next `offset`. `save_to` and
+Sequential paging states truncation at the top and bottom with the next `offset`. `save_to` and
 `out_dir` must resolve inside an allowed root: the client's working directory, the
 system temp directories, `~/.hearth/out`, or roots added in config. `save_to` with
 `section` writes only that section, and the reply gives the size written. A crawl, batch
@@ -1205,7 +1249,7 @@ the first pages, with the path of the full `index.md`.
 
 ### CLI
 
-`hearth scrape | search | batch-search | map | crawl | unlock | passes | browser | mcp |
+`hearth scrape | batch-scrape | search | batch-search | map | crawl | unlock | passes | browser | mcp |
 daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and

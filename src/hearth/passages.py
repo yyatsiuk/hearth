@@ -1,0 +1,268 @@
+"""Pure lexical selection of question-relevant Markdown in source order."""
+
+import re
+from bisect import bisect_left
+from collections import Counter
+from dataclasses import dataclass, replace
+from itertools import chain
+
+from hearth.paging import page_end
+from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
+from hearth.passage_history import History, previously_shown
+from hearth.passage_ranking import Candidate, Evidence, Terms, choose, rank
+from hearth.sections import fence_after_line, section_names
+
+
+@dataclass(frozen=True, slots=True)
+class Excerpt:
+    text: str
+    matched: bool
+    shown_words: int
+    total_words: int
+    more: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Selection:
+    excerpt: Excerpt
+    visible: tuple[Block, ...]
+    earlier: tuple[str, ...] = ()
+
+
+class _Budget:
+    """Insert disjoint source ranges. Only the separators on either side change."""
+
+    def __init__(self, page: tuple[Block, ...], limit: int) -> None:
+        self.page = page
+        self.remaining = limit
+        self.chosen: list[int] = []
+
+    def add(self, *indices: int) -> bool:
+        # Appending cannot reclaim an internal gap. This also makes a page of tiny
+        # matching blocks cheap once its uninterrupted prefix has filled the budget.
+        if self.chosen and indices[0] > self.chosen[-1]:
+            first = self.page[indices[0]]
+            cost = len(first.text)
+            if first.path and first.path[-1] not in self.page[self.chosen[-1]].path:
+                cost += len(first.path[-1].line) + 2
+            if cost > self.remaining:
+                return False
+            pos = len(self.chosen)
+        else:
+            pos = bisect_left(self.chosen, indices[0])
+        left = self.page[self.chosen[pos - 1]] if pos else None
+        right = self.page[self.chosen[pos]] if pos < len(self.chosen) else None
+        change = -len(prefix(left, right)) if right else 0
+        for i in indices:
+            block = self.page[i]
+            change += len(prefix(left, block)) + len(block.text)
+            left = block
+        if right:
+            change += len(prefix(left, right))
+        if change > self.remaining:
+            return False
+        self.remaining -= change
+        self.chosen[pos:pos] = indices
+        return True
+
+
+_LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
+_WORD = re.compile(r"[^\W\d_]+")
+
+
+def _ordinary_paragraph(block: Block) -> bool:
+    if block.kind != "prose" or is_list_item(block.text) or block.words < 3:
+        return False
+    # A link label can look like a complete sentence. Require prose outside the links.
+    prose = _LINKS.sub("", block.text).rstrip().rstrip("\"'\u2019\u201d)]*_")
+    return prose.endswith((".", "?", "!")) and len(_WORD.findall(prose)) >= 3
+
+
+def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) -> tuple[str, ...]:
+    page = budget.page
+    frequencies = Counter(block.text for block in page)
+    anchors = tuple(budget.chosen)
+    shown = set(anchors)
+    earlier = []
+    for i in anchors:
+        block = page[i]
+        if not evidence.body[i] or block.kind != "prose" or is_list_item(block.text):
+            continue
+        # Try the continuation first. Take at most one neighbor per direct match, and
+        # skip repeated boilerplate even if it happens to be a grammatical sentence.
+        for j in (i + 1, i - 1):
+            if j < 0 or j >= len(page) or j in shown or evidence.body[j]:
+                continue
+            neighbor = page[j]
+            if (
+                neighbor.path != block.path
+                or frequencies[neighbor.text] > 1
+                or not _ordinary_paragraph(neighbor)
+            ):
+                continue
+            if j in copies:
+                earlier.append(copies[j])
+            elif budget.add(j):
+                shown.add(j)
+                break
+    return tuple(earlier)
+
+
+def _choose(
+    page: tuple[Block, ...],
+    ranked: list[Candidate],
+    evidence: Evidence,
+    limit: int,
+    copies: dict[int, str],
+) -> tuple[list[int], set[int], tuple[str, ...]]:
+    budget = _Budget(page, limit)
+    omitted: set[int] = set()
+
+    def take(candidate: Candidate) -> Terms:
+        unit = candidate.unit
+        if not copies and budget.add(*unit.indices):
+            return frozenset(candidate.terms)
+        options = (unit.indices, *unit.alternatives) if copies else unit.alternatives
+        for piece in options:
+            option = tuple(i for i in piece if i not in copies)
+            terms: Terms = frozenset().union(*(evidence.body[i] for i in option))
+            if terms and budget.add(*option):
+                if any(evidence.body[i] for i in set(unit.indices).difference(option, copies)):
+                    omitted.add(unit.indices[0])
+                return terms
+        if not copies or any(i not in copies and evidence.body[i] for i in unit.indices):
+            omitted.add(unit.indices[0])
+        return frozenset()
+
+    choose(ranked, evidence.weights, take)
+    earlier = _add_neighbors(budget, evidence, copies)
+    return budget.chosen, omitted, earlier
+
+
+def _more(
+    page: tuple[Block, ...],
+    ranked: list[Candidate],
+    omitted: set[int],
+    names: dict[int, str] | None,
+) -> tuple[str, ...]:
+    if names is None:
+        paths = {
+            block.path[-1].number: tuple(h.title for h in block.path)
+            for block in page
+            if block.path
+        }
+        # A parent can have subsections but no paragraph of its own.
+        for block in page:
+            for depth, heading in enumerate(block.path[:-1], 1):
+                if heading.number not in paths:
+                    paths[heading.number] = tuple(h.title for h in block.path[:depth])
+        names = section_names(paths.items())
+    # A shared outline root encloses every other section, even after an unheaded preface.
+    roots = {b.path[0].number for b in page if b.path}
+    enclosing = next(iter(roots)) if len(roots) == 1 else None
+    selectors = dict.fromkeys(
+        names[c.section]
+        for c in ranked
+        if c.section and c.section != enclosing and c.unit.indices[0] in omitted
+    )
+    return tuple(selectors)[:4]
+
+
+def _start(markdown: str, page: tuple[Block, ...], limit: int) -> tuple[str, int]:
+    end = page_end(markdown, limit, 0)
+    for block in page:
+        if block.start >= end:
+            break
+        if block.kind != "prose" and end < block.start + len(block.text):
+            if block.kind == "code":
+                # Reserve room for the closing fence before choosing the last complete line.
+                marker = fence_after_line(None, block.text.splitlines()[0])
+                assert marker
+                last = markdown.rfind("\n", block.start, min(end, limit - len(marker)))
+                if last >= block.start and last + 1 + len(marker) <= limit:
+                    return markdown[: last + 1] + marker, last + 1
+            else:
+                last = markdown.rfind("\n", block.start, end)
+                if markdown.count("\n", block.start, last + 1) >= 2:
+                    return markdown[: last + 1], last + 1
+            return markdown[: block.start], block.start
+    return markdown[:end], end
+
+
+def _prefix_blocks(
+    markdown: str, text: str, end: int, page: tuple[Block, ...], limit: int, seen: History | None
+) -> tuple[Block, ...]:
+    visible = blocks(text, limit)
+    if seen is None:
+        return visible
+    # A prefix may divide a paragraph differently from a ranked excerpt of the same page.
+    result = []
+    i = 0
+    for block in visible:
+        while i + 1 < len(page) and page[i + 1].start <= block.start:
+            i += 1
+        cut_word = (
+            block.start + len(block.text) == end
+            and 0 < end < len(markdown)
+            and not markdown[end - 1].isspace()
+            and not markdown[end].isspace()
+        )
+        original = page[i]
+        if block.kind == "prose" and original.text and not cut_word and original.kind == "prose":
+            result.append(
+                replace(
+                    block,
+                    source=original.source,
+                    source_word=original.source_word + block.word_start - original.word_start,
+                )
+            )
+        else:
+            result.append(block)
+    return tuple(result)
+
+
+def selection(
+    markdown: str,
+    query: str,
+    max_chars: int,
+    *,
+    names: dict[int, str] | None = None,
+    seen: History | None = None,
+) -> Selection:
+    if max_chars < 1:
+        raise ValueError("max_chars must be positive")
+    original = blocks(markdown, max_chars)
+    page, copies = previously_shown(original, seen)
+    ranked, evidence = rank(page, query, max_chars, copies)
+    total = len(markdown.split())
+    matched = bool(ranked)
+    received = None
+    if len(markdown) <= max_chars:
+        received = Excerpt(markdown, matched, total, total, ())
+    elif not matched:
+        start, end = _start(markdown, page, max_chars)
+        received = Excerpt(start, False, len(markdown[:end].split()), total, ())
+        prefix_blocks = _prefix_blocks(markdown, start, end, original, max_chars, seen)
+        page, copies = previously_shown(prefix_blocks, seen)
+    if received is not None:
+        if not copies:
+            return Selection(received, page)
+        budget = _Budget(page, max_chars)
+        for i in range(len(page)):
+            if i not in copies:
+                budget.add(i)
+        chosen = budget.chosen
+        more: tuple[str, ...] = ()
+        earlier = tuple(dict.fromkeys(copies.values()))
+    else:
+        chosen, omitted, neighbors_seen = _choose(page, ranked, evidence, max_chars, copies)
+        more = _more(page, ranked, omitted, names) if omitted else ()
+        ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
+        earlier = tuple(dict.fromkeys(chain(ranked_copies, neighbors_seen)))
+    visible = tuple(page[i] for i in chosen)
+    text, shown = assemble(visible)
+    return Selection(Excerpt(text, matched, shown, total, more), visible, earlier)
+
+
+def select(markdown: str, query: str, max_chars: int) -> Excerpt:
+    return selection(markdown, query, max_chars).excerpt
