@@ -43,7 +43,7 @@ from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
-from hearth.request_context import copies_allowed, current_job
+from hearth.request_context import copies_allowed, current_job, glancing
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -198,7 +198,8 @@ class Engine:
                 )
             }
         )
-        if not options.screenshots:
+        # A glance can hold less than the page; the next scrape must read the page itself.
+        if not options.screenshots and not glancing.get():
             await self.cache.put(url, options, document)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
@@ -467,6 +468,7 @@ class Engine:
                         deadline=request_deadline(deadline),
                         wait_for=options.wait_for,
                         mode=options.mode,
+                        glance=glancing.get(),
                     )
                     snapshot_start = time.monotonic()
                     remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000

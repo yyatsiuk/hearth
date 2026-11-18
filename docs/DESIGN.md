@@ -580,6 +580,11 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
   Hidden-style and DOM-depth checks still apply.
 - `wait_for` (a CSS selector) is honoured within the timeout when the caller supplies it.
 
+**Glance.** A read marked as a glance (`request_context.glance`; the pages a deep search
+reads to order its results) keeps the stability rule with both waits cut to 2 s, skips the
+scroll pass, and is not written to the page cache, so a later scrape reads the whole page.
+It can hold less than the page: what loads only on scrolling is missing.
+
 `Diagnostics` records `navigation_ms`, `settle_ms` (initial quiescence), `scroll_ms`
 (including reveal tracking and final quiescence), `snapshot_ms`, and `extraction_ms`.
 The eval retains these measurements and reports their medians per category. An unmeasured
@@ -1031,7 +1036,9 @@ library/
   of that order through the engine: cache first, then the usual ladder under host
   policy, with the paid fallback refused and no archived or open copy taken (a copy is
   read after the deadline, and every blocked result of every deep search would be sent to
-  the archive). All reads share one deadline,
+  the archive). Each read is a glance (section 5, Settle): the page as it stands once it
+  is still, without the scroll pass and without waiting out a challenge, and never written
+  to the page cache. All reads share one deadline,
   `search.deep_timeout_s` (default 10 s), and two searches read at a time. The same
   model then orders every result again, now with page evidence for the ones that were
   read: whether the page is readable, its length, how much of the query its text covers
@@ -1064,13 +1071,31 @@ library/
   | Nothing read (every search) | +0.080 [+0.052, +0.109], better on 51 queries, worse on 17 | 8.9% |
   | Deep, first 5 read | +0.116 [+0.082, +0.151] | 3.6% |
   | Deep, first 10 read | +0.146 [+0.109, +0.184] | 0.6% |
-  | Deep, first 10, only the pages back within 10 s | +0.120 [+0.085, +0.155] | 5.2% |
+  | Deep, first 10, only the pages back within 10 s, simulated from the eval's own read times | +0.120 [+0.085, +0.155] | 5.2% |
   | Deep, first 20 read | +0.171 [+0.133, +0.211] | 0.1% |
   | One engine down, nothing read | +0.081 [+0.057, +0.105] against the formula on the same lists | |
 
   Up to a tenth of a query's pages were still waiting for another read when this was
   measured, and more queries were being collected; the table is for the model stored with
-  it. Deep search's latency on a quiet machine has not been measured.
+  it. The deep rows assume the pages are read; the next point is what a deep search
+  gets.
+- Deep search end to end, measured 2026-11-17 on the held-out queries with fresh reads and
+  the 10 s deadline. Ten pages read at once slow each other in one browser: a full read
+  took a median of 13.6 s then, against 6.6 s with three at once, 2 to 4 s of it in the
+  scroll pass, and a challenge page was waited out for 15 s. Glances cut both:
+
+  | Reads | Machine | Pages read of 10 | Searches that read at least half | Reading adds, over the instant order |
+  |---|---|---|---|---|
+  | Full | also reading five pages at a time for another job (81 queries) | 2.4 | 16 of 83 | +0.019 [+0.011, +0.028] |
+  | Glances | the same | 4.5 | 35 of 81 | +0.028 [+0.011, +0.046] |
+  | Full | that job paused (24 queries) | 5.9 | 17 of 24 | +0.023 [+0.005, +0.045] |
+  | Glances | the same | 7.4 | 19 of 24 | +0.032 [+0.011, +0.057] |
+
+  On the same queries the order from glances was no worse than the order from full reads
+  (+0.008 [-0.007, +0.025]). A deep search takes about 11 s either way. So today reading
+  adds about +0.03 to the instant order, not the +0.066 it adds when every page is read:
+  the pages are still read in a browser, ten at once, and a busy machine halves what comes
+  back.
   What did not help: reordering by a neural reranker over titles and snippets was worse
   than the formula (three models, -0.08 to -0.10); a 4-billion-parameter model reading
   the pages scored +0.007 alone and added +0.006 to plain text matching, at 55 s a

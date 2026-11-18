@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.request_context import live_only
+from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,9 @@ async def read_pages(
     # A task keeps the context it was created under. Marked live only, these skip the
     # engine's archive and open-copy routes: a copy would send every blocked result of
     # every deep search to the archive, and it is read after the deadline these reads share.
-    with live_only():
+    # They are also glances: ordering needs what a page shows once it is still, and the
+    # scroll pass of a full read is most of why ten reads at once missed the deadline.
+    with live_only(), glance():
         tasks = {url: asyncio.create_task(engine.scrape(url, options)) for url in urls}
     if not tasks:
         return {}

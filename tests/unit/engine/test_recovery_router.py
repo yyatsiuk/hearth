@@ -22,7 +22,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.ports import Admission
-from hearth.request_context import Job, live_only, request_scope
+from hearth.request_context import Job, glance, live_only, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
@@ -526,3 +526,15 @@ async def test_a_host_that_does_not_resolve_is_sent_only_with_a_public_name(
     result = await _scrape(monkeypatch, url, services, browser, gate=PublicGate(public=False))
     assert (services.requests != []) is sent
     assert (result.status == "ok") is sent
+
+
+async def test_a_glance_is_not_written_to_the_page_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A glance skips the scroll pass, so it can hold less than the page: a later scrape of
+    # the same URL must read the page, not be served the glance.
+    browser = FakeBrowser({PAGE: _doc(PAGE, markdown="What the page shows at the top.")})
+    cache = StoreCache()
+    with glance():
+        glanced = await _scrape(monkeypatch, PAGE, Services(), browser, cache=cache)
+    assert glanced.ok and cache.puts == []
+    read = await _scrape(monkeypatch, PAGE, Services(), browser, cache=cache)
+    assert read.ok and len(cache.puts) == 1
