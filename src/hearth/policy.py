@@ -14,7 +14,7 @@ from urllib.parse import unquote_plus, urlsplit, urlunsplit
 from hearth.config import HostPolicy, Settings
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
-from hearth.request_context import current_job
+from hearth.request_context import copy_excluded_hosts, current_job
 from hearth.throttle import AdaptiveThrottle
 
 logger = logging.getLogger(__name__)
@@ -213,6 +213,8 @@ class PolicyGate:
         return public or self.settings.policy_defaults.allow_private_hosts
 
     async def _admission(self, host: str) -> Admission:
+        if host.removeprefix("www.") in copy_excluded_hosts.get():
+            return Admission(allowed=False, reason="Public copy points back to the refused host")
         if not await self.refresh_policy():
             return Admission(allowed=False, reason=self.policy_error, retry_on_block=False)
         rule = self._rule(host)

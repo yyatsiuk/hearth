@@ -25,7 +25,6 @@ from hearth.engine.request_feedback import RequestFeedback
 from hearth.models import Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.request_budget import RequestBudget, network_slot
-from hearth.request_context import current_job, request_scope
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +66,6 @@ class BrowserFetch:
         self.gate = gate
         self._routing = BrowserRouting(gate, proxy)
         self.url = url
-        self._job = current_job.get()
         self._budget = budget
         self._abort = abort
         self._prefetched = prefetched
@@ -297,7 +295,7 @@ class BrowserFetch:
 
     async def _handle(self, event: dict[str, Any], session: Session) -> None:
         # Playwright dispatches events in its own context, not necessarily the scrape's task.
-        with request_scope(self._job):
+        with self._routing.request_scope():
             await self._handle_scoped(event, session)
 
     async def _release_main(self) -> None:

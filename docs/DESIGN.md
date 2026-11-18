@@ -404,7 +404,12 @@ For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, 
 Site adapters and file readers retain priority. The request uses the guarded direct
 client, advertises HTML, and accepts HTTP/2 where the server negotiates it.
 A self-contained page can return Markdown with tier `direct` and
-`meta.html_source="http"`. Explicit refusals end the attempt. For complex HTML, Chrome can
+`meta.html_source="http"`. A refusal ends the origin read. An eligible public block can still be answered
+from an open paper or a dated archive under the copy policy in section 5. This also applies
+to a cached refusal. During a copy lookup or read, requests back to the original or
+refusing host are denied, including redirects and browser subresources. Login,
+consent and rate limits keep their original result.
+For complex HTML, Chrome can
 render the already received document, apply its original security headers and load
 its resources through normal admission. This has tier
 `browser` and `meta.html_source="http_rendered"`. Responses requiring a session,

@@ -164,8 +164,12 @@ async def archived_copy(
     if copy is None or not _usable(copy):
         return None
     # The archive may redirect to the nearest capture; it must still be this page.
-    landed = wayback.snapshot_of(copy.final_url) or snapshot
-    if not wayback.same_page(landed.original, url) or _too_old(original, landed.captured, settings):
+    landed = wayback.snapshot_of(copy.final_url)
+    if (
+        landed is None
+        or not wayback.same_page(landed.original, url)
+        or _too_old(original, landed.captured, settings)
+    ):
         return None
     meta = {"read_instead": landed.public_url, "archived_at": landed.captured.date().isoformat()}
     unwrapped = copy.model_copy(
