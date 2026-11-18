@@ -16,9 +16,13 @@ from hearth.config import Settings
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
+from hearth.engine import pdf_ocr
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import packaged_model
+
+# A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
+_OCR_CHECK_S = 90.0
 
 
 class Check(Frozen):
@@ -121,7 +125,32 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
             Check(name="Cache", passed=False, detail=f"{exc}; check HEARTH_HOME permissions")
         )
     checks.append(await _credit_check(settings))
+    checks.append(await asyncio.to_thread(_ocr_check))
     return checks, daemon_ok
+
+
+def _ocr_check() -> Check:
+    """Whether scanned PDF pages can be read: a sample line recognised as a worker would."""
+    missing = pdf_ocr.unavailable()
+    if missing is not None:
+        # Off macOS there is nothing to install, so it is not a failure there.
+        return Check(
+            name="PDF OCR",
+            passed=sys.platform != "darwin",
+            detail=f"Unavailable: {missing}; scanned PDF pages come back without text",
+        )
+    try:
+        engine = pdf_ocr.describe()
+    except (ImportError, AttributeError, ValueError) as exc:
+        return Check(name="PDF OCR", passed=False, detail=f"Vision did not load: {exc}")
+    text, seconds = pdf_ocr.sample_check(_OCR_CHECK_S)
+    if text is None:
+        detail = f"{engine} did not read a test line within {seconds:g} s"
+    elif text != pdf_ocr.SAMPLE:
+        detail = f"{engine} misread a test line as {text!r}"
+    else:
+        detail = f"{engine} read a test line in {seconds:g} s"
+    return Check(name="PDF OCR", passed=text == pdf_ocr.SAMPLE, detail=detail)
 
 
 async def _credit_check(settings: Settings) -> Check:
