@@ -27,6 +27,10 @@ enabled = false              # retry bot challenges in an owned background Chrom
 timeout_s = 40               # attempt budget; cleanup uses the outer request reserve
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
+[browser_http]
+enabled = false              # requires `uv sync --extra browser-http`
+timeout_s = 8                # one browser-like HTTP attempt after a typed URL meets a bot wall
+
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
 

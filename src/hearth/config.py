@@ -64,6 +64,11 @@ class BrowserRecoverySettings(_Section):
     profile: Literal["fresh", "persistent"] = "fresh"
 
 
+class BrowserHTTPSettings(_Section):
+    enabled: bool = False
+    timeout_s: float = Field(default=8, ge=1, le=30)
+
+
 class SettleSettings(_Section):
     max_s: float = 8.0
     challenge_max_s: float = 15.0
@@ -177,6 +182,7 @@ class Settings(BaseSettings):
 
     browser: BrowserSettings = BrowserSettings()
     browser_recovery: BrowserRecoverySettings = BrowserRecoverySettings()
+    browser_http: BrowserHTTPSettings = BrowserHTTPSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()
@@ -242,6 +248,8 @@ class Settings(BaseSettings):
                 },
                 # Paid-call authorization is part of daemon reuse; references contain no keys.
                 "fallback": self.fallback.model_dump(mode="json"),
+                "browser_recovery": self.browser_recovery.model_dump(mode="json"),
+                "browser_http": self.browser_http.model_dump(mode="json"),
                 "egress": {
                     name: route.model_dump(mode="json") for name, route in self.egress.items()
                 },

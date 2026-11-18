@@ -162,6 +162,13 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
             help="Retry a bot challenge in an owned browser (default: config)",
         ),
     ] = None,
+    browser_http: Annotated[
+        bool | None,
+        typer.Option(
+            "--browser-http/--no-browser-http",
+            help="Retry blocked files with browser-like HTTP (optional extra; default: config)",
+        ),
+    ] = None,
     timeout: Annotated[
         float | None, typer.Option(min=0, max=120, help="Hard read deadline in seconds")
     ] = None,
@@ -193,6 +200,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
                 fallback=fallback,
                 first_page=first_page,
                 browser_recovery=browser_recovery,
+                browser_http=browser_http,
                 timeout_s=timeout,
             ),
             save_to=str(output) if output else None,

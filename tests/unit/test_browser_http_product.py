@@ -1,0 +1,159 @@
+"""The optional native tier is reached through the engine, CLI and actual MCP call_tool."""
+
+import asyncio
+import json
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("curl_cffi")
+
+from mcp.types import CallToolResult
+
+from hearth import mcp_server
+from hearth.cache import document_key
+from hearth.config import Settings, paths
+from hearth.daemon.lifecycle import stop_daemon
+from hearth.engine.browser_http.client import BrowserHTTPClient
+from hearth.engine.browser_http.controller import BrowserHTTP
+from hearth.engine.direct import RawResource
+from hearth.engine.resources import from_raw
+from hearth.engine.router import Engine, ScrapeResult
+from hearth.models import ScrapeOptions
+from tests.support.browser_http_site import ARTICLE, resource_site
+from tests.support.engine_defaults import SchemeGate
+from tests.unit.engine.test_browser_http_native import local_settings
+
+
+async def test_normal_engine_uses_native_recovery_and_separates_cache():
+    async with resource_site() as (root, requests, _, _):
+        settings = local_settings(
+            browser_http={"enabled": True},
+            policy_defaults={
+                "allow_private_hosts": True,
+                "default_min_interval_s": 0.25,
+                "default_jitter_s": 0,
+            },
+        )
+        async with Engine(settings, passes=None) as engine:
+            result = await engine.scrape(root + "/file.txt")
+            assert result.ok and result.tier == "browser_http", result.model_dump()
+            assert result.markdown == ARTICLE
+            cached = await engine.scrape(root + "/file.txt")
+            assert cached.cached and cached.tier == "browser_http"
+            assert len(requests) == 2
+            assert requests[0][1]["user-agent"].startswith("hearth/")
+            assert "Chrome/152" in requests[1][1]["user-agent"]
+            assert requests[1][2] - requests[0][2] >= 0.24
+    on, off = ScrapeOptions(browser_http=True), ScrapeOptions(browser_http=False)
+    assert document_key(root, on) != document_key(root, off)
+
+
+async def test_cli_and_mcp_read_native_recovery(monkeypatch):
+    (paths().home / "config.toml").write_text(
+        "[policy_defaults]\nallow_private_hosts=true\ndefault_min_interval_s=0\n"
+        "default_jitter_s=0\n"
+    )
+    async with resource_site() as (root, requests, _, _):
+        url = root + "/file.txt"
+        try:
+            cli = await asyncio.create_subprocess_exec(
+                str(Path(sys.executable).with_name("hearth")),
+                "scrape",
+                url,
+                "--fresh",
+                "--json",
+                "--browser-http",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await asyncio.wait_for(cli.communicate(), 15)
+            assert cli.returncode == 0, stderr.decode() + stdout.decode()
+            result = json.loads(stdout)
+            assert result["tier"] == "browser_http" and result["markdown"] == ARTICLE
+            reply = await mcp_server.server.call_tool(
+                "scrape", {"url": url, "fresh": True, "browser_http": True}
+            )
+            assert isinstance(reply, CallToolResult) and not reply.is_error
+            assert ARTICLE.strip() in "\n".join(
+                item.text for item in reply.content if item.type == "text"
+            )
+            assert len(requests) == 4
+            assert "Chrome/152" in requests[3][1]["user-agent"]
+        finally:
+            await stop_daemon()
+
+
+def raw(status=403, headers=None):
+    return RawResource(
+        "https://example-forum.com/file.pdf",
+        "https://example-forum.com/file.pdf",
+        status,
+        {"cf-mitigated": "challenge", **(headers or {})},
+        b"Bot wall",
+        datetime.now(UTC),
+    )
+
+
+@pytest.mark.parametrize("status,headers", [(401, {}), (429, {}), (403, {"retry-after": "0"})])
+async def test_terminal_original_never_attempts_transport(monkeypatch, status, headers):
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Terminal response cannot be retried")
+
+    monkeypatch.setattr(BrowserHTTPClient, "fetch", unexpected)
+    source = raw(status, headers)
+    controller = BrowserHTTP(Settings(), SchemeGate())
+    assert (
+        await controller.recover(
+            from_raw(source), source, ScrapeOptions(browser_http=True), time.monotonic() + 10
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("status,headers", [(429, {}), (200, {"retry-after": "0"})])
+async def test_native_rate_limit_can_never_be_empty_success(monkeypatch, status, headers):
+    async def fetch(*args, **kwargs):
+        return raw(status, headers)
+
+    monkeypatch.setattr(BrowserHTTPClient, "fetch", fetch)
+    source = raw()
+    result = await BrowserHTTP(Settings(), SchemeGate()).recover(
+        from_raw(source), source, ScrapeOptions(browser_http=True), time.monotonic() + 10
+    )
+    assert (
+        result
+        and result.document.status == "blocked"
+        and result.document.block.kind == "rate_limited"
+    )
+    assert not result.document.markdown
+
+
+async def test_native_401_keeps_existing_browser_with_passes_path(monkeypatch):
+    source = raw()
+
+    async def direct(*args, **kwargs):
+        return source
+
+    async def native(*args, **kwargs):
+        return raw(401)
+
+    async def browser(url, options, deadline, *, use_passes):
+        assert use_passes
+        doc = from_raw(source).model_copy(
+            update={"status": "ok", "block": None, "markdown": ARTICLE, "tier": "browser"}
+        )
+        return ScrapeResult(doc)
+
+    monkeypatch.setattr(BrowserHTTPClient, "fetch", native)
+    async with Engine(Settings(), gate=SchemeGate(), passes=None) as engine:
+        monkeypatch.setattr(engine.direct, "fetch", direct)
+        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        result = await engine._page_tiers(
+            source.url, ScrapeOptions(browser_http=True), time.monotonic() + 10, True
+        )
+    assert result.document.ok and result.document.tier == "browser"
+    assert "browser_http_no_content" in result.document.diagnostics.warnings

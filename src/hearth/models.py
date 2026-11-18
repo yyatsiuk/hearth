@@ -21,7 +21,9 @@ Status = Literal[
     "error",
 ]
 ContentType = Literal["html", "pdf", "text", "json", "xml", "adapter", "video", "office"]
-Tier = Literal["cache", "adapter", "video", "direct", "browser", "browser_recovery", "fallback"]
+Tier = Literal[
+    "cache", "adapter", "video", "direct", "browser", "browser_recovery", "browser_http", "fallback"
+]
 Mode = Literal["main", "full"]
 TimeRange = Literal["day", "week", "month", "year"]
 
@@ -46,6 +48,7 @@ class ScrapeOptions(Frozen):
     screenshots: bool = False
     fallback: bool | None = None
     browser_recovery: bool | None = None
+    browser_http: bool | None = None
     # PDF only: the 1-based page to start reading at; long PDFs are read a window at a time.
     first_page: int = Field(default=1, ge=1)
 
