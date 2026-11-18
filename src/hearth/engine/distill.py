@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
+from hearth.engine.story_lists import prune_story_lists
 from hearth.engine.urls import clean_url
 from hearth.models import Mode
 
@@ -431,6 +432,8 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
         root, removed = pruned or Node("body"), removed + count
         unique, count, _ = _deduplicate_details(root, base)
         root, removed = unique or Node("body"), removed + count
+        root, count = prune_story_lists(root, snapshot, base)
+        removed += count
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))

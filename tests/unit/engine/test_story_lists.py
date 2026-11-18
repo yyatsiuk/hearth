@@ -1,0 +1,136 @@
+"""Story lists and menus around an article: what is dropped, and what must stay."""
+
+import pytest
+
+from hearth.engine.distill import distill
+from hearth.engine.markdown import to_markdown
+from hearth.engine.snapshot import Node, PageSnapshot, Rect
+from hearth.models import ScrapeOptions
+
+URL = "https://news.example.com/world/2026/a-story"
+SENTENCE = (
+    "The committee met for the third time this week and again postponed its decision "
+    "on the harbour bridge, citing a survey that is not yet complete."
+)
+OG_ARTICLE = {"property": "og:type", "content": "article"}
+
+
+def n(tag: str, text: str = "", *children: Node, **attrs: str) -> Node:
+    parts = ((Node(tag="#text", text=text, rect=Rect(0, 0, 600, 20)),) if text else ()) + children
+    return Node(tag=tag, attrs=attrs, rect=Rect(200, 100, 700, 400), children=parts)
+
+
+def read(*nodes: Node, meta: dict[str, str] | None = OG_ARTICLE, itemtype: str = "") -> str:
+    head = n("head", "", *([n("meta", "", **meta)] if meta else []))
+    body = n("body", "", *nodes, **({"itemtype": itemtype} if itemtype else {}))
+    snap = PageSnapshot(url=URL, final_url=URL, root=n("html", "", head, body))
+    return to_markdown(distill(snap).tree, ScrapeOptions())
+
+
+def article(*extra: Node, **attrs: str) -> Node:
+    paragraphs = [n("p", f"{SENTENCE} ({i})") for i in range(3)]
+    return n("div", "", n("h1", "Bridge decision postponed again"), *paragraphs, *extra, **attrs)
+
+
+def card(i: int, host: str = "") -> Node:
+    link = n("a", f"Council approves the budget for year {i}", href=f"{host}/news/story-{i}")
+    return n("div", "", n("h3", "", link), n("p", "Two hours ago"))
+
+
+def more_stories() -> list[Node]:
+    return [n("h2", "More from Example"), n("section", "", *(card(i) for i in range(4)))]
+
+
+def test_a_list_of_other_stories_after_an_article_is_dropped_with_its_heading() -> None:
+    output = read(article(), *more_stories())
+    assert "Bridge decision postponed again" in output and output.count("harbour bridge") == 3
+    assert "Council approves" not in output and "More from Example" not in output
+
+
+@pytest.mark.parametrize(
+    ("meta", "itemtype"),
+    [
+        ({"property": "article:published_time", "content": "2026-11-17T08:00:00Z"}, ""),
+        (None, "https://schema.org/NewsArticle"),
+    ],
+)
+def test_other_ways_a_page_declares_itself_an_article(
+    meta: dict[str, str] | None, itemtype: str
+) -> None:
+    assert "Council approves" not in read(article(), *more_stories(), meta=meta, itemtype=itemtype)
+
+
+def test_the_same_list_stays_on_a_page_that_is_not_an_article() -> None:
+    # A documentation index or a listing page: there the list is the content.
+    output = read(article(), *more_stories(), meta={"property": "og:type", "content": "website"})
+    assert output.count("Council approves") == 4 and "More from Example" in output
+
+
+def test_a_page_of_lists_with_no_article_beside_them_is_left_alone() -> None:
+    output = read(n("h1", "World news"), *more_stories())
+    assert output.count("Council approves") == 4
+
+
+def test_a_digest_keeps_its_own_list() -> None:
+    # "10 things today": each item links one sentence and goes on. That is the article.
+    items = [
+        n(
+            "li",
+            "",
+            n("a", f"The council approved budget {i}.", href=f"/news/story-{i}"),
+            n("span", " The vote was close, and two members abstained after a long debate."),
+        )
+        for i in range(5)
+    ]
+    output = read(n("div", "", n("h1", "Five things today"), n("ol", "", *items)), article())
+    assert output.count("The council approved budget") == 5
+
+
+def test_a_list_inside_the_named_article_body_is_kept() -> None:
+    links = [n("li", "", n("a", f"Part {i} of this series", href=f"/series/{i}")) for i in range(4)]
+    output = read(
+        n("div", "", n("p", "Short intro."), n("ul", "", *links), **{"class": "post-content"}),
+        article(),
+    )
+    assert output.count("of this series") == 4
+
+
+def test_a_list_written_between_the_paragraphs_is_kept() -> None:
+    links = [n("li", "", n("a", f"Earlier report number {i}", href=f"/news/{i}")) for i in range(4)]
+    assert read(article(n("ul", "", *links))).count("Earlier report number") == 4
+
+
+def test_reader_comments_are_not_a_list_of_stories() -> None:
+    # A commenter's name is a linked heading, as a headline is (article-aws-builders-jitter).
+    comments = [
+        n(
+            "div",
+            "",
+            n("h3", "", n("a", f"Ada L{i}", href=f"/users/ada{i}")),
+            n("p", "Well explained."),
+        )
+        for i in range(4)
+    ]
+    output = read(article(), n("h2", "Responses"), n("section", "", *comments))
+    assert output.count("Well explained.") == 4 and "Responses" in output
+
+
+def menu(count: int, host: str = "") -> Node:
+    links = [n("a", f"Section number {i}", href=f"{host}/section/{i}") for i in range(count)]
+    return n("div", "", *links)
+
+
+def test_an_unmarked_site_menu_is_dropped() -> None:
+    assert "Section number" not in read(menu(9), article())
+
+
+def test_a_row_of_topic_tags_is_kept() -> None:
+    # Too short to be a site menu, and a tag is no headline (article-devto-eventloop
+    # requires its tag links).
+    tags = [n("a", f"#topic{i}", href=f"/t/topic{i}") for i in range(4)]
+    assert read(article(n("div", "", *tags))).count("#topic") == 4
+
+
+def test_further_reading_that_points_away_from_the_site_is_kept() -> None:
+    # A menu points into the site (article-fowler-microservices).
+    assert read(article(), menu(9, "https://elsewhere.example.org")).count("Section number") == 9

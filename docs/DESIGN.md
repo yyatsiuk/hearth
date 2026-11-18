@@ -772,7 +772,7 @@ another: Stripe's 13 deferred roots and ~120 hidden nodes took ~360 ms sequentia
 ### Distill
 
 Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode="full"`
-skips steps 3 and 4.
+skips steps 3 to 5.
 
 1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
    controls, embeds.
@@ -787,11 +787,28 @@ skips steps 3 and 4.
    (a results table of model links inside one was dropped). "cookie" and "consent"
    also count inside longer names, since consent managers name themselves that way
    (`CybotCookiebotDialog`: fixed, and 40% of an ACM page's text).
-4. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
+4. On a page that declares itself an article (Open Graph `og:type=article`, an
+   `article:published_time`, a schema.org article type), remove the lists of other
+   stories and the unmarked menus around the text (`engine/story_lists.py`). Step 3 keeps
+   them: "More from...", "Most popular" and "Latest posts" carry no landmark, and each
+   headline brings a teaser, so link density stays low. A story list is three or more
+   teaser cards to pages of the same site, where a card is a short block that is mostly
+   one headline link (set as a heading, beside a picture, or half its words). A menu is
+   eight or more links into the same site that make up most of their block. Kept on
+   purpose: a list written between the article's paragraphs or inside the container the
+   site names as the article body; a digest, whose items link part of a sentence; reader
+   comments; further reading that points away from the site; a short row of topic tags.
+   When no article text remains beside the lists, nothing is removed: the page is a
+   section front. A page that does not declare itself an article (documentation, a
+   forum, a repository, a listing) is not touched. Measured on Scrapinghub's 181 archived
+   articles (`evals/reader-comparison/independent-articles.md`): precision 71.6% to
+   77.9% with recall unchanged at 98.5%, F1 82.9% to 87.0%; 58 pages gained and none
+   lost. On hearth's own 129 cases no score changed and 11 pages lost only such lists.
+5. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
    losing a comment thread is worse than keeping a stray link.
-5. Report `main_confidence` and warn when distillation removed most of the visible text.
+6. Report `main_confidence` and warn when distillation removed most of the visible text.
 
 ### Markdown
 
