@@ -1,0 +1,98 @@
+"""Use the ordinary extractor without caching signed-in page content."""
+
+from dataclasses import replace
+
+from hearth.connected_browser.protocol import Capture
+from hearth.engine.documents import from_snapshot
+from hearth.engine.snapshot import Node, decode_snapshot
+from hearth.models import Document, ScrapeOptions
+
+
+def _redact(node: Node) -> tuple[Node, int]:
+    # Form fields and editable regions can contain drafts/passwords, not article content.
+    if (
+        node.tag in {"input", "textarea", "select", "script", "style"}
+        or ("contenteditable" in node.attrs and node.attrs["contenteditable"] != "false")
+        or (
+            node.tag == "meta"
+            and any(word in node.attrs.get("name", "").lower() for word in ("csrf", "token"))
+        )
+    ):
+        return Node(tag="span"), int(node.tag not in {"script", "style"})
+    attrs = {
+        key: value
+        for key, value in node.attrs.items()
+        if key
+        in {
+            "id",
+            "class",
+            "role",
+            "href",
+            "src",
+            "alt",
+            "title",
+            "lang",
+            "colspan",
+            "rowspan",
+            "scope",
+            "name",
+            "property",
+            "content",
+            "rel",
+        }
+    }
+    children = tuple(_redact(child) for child in node.children)
+    return replace(node, attrs=attrs, children=tuple(child for child, _ in children)), sum(
+        count for _, count in children
+    )
+
+
+def document_from_capture(capture: Capture, options: ScrapeOptions) -> Document:
+    documents = capture.snapshot.get("documents", [])
+    if not isinstance(documents, list) or len(documents) != 1:
+        raise ValueError("Connected reads capture exactly one document; frames are excluded")
+    # The shared decoder flattens deep DOMs, losing form/editable ancestors. Refuse
+    # before flattening so a private draft cannot become unmarked article text.
+    if not isinstance(documents[0], dict) or not isinstance(documents[0].get("nodes"), dict):
+        raise ValueError("Invalid snapshot document or nodes")
+    parents = documents[0]["nodes"].get("parentIndex", [])
+    if not isinstance(parents, list):
+        raise ValueError("Invalid snapshot parent indices")
+    depths: list[int] = []
+    for index, parent in enumerate(parents):
+        if not isinstance(parent, int) or parent < -1 or parent >= index:
+            raise ValueError("Invalid snapshot parent index")
+        depth = 0 if parent == -1 else depths[parent] + 1
+        if depth > 127:
+            raise ValueError("Connected snapshot nesting exceeds the redaction limit")
+        depths.append(depth)
+    content_type = capture.headers.get("content-type", "text/html").split(";", 1)[0].lower()
+    if content_type not in {"text/html", "application/xhtml+xml"}:
+        raise ValueError("Connected reads currently support HTML documents only")
+    snapshot = decode_snapshot(
+        capture.snapshot,
+        url=capture.url,
+        final_url=capture.final_url,
+        http_status=capture.http_status,
+        headers=capture.headers,
+    )
+    root, omitted = _redact(snapshot.root)
+    document = from_snapshot(replace(snapshot, root=root), options)
+    warnings = (
+        *document.diagnostics.warnings,
+        "connected_browser_uncached",
+        *([f"connected_browser_fields_omitted:{omitted}"] if omitted else []),
+        *(["connected_browser_incomplete"] if capture.incomplete else []),
+        *(["connected_browser_frames_omitted"] if capture.frames_omitted else []),
+    )
+    return document.model_copy(
+        update={
+            "tier": "connected_browser",
+            "diagnostics": document.diagnostics.model_copy(
+                update={
+                    "egress": "connected_browser",
+                    "warnings": warnings,
+                }
+            ),
+        }
+    )

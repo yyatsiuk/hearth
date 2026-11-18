@@ -91,6 +91,9 @@ extraction offline in seconds.
   and failure rather than a direct retry when the required route is unavailable.
 - `hearth unlock <url>`: a person passes a site's interactive check once in hearth's own
   Chrome window; the cookies the site sets become a pass that later reads carry.
+- Explicit experimental connected-browser reads of granted signed-in HTML pages, one
+  owned inactive tab at a time; MCP additionally requires operator opt-in.
+- Optional browser-like HTTP transport for blocked typed-document URLs.
 - Content cache, structured logs, `doctor`, usage stats.
 - An eval kit: cases, snapshot capture, scoring, baseline comparison, a ratchet.
 
@@ -98,8 +101,8 @@ extraction offline in seconds.
 
 | Feature | Reason |
 |---|---|
-| CAPTCHA solving, user-agent spoofing, TLS impersonation, proxy rotation | Not built today. The owner lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
-| Scraping behind a login | Account risk belongs in purpose-built, paced tooling, not a general reader. |
+| CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The owner lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
+| Automatic login or automatic use of a personal session | Connected reads require an explicit request, an installed extension and exact-origin grants; bulk and public recovery never select them. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
 | OCR for scanned PDFs | Rare in measured use. Returns `unsupported` with the saved file path so an agent can read the file directly. On 2026-11-17, of ~17,400 search-result reads, 5 PDFs had no text layer and 85 had some pages without one; in the 17 of those from public queries, 2 were wholly scanned, and of the 98 textless pages in the other 15, 6 were scanned images (mostly covers), 70 slides or figures and 22 blank. macOS Vision would read them with no new Python dependency (a small Swift helper): 0.45-0.67 s a page accurate, 0.16-0.19 s fast, after a one-off 48 s model load, plus 0.1-0.25 s to render a page at 200 dpi. Not built. |
@@ -428,6 +431,28 @@ store after successful reads. Per-host/route/browser identities and file locks p
 cross-route reuse and concurrent writers. Workers and caches are removed before launch
 and after shutdown; expiry, count and size bounds limit retained state. Fresh is the
 default. `hearth recovery reset` removes idle kept profiles; active readers are skipped.
+
+### Explicit connected browser
+
+CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
+HTML reader outside the public fetch ladder. MCP requires `connected_browser.allow_mcp`
+(default false). The person installs an extension, grants exact origins and connects
+one profile. Connections expire after 15 minutes without a read. The extension creates
+and closes one inactive owned tab, navigates with
+that profile's existing session, and sends a bounded DOM snapshot through the shared
+extractor. Cookies never leave Chrome; captures/results bypass the page cache.
+
+Each document navigation requires both a current extension grant and host admission.
+Deny rules, connected-browser vetoes, pacing and cooldowns apply; route-pinned hosts
+are refused. Browser DNS/VPN applies, so corporate/private documents can be explicitly
+read. Page dependencies use normal browser access; grants do not constrain every
+subresource. A restrictive appended CSP blocks form submission, popups, downloads and
+frames. Service-worker interception is bypassed. Form values and editable drafts are
+omitted before extraction; static form labels remain. Incomplete loads and omitted
+frames produce warnings; settling has an eight-second cap. HTTP 429 or Retry-After stops
+document redirects. No click, form fill, automatic public escalation or arbitrary
+CDP command is exposed. See [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for limits
+and the synthetic CLI/MCP signed-in acceptance test.
 
 ### Copies
 
@@ -1002,7 +1027,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default recovery configs; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="public"`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default recovery configs; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
@@ -1033,7 +1058,7 @@ the first pages, with the path of the full `index.md`.
 
 ### CLI
 
-`hearth scrape | search | batch-search | map | crawl | unlock | passes | mcp |
+`hearth scrape | search | batch-search | map | crawl | unlock | passes | browser | mcp |
 daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and

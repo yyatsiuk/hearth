@@ -159,6 +159,7 @@ class PolicyGate:
             max_concurrency=min(limits) if limits else None,
             retry_on_block=all(r.retry_on_block for r in rules),
             fallback=all(r.fallback for r in rules),
+            connected_browser=all(r.connected_browser for r in rules),
             egress=next(iter(pins)) if len(pins) == 1 else home.egress if home else None,
             note="Conflicting machine egress routes"
             if conflict
@@ -273,6 +274,33 @@ class PolicyGate:
             )
         return admission
 
+    async def allows_connected(self, url: str) -> Admission:
+        """Document policy for an explicit grant; the user's browser owns DNS and routing."""
+        try:
+            # Connected URLs arrive ASCII-normalized at the browser boundary; do not
+            # reinterpret an IDNA-2008 browser host with the public reader's IDNA codec.
+            if not (urlsplit(url).hostname or "").isascii():
+                raise ValueError("Expected an ASCII-normalized browser host")
+            host = urlsplit(normalize_url(url)).hostname
+        except ValueError:
+            return Admission(allowed=False, reason="Invalid connected-browser URL")
+        assert host is not None
+        admission = await self._admission(host)
+        rule = self._rule(host)
+        if admission.allowed and (rule and not rule.connected_browser):
+            return admission.model_copy(
+                update={"allowed": False, "reason": "Connected browser denied by host policy"}
+            )
+        # The extension cannot enforce Hearth's proxy pins on an existing browser profile.
+        if admission.allowed and (admission.egress != "direct" or (rule and rule.egress)):
+            return admission.model_copy(
+                update={
+                    "allowed": False,
+                    "reason": "Connected browser cannot enforce egress policy",
+                }
+            )
+        return admission
+
     async def _recent_addresses(self, host: str) -> tuple[str, ...]:
         """One lookup serves concurrent and closely following checks of the same host."""
         now = time.monotonic()
@@ -321,11 +349,13 @@ class PolicyGate:
             update={"allowed": False, "reason": "Fallback requires a public network address"}
         )
 
-    async def _start(self, url: str, host: str, condition: asyncio.Condition) -> Admission:
+    async def _start(
+        self, url: str, host: str, condition: asyncio.Condition, *, connected: bool = False
+    ) -> Admission:
         jitter = self._random() * self.settings.policy_defaults.default_jitter_s
         async with condition:
             while True:
-                admission = await self.allows(url)
+                admission = await (self.allows_connected(url) if connected else self.allows(url))
                 if not admission.allowed:
                     return admission
                 limit, spacing = self._limits(host)
@@ -420,16 +450,16 @@ class PolicyGate:
         self._throttle.cooldown(host, retry_after, now=self._clock())
 
     @asynccontextmanager
-    async def slot(self, url: str) -> AsyncIterator[Admission]:
+    async def slot(self, url: str, *, connected: bool = False) -> AsyncIterator[Admission]:
         dispatch = _dispatch_token.get()
-        admission = await self.allows(url)
+        admission = await (self.allows_connected(url) if connected else self.allows(url))
         if not admission.allowed:
             yield admission
             return
         host = urlsplit(normalize_url(url)).hostname
         assert host is not None
         condition = self._conditions.setdefault(host, asyncio.Condition())
-        admission = await self._start(url, host, condition)
+        admission = await self._start(url, host, condition, connected=connected)
         try:
             yield admission
         finally:

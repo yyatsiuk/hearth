@@ -1,0 +1,74 @@
+"""Native relay routes, reachable only through Hearth's private Unix socket."""
+
+import asyncio
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import ValidationError
+
+from hearth.connected_browser.protocol import EVENT, MAX_WIRE_BYTES, Event, Hello
+from hearth.connected_browser.service import ConnectedBrowser
+
+
+async def _event(request: Request) -> Event:
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_WIRE_BYTES:
+            raise HTTPException(413, "Browser message too large")
+    try:
+        return await asyncio.to_thread(EVENT.validate_json, body)
+    except (ValueError, ValidationError):
+        raise HTTPException(400, "Invalid browser message") from None
+
+
+def _session(request: Request, browser: ConnectedBrowser) -> str:
+    session = request.headers.get("X-Hearth-Browser", "")
+    try:
+        browser.check_session(session)
+    except ValueError:
+        raise HTTPException(410, "Browser connection ended") from None
+    return session
+
+
+def register(app: FastAPI, browser: ConnectedBrowser) -> None:
+    @app.post("/v1/browser/connect")
+    async def connect(request: Request) -> dict[str, str]:
+        event = await _event(request)
+        if not isinstance(event, Hello):
+            raise HTTPException(400, "Expected browser hello")
+        try:
+            return {"session": browser.connect(event)}
+        except ValueError:
+            raise HTTPException(409, "One browser profile is already connected") from None
+
+    @app.get("/v1/browser/next")
+    async def next_command(request: Request) -> dict[str, object]:
+        return await browser.next_command(_session(request, browser))
+
+    @app.post("/v1/browser/event")
+    async def event(request: Request) -> dict[str, bool]:
+        session = _session(request, browser)
+        try:
+            message = await _event(request)
+        except HTTPException as exc:
+            if exc.status_code != 400:
+                raise
+            browser.invalid_event()
+            return {"ok": False}
+        await browser.event(session, message)
+        return {"ok": True}
+
+    @app.get("/v1/browser/status")
+    async def status() -> dict[str, object]:
+        return browser.status()
+
+    @app.post("/v1/browser/disconnect")
+    async def disconnect() -> dict[str, bool]:
+        await browser.close()
+        return {"disconnected": True}
+
+    @app.post("/v1/browser/gone")
+    async def gone(request: Request) -> dict[str, bool]:
+        _session(request, browser)
+        await browser.close()
+        return {"disconnected": True}

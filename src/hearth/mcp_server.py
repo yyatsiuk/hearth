@@ -28,6 +28,7 @@ from hearth.library.sync import plan as plan_sync
 from hearth.library.sync import record as record_sync
 from hearth.library.sync import render_plan
 from hearth.models import (
+    BrowserChoice,
     CrawlOptions,
     CrawlResult,
     Mode,
@@ -170,6 +171,11 @@ async def _call[T](
         "read and permits recovery extensions up to 120 seconds total. "
         "Logins need the user's browser; a blocked result that names "
         "`hearth unlock` is for the user to run, then retry once."
+        " browser='connected' explicitly uses the granted signed-in browser session, only "
+        "when connected_browser.allow_mcp is enabled in config. This experimental HTML read "
+        "is uncached and never an automatic fallback. Inputs/editable drafts and frames are "
+        "omitted; files and screenshots are unsupported. Page scripts run normally. "
+        "Each offset re-reads the live page; use save_to for a stable long-document copy."
     ),
     structured_output=False,
 )
@@ -188,6 +194,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     first_page: Annotated[int, Field(ge=1)] = 1,
     browser_recovery: bool | None = None,
     browser_http: bool | None = None,
+    browser: BrowserChoice = "public",
     timeout_s: Annotated[float | None, Field(gt=0, le=120)] = None,
 ) -> str:
     request = await asyncio.to_thread(
@@ -195,6 +202,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         cwd=str(Path.cwd()),
         source="mcp",
         url=url,
+        browser=browser,
         options=ScrapeOptions(
             mode=mode,
             fresh=fresh,

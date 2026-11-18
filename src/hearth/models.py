@@ -22,8 +22,17 @@ Status = Literal[
 ]
 ContentType = Literal["html", "pdf", "text", "json", "xml", "adapter", "video", "office"]
 Tier = Literal[
-    "cache", "adapter", "video", "direct", "browser", "browser_recovery", "browser_http", "fallback"
+    "cache",
+    "adapter",
+    "video",
+    "direct",
+    "browser",
+    "browser_recovery",
+    "browser_http",
+    "connected_browser",
+    "fallback",
 ]
+BrowserChoice = Literal["public", "connected"]
 Mode = Literal["main", "full"]
 TimeRange = Literal["day", "week", "month", "year"]
 
