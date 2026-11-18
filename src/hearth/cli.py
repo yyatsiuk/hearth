@@ -14,6 +14,7 @@ import typer
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.cache import SQLiteCache
+from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceError, request_sync
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, probe_health, stop_daemon
@@ -567,6 +568,9 @@ def cache_stats() -> None:
 def cache_clear() -> None:
     _guard(lambda: asyncio.run(SQLiteCache().clear()))
     typer.echo("Cache cleared.")
+
+
+register_unlock(app, _guard)
 
 
 @app.command(

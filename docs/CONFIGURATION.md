@@ -22,6 +22,9 @@ idle_close_s = 0              # close the owned Chrome when the last operation e
 viewport_width = 1280
 viewport_height = 900
 
+[unlock]
+timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
+
 [settle]
 max_s = 8.0
 challenge_max_s = 15.0
@@ -154,9 +157,19 @@ kept by default. Crawl and batch output reserves `index.json` and `index.md` bef
 reusing a directory requires the CLI's `--overwrite` (MCP cannot overwrite). Successful pages
 are numbered Markdown files with front matter; failed pages appear only in the indexes.
 
+## Passes
+
+`hearth unlock <url>` stores the cookies a site set after you passed its check in hearth's
+window as a pass in `$HEARTH_HOME/passes.json` (mode 0600; cookie values are credentials and
+appear nowhere else). Ordinary reads of that site add them to their throwaway browser
+context; Chrome sends each cookie only where its own domain and path allow. `hearth passes`
+lists them without values; `--forget <site>` and `--forget-all` remove them. A host with
+`retry_on_block = false` never gets a pass, and reads through a proxy route never send one.
+
 ## Cache
 
-Only successful, non-thin documents and short-lived block results are cached. Files get the
+Only successful, non-thin documents and short-lived block results are cached. A block cached
+before a pass was stored for its site is not served again. Files get the
 longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Search results are
 keyed by every search option; empty, degraded or warning-bearing responses are not stored.
 SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl

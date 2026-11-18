@@ -9,6 +9,9 @@ from hearth.engine.content import content_units
 from hearth.models import BlockInfo, Status
 
 _HUMAN = "This site requires a human-operated browser. Do not retry; open it in your own browser."
+_CONSENT = "Choose in your own browser."
+# The detector's own advice. Anything else was written for one site (Reddit's credentials).
+GENERIC_ADVICE = frozenset({_HUMAN, _CONSENT})
 # A paywall leaves a teaser. Complete free pages also carry paywall markup: stockanalysis.com
 # transcripts have a paywall class at 1,500-9,000 words, Yahoo's premium teaser has 216.
 _TEASER_UNITS = 1_000
@@ -161,7 +164,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
             BlockInfo(
                 kind="consent_required",
                 evidence="Content is withheld pending consent",
-                suggestion="Choose in your own browser.",
+                suggestion=_CONSENT,
             ),
         )
     if short and (

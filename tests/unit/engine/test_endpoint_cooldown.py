@@ -64,7 +64,9 @@ class FakeBrowser:
         self.pages, self.document = pages, document
         self.calls: list[str] = []
 
-    async def __call__(self, url: str, options: ScrapeOptions, deadline: float) -> ScrapeResult:
+    async def __call__(
+        self, url: str, options: ScrapeOptions, deadline: float, *, use_passes: bool = False
+    ) -> ScrapeResult:
         assert url in self.pages, f"browser asked for {url}"
         assert deadline > 0
         self.calls.append(url)
