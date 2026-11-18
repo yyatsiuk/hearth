@@ -11,6 +11,7 @@ from hearth.engine.browser_recovery import controller
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy import PolicyGate
+from hearth.request_budget import RequestBudget
 from hearth.request_context import request_scope
 from tests.unit.test_fallback_policy import public_dns
 
@@ -137,3 +138,20 @@ async def test_recovery_process_cap_and_cancelled_waiter_release_capacity(monkey
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_busy_recovery_keeps_wall_before_caller_deadline():
+    settings = Settings(browser_recovery={"timeout_s": 5})
+    recovery = controller.BrowserRecovery(
+        settings, PolicyGate(settings, resolver=public_dns), asyncio.Semaphore(1)
+    )
+    recovery.processes = asyncio.Semaphore(0)
+    started = time.monotonic()
+    async with RequestBudget(7.1, exclude_queue=False, ceiling_s=7.1) as budget:
+        result = await recovery.recover(
+            wall(), ScrapeOptions(browser_recovery=True, timeout_s=7.1), budget.deadline
+        )
+    assert result is not None and result.retained_original
+    assert result.document.status == "blocked"
+    assert "browser_recovery_skipped_deadline" in result.document.diagnostics.warnings
+    assert time.monotonic() - started < 1
