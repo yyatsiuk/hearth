@@ -192,6 +192,12 @@ estimate remains visible and counts toward the cap, while later calls can use th
 remaining allowance. Lookup network budgets exclude scheduler waiting. Empty lock files distinguish
 live reservations from interrupted owners; monetary state remains in SQLite. Used,
 reserved and unresolved amounts appear in stats and doctor without reading credentials.
+For each dispatched scrape with a known outcome, the ledger records whether Hearth
+returned usable Markdown. Stats and doctor report the current UTC month's recovered
+reads and attributable credits, including charges on failed reads. They divide those
+credits by the number of recoveries when all tracked charges are attributable and
+there are no interrupted requests with uncertain charges. Earlier records and unsent
+reservations without an outcome are listed separately. This accounting stores no URLs.
 Dispatch admission spans processes: it rechecks current UTC month and allowance,
 including unresolved estimates, after queuing and immediately before HTTP headers.
 Provider `Retry-After` headers (seconds or HTTP-date) persist in SQLite as soon as the

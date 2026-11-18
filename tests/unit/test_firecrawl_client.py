@@ -61,6 +61,21 @@ async def test_success_uses_exact_scrape_contract_and_records_actual_charge(tmp_
         }
         usage = await credits.usage()
         assert usage.used == 3 and usage.reserved == 0 and usage.uncertain == 0
+        assert (usage.measured_calls, usage.recovered, usage.measured_credits) == (1, 1, 3)
+
+
+async def test_charged_failures_count_as_attempts_without_recoveries(tmp_path: Path) -> None:
+    credits = ledger(tmp_path)
+    wall = response(credits=2, markdown="Verify you are human to continue.")
+    wall["data"]["metadata"]["title"] = "Security check"
+    with fake_firecrawl(Reply(wall), Reply(response(credits=3, markdown="   "))) as fake:
+        async with FirecrawlClient(settings(fake.url), credits) as client:
+            for _ in range(2):
+                result = await client.recover(blocked())
+                assert not result.ok and not result.markdown
+        assert len(fake.requests) == 2
+    usage = await credits.usage()
+    assert (usage.measured_calls, usage.recovered, usage.measured_credits) == (2, 0, 5)
 
 
 @pytest.mark.parametrize(
@@ -123,7 +138,9 @@ async def test_cancellation_retains_unknown_charge(tmp_path: Path) -> None:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-        assert (await credits.usage()).uncertain == 1
+        usage = await credits.usage()
+        assert (usage.measured_calls, usage.recovered, usage.unresolved_measured) == (1, 0, 1)
+        assert usage.uncertain == 1
 
 
 async def test_policy_recheck_after_reservation_prevents_dispatch(tmp_path: Path) -> None:
@@ -143,6 +160,7 @@ async def test_policy_recheck_after_reservation_prevents_dispatch(tmp_path: Path
         assert result.status == "blocked" and "policy" in render_document(result).lower()
         usage = await credits.usage()
         assert usage.used == usage.reserved == usage.uncertain == 0
+        assert usage.measured_calls == 0
 
 
 async def test_independent_client_gates_cannot_burst_queued_reservations(tmp_path: Path) -> None:
@@ -276,13 +294,64 @@ async def test_cancel_before_dispatch_releases_known_zero_reservation(tmp_path: 
         assert usage.used == usage.reserved == usage.uncertain == 0
 
 
-async def test_transport_loss_is_not_retried_and_usage_stays_unknown(tmp_path: Path) -> None:
+@pytest.mark.parametrize("balance_available", [False, True])
+async def test_response_loss_counts_one_failed_attempt_across_reconciliation(
+    tmp_path: Path, balance_available: bool
+) -> None:
     credits = ledger(tmp_path)
-    with fake_firecrawl(Reply(b"", disconnect=True), Reply(response())) as fake:
+    lost_response = (
+        Reply(response(), delay_s=1.25) if balance_available else Reply(b"", disconnect=True)
+    )
+    with fake_firecrawl(lost_response, Reply(response())) as fake:
+        if balance_available:
+            fake.usage_replies = tuple(
+                Reply(
+                    {
+                        "success": True,
+                        "data": {
+                            "remainingCredits": remaining,
+                            "billingPeriodStart": "2026-11-01",
+                            "billingPeriodEnd": "2026-12-01",
+                        },
+                    }
+                )
+                for remaining in (100, 97)
+            )
         async with FirecrawlClient(settings(fake.url), credits) as client:
-            result = await client.recover(blocked())
+            result = await client.recover(blocked(), timeout_s=0.75 if balance_available else 30)
         assert result.status == "blocked" and len(fake.requests) == 1
-        assert (await credits.usage()).uncertain == 1
+        if balance_available:
+            assert any("timeout" in warning for warning in result.diagnostics.warnings)
+    usage = await credits.usage()
+    assert (
+        usage.measured_calls,
+        usage.recovered,
+        usage.measured_credits,
+        usage.unresolved_measured,
+    ) == (1, 0, 0, 1)
+    assert (usage.used, usage.uncertain) == ((3, 0) if balance_available else (0, 1))
+
+
+@pytest.mark.parametrize("started_headers", [False, True])
+async def test_unconfirmed_header_write_preserves_billing_without_claiming_dispatch(
+    tmp_path: Path, started_headers: bool
+) -> None:
+    async def disconnect(request: httpx.Request) -> httpx.Response:
+        if started_headers:
+            await request.extensions["trace"]("http11.send_request_headers.started", {})
+        raise httpx.WriteError("Connection unavailable", request=request)
+
+    credits = ledger(tmp_path)
+    async with (
+        httpx.AsyncClient(transport=scrape_transport(disconnect)) as http,
+        FirecrawlClient(
+            settings("http://127.0.0.1/v2/scrape"), credits, http_client=http
+        ) as client,
+    ):
+        result = await client.recover(blocked())
+    assert not result.ok
+    usage = await credits.usage()
+    assert (usage.uncertain, usage.measured_calls) == (1, 0)
 
 
 async def test_encoded_payload_is_refused_before_expansion(tmp_path: Path) -> None:

@@ -42,6 +42,10 @@ class CreditUsage:
     reserved: int
     uncertain: int
     calls: int
+    recovered: int = 0
+    measured_calls: int = 0
+    measured_credits: int = 0
+    unresolved_measured: int = 0
 
 
 @dataclass(frozen=True)
@@ -141,6 +145,13 @@ class CreditLedger:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS firecrawl_credit_month ON firecrawl_credit_calls(month)"
             )
+            # Outcome and direct charge can arrive separately; old calls have neither recorded.
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS firecrawl_credit_outcomes ("
+                "id TEXT PRIMARY KEY REFERENCES firecrawl_credit_calls(id), "
+                "recovered INTEGER CHECK (recovered IN (0, 1)), "
+                "attributed INTEGER NOT NULL CHECK (attributed IN (0, 1)))"
+            )
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS firecrawl_credit_pacing "
                 "(id INTEGER PRIMARY KEY CHECK (id = 1), next_start REAL NOT NULL)"
@@ -181,8 +192,12 @@ class CreditLedger:
         row = connection.execute(
             "SELECT COALESCE(SUM(reported), 0), "
             "COALESCE(SUM(CASE WHEN state != 'settled' THEN estimate ELSE 0 END), 0), "
-            "COALESCE(SUM(CASE WHEN state = 'unknown' THEN 1 ELSE 0 END), 0), COUNT(*) "
-            "FROM firecrawl_credit_calls WHERE month = ?",
+            "COALESCE(SUM(CASE WHEN state = 'unknown' THEN 1 ELSE 0 END), 0), COUNT(*), "
+            "COALESCE(SUM(recovered), 0), COUNT(recovered), "
+            "COALESCE(SUM(reported) FILTER (WHERE recovered IS NOT NULL "
+            "AND attributed = 1), 0), COUNT(recovered) FILTER (WHERE attributed = 0) "
+            "FROM firecrawl_credit_calls LEFT JOIN firecrawl_credit_outcomes USING (id) "
+            "WHERE month = ?",
             (month,),
         ).fetchone()
         assert row is not None
@@ -325,7 +340,13 @@ class CreditLedger:
             logger.warning("Fallback Retry-After could not be recorded")
             raise CreditLedgerError("Credit ledger unavailable") from None
 
-    def _finish(self, reservation: CreditReservation, reported: int | None) -> None:
+    def _finish(
+        self,
+        reservation: CreditReservation,
+        reported: int | None,
+        recovered: bool | None,
+        attributed: bool,
+    ) -> None:
         with closing(self._connect()) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
@@ -334,25 +355,51 @@ class CreditLedger:
             ).fetchone()
             if row is None:
                 raise ValueError("Unknown credit reservation")
-            if row[0] == "settled":
-                return
-            connection.execute(
-                "UPDATE firecrawl_credit_calls SET state = ?, reported = ? WHERE id = ?",
-                ("unknown" if reported is None else "settled", reported, reservation.id),
-            )
+            direct_charge = row[0] != "settled" and reported is not None and attributed
+            if row[0] != "settled":
+                connection.execute(
+                    "UPDATE firecrawl_credit_calls SET state = ?, reported = ? WHERE id = ?",
+                    ("unknown" if reported is None else "settled", reported, reservation.id),
+                )
+            if recovered is not None or direct_charge:
+                # Retried finishes can supply missing evidence, never relabel a settled charge.
+                connection.execute(
+                    "INSERT INTO firecrawl_credit_outcomes (id, recovered, attributed) "
+                    "VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+                    "recovered = COALESCE(recovered, excluded.recovered), "
+                    "attributed = MAX(attributed, excluded.attributed)",
+                    (reservation.id, recovered, direct_charge),
+                )
 
-    async def finish(self, reservation: CreditReservation, reported: int | None) -> None:
+    async def finish(
+        self,
+        reservation: CreditReservation,
+        reported: int | None,
+        *,
+        recovered: bool | None = None,
+        attributed: bool = True,
+    ) -> None:
         if reported is not None and (type(reported) is not int or not 0 <= reported < 2**63):
             raise ValueError("Invalid reported credit usage")
+        if recovered is not None and type(recovered) is not bool:
+            raise ValueError("Invalid recovery outcome")
+        if type(attributed) is not bool:
+            raise ValueError("Invalid credit attribution")
         try:
-            await asyncio.to_thread(self._settle, reservation, reported)
+            await asyncio.to_thread(self._settle, reservation, reported, recovered, attributed)
         except (sqlite3.Error, OSError):
             logger.warning("Fallback credit settlement failed: ledger unavailable")
             raise CreditLedgerError("Credit ledger unavailable") from None
 
-    def _settle(self, reservation: CreditReservation, reported: int | None) -> None:
+    def _settle(
+        self,
+        reservation: CreditReservation,
+        reported: int | None,
+        recovered: bool | None,
+        attributed: bool,
+    ) -> None:
         try:
-            self._finish(reservation, reported)
+            self._finish(reservation, reported, recovered, attributed)
         finally:
             # Even when SQLite is unavailable, another process can identify the unresolved call.
             self._release_owner(reservation.id)

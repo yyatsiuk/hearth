@@ -202,6 +202,7 @@ async def test_cancelled_reservation_does_not_lose_its_committed_state_or_cancel
         await pending
     usage = await ledger.usage()
     assert (usage.reserved, usage.uncertain) == ((0, 0) if database_failure else (1, 1))
+    assert (usage.measured_calls, usage.unresolved_measured) == (0, 0)
     if not database_failure:
         assert await ledger.reserve(1) is None
         following = await ledger.reserve(2)
@@ -332,8 +333,112 @@ async def test_legacy_pending_rows_without_owners_are_conservatively_migrated(
     ledger = CreditLedger(path, clock=clock, sleep=clock.sleep)
     usage = await ledger.usage()
     assert (usage.used, usage.reserved, usage.uncertain, usage.calls) == (5, 1, 1, 2)
+    assert (usage.recovered, usage.measured_calls, usage.measured_credits) == (0, 0, 0)
+    assert usage.unresolved_measured == 0
     assert await ledger.reserve(6) is None
     following = await ledger.reserve(7)
     assert following is not None
     assert await ledger.reserve(7) is None
     await ledger.finish(following, 0)
+
+
+async def test_recovery_measurement_counts_only_observed_outcomes_and_preserves_charge(
+    tmp_path: Path,
+) -> None:
+    clock = Clock()
+    path = tmp_path / "cache.db"
+    ledger = CreditLedger(path, clock=clock, sleep=clock.sleep)
+    for cost, recovered in [(3, True), (2, False), (0, False), (7, None)]:
+        reservation = await ledger.reserve(30)
+        assert reservation is not None
+        await ledger.finish(reservation, cost, recovered=recovered)
+
+    # Two workers retrying the same finish cannot change a known outcome or charge.
+    last = await ledger.reserve(30)
+    assert last is not None
+    await ledger.finish(last, 4, recovered=True)
+    await ledger.finish(last, 10, recovered=False)
+    await SQLiteCache(path).clear()
+    usage = await CreditLedger(path, clock=clock).usage()
+    assert (usage.calls, usage.used) == (5, 16)
+    assert (usage.recovered, usage.measured_calls, usage.measured_credits) == (2, 4, 9)
+    assert usage.unresolved_measured == 0
+
+
+async def test_unknown_charge_keeps_outcome_until_reconciled_in_its_billing_month(
+    tmp_path: Path,
+) -> None:
+    clock = Clock()
+    ledger = CreditLedger(tmp_path / "cache.db", clock=clock, sleep=clock.sleep)
+    reservation = await ledger.reserve(8)
+    assert reservation is not None
+    await ledger.finish(reservation, None, recovered=True)
+    await ledger.finish(reservation, None)
+    usage = await ledger.usage()
+    assert (usage.reserved, usage.unresolved_measured, usage.recovered, usage.measured_calls) == (
+        1,
+        1,
+        1,
+        1,
+    )
+    assert usage.measured_credits == 0
+    november = clock.now
+    clock.now = datetime(2026, 12, 1, tzinfo=UTC).timestamp()
+    await ledger.finish(reservation, 5)
+    december = await ledger.usage()
+    assert (december.recovered, december.measured_calls, december.measured_credits) == (0, 0, 0)
+    clock.now = november
+    usage = await ledger.usage()
+    assert (usage.used, usage.unresolved_measured, usage.recovered, usage.measured_calls) == (
+        5,
+        0,
+        1,
+        1,
+    )
+    assert usage.measured_credits == 5
+
+
+async def test_outcome_write_failure_cannot_commit_the_charge_alone(tmp_path: Path) -> None:
+    path = tmp_path / "cache.db"
+    ledger = CreditLedger(path)
+    reservation = await ledger.reserve(1)
+    assert reservation is not None
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TRIGGER fail_outcomes BEFORE INSERT ON firecrawl_credit_outcomes "
+            "BEGIN SELECT RAISE(ABORT, 'synthetic outcome write failure'); END"
+        )
+    with pytest.raises(CreditLedgerError):
+        await ledger.finish(reservation, 3, recovered=True)
+    usage = await ledger.usage()
+    assert (usage.used, usage.reserved, usage.measured_calls) == (0, 1, 0)
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP TRIGGER fail_outcomes")
+    await ledger.finish(reservation, 3, recovered=True)
+    usage = await ledger.usage()
+    assert (usage.used, usage.reserved, usage.measured_credits, usage.recovered) == (3, 0, 3, 1)
+
+
+async def test_team_balance_settlement_caps_spend_without_attributing_it_to_the_call(
+    tmp_path: Path,
+) -> None:
+    clock = Clock()
+    path = tmp_path / "cache.db"
+    ledger = CreditLedger(path, clock=clock, sleep=clock.sleep)
+    lost = await ledger.reserve(9)
+    assert lost is not None
+    await ledger.finish(lost, None, recovered=False)
+    await ledger.finish(lost, 6, attributed=False)
+    # A duplicated finish must not reclassify the team estimate as a direct charge.
+    await ledger.finish(lost, 6, recovered=True)
+    known = await ledger.reserve(9)
+    assert known is not None
+    await ledger.finish(known, 3)
+    # A late outcome links to the provenance already recorded with the accepted charge.
+    await ledger.finish(known, 6, recovered=True, attributed=False)
+    restarted = CreditLedger(path, clock=clock)
+    usage = await restarted.usage()
+    assert (usage.used, usage.reserved, usage.uncertain) == (9, 0, 0)
+    assert await restarted.reserve(9) is None
+    assert (usage.recovered, usage.measured_calls, usage.measured_credits) == (1, 2, 3)
+    assert usage.unresolved_measured == 1

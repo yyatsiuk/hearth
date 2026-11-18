@@ -344,6 +344,13 @@ reported `metadata.creditsUsed` by UTC month, including charges on unsuccessful 
 Reservations stop concurrent calls from spending the same allowance. When a charge cannot
 be established, the call counts toward the cap at its estimate; it is never reported as
 zero. `hearth stats` and `hearth doctor` show used credits, reservations and the cap.
+They also show how many tracked fallback reads returned content this UTC month and
+how many credits each recovery cost on average. For example, one successful read
+costing one credit and one failed read costing two yield three credits per recovery.
+Repeat reads count separately when they call the provider. Cached reads spend no credits.
+Older ledger entries have no recorded outcome. A charge inferred from a team-wide
+balance change still counts toward the cap. Uncertain costs or zero recoveries leave
+the average unavailable.
 Clearing the cache does not erase the ledger. A recovered page's header reads
 `via firecrawl (fallback, N credits)`.
 
