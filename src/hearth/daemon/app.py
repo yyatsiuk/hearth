@@ -164,6 +164,9 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     async def request_log(request: Request, call_next: RequestResponseEndpoint) -> Response:
         # Authenticated native polling keeps a connected profile available without Chrome leases.
         native = request.url.path.startswith("/v1/browser/")
+        # Health reads nothing. Under the lease it queued behind Chrome launches and context
+        # setup on the browser lock, past the client's 1 s limit (2026-11-18 load runs).
+        leased = not native and request.url.path != "/v1/health"
         started = time.monotonic()
         service.active_requests += 1
         status = "error"
@@ -171,9 +174,9 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             if not native and (refused := await _policy_mismatch(service, request)):
                 return refused
             response = (
-                await call_next(request)
-                if native
-                else await _read_with_browser_lease(service, request, call_next)
+                await _read_with_browser_lease(service, request, call_next)
+                if leased
+                else await call_next(request)
             )
             status = "ok" if response.status_code < 400 else "error"
             return response
