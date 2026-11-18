@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from urllib.parse import urlsplit
 
+from hearth.engine.article_chrome import prune_article_chrome
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
 from hearth.engine.story_lists import prune_story_lists
@@ -435,6 +436,9 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
         root, count = prune_story_lists(root, snapshot, base)
         removed += count
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
+    if mode == "main":
+        selected, count = prune_article_chrome(selected, snapshot, base)
+        removed += count
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
     warnings = ("distill_low_confidence",) if before and remaining < before * 0.25 else ()

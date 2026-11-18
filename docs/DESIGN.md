@@ -772,7 +772,7 @@ another: Stripe's 13 deferred roots and ~120 hidden nodes took ~360 ms sequentia
 ### Distill
 
 Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode="full"`
-skips steps 3 to 5.
+skips steps 3 to 6.
 
 1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
    controls, embeds.
@@ -808,7 +808,12 @@ skips steps 3 to 5.
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
    losing a comment thread is worse than keeping a stray link.
-6. Report `main_confidence` and warn when distillation removed most of the visible text.
+6. In the selected container, match the page’s Open Graph title to a single visible
+   headline and locate its enclosing prose. Outside that story, remove identifiable
+   publisher controls such as news tickers, archive directories, link-heavy sidebar
+   widgets, account dialogs and customer-service notices. Keep discussion, citations and
+   technical examples. Ambiguous headlines leave the selection intact.
+7. Report `main_confidence` and warn when distillation removed most of the visible text.
 
 ### Markdown
 
