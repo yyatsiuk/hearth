@@ -151,3 +151,22 @@ async def test_expired_idle_capacity_is_reclaimed_but_busy_state_is_kept():
         assert not idle.path.exists() and busy.path.exists()
         with acquire_profile(root, "c" * 64, limit=2) as replacement:
             assert replacement.kind == "kept_new"
+
+
+def test_disappearing_child_retries_the_remaining_directory(tmp_path, monkeypatch):
+    with acquire_profile(tmp_path, "a" * 64) as lease:
+        lease.prepare()
+        remove = profiles.shutil.rmtree
+        calls = 0
+
+        def raced(path):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise FileNotFoundError("A transient child disappeared")
+            remove(path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(profiles.shutil, "rmtree", raced)
+            assert lease.discard()
+            assert calls == 2 and not lease.path.exists()

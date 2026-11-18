@@ -185,6 +185,7 @@ asyncio.run(main())
                 bridge.proxy, settings=BrowserSettings(mode="headless"), profile_key=key
             ) as replacement,
         ):
+            assert replacement.lease is not None and replacement.lease.kind == "kept_new"
             replacement.retain_profile()
             new_pid = await inspector._profile_pid()
             assert new_pid is not None and new_pid != old_pid

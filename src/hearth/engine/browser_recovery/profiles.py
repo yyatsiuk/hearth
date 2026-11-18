@@ -36,7 +36,11 @@ def _remove(path: Path) -> None:
                 path.unlink(missing_ok=True)
             return
         except FileNotFoundError:
-            return
+            if not path.exists():
+                return
+            # Python 3.12 rmtree also raises when a child disappears during traversal.
+            if attempt == 29:
+                raise
         except OSError as error:
             # Chrome's network-service child can finish writing after its main PID exits.
             if error.errno != errno.ENOTEMPTY or attempt == 29:
