@@ -794,7 +794,10 @@ skips steps 3 to 6.
    headline brings a teaser, so link density stays low. A story list is three or more
    teaser cards to pages of the same site, where a card is a short block that is mostly
    one headline link (set as a heading, beside a picture, or half its words). A menu is
-   eight or more links into the same site that make up most of their block. Kept on
+   eight or more links into the same site that make up most of their block.
+   Some blogs reprint whole posts under a recommendation heading. A heading marked
+   for suggested posts followed by consecutive articles with distinct post IDs
+   identifies those reprints. The first different sibling ends the run. Kept on
    purpose: a list written between the article's paragraphs or inside the container the
    site names as the article body; a digest, whose items link part of a sentence; reader
    comments; further reading that points away from the site; a short row of topic tags.
@@ -819,6 +822,9 @@ skips steps 3 to 6.
    publisher controls such as news tickers, archive directories, link-heavy sidebar
    widgets, account dialogs and customer-service notices. Keep discussion, citations and
    technical examples. Ambiguous headlines leave the selection intact.
+   In a photo gallery, slides and their shared controls can repeat the caption in full
+   and shortened forms. Drop marked copies when the rendered image description already
+   carries their text. Keep the photo, distinct captions, linked credits and rights notices.
 7. Report `main_confidence` and warn when distillation removed most of the visible text.
 
 ### Markdown

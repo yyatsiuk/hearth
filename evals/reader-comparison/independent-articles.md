@@ -1,10 +1,12 @@
 # Independent article extraction benchmark
 
-Filtering publisher controls raised Hearth’s F1 from **87.03% to 87.78%** across Scrapinghub’s 181 archived articles. Precision rose from 77.98% to **79.19%**, with recall holding at 98.46%. Precision improved on 9 articles. No article lost measured precision or recall. The count with precision below 50% and recall of at least 95% fell from **10 to 4**.
+Removing repeated gallery captions and reprinted suggestions raised precision from **79.20% to 80.06%** and F1 from **87.79% to 88.31%** across the 181 archived articles. Eight pages gained precision. Every page kept its previous recall, and the complete GiveWell and MacRumors discussions were byte-identical.
 
 | Extractor | F1 | Precision | Recall | Exact article match |
 | --- | ---: | ---: | ---: | ---: |
-| Hearth, publisher controls (`380b9b5`) | **87.78%** | **79.19%** | **98.46%** | 1.66% |
+| Hearth, gallery captions and suggested posts (`2a60dc2`) | **88.31%** | **80.06%** | **98.46%** | 1.66% |
+| Hearth, page title protection (`5dd0579`) | 87.79% | 79.20% | 98.46% | 1.66% |
+| Hearth, publisher controls (`380b9b5`) | 87.78% | 79.19% | 98.46% | 1.66% |
 | Hearth, story-list and SVG fixes (`a6b1274`) | 87.03% | 77.98% | 98.46% | 1.66% |
 | Hearth, original baseline (`50087cd`) | 82.90% | 71.59% | 98.46% | 1.66% |
 | Mozilla Readability.js 0.6.0 | 94.67% | 91.39% | 98.20% | 16.57% |
@@ -19,7 +21,29 @@ The benchmark publisher supplied the saved HTML, reference article bodies, rival
 
 The scorer matches ordered four-word sequences and averages precision and recall across documents, then computes their harmonic mean for F1. Precision measures how much of the returned text belongs to the reference. Recall measures how much of the reference survives. Exact match requires the whole token sequence to agree. This makes extra sentences count even when nobody chose them as boilerplate markers in Hearth's own regression suite. The independent corpus evaluates article bodies only. Engineering docs, forum comments, code blocks and PDF layout have separate requirements. [Scorer](https://github.com/scrapinghub/article-extraction-benchmark/blob/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010/evaluate.py)
 
-## The ten low-precision articles
+## Gallery captions, suggested posts and comments
+
+The comparison uses the main branch after its title-protection change (`5dd0579`) as the baseline and `2a60dc2` for the new reader. We used the four named pages to develop and check these changes.
+
+| Page | Precision, before → after | Recall, before → after | F1, before → after |
+| --- | ---: | ---: | ---: |
+| Chron | 46.57% → 66.49% | 100.00% → 100.00% | 63.55% → 79.88% |
+| Mensagens | 18.53% → 84.47% | 100.00% → 100.00% | 31.26% → 91.58% |
+| GiveWell | 5.05% → 5.05% | 100.00% → 100.00% | 9.62% → 9.62% |
+| MacRumors | 15.87% → 15.87% | 98.89% → 98.89% | 27.36% → 27.36% |
+| All 181 | 79.20% → 80.06% | 98.46% → 98.46% | 87.79% → 88.31% |
+
+- Chron’s story about the U.S. providing Vietnam with a coast guard ship repeated the opening of its photo caption five times and the photographer credit four times. The new Markdown has one of each and retains the copyright notice. The page shrank from 550 to 386 words.
+- Mensagens appended six complete posts after “Você pode gostar...”. Removing the suggestions brought the page from 739 to 167 words. The original post retained every reference passage measured by the scorer.
+- GiveWell’s open thread (1,347 words) and MacRumors’ article and reader thread (1,645 words) matched their previous Markdown byte for byte, including link destinations. The publisher’s references cover the article bodies, which accounts for the low precision when discussions are included.
+
+Six additional archived stories gained precision through the same gallery rule, including a second Chron article about new-car sales (63.24% to 76.40%). Across all 181 pages, the count below 50% precision with at least 95% recall fell from four to two. The two remaining pages are GiveWell and MacRumors.
+
+In Hearth's separate 129-case offline suite, every Markdown output and score matched the baseline. Both revisions passed all checks on 104 of 108 expected-readable cases. The accepted-record comparison reported the same two earlier failures on Blind and TechCrunch.
+
+## The ten low-precision articles at `380b9b5`
+
+Filtering publisher controls raised Hearth’s F1 from **87.03% to 87.78%** across Scrapinghub’s 181 archived articles. Precision rose from 77.98% to **79.19%**, with recall holding at 98.46%. Precision improved on 9 articles. No article lost measured precision or recall. The count with precision below 50% and recall of at least 95% fell from **10 to 4**.
 
 These are the ten articles selected on the previous reader (`a6b1274`) using precision below 50% and recall of at least 95%. The same ten are scored before and after. Six had site-wide controls around the story. Two included substantive discussions, one repeated gallery captions, and one appended other posts in full.
 
@@ -49,7 +73,7 @@ The new pass matches the publisher’s Open Graph title to a visible headline an
 
 ## Reproduce
 
-Run the commands below from a Hearth checkout at `380b9b5` with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
+Run the commands below from a Hearth checkout at `2a60dc2` with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
 
 ```sh
 dataset="$HOME/.hearth/evals/reader-comparison/scrapinghub-articles-4a3bc97"
@@ -57,7 +81,7 @@ mkdir -p "$(dirname "$dataset")"
 git clone https://github.com/scrapinghub/article-extraction-benchmark.git "$dataset"
 git -C "$dataset" checkout 4a3bc979f76c0df73cb95fe272e2fc1b96f9f010
 uv run python evals/tools/article_benchmark.py "$dataset" \
-  --version "$(git rev-parse --short=7 HEAD)" --out "$dataset/output/hearth-380b9b5.json"
+  --version "$(git rev-parse --short=7 HEAD)" --out "$dataset/output/hearth-2a60dc2.json"
 (cd "$dataset" && python3 evaluate.py --n-bootstrap 100)
 ```
 
@@ -66,6 +90,8 @@ The original Hearth baseline used engine commit `50087cd`. Two complete offline 
 The export for merged Hearth commit `a6b1274` contained 181 nonempty predictions and had SHA-256 `64762662114a95300cb38115dcad94edcff2810d84714a4cb6f8b2afa5a3cb3f`.
 
 The export for `380b9b5` contained 181 nonempty predictions and had SHA-256 `40539b95e7e54c41874ae5c7f85577efe6e5ca11cddfc5cfba7794fe140cbf24`.
+
+The paired exports for `5dd0579` and `2a60dc2` each contained 181 nonempty predictions. Their SHA-256 digests were `93e213f1356dc55d3d502d0d84304cb0cecb83dece54c7c5f3dd61796739734c` and `6c58abc0521c3fffc1e75454622d4f9cb3b267c8132a22f67c694701f34efaec`, respectively.
 
 ## SVG change in isolation
 
