@@ -62,9 +62,13 @@ _CONTAINERS = frozenset(
 # A list written into the text is the author's; a boxed module beside it is the site's.
 _FLOW = frozenset({"ul", "ol", "dl", "table", "p"})
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_SUBHEADINGS = _HEADINGS - {"h1"}
 _ARTICLE_TYPES = re.compile(r"schema\.org/(?:News|Blog|Tech|Scholarly|Opinion)?(?:Article|Posting)")
 # The container a site names as the article's text ("post-content", "article-body").
 _BODY_NAME = re.compile(r"\b(?:article|post|entry|story)[ _-]?(?:body|content|text)\b")
+_RELATED_POSTS = re.compile(
+    r"\b(?:related|suggested|recommended)[-_]?(?:posts|stories|articles)(?:[-_]*(?:title|heading))?\b"
+)
 # Reader comments are kept: their authors link to profiles, which is no story list.
 _COMMENTS = re.compile(r"comment|discussion|disqus|\brepl(?:y|ies)\b|conversation")
 # A paragraph of the article, as opposed to a teaser line or a caption.
@@ -270,6 +274,14 @@ def _names(node: Node) -> str:
     return f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".lower()
 
 
+def _may_contain_replies(node: Node) -> bool:
+    return bool(_COMMENTS.search(_names(node))) or (
+        node.attrs.get("role", "").strip().lower() in {"feed", "comment"}
+        or "comment" in node.attrs.get("itemprop", "").lower().split()
+        or node.attrs.get("itemtype", "").rstrip("/").endswith("/Comment")
+    )
+
+
 def is_article_body(node: Node) -> bool:
     """Whether the publisher marks the container as the story text."""
     return node.attrs.get("itemprop", "").lower() == "articlebody" or bool(
@@ -277,11 +289,38 @@ def is_article_body(node: Node) -> bool:
     )
 
 
+def _suggested_posts(node: Node) -> set[int]:
+    """Mensagens reprints whole posts after a labeled heading, without headline links."""
+    found: set[int] = set()
+    for i, heading in enumerate(node.children):
+        if heading.tag not in _SUBHEADINGS or not _RELATED_POSTS.search(_names(heading)):
+            continue
+        posts: dict[str, int] = {}
+        for index in range(i + 1, len(node.children)):
+            child = node.children[index]
+            if child.tag == "#text" and not child.text.strip():
+                continue
+            post_id = child.attrs.get("id", "")
+            if (
+                child.tag != "article"
+                or not re.fullmatch(r"post-\d+", post_id)
+                or _may_contain_replies(child)
+                or post_id == node.attrs.get("id")
+                or post_id in posts
+            ):
+                break
+            posts[post_id] = id(child)
+        if len(posts) >= 2:
+            found.add(id(heading))
+            found.update(posts.values())
+    return found
+
+
 def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
     """The largest blocks under ``node`` that are a story list or a menu."""
-    found: set[int] = set()
+    found = _suggested_posts(node)
     for child in node.children:
-        if child.tag == "#text" or _COMMENTS.search(_names(child)):
+        if id(child) in found or child.tag == "#text" or _may_contain_replies(child):
             continue
         body = is_article_body(child)
         candidate = child.tag in _CONTAINERS and not body and not (in_body and child.tag in _FLOW)
@@ -314,9 +353,12 @@ def _remove(node: Node, found: frozenset[int]) -> tuple[Node, int]:
     for child in node.children:
         if id(child) in found and not (child.tag in _FLOW and in_flow):
             removed += 1
+            # Reprinted posts include their own matched heading. Keep earlier headings.
+            if child.tag not in _CONTAINERS:
+                continue
             # The heading that introduced the list ("Most popular") goes with it.
             while kept and (
-                kept[-1].tag in _HEADINGS - {"h1"}
+                kept[-1].tag in _SUBHEADINGS
                 or (kept[-1].tag == "#text" and not kept[-1].text.strip())
             ):
                 removed += kept.pop().tag != "#text"

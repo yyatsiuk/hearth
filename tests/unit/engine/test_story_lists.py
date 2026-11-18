@@ -115,6 +115,57 @@ def test_reader_comments_are_not_a_list_of_stories() -> None:
     assert output.count("Well explained.") == 4 and "Responses" in output
 
 
+def post(i: int) -> Node:
+    return n("article", "", n("p", f"Text of post {i}. {SENTENCE}"), id=f"post-{i}")
+
+
+def test_labeled_suggested_posts_are_removed_even_when_reprinted_in_full() -> None:
+    # Mensagens renders the suggested posts as full, unlinked articles below this heading.
+    suggestions = n("h3", "Você pode gostar...", **{"class": "relatedpoststitle"})
+    comments = n("article", "", n("p", "A reader's response."), id="comment-72")
+    output = read(
+        article(),
+        n(
+            "article",
+            "",
+            n("h2", "Editor's appendix"),
+            suggestions,
+            post(5),
+            post(7),
+            comments,
+            n("p", "The author's closing note."),
+        ),
+    )
+    assert "Você pode gostar" not in output and "Text of post" not in output
+    assert "Editor's appendix" in output and "A reader's response." in output
+    assert "The author's closing note." in output and output.count("harbour bridge") == 3
+
+
+def test_nested_articles_without_explicit_suggestion_markup_stay() -> None:
+    chapters = n("article", "", n("h3", "Collected dispatches"), post(5), post(7))
+    output = read(article(), chapters)
+    assert "Collected dispatches" in output and output.count("Text of post") == 2
+
+
+def test_nested_comment_articles_after_a_related_posts_heading_stay() -> None:
+    heading = n("h3", "Related posts", **{"class": "related-posts-title"})
+    replies = [
+        n("article", "", n("p", f"Reader response {i}."), id=f"comment-{i}") for i in range(3)
+    ]
+    output = read(article(), n("section", "", heading, *replies))
+    assert "Related posts" in output and output.count("Reader response") == 3
+
+
+@pytest.mark.parametrize(
+    "attrs", [{"itemtype": "https://schema.org/Comment"}, {"role": "feed"}, {"role": "comment"}]
+)
+def test_a_discussion_using_post_ids_for_its_replies_stays(attrs: dict[str, str]) -> None:
+    heading = n("h3", "Related posts", **{"class": "related-posts-title"})
+    replies = n("section", "", heading, post(5), post(7), **attrs)
+    output = read(article(), replies)
+    assert "Related posts" in output and output.count("Text of post") == 2
+
+
 def menu(count: int, host: str = "") -> Node:
     links = [n("a", f"Section number {i}", href=f"{host}/section/{i}") for i in range(count)]
     return n("div", "", *links)
