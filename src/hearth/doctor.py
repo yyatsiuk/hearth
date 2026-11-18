@@ -18,6 +18,7 @@ from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
+from hearth.search.ranker import packaged_model
 
 
 class Check(Frozen):
@@ -151,6 +152,21 @@ async def _scrape_canary() -> Check:
     return Check(name="Scrape canary", passed=passed, detail=f"{detail}; {elapsed} ms")
 
 
+def _search_order(engines: tuple[str, ...]) -> Check:
+    """Say which order default searches get, so a changed engine list is not silent."""
+    model = packaged_model()
+    if model is None:
+        detail = "Formula order; the ranking model is missing"
+    elif set(engines) == set(model.engines):
+        detail = f"Learned order (model trained {model.payload.trained})"
+    else:
+        detail = (
+            "Formula order: the general engines differ from the ones the ranking model "
+            f"was trained on ({', '.join(model.engines)})"
+        )
+    return Check(name="Search order", passed=True, detail=detail)
+
+
 async def diagnose(settings: Settings | None = None) -> DoctorReport:
     if settings is None:
         settings = await asyncio.to_thread(Settings)
@@ -166,6 +182,7 @@ async def diagnose(settings: Settings | None = None) -> DoctorReport:
                     name="SearXNG", passed=True, detail=f"Reachable; {len(engines)} general engines"
                 )
             )
+            checks.append(_search_order(engines))
             next_canary = time.monotonic()
             for engine in engines:
                 # A doctor run is deliberately paced to three canary queries per minute.

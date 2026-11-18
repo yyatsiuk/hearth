@@ -216,7 +216,7 @@ def outline(
 
 
 @app.command()
-def search(
+def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     query: str,
     count: Annotated[int, typer.Option("-n", min=1, max=50)] = 10,
     time_range: Annotated[TimeRange | None, typer.Option("--time")] = None,
@@ -225,6 +225,9 @@ def search(
     max_chars_each: Annotated[
         int, typer.Option(min=200, max=30_000, help="Cut each --scrape page to this size")
     ] = 6000,
+    deep: Annotated[
+        bool, typer.Option("--deep", help="Read the first results before ordering them")
+    ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search the web and report engine health, including empty results."""
@@ -232,7 +235,11 @@ def search(
         cwd=str(Path.cwd()),
         query=query,
         options=SearchOptions(
-            max_results=count, time_range=time_range, site=site, scrape_top=scrape_top
+            max_results=count,
+            time_range=time_range,
+            site=site,
+            scrape_top=scrape_top,
+            deep=deep,
         ),
     )
     response = _guard(
@@ -257,6 +264,9 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
     max_chars_each: Annotated[
         int, typer.Option(min=200, max=30_000, help="Cut each --scrape page to this size")
     ] = 6000,
+    deep: Annotated[
+        bool, typer.Option("--deep", help="Read the first results before ordering them")
+    ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search 1-10 queries concurrently and report each query's engine health."""
@@ -271,6 +281,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
                 lang=lang,
                 categories=categories,
                 scrape_top=scrape_top,
+                deep=deep,
             ),
         )
     )

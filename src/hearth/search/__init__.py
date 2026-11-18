@@ -1,4 +1,5 @@
-"""SearXNG search, honest health reporting and optional engine-backed page reads."""
+"""SearXNG search: per-engine lists fused and ranked here, honest health reporting, and
+optional page reads through the engine (to order a deep search, or to return pages)."""
 
 import asyncio
 import logging
@@ -12,9 +13,18 @@ from pydantic import ValidationError
 from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.daemon.http import BoundedTransport
-from hearth.models import EngineHealth, SearchOptions, SearchResponse, SearchResult
+from hearth.models import (
+    Document,
+    EngineHealth,
+    PageRead,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+)
 from hearth.ports import ScrapeEngine
-from hearth.search.fusion import EngineList, fuse
+from hearth.search.deep import page_evidence, read_pages
+from hearth.search.features import READABLE_WORDS
+from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
     PLAIN_WORDS_NOTE,
@@ -25,6 +35,8 @@ from hearth.search.parsing import (
     has_search_syntax,
     routed_options,
 )
+from hearth.search.ranker import model_applies, packaged_model, rank
+from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
 BATCH_TIMEOUT_S = 110.0
@@ -49,9 +61,11 @@ class SearxngClient:
         cache: SQLiteCache | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
+        model: Callable[[], TreeModel | None] = packaged_model,
     ) -> None:
         self.settings = settings or SearchSettings()
         self._engine, self._cache, self._clock = engine, cache, clock
+        self._model = model
         self._http = httpx.AsyncClient(
             base_url=self.settings.searxng_url.rstrip("/"),
             timeout=self.settings.timeout_s,
@@ -65,6 +79,9 @@ class SearxngClient:
         self._config_lock = asyncio.Lock()
         self._query_lock = asyncio.Lock()
         self._query_slots = asyncio.Semaphore(2)
+        # Two deep searches read at a time, so a batch does not queue a hundred pages at
+        # once and lose them all to the deadline.
+        self._deep_slots = asyncio.Semaphore(2)
         self._last_query = float("-inf")
 
     async def close(self) -> None:
@@ -142,11 +159,49 @@ class SearxngClient:
             EngineHealth(name=name, ok=name not in failed, reason=failed.get(name, notes.get(name)))
             for name in requested
         )
-        fused = fuse(lists, options.max_results, options.site)
-        results, warnings = await self._scrape_top(
-            tuple(f.result for f in fused), options.scrape_top
+        model = self._model()
+        if model_applies(model, requested, frozenset(failed)) and model is not None:
+            # Ties in the formula go to the engine listed first; the model was trained with
+            # the lists in its own engine order.
+            lists.sort(key=lambda item: model.engines.index(item.engine))
+        fused = fuse(lists, None, options.site)
+        # The ranker sees the query as the engines did, with the site: prefix the site
+        # option adds: that is how a site-restricted query looked in training.
+        ordered, unread = await self._ordered(
+            sent, fused, requested, frozenset(failed), options.deep
         )
-        return SearchResponse(query=query, results=results, engines=health, warnings=warnings)
+        results, warnings = await self._scrape_top(
+            ordered[: options.max_results], options.scrape_top
+        )
+        return SearchResponse(
+            query=query, results=results, engines=health, warnings=(*unread, *warnings)
+        )
+
+    async def _ordered(
+        self,
+        query: str,
+        fused: tuple[FusedResult, ...],
+        requested: tuple[str, ...],
+        failed: frozenset[str],
+        deep: bool,
+    ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
+        """Every result, best first; a deep search reads its first results to decide."""
+        model = self._model()
+        ordered = rank(query, fused, requested, failed, model=model)
+        if not deep:
+            return tuple(f.result for f in ordered), ()
+        if self._engine is None:
+            return tuple(f.result for f in ordered), ("deep requires a configured scrape engine.",)
+        first = [f.result.url for f in ordered[: self.settings.deep_results]]
+        async with self._deep_slots:
+            documents = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+        # A read that timed out or met a rate limit says nothing about the page.
+        pages, warnings = page_evidence(documents, len(first))
+        ordered = rank(query, fused, requested, failed, pages=pages, model=model)
+        return tuple(
+            _with_page(f.result, documents[f.result.url]) if f.result.url in pages else f.result
+            for f in ordered
+        ), warnings
 
     async def _scrape_top(
         self, results: tuple[SearchResult, ...], count: int
@@ -243,6 +298,14 @@ class SearxngClient:
             return EngineOutcome(engine, SearchPayload.model_validate(response.json()))
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             return _failure(engine, exc)
+
+
+def _with_page(result: SearchResult, document: Document) -> SearchResult:
+    reason = document.block.kind if document.block else None
+    if document.status == "ok" and document.stats.words < READABLE_WORDS:
+        reason = "nearly_empty"  # the ranker counts such a page as unreadable
+    note = PageRead(status=document.status, reason=reason, words=document.stats.words)
+    return result.model_copy(update={"page": note})
 
 
 def _failure(engine: str, exc: Exception) -> EngineOutcome:

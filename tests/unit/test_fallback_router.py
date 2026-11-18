@@ -1,5 +1,6 @@
 """Paid recovery is opt-in and cannot cross policy or cache boundaries."""
 
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -186,3 +187,30 @@ async def test_no_paid_call_starts_without_time_to_finish(tmp_path: Path) -> Non
         )
     assert provider.calls == 0 and result.status == "blocked"
     assert "fallback_skipped_deadline" in result.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    "kind, http_status, retry_after",
+    [("rate_limited", 403, ""), ("http_429", 403, ""), (None, 429, ""), (None, 403, "60")],
+)
+async def test_rate_limit_is_terminal_even_when_paid_recovery_enabled(
+    kind: str | None, http_status: int, retry_after: str
+) -> None:
+    settings = Settings(fallback={"firecrawl": {"enabled": True}})
+    provider = Provider()
+    async with Reader(
+        settings, gate=PolicyGate(settings, resolver=public_dns), fallback=provider
+    ) as engine:
+        doc = Document(
+            url=Reader.final,
+            final_url=Reader.final,
+            status="blocked",
+            fetched_at=datetime.now(UTC),
+            http_status=http_status,
+            block=BlockInfo(kind=kind, evidence="limited", suggestion="Wait") if kind else None,
+            meta={"retry_after": retry_after} if retry_after else {},
+        )
+        options = await engine._fallback.options(Reader.final, ScrapeOptions())
+        result = await engine._fallback.recover(doc, options, time.monotonic() + 75)
+    assert provider.calls == 0
+    assert result == doc

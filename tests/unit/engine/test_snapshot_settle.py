@@ -6,7 +6,7 @@ import pytest
 from hearth.config import BrowserSettings, SettleSettings
 from hearth.engine.browser import hidden_launch_args
 from hearth.engine.documents import from_snapshot
-from hearth.engine.settle import Sample, SettleState, advance
+from hearth.engine.settle import GLANCE_MAX_S, Sample, SettleState, advance, glance_settings
 from hearth.engine.snapshot import PageSnapshot, decode_snapshot
 from hearth.models import ScrapeOptions
 
@@ -113,3 +113,23 @@ def test_decode_rare_arrays_frames_and_roundtrip(tmp_path: Path) -> None:
     file = tmp_path / "snapshot.json.zst"
     snap.save(file)
     assert PageSnapshot.load(file) == snap
+
+
+def test_a_glance_takes_a_still_page_at_once_and_does_not_wait_out_a_challenge() -> None:
+    brief = glance_settings(SettleSettings())
+    # A page that stops changing settles as in a full read.
+    state = SettleState()
+    for length, elapsed in [(900, 0), (900, 0.25)]:
+        state = advance(state, Sample(length, "complete", False, elapsed), brief)
+    assert advance(state, Sample(900, "complete", False, 0.5), brief).done
+    # A challenge is waited out for 15 s in a full read; a glance gives up with its cap.
+    waiting = Sample(30, "complete", True, GLANCE_MAX_S - 0.1)
+    assert not advance(SettleState(), waiting, brief).done
+    assert advance(SettleState(), Sample(30, "complete", True, GLANCE_MAX_S), brief).done
+    assert not advance(
+        SettleState(), Sample(30, "complete", True, GLANCE_MAX_S), SettleSettings()
+    ).done
+    # A page that never stops changing is cut at the same cap.
+    assert advance(SettleState(), Sample(5000, "complete", False, GLANCE_MAX_S), brief).done
+    # A setting already tighter than the cap is kept.
+    assert glance_settings(SettleSettings(max_s=1.0)).max_s == 1.0

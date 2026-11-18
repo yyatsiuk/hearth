@@ -14,7 +14,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.config import Settings, paths
-from hearth.models import CrawlResult, Document, EngineHealth, SearchResponse
+from hearth.models import CrawlResult, Document, EngineHealth, PageRead, SearchResponse
 from hearth.sections import render_outline, section_document, sections
 
 
@@ -287,6 +287,16 @@ def _health(engine: EngineHealth) -> str:
     return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
 
 
+def _page_read(page: PageRead) -> str:
+    """What a deep search found when it read the page, so an agent can skip a dead link."""
+    if page.status == "ok" and page.reason is None:
+        return f"Page: read, {page.words:,} words"
+    if page.status == "ok":
+        return f"Page: nearly empty, {page.words:,} words"
+    reason = f" ({_line(page.reason)})" if page.reason else ""
+    return f"Page: unreadable, {page.status}{reason}"
+
+
 def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
     lines: list[str] = []
     if response.degraded:
@@ -308,6 +318,8 @@ def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
         details = [f"Engines: {', '.join(result.engines)}"]
         if result.published:
             details.append(f"Date: {_line(result.published)}")
+        if result.page:
+            details.append(_page_read(result.page))
         lines.append("   " + " · ".join(details))
         if result.document:
             lines.append(_aggregate_document(result.document, max_chars_each))

@@ -47,7 +47,7 @@ from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
-from hearth.request_context import current_job
+from hearth.request_context import copies_allowed, current_job, glancing
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -212,7 +212,8 @@ class Engine:
                 )
             }
         )
-        if not options.screenshots:
+        # A glance can hold less than the page; the next scrape must read the page itself.
+        if not options.screenshots and not glancing.get():
             await self.cache.put(url, options, document)
         document = self._hint(document, url, retry_on_block)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
@@ -248,8 +249,11 @@ class Engine:
         """Read an open or archived copy instead; any failure of the route keeps `failed`."""
         settings = self.settings.recovery
         # A crawl mirrors the live site and an eval measures the reader: copies mislead both.
-        if current_job.get() in {"crawl", "eval"} or not recovery.eligible(
-            failed.document, settings
+        # A deep search reads pages only to order them, within seconds, and marks them.
+        if (
+            current_job.get() in {"crawl", "eval"}
+            or not copies_allowed.get()
+            or not recovery.eligible(failed.document, settings)
         ):
             return failed
         admission = await self.gate.allows(url)
@@ -493,6 +497,7 @@ class Engine:
                     deadline=request_deadline(deadline),
                     wait_for=options.wait_for,
                     mode=options.mode,
+                    glance=glancing.get(),
                 )
                 snapshot_start = time.monotonic()
                 remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000

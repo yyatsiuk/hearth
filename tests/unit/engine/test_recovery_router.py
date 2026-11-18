@@ -22,7 +22,7 @@ from hearth.engine.router import ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.ports import Admission
-from hearth.request_context import Job, request_scope
+from hearth.request_context import Job, glance, live_only, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
@@ -466,6 +466,15 @@ async def test_crawls_and_evals_read_only_the_live_site(
     assert result.status == "blocked" and services.requests == []
 
 
+async def test_a_read_marked_live_only_takes_no_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A deep search reads pages only to order them, within seconds (hearth.search.deep).
+    services = Services(captures={PAGE: RECENT})
+    browser = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
+    with live_only():
+        result = await _scrape(monkeypatch, PAGE, services, browser)
+    assert result.status == "blocked" and services.requests == []
+
+
 async def test_a_page_on_a_private_address_is_never_sent_to_an_archive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -524,3 +533,15 @@ async def test_a_host_that_does_not_resolve_is_sent_only_with_a_public_name(
     result = await _scrape(monkeypatch, url, services, browser, gate=PublicGate(public=False))
     assert (services.requests != []) is sent
     assert (result.status == "ok") is sent
+
+
+async def test_a_glance_is_not_written_to_the_page_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A glance skips the scroll pass, so it can hold less than the page: a later scrape of
+    # the same URL must read the page, not be served the glance.
+    browser = FakeBrowser({PAGE: _doc(PAGE, markdown="What the page shows at the top.")})
+    cache = StoreCache()
+    with glance():
+        glanced = await _scrape(monkeypatch, PAGE, Services(), browser, cache=cache)
+    assert glanced.ok and cache.puts == []
+    read = await _scrape(monkeypatch, PAGE, Services(), browser, cache=cache)
+    assert read.ok and len(cache.puts) == 1
