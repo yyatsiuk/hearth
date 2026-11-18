@@ -38,6 +38,7 @@ def document_key(url: str, options: ScrapeOptions) -> str:
             # Appended only when set, so keys cached before the option existed stay valid.
             *([options.first_page] if options.first_page != 1 else []),
             *(["browser_recovery"] if options.browser_recovery else []),
+            *(["browser_http"] if options.browser_http else []),
         ]
     )
 
@@ -170,7 +171,11 @@ class SQLiteCache:
         )
         if document is None:
             return None
-        tier = document.tier if document.tier in {"fallback", "browser_recovery"} else "cache"
+        tier = (
+            document.tier
+            if document.tier in {"fallback", "browser_recovery", "browser_http"}
+            else "cache"
+        )
         return document.model_copy(update={"cached": True, "tier": tier})
 
     async def put(self, url: str, options: ScrapeOptions, document: Document) -> None:

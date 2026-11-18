@@ -29,6 +29,9 @@ dependencies = [
 [project.scripts]
 hearth = "hearth.cli:app"
 
+[project.optional-dependencies]
+browser-http = ["curl-cffi==0.17.0"]
+
 [dependency-groups]
 dev = [
     "mypy>=1.13",
@@ -107,5 +110,5 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*"]
+module = ["pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*", "curl_cffi.*"]
 ignore_missing_imports = true

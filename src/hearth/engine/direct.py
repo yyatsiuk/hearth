@@ -165,7 +165,11 @@ class DirectClient:
                 if same_origin or k.lower() not in {"authorization", "cookie"}
             }
             raw = await self._request(current, timeout, max_bytes, request_headers)
-            if 300 <= raw.status < 400 and raw.headers.get("location"):
+            if (
+                300 <= raw.status < 400
+                and raw.headers.get("location")
+                and "retry-after" not in raw.headers
+            ):
                 current = urljoin(current, raw.headers["location"])
                 continue
             return RawResource(

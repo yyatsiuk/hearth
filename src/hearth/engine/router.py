@@ -29,6 +29,7 @@ from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_recovery.controller import BrowserRecovery
 from hearth.engine.checks import passable, with_unlock_hint
 from hearth.engine.detect import network_kind
@@ -101,6 +102,7 @@ class Engine:
         self.endpoints = EndpointCooldown()
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
         self._recovery = BrowserRecovery(self.settings, self.gate, slots)
+        self._browser_http = BrowserHTTP(self.settings, self.gate)
 
     async def __aenter__(self) -> Engine:
         return self
@@ -179,7 +181,8 @@ class Engine:
         options = await self._fallback.options(url, options)
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
-        cached = await self.cache.get(url, self._recovery.options(options)) if reuse else None
+        cache_options = self._browser_http.options(self._recovery.options(options))
+        cached = await self.cache.get(url, cache_options) if reuse else None
         if cached and passable(cached) and await self.passes.newer_than(url, cached.fetched_at):
             cached = None  # the cached block predates a pass for this site; read with it
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
@@ -188,8 +191,13 @@ class Engine:
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
+            and await self._browser_http.can_reuse(cached, options)
         ):
-            tier = cached.tier if cached.tier in {"fallback", "browser_recovery"} else "cache"
+            tier = (
+                cached.tier
+                if cached.tier in {"fallback", "browser_recovery", "browser_http"}
+                else "cache"
+            )
             reused = ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
             # A remembered block keeps the site from being asked again; a copy asks others.
             recovered = (
@@ -219,7 +227,9 @@ class Engine:
         )
         # A glance can hold less than the page; the next scrape must read the page itself.
         if not options.screenshots and not glancing.get():
-            await self.cache.put(url, self._recovery.options(options), document)
+            await self.cache.put(
+                url, self._browser_http.options(self._recovery.options(options)), document
+            )
         document = self._hint(document, url, retry_on_block)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
@@ -368,20 +378,54 @@ class Engine:
     async def _page_tiers(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
+        warnings: tuple[str, ...] = ()
         if looks_direct(url):
             raw = await self.direct.fetch(url, timeout=options.budget_s)
             document = await asyncio.to_thread(
                 from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
             )
+            if retry_on_block:
+                recovered = await self._browser_http.recover(document, raw, options, deadline)
+                if recovered is not None:
+                    raw, document = recovered.raw, recovered.document
+                    warnings = tuple(
+                        warning
+                        for warning in document.diagnostics.warnings
+                        if warning.startswith("browser_http")
+                    )
             limited = (
                 document is not None and document.block and document.block.kind == "rate_limited"
             )
-            retry = raw.status in {401, 403, 406, 429} and retry_on_block and not limited
+            retry = (
+                raw.status in {401, 403, 406}
+                and retry_on_block
+                and not limited
+                and "retry-after" not in raw.headers
+            )
             if document is not None and not retry:
                 return ScrapeResult(document, raw=raw)
         for attempt in range(2):
             try:
-                return await self._browser_scrape(url, options, deadline, use_passes=retry_on_block)
+                result = await self._browser_scrape(
+                    url, options, deadline, use_passes=retry_on_block
+                )
+                if warnings:
+                    result = replace(
+                        result,
+                        document=result.document.model_copy(
+                            update={
+                                "diagnostics": result.document.diagnostics.model_copy(
+                                    update={
+                                        "warnings": (
+                                            *result.document.diagnostics.warnings,
+                                            *warnings,
+                                        )
+                                    }
+                                )
+                            }
+                        ),
+                    )
+                return result
             except Error as exc:
                 if attempt or not any(
                     word in str(exc).lower() for word in ("has been closed", "crashed")

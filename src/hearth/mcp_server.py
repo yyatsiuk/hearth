@@ -164,6 +164,8 @@ async def _call[T](
         "fallback=false refuses a paid Firecrawl read of a blocked page; by default the "
         "user's config decides. browser_recovery=true automatically retries a bot challenge "
         "in an owned background browser; false disables it; omitted uses config (default off). "
+        "browser_http=true retries a bot-blocked PDF/text/Office URL with browser-like HTTP "
+        "when the optional browser-http package extra is installed; default off. "
         "timeout_s is a hard limit up to 120 seconds. Omitted uses 30 seconds for the ordinary "
         "read and permits recovery extensions up to 120 seconds total. "
         "Logins need the user's browser; a blocked result that names "
@@ -185,6 +187,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     screenshots: bool = False,
     first_page: Annotated[int, Field(ge=1)] = 1,
     browser_recovery: bool | None = None,
+    browser_http: bool | None = None,
     timeout_s: Annotated[float | None, Field(gt=0, le=120)] = None,
 ) -> str:
     request = await asyncio.to_thread(
@@ -200,6 +203,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             screenshots=screenshots,
             first_page=first_page,
             browser_recovery=browser_recovery,
+            browser_http=browser_http,
             timeout_s=timeout_s,
         ),
         save_to=save_to,

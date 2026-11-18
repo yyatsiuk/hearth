@@ -388,6 +388,24 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
+### Browser-like HTTP
+
+The optional `browser-http` extra supplies curl_cffi for a bot-blocked typed-document URL
+(PDF, Office, or text). `[browser_http] enabled = true`, CLI `--browser-http`, or MCP
+`browser_http=true` enables one bounded attempt between the ordinary direct request and
+Chrome. It uses the existing redirect loop and file parsers. HTML continues to Chrome;
+this tier does not introduce a second HTML extractor. It does not retry a plain refusal,
+login failure, rate limit, or a host whose policy forbids second attempts. The default
+is off: local transport and product tests establish functionality, not live-site gains.
+
+Each native request goes through the authenticated, policy-enforcing loopback bridge,
+with environment proxy bypass disabled, certificate verification, host pacing and
+fresh sessions. Redirect destinations are admitted again and cross-origin credentials
+are removed. Decoded bodies and headers are bounded; cancellation closes the native
+transfer. Results retain `browser_http` provenance in the cache and cannot be reused
+when that tier or the host's retry permission is disabled. See
+[BROWSER_HTTP.md](BROWSER_HTTP.md) for installation and limits.
+
 ### Browser recovery
 
 After a detected bot challenge, an explicitly enabled recovery tier retries the original
@@ -984,7 +1002,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` overrides the off-by-default recovery config; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default recovery configs; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
