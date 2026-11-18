@@ -1,12 +1,14 @@
 """Guarded background browser recovery, returning the exact captured artifact."""
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
 from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from playwright.async_api import Browser, Error, Page, async_playwright
 from websockets.exceptions import WebSocketException
@@ -14,7 +16,12 @@ from websockets.exceptions import WebSocketException
 from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.errors import EgressUnavailable
-from hearth.engine.browser_recovery.browser import RecoveryBrowser, open_recovery_browser
+from hearth.egress.selection import resolve_route
+from hearth.engine.browser_recovery.browser import (
+    RecoveryBrowser,
+    open_recovery_browser,
+    persistent_key,
+)
 from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
@@ -171,6 +178,23 @@ async def _stop_guard(pump: asyncio.Task[None], guard: NetworkGuard) -> None:
     await guard.close()
 
 
+async def _kept_key(url: str, settings: Settings, gate: Gatekeeper) -> str | None:
+    if settings.browser_recovery.profile == "fresh":
+        return None
+    route = await resolve_route(gate, url)
+    identity = [route.name, route.proxy, route.identity]
+    if route.credentials:
+        identity.extend(
+            [
+                route.credentials.username.get_secret_value(),
+                route.credentials.password.get_secret_value(),
+            ]
+        )
+    # Only a digest enters the directory key, never proxy credentials or a page URL.
+    route_key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    return await persistent_key(urlsplit(url).hostname or "", route_key, settings.browser)
+
+
 async def read_with_artifact(
     url: str,
     *,
@@ -183,6 +207,7 @@ async def read_with_artifact(
     started = time.monotonic()
     phase = "startup"
     guard = None
+    browser = None
     parent = current_budget.get()
     bridge = ProxyBridge(gate)
     try:
@@ -197,7 +222,10 @@ async def read_with_artifact(
                 raise PermissionError("Host policy refused recovery")
             browser = await resources.enter_async_context(
                 open_recovery_browser(
-                    bridge.proxy, conceal_automation=True, settings=settings.browser
+                    bridge.proxy,
+                    conceal_automation=True,
+                    settings=settings.browser,
+                    profile_key=await _kept_key(url, settings, gate),
                 )
             )
             guard = NetworkGuard(browser, gate, bridge.proxy)
@@ -211,6 +239,8 @@ async def read_with_artifact(
             bridge.check()
             if guard.failure:
                 raise guard.failure
+            if result.document.ok and "thin_content" not in result.document.diagnostics.warnings:
+                browser.retain_profile()
         retry = guard.retry_after if guard else ""
         document = result.document
         return replace(
@@ -221,6 +251,7 @@ async def read_with_artifact(
                     "meta": {
                         **document.meta,
                         "retry_after": retry,
+                        "recovery_profile": browser.lease.kind if browser.lease else "fresh",
                         "recovery_main_statuses": json.dumps(guard.main_statuses if guard else []),
                         "recovery_settle_restarts": str(guard.settle_restarts if guard else 0),
                     },

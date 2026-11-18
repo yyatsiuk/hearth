@@ -150,6 +150,7 @@ class ChromeManager:
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._profile: Path | None = None
+        self._keep_profile = False
         self._pid: int | None = None
         self._proxied = proxied
         self._lock = asyncio.Lock()
@@ -436,9 +437,7 @@ class ChromeManager:
             self._browser = None
         if self._profile is not None:
             stopped = await self._terminate_owned()
-        if stopped:
-            self._pid = None
-        if self._profile and stopped:
+        if self._profile and stopped and not self._keep_profile:
             # Browser.close acknowledges before Chrome finishes flushing its profile.
             for attempt in range(30):
                 try:
@@ -451,6 +450,8 @@ class ChromeManager:
                         log.warning("Chrome profile cleanup failed for %s: %s", self._profile, exc)
                         break
                     await asyncio.sleep(0.1)
+        if stopped:
+            self._pid = None
             self._profile = None
         self._unsafe = not stopped
         return stopped

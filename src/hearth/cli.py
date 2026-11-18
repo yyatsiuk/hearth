@@ -63,12 +63,14 @@ app = typer.Typer(
 )
 daemon_app = typer.Typer(no_args_is_help=True)
 cache_app = typer.Typer(no_args_is_help=True)
+recovery_app = typer.Typer(no_args_is_help=True)
 library_app = typer.Typer(
     no_args_is_help=True, help="Docs mirrored as local Markdown files that agents search first."
 )
 app.add_typer(daemon_app, name="daemon")
 app.add_typer(library_app, name="library")
 app.add_typer(cache_app, name="cache")
+app.add_typer(recovery_app, name="recovery")
 
 
 def _guard[T](action: Callable[[], T]) -> T:
@@ -582,6 +584,15 @@ def cache_stats() -> None:
 def cache_clear() -> None:
     _guard(lambda: asyncio.run(SQLiteCache().clear()))
     typer.echo("Cache cleared.")
+
+
+@recovery_app.command("reset")
+def recovery_reset() -> None:
+    """Delete idle recovery profiles; active readers keep their state until they finish."""
+    from hearth.engine.browser_recovery.browser import reset_profiles  # noqa: PLC0415
+
+    deleted, busy = _guard(lambda: asyncio.run(reset_profiles()))
+    typer.echo(f"Recovery profiles deleted: {deleted}; busy: {busy}.")
 
 
 register_unlock(app, _guard)

@@ -25,6 +25,7 @@ viewport_height = 900
 [browser_recovery]
 enabled = false              # retry bot challenges in an owned background Chrome
 timeout_s = 40               # attempt budget; cleanup uses the outer request reserve
+profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
