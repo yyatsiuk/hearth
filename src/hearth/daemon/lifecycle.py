@@ -293,7 +293,24 @@ async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Bindi
             await asyncio.to_thread(unlink_owned, paths().socket, binding.identity)
 
 
+# A daemon that accepts the health request and answers late is alive and busy. Under heavy
+# use it answered after up to 17 s (29 late answers in one hour, 2026-11-18), and every
+# call that met it was reported as "daemon unavailable". Wait this long before giving up.
+BUSY_PATIENCE_S = 12.0
+
+
 async def ensure_running() -> Health:
+    deadline = time.monotonic() + BUSY_PATIENCE_S
+    while True:
+        try:
+            return await _ensure_once()
+        except DaemonBusy:
+            if time.monotonic() >= deadline:
+                raise
+            await asyncio.sleep(0.5)
+
+
+async def _ensure_once() -> Health:
     expected = await asyncio.to_thread(build_id)
     if expected != LOADED_BUILD:
         return await _ensure_through_installed_code(expected)

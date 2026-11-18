@@ -1059,7 +1059,9 @@ every running client take the daemon for a foreign one and stop it on each call,
 the maintainer's install down on 2026-11-18. Health also retains loaded file paths,
 absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
 so it watches the client's files for later edits, even when their current rules are equal.
-A busy, unverifiable daemon is reported as unavailable. `hearth doctor` reports the daemon's
+A daemon that takes longer than a second to answer health is busy, not gone: the client
+keeps asking for up to 12 s (29 late answers in one hour of heavy use on 2026-11-18, the
+longest 17 s) and reports it as unavailable only after that; it is never replaced. `hearth doctor` reports the daemon's
 loaded effective hash, file identities and counts.
 
 **A client that outlived an update never stops a healthy daemon.** A client stops the daemon
