@@ -14,7 +14,10 @@ uv sync                       # install
 ./scripts/check.sh --fix      # let ruff fix what it can first
 ```
 
-`./scripts/check.sh` must pass before you push; CI runs the same script. Other commands:
+`./scripts/check.sh` must pass before you push. That local run is the gate: GitHub Actions
+is switched off for now (2026-11-17, the account has no Actions credits), so nothing
+re-checks a branch after the push. When you touch how a page is read or how Chrome is
+driven, run the browser suite too. Other commands:
 
 ```bash
 uv run pytest -q tests/unit/engine -k detect   # one area while you work
