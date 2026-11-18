@@ -40,7 +40,7 @@ async def after_login(
         or public.http_status not in {200, 401}
         or not public.block
         or public.block.kind != "login_required"
-        or public.meta.get("login_evidence") not in {"http_401", "password_form"}
+        or public.meta.get("login_evidence") not in {"http_401", "password_form", "email_code_form"}
         or "retry_after" in public.meta
         or "read_instead" in public.meta
         or not _same_listed_origin(url, public.final_url, origins)

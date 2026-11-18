@@ -29,6 +29,11 @@ is enabled or proven to improve every site.
 
 ## Evaluation
 
+On a local installation of django-allauth 65.22.1, both CLI and stdio MCP recovered
+the protected page behind the stock email-code login. Both had returned the login
+wall before this change. The reads used an existing session and sent no emails or
+forms. [Setup and verification](CONNECTED_BROWSER.md)
+
 [The larger comparison](evals/browser-recovery-2026-11-17.md) reports both baselines
 separately: quote-matched wall pairs 6→12, six gains and zero losses among valid pairs; control passages
 59/60 and 57/60→60/60. Five gains are attributable recovery-tier wins after both

@@ -99,6 +99,22 @@ class Handler(BaseHTTPRequestHandler):
                     b"<p>You must log in to read this page.</p></main>"
                 )
             )
+        elif path == "/email-login":
+            self.send_response(200)
+            body = (
+                b"<title>Fixture notes</title><main>" + DATA + b"</main>"
+                if "hearth_fixture=synthetic" in self.headers.get("Cookie", "")
+                else b'<title>Sign In</title><form method="post" action="/email-login">'
+                b'<input type="email"><button>Request Code</button></form>'
+            )
+        elif path == "/shadow-login":
+            self.send_response(200)
+            body = (
+                b'<title>Sign In</title><form method="post"><div id="host"></div>'
+                b"<button>Request Code</button></form><script>"
+                b"document.querySelector('#host').attachShadow({mode:'open'}).innerHTML="
+                b"'<input type=email>';</script>"
+            )
         elif path in {"/frames", "/hung"}:
             self.send_response(200)
             extra = (
@@ -303,6 +319,23 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                     if item.type == "text"
                 )
                 assert Handler.protected_sessions == [False, True, False, True]
+                email_url = signed_in_site + "/email-login"
+                email_read = await cli_read(email_url, connected=False)
+                assert (
+                    email_read.tier == "connected_browser"
+                    and "Session-only sentence" in email_read.markdown
+                )
+                email_reply = await mcp_server.server.call_tool("scrape", {"url": email_url})
+                assert isinstance(email_reply, CallToolResult) and not email_reply.is_error
+                assert any(
+                    "Session-only sentence" in item.text
+                    for item in email_reply.content
+                    if item.type == "text"
+                )
+                assert "POST:/email-login" not in Handler.hits
+                shadow = await cli_read(signed_in_site + "/shadow-login", connected=False)
+                assert shadow.status == "login_wall" and "login_evidence" not in shadow.meta
+                assert Handler.hits.count("/shadow-login") == 1
                 limited = await cli_read(signed_in_site + "/login-with-limit", connected=False)
                 assert not limited.ok and Handler.protected_sessions[-2:] == [True, False]
                 assert await driver.command("tabs") == tabs
