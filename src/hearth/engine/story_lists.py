@@ -1,0 +1,340 @@
+"""Lists of other stories and link menus that a news or blog page puts around its article.
+
+"More from...", "Most popular", "Latest posts" and unmarked menus carry no navigation
+semantics, and each headline brings a teaser with it, so link density alone keeps them
+(measured 2026-11-17 on Scrapinghub's 181 archived articles: on 17 of the 25 pages where
+under half of the returned text was the article, the largest extra block was such a list).
+
+The rule applies only to a page that declares itself an article in its own markup. A
+documentation index, a forum thread or a listing page is left alone: there the list is the
+content.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
+
+from hearth.engine.snapshot import Node, PageSnapshot, _with_children, text_content, walk
+from hearth.engine.urls import clean_url
+
+_INLINE = frozenset(
+    [
+        "#text",
+        "a",
+        "abbr",
+        "b",
+        "bdi",
+        "bdo",
+        "big",
+        "br",
+        "cite",
+        "code",
+        "del",
+        "em",
+        "font",
+        "i",
+        "img",
+        "ins",
+        "kbd",
+        "label",
+        "mark",
+        "q",
+        "s",
+        "samp",
+        "small",
+        "span",
+        "strike",
+        "strong",
+        "sub",
+        "sup",
+        "time",
+        "tt",
+        "u",
+        "var",
+        "wbr",
+    ]
+)
+_CONTAINERS = frozenset(
+    {"div", "section", "ul", "ol", "dl", "aside", "footer", "header", "nav", "table", "form", "p"}
+)
+# A list written into the text is the author's; a boxed module beside it is the site's.
+_FLOW = frozenset({"ul", "ol", "dl", "table", "p"})
+_HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_ARTICLE_TYPES = re.compile(r"schema\.org/(?:News|Blog|Tech|Scholarly|Opinion)?(?:Article|Posting)")
+# The container a site names as the article's text ("post-content", "article-body").
+_BODY_NAME = re.compile(r"\b(?:article|post|entry|story)[ _-]?(?:body|content|text)\b")
+# Reader comments are kept: their authors link to profiles, which is no story list.
+_COMMENTS = re.compile(r"comment|discussion|disqus|\brepl(?:y|ies)\b|conversation")
+# A paragraph of the article, as opposed to a teaser line or a caption.
+_PROSE_MIN = 80
+# An article keeps at least this much prose once its lists are set aside.
+_BODY_MIN = 300
+_CARD_MAX_WORDS = 80
+_MIN_CARDS = 3
+# A row of topic tags or a breadcrumb is the article's own; a site menu is longer
+# (article-devto-eventloop, article-medium-airbnb).
+_MIN_MENU_LINKS = 8
+_MIN_MENU_WORDS = 20
+
+
+@dataclass(frozen=True, slots=True)
+class _Link:
+    target: str
+    words: int
+    titled: bool  # the link is a heading, or holds one
+
+
+@dataclass(slots=True)
+class _Page:
+    """The page being read, and what has been worked out for its nodes so far.
+
+    The same blocks are measured at every level of nesting above them; each answer is
+    kept by node, for this one pass over one tree.
+    """
+
+    url: str
+    base: str
+    key: str
+    in_heading: frozenset[int]
+    words: dict[int, int] = field(default_factory=dict)
+    links: dict[int, _Link | None] = field(default_factory=dict)
+    cards: dict[int, str | None] = field(default_factory=dict)
+    titles: dict[int, bool] = field(default_factory=dict)
+
+
+def _open(root: Node, url: str, base: str) -> _Page:
+    in_heading = {id(a) for h in walk(root) if h.tag in _HEADINGS for a in walk(h) if a.tag == "a"}
+    return _Page(url, base, _page_key(url), frozenset(in_heading))
+
+
+def declares_article(root: Node) -> bool:
+    """Whether the page's own metadata calls it an article (Open Graph, schema.org)."""
+    for node in walk(root):
+        if node.tag == "meta":
+            key = (node.attrs.get("property") or node.attrs.get("name") or "").strip().lower()
+            if key == "og:type" and node.attrs.get("content", "").strip().lower() == "article":
+                return True
+            if key in {"article:published_time", "article:modified_time"}:
+                return True
+        elif _ARTICLE_TYPES.search(node.attrs.get("itemtype", "")):
+            return True
+    return False
+
+
+def _words(node: Node, page: _Page) -> int:
+    count = page.words.get(id(node))
+    if count is None:
+        count = page.words[id(node)] = len(text_content(node).split())
+    return count
+
+
+def _is_inline(node: Node) -> bool:
+    return node.tag in _INLINE and all(_is_inline(child) for child in node.children)
+
+
+def _run_prose(run: list[Node]) -> int:
+    text = "".join(text_content(node) for node in run).strip()
+    if len(text) < _PROSE_MIN:
+        return 0
+    linked = sum(len(text_content(a)) for node in run for a in walk(node) if a.tag == "a")
+    return len(text) if linked * 2 < len(text) else 0
+
+
+def _prose(node: Node, skip: frozenset[int] = frozenset()) -> int:
+    """Characters of running text under ``node``: unlinked lines of a paragraph's length."""
+    if id(node) in skip or node.tag == "#text":
+        return 0
+    total = 0
+    run: list[Node] = []
+    for child in node.children:
+        if _is_inline(child):
+            run.append(child)
+            continue
+        total += _run_prose(run) + _prose(child, skip)
+        run = []
+    return total + _run_prose(run)
+
+
+def _page_key(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.hostname or ''}{parts.path.rstrip('/')}?{parts.query}"
+
+
+def _site(url: str) -> str:
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def _same_site(first: str, second: str) -> bool:
+    a, b = _site(first), _site(second)
+    return bool(a) and (a == b or a.endswith("." + b) or b.endswith("." + a))
+
+
+def _link(anchor: Node, page: _Page) -> _Link | None:
+    if id(anchor) in page.links:
+        return page.links[id(anchor)]
+    target = clean_url(anchor.attrs.get("href", ""), page.base)
+    words = _words(anchor, page)
+    link = None
+    if target and words and _page_key(target) != page.key:
+        titled = id(anchor) in page.in_heading or any(n.tag in _HEADINGS for n in walk(anchor))
+        link = _Link(target, words, titled)
+    page.links[id(anchor)] = link
+    return link
+
+
+def _links(node: Node, page: _Page) -> list[_Link]:
+    """The links under ``node`` that have text and lead to another page."""
+    found = (_link(anchor, page) for anchor in walk(node) if anchor.tag == "a")
+    return [link for link in found if link]
+
+
+def _has_title(node: Node, page: _Page) -> bool:
+    held = page.titles.get(id(node))
+    if held is None:
+        held = page.titles[id(node)] = any(item.tag == "h1" for item in walk(node))
+    return held
+
+
+def _card(node: Node, page: _Page) -> str | None:
+    """The story a teaser card links to: one headline, and the card is mostly that headline."""
+    if id(node) not in page.cards:
+        page.cards[id(node)] = _read_card(node, page)
+    return page.cards[id(node)]
+
+
+def _read_card(node: Node, page: _Page) -> str | None:
+    words = _words(node, page)
+    if node.tag == "#text" or not 3 <= words <= _CARD_MAX_WORDS or _has_title(node, page):
+        return None
+    # A commenter's name is a linked heading too; a headline is longer
+    # (article-aws-builders-jitter).
+    headlines = [link for link in _links(node, page) if link.words >= 3]
+    targets = {link.target for link in headlines}
+    if len(targets) != 1:
+        return None
+    linked = sum(link.words for link in headlines)
+    pictured = any(item.tag in {"img", "picture"} for item in walk(node))
+    # A sentence of a digest links part of itself; a card is its headline, set as a heading,
+    # beside a picture, or with little else (fde930b018, a "10 things today" article).
+    share = 15 if pictured else 50
+    if any(link.titled for link in headlines) or linked * 100 >= words * share:
+        return next(iter(targets))
+    return None
+
+
+def _cards(node: Node, page: _Page) -> list[tuple[Node, str]]:
+    found: list[tuple[Node, str]] = []
+    for child in node.children:
+        target = _card(child, page)
+        if target:
+            found.append((child, target))
+        elif child.tag != "#text":
+            found.extend(_cards(child, page))
+    return found
+
+
+def _story_list(node: Node, page: _Page) -> bool:
+    cards = _cards(node, page)
+    targets = {target for _, target in cards}
+    if len(targets) < _MIN_CARDS or _has_title(node, page):
+        return False
+    own = sum(_same_site(target, page.url) for target in targets)
+    in_cards = sum(_words(card, page) for card, _ in cards)
+    return (
+        own * 5 >= len(targets) * 4
+        and in_cards * 2 >= _words(node, page)
+        and _prose(node, frozenset(id(card) for card, _ in cards)) < _BODY_MIN
+    )
+
+
+def _menu(node: Node, page: _Page) -> bool:
+    text = text_content(node).strip()
+    links = _links(node, page)
+    targets = {link.target for link in links}
+    if len(targets) < _MIN_MENU_LINKS or _has_title(node, page):
+        return False
+    # Further reading points away from the site; its menu points into it
+    # (article-fowler-microservices).
+    own = sum(_same_site(target, page.url) for target in targets)
+    linked = sum(len(text_content(a).strip()) for a in walk(node) if a.tag == "a")
+    return (
+        own * 5 >= len(targets) * 4
+        and sum(link.words for link in links) >= _MIN_MENU_WORDS
+        and linked * 10 >= len(text) * 6
+    )
+
+
+def _names(node: Node) -> str:
+    return f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".lower()
+
+
+def _named_body(node: Node) -> bool:
+    return node.attrs.get("itemprop", "").lower() == "articlebody" or bool(
+        _BODY_NAME.search(_names(node))
+    )
+
+
+def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
+    """The largest blocks under ``node`` that are a story list or a menu."""
+    found: set[int] = set()
+    for child in node.children:
+        if child.tag == "#text" or _COMMENTS.search(_names(child)):
+            continue
+        body = _named_body(child)
+        candidate = child.tag in _CONTAINERS and not body and not (in_body and child.tag in _FLOW)
+        if candidate and (_story_list(child, page) or _menu(child, page)):
+            found.add(id(child))
+        else:
+            found |= _collect(child, page, in_body or body)
+    return frozenset(found)
+
+
+def _text_flow(node: Node) -> bool:
+    """Whether ``node`` holds article paragraphs directly, so a list among them is in the text."""
+    prose = 0
+    run: list[Node] = []
+    for child in node.children:
+        if _is_inline(child):
+            run.append(child)
+            continue
+        prose += _run_prose(run)
+        run = []
+        if child.tag in {"p", "blockquote", "pre"}:
+            prose += _prose(child)
+    return prose + _run_prose(run) >= _BODY_MIN
+
+
+def _remove(node: Node, found: frozenset[int]) -> tuple[Node, int]:
+    in_flow = _text_flow(node)
+    kept: list[Node] = []
+    removed = 0
+    for child in node.children:
+        if id(child) in found and not (child.tag in _FLOW and in_flow):
+            removed += 1
+            # The heading that introduced the list ("Most popular") goes with it.
+            while kept and (
+                kept[-1].tag in _HEADINGS - {"h1"}
+                or (kept[-1].tag == "#text" and not kept[-1].text.strip())
+            ):
+                removed += kept.pop().tag != "#text"
+            continue
+        if id(child) in found or child.tag == "#text":
+            kept.append(child)
+            continue
+        pruned, count = _remove(child, found)
+        kept.append(pruned)
+        removed += count
+    return _with_children(node, tuple(kept)), removed
+
+
+def prune_story_lists(root: Node, snapshot: PageSnapshot, base: str) -> tuple[Node, int]:
+    """Drop the story lists and menus around an article; any other page is returned as is."""
+    if not declares_article(snapshot.root):
+        return root, 0
+    found = _collect(root, _open(root, snapshot.final_url, base))
+    # Without a body beside them the lists are the page (a section front, a digest).
+    if not found or _prose(root, found) < _BODY_MIN:
+        return root, 0
+    return _remove(root, found)
