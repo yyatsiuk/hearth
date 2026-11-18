@@ -21,6 +21,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
+from hearth.document_output import validate_offset
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -62,7 +63,7 @@ server: MCPServer[None] = MCPServer(
         "Mirrored documentation lives as Markdown files in the hearth library; call "
         "library_search before searching the web for API or docs questions, and "
         "library_add to mirror a docs subtree you will consult repeatedly.\n"
-        "For a long page call outline first, then scrape with section.\n"
+        "For a question about a long page use scrape with query. Use outline for headings.\n"
         "Pages behind a login need the user's own browser; do not retry blocked pages. "
         "When a blocked result names `hearth unlock <url>`, ask the user to run it "
         "(they pass the check once in a Chrome window it opens), then retry once.\n"
@@ -155,7 +156,8 @@ async def _call[T](
         "Video pages (YouTube, Vimeo, TED, Loom) return metadata, chapters and a "
         "timestamped transcript; each [mm:ss] marks when the words after it are spoken. "
         "Results are cached for a day; fresh=true refetches. "
-        "For long pages call outline first, then pass section to read one part. "
+        "Pass query for relevant passages in page order within max_chars. Use section to narrow "
+        "the page first. Use offset only without query. "
         "images=true lists content images as Markdown links; SVG diagrams always include "
         "their text labels. screenshots=true saves the page top and its charts, figures and "
         "visuals as PNG files and lists their paths, for agents that can view images. "
@@ -188,7 +190,7 @@ async def _call[T](
 async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     url: str,
     max_chars: Annotated[int, Field(ge=1)] = DEFAULT_MAX_CHARS,
-    offset: Annotated[int, Field(ge=0)] = 0,
+    offset: Annotated[int | None, Field(ge=0)] = None,
     mode: Mode = "main",
     fresh: bool = False,
     save_to: str | None = None,
@@ -201,7 +203,9 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     browser_http: bool | None = None,
     browser: BrowserChoice = "auto",
     timeout_s: Annotated[float | None, Field(gt=0, le=120)] = None,
+    query: str | None = None,
 ) -> str:
+    validate_offset(query, offset)
     request = await asyncio.to_thread(
         ScrapeRequest,
         cwd=str(Path.cwd()),
@@ -224,7 +228,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     )
     return await _call(
         lambda client: client.scrape(request),
-        lambda doc: render_document(doc, max_chars, offset, section),
+        lambda doc: render_document(doc, max_chars, offset, section, query=query),
     )
 
 
@@ -260,7 +264,10 @@ async def outline(
 
 
 @server.tool(
-    description="Read several public URLs. Use out_dir to save pages and return a compact index.",
+    description=(
+        "Read public URLs. Pass query for matching passages within max_chars_each per page. "
+        "Repeated passages refer to the earlier URL. Use out_dir to save the full pages."
+    ),
     structured_output=False,
 )
 @_output_errors
@@ -269,6 +276,7 @@ async def batch_scrape(
     max_chars_each: Annotated[int, Field(ge=1)] = 8000,
     out_dir: str | None = None,
     fallback: bool | None = None,
+    query: str | None = None,
 ) -> str:
     request = await asyncio.to_thread(
         BatchRequest,
@@ -279,7 +287,7 @@ async def batch_scrape(
         out_dir=out_dir,
     )
     return await _call(
-        lambda client: client.batch(request), lambda docs: render_batch(docs, max_chars_each)
+        lambda client: client.batch(request), lambda docs: render_batch(docs, max_chars_each, query)
     )
 
 
@@ -288,7 +296,7 @@ async def batch_scrape(
         "Discover public URLs with search-engine health. deep=true reads the first results "
         "before ordering them, so pages that cannot be read move down and pages whose text "
         "matches the query move up; it takes about 10 seconds longer and marks each result "
-        "it read. scrape_top reads the first results too, each cut to max_chars_each "
+        "it read. scrape_top shows query-relevant passages within max_chars_each "
         "characters (default 6,000); lower it to keep the reply small, and scrape a result "
         "on its own to read all of it."
     ),
@@ -328,7 +336,7 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     description=(
         "Search 1-10 queries concurrently with individual engine health. deep=true reads "
         "the first results of each query before ordering them (slower; see search). "
-        "scrape_top reads the first results of each query, each cut to max_chars_each "
+        "scrape_top shows passages for each search query within max_chars_each "
         "characters."
     ),
     structured_output=False,
