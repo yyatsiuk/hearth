@@ -1215,26 +1215,32 @@ library/
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
 - Measured 2026-11-17 on the ranking eval (`evals/ranking`: the candidate pages of a
   query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable
-  page counts 0), on 69 of the maintainer's own queries that the model was never trained
-  or tuned on. The formula scores 0.585 there. The model, with 95% intervals:
+  page counts 0), on 131 of the maintainer's own queries that the model was never trained
+  or tuned on. The formula scores 0.574 there. The model, with 95% intervals:
 
   | Search | nDCG@10 over the formula | Unreadable page in the first five |
   |---|---|---|
-  | Formula | | 11.6% |
-  | Nothing read (every search) | +0.080 [+0.052, +0.109], better on 51 queries, worse on 17 | 8.9% |
-  | Deep, first 5 read | +0.116 [+0.082, +0.151] | 3.6% |
-  | Deep, first 10 read | +0.146 [+0.109, +0.184] | 0.6% |
-  | Deep, first 10, only the pages back within 10 s, simulated from the eval's own read times | +0.120 [+0.085, +0.155] | 5.2% |
-  | Deep, first 20 read | +0.171 [+0.133, +0.211] | 0.1% |
-  | One engine down, nothing read | +0.081 [+0.057, +0.105] against the formula on the same lists | |
+  | Formula | | 10.5% |
+  | Nothing read (every search) | +0.128 [+0.105, +0.152], better on 113 queries, worse on 17 | 8.5% |
+  | Deep, first 5 read | +0.165 [+0.139, +0.191] | 2.3% |
+  | Deep, first 10 read | +0.189 [+0.161, +0.217] | 0.1% |
+  | Deep, first 10, only the pages back within 10 s, simulated from the eval's own read times | +0.158 [+0.133, +0.183] | 5.0% |
+  | Deep, first 20 read | +0.209 [+0.180, +0.238] | 0.0% |
+  | One engine down, nothing read | +0.125 [+0.107, +0.144] against the formula on the same lists | |
 
-  Up to a tenth of a query's pages were still waiting for another read when this was
-  measured, and more queries were being collected; the table is for the model stored with
-  it. The deep rows assume the pages are read; the next point is what a deep search
-  gets.
-- Deep search end to end, measured 2026-11-17 on the held-out queries with fresh reads and
-  the 10 s deadline. Ten pages read at once slow each other in one browser: a full read
-  took a median of 13.6 s then, against 6.6 s with three at once, 2 to 4 s of it in the
+  This is the second model, trained on 272 public and 300 private queries. The first,
+  trained on 272 and 163 and measured on 69 held-out queries, scored +0.080 there with
+  nothing read. On the 131 the two stored model files compare as: nothing read, +0.113
+  for the first and +0.127 for the second, a difference of +0.015 [+0.005, +0.025]; first
+  10 read, +0.010 [+0.001, +0.021]. Up to a tenth of a query's pages were still waiting
+  for another read when this was measured, and 375 queries were not yet collected, read
+  and graded far enough to use, so a third model follows; the table is for the model
+  stored with it. The deep rows assume the pages are read; the next point is what a deep
+  search gets.
+- Deep search end to end, measured 2026-11-17 with the first model on its held-out
+  queries, with fresh reads and the 10 s deadline. Ten pages read at once slow each other
+  in one browser: a full read took a median of 13.6 s then, against 6.6 s with three at
+  once, 2 to 4 s of it in the
   scroll pass, and a challenge page was waited out for 15 s. Glances cut both:
 
   | Reads | Machine | Pages read of 10 | Searches that read at least half | Reading adds, over the instant order |
@@ -1246,7 +1252,7 @@ library/
 
   On the same queries the order from glances was no worse than the order from full reads
   (+0.008 [-0.007, +0.025]). A deep search takes about 11 s either way. So today reading
-  adds about +0.03 to the instant order, not the +0.066 it adds when every page is read:
+  adds about +0.03 to the instant order, not the +0.06 it adds when all ten pages are read:
   the pages are still read in a browser, ten at once, and a busy machine halves what comes
   back.
   What did not help: reordering by a neural reranker over titles and snippets was worse
