@@ -379,6 +379,35 @@ async def test_public_http_refusal_can_read_an_independent_archive(
     assert renders == [read_url]
 
 
+async def test_archive_lookup_redirect_cannot_send_another_request_to_refusing_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Peer:
+        def get_extra_info(self, key: str) -> tuple[str, int]:
+            return ("93.184.216.34", 443)
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        return ("93.184.216.34",)
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        peer = {"network_stream": Peer()}
+        if request.url.host == "archive.org":
+            return httpx.Response(302, headers={"location": ORIGIN + "/other"}, extensions=peer)
+        return httpx.Response(403, extensions=peer)
+
+    requests, renders = routes(monkeypatch, serve)
+    settings = Settings(
+        recovery=RecoverySettings(archive=True),
+        policy_defaults=PolicySettings(default_jitter_s=0, default_min_interval_s=0),
+    )
+    gate = PolicyGate(settings, resolver=resolve)
+    async with Engine(settings, gate=gate, passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert doc.status == "blocked" and doc.http_status == 403
+    assert [r.url.host for r in requests] == ["example-forum.com", "archive.org"] and not renders
+    assert (await gate.allows(URL)).allowed
+
+
 async def test_disallowed_redirect_target_suppresses_public_copies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -50,7 +50,7 @@ from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
-from hearth.request_context import copies_allowed, current_job, glancing
+from hearth.request_context import copies_allowed, copy_host_scope, current_job, glancing
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -311,9 +311,18 @@ class Engine:
                 raise PermissionError(verdict.reason or "Denied by policy")
             return (await self._ladder(copy_url, options, ends, False)).document
 
+        refused_urls = (
+            (url, failed.document.final_url) if refused_public_http(failed.document) else ()
+        )
+        excluded_hosts = frozenset(
+            host.rstrip(".").removeprefix("www.")
+            for origin in refused_urls
+            if (host := urlsplit(origin).hostname)
+        )
         try:
-            async with asyncio.timeout_at(ends):
-                found = await recovery.recover(url, failed.document, lookup, read, settings)
+            with copy_host_scope(excluded_hosts):
+                async with asyncio.timeout_at(ends):
+                    found = await recovery.recover(url, failed.document, lookup, read, settings)
         except TimeoutError:
             log.info("No copy was read before the deadline")
             return failed

@@ -12,6 +12,7 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser import ChromeManager, hidden_launch_args
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.policy import PolicyGate
+from hearth.request_context import copy_host_scope
 
 
 @pytest.mark.parametrize(
@@ -70,3 +71,16 @@ def test_intercepted_download_requires_the_bridges_verified_delivery(forwarded: 
     else:
         with pytest.raises(EgressUnavailable):
             routing.check_download_peer(url)
+
+
+async def test_copy_browser_callbacks_keep_the_refused_host_out_of_scope() -> None:
+    async def resolve(host: str) -> tuple[str, ...]:
+        return ("93.184.216.34",)
+
+    gate = PolicyGate(Settings(), resolver=resolve)
+    with copy_host_scope(frozenset({"example-forum.com"})):
+        routing = BrowserRouting(gate, None)
+    url = "https://www.example-forum.com/redirected"
+    assert (await gate.allows(url)).allowed
+    assert not (await routing.admit(url)).allowed
+    assert (await routing.admit("https://other.example.org/page")).allowed
