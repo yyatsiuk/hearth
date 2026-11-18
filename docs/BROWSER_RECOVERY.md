@@ -11,8 +11,8 @@ hearth scrape 'https://example.com/article' --browser-recovery --timeout 90
 ```
 
 MCP `scrape` accepts `browser_recovery=true|false` and `timeout_s`. Omitted recovery
-uses `[browser_recovery] enabled` in config; the shipped default is `false` pending
-a larger independent evaluation. Enabling the setting makes single scrapes use the
+uses `[browser_recovery] enabled` in config; the shipped default is `false` because
+the development evaluation missed its promotion threshold. Enabling it makes scrapes use the
 fallback automatically. No separate script or service is needed.
 
 ```toml
@@ -81,7 +81,12 @@ of the user-assisted `hearth unlock` / `hearth passes` store; resetting recovery
 does not remove those passes.
 
 This is an experimental access improvement, not a promise of complete content. The
-earlier 24-page panel had eight useful-content gains, one control with missing passages,
-and no held-out confirmation. That panel predates the integration and budget fixes in
-this version. It is not the acceptance result for this source. Captchas, iframe-based
-challenges, login walls and incomplete JavaScript applications can remain unreadable.
+[48-host, 143-call comparison](evals/browser-recovery-2026-11-17.md) found six scored
+gains and no losses against each of two baselines, with five recovery-tier wins where
+both baseline reads failed. All 60 candidate control passages survived. The preset
+ten-gain threshold was missed, so no held-out confirmation or default-on promotion
+followed. This supersedes the earlier 24-page exploratory panel.
+
+Captchas, iframe-based challenges, login walls and incomplete JavaScript applications
+can remain unreadable. Persistence and browser-like HTTP were not mixed into that
+comparison; their local mechanism tests do not establish additional live recovery.
