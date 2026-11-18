@@ -259,9 +259,9 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
-        if refused_public_http(result.document):
-            return result
-        result = await self._recover_browser(result, options, deadline)
+        # A public HTTP refusal ends reads of the origin. An independent copy can still answer.
+        if not refused_public_http(result.document):
+            result = await self._recover_browser(result, options, deadline)
         return await self._recover(url, options, deadline, result)
 
     async def _recover_browser(
@@ -283,7 +283,6 @@ class Engine:
         # A deep search reads pages only to order them, within seconds, and marks them.
         if (
             current_job.get() in {"crawl", "eval"}
-            or refused_public_http(failed.document)
             or not copies_allowed.get()
             or not recovery.eligible(failed.document, settings)
         ):
@@ -335,6 +334,16 @@ class Engine:
             return False
         if recovery.gone_by_dns(failed):
             return recovery.public_name(urlsplit(url).hostname or "")
+        # A redirect target can impose a stricter disclosure policy than the requested URL.
+        if (
+            refused_public_http(failed)
+            and failed.final_url != url
+            and (
+                not recovery.secret_free(failed.final_url)
+                or not (await judge(failed.final_url)).allowed
+            )
+        ):
+            return False
         verdict: Admission = await judge(url)
         return verdict.allowed
 

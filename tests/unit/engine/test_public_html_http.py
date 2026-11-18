@@ -1,15 +1,17 @@
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
-from hearth.config import ConnectedBrowserSettings, PolicySettings, Settings
+from hearth.config import ConnectedBrowserSettings, PolicySettings, RecoverySettings, Settings
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.direct import RawResource
 from hearth.engine.router import ScrapeResult, _Adapted
 from hearth.models import ScrapeOptions
 from hearth.policy import PolicyGate
+from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import page
 
@@ -335,7 +337,65 @@ async def test_body_interruption_defers_only_a_successful_response(
     assert "html_source" not in doc.meta and "public_http" not in doc.meta
 
 
-async def test_public_denial_skips_same_origin_paid_handoff_and_archive(
+class PublicCopyGate(SchemeGate):
+    async def allows_fallback(self, url: str) -> Admission:
+        return Admission(allowed=url != ORIGIN + "/private")
+
+
+@pytest.mark.parametrize("cached_refusal", [False, True])
+async def test_public_http_refusal_can_read_an_independent_archive(
+    monkeypatch: pytest.MonkeyPatch, cached_refusal: bool
+) -> None:
+    timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    capture = f"https://web.archive.org/web/{timestamp}/{URL}"
+    read_url = f"https://web.archive.org/web/{timestamp}if_/{URL}"
+    lookups = 0
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        nonlocal lookups
+        if str(request.url) == URL:
+            return httpx.Response(403, text="Access denied")
+        assert request.url.host == "archive.org" and request.url.params["url"] == URL
+        lookups += 1
+        if cached_refusal and lookups == 1:
+            return httpx.Response(200, json={"archived_snapshots": {}})
+        closest = {"available": True, "status": "200", "timestamp": timestamp, "url": capture}
+        return httpx.Response(200, json={"archived_snapshots": {"closest": closest}})
+
+    requests, renders = routes(monkeypatch, serve)
+    settings = Settings(recovery=RecoverySettings(archive=True))
+    async with Engine(settings, gate=PublicCopyGate(), passes=None) as engine:
+        options = ScrapeOptions(browser_http=True, browser_recovery=True)
+        if cached_refusal:
+            assert (await engine.scrape(URL, options)).status == "blocked"
+        result = await engine.scrape_with_artifact(URL, options)
+    assert result.document.ok and "archived_copy" in result.document.diagnostics.warnings
+    assert result.document.url == URL and result.document.meta["read_instead"] == capture
+    assert result.document.meta["original_state"] == "is blocked (http_403)"
+    assert result.raw is None
+    assert [r.url.host for r in requests] == ["example-forum.com"] + ["archive.org"] * (
+        2 if cached_refusal else 1
+    )
+    assert renders == [read_url]
+
+
+async def test_disallowed_redirect_target_suppresses_public_copies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def serve(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == URL:
+            return httpx.Response(302, headers={"location": ORIGIN + "/private"})
+        return httpx.Response(403)
+
+    requests, renders = routes(monkeypatch, serve)
+    settings = Settings(recovery=RecoverySettings(archive=True))
+    async with Engine(settings, gate=PublicCopyGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert doc.status == "blocked" and doc.final_url == ORIGIN + "/private"
+    assert [str(r.url) for r in requests] == [URL, ORIGIN + "/private"] and not renders
+
+
+async def test_public_denial_skips_paid_handoff_when_copy_disclosure_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests, renders = routes(monkeypatch, lambda _: httpx.Response(403, html=ARTICLE))
@@ -347,7 +407,6 @@ async def test_public_denial_skips_same_origin_paid_handoff_and_archive(
             )
 
         monkeypatch.setattr(engine._fallback, "recover", forbidden)
-        monkeypatch.setattr(engine, "_may_disclose", forbidden)
         options = ScrapeOptions(browser_http=True, fallback=True)
         first, cached = await engine.scrape(URL, options), await engine.scrape(URL, options)
     assert first.status == cached.status == "blocked" and cached.cached
