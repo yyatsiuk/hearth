@@ -224,3 +224,16 @@ def test_short_duplicate_faq_does_not_leave_an_empty_tab_panel_heading() -> None
     assert output.count("Read the guide.") == 1
     assert "Empty group" not in output
     assert "Useful group" in output and "A unique introduction." in output
+
+
+def test_svg_sprite_definitions_do_not_become_diagram_labels() -> None:
+    symbols = tuple(n("symbol", "", n("title", name)) for name in ("Add", "Save", "Delete"))
+    sprite = n("svg", "", Node(tag="#comment", text="Icons"), *symbols)
+    hidden_sprite = replace(sprite, styles={"visibility": "hidden", "opacity": "0"})
+    # A visible group can override visibility inherited from the outer SVG.
+    labels = n("g", "", *(n("text", label) for label in ("Ingress", "Queue", "Worker")))
+    diagram = replace(
+        n("svg", "", replace(labels, styles={"visibility": "visible"})),
+        styles={"visibility": "hidden"},
+    )
+    assert md(sprite, hidden_sprite, diagram) == "Diagram text: Ingress · Queue · Worker"
