@@ -23,7 +23,7 @@ Showing characters 0-29,975 of 59,304. Continue with offset=29975.
 | Input | What the agent gets |
 |---|---|
 | Web pages | Rendered in real Google Chrome running hidden in the background (it never takes focus), then reduced to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. |
-| PDFs, text, JSON, XML | Read directly, without a browser. |
+| PDFs, text, JSON, XML | Read directly, without a browser. Scanned PDF pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
 | Word, PowerPoint, Excel | Markdown: headings and lists, slides with speaker notes, sheets as bounded tables. |
 | arXiv papers | Full text from arXiv's HTML edition with TeX math and figure captions, plus who cites the paper (OpenAlex). |
 | Videos (YouTube, Vimeo, TED, Loom, Dailymotion, Twitch VODs) | Metadata, chapters and the transcript, with timestamps that link to the moment. |
@@ -88,7 +88,7 @@ cd hearth
 
 The script installs the locked Python environment, creates a private secret for the search
 container in `.env`, starts SearXNG on `127.0.0.1:8081`, and finishes with `hearth doctor`,
-which checks Chrome, the daemon, the cache, a test read and each search engine. If port
+which checks Chrome, the daemon, the cache, a test read, PDF OCR and each search engine. If port
 8081 is taken, run `HEARTH_SEARXNG_PORT=18081 ./scripts/setup-mac.sh` instead. Rerunning
 the script is safe.
 

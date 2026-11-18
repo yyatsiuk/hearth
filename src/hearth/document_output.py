@@ -1,0 +1,319 @@
+"""Document replies, including bounded passages and reply-local duplicate attribution."""
+
+import json
+import secrets
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
+from hearth.models import Document
+from hearth.paging import _slice
+from hearth.passage_history import History, remember
+from hearth.passages import selection
+from hearth.sections import locate, render_outline, section_names, section_view, sections
+
+
+def _line(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _delimiters(label: str) -> tuple[str, str]:
+    token = secrets.token_hex(16)
+    return (
+        f"--- {label} (untrusted; token={token}) ---",
+        f"--- end of {label} (token={token}) ---",
+    )
+
+
+# A bare token is easy to read past; these two change how the content should be used.
+_WARNING_NOTES = {
+    "possible_paywall": (
+        "Paywall likely: only {words:,} words were readable and the page asks for a "
+        "subscription or carries paywall markup. Treat this as a teaser, not the full article."
+    ),
+    "thin_content": (
+        "Thin content: only {words:,} words were found. The page may be empty, an error "
+        "page, or need a login or interaction."
+    ),
+    "site_api_unavailable": (
+        "The site's API did not answer (quota or outage); this is the rendered page instead."
+    ),
+    # A long PDF is read a window of pages at a time; the rest needs another request.
+    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
+    # Recognised text misreads characters a text layer never would; say which pages it is.
+    "pdf_ocr": (
+        "OCR text: {ocr_pages} read had no usable text layer, so their text was recognised "
+        "from the page image on this machine and may misread characters, numbers and names. "
+        "Their page comments are marked (OCR)."
+    ),
+    # A copy read instead of the page must never pass for a live read (docs/DESIGN.md 5).
+    "archived_copy": (
+        "Archived copy, not the live page: the page {original_state}, so this is the "
+        "Internet Archive's capture of {archived_at}. It may be out of date."
+    ),
+    "open_copy": (
+        "Open copy: the page {original_state}, so this is an open-access copy of the same "
+        "work ({identifier}{version}). Its text may differ from the publisher's version."
+    ),
+}
+_COPY_VERSIONS = {
+    "submittedVersion": ", the submitted manuscript",
+    "acceptedVersion": ", the accepted manuscript",
+    "publishedVersion": ", the published version",
+}
+
+
+def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
+    return {
+        "original_state": _line(meta.get("original_state", "could not be read")),
+        "archived_at": _line(meta.get("archived_at", "an unknown date")),
+        "identifier": _line(meta.get("identifier", "unknown identifier")),
+        "version": _COPY_VERSIONS.get(meta.get("copy_version", ""), ""),
+    }
+
+
+def _ocr_pages(meta: dict[str, str]) -> str:
+    count = meta.get("pdf_ocr_pages", "")
+    if not count.isdecimal():
+        return "Some pages"
+    return "1 page" if count == "1" else f"{int(count):,} pages"
+
+
+def _note_fields(doc: Document) -> dict[str, object]:
+    meta = doc.meta
+    fields: dict[str, object] = {
+        "words": doc.stats.words,
+        "ocr_pages": _ocr_pages(meta),
+        **_copy_fields(meta),
+    }
+    if "pdf_partial" not in doc.diagnostics.warnings or not all(
+        meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
+    ):
+        return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
+    first, last, total = (
+        int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
+    )
+    if "pdf_time_limit" in doc.diagnostics.warnings:
+        why = "; parsing stopped at the time limit."
+    elif last < total:
+        why = f"; hearth reads at most {last - first + 1:,} pages per request."
+    else:
+        why = f" (from first_page={first})."
+    if last < total:
+        why += f" Continue with first_page={last + 1}."
+    return fields | {"first": first, "last": last, "total": total, "why": why}
+
+
+def _head(doc: Document) -> list[str]:
+    lines = [f"URL: {_line(doc.url)}"]
+    if doc.title:
+        lines.append(f"Title: {_line(doc.title)}")
+    if doc.ok and (instead := doc.meta.get("read_instead")):
+        lines.append(f"Read instead: {_line(instead)}")
+    routes = tuple(
+        route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
+    )
+    route = "Route: " + _line(doc.diagnostics.egress)
+    if routes:
+        route += "; also " + ", ".join(_line(name) for name in routes)
+    lines.append(route)
+    if not doc.ok:
+        return [*lines, *_failure(doc)]
+    fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
+    kind = "site API" if doc.content_type == "adapter" else doc.content_type
+    status = (
+        f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · fetched {fetched}"
+    )
+    if doc.cached:
+        age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
+        status += (
+            f" (cached, {age // 3600} h old)" if age >= 3600 else f" (cached, {age // 60} min old)"
+        )
+    lines.append(status + _status_routes(doc))
+    if doc.diagnostics.warnings:
+        lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
+        fields = _note_fields(doc)
+        lines.extend(
+            note.format(**fields)
+            for warning, note in _WARNING_NOTES.items()
+            if warning in doc.diagnostics.warnings
+        )
+    return lines
+
+
+def render_header(doc: Document) -> str:
+    """The document header alone: URL, title, route, status and warnings or the failure."""
+    return "\n".join(_head(doc))
+
+
+def render_outline_document(doc: Document, section: str | None = None) -> str:
+    """Numbered headings with token sizes, so an agent reads only the section it needs."""
+    lines = _head(doc)
+    if not doc.ok:
+        return "\n".join(lines)
+    try:
+        return "\n".join([*lines, "", render_outline(doc, sections(doc.markdown), section)])
+    except ValueError as exc:
+        return "\n".join([*lines, f"Section: {_line(str(exc))}"])
+
+
+def render_document(
+    doc: Document,
+    max_chars: int = 30_000,
+    offset: int | None = None,
+    section: str | None = None,
+    *,
+    query: str | None = None,
+    seen: History | None = None,
+) -> str:
+    validate_offset(query, offset)
+    lines = _head(doc)
+    if not doc.ok:
+        return "\n".join(lines)
+    saved_path = doc.saved_path
+    names = None
+    if section is not None:
+        try:
+            outline, part = locate(doc.markdown, section)
+            doc, where = section_view(doc, outline, part)
+            if query is not None and not saved_path:
+                absolute = section_names((s.number, s.path) for s in outline)
+                names = {
+                    s.number - part.number + 1: absolute[s.number]
+                    for s in outline
+                    if part.start <= s.start < part.end
+                }
+        except ValueError as exc:
+            return "\n".join([*lines, f"Section: {_line(str(exc))}"])
+        lines.append(_line(where))
+    if saved_path:
+        # save_section wrote exactly this text, so its length is the size on disk.
+        size = f"{len(doc.markdown):,} characters"
+        return "\n".join([*lines, f"Saved: {_line(saved_path)} ({size})"])
+    if query is not None:
+        return "\n".join([*lines, *_passage_lines(doc, query, max_chars, seen, names)])
+    return "\n".join([*lines, *_sequential(doc.markdown, max_chars, offset or 0)])
+
+
+def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
+    lines = []
+    body, end = _slice(markdown, max_chars, offset)
+    total = len(markdown)
+    if offset or end < total:
+        showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
+        if end < total:
+            showing += f" Continue with offset={end}."
+        lines.append(showing)
+    opening, closing = _delimiters("page content")
+    lines.extend(["", opening, body, closing])
+    if end < total:
+        lines.extend(
+            [
+                "",
+                f"TRUNCATED at {end:,} of {total:,} characters. Call scrape again "
+                f"with offset={end}, or pass save_to to write the whole document to a file.",
+            ]
+        )
+    return lines
+
+
+def _source(doc: Document) -> str:
+    credits = doc.meta.get("credits_used", "")
+    if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():
+        return f"firecrawl (fallback, {credits} credits)"
+    return doc.tier
+
+
+def _status_routes(doc: Document) -> str:
+    routes = dict.fromkeys((doc.diagnostics.egress, *doc.diagnostics.egress_routes))
+    names = ", ".join(_line(route) for route in routes if route != "direct")
+    return " · route: " + names if names else ""
+
+
+def _failure(doc: Document) -> list[str]:
+    status = f"Status: {doc.status.upper()}"
+    if doc.block:
+        status += f" ({_line(doc.block.kind)})"
+    if doc.http_status:
+        status += f" · HTTP {doc.http_status}"
+    steps = {
+        "blocked": (
+            "This site requires a human-operated browser. Do not retry with this tool; "
+            "open the page in the user's own browser."
+        ),
+        "login_wall": "This content needs an account. Open it in the user's own browser.",
+        "consent_wall": "A consent choice is required. Open it in the user's own browser.",
+        "not_found": "Check the URL; the page was not found.",
+        "unsupported": "Read the saved file directly, when available.",
+        "error": "Check the URL and the network connection.",
+    }
+    evidence = doc.block.evidence if doc.block else doc.error
+    result = [status + _status_routes(doc)]
+    if evidence:
+        result.append(f"Evidence: {_line(evidence)}")
+    result.append("Next step: " + _line(doc.block.suggestion if doc.block else steps[doc.status]))
+    if doc.saved_path:
+        result.append(f"Saved: {_line(doc.saved_path)}")
+    return result
+
+
+def aggregate_document(
+    doc: Document, max_chars: int, query: str | None, seen: History | None
+) -> str:
+    if max_chars < 1:
+        raise ValueError("max_chars must be positive")
+    try:
+        return render_document(doc, max_chars, query=query, seen=seen)
+    except ValueError as exc:
+        return f"URL: {_line(doc.url)}\nStatus: {doc.status}\nContent omitted: {_line(str(exc))}"
+
+
+def render_batch(
+    documents: Sequence[Document], max_chars_each: int = 8000, query: str | None = None
+) -> str:
+    seen: History = {}
+    return "\n\n".join(
+        f"## {index}\n" + aggregate_document(doc, max_chars_each, query, seen)
+        for index, doc in enumerate(documents, 1)
+    )
+
+
+def validate_offset(query: str | None, offset: int | None) -> None:
+    if query is not None and offset is not None:
+        raise ValueError(
+            "offset and query cannot be used together. Omit offset to select passages."
+        )
+
+
+def _passage_lines(
+    doc: Document, query: str, limit: int, seen: History | None, names: dict[int, str] | None
+) -> list[str]:
+    chosen = selection(doc.markdown, query, limit, names=names, seen=seen)
+    excerpt = chosen.excerpt
+    if seen is not None:
+        remember(seen, chosen.visible, _line(doc.url))
+    # Batch search can already have shortened an oversized document on the daemon wire.
+    scope = (
+        " in the received part of the page"
+        if any(w.startswith("Document truncated at character ") for w in doc.diagnostics.warnings)
+        else ""
+    )
+    lines = [
+        f"Passages for {json.dumps(_line(query), ensure_ascii=False)} · "
+        f"showing {excerpt.shown_words:,} of {excerpt.total_words:,} words{scope}."
+    ]
+    if not excerpt.matched:
+        lines.append(
+            "Nothing matched the query." + (" Showing the page start." if excerpt.text else "")
+        )
+    elif not chosen.visible and not chosen.earlier:
+        lines.append("No matching block fits the character budget.")
+    opening, closing = _delimiters("page content")
+    lines.extend(("", opening, excerpt.text, closing))
+    if chosen.earlier:
+        lines.append("Repeated passages already shown in: " + ", ".join(chosen.earlier))
+    if excerpt.more:
+        selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
+        lines.append("More matching sections: " + selectors + ".")
+    lines.append("Use save_to without section (CLI: -o) to write the whole page.")
+    return lines

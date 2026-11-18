@@ -21,6 +21,11 @@ from hearth.engine.pdf_structure import TextBlock
 
 _HEAD = 1024  # The header may follow up to 1 KiB of junk, as readers allow.
 _TAIL = 2048  # A complete file ends with %%EOF; readers look for it near the end.
+# A scan stamped with a text line (a court filing header, a Bates number) still has a text
+# layer; this few words over an image covering half the page reads as a scanned page.
+_THIN_WORDS = 20
+_COVER = 0.5
+_MAX_PIXELS = 12_000_000  # A poster-sized page renders at a lower resolution, not 1 GB.
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +40,18 @@ class PageContent:
     blocks: tuple[TextBlock, ...]
     shapes: tuple[Shape, ...]  # Read only when the page has text.
     links: tuple[str, ...]  # http(s) link targets.
+    scanned: bool = False  # A few words of text over an image that fills most of the page.
+
+
+@dataclass(frozen=True, slots=True)
+class Raster:
+    """A page rendered to 8-bit grey pixels, top row first, as it is displayed."""
+
+    pixels: bytes
+    width: int
+    height: int
+    stride: int  # Bytes per row.
+    scale: float  # Pixels per PDF point.
 
 
 def _frame(page: Any) -> Frame:
@@ -58,6 +75,50 @@ def _links(page: Any, document: Any) -> tuple[str, ...]:
         if uri.startswith(("http://", "https://")):
             found.append(uri)
     return tuple(found)
+
+
+def _has_image(handle: Any) -> bool:
+    kind = pdfium_c.FPDFPageObj_GetType(handle)
+    if kind == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+        return True
+    if kind != pdfium_c.FPDF_PAGEOBJ_FORM:
+        return False
+    # Stamping tools wrap the scanned page in a form object and draw their text beside it.
+    count = pdfium_c.FPDFFormObj_CountObjects(handle)
+    return any(_has_image(pdfium_c.FPDFFormObj_GetObject(handle, i)) for i in range(count))
+
+
+def _image_cover(page: Any, frame: Frame) -> float:
+    """The largest share of the visible page that one image (or form holding one) covers."""
+    area = frame.width * frame.height
+    largest = 0.0
+    for index in range(pdfium_c.FPDFPage_CountObjects(page)):
+        handle = pdfium_c.FPDFPage_GetObject(page, index)
+        if not _has_image(handle):
+            continue
+        edges = [ctypes.c_float() for _ in range(4)]
+        if not pdfium_c.FPDFPageObj_GetBounds(handle, *edges):
+            continue
+        x0, y0, x1, y1 = frame.box(*(edge.value for edge in edges))
+        across = min(x1, frame.width) - max(x0, 0)
+        down = min(y1, frame.height) - max(y0, 0)
+        if across > 0 and down > 0 and area > 0:
+            largest = max(largest, across * down / area)
+    return largest
+
+
+def _thin(blocks: tuple[TextBlock, ...]) -> bool:
+    """Some text, but fewer than _THIN_WORDS words; stops counting at the first full block."""
+    words = 0
+    for block in blocks:
+        words += len(block.text.split())
+        if words >= _THIN_WORDS:
+            return False
+    return words > 0
+
+
+def _scanned(page: Any, frame: Frame, blocks: tuple[TextBlock, ...]) -> bool:
+    return _thin(blocks) and _image_cover(page, frame) >= _COVER
 
 
 def _dest_y(dest: Any) -> float | None:
@@ -124,9 +185,48 @@ class PdfSource:
                 textpage.close()
             blocks = text_blocks(glyphs, self._styles.styles)
             shapes = page_shapes(page.raw, frame) if blocks else ()
-            return PageContent(frame.width, blocks, shapes, _links(page.raw, self._document.raw))
+            links = _links(page.raw, self._document.raw)
+            scanned = _scanned(page.raw, frame, blocks)
+            return PageContent(frame.width, blocks, shapes, links, scanned)
         finally:
             page.close()
+
+    def raster(self, number: int, dpi: float) -> Raster:
+        """The page as displayed, in grey, for text recognition."""
+        page = self._document[number]
+        try:
+            return _raster(page, dpi)
+        finally:
+            page.close()
+
+
+def _raster(page: Any, dpi: float) -> Raster:
+    width, height = page.get_size()
+    scale = min(dpi / 72, (_MAX_PIXELS / max(1.0, width * height)) ** 0.5)
+    bitmap = page.render(scale=scale, grayscale=True)
+    try:
+        return Raster(bytes(bitmap.buffer), bitmap.width, bitmap.height, bitmap.stride, scale)
+    finally:
+        bitmap.close()
+
+
+def sample_raster(text: str, dpi: float) -> Raster:
+    """One line of Helvetica rendered to grey pixels: a known input for checking OCR."""
+    document = pdfium.PdfDocument.new()
+    try:
+        page = document.new_page(24 + len(text) * 12, 60)
+        handle = pdfium_c.FPDFPageObj_NewTextObj(document.raw, b"Helvetica", ctypes.c_float(20))
+        encoded = ctypes.create_string_buffer((text + "\0").encode("utf-16-le"))
+        pdfium_c.FPDFText_SetText(handle, ctypes.cast(encoded, ctypes.POINTER(pdfium_c.FPDF_WCHAR)))
+        pdfium_c.FPDFPageObj_Transform(handle, 1, 0, 0, 1, 12, 22)
+        pdfium_c.FPDFPage_InsertObject(page.raw, handle)
+        page.gen_content()
+        try:
+            return _raster(page, dpi)
+        finally:
+            page.close()
+    finally:
+        document.close()
 
 
 def _precheck(body: bytes) -> Rejected | None:

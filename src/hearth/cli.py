@@ -28,6 +28,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.doctor import diagnose, render_doctor
+from hearth.document_output import validate_offset
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -147,7 +148,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     full: bool = False,
     fresh: bool = False,
     max_chars: Annotated[int | None, typer.Option(min=1)] = None,
-    offset: Annotated[int, typer.Option(min=0)] = 0,
+    offset: Annotated[int | None, typer.Option(min=0)] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
     allow_local: bool = False,
@@ -181,8 +182,15 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     timeout: Annotated[
         float | None, typer.Option(min=0, max=120, help="Hard read deadline in seconds")
     ] = None,
+    query: Annotated[
+        str | None,
+        typer.Option(
+            help="Show passages in text output, optionally within --section. Omit --offset."
+        ),
+    ] = None,
 ) -> None:
     """Read a URL as Markdown, or save the complete document with -o."""
+    _guard(lambda: validate_offset(query, offset))
     settings = _guard(Settings)
     if timeout is not None and timeout <= 0:
         raise typer.BadParameter("timeout must be greater than zero")
@@ -224,7 +232,9 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     if json_output:
         typer.echo(document.model_dump_json(indent=2))
     else:
-        typer.echo(_guard(lambda: render_document(document, max_chars, offset, section)))
+        typer.echo(
+            _guard(lambda: render_document(document, max_chars, offset, section, query=query))
+        )
     if not document.ok:
         raise typer.Exit(1)
 
@@ -259,7 +269,12 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     site: str | None = None,
     scrape_top: Annotated[int, typer.Option("--scrape", min=0, max=5)] = 0,
     max_chars_each: Annotated[
-        int, typer.Option(min=200, max=30_000, help="Cut each --scrape page to this size")
+        int,
+        typer.Option(
+            min=200,
+            max=30_000,
+            help="Maximum characters of query-relevant passages per --scrape page",
+        ),
     ] = 6000,
     deep: Annotated[
         bool, typer.Option("--deep", help="Read the first results before ordering them")
@@ -298,7 +313,12 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
     categories: str | None = None,
     scrape_top: Annotated[int, typer.Option("--scrape", min=0, max=5)] = 0,
     max_chars_each: Annotated[
-        int, typer.Option(min=200, max=30_000, help="Cut each --scrape page to this size")
+        int,
+        typer.Option(
+            min=200,
+            max=30_000,
+            help="Maximum characters of query-relevant passages per --scrape page",
+        ),
     ] = 6000,
     deep: Annotated[
         bool, typer.Option("--deep", help="Read the first results before ordering them")
@@ -339,6 +359,10 @@ def batch_scrape(
     output: Annotated[Path | None, typer.Option("-o", "--output")] = None,
     overwrite: bool = False,
     fallback: Fallback = None,
+    query: Annotated[
+        str | None, typer.Option(help="Show passages for this question from each page.")
+    ] = None,
+    max_chars_each: Annotated[int, typer.Option(min=1, help="Character budget per page")] = 8000,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     request = BatchRequest(
@@ -353,7 +377,7 @@ def batch_scrape(
             request_sync("POST", "/v1/batch", request)
         )
     )
-    typer.echo(render_batch(documents))
+    typer.echo(render_batch(documents, max_chars_each, query))
     if any(not doc.ok for doc in documents):
         raise typer.Exit(1)
 
@@ -583,7 +607,7 @@ def daemon_logs(lines: Annotated[int, typer.Option(min=1)] = 20) -> None:
 
 @app.command()
 def doctor() -> None:
-    """Check Chrome, daemon, cache, and individually paced search canaries."""
+    """Check Chrome, daemon, cache, PDF OCR, and individually paced search canaries."""
     report = _guard(lambda: asyncio.run(diagnose()))
     typer.echo(render_doctor(report))
     raise typer.Exit(report.exit_code)
