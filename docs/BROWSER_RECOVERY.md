@@ -90,3 +90,9 @@ followed. This supersedes the earlier 24-page exploratory panel.
 Captchas, iframe-based challenges, login walls and incomplete JavaScript applications
 can remain unreadable. Persistence and browser-like HTTP were not mixed into that
 comparison; their local mechanism tests do not establish additional live recovery.
+
+The separate [driver comparison](evals/recovery-drivers-2026-11-17.md) found no observed
+Patchright gain on two hosts with complete comparisons. Delaying stock inspection
+recovered one page once, on that host's first call; this has not been replicated.
+A third host was stopped after a login wall. Both drivers passed the same local guard
+tests, but the production driver and inspection timing remain unchanged.
