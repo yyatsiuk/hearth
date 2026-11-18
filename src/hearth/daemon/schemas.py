@@ -9,7 +9,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, field_validator, model_validator
 
 from hearth.config import Settings
-from hearth.models import CrawlOptions, Frozen, ScrapeOptions, SearchOptions
+from hearth.models import BrowserChoice, CrawlOptions, Frozen, ScrapeOptions, SearchOptions
 from hearth.output import OutputPathError, allowed_roots, preflight_output
 from hearth.policy_files import PolicyIdentity
 
@@ -81,6 +81,7 @@ class ClientRequest(Frozen):
 
 class ScrapeRequest(ClientRequest):
     url: str = Field(min_length=1, max_length=8192)
+    browser: BrowserChoice = "public"
     options: ScrapeOptions = ScrapeOptions()
     save_to: str | None = None
     # With save_to, only this section (number or title from the outline) is written.

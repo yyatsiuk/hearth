@@ -1,0 +1,363 @@
+"""Real CLI/MCP → daemon → native host → extension → signed-in JS page → Markdown."""
+
+import asyncio
+import contextlib
+import json
+import shutil
+import sys
+import tempfile
+import time
+from collections.abc import AsyncIterator, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from typing import ClassVar
+from urllib.parse import urlsplit
+
+import pytest
+from mcp.types import CallToolResult
+
+from hearth import mcp_server
+from hearth.connected_browser.install import install
+from hearth.daemon.client import ServiceClient
+from hearth.daemon.lifecycle import ensure_running, stop_daemon
+from hearth.daemon.paths import paths
+from hearth.daemon.schemas import ScrapeRequest
+from hearth.engine.browser import ChromeManager
+from hearth.models import Document, ScrapeOptions
+
+pytestmark = pytest.mark.browser
+
+ARTICLE = b"""<!doctype html><title>Signed-in engineering note</title>
+<nav>Unrelated navigation</nav><main><h1>Engineering note</h1><div id="article">Loading</div>
+<meta name="csrf-token" content="CSRF_MUST_NOT_LEAK">
+<form action="/post" method="POST"><label>Static issue description remains readable.</label>
+<input value="FORM_VALUE_MUST_NOT_LEAK"><textarea>PRIVATE_DRAFT_MUST_NOT_LEAK</textarea>
+<select><option selected>SELECT_MUST_NOT_LEAK</option></select></form>
+<div contenteditable="true">DRAFT_MUST_NOT_LEAK</div>
+</main><script>
+requestAnimationFrame(() => new IntersectionObserver(async (entries, observer) => {
+  if (!entries.some(entry => entry.isIntersecting)) return;
+  observer.disconnect();
+  const response = await fetch('/data');
+  document.querySelector('#article').innerHTML = await response.text();
+}).observe(document.querySelector('#article')));
+document.querySelector('form').submit(); window.open('/popup');
+</script><footer>Unrelated footer</footer>"""
+DATA = b"""<h2>Session-protected result</h2><p>The signed-in browser rendered the engineering
+note after requestAnimationFrame, IntersectionObserver and an authenticated fetch completed.
+This synthetic article gives the end-to-end test a precise passage to verify instead of
+mistaking a login page, loading shell or navigation menu for useful content.</p>
+<pre><code class="language-python">answer = 42\nassert answer == 42</code></pre>
+<table><tr><th>Component</th><th>State</th></tr>
+<tr><td>Native bridge</td><td>Working</td></tr></table>
+<p>Session-only sentence: the local bridge carries article text while cookies stay in Chrome.</p>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    hits: ClassVar[list[str]] = []
+
+    def do_POST(self) -> None:
+        self.hits.append("POST:" + self.path)
+        self.send_error(405)
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        self.hits.append(path)
+        if path == "/seed":
+            self.send_response(200)
+            self.send_header(
+                "Set-Cookie", "hearth_fixture=synthetic; HttpOnly; SameSite=Lax; Path=/"
+            )
+            self.send_header(
+                "Set-Cookie",
+                "strict_fixture=opaque_fixture_session; HttpOnly; SameSite=Strict; Path=/",
+            )
+            body = b"<title>Synthetic fixture session</title>Ready"
+        elif path == "/expire":
+            self.send_response(200)
+            self.send_header("Set-Cookie", "hearth_fixture=; Max-Age=0; Path=/")
+            body = b"<title>Signed out</title>Done"
+        elif path in {"/protected", "/data"}:
+            signed_in = "hearth_fixture=synthetic" in self.headers.get("Cookie", "")
+            if path == "/data":
+                signed_in = (
+                    signed_in
+                    and "strict_fixture=opaque_fixture_session" in self.headers.get("Cookie", "")
+                )
+            self.send_response(200 if signed_in else 401)
+            body = (
+                (ARTICLE if path == "/protected" else DATA)
+                if signed_in
+                else (
+                    b"<title>Sign in</title><main><h1>Sign in to continue</h1>"
+                    b"<p>You must log in to read this page.</p></main>"
+                )
+            )
+        elif path in {"/frames", "/hung"}:
+            self.send_response(200)
+            extra = (
+                b'<iframe src="http://localhost:'
+                + str(self.server.server_port).encode()
+                + b'/child"></iframe><iframe srcdoc="FRAME_MUST_NOT_LEAK"></iframe>'
+                if path == "/frames"
+                else b'<img src="/hang">'
+            )
+            body = b"<title>Fixture article</title><main>" + DATA + b"</main>" + extra
+        elif path == "/hang":
+            time.sleep(9)
+            self.send_response(200)
+            body = b""
+        elif path == "/limited-redirect":
+            self.send_response(302)
+            self.send_header("Location", "/rate-follow")
+            self.send_header("Retry-After", "0")
+            body = b""
+        elif path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{self.server.server_port}/forbidden")
+            body = b""
+        elif path == "/slow":
+            time.sleep(2)
+            self.send_response(200)
+            body = b"<title>Slow page</title><main>Late content</main>"
+        else:
+            self.send_response(200)
+            body = b"<title>Fixture</title><main>Fixture page</main>"
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def signed_in_site() -> Iterator[str]:
+    Handler.hits = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+class Driver:
+    def __init__(self, process: asyncio.subprocess.Process) -> None:
+        self.process = process
+
+    async def line(self) -> dict[str, object]:
+        assert self.process.stdout
+        line = await asyncio.wait_for(self.process.stdout.readline(), 30)
+        assert line, "Browser fixture driver exited; inspect its stderr"
+        return json.loads(line)
+
+    async def command(self, cmd: str, **values: object) -> object:
+        assert self.process.stdin
+        self.process.stdin.write((json.dumps({"cmd": cmd, **values}) + "\n").encode())
+        await self.process.stdin.drain()
+        result = await self.line()
+        assert result.get("ok"), result
+        return result.get("value")
+
+
+@contextlib.asynccontextmanager
+async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIterator[Driver]:
+    process = await asyncio.create_subprocess_exec(
+        "node",
+        "tests/support/connected_browser.mjs",
+        str(extension),
+        str(profile),
+        origin,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    driver = Driver(process)
+    try:
+        assert (await driver.line()).get("ready")
+        yield driver
+    finally:
+        try:
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(driver.command("close"), 5)
+                    assert process.stdin
+                    process.stdin.close()
+                    await asyncio.wait_for(process.wait(), 5)
+                finally:
+                    if process.returncode is None:
+                        process.kill()
+                        await process.wait()
+        finally:
+            # Reuse the production exact-profile/PID verification; never broad pkill.
+            cleanup = ChromeManager()
+            cleanup._profile = profile
+            assert await cleanup._terminate_owned(), "Fixture Chrome cleanup failed"
+
+
+async def wait_connected() -> None:
+    async with ServiceClient() as client:
+        for _ in range(100):
+            state = await client.request("GET", "/v1/browser/status")
+            if isinstance(state, dict) and state.get("connected"):
+                return
+            await asyncio.sleep(0.05)
+    raise AssertionError("Real native host did not connect to the real daemon")
+
+
+async def cli_read(url: str, *, connected: bool) -> Document:
+    command = [str(Path(sys.executable).with_name("hearth")), "scrape", url, "--json"]
+    if connected:
+        command += ["--browser", "connected"]
+    process = await asyncio.create_subprocess_exec(
+        *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await asyncio.wait_for(process.communicate(), 45)
+    assert process.returncode in {0, 1}, stderr.decode()
+    assert stdout, stderr.decode()
+    return Document.model_validate_json(stdout)
+
+
+async def test_real_signed_in_read_through_cli_and_mcp(
+    signed_in_site: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if sys.platform != "darwin" or not shutil.which("node"):
+        pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
+    with tempfile.TemporaryDirectory(prefix="hcb-", dir="/tmp") as directory:
+        root = await asyncio.to_thread(Path(directory).resolve)
+        monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
+        profile = root / f"chrome-{root.name}"
+        profile.mkdir(mode=0o700)
+        (root / "hearth").mkdir(mode=0o700)
+        (root / "hearth" / "config.toml").write_text("[connected_browser]\nallow_mcp = true\n")
+        extension = install(paths(), profile)
+        await ensure_running()
+        try:
+            async with browser_driver(extension, profile, signed_in_site) as driver:
+                await driver.command("seed", url=signed_in_site + "/seed")
+                before = await cli_read(signed_in_site + "/protected", connected=False)
+                assert not before.ok and "Session-only sentence" not in before.markdown
+                public_hits = Handler.hits.count("/protected")
+                await driver.command("grant")
+                await driver.command("connect")
+                await wait_connected()
+                tabs = await driver.command("tabs")
+                after = await cli_read(signed_in_site + "/protected", connected=True)
+                assert after.ok, after.model_dump()
+                assert after.tier == "connected_browser" and not after.cached
+                assert "Session-only sentence" in after.markdown
+                assert "| Native bridge | Working |" in after.markdown
+                assert "```python\nanswer = 42\nassert answer == 42\n```" in after.markdown
+                assert "MUST_NOT_LEAK" not in after.model_dump_json()
+                assert "Static issue description" in after.markdown
+                assert any(
+                    w.startswith("connected_browser_fields_omitted:")
+                    for w in after.diagnostics.warnings
+                )
+                assert "POST:/post" not in Handler.hits and "/popup" not in Handler.hits
+                assert "opaque_fixture_session" not in after.model_dump_json()
+                assert await driver.command("tabs") == tabs
+                result = await mcp_server.server.call_tool(
+                    "scrape",
+                    {
+                        "url": signed_in_site + "/protected",
+                        "browser": "connected",
+                    },
+                )
+                assert isinstance(result, CallToolResult) and not result.is_error
+                assert any(
+                    "Session-only sentence" in item.text
+                    for item in result.content
+                    if item.type == "text"
+                )
+                assert (
+                    Handler.hits.count("/protected") == public_hits + 2
+                )  # Both uncached connected reads reached Chrome.
+                async with ServiceClient() as client:
+                    frames = await client.scrape(
+                        ScrapeRequest(
+                            cwd=str(root), url=signed_in_site + "/frames", browser="connected"
+                        )
+                    )
+                    assert frames.ok, frames.error
+                    assert "Session-only sentence" in frames.markdown
+                    assert "FRAME_MUST_NOT_LEAK" not in frames.model_dump_json()
+                    assert "/child" not in Handler.hits
+                    assert "connected_browser_frames_omitted" in frames.diagnostics.warnings
+                    started = time.monotonic()
+                    hung = await client.scrape(
+                        ScrapeRequest(
+                            cwd=str(root),
+                            url=signed_in_site + "/hung",
+                            browser="connected",
+                            options=ScrapeOptions(timeout_s=20),
+                        )
+                    )
+                    assert time.monotonic() - started < 12
+                    assert hung.ok, hung.model_dump()
+                    assert "connected_browser_incomplete" in hung.diagnostics.warnings
+                await driver.command("seed", url=signed_in_site + "/expire")
+                expired = await cli_read(signed_in_site + "/protected", connected=True)
+                assert not expired.ok and "Session-only sentence" not in expired.markdown
+                await _failure_paths(driver, signed_in_site, tabs)
+                for file in (root / "hearth").rglob("*"):
+                    if file.is_file():
+                        assert b"opaque_fixture_session" not in file.read_bytes(), file
+                started = time.monotonic()
+                await stop_daemon()
+                assert time.monotonic() - started < 4
+                assert not (await driver.command("state"))["connected"]
+                await ensure_running()
+                await driver.command("connect")
+                await wait_connected()
+                assert (await driver.command("restart"))["tabs"] == tabs
+        finally:
+            await stop_daemon()
+
+
+async def _failure_paths(driver: Driver, origin: str, tabs: object) -> None:
+    async with ServiceClient() as client:
+        redirect = await client.scrape(
+            ScrapeRequest(
+                cwd=str(Path.cwd()),
+                url=origin + "/redirect",
+                browser="connected",
+            )
+        )
+        assert not redirect.ok and "/forbidden" not in Handler.hits
+        limited = await client.scrape(
+            ScrapeRequest(
+                cwd=str(Path.cwd()), url=origin + "/limited-redirect", browser="connected"
+            )
+        )
+        assert (
+            limited.status == "blocked" and limited.block and limited.block.kind == "rate_limited"
+        )
+        assert "/rate-follow" not in Handler.hits
+        slow = await client.scrape(
+            ScrapeRequest(
+                cwd=str(Path.cwd()),
+                url=origin + "/slow",
+                browser="connected",
+                options=ScrapeOptions(timeout_s=0.2),
+            )
+        )
+        assert not slow.ok and "timeout" in (slow.error or "")
+        assert await driver.command("tabs") == tabs
+        await driver.command("revoke")
+        before = Handler.hits.count("/protected")
+        denied = await client.scrape(
+            ScrapeRequest(
+                cwd=str(Path.cwd()),
+                url=origin + "/protected",
+                browser="connected",
+            )
+        )
+        assert not denied.ok and Handler.hits.count("/protected") == before
+        assert await driver.command("tabs") == tabs

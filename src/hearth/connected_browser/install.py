@@ -1,0 +1,117 @@
+"""Stage owned extension assets and register a native host for a chosen Chrome install."""
+
+import hashlib
+import json
+import os
+import shlex
+import stat
+import sys
+from pathlib import Path
+
+from hearth.connected_browser.protocol import EXTENSION_ID
+from hearth.daemon.paths import DaemonPaths
+
+
+def _digest(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+
+def _safe(path: Path, *, directory: bool = False) -> None:
+    if any(part.is_symlink() for part in (path, *path.parents)):
+        raise ValueError("Refusing a symlink in the browser installation path")
+    info = path.stat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if info.st_uid != os.getuid() or not kind(info.st_mode) or info.st_mode & 0o022:
+        raise ValueError(
+            "Browser installation path must be owned by this user and not shared-writable"
+        )
+
+
+def _write(path: Path, body: bytes, mode: int = 0o600) -> None:
+    temporary = path.with_name(path.name + ".new")
+    # These are private Hearth-owned directories. Refuse links even for temporary files.
+    if temporary.is_symlink():
+        raise ValueError("Refusing a linked installation temporary file")
+    temporary.write_bytes(body)
+    temporary.chmod(mode)
+    temporary.replace(path)
+
+
+def install(paths: DaemonPaths, chrome_user_data_dir: Path) -> Path:
+    if sys.platform not in {"darwin", "linux"}:
+        raise ValueError("Connected browser installation currently supports macOS and Linux")
+    chrome_user_data_dir = chrome_user_data_dir.expanduser().absolute()
+    _safe(chrome_user_data_dir, directory=True)
+    identity = _digest(str(paths.socket).encode())[:12]
+    stage = paths.home / "browser" / identity
+    extension = stage / "extension"
+    native_dir = chrome_user_data_dir / "NativeMessagingHosts"
+    for directory in (stage, extension, native_dir):
+        directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+        _safe(directory, directory=True)
+    host = f"com.hearth.reader_{identity}"
+    launcher = stage / "native-host"
+    manifest_path = native_dir / f"{host}.json"
+    record_path = stage / "installation.json"
+    previous: dict[str, list[str]] = {}
+    if record_path.exists():
+        _safe(record_path)
+        previous = json.loads(record_path.read_text())
+    assets = {
+        extension / item.name: item.read_bytes()
+        for item in Path(__file__).with_name("extension").iterdir()
+        if item.is_file()
+    }
+    assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
+    command = [
+        sys.executable,
+        "-P",  # Chrome may have been started in an untrusted working directory.
+        "-m",
+        "hearth.connected_browser.native",
+        "--socket",
+        str(paths.socket),
+    ]
+    assets[launcher] = ("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n').encode()
+    assets[manifest_path] = json.dumps(
+        {
+            "name": host,
+            "description": "Hearth connected browser relay",
+            "path": str(launcher),
+            "type": "stdio",
+            "allowed_origins": [f"chrome-extension://{EXTENSION_ID}/"],
+        }
+    ).encode()
+    for path, body in assets.items():
+        if path.exists() or path.is_symlink():
+            _safe(path)
+            if _digest(path.read_bytes()) not in [*previous.get(str(path), []), _digest(body)]:
+                raise ValueError("An installation file was modified; refusing to overwrite it")
+    # Record intended files first, so interrupted installs can be upgraded or uninstalled.
+    pending = {
+        str(path): list(dict.fromkeys([*previous.get(str(path), []), _digest(body)]))
+        for path, body in assets.items()
+    }
+    _write(record_path, json.dumps(pending).encode())
+    for path, body in assets.items():
+        _write(path, body, 0o700 if path == launcher else 0o600)
+    _write(record_path, json.dumps({str(p): [_digest(b)] for p, b in assets.items()}).encode())
+    return extension
+
+
+def uninstall(paths: DaemonPaths) -> None:
+    identity = _digest(str(paths.socket).encode())[:12]
+    stage = paths.home / "browser" / identity
+    record_path = stage / "installation.json"
+    if not record_path.exists():
+        return
+    _safe(record_path)
+    record: dict[str, list[str]] = json.loads(record_path.read_text())
+    for name, hashes in record.items():
+        path = Path(name)
+        if path.exists() or path.is_symlink():
+            _safe(path)
+            if _digest(path.read_bytes()) not in hashes:
+                raise ValueError("An installation file was modified; refusing to remove it")
+    for name in record:
+        Path(name).unlink(missing_ok=True)
+    record_path.unlink()

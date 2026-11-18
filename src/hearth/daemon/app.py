@@ -16,6 +16,8 @@ from starlette.middleware.base import RequestResponseEndpoint
 from hearth import __version__
 from hearth.cache import SQLiteCache
 from hearth.config import Settings, paths
+from hearth.connected_browser.routes import register as register_browser
+from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import SiteReader, map_site
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.build import build_id
@@ -46,6 +48,7 @@ class Service:
         self.settings = settings
         self.cache = SQLiteCache(settings=settings.cache)
         self.gate = PolicyGate(settings)
+        self.connected = ConnectedBrowser(self.gate)
         self.engine = AdmittedEngine(
             create_engine(settings, cache=self.cache, gate=self.gate), self.gate
         )
@@ -56,6 +59,7 @@ class Service:
         self.active_requests = 0
 
     async def close(self) -> None:
+        await self.connected.close()
         await self.jobs.close()
         await self.search.close()
         await self.reader.close()
@@ -126,7 +130,9 @@ async def _read_with_browser_lease(
             return await call_next(request)
 
 
-def create_app(settings: Settings, shutdown: Callable[[], None]) -> FastAPI:
+def create_app(  # noqa: PLR0915 - one registration boundary for the daemon routes
+    settings: Settings, shutdown: Callable[[], None]
+) -> FastAPI:
     service = Service(settings)
     logger = configure_logging(paths().log_file, settings.daemon)
     identity = Health(version=__version__, build_id=build_id(), pid=os.getpid())
@@ -146,13 +152,19 @@ def create_app(settings: Settings, shutdown: Callable[[], None]) -> FastAPI:
 
     @app.middleware("http")
     async def request_log(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        # Authenticated native polling keeps a connected profile available without Chrome leases.
+        native = request.url.path.startswith("/v1/browser/")
         started = time.monotonic()
         service.active_requests += 1
         status = "error"
         try:
-            if refused := await _policy_mismatch(service, request):
+            if not native and (refused := await _policy_mismatch(service, request)):
                 return refused
-            response = await _read_with_browser_lease(service, request, call_next)
+            response = (
+                await call_next(request)
+                if native
+                else await _read_with_browser_lease(service, request, call_next)
+            )
             status = "ok" if response.status_code < 400 else "error"
             return response
         finally:
@@ -162,7 +174,8 @@ def create_app(settings: Settings, shutdown: Callable[[], None]) -> FastAPI:
                 request.url.path.split("/")[2] if request.url.path.startswith("/v1/") else "unknown"
             )
             fields = {"status": status, **getattr(request.state, "log_fields", {})}
-            log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
+            if not native:
+                log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
 
     @app.exception_handler(ValueError)
     @app.exception_handler(OSError)
@@ -209,6 +222,7 @@ def create_app(settings: Settings, shutdown: Callable[[], None]) -> FastAPI:
 
     @app.post("/v1/shutdown")
     async def stop() -> dict[str, bool]:
+        await service.connected.close()
         shutdown()
         return {"stopping": True}
 
@@ -217,16 +231,29 @@ def create_app(settings: Settings, shutdown: Callable[[], None]) -> FastAPI:
 
 def _register_reads(app: FastAPI, service: Service) -> None:
     settings = service.settings
+    register_browser(app, service.connected)
 
     @app.post("/v1/scrape")
     async def scrape(body: ScrapeRequest, request: Request) -> Document:
+        if (
+            body.browser == "connected"
+            and body.source == "mcp"
+            and not service.gate.settings.connected_browser.allow_mcp
+        ):
+            raise ValueError(
+                "Connected MCP reads are disabled; enable connected_browser.allow_mcp in config"
+            )
         roots = allowed_roots(body.cwd, settings)
         target = (
             preflight_output(Path(body.cwd) / body.save_to, roots, overwrite=body.overwrite)
             if body.save_to
             else None
         )
-        document = await service.engine.scrape(body.url, body.options)
+        document = await (
+            service.connected.scrape(body.url, body.options)
+            if body.browser == "connected"
+            else service.engine.scrape(body.url, body.options)
+        )
         if target and document.ok:
             # The whole document goes back so the client can name the section and its size;
             # an unknown section writes nothing and the client reports the mismatch.

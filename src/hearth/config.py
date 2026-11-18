@@ -69,6 +69,10 @@ class BrowserHTTPSettings(_Section):
     timeout_s: float = Field(default=8, ge=1, le=30)
 
 
+class ConnectedBrowserSettings(_Section):
+    allow_mcp: bool = False
+
+
 class SettleSettings(_Section):
     max_s: float = 8.0
     challenge_max_s: float = 15.0
@@ -183,6 +187,7 @@ class Settings(BaseSettings):
     browser: BrowserSettings = BrowserSettings()
     browser_recovery: BrowserRecoverySettings = BrowserRecoverySettings()
     browser_http: BrowserHTTPSettings = BrowserHTTPSettings()
+    connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()
@@ -250,6 +255,7 @@ class Settings(BaseSettings):
                 "fallback": self.fallback.model_dump(mode="json"),
                 "browser_recovery": self.browser_recovery.model_dump(mode="json"),
                 "browser_http": self.browser_http.model_dump(mode="json"),
+                "connected_browser": self.connected_browser.model_dump(mode="json"),
                 "egress": {
                     name: route.model_dump(mode="json") for name, route in self.egress.items()
                 },

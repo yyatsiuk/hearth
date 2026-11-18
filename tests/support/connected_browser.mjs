@@ -1,0 +1,213 @@
+// macOS Chrome for Testing driver for the connected-reader integration test.
+// It talks CDP only to the disposable profile's browser and fixture UI. Playwright's
+// automatic attachment to every tab would itself enable focus emulation on the read tab.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createInterface} from 'node:readline';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const [extensionDir, profileDir, initialOrigin] = process.argv.slice(2);
+const extension = path.resolve(extensionDir);
+const profile = path.resolve(profileDir);
+const origin = new URL(initialOrigin);
+assert.equal(origin.hostname, '127.0.0.1');
+const id = 'lohdnmdblhefccmhplgieblkhpcegohe';
+const popupUrl = 'chrome-extension://' + id + '/popup.html';
+
+async function waitFor(check, label) {
+  for (let n = 0; n < 200; n++) {
+    const value = await check();
+    if (value) return value;
+    await sleep(40);
+  }
+  throw Error('Timed out waiting for ' + label);
+}
+
+async function chromeApp() {
+  if (process.env.HEARTH_CONNECTED_TEST_CHROME_APP) return process.env.HEARTH_CONNECTED_TEST_CHROME_APP;
+  const cache = path.join(process.env.HOME, 'Library/Caches/ms-playwright');
+  const builds = (await fs.readdir(cache)).filter(name => /^chromium-\d+$/.test(name))
+    .sort((a,b) => Number(b.slice(9)) - Number(a.slice(9)));
+  for (const build of builds) {
+    for (const arch of ['arm64', 'x64']) {
+      const app = path.join(cache, build, 'chrome-mac-' + arch, 'Google Chrome for Testing.app');
+      if (await fs.stat(app).catch(() => null)) return app;
+    }
+  }
+  throw Error('Set HEARTH_CONNECTED_TEST_CHROME_APP to a Chrome for Testing app.');
+}
+
+async function cdp(address) {
+  const socket = new WebSocket(address);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  let serial = 0;
+  const pending = new Map();
+  const listeners = new Set();
+  socket.onmessage = ({data}) => {
+    const msg = JSON.parse(data);
+    if (msg.id === undefined) { for (const listener of listeners) listener(msg); return; }
+    const {resolve, reject} = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) reject(Error(msg.error.message)); else resolve(msg.result);
+  };
+  socket.onclose = () => { for (const call of pending.values()) call.reject(Error('CDP closed')); };
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    pending.set(++serial, {resolve, reject});
+    socket.send(JSON.stringify({id: serial, method, params}));
+  });
+  const evaluate = async expression => {
+    const reply = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, userGesture: true});
+    if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
+    return reply.result.value;
+  };
+  return {send, evaluate, listeners, close: () => socket.close()};
+}
+
+async function start() {
+  await fs.mkdir(profile, {recursive: true});
+  // An existing Chrome profile has Local State. Permit only the fixture's pre-staged
+  // native host and optional download preferences, before Chrome's first-ever launch.
+  assert.equal(await fs.realpath(profile), profile);
+  assert((await fs.readdir(profile)).every(f => ['Default', 'NativeMessagingHosts'].includes(f)));
+  const defaults = await fs.readdir(path.join(profile, 'Default')).catch(() => []);
+  assert(defaults.every(f => f === 'Preferences'));
+  execFileSync('/usr/bin/open', ['-g', '-n', '-a', await chromeApp(), '--args',
+    '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
+    '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+    '--disable-component-update', '--use-mock-keychain', '--load-extension=' + extension]);
+  const port = await waitFor(async () => {
+    const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+    return contents.split('\n')[0];
+  }, 'disposable Chrome');
+  const base = 'http://127.0.0.1:' + port;
+  const version = await (await fetch(base + '/json/version')).json();
+  const browser = await cdp(version.webSocketDebuggerUrl);
+  const targets = async () => (await (await fetch(base + '/json/list')).json());
+  const target = async (url, newWindow = false) => {
+    const {targetId} = await browser.send('Target.createTarget', {url, background: true, newWindow});
+    const info = await waitFor(async () => (await targets()).find(t => t.id === targetId), 'fixture target');
+    return {targetId, ...await cdp(info.webSocketDebuggerUrl)};
+  };
+  const closeTarget = async t => {t.close(); await browser.send('Target.closeTarget', {targetId: t.targetId});};
+  let popup;
+  try {
+    const bootstrap = await target(popupUrl, true);
+    // A background CDP target alone may have no macOS window. Open a regular, unfocused
+    // fixture window before testing, so Chrome can display its actual debugger infobar.
+    await waitFor(() => bootstrap.evaluate('document.readyState === "complete"'), 'bootstrap popup');
+    await bootstrap.evaluate(`chrome.windows.create({url:${JSON.stringify(popupUrl)},type:'normal',focused:false}).then(w=>w.id)`);
+    const info = await waitFor(async () => (await targets())
+      .find(t => t.url === popupUrl && t.id !== bootstrap.targetId), 'regular fixture window');
+    popup = {targetId: info.id, ...await cdp(info.webSocketDebuggerUrl)};
+    await closeTarget(bootstrap);
+    await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden])")'), 'disconnected popup');
+  } catch (error) {
+    await browser.send('Browser.close');
+    throw error;
+  }
+  const status = () => popup.evaluate("chrome.runtime.sendMessage({type:'status'})");
+  const tabs = () => popup.evaluate("chrome.tabs.query({}).then(tabs=>tabs.map(({id,active})=>({id,active})))");
+  async function grant(value) {
+    const site = new URL(value ?? origin.origin);
+    assert.equal(site.hostname, '127.0.0.1');
+    // Preauthorize the fixture hostname through Chrome's extension settings. The genuine
+    // popup then requests the optional permission and saves *only* the exact test origin.
+    const settings = await target('chrome://extensions/');
+    try {
+      await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.addHostPermission(
+        ${JSON.stringify(id)}, ${JSON.stringify(site.protocol + '//' + site.hostname + '/*')},
+        ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
+    } finally { await closeTarget(settings); }
+    await popup.evaluate(`document.getElementById('origin').value=${JSON.stringify(site.origin)};
+      document.getElementById('grant').click()`);
+    await waitFor(() => popup.evaluate(`Array.from(document.querySelectorAll('#sites li')).some(row => row.firstChild.textContent === ${JSON.stringify(site.origin)})`), 'exact grant');
+    return status();
+  }
+  async function restart() {
+    const before = await tabs();
+    const leftover = await popup.evaluate(`(async()=>{
+      const tab=await chrome.tabs.create({url:'about:blank',active:false});
+      await chrome.storage.session.set({ownedTabId:tab.id});return tab.id;
+    })()`);
+    let workerVersion;
+    const track = msg => {
+      if (msg.method !== 'ServiceWorker.workerVersionUpdated') return;
+      for (const record of msg.params.versions) {
+        if (record.scriptURL === popupUrl.replace('popup.html','worker.js')) workerVersion = record;
+      }
+    };
+    popup.listeners.add(track);
+    try {
+      await popup.send('ServiceWorker.enable');
+      await waitFor(() => workerVersion?.runningStatus === 'running', 'running worker');
+      await popup.send('ServiceWorker.stopWorker', {versionId: workerVersion.versionId});
+      await waitFor(() => workerVersion?.runningStatus === 'stopped', 'worker to stop');
+      const afterRestart = await status(); // wakes a new worker that reads storage.session
+      assert.equal(afterRestart.connected, false);
+      assert.deepEqual(await tabs(), before);
+      return {closed: leftover, tabs: before};
+    } finally {
+      popup.listeners.delete(track);
+      await popup.send('ServiceWorker.disable');
+    }
+  }
+  const handle = async request => {
+    switch (request.cmd) {
+      case 'grant': return grant(request.origin);
+      case 'connect':
+      case 'disconnect': {
+        const expected = request.cmd === 'connect';
+        await popup.evaluate(`document.getElementById(${JSON.stringify(request.cmd)}).click()`);
+        await waitFor(async () => (await status()).connected === expected, request.cmd);
+        return status();
+      }
+      case 'revoke': return popup.evaluate(`chrome.runtime.sendMessage({type:'revoke',origin:${JSON.stringify(request.origin ?? origin.origin)}})`);
+      case 'tabs': return tabs();
+      case 'seed': {
+        const url = new URL(request.url);
+        assert.equal(url.origin, origin.origin);
+        const seed = await target(url.href);
+        try {
+          await waitFor(() => seed.evaluate(`location.href === ${JSON.stringify(url.href)} && document.readyState === 'complete'`), 'fixture session cookie');
+        } finally { await closeTarget(seed); }
+        return true;
+      }
+      case 'state': return status();
+      case 'restart': return restart();
+      case 'close': return true;
+      default: throw Error('Unknown fixture command');
+    }
+  };
+  const {processInfo} = await browser.send('SystemInfo.getProcessInfo');
+  const pid = processInfo.find(p => p.type === 'browser').id;
+  return {handle, version: version.Browser, close: async () => {
+    popup.close();
+    try { await browser.send('Browser.close'); } finally { browser.close(); }
+    // Browser.close acknowledges before the profile database finishes flushing to disk.
+    await waitFor(() => {
+      try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') return true; throw error; }
+      return false;
+    }, 'Chrome process exit');
+  }};
+
+}
+
+const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
+const driver = await start();
+const input = createInterface({input: process.stdin});
+try {
+  emit({ready: true, version: driver.version});
+  for await (const line of input) {
+    try {
+      const request = JSON.parse(line);
+      emit({ok: true, value: await driver.handle(request)});
+      if (request.cmd === 'close') break;
+    } catch (error) { emit({ok: false, error: error.message}); }
+  }
+} finally {
+  input.close();
+  process.stdin.destroy();
+  await driver.close();
+}

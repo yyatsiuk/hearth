@@ -202,17 +202,25 @@ hearth passes --forget-all
 Passes live in `~/.hearth/passes.json`, readable only by you, and are never shown. Unlock
 refuses logins, sites whose policy says not to retry, and pages with nothing to pass.
 
+The optional [browser-like HTTP transport](docs/BROWSER_HTTP.md) can retry a typed
+file URL that met a bot wall using curl_cffi. It is off by default and has no established
+live-site benefit yet. The [48-host recovery comparison](docs/evals/browser-recovery-2026-11-17.md)
+records the broader browser results and their quality limits.
+
 ## What hearth will not do
 
-- Today it does not solve CAPTCHAs, override the user agent, impersonate TLS or rotate
-  proxies. The ordinary browser announces automation; an
+- It does not click CAPTCHA controls or rotate proxies. The ordinary browser announces
+  automation; an
   opt-in [browser recovery tier](docs/BROWSER_RECOVERY.md) retries bot challenges in an
   owned Chrome with its automation markers disabled. Use `scrape --browser-recovery`
   or enable it in config; pages it cannot recover remain blocked.
   `hearth unlock` lets you pass a remaining check yourself in an ordinary Chrome window.
 - Click, type or accept dialogs on a page.
-- Read anything behind a login. Use your own browser for those pages.
-- Reach private or local network addresses, unless you allow it in config.
+- Automatically use a signed-in profile. An explicit experimental
+  [connected-browser reader](docs/CONNECTED_BROWSER.md) supports `--browser connected`
+  after installation and exact-site grants. MCP also requires a configuration opt-in.
+- Reach private addresses through the public reader unless allowed in config. Explicit
+  connected-browser reads use the selected browser's DNS, VPN and network access.
 
 The one exception to the browser rules is video: platforms withhold captions from
 automated browsers, so the video tier uses [yt-dlp](https://github.com/yt-dlp/yt-dlp)

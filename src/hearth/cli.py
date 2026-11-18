@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import TypeAdapter, ValidationError
 
+from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
@@ -34,6 +35,7 @@ from hearth.library.sync import plan as plan_sync
 from hearth.library.sync import record as record_sync
 from hearth.library.sync import render_plan
 from hearth.models import (
+    BrowserChoice,
     CrawlOptions,
     CrawlResult,
     DocStats,
@@ -70,6 +72,7 @@ library_app = typer.Typer(
 app.add_typer(daemon_app, name="daemon")
 app.add_typer(library_app, name="library")
 app.add_typer(cache_app, name="cache")
+app.add_typer(browser_app, name="browser")
 app.add_typer(recovery_app, name="recovery")
 
 
@@ -155,6 +158,9 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     ] = False,
     fallback: Fallback = None,
     first_page: FirstPage = 1,
+    browser: Annotated[
+        BrowserChoice, typer.Option(help="Public reader or explicitly connected browser")
+    ] = "public",
     browser_recovery: Annotated[
         bool | None,
         typer.Option(
@@ -180,6 +186,8 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     if max_chars is None:
         max_chars = settings.output.default_max_chars
     if urlsplit(url).scheme == "file":
+        if browser == "connected":
+            raise typer.BadParameter("Connected browser reads require HTTP(S)")
         if not allow_local:
             raise typer.BadParameter("file:// needs --allow-local; it is available only in the CLI")
         document = _guard(lambda: _local_document(url))
@@ -192,6 +200,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         request = ScrapeRequest(
             cwd=str(Path.cwd()),
             url=url,
+            browser=browser,
             options=ScrapeOptions(
                 mode="full" if full else "main",
                 fresh=fresh,

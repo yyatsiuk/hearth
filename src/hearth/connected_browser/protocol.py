@@ -1,0 +1,97 @@
+"""Bounded messages between the installed extension and the local daemon."""
+
+import logging
+from typing import Annotated, Any, Literal
+
+from pydantic import ConfigDict, Field, TypeAdapter, field_validator
+
+from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
+from hearth.models import Frozen
+
+MAX_WIRE_BYTES = 16 * 1024 * 1024
+EXTENSION_ID = "lohdnmdblhefccmhplgieblkhpcegohe"
+logger = logging.getLogger(__name__)
+
+
+class Message(Frozen):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+class Hello(Message):
+    type: Literal["hello"] = "hello"
+    version: Literal[1]
+    connected: bool
+    origins: tuple[str, ...] = Field(default=(), max_length=100)
+
+    @field_validator("origins")
+    @classmethod
+    def exact_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        origins = []
+        for value in values:
+            try:
+                origins.append(normalize_origin(value))
+            except ValueError:
+                # A Chrome-valid site can be unsupported by Hearth's policy codec.
+                # Keep other grants usable, without logging any browser site names.
+                logger.warning("Ignoring an unsupported connected-browser origin")
+        return tuple(dict.fromkeys(origins))
+
+
+class Authorize(Message):
+    type: Literal["authorize"] = "authorize"
+    id: str = Field(min_length=1, max_length=64)
+    request: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=8192)
+    method: Literal["GET"]
+
+
+class Capture(Message):
+    type: Literal["result"] = "result"
+    id: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=8192)
+    final_url: str = Field(min_length=1, max_length=8192)
+    title: str = Field(default="", max_length=8192)
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    headers: dict[str, str] = Field(default_factory=dict, max_length=10)
+    snapshot: dict[str, Any]
+    incomplete: bool = False
+    frames_omitted: bool = False
+
+    @field_validator("url", "final_url")
+    @classmethod
+    def read_url(cls, value: str) -> str:
+        return normalize_connected_url(value)
+
+    @field_validator("headers")
+    @classmethod
+    def safe_headers(cls, values: dict[str, str]) -> dict[str, str]:
+        return {
+            k.lower(): v[:1024]
+            for k, v in values.items()
+            if k.lower() in {"content-type", "retry-after"}
+        }
+
+
+class Failure(Message):
+    type: Literal["error"] = "error"
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    retry_after: str | None = Field(default=None, max_length=1024)
+    id: str = Field(min_length=1, max_length=64)
+    reason: Literal[
+        "rate_limited",
+        "origin_not_granted",
+        "policy_denied",
+        "timeout",
+        "cancelled",
+        "disconnected",
+        "browser_unavailable",
+        "busy",
+        "navigation_failed",
+        "unsupported_document",
+        "capture_failed",
+        "too_large",
+    ]
+
+
+Event = Annotated[Hello | Authorize | Capture | Failure, Field(discriminator="type")]
+EVENT = TypeAdapter(Event)

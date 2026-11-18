@@ -35,6 +35,7 @@ class HostPolicy(_Frozen):
     max_concurrency: int | None = Field(default=None, ge=1)
     retry_on_block: StrictBool = True
     fallback: StrictBool = True
+    connected_browser: StrictBool = True
     egress: RouteName | None = None
     note: str | None = None
 

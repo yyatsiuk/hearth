@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Hearth connected reader</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px system-ui; }
+    body { width: 300px; margin: 16px; }
+    h1 { font-size: 18px; } h2 { font-size: 15px; margin: 18px 0 6px; }
+    button, input { font: inherit; } input { width: 190px; }
+    ul { padding: 0; list-style: none; } li { margin: 5px 0; overflow-wrap: anywhere; }
+    li button { margin-inline-start: 8px; } #notice { margin: 8px 0; }
+  </style>
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <h1>Hearth connected reader</h1>
+  <p id="status" role="status"></p>
+  <button id="connect" hidden>Connect</button><button id="disconnect" hidden>Disconnect</button>
+  <h2>Allowed sites</h2>
+  <p>Hearth can read these sites using this Chrome profile while connected.</p>
+  <ul id="sites"></ul>
+  <form id="site-form">
+    <label for="origin">Site origin</label><br>
+    <input id="origin" type="url" required placeholder="https://example.com">
+    <button id="grant">Add site</button>
+  </form>
+  <p id="notice" role="alert"></p>
+</body>
+</html>

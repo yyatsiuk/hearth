@@ -43,3 +43,6 @@ Licenses checked before adding the extra:
 [curl-impersonate (MIT)](https://github.com/lexiforest/curl-impersonate/blob/main/LICENSE).
 Proxy-header handling follows libcurl's
 [separate header mode](https://curl.se/libcurl/c/CURLOPT_HEADEROPT.html).
+
+A [two-document public pilot](evals/browser-http-2026-11-17.md) found no gain: the one
+valid pair returned Cloudflare walls in both transports; the other baseline timed out.

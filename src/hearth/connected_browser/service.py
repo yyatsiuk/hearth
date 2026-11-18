@@ -1,0 +1,264 @@
+"""One connected profile, one explicit read, no automatic retries or content cache."""
+
+import asyncio
+import time
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
+from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
+from hearth.connected_browser.reader import document_from_capture
+from hearth.engine.browser import _finish_cleanup
+from hearth.models import BlockInfo, Document, ScrapeOptions, Status
+from hearth.policy import PolicyGate
+
+
+@dataclass
+class _Read:
+    id: str
+    url: str
+    result: asyncio.Future[Capture | Failure]
+    current_url: str
+    lease: AsyncExitStack = field(default_factory=AsyncExitStack)
+    used: set[str] = field(default_factory=set)
+    invalidated: bool = False
+
+
+def _failure(url: str, reason: str, status: Status = "error") -> Document:
+    return Document(
+        url=url,
+        final_url=url,
+        status=status,
+        error=reason,
+        tier="connected_browser",
+        fetched_at=datetime.now(UTC),
+    )
+
+
+class ConnectedBrowser:
+    def __init__(self, gate: PolicyGate) -> None:
+        self.gate = gate
+        self._session: str | None = None
+        self._connected = False
+        self._origins: tuple[str, ...] = ()
+        self._last_poll = 0.0
+        self._last_read = 0.0
+        self._commands: asyncio.Queue[dict[str, object]] = asyncio.Queue(maxsize=8)
+        self._read: _Read | None = None
+
+    def status(self) -> dict[str, object]:
+        return {
+            "connected": self._available(),
+            "origins": self._origins,
+            "busy": self._read is not None,
+        }
+
+    def _available(self) -> bool:
+        return bool(self._session and self._connected and time.monotonic() - self._last_poll < 30)
+
+    def connect(self, hello: Hello) -> str:
+        if self._session and time.monotonic() - self._last_poll < 30:
+            raise ValueError("One browser profile is already connected")
+        self._finish(Failure(id=self._read.id, reason="disconnected") if self._read else None)
+        self._session = uuid4().hex
+        self._connected, self._origins = hello.connected, hello.origins
+        self._commands = asyncio.Queue(maxsize=8)
+        self._last_poll = self._last_read = time.monotonic()
+        return self._session
+
+    def check_session(self, session: str) -> None:
+        if session != self._session:
+            raise ValueError("Browser connection ended")
+
+    async def next_command(self, session: str) -> dict[str, object]:
+        self.check_session(session)
+        if not self._read and time.monotonic() - self._last_read >= 15 * 60:
+            await self.close()
+            return {"type": "disconnect", "reason": "idle"}
+        self._last_poll = time.monotonic()
+        try:
+            return await asyncio.wait_for(self._commands.get(), timeout=15)
+        except TimeoutError:
+            return {"type": "idle"}
+
+    def _send(self, command: dict[str, object]) -> None:
+        try:
+            self._commands.put_nowait(command)
+        except asyncio.QueueFull:
+            self._connected = False
+            if self._read:
+                self._finish(Failure(id=self._read.id, reason="disconnected"))
+
+    def _finish(self, result: Capture | Failure | None) -> None:
+        if result and self._read and result.id == self._read.id:
+            if isinstance(result, Failure):
+                self._read.invalidated = True
+            if not self._read.result.done():
+                self._read.result.set_result(result)
+
+    def _granted(self, url: str) -> bool:
+        try:
+            return self._available() and normalize_origin(url) in self._origins
+        except ValueError:
+            return False
+
+    async def event(self, session: str, event: Event) -> None:
+        self.check_session(session)
+        if isinstance(event, Hello):
+            self._connected, self._origins = event.connected, event.origins
+            if self._read and not all(self._granted(url) for url in self._read.used):
+                self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+        elif self._read and self._read.id == event.id:
+            if isinstance(event, Authorize):
+                await self._authorize(event, self._read)
+            else:
+                self._finish(event)
+
+    def invalid_event(self) -> None:
+        if self._read:
+            self._finish(Failure(id=self._read.id, reason="capture_failed"))
+
+    async def _authorize(self, event: Authorize, read: _Read) -> None:
+        allowed = False
+        # A main-frame redirect ends the previous document's capacity lease.
+        await _finish_cleanup(read.lease.aclose())
+        lease = AsyncExitStack()
+        if self._granted(event.url) and not read.result.done():
+            admission_task = asyncio.create_task(
+                lease.enter_async_context(self.gate.slot(event.url, connected=True))
+            )
+            try:
+                await asyncio.wait(
+                    (admission_task, read.result), return_when=asyncio.FIRST_COMPLETED
+                )
+                if admission_task.done() and not read.result.done():
+                    allowed = admission_task.result().allowed and self._granted(event.url)
+            except BaseException:
+                await lease.aclose()
+                raise
+            finally:
+                admission_task.cancel()
+                await asyncio.gather(admission_task, return_exceptions=True)
+        if allowed and not read.result.done():
+            read.lease = lease
+            read.used.add(event.url)
+            read.current_url = event.url
+        else:
+            allowed = False
+            await lease.aclose()
+        self._send(
+            {"type": "decision", "id": event.id, "request": event.request, "allowed": allowed}
+        )
+
+    async def _preflight(self, url: str, options: ScrapeOptions) -> Document | None:
+        if options.screenshots or options.wait_for or options.first_page != 1:
+            return _failure(
+                url,
+                "Connected reads support HTML only, without screenshots or wait_for",
+                "unsupported",
+            )
+        if not self._available():
+            return _failure(
+                url, "Connect the Hearth extension in your browser, then retry this read"
+            )
+        if not self._granted(url):
+            return _failure(url, "Grant this exact site in the Hearth extension first", "blocked")
+        if not (admission := await self.gate.allows_connected(url)).allowed:
+            return _failure(url, admission.reason or "Host policy refused this read", "blocked")
+        if self._read or not self._available():
+            return _failure(
+                url, "Connected browser became unavailable or busy; retry when connected"
+            )
+        return None
+
+    async def scrape(self, url: str, options: ScrapeOptions) -> Document:
+        try:
+            url = normalize_connected_url(url)
+        except ValueError:
+            return _failure(url, "Connected browser requires an absolute HTTP(S) URL")
+        if refused := await self._preflight(url, options):
+            return refused
+        budget = options.budget_s
+        read = _Read(uuid4().hex, url, asyncio.get_running_loop().create_future(), url)
+        read.used.add(url)
+        self._read = read
+        self._last_read = time.monotonic()
+        try:
+            self._send(
+                {"type": "read", "id": read.id, "url": url, "timeout_ms": int(budget * 1000)}
+            )
+            async with asyncio.timeout(budget + 2):
+                result = await read.result
+                if isinstance(result, Failure):
+                    return self._failure_document(read, result)
+                return await self._document(read, result, options)
+        except TimeoutError:
+            return _failure(url, "Connected browser timed out; the page was not retried")
+        except (ValueError, TypeError, KeyError, IndexError, RecursionError):
+            return _failure(url, "Connected browser returned an invalid or unsupported capture")
+        finally:
+            self._send({"type": "cancel", "id": read.id})
+            try:
+                await _finish_cleanup(read.lease.aclose())
+            finally:
+                if self._read is read:
+                    self._read = None
+                self._last_read = time.monotonic()
+
+    def _failure_document(self, read: _Read, result: Failure) -> Document:
+        url = read.url
+        if result.reason == "rate_limited":
+            self.gate.record_cooldown(read.current_url, result.retry_after)
+            return _failure(url, "Connected browser received a rate limit", "blocked").model_copy(
+                update={
+                    "http_status": result.http_status,
+                    "final_url": read.current_url,
+                    "block": BlockInfo(
+                        kind="rate_limited",
+                        evidence="HTTP 429 or Retry-After",
+                        suggestion="Wait before retrying.",
+                    ),
+                    "meta": {"retry_after": result.retry_after or ""},
+                }
+            )
+        status: Status = (
+            "blocked" if result.reason in {"origin_not_granted", "policy_denied"} else "error"
+        )
+        return _failure(url, f"Connected browser: {result.reason}", status)
+
+    async def _document(self, read: _Read, capture: Capture, options: ScrapeOptions) -> Document:
+        if capture.url != read.url or not self._granted(capture.final_url):
+            return _failure(read.url, "Final document is outside the site grant", "blocked")
+        for url in (read.url, capture.final_url):
+            if not (admission := await self.gate.allows_connected(url)).allowed:
+                return _failure(
+                    read.url, admission.reason or "Host policy refused capture", "blocked"
+                )
+        self.gate.record_cooldown(capture.final_url, capture.headers.get("retry-after"))
+        document = await asyncio.to_thread(document_from_capture, capture, options)
+        # Extraction runs off-loop. A disconnect or grant removal can happen meanwhile.
+        if (
+            self._read is not read
+            or read.invalidated
+            or not all(self._granted(url) for url in (read.url, capture.final_url))
+        ):
+            return _failure(read.url, "Site grant was removed during extraction", "blocked")
+        for url in (read.url, capture.final_url):
+            if not (admission := await self.gate.allows_connected(url)).allowed:
+                return _failure(
+                    read.url, admission.reason or "Host policy refused capture", "blocked"
+                )
+        if read.invalidated or not self._available():
+            return _failure(read.url, "Browser disconnected during extraction", "blocked")
+        return document
+
+    async def close(self) -> None:
+        self._connected = False
+        self._origins = ()
+        self._session = None
+        if self._read:
+            self._finish(Failure(id=self._read.id, reason="disconnected"))
+            await _finish_cleanup(self._read.lease.aclose())
+        self._send({"type": "disconnect"})
