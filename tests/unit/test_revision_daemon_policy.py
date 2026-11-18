@@ -36,7 +36,7 @@ async def test_daemon_replaced_when_client_policy_differs(
     async def probe() -> Health:
         return current
 
-    async def stop(*, expected_pid: int) -> bool:
+    async def stop(*, expected_pid: int, presented: object) -> bool:
         nonlocal current, replaced
         replaced = True
         current = current.model_copy(
@@ -49,8 +49,9 @@ async def test_daemon_replaced_when_client_policy_differs(
         return True
 
     monkeypatch.setattr(lifecycle, "build_id", lambda: "b")
+    monkeypatch.setattr(lifecycle, "LOADED_BUILD", "b")  # a client started with this code
     monkeypatch.setattr(lifecycle, "probe_health", probe)
-    monkeypatch.setattr(lifecycle, "stop_daemon", stop)
+    monkeypatch.setattr(lifecycle, "replace_daemon", stop)
     await lifecycle.ensure_running()
     assert replaced
 

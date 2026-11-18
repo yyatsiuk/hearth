@@ -142,6 +142,12 @@ Each of these already cost time in this repository.
   runs small, and stop asking an engine that answers 429.
 - **PDF parsing runs in a subprocess on purpose.** The native library is not thread-safe
   and a broken file can hang it; the scrape deadline kills the process.
+- **A running session keeps the code it started with.** An MCP server lives as long as its
+  session, so after an update old client code talks to a new daemon. A settings field
+  added to a fingerprinted section took the install down for every open session
+  (2026-11-18). List such a field in `config._LATER_FIELDS`, never add a field to the
+  health answer, and after updating a live install check that an already open session
+  still works, not only a fresh command.
 
 ## Code
 

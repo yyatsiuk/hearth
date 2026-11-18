@@ -36,6 +36,15 @@ from hearth.daemon.schemas import (
     SearchRequest,
     validation_settings,
 )
+from hearth.daemon.stopping import (
+    REFUSAL,
+    REFUSED_HEADER,
+    STOP_HEADER,
+    Presented,
+    identity_token,
+    presented_by,
+    stop_reason,
+)
 from hearth.models import CrawlResult, Document, SearchResponse
 from hearth.output import allowed_roots, preflight_output, save_section
 from hearth.policy import PolicyGate
@@ -222,10 +231,28 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         return await service.usage(days)
 
     @app.post("/v1/shutdown")
-    async def stop() -> dict[str, bool]:
+    async def stop(request: Request) -> Response:
+        await service.gate.refresh_policy()
+        loaded = service.gate.settings
+        reason = stop_reason(
+            intent=request.headers.get(STOP_HEADER),
+            requester=presented_by(request.headers),
+            daemon=Presented(
+                identity.build_id, loaded.policy_hash, identity_token(loaded.policy_identity)
+            ),
+            installed_build=await asyncio.to_thread(build_id),
+            policy_error=service.gate.policy_error,
+        )
+        if reason is None:
+            # A client with older code than this daemon: it would start a daemon it
+            # cannot use either, and take this one from every other session.
+            logger.warning({"operation": "diagnostic", "event": "stop_refused"})
+            return JSONResponse(
+                status_code=409, content={"detail": REFUSAL}, headers={REFUSED_HEADER: "1"}
+            )
         await service.connected.close()
         shutdown()
-        return {"stopping": True}
+        return JSONResponse({"stopping": True})
 
     return app
 

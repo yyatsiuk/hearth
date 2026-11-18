@@ -1057,6 +1057,35 @@ so it watches the client's files for later edits, even when their current rules 
 A busy, unverifiable daemon is reported as unavailable. `hearth doctor` reports the daemon's
 loaded effective hash, file identities and counts.
 
+**A client that outlived an update never stops a healthy daemon.** A client stops the daemon
+before it starts a replacement, and a client whose code is older than the installed code
+cannot judge the daemon: it disagrees for reasons that have nothing to do with the
+configuration. Two rules hold it off, measured with real processes on 2026-11-18.
+
+- *The daemon decides who may stop it* (`daemon/stopping.py`). A stop request is honoured
+  when the person asked (`hearth daemon stop`), when the daemon is out of date itself (the
+  installed code changed, or its policy could not be loaded), or when the client runs the
+  daemon's own code and presents another fingerprint or other policy files. The client
+  proves its code by sending the build that computed its fingerprint. Any other request,
+  including every request of a client from before this rule, is refused with 409 and the
+  daemon keeps serving; the client's own call fails. A session from before the rule with
+  another fingerprint called three times: three failed calls, the same daemon process.
+- *A client that holds older code lets the installed code decide* (`daemon/stale.py`). It
+  notices by comparing the code it loaded at start with the files (`LOADED_BUILD`). It then
+  never stops, starts or cleans up a daemon itself: a child process running the installed
+  code, with the client's environment, brings the daemon up as a new client would and
+  returns the fingerprint to present. The answer is remembered while the installed code
+  and the client's policy files stay as they are, so the first call after an update takes
+  about 7 s and the following ones 0.07 s. If the installed code gives no answer, the call
+  fails with a sentence that says to reconnect hearth in that session. A session that
+  outlived an update which changed the fingerprint kept working: the installed code replaced
+  the outdated daemon once, and the next three calls reached the same daemon.
+
+What stays possible: a client from before these rules that calls while no daemon is running
+starts one, cannot use it and discards it, as its own child. And the health answer must keep
+its fields: clients reject a field they do not know, so a new one cuts every running client
+off (a test pins the list).
+
 ```toml
 # ~/.hearth/config.toml
 [[policy]]

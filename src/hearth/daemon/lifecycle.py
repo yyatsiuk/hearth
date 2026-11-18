@@ -22,12 +22,14 @@ from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import Settings
-from hearth.daemon.build import build_id
+from hearth.daemon import stale
+from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.daemon.http import BoundedTransport
 from hearth.daemon.logging import private_log_opener
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import Health
 from hearth.daemon.sockets import Binding, bind_listener, socket_identity, unlink_owned
+from hearth.daemon.stopping import REFUSED_HEADER, STOP_HEADER, Presented, identity_token
 from hearth.policy_files import PolicyIdentity
 
 logger = logging.getLogger(__name__)
@@ -39,6 +41,18 @@ class DaemonUnavailable(RuntimeError):
 
 class DaemonBusy(DaemonUnavailable):
     """A listener accepted the health request but did not answer within its short budget."""
+
+
+class SessionOutdated(DaemonUnavailable):
+    """This client holds older code than the installed one and could not follow the update."""
+
+    def __init__(self) -> None:
+        # Shown to the calling agent as it is: no path, no daemon output.
+        super().__init__(
+            "hearth was updated while this session was open, and this session's hearth "
+            "server could not follow the update. Reconnect hearth in this session, or "
+            "start a new session."
+        )
 
 
 def lifecycle_action(
@@ -174,7 +188,9 @@ def _startup_error() -> str:
     return f"Daemon failed to start. Check {paths().log_file}"
 
 
-async def _request_shutdown(expected_pid: int | None) -> tuple[int, int] | None:
+async def _request_shutdown(
+    expected_pid: int | None, headers: dict[str, str]
+) -> tuple[int, int] | None:
     async with _startup_lock():
         identity = await asyncio.to_thread(socket_identity, paths().socket)
         try:
@@ -189,7 +205,10 @@ async def _request_shutdown(expected_pid: int | None) -> tuple[int, int] | None:
             transport=transport, base_url="http://hearth", timeout=10
         ) as client:
             try:
-                response = await client.post("/v1/shutdown")
+                response = await client.post("/v1/shutdown", headers=headers)
+                if response.headers.get(REFUSED_HEADER) == "1":
+                    # The daemon is the judge of who may stop it (hearth.daemon.stopping).
+                    raise DaemonUnavailable("The running daemon refused to be replaced")
                 response.raise_for_status()
             except httpx.HTTPError as exc:
                 raise DaemonUnavailable(f"Daemon shutdown failed: {type(exc).__name__}") from exc
@@ -197,7 +216,17 @@ async def _request_shutdown(expected_pid: int | None) -> tuple[int, int] | None:
 
 
 async def stop_daemon(*, expected_pid: int | None = None) -> bool:
-    identity = await _request_shutdown(expected_pid)
+    """Stop the daemon because the person asked for it."""
+    return await _stop(expected_pid, {STOP_HEADER: "user"})
+
+
+async def replace_daemon(*, expected_pid: int, presented: Presented) -> bool:
+    """Stop a daemon this client cannot use, with the proof the daemon asks for."""
+    return await _stop(expected_pid, presented.headers())
+
+
+async def _stop(expected_pid: int | None, headers: dict[str, str]) -> bool:
+    identity = await _request_shutdown(expected_pid, headers)
     if identity is None:
         return False
     # Uvicorn drains for 10 s and engine/service close is bounded at another 30 s.
@@ -266,6 +295,8 @@ async def _cleanup_failed_start(process: subprocess.Popen[bytes], binding: Bindi
 
 async def ensure_running() -> Health:
     expected = await asyncio.to_thread(build_id)
+    if expected != LOADED_BUILD:
+        return await _ensure_through_installed_code(expected)
     settings = await asyncio.to_thread(Settings)
     # A busy daemon must not be replaced, but it also cannot authorize an unverified request.
     return await _ensure_running(expected, settings.policy_identity, settings.policy_hash)
@@ -312,8 +343,65 @@ async def _ensure_running(
                     binding.listener.close()
         if action == "replace":
             assert health is not None
-            await stop_daemon(expected_pid=health.pid)  # Old owner needs the lock to unlink.
+            # Old owner needs the lock to unlink.
+            await replace_daemon(
+                expected_pid=health.pid,
+                presented=Presented(
+                    expected, expected_policy_hash, identity_token(expected_policy)
+                ),
+            )
         else:
             return await _await_started(
                 process, expected, binding, expected_policy, expected_policy_hash
             )
+
+
+async def _ensure_through_installed_code(installed: str) -> Health:
+    """The path of a client that holds older code than the installed one.
+
+    Its own settings code cannot say which fingerprint the daemon should have, so it never
+    stops, starts or cleans up a daemon itself (hearth.daemon.stale). The installed code
+    does that in a child process and says which fingerprint to present.
+    """
+    known = stale.remembered(installed)
+    if known is not None:
+        health = await _probe_as_outdated()
+        if health is not None and _serves(health, installed, known):
+            return health
+    try:
+        answer = await stale.ask_installed_code()
+    except stale.Unanswered as exc:
+        logger.warning(
+            {"operation": "diagnostic", "event": "update_not_followed", "reason": str(exc)}
+        )
+        raise SessionOutdated from exc
+    stale.remember(answer)
+    health = await _probe_as_outdated()
+    if health is None or not _serves(health, answer.build, answer.policy_hash):
+        raise DaemonUnavailable("Daemon changed during startup; retry the request")
+    return health
+
+
+def _serves(health: Health, build: str, policy_hash: str) -> bool:
+    return (health.build_id, health.policy_hash, health.policy_error) == (build, policy_hash, None)
+
+
+async def _probe_as_outdated() -> Health | None:
+    try:
+        return await probe_health()
+    except DaemonBusy:
+        raise
+    except DaemonUnavailable as exc:
+        # Older code may not understand the answer of a newer daemon.
+        raise SessionOutdated from exc
+
+
+async def presented_policy_hash() -> str:
+    """The fingerprint this client sends with a request."""
+    installed = await asyncio.to_thread(build_id)
+    if installed == LOADED_BUILD:
+        return (await asyncio.to_thread(Settings)).policy_hash
+    known = stale.last_answer(installed)
+    if known is None:
+        raise SessionOutdated
+    return known
