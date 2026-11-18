@@ -798,12 +798,18 @@ skips steps 3 to 6.
    purpose: a list written between the article's paragraphs or inside the container the
    site names as the article body; a digest, whose items link part of a sentence; reader
    comments; further reading that points away from the site; a short row of topic tags.
+   A block that holds the page's title is never removed. The title is the `<h1>` the
+   document title repeats, or else the first one: some sites set every headline of a
+   module as `<h1>` (33 on one ctvnews.ca article), so an `<h1>` alone does not mark it.
    When no article text remains beside the lists, nothing is removed: the page is a
    section front. A page that does not declare itself an article (documentation, a
    forum, a repository, a listing) is not touched. Measured on Scrapinghub's 181 archived
    articles (`evals/reader-comparison/independent-articles.md`): precision 71.6% to
    77.9% with recall unchanged at 98.5%, F1 82.9% to 87.0%; 58 pages gained and none
-   lost. On hearth's own 129 cases no score changed and 11 pages lost only such lists.
+   lost. Those pages are from 2019, so 42 of the same articles were fetched again on
+   2026-11-17, one per site: 22 still served the article, and on those precision went
+   from 63.3% to 69.6% with recall unchanged at 98.5%. On hearth's own 129 cases no
+   score changed and 11 pages lost only such lists.
 5. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:

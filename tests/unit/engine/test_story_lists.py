@@ -20,10 +20,15 @@ def n(tag: str, text: str = "", *children: Node, **attrs: str) -> Node:
     return Node(tag=tag, attrs=attrs, rect=Rect(200, 100, 700, 400), children=parts)
 
 
-def read(*nodes: Node, meta: dict[str, str] | None = OG_ARTICLE, itemtype: str = "") -> str:
+def read(
+    *nodes: Node,
+    meta: dict[str, str] | None = OG_ARTICLE,
+    itemtype: str = "",
+    title: str = "",
+) -> str:
     head = n("head", "", *([n("meta", "", **meta)] if meta else []))
     body = n("body", "", *nodes, **({"itemtype": itemtype} if itemtype else {}))
-    snap = PageSnapshot(url=URL, final_url=URL, root=n("html", "", head, body))
+    snap = PageSnapshot(url=URL, final_url=URL, root=n("html", "", head, body), title=title)
     return to_markdown(distill(snap).tree, ScrapeOptions())
 
 
@@ -45,6 +50,34 @@ def test_a_list_of_other_stories_after_an_article_is_dropped_with_its_heading() 
     output = read(article(), *more_stories())
     assert "Bridge decision postponed again" in output and output.count("harbour bridge") == 3
     assert "Council approves" not in output and "More from Example" not in output
+
+
+def test_headlines_marked_as_top_level_headings_are_still_cards() -> None:
+    # Some sites set every headline of a module as <h1> (ctvnews.ca had 33 on one article).
+    cards = [
+        n("article", "", n("a", "", n("h1", f"Mayor opens bridge number {i}"), href=f"/news/b-{i}"))
+        for i in range(4)
+    ]
+    output = read(
+        article(),
+        n("h1", "Top Stories"),
+        n("section", "", *cards),
+        title="Bridge decision postponed again | Example News",
+    )
+    assert "# Bridge decision postponed again" in output
+    assert "Mayor opens bridge" not in output
+
+
+def test_a_block_that_holds_the_page_title_is_never_dropped() -> None:
+    links = [
+        n("a", f"Council approves the budget for year {i}", href=f"/news/y-{i}") for i in range(4)
+    ]
+    header = n("div", "", n("h1", "Bridge decision postponed again"), *links)
+    paragraphs = [n("p", f"{SENTENCE} ({i})") for i in range(3)]
+    output = read(
+        header, n("div", "", *paragraphs), title="Bridge decision postponed again | Example News"
+    )
+    assert "# Bridge decision postponed again" in output
 
 
 @pytest.mark.parametrize(
