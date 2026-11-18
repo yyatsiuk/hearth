@@ -114,8 +114,48 @@ async def test_busy_listener_refuses_unverified_request_without_spawning(
 
     monkeypatch.setattr(httpx.AsyncClient, "get", timeout)
     monkeypatch.setattr(lifecycle, "_spawn", no_spawn)
+    monkeypatch.setattr(lifecycle, "BUSY_PATIENCE_S", 0)  # the wait itself is tested below
     with pytest.raises(lifecycle.DaemonBusy):
         await lifecycle.ensure_running()
+
+
+@pytest.mark.parametrize("late_answers", [2, 1000])
+async def test_client_waits_for_a_busy_daemon_before_it_gives_up(
+    monkeypatch: pytest.MonkeyPatch, late_answers: int
+) -> None:
+    # A daemon under heavy use answered health after up to 17 s (2026-11-18); a client that
+    # stops at the first late answer reports a live daemon as unavailable.
+    settings = lifecycle.Settings()
+    now, probes = [0.0], [0]
+
+    async def probe() -> Health:
+        probes[0] += 1
+        if probes[0] <= late_answers:
+            raise lifecycle.DaemonBusy("busy")
+        return Health(version=__version__, build_id=lifecycle.LOADED_BUILD, pid=5).model_copy(
+            update={
+                "policy_identity": settings.policy_identity,
+                "policy_hash": settings.policy_hash,
+            }
+        )
+
+    async def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a busy daemon must not be stopped or replaced")
+
+    monkeypatch.setattr(lifecycle, "probe_health", probe)
+    monkeypatch.setattr(lifecycle.asyncio, "sleep", sleep)
+    monkeypatch.setattr(lifecycle.time, "monotonic", lambda: now[0])
+    for name in ("_spawn", "replace_daemon", "stop_daemon"):
+        monkeypatch.setattr(lifecycle, name, forbidden)
+    if late_answers == 2:
+        assert (await lifecycle.ensure_running()).pid == 5
+    else:
+        with pytest.raises(lifecycle.DaemonBusy):
+            await lifecycle.ensure_running()
+        assert lifecycle.BUSY_PATIENCE_S <= now[0] < lifecycle.BUSY_PATIENCE_S + 1
 
 
 @pytest.mark.parametrize("recovers", [True, False])
