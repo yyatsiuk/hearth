@@ -218,6 +218,24 @@ async def _render_scroll(page: Page, deadline: float) -> None:
     )
 
 
+# How long a glance waits for a page to stop changing. Measured 2026-11-17 on the first ten
+# results of three searches, read ten at once as a deep search does: a full read took a
+# median of 13.6 s (6.6 s when only three ran), of which the scroll pass was 2-4 s, and a
+# challenge page was waited out for 15 s; 3 of 10 pages were back within the 10 s a deep
+# search has.
+GLANCE_MAX_S = 2.0
+
+
+def glance_settings(settings: SettleSettings) -> SettleSettings:
+    """The same stability rule with both waits cut to the glance cap."""
+    return settings.model_copy(
+        update={
+            "max_s": min(settings.max_s, GLANCE_MAX_S),
+            "challenge_max_s": min(settings.challenge_max_s, GLANCE_MAX_S),
+        }
+    )
+
+
 async def settle(
     page: Page,
     settings: SettleSettings,
@@ -225,12 +243,17 @@ async def settle(
     deadline: float,
     wait_for: str | None = None,
     mode: Mode = "main",
+    glance: bool = False,
 ) -> SettleResult:
     start = time.monotonic()
     if wait_for:
         await page.wait_for_selector(
             wait_for, timeout=max(1, (deadline - start) * 1000), state="attached"
         )
+    if glance:
+        # What the page shows once it is still: no scroll pass for what loads further down.
+        await _quiesce(page, glance_settings(settings), deadline, before_scroll=True)
+        return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
     await _quiesce(page, settings, deadline, before_scroll=True)
     taller = await page.evaluate("() => document.documentElement.scrollHeight > innerHeight")
     if not taller:

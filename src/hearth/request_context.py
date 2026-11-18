@@ -31,3 +31,18 @@ def live_only() -> Iterator[None]:
         yield
     finally:
         copies_allowed.reset(token)
+
+
+# True for a read that needs only what a page shows once it is still: the pages a deep
+# search reads to order its results. Such a read skips the scroll pass, does not wait out a
+# challenge, and is not written to the page cache (engine/settle.py, engine/router.py).
+glancing: ContextVar[bool] = ContextVar("hearth_glancing", default=False)
+
+
+@contextmanager
+def glance() -> Iterator[None]:
+    token = glancing.set(True)
+    try:
+        yield
+    finally:
+        glancing.reset(token)

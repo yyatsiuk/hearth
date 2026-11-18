@@ -24,7 +24,7 @@ from hearth.models import (
 )
 from hearth.output import render_search
 from hearth.policy import PolicyGate
-from hearth.request_context import copies_allowed, current_job
+from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
@@ -374,11 +374,11 @@ async def test_max_results_cuts_after_ordering_so_a_good_page_can_move_in() -> N
 async def test_pages_read_to_order_a_search_are_marked_as_such() -> None:
     # The engine skips its archive and open-copy routes for these reads: a copy would send
     # every blocked result of every deep search to the archive and outlast the deadline.
-    seen: list[tuple[str, bool]] = []
+    seen: list[tuple[str, bool, bool]] = []
 
     class Inner:
         async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
-            seen.append((current_job.get(), copies_allowed.get()))
+            seen.append((current_job.get(), copies_allowed.get(), glancing.get()))
             return Document(url=url, final_url=url, status="ok", fetched_at=datetime.now(UTC))
 
     # Through the daemon's own admission, routing included: a first version marked these
@@ -388,5 +388,6 @@ async def test_pages_read_to_order_a_search_are_marked_as_such() -> None:
     engine = AdmittedEngine(Inner(), PolicyGate(settings))
     read = await read_pages(engine, ["http://127.0.0.1/a", "http://127.0.0.1/b"], 5.0)
     assert sorted(read) == ["http://127.0.0.1/a", "http://127.0.0.1/b"]
-    assert seen == [("scrape", False), ("scrape", False)]
-    assert copies_allowed.get() is True  # the mark ends with the reads
+    # Live only, and a glance: what the page shows once it is still, no scroll pass.
+    assert seen == [("scrape", False, True), ("scrape", False, True)]
+    assert copies_allowed.get() is True and glancing.get() is False  # the marks end with the reads
