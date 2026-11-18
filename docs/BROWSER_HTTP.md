@@ -1,8 +1,8 @@
-# Browser-like HTTP for blocked files
+# HTTP reading for public HTML and typed files
 
-Install the optional transport with `uv sync --extra browser-http`. A normal scrape can
-enable it with `hearth scrape URL --browser-http`; MCP accepts `browser_http=true`.
-To enable it for ordinary scrapes by default:
+Enable HTTP reading for one CLI or MCP scrape with `hearth scrape URL --browser-http`
+or `browser_http=true`. To enable it for ordinary scrapes by default, set the following
+in Hearth's config.
 
 ```toml
 [browser_http]
@@ -10,7 +10,27 @@ enabled = true
 timeout_s = 8
 ```
 
-The tier runs only after a typed URL's ordinary HTTP request encounters a detected bot
+### Public HTML
+
+For an ordinary public page, Hearth sends a bounded GET identifying itself as
+`hearth/<version>`. The direct client advertises HTML and negotiates HTTP/2 when
+available. It uses normal host admission and pacing and stores no cookies.
+A successful static read has tier `direct` and `meta.html_source="http"` in CLI JSON.
+The parser preserves article Markdown including links, lists and indented code.
+Chrome can render a complete anonymous HTML response without a second document GET.
+Scripts, styles, CSP and subresource admission still apply. CLI JSON records tier
+`browser` and `meta.html_source="http_rendered"` when Chrome actually used that
+response. Cookie-setting responses, redirects, variants and private responses keep
+the normal browser navigation. Explicit refusals end the origin read. This path
+comes with the core install.
+
+In the [34-page public HTML evaluation](evals/public-html-http.md), the identified
+reader recovered zero additional historically blocked pages. The option defaults to off.
+
+### Typed files
+
+Install the optional native file transport with `uv sync --extra browser-http`.
+The file tier runs only after a typed URL's ordinary HTTP request encounters a detected bot
 challenge. It reuses the existing PDF, Office and text readers and the normal CLI/MCP
 daemon. It does not parse HTML, use a personal account, retain cookies, solve a CAPTCHA,
 or retry a plain 403. Missing dependencies and unsuccessful optional reads preserve the

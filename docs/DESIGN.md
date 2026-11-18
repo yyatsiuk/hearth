@@ -397,13 +397,25 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
-### Browser-like HTTP
+### Optional HTTP reading
+
+For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, or
+`[browser_http] enabled = true` tries an identified HTTP GET before opening Chrome.
+Site adapters and file readers retain priority. The request uses the guarded direct
+client, advertises HTML, and accepts HTTP/2 where the server negotiates it.
+A self-contained page can return Markdown with tier `direct` and
+`meta.html_source="http"`. Explicit refusals end the attempt. For complex HTML, Chrome can
+render the already received document, apply its original security headers and load
+its resources through normal admission. This has tier
+`browser` and `meta.html_source="http_rendered"`. Responses requiring a session,
+a different representation or a fresh navigation use the ordinary Chrome path.
+Full-page, visual and signed-in reads go directly to their existing readers. The
+setting defaults to off.
 
 The optional `browser-http` extra supplies curl_cffi for a bot-blocked typed-document URL
 (PDF, Office, or text). `[browser_http] enabled = true`, CLI `--browser-http`, or MCP
 `browser_http=true` enables one bounded attempt between the ordinary direct request and
-Chrome. It uses the existing redirect loop and file parsers. HTML continues to Chrome;
-this tier does not introduce a second HTML extractor. It does not retry a plain refusal,
+Chrome. It uses the existing redirect loop and file parsers. The native transport is for typed files. It does not retry a plain refusal,
 login failure, rate limit, or a host whose policy forbids second attempts. The default
 is off: local transport and product tests establish functionality, not live-site gains.
 
@@ -1074,7 +1086,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default recovery configs; `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` and `browser_http` override their off-by-default browser recovery and HTTP reading settings; `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
@@ -1409,6 +1421,10 @@ and banners.
 
 - `hearth eval capture` stores a `PageSnapshot` (or raw bytes) per case in
   `~/.hearth/evals/snapshots`.
+- Use `--public-html` with `eval capture` or a fresh `eval run --live` to measure
+  the identified HTTP reader on ordinary HTML cases. Captures keep the static
+  source or the rendered layout used for scoring. A reused HTML response can
+  supply both. Offline replay follows the recorded reader.
 - `hearth eval run --offline` scores extraction from stored snapshots. This is the inner
   loop: about 100 pages in seconds.
 - `hearth eval run --live` runs the whole ladder against the live web, except the paid
