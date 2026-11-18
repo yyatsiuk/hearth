@@ -834,6 +834,17 @@ class Node:
 A snapshot also records the URL, final URL, HTTP status, response headers, title,
 viewport and scroll size. It serialises to JSON (zstd-compressed on disk).
 
+The snapshot reply is read from Playwright's implementation object (`engine/cdp_reply.py`),
+not through the async API's `CDPSession.send`. That method passes every reply through a
+wrapper that rebuilds each dict and list in Python on the event loop; a CDP reply is plain
+JSON, so the pass only copies it. Measured on 2026-11-18 with real Chrome at load average
+3: 0.10 s for a 2.4 MB snapshot, 0.23 s for 7.9 MB, 0.72 s for 24 MB (1.3 s at load 14),
+and loop stalls of up to 2.8 s in a local load run at load average 40-47, during which the
+daemon answered nothing. The stalls also expired five 2 s context closes at once, and each
+expiry aborts the shared Chrome with every read in it. A test against the real wrapper pins
+the Playwright behaviour this relies on; without the implementation object the public
+method is used.
+
 DOMSnapshot omits styles for subtrees whose layout is deferred by
 `content-visibility: auto`. Their hidden descendants are recovered with
 `DOM.getNodesForSubtreeByStyle` per deferred root and `DOM.describeNode` per match. These
@@ -1326,6 +1337,16 @@ library/
   for `/v1/health`. The health response carries the code version, build and loaded policy
   identity; a client that sees a mismatch asks the daemon to exit and starts a new one.
 - Exits after 30 idle minutes. Nothing runs when nothing is used.
+- Health answers outside the browser lease. Every other request holds the lease for its
+  whole run, so Chrome stays up between its pages; the lease's lock is also held through
+  Chrome launches, context setup and teardown. Health reads nothing, and under the lease
+  it waited on that lock: in a local load run at load average 40-47
+  (`tests/support/daemon_load.py`: a flooded host, slow pages, batches and busy loops),
+  lease waits reached 4.4 s and 30 of 150 probes took over a second, the client's limit.
+  The other cause in that run was event-loop stalls of up to 2.8 s (see PageSnapshot).
+  With both changes, alternating the old and new code under the same load (two runs
+  each, load average 40-53), probes over a second fell from 13 of 150 per run (longest
+  2.5 and 3.4 s) to none (longest 0.68 and 0.48 s).
 - Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl`, rotated at 10 MB,
   three files kept: host, tier, status, block kind, milliseconds, words, cache hit.
   No page content. JSON logs, rotated backups and process stderr logs are mode 0600.

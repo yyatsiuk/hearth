@@ -10,6 +10,7 @@ from typing import Any
 
 from playwright.async_api import CDPSession, Error, Page
 
+from hearth.engine.cdp_reply import send_unwrapped
 from hearth.engine.snapshot import STYLES, _Nodes, _RawSnapshot, decode_snapshot
 from hearth.engine.snapshot_articles import ArticleHistory, remember_articles
 from hearth.models import Mode
@@ -146,8 +147,8 @@ class RevealTracker:
         session = await self.page.context.new_cdp_session(self.page)
         self.session = session
         try:
-            raw = await session.send(
-                "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+            raw = await send_unwrapped(
+                session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
             )
             candidates = []
             await self._remember(raw)
@@ -165,8 +166,8 @@ class RevealTracker:
         if self.session is None:
             return
         if self.articles.articles and time.monotonic() < deadline:
-            raw = await self.session.send(
-                "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+            raw = await send_unwrapped(
+                self.session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
             )
             await self._remember(raw)
         for identifier, remote in self.candidates:

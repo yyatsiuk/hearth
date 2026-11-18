@@ -15,6 +15,7 @@ import zstandard
 from playwright.async_api import CDPSession, Frame, Page, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from hearth.engine.cdp_reply import send_unwrapped
 from hearth.engine.snapshot_articles import ArticleHistory, restore_articles
 from hearth.engine.snapshot_deferred import restore_hidden_styles
 from hearth.engine.snapshot_frames import attach_frames
@@ -413,14 +414,16 @@ async def capture(
 
     # bounds are always captured; includeDOMRects adds unused offset, client and scroll rects.
     async def read_frame(child_session: CDPSession, frame: Frame) -> Node:
-        raw = await child_session.send(
-            "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+        raw = await send_unwrapped(
+            child_session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
         )
         root = (await asyncio.to_thread(decode_snapshot, raw, url=frame.url)).root
         return await restore_hidden_styles(child_session, root)
 
     try:
-        raw = await session.send("DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)})
+        raw = await send_unwrapped(
+            session, "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+        )
         metrics = await session.send("Page.getLayoutMetrics")
         # CDP bounds and its legacy layout viewport both use device pixels on Retina Chrome.
         viewport = metrics["layoutViewport"]
