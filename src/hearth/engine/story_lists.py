@@ -102,15 +102,33 @@ class _Page:
     base: str
     key: str
     in_heading: frozenset[int]
+    title: int | None
     words: dict[int, int] = field(default_factory=dict)
     links: dict[int, _Link | None] = field(default_factory=dict)
     cards: dict[int, str | None] = field(default_factory=dict)
     titles: dict[int, bool] = field(default_factory=dict)
 
 
-def _open(root: Node, url: str, base: str) -> _Page:
+def _title(root: Node, snapshot: PageSnapshot) -> int | None:
+    """The heading that is the page's own title.
+
+    Some sites set every headline of a story module as <h1> (ctvnews.ca had 33 on one
+    article), so an <h1> alone does not mark the title: it is the one the document title
+    repeats, or else the first.
+    """
+    headings = [node for node in walk(root) if node.tag == "h1"]
+    named = " ".join(snapshot.title.split()).lower()
+    for heading in headings:
+        text = " ".join(text_content(heading).split()).lower()
+        if len(text) >= 10 and text in named:
+            return id(heading)
+    return id(headings[0]) if headings else None
+
+
+def _open(root: Node, snapshot: PageSnapshot, base: str) -> _Page:
     in_heading = {id(a) for h in walk(root) if h.tag in _HEADINGS for a in walk(h) if a.tag == "a"}
-    return _Page(url, base, _page_key(url), frozenset(in_heading))
+    url = snapshot.final_url
+    return _Page(url, base, _page_key(url), frozenset(in_heading), _title(root, snapshot))
 
 
 def declares_article(root: Node) -> bool:
@@ -197,7 +215,7 @@ def _links(node: Node, page: _Page) -> list[_Link]:
 def _has_title(node: Node, page: _Page) -> bool:
     held = page.titles.get(id(node))
     if held is None:
-        held = page.titles[id(node)] = any(item.tag == "h1" for item in walk(node))
+        held = page.titles[id(node)] = any(id(item) == page.title for item in walk(node))
     return held
 
 
@@ -346,7 +364,7 @@ def _text_flow(node: Node) -> bool:
     return prose + _run_prose(run) >= _BODY_MIN
 
 
-def _remove(node: Node, found: frozenset[int]) -> tuple[Node, int]:
+def _remove(node: Node, found: frozenset[int], title: int | None) -> tuple[Node, int]:
     in_flow = _text_flow(node)
     kept: list[Node] = []
     removed = 0
@@ -358,7 +376,7 @@ def _remove(node: Node, found: frozenset[int]) -> tuple[Node, int]:
                 continue
             # The heading that introduced the list ("Most popular") goes with it.
             while kept and (
-                kept[-1].tag in _SUBHEADINGS
+                (kept[-1].tag in _HEADINGS and id(kept[-1]) != title)
                 or (kept[-1].tag == "#text" and not kept[-1].text.strip())
             ):
                 removed += kept.pop().tag != "#text"
@@ -366,7 +384,7 @@ def _remove(node: Node, found: frozenset[int]) -> tuple[Node, int]:
         if id(child) in found or child.tag == "#text":
             kept.append(child)
             continue
-        pruned, count = _remove(child, found)
+        pruned, count = _remove(child, found, title)
         kept.append(pruned)
         removed += count
     return _with_children(node, tuple(kept)), removed
@@ -376,8 +394,9 @@ def prune_story_lists(root: Node, snapshot: PageSnapshot, base: str) -> tuple[No
     """Drop the story lists and menus around an article; any other page is returned as is."""
     if not declares_article(snapshot.root):
         return root, 0
-    found = _collect(root, _open(root, snapshot.final_url, base))
+    page = _open(root, snapshot, base)
+    found = _collect(root, page)
     # Without a body beside them the lists are the page (a section front, a digest).
     if not found or _prose(root, found) < _BODY_MIN:
         return root, 0
-    return _remove(root, found)
+    return _remove(root, found, page.title)
