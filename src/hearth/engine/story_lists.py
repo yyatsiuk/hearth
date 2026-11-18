@@ -270,7 +270,8 @@ def _names(node: Node) -> str:
     return f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".lower()
 
 
-def _named_body(node: Node) -> bool:
+def is_article_body(node: Node) -> bool:
+    """Whether the publisher marks the container as the story text."""
     return node.attrs.get("itemprop", "").lower() == "articlebody" or bool(
         _BODY_NAME.search(_names(node))
     )
@@ -282,7 +283,7 @@ def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
     for child in node.children:
         if child.tag == "#text" or _COMMENTS.search(_names(child)):
             continue
-        body = _named_body(child)
+        body = is_article_body(child)
         candidate = child.tag in _CONTAINERS and not body and not (in_body and child.tag in _FLOW)
         if candidate and (_story_list(child, page) or _menu(child, page)):
             found.add(id(child))
