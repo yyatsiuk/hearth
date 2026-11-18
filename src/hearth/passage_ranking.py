@@ -1,0 +1,300 @@
+"""Lexical evidence for a passage, and marginal coverage within one excerpt."""
+
+import math
+import re
+from bisect import bisect_right
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from functools import cache
+from heapq import heapify, heappop, heappush
+from itertools import pairwise
+
+from hearth.passage_blocks import Block
+from hearth.passage_units import Unit, passages, units
+from hearth.search.features import quoted_phrases, tokens
+
+# Split camel case before folding case. Word boundaries already separate dots and dashes.
+_CAMEL = re.compile(r"([a-z0-9])([A-Z])")
+_ACRONYM = re.compile(r"([A-Z])([A-Z][a-z])")
+_LINK = re.compile(r"\[([^\[\]]*)\]\([^\s()]*\)")
+_QUERY_HELPERS = {
+    "can",
+    "could",
+    "does",
+    "do",
+    "did",
+    "should",
+    "would",
+    "which",
+    "who",
+    "where",
+    "my",
+    "there",
+    "you",
+    "your",
+}
+
+
+def _plain(text: str) -> str:
+    if text.isdecimal():
+        return text
+    if "](" in text:
+        text = _LINK.sub(r"\1", text)
+    if not text.islower():
+        text = _ACRONYM.sub(r"\1 \2", _CAMEL.sub(r"\1 \2", text))
+    return text.casefold().replace(r"\_", " ").replace("_", " ")
+
+
+def _pattern(query: str) -> re.Pattern[str]:
+    plain = _plain(query)
+    # The shared tokenizer preserves C++ and dotted names. Also search the component words.
+    terms = set(tokens(plain)) | set(tokens(re.sub(r"[.-]", " ", plain)))
+    terms.update(w for w in re.findall(r"[^\W_]+", plain) if not w.isascii())
+    terms -= _QUERY_HELPERS
+    options = "|".join(map(re.escape, sorted(terms, key=lambda w: (-len(w), w))))
+    return re.compile(r"(?<!\w)(?:" + options + r")(?!\w)" if terms else r"(?!)")
+
+
+type Terms = frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Hit:
+    terms: Terms
+    quality: float
+    occurrences: tuple[str, ...]
+
+
+_EMPTY = Hit(frozenset(), 0.0, ())
+
+
+def _matcher(query: str) -> Callable[[str], Hit]:
+    query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
+    pattern = _pattern(query)
+    phrases = {
+        f'"{p}"': re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, p.split())) + r"(?!\w)")
+        for p in quoted_phrases(_plain(query))
+        if p.strip()
+    }
+
+    query_pairs = set(pairwise(pattern.findall(_plain(query))))
+
+    @cache
+    def match(text: str) -> Hit:
+        plain = _plain(text)
+        found = list(pattern.finditer(plain))
+        if not found and not phrases:
+            return _EMPTY
+        quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
+        if not found and not quoted:
+            return _EMPTY
+        occurrences = tuple(m[0] for m in found) + quoted
+        # Nearby terms in the caller's order distinguish an explanation of a concept
+        # from unrelated mentions scattered down a long list of links.
+        pairs = {(a[0], b[0]) for a, b in pairwise(found) if b.start() - a.end() <= 24}
+        proximity = 1 + 0.15 * min(4, len(query_pairs & pairs))
+        visible = min(1, 0.2 + len(plain) / max(1, len(text)))
+        # Bare labels can name a topic with very little information about it.
+        substance = 0.55 + 0.45 * min(1, len(plain.split()) / 12)
+        return Hit(frozenset(occurrences), proximity * visible * substance, occurrences)
+
+    return match
+
+
+@dataclass(frozen=True, slots=True)
+class Evidence:
+    body: list[Terms]
+    weights: dict[str, float]
+    headings: dict[int, float]
+    hits: list[Hit]
+
+
+def _evidence(page: tuple[Block, ...], query: str) -> Evidence:
+    match = _matcher(query)
+    hits = [match(b.text) for b in page]
+    body = [hit.terms for hit in hits]
+    df = Counter(w for terms in body for w in terms)
+    # Scope includes descendants. A title spanning most blocks contributes no evidence,
+    # even when most of those blocks are several heading levels below it.
+    scopes = Counter(h.number for block in page for h in block.path)
+    leaves = {block.path[-1] for block in page if block.path}
+    local = {
+        h.number: terms
+        for h in leaves
+        if scopes[h.number] <= len(page) / 2 and (terms := match(h.title).terms)
+    }
+    words = set(df).union(*local.values())
+    weights = {
+        w: 0.35 + math.sqrt(math.log1p((len(page) - df[w] + 0.5) / (df[w] + 0.5))) for w in words
+    }
+    # A literal phrase is a separately coverable feature even after its words have appeared.
+    for word in weights:
+        if word.startswith('"'):
+            weights[word] *= 1 + min(3, len(word.split()) / 2)
+    headings = {n: sum(weights[w] for w in sorted(terms)) for n, terms in local.items()}
+    return Evidence(body, weights, headings, hits)
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    unit: Unit
+    section: int
+    terms: tuple[str, ...]
+    weight: float
+    score: float
+    start: int
+
+
+def _scorer(page: tuple[Block, ...], evidence: Evidence) -> Callable[[Unit], Candidate]:
+    @cache
+    def support(hits: tuple[Hit, ...], words: int) -> tuple[tuple[str, ...], float, float, float]:
+        counts = Counter(w for hit in hits for w in hit.occurrences)
+        terms = tuple(sorted(counts))
+        weight = sum(evidence.weights[w] for w in terms)
+        # Saturating term frequency, with mild length normalization around a prose
+        # paragraph: a list with scattered keywords competes with a focused explanation.
+        norm = 0.75 + 0.25 * words / 75
+        support = sum(evidence.weights[w] * 2 * counts[w] / (counts[w] + norm) for w in terms)
+        return terms, weight, support, sum(hit.quality for hit in hits) / len(hits)
+
+    def score(unit: Unit) -> Candidate:
+        i = unit.indices[0]
+        first = page[i]
+        hits: tuple[Hit, ...]
+        if len(unit.indices) == 1:
+            hits, words = (evidence.hits[i],), first.words
+        else:
+            hits = tuple(evidence.hits[j] for j in unit.indices if evidence.body[j])
+            words = sum(page[j].words for j in unit.indices)
+        terms, weight, body, quality = support(hits, words)
+        section = first.path[-1].number if first.path else 0
+        context = evidence.headings.get(section, 0.0)
+        # A local heading corroborates a body hit. It cannot create one or dominate it.
+        if context:
+            h = first.path[-1]
+            distance = first.word_start - h.word_start - h.words
+            context /= 1 + distance / 35
+        start = (
+            first.start
+            if evidence.body[i]
+            else next(page[j].start for j in unit.indices if evidence.body[j])
+        )
+        return Candidate(
+            unit, section, terms, weight, (body + 0.4 * min(weight, context)) * quality, start
+        )
+
+    return score
+
+
+def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Unit]:
+    """The first identical passage in a section has at least as much heading support."""
+    seen: set[str | tuple[str, ...]] = set()
+    section = 0
+    for unit in candidates:
+        first = page[unit.indices[0]]
+        current = first.path[-1].number if first.path else 0
+        if current != section:
+            seen.clear()
+            section = current
+        key = first.text if len(unit.indices) == 1 else tuple(page[i].text for i in unit.indices)
+        if key not in seen:
+            seen.add(key)
+            yield unit
+
+
+def rank(
+    page: tuple[Block, ...], query: str, limit: int, copies: dict[int, str]
+) -> tuple[list[Candidate], Evidence]:
+    evidence = _evidence(page, query)
+    if not any(evidence.body):
+        return [], evidence
+
+    @cache
+    def weight(terms: Terms) -> float:
+        return sum(evidence.weights[w] for w in sorted(terms))
+
+    # Exclude weak anchors before joining short paragraphs. A structured example can
+    # qualify on the combined vocabulary of its lines, including its explanation.
+    patterns = set(evidence.body)
+    best = max(map(weight, patterns))
+    # A weak facet missing from any equally strong anchor can still add information.
+    shared = frozenset.intersection(*(terms for terms in patterns if weight(terms) == best))
+    floor = best / 4
+    anchors = []
+    for unit in units(page, evidence.body, limit):
+        indices = unit.indices
+        i = indices[0]
+        if (
+            not copies
+            and len(indices) == 1
+            and i
+            and page[i].kind == "prose"
+            and page[i].path == page[i - 1].path
+            and page[i].text == page[i - 1].text
+        ):
+            continue
+        terms = evidence.body[indices[0]]
+        if len(indices) > 1:
+            terms = terms.union(*(evidence.body[i] for i in indices[1:]))
+        if weight(terms) >= floor or not terms.issubset(shared):
+            anchors.append(unit)
+    candidates = passages(page, anchors, limit, copies)
+    if not copies:
+        candidates = _unique(page, candidates)
+    ranked = list(map(_scorer(page, evidence), candidates))
+    return sorted(ranked, key=lambda c: -c.score), evidence
+
+
+def _opening_priorities(ranked: list[Candidate]) -> list[float]:
+    """Favor the opening without overtaking a better match with 25% more body evidence."""
+    priorities = []
+    bounds: list[Candidate] = []
+    for c in ranked:  # Descending intrinsic score, before applying the opening preference.
+        priority = c.score * (1 + math.exp(-c.start / 1000))
+        # Bounds have decreasing coverage and score. The last sufficiently strong
+        # match is the lowest score this candidate must stay below.
+        end = bisect_right(bounds, -1.25 * c.weight, key=lambda b: -b.weight)
+        if end:
+            ceiling = math.nextafter(bounds[end - 1].score, -math.inf)
+            priority = max(c.score, min(priority, ceiling))
+        priorities.append(priority)
+        # At this lower score, the new bound subsumes all with equal or less coverage.
+        while bounds and bounds[-1].weight <= c.weight:
+            bounds.pop()
+        bounds.append(c)
+    return priorities
+
+
+def choose(
+    ranked: list[Candidate], weights: dict[str, float], take: Callable[[Candidate], Terms]
+) -> None:
+    """Lazy greedy: coverage can only decrease a candidate's priority after a successful fit."""
+    priorities = _opening_priorities(ranked)
+    heap = [(-priorities[i], c.unit.indices[0], i) for i, c in enumerate(ranked)]
+    heapify(heap)
+    covered: set[str] = set()
+    sections: set[int] = set()
+    best_shown = 0.0
+    while heap:
+        _, pos, i = heappop(heap)
+        c = ranked[i]
+        unseen = sum(weights[w] for w in c.terms if w not in covered)
+        # A new facet can justify a weaker passage once. For repeats, compare intrinsic
+        # relevance with the best passage actually shown, before any novelty discount.
+        if not unseen and c.score < best_shown / 4:
+            continue
+        # Keep some value for a second explanation. New vocabulary and a fresh section
+        # take precedence over another repetition of the same evidence.
+        value = priorities[i] * (0.25 + 0.75 * unseen / c.weight)
+        if c.section in sections:
+            value *= 0.8
+        key = (-value, pos, i)
+        if heap and key > heap[0]:
+            heappush(heap, key)
+            continue
+        if shown := take(c):
+            share = sum(weights[w] for w in sorted(shown)) / c.weight
+            best_shown = max(best_shown, c.score * share)
+            covered.update(shown)
+            sections.add(c.section)

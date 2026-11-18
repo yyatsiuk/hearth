@@ -7,6 +7,8 @@ few hundred tokens and tells the agent which part of a 40k-token page answers it
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from hearth.models import Document
@@ -32,6 +34,19 @@ class Section:
         return max(1, (self.end - self.start) // _CHARS_PER_TOKEN)
 
 
+def heading(line: str) -> tuple[int, str] | None:
+    """The heading level and addressable title used by section=."""
+    if not (match := _HEADING.match(line)):
+        return None
+    title = _LINK.sub(r"\1", match.group(2)).replace("**", "").strip() or match.group(2)
+    return len(match.group(1)), title
+
+
+def fence_after_line(fence: str | None, line: str) -> str | None:
+    marker = _FENCE.match(line)
+    return _fence_after(fence, marker[1], marker[2]) if marker else fence
+
+
 def sections(markdown: str) -> tuple[Section, ...]:
     """Headings outside code fences, each spanning its own text and its subsections."""
     found: list[Section] = []
@@ -40,13 +55,13 @@ def sections(markdown: str) -> tuple[Section, ...]:
     offset = 0
     for line in markdown.splitlines(keepends=True):
         stripped = line.rstrip("\n")
-        if marker := _FENCE.match(stripped):
-            fence = _fence_after(fence, marker.group(1), marker.group(2))
-        elif fence is None and (match := _HEADING.match(stripped)):
-            level = len(match.group(1))
-            title = _LINK.sub(r"\1", match.group(2)).replace("**", "").strip() or match.group(2)
+        was_fenced = fence is not None
+        fence = fence_after_line(fence, stripped)
+        if not was_fenced and fence is None and (parsed := heading(stripped)):
+            level, title = parsed
             while stack and stack[-1].level >= level:
-                stack.pop()
+                closed = stack.pop()
+                found[closed.number - 1] = replace(closed, end=offset)
             section = Section(
                 number=len(found) + 1,
                 level=level,
@@ -58,7 +73,7 @@ def sections(markdown: str) -> tuple[Section, ...]:
             found.append(section)
             stack.append(section)
         offset += len(line)
-    return tuple(_closed(found))
+    return tuple(found)
 
 
 def _fence_after(fence: str | None, run: str, rest: str) -> str | None:
@@ -73,14 +88,6 @@ def _fence_after(fence: str | None, run: str, rest: str) -> str | None:
         return None if run[0] == "`" and "`" in rest else run
     closes = run[0] == fence[0] and len(run) >= len(fence) and not rest.strip()
     return None if closes else fence
-
-
-def _closed(found: list[Section]) -> list[Section]:
-    closed = []
-    for index, section in enumerate(found):
-        later = (other.start for other in found[index + 1 :] if other.level <= section.level)
-        closed.append(replace(section, end=next(later, section.end)))
-    return closed
 
 
 def find(document_sections: tuple[Section, ...], query: str) -> Section | None:
@@ -100,6 +107,27 @@ def find(document_sections: tuple[Section, ...], query: str) -> Section | None:
         if match := next((s for s in document_sections if test(s)), None):
             return match
     return None
+
+
+def section_names(paths: Iterable[tuple[int, tuple[str, ...]]]) -> dict[int, str]:
+    """Shortest unambiguous exact selector for each heading, including duplicate breadcrumbs."""
+    paths = tuple(paths)
+    titles = Counter(path[-1].casefold() for _, path in paths)
+    crumbs = Counter(" > ".join(path).casefold() for _, path in paths)
+    names: dict[int, str] = {}
+    for number, path in paths:
+        title, crumb = path[-1], " > ".join(path)
+        if titles[title.casefold()] == 1 and not title.isdecimal() and not title.startswith("#"):
+            names[number] = title
+        elif (
+            crumbs[crumb.casefold()] == 1
+            and crumb.casefold() not in titles
+            and not crumb.startswith("#")
+        ):
+            names[number] = crumb
+        else:
+            names[number] = str(number)
+    return names
 
 
 def _size(tokens: int) -> str:
@@ -176,12 +204,22 @@ def render_outline(
     return "\n".join(lines)
 
 
-def section_document(doc: Document, query: str) -> tuple[Document, str]:
-    """The document narrowed to one section, and a line naming where that section sits."""
-    document_sections = sections(doc.markdown)
+def locate(markdown: str, query: str) -> tuple[tuple[Section, ...], Section]:
+    document_sections = sections(markdown)
     section = find(document_sections, query)
     if section is None:
         raise _missing(document_sections, query)
+    return document_sections, section
+
+
+def section_document(doc: Document, query: str) -> tuple[Document, str]:
+    return section_view(doc, *locate(doc.markdown, query))
+
+
+def section_view(
+    doc: Document, document_sections: tuple[Section, ...], section: Section
+) -> tuple[Document, str]:
+    """The document narrowed to one section, and a line naming where that section sits."""
     where = (
         f"Section {section.number} of {len(document_sections)}: "
         + " > ".join(section.path)

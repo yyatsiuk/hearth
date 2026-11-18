@@ -2,382 +2,57 @@
 
 import json
 import os
-import re
 import secrets
 import tempfile
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from contextlib import suppress
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.config import Settings, paths
-from hearth.models import CrawlResult, Document, EngineHealth, PageRead, SearchResponse
-from hearth.sections import render_outline, section_document, sections
+from hearth.document_output import (
+    _delimiters,
+    _line,
+    render_batch,
+    render_document,
+    render_header,
+    render_outline_document,
+)
+from hearth.models import CrawlResult, Document
+from hearth.paging import _slice
+from hearth.search_output import render_batch_search, render_search
+from hearth.sections import section_document
+
+__all__ = [
+    "CRAWL_INLINE",
+    "MAP_GROUPS",
+    "MAP_INLINE",
+    "MAP_SAMPLE",
+    "OutputPathError",
+    "_slice",
+    "allowed_roots",
+    "claim_directory",
+    "preflight_output",
+    "render_batch",
+    "render_batch_search",
+    "render_crawl",
+    "render_document",
+    "render_header",
+    "render_map",
+    "render_outline_document",
+    "render_search",
+    "resolve_output",
+    "save_document",
+    "save_section",
+    "write_confined",
+    "write_index",
+]
 
 
 class OutputPathError(ValueError):
     """An output destination violates confinement or cannot safely receive a file."""
-
-
-def _line(value: str) -> str:
-    return " ".join(value.split())
-
-
-def _fence_at(text: str, offset: int) -> str | None:
-    prefix = text[:offset]
-    if offset < len(text) and not prefix.endswith("\n"):
-        # A partial fence delimiter is not a new language or a closing fence.
-        prefix = prefix[: prefix.rfind("\n") + 1]
-    active: str | None = None
-    for line in prefix.splitlines():
-        match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-        if match:
-            marker, info = match.groups()
-            if active is None:
-                active = marker + info
-            elif (
-                marker[0] == active[0]
-                and len(marker) >= len(active) - len(active.lstrip(active[0]))
-                and not info.strip()
-            ):
-                active = None
-    return active
-
-
-def _slice(text: str, max_chars: int, offset: int) -> tuple[str, int]:
-    if max_chars < 1 or offset < 0:
-        raise ValueError("max_chars must be positive and offset must be non-negative")
-    end = min(offset + max_chars, len(text))
-    if end < len(text):
-        # Short first paragraphs (e.g. raft.pdf) must not waste most of each page's budget.
-        minimum = offset + (max_chars + 1) // 2
-        paragraph = text.rfind("\n\n", offset, end)
-        line_end = text.rfind("\n", offset, end)
-        if paragraph >= offset and paragraph + 2 >= minimum:
-            end = paragraph + 2
-        elif line_end >= offset and line_end + 1 >= minimum:
-            end = line_end + 1
-        else:
-            # Minified files still need a non-empty, lossless continuation (review 8).
-            whitespace = next(
-                (i for i in range(end - 1, minimum - 2, -1) if text[i].isspace()), None
-            )
-            if whitespace is not None:
-                end = whitespace + 1
-    body = text[offset:end]
-    before = _fence_at(text, offset)
-    if before:
-        body = before + "\n" + body
-    # Balance the displayed fragment, including an opening delimiter cut mid-line.
-    # Continuations still derive their language only from complete original lines.
-    after = _fence_at(body, len(body))
-    if after:
-        marker = after[: len(after) - len(after.lstrip(after[0]))]
-        body += ("" if body.endswith("\n") else "\n") + marker
-    return body, end
-
-
-def _delimiters(label: str) -> tuple[str, str]:
-    token = secrets.token_hex(16)
-    return (
-        f"--- {label} (untrusted; token={token}) ---",
-        f"--- end of {label} (token={token}) ---",
-    )
-
-
-# A bare token is easy to read past; these two change how the content should be used.
-_WARNING_NOTES = {
-    "possible_paywall": (
-        "Paywall likely: only {words:,} words were readable and the page asks for a "
-        "subscription or carries paywall markup. Treat this as a teaser, not the full article."
-    ),
-    "thin_content": (
-        "Thin content: only {words:,} words were found. The page may be empty, an error "
-        "page, or need a login or interaction."
-    ),
-    "site_api_unavailable": (
-        "The site's API did not answer (quota or outage); this is the rendered page instead."
-    ),
-    # A long PDF is read a window of pages at a time; the rest needs another request.
-    "pdf_partial": "Partial PDF: only pages {first:,}-{last:,} of {total:,} were read{why}",
-    # A copy read instead of the page must never pass for a live read (docs/DESIGN.md 5).
-    "archived_copy": (
-        "Archived copy, not the live page: the page {original_state}, so this is the "
-        "Internet Archive's capture of {archived_at}. It may be out of date."
-    ),
-    "open_copy": (
-        "Open copy: the page {original_state}, so this is an open-access copy of the same "
-        "work ({identifier}{version}). Its text may differ from the publisher's version."
-    ),
-}
-_COPY_VERSIONS = {
-    "submittedVersion": ", the submitted manuscript",
-    "acceptedVersion": ", the accepted manuscript",
-    "publishedVersion": ", the published version",
-}
-
-
-def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
-    return {
-        "original_state": _line(meta.get("original_state", "could not be read")),
-        "archived_at": _line(meta.get("archived_at", "an unknown date")),
-        "identifier": _line(meta.get("identifier", "unknown identifier")),
-        "version": _COPY_VERSIONS.get(meta.get("copy_version", ""), ""),
-    }
-
-
-def _note_fields(doc: Document) -> dict[str, object]:
-    fields: dict[str, object] = {"words": doc.stats.words, **_copy_fields(doc.meta)}
-    meta = doc.meta
-    if "pdf_partial" not in doc.diagnostics.warnings or not all(
-        meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
-    ):
-        return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
-    first, last, total = (
-        int(meta[key]) for key in ("pdf_first_page", "pdf_last_page", "pdf_pages")
-    )
-    if "pdf_time_limit" in doc.diagnostics.warnings:
-        why = "; parsing stopped at the time limit."
-    elif last < total:
-        why = f"; hearth reads at most {last - first + 1:,} pages per request."
-    else:
-        why = f" (from first_page={first})."
-    if last < total:
-        why += f" Continue with first_page={last + 1}."
-    return fields | {"first": first, "last": last, "total": total, "why": why}
-
-
-def _head(doc: Document) -> list[str]:
-    lines = [f"URL: {_line(doc.url)}"]
-    if doc.title:
-        lines.append(f"Title: {_line(doc.title)}")
-    if doc.ok and (instead := doc.meta.get("read_instead")):
-        lines.append(f"Read instead: {_line(instead)}")
-    routes = tuple(
-        route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
-    )
-    route = "Route: " + _line(doc.diagnostics.egress)
-    if routes:
-        route += "; also " + ", ".join(_line(name) for name in routes)
-    lines.append(route)
-    if not doc.ok:
-        return [*lines, *_failure(doc)]
-    fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
-    kind = "site API" if doc.content_type == "adapter" else doc.content_type
-    status = (
-        f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · fetched {fetched}"
-    )
-    if doc.cached:
-        age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
-        status += (
-            f" (cached, {age // 3600} h old)" if age >= 3600 else f" (cached, {age // 60} min old)"
-        )
-    lines.append(status + _status_routes(doc))
-    if doc.diagnostics.warnings:
-        lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
-        fields = _note_fields(doc)
-        lines.extend(
-            note.format(**fields)
-            for warning, note in _WARNING_NOTES.items()
-            if warning in doc.diagnostics.warnings
-        )
-    return lines
-
-
-def render_header(doc: Document) -> str:
-    """The document header alone: URL, title, route, status and warnings or the failure."""
-    return "\n".join(_head(doc))
-
-
-def render_outline_document(doc: Document, section: str | None = None) -> str:
-    """Numbered headings with token sizes, so an agent reads only the section it needs."""
-    lines = _head(doc)
-    if not doc.ok:
-        return "\n".join(lines)
-    try:
-        return "\n".join([*lines, "", render_outline(doc, sections(doc.markdown), section)])
-    except ValueError as exc:
-        return "\n".join([*lines, f"Section: {_line(str(exc))}"])
-
-
-def render_document(
-    doc: Document, max_chars: int = 30_000, offset: int = 0, section: str | None = None
-) -> str:
-    lines = _head(doc)
-    if not doc.ok:
-        return "\n".join(lines)
-    saved_path = doc.saved_path
-    if section is not None:
-        try:
-            doc, where = section_document(doc, section)
-        except ValueError as exc:
-            return "\n".join([*lines, f"Section: {_line(str(exc))}"])
-        lines.append(_line(where))
-    if saved_path:
-        # save_section wrote exactly this text, so its length is the size on disk.
-        size = f"{len(doc.markdown):,} characters"
-        return "\n".join([*lines, f"Saved: {_line(saved_path)} ({size})"])
-    body, end = _slice(doc.markdown, max_chars, offset)
-    total = len(doc.markdown)
-    if offset or end < total:
-        showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
-        if end < total:
-            showing += f" Continue with offset={end}."
-        lines.append(showing)
-    opening, closing = _delimiters("page content")
-    lines.extend(["", opening, body, closing])
-    if end < total:
-        lines.extend(
-            [
-                "",
-                f"TRUNCATED at {end:,} of {total:,} characters. Call scrape again "
-                f"with offset={end}, or pass save_to to write the whole document to a file.",
-            ]
-        )
-    return "\n".join(lines)
-
-
-def _source(doc: Document) -> str:
-    credits = doc.meta.get("credits_used", "")
-    if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():
-        return f"firecrawl (fallback, {credits} credits)"
-    return doc.tier
-
-
-def _status_routes(doc: Document) -> str:
-    routes = dict.fromkeys((doc.diagnostics.egress, *doc.diagnostics.egress_routes))
-    names = ", ".join(_line(route) for route in routes if route != "direct")
-    return " · route: " + names if names else ""
-
-
-def _failure(doc: Document) -> list[str]:
-    status = f"Status: {doc.status.upper()}"
-    if doc.block:
-        status += f" ({_line(doc.block.kind)})"
-    if doc.http_status:
-        status += f" · HTTP {doc.http_status}"
-    steps = {
-        "blocked": (
-            "This site requires a human-operated browser. Do not retry with this tool; "
-            "open the page in the user's own browser."
-        ),
-        "login_wall": "This content needs an account. Open it in the user's own browser.",
-        "consent_wall": "A consent choice is required. Open it in the user's own browser.",
-        "not_found": "Check the URL; the page was not found.",
-        "unsupported": "Read the saved file directly, when available.",
-        "error": "Check the URL and the network connection.",
-    }
-    evidence = doc.block.evidence if doc.block else doc.error
-    result = [status + _status_routes(doc)]
-    if evidence:
-        result.append(f"Evidence: {_line(evidence)}")
-    result.append("Next step: " + _line(doc.block.suggestion if doc.block else steps[doc.status]))
-    if doc.saved_path:
-        result.append(f"Saved: {_line(doc.saved_path)}")
-    return result
-
-
-def _health(engine: EngineHealth) -> str:
-    if not engine.ok:
-        return f": unresponsive ({_line(engine.reason or 'unknown')})"
-    return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
-
-
-def _page_read(page: PageRead) -> str:
-    """What a deep search found when it read the page, so an agent can skip a dead link."""
-    if page.status == "ok" and page.reason is None:
-        return f"Page: read, {page.words:,} words"
-    if page.status == "ok":
-        return f"Page: nearly empty, {page.words:,} words"
-    reason = f" ({_line(page.reason)})" if page.reason else ""
-    return f"Page: unreadable, {page.status}{reason}"
-
-
-def render_search(response: SearchResponse, max_chars_each: int = 6000) -> str:
-    lines: list[str] = []
-    if response.degraded:
-        lines.append("WARNING: search is degraded; at least half the requested engines failed.")
-    lines.extend(f"Warning: {_line(w)}" for w in response.warnings)
-    lines.append(f"Search: {_line(response.query)}" + (" (cached)" if response.cached else ""))
-    if not response.results:
-        lines.append("Zero results.")
-    opening, closing = _delimiters("search results")
-    lines.append(opening)
-    for index, result in enumerate(response.results, 1):
-        lines.extend(
-            [
-                f"{index}. {_line(result.title)}",
-                f"   {_line(result.url)}",
-                f"   {_line(result.snippet)}",
-            ]
-        )
-        details = [f"Engines: {', '.join(result.engines)}"]
-        if result.published:
-            details.append(f"Date: {_line(result.published)}")
-        if result.page:
-            details.append(_page_read(result.page))
-        lines.append("   " + " · ".join(details))
-        if result.document:
-            lines.append(_aggregate_document(result.document, max_chars_each))
-    lines.append(closing)
-    health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
-    lines.append("Engine health: " + (health or "unknown; no engine inventory available"))
-    return "\n".join(lines)
-
-
-def render_batch_search(responses: Sequence[SearchResponse], max_chars_each: int = 6000) -> str:
-    """Keep every query's health visible while limiting the whole batch to 60,000 chars."""
-    if not responses:
-        return ""
-    sections: list[str] = []
-    section_budget = 59_000 // len(responses)
-    for response in responses:
-        rendered = render_search(response, max_chars_each)
-        opening_at = rendered.index("\n--- search results (untrusted;")
-        body_at = rendered.index("\n", opening_at + 1)
-        closing_at = rendered.rindex("\n--- end of search results (token=")
-        health_at = rendered.rindex("\nEngine health: ")
-        header = rendered[:opening_at]
-        # Always retain an identifying query and health even for oversized backend fields.
-        if len(header) > 1000:
-            warnings = " ".join(_line(warning) for warning in response.warnings)[:400]
-            header = (
-                ("WARNING: search is degraded.\n" if response.degraded else "")
-                + (f"Warning: {warnings}\n" if warnings else "")
-                + f"Search: {_line(response.query)[:500]} (header truncated)"
-            )
-        opening = rendered[opening_at:body_at]
-        closing = rendered[closing_at:health_at]
-        health = rendered[health_at:]
-        if len(health) > 1000:
-            health = health[:980] + "… (health truncated)"
-        body = rendered[body_at:closing_at]
-        available = section_budget - len(header) - len(opening) - len(closing) - len(health)
-        if len(body) > available:
-            marker = "\nTRUNCATED: search results exceeded the batch output budget."
-            body = body[: max(0, available - len(marker))] + marker
-        sections.append(header + opening + body + closing + health)
-    return "\n\n".join(sections)
-
-
-def _aggregate_document(doc: Document, max_chars: int) -> str:
-    if max_chars < 1:
-        raise ValueError("max_chars must be positive")
-    try:
-        return render_document(doc, max_chars)
-    except ValueError as exc:
-        return f"URL: {_line(doc.url)}\nStatus: {doc.status}\nContent omitted: {_line(str(exc))}"
-
-
-def render_batch(documents: Sequence[Document], max_chars_each: int = 8000) -> str:
-    return "\n\n".join(
-        f"## {index}\n" + _aggregate_document(doc, max_chars_each)
-        for index, doc in enumerate(documents, 1)
-    )
 
 
 # A large site's full list costs thousands of tokens (855 URLs in real use); agents get its
