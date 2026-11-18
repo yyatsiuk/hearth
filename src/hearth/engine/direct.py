@@ -6,10 +6,11 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict
@@ -23,7 +24,39 @@ from hearth.request_budget import current_budget, dispatch_trace, network_slot
 
 PDF_CAP = 50 * 1024 * 1024
 TEXT_CAP = 5 * 1024 * 1024
+PUBLIC_HTML_ACCEPT = "text/html, application/xhtml+xml"
+PUBLIC_HTML_CAP = 512 * 1024
 ResourceKind = Literal["pdf", "html", "text", "json", "xml", "binary"]
+
+
+class BodyTooLarge(ValueError):
+    """The response exceeded its configured transfer limit."""
+
+
+class UnusablePublicBody(ValueError):
+    """A successful document response cannot be used for static extraction or browser replay."""
+
+
+def public_rate_limit(status: int, headers: Mapping[str, str]) -> bool:
+    return (
+        status == 429
+        or "retry-after" in headers
+        or any(
+            name.startswith(("x-ratelimit-", "ratelimit-", "x-rate-limit-"))
+            and name.endswith("remaining")
+            and value.strip() == "0"
+            for name, value in headers.items()
+        )
+    )
+
+
+def varies_on_accept(status: int, headers: Mapping[str, str]) -> bool:
+    return (
+        status == 406
+        and headers.get("content-type", "").partition(";")[0].strip().lower() == "text/plain"
+        and "accept" in {token.strip().lower() for token in headers.get("vary", "").split(",")}
+        and headers.get("cf-mitigated", "").lower() != "challenge"
+    )
 
 
 class _RawMeta(BaseModel):
@@ -43,6 +76,9 @@ class RawResource:
     headers: Mapping[str, str]
     body: bytes
     fetched_at: datetime
+    # Permission is minted only from an in-flight public HTTP response, before redaction.
+    # Stored captures and reconstructed resources never authorize a browser handoff.
+    render_reusable: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -52,7 +88,7 @@ class RawResource:
                 {
                     k.lower(): v
                     for k, v in self.headers.items()
-                    if k.lower() not in {"set-cookie", "cookie", "authorization"}
+                    if k.lower() not in {"set-cookie", "set-cookie2", "cookie", "authorization"}
                 }
             ),
         )
@@ -126,16 +162,27 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
 
 
 class DirectClient:
+    _public_html = False  # Other admitted transports also reuse the redirect loop.
+
     def __init__(
-        self, gate: Gatekeeper, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        gate: Gatekeeper,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        public_html: bool = False,
     ) -> None:
         self.gate = gate
+        self._public_html = public_html
+        headers = {"User-Agent": f"hearth/{__version__}", "Accept-Encoding": "identity"}
+        if public_html:
+            headers["Accept"] = PUBLIC_HTML_ACCEPT
         self.client = httpx.AsyncClient(
             http2=True,
             follow_redirects=False,
             transport=transport if transport is not None else RoutedTransport(gate),
             trust_env=False,
-            headers={"User-Agent": f"hearth/{__version__}", "Accept-Encoding": "identity"},
+            headers=headers,
+            cookies=CookieJar(DefaultCookiePolicy(allowed_domains=())) if public_html else None,
         )
 
     async def __aenter__(self) -> DirectClient:
@@ -156,7 +203,13 @@ class DirectClient:
         headers: Mapping[str, str] | None = None,
     ) -> RawResource:
         current = url
-        for _ in range(11):
+        visited: set[str] = set()
+        for hop in range(11):
+            if self._public_html:
+                network_url = urldefrag(current).url
+                if network_url in visited:
+                    raise ValueError("Public HTTP redirect loop")
+                visited.add(network_url)
             # Credentials are scoped to the initial origin, never forwarded by a redirect.
             same_origin = urlsplit(current)[:2] == urlsplit(url)[:2]
             request_headers = {
@@ -169,11 +222,24 @@ class DirectClient:
                 300 <= raw.status < 400
                 and raw.headers.get("location")
                 and "retry-after" not in raw.headers
+                and not (
+                    self._public_html
+                    and (
+                        public_rate_limit(raw.status, raw.headers)
+                        or raw.headers.get("cf-mitigated", "").lower() == "challenge"
+                    )
+                )
             ):
                 current = urljoin(current, raw.headers["location"])
                 continue
             return RawResource(
-                url, raw.final_url, raw.status, raw.headers, raw.body, raw.fetched_at
+                url,
+                raw.final_url,
+                raw.status,
+                raw.headers,
+                raw.body,
+                raw.fetched_at,
+                render_reusable=raw.render_reusable and hop == 0 and url == raw.final_url,
             )
         raise ValueError("Too many redirects (limit 10)")
 
@@ -197,11 +263,12 @@ class DirectClient:
                     await lease.acknowledge()
                     self.check_peer(response)
                     feedback.headers(response.headers)
-                    body = (
-                        b""
-                        if response.is_redirect and response.headers.get("location")
-                        else await _read_body(response, max_bytes)
-                    )
+                    if response.is_redirect and response.headers.get("location"):
+                        body = b""
+                    elif self._public_html:
+                        body = await _public_body(response, max_bytes)
+                    else:
+                        body = await _read_body(response, max_bytes)
                     raw = RawResource(
                         url,
                         str(response.url),
@@ -209,6 +276,7 @@ class DirectClient:
                         dict(response.headers),
                         body,
                         datetime.now(UTC),
+                        render_reusable=self._public_html and _may_render_response(response, body),
                     )
                 verdict = detect(
                     raw.status,
@@ -234,12 +302,15 @@ class DirectClient:
         check_response_peer(self.gate, response)
 
 
-async def _read_body(response: httpx.Response, max_bytes: int | None) -> bytes:
+async def _read_body(
+    response: httpx.Response, max_bytes: int | None, *, defer_mislabeled_html: bool = False
+) -> bytes:
     # Refuse encoding before HTTPX can inflate a compressed chunk beyond our cap.
     if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
         raise httpx.DecodingError("Encoded HTTP responses are refused")
     chunks = bytearray()
-    kind = content_kind(b"", response.headers.get("content-type", ""))
+    content_type = response.headers.get("content-type", "")
+    kind = content_kind(b"", content_type)
     cap = max_bytes or (PDF_CAP if kind == "pdf" else TEXT_CAP)
     stream = (
         response.aiter_bytes(64 * 1024)
@@ -247,9 +318,76 @@ async def _read_body(response: httpx.Response, max_bytes: int | None) -> bytes:
         else response.aiter_raw(64 * 1024)
     )
     async for chunk in stream:
+        if (
+            not chunks
+            and defer_mislabeled_html
+            and kind != "html"
+            and content_kind(chunk, content_type) == "html"
+        ):
+            raise UnusablePublicBody("HTML body was served with a non-HTML content type")
         if not chunks and chunk.lstrip().startswith(b"%PDF-") and max_bytes is None:
             cap = PDF_CAP
         if len(chunks) + len(chunk) > cap:
-            raise ValueError(f"Response exceeds size cap of {cap} bytes")
+            raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
         chunks.extend(chunk)
     return bytes(chunks)
+
+
+async def _public_body(response: httpx.Response, max_bytes: int | None) -> bytes:
+    headers = response.headers
+    if varies_on_accept(response.status_code, headers) and not public_rate_limit(
+        response.status_code, headers
+    ):
+        # A short "Not Acceptable" response can mean our HTML Accept header was declined.
+        try:
+            return await _read_body(response, 1024)
+        except (BodyTooLarge, httpx.DecodingError):
+            return b""
+    if (
+        (response.status_code >= 400 and response.status_code not in {400, 405, 415})
+        or public_rate_limit(response.status_code, headers)
+        or headers.get("cf-mitigated", "").lower() == "challenge"
+    ):
+        return b""  # Explicit HTTP refusals are recorded even when their bodies cannot be decoded.
+    if content_kind(b"", headers.get("content-type", "")) == "html":
+        cap = min(max_bytes or PUBLIC_HTML_CAP, PUBLIC_HTML_CAP)
+        try:
+            declared = int(headers.get("content-length", "0"))
+        except ValueError:
+            declared = 0  # The streaming limit still applies to untrusted length headers.
+        if declared > cap:
+            raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
+        max_bytes = cap
+    try:
+        return await _read_body(
+            response, max_bytes, defer_mislabeled_html=response.status_code == 200
+        )
+    except (httpx.ReadError, httpx.RemoteProtocolError) as exc:
+        if response.status_code != 200:
+            raise
+        raise UnusablePublicBody("Incomplete public HTTP response body") from exc
+
+
+def _may_render_response(response: httpx.Response, body: bytes) -> bool:
+    headers = response.headers
+    vary = {name.strip().lower() for name in headers.get("vary", "").split(",") if name.strip()}
+    directives = {
+        entry.partition("=")[0].strip().lower()
+        for entry in headers.get("cache-control", "").split(",")
+    }
+    # Chrome must issue its own request if the representation depends on browser identity
+    # or carries session state. Security headers on eligible responses travel with the HTML.
+    return (
+        response.status_code == 200
+        and bool(body)
+        and headers.get("content-type", "").partition(";")[0].strip().lower() == "text/html"
+        and headers.get("content-encoding", "identity").strip().lower() == "identity"
+        and not any(
+            name in headers
+            for name in ("set-cookie", "set-cookie2", "content-range", "www-authenticate")
+        )
+        and "attachment" not in headers.get("content-disposition", "").lower()
+        and vary <= {"accept-encoding"}
+        and not directives.intersection({"private", "no-store", "no-cache"})
+        and "no-cache" not in headers.get("pragma", "").lower()
+    )

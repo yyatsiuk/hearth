@@ -9,6 +9,7 @@ is enabled or proven to improve every site.
 | Automatic owned-browser recovery | [PR13](https://github.com/yyatsiuk/hearth/pull/13) | Normal CLI/MCP fallback when enabled. Five inspected wins where both baselines failed; off by default because the preset promotion bar was missed. |
 | Reproducible blocked-page benchmark | [PR14](https://github.com/yyatsiuk/hearth/pull/14) | Frozen readers, separate baselines, durable attempts, rate-limit stops and paired scoring. Larger run: 48 hosts, 143 calls. |
 | Recovery cookies retained between runs | [PR15](https://github.com/yyatsiuk/hearth/pull/15) | Dedicated bounded profiles, one writer, expiry/reset and crash recovery. Real-browser tests prove cookie reuse and fresh content; additional live clearance benefit is unmeasured. Fresh remains the default. |
+| Public HTML over identified HTTP | Available via CLI and MCP | [34 live URLs and 181 archived articles](evals/public-html-http.md). Zero verified new blocked-page recoveries. |
 | Browser-like HTTP/TLS using curl_cffi | [PR16](https://github.com/yyatsiuk/hearth/pull/16) | Optional typed-document recovery through the existing relay and parsers. Functional CLI/MCP tests pass; tiny public pilot found no gain. Off by default. |
 | Read through a granted signed-in browser | [PR17](https://github.com/yyatsiuk/hearth/pull/17) | Explicit single-page CLI/MCP reader. Installed-wheel fixture proves the native host/extension/authenticated JavaScript path. Automatic CLI/MCP login fallback additionally verified on stock Django admin 5.2.19, served locally with a disposable account. External account and subscription coverage is untested. |
 | Paid hosted fallback | [Firecrawl integration](CONFIGURATION.md) | Opt-in after local and copy recovery, with a monthly budget. Stats and doctor show credits per recovered read for tracked calls. |
@@ -19,8 +20,9 @@ is enabled or proven to improve every site.
   `[browser_recovery] enabled = true`. See [browser recovery](BROWSER_RECOVERY.md).
 - Keep recovery cookies: `[browser_recovery] profile = "persistent"`.
   `hearth recovery reset` removes idle kept state.
-- Optional HTTP transport: install the `browser-http` extra and use
-  `hearth scrape URL --browser-http`. See [browser-like HTTP](BROWSER_HTTP.md).
+- Public HTML over identified HTTP is included in the core install. Use
+  `hearth scrape URL --browser-http`; the optional `browser-http` extra adds native
+  transport for typed files. [HTTP reader](BROWSER_HTTP.md)
 - Existing session: install and grant the extension, then
   `hearth scrape URL --browser connected`. MCP additionally requires
   `[connected_browser] allow_mcp = true`. See [connected browser](CONNECTED_BROWSER.md).

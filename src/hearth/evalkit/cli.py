@@ -24,6 +24,9 @@ eval_app = typer.Typer(help="Capture, score and compare extraction quality.", no
 Only = Annotated[list[str] | None, typer.Option("--only")]
 CategoryOption = Annotated[str | None, typer.Option("--category")]
 CasesDir = Annotated[Path, typer.Option("--cases-dir")]
+PublicHTML = Annotated[
+    bool, typer.Option("--public-html", help="Use identified HTTP for ordinary public HTML cases.")
+]
 
 
 def _cases(directory: Path, only: list[str] | None, category: str | None) -> tuple[Case, ...]:
@@ -35,18 +38,23 @@ def _cases(directory: Path, only: list[str] | None, category: str | None) -> tup
 
 @eval_app.command("capture")
 def capture_command(
-    only: Only = None, category: CategoryOption = None, cases_dir: CasesDir = Path("evals/cases")
+    only: Only = None,
+    category: CategoryOption = None,
+    cases_dir: CasesDir = Path("evals/cases"),
+    public_html: PublicHTML = False,
 ) -> None:
     cases = _cases(cases_dir, only, category)
-    docs = asyncio.run(capture_cases(cases))
+    docs = asyncio.run(capture_cases(cases, public_html=public_html))
     for case, doc in zip(cases, docs, strict=True):
         typer.echo(f"{case.id}: {doc.status}, {doc.stats.words} words")
 
 
 @eval_app.command("run")
-def run_command(
+def run_command(  # noqa: PLR0913 - independent Typer options
+    *,
     offline: bool = False,
     live: bool = False,
+    public_html: PublicHTML = False,
     label: str | None = None,
     only: Only = None,
     category: CategoryOption = None,
@@ -61,12 +69,15 @@ def run_command(
 ) -> None:
     if offline == live:
         raise typer.BadParameter("Choose exactly one of --offline or --live")
+    if public_html and (offline or reuse_blocked):
+        raise typer.BadParameter("--public-html requires a fresh --live run")
     run, directory = asyncio.run(
         run_cases(
             _cases(cases_dir, only, category),
             offline=offline,
             label=label or ("offline" if offline else "live"),
             reuse_blocked=reuse_blocked,
+            public_html=public_html,
         )
     )
     typer.echo(report(run))

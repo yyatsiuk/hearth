@@ -1,0 +1,426 @@
+from collections.abc import AsyncIterator, Callable
+
+import httpx
+import pytest
+
+from hearth.config import ConnectedBrowserSettings, PolicySettings, Settings
+from hearth.egress.transport import RoutedTransport
+from hearth.engine import Engine
+from hearth.engine.direct import RawResource
+from hearth.engine.router import ScrapeResult, _Adapted
+from hearth.models import ScrapeOptions
+from hearth.policy import PolicyGate
+from tests.support.engine_defaults import SchemeGate
+from tests.support.fake_engine import page
+
+ORIGIN = "https://example-forum.com"
+URL = ORIGIN + "/reports/bridge"
+ARTICLE = (
+    "<html><head><title>Bridge inspection report</title></head><body><article>"
+    "<h1>Bridge inspection report</h1>"
+    + "".join(
+        f"<p>Report {i}. Inspectors surveyed the northern span and tested the steel joints "
+        "while engineers measured the load and verified the supports against the plans.</p>"
+        for i in range(5)
+    )
+    + "</article></body></html>"
+)
+
+
+def routes(
+    monkeypatch: pytest.MonkeyPatch,
+    respond: Callable[[httpx.Request], httpx.Response],
+    handoffs: list[RawResource | None] | None = None,
+) -> tuple[list[httpx.Request], list[str]]:
+    requests: list[httpx.Request] = []
+    renders: list[str] = []
+
+    async def receive(transport: RoutedTransport, request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return respond(request)
+
+    async def browser(
+        engine: Engine,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        *,
+        use_passes: bool = False,
+        prefetched: RawResource | None = None,
+    ) -> ScrapeResult:
+        renders.append(url)
+        if handoffs is not None:
+            handoffs.append(prefetched)
+        return ScrapeResult(page(url, text="Rendered fixture"))
+
+    monkeypatch.setattr(RoutedTransport, "handle_async_request", receive)
+    monkeypatch.setattr(Engine, "_browser_scrape", browser)
+    return requests, renders
+
+
+async def test_normal_scrape_reads_public_article_without_chrome_or_session_cookies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/bridge"):
+            return httpx.Response(
+                302, headers={"location": "/report", "set-cookie": "visit=123; Path=/"}
+            )
+        return httpx.Response(200, text=ARTICLE, headers={"content-type": "text/html"})
+
+    requests, renders = routes(monkeypatch, serve)
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape_with_artifact(URL, ScrapeOptions(browser_http=True))
+        assert read.raw and read.document.ok and read.document.tier == "direct"
+        assert "Inspectors surveyed" in read.document.markdown and read.document.url == URL
+        assert read.document.final_url == ORIGIN + "/report"
+        assert (await engine.scrape(URL, ScrapeOptions(browser_http=True))).cached
+        assert not renders
+        assert (
+            await engine.scrape(URL, ScrapeOptions(browser_http=False))
+        ).markdown == "Rendered fixture"
+    assert len(requests) == 2 and renders == [URL]
+    for request in requests:
+        assert request.headers["user-agent"].startswith("hearth/")
+        assert request.headers["accept"] == "text/html, application/xhtml+xml"
+        assert "cookie" not in request.headers
+
+
+@pytest.mark.parametrize(
+    ("configured", "html_on", "file_on"),
+    [({"enabled": True}, False, True), ({"public_html": True}, True, False)],
+)
+async def test_independent_config_defaults_use_the_matching_explicit_cache_partition(
+    monkeypatch: pytest.MonkeyPatch, configured: dict[str, bool], html_on: bool, file_on: bool
+) -> None:
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(".txt"):
+            return httpx.Response(200, text="Public text file")
+        return httpx.Response(200, html=ARTICLE)
+
+    routes(monkeypatch, serve)
+    async with Engine(Settings(browser_http=configured), gate=SchemeGate(), passes=None) as engine:
+        for url, expected in ((URL, html_on), (URL + ".txt", file_on)):
+            initial = await engine.scrape(url)
+            assert initial.ok and not initial.cached
+            if url == URL:
+                assert (initial.meta.get("html_source") == "http") == html_on
+            same = await engine.scrape(url, ScrapeOptions(browser_http=expected))
+            different = await engine.scrape(url, ScrapeOptions(browser_http=not expected))
+            assert same.cached and not different.cached
+            assert (await engine.scrape(url)).cached
+            if url == URL:
+                assert (different.meta.get("html_source") == "http") != html_on
+        assert engine._browser_http.enabled(ScrapeOptions()) == file_on
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "expected"),
+    [
+        (401, {}, "login_wall"),
+        (403, {}, "blocked"),
+        (429, {}, "blocked"),
+        (200, {"ratelimit-remaining": "0"}, "blocked"),
+        (200, {"retry-after": "0"}, "blocked"),
+        (200, {"cf-mitigated": "challenge"}, "blocked"),
+        (404, {}, "not_found"),
+    ],
+)
+async def test_explicit_refusal_never_triggers_another_origin_read(
+    monkeypatch: pytest.MonkeyPatch, status: int, headers: dict[str, str], expected: str
+) -> None:
+    requests, renders = routes(
+        monkeypatch,
+        lambda _: httpx.Response(
+            status, text=ARTICLE, headers={"content-type": "text/html", **headers}
+        ),
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape(URL, ScrapeOptions(browser_http=True, browser_recovery=True))
+    assert read.status == expected and read.http_status == status and not read.markdown
+    assert len(requests) == 1 and not renders
+
+
+async def test_javascript_shell_falls_through_to_normal_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests, renders = routes(
+        monkeypatch,
+        lambda _: httpx.Response(200, html="<div id='app'></div><script src='/app.js'></script>"),
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        read = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert read.markdown == "Rendered fixture"
+    assert len(requests) == 1 and renders == [URL]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"vary": "Accept-Encoding"},
+        {"set-cookie": "x=1"},
+        {"set-cookie2": "x=1"},
+        {"vary": "*"},
+        {"vary": "Cookie"},
+        {"vary": "Authorization"},
+        {"vary": "User-Agent"},
+        {"cache-control": "private"},
+        {"cache-control": "no-store"},
+        {"content-range": "bytes 0-20/100"},
+        {"content-disposition": "attachment"},
+        {"content-type": "text/plain"},
+    ],
+)
+async def test_only_complete_public_html_can_supply_the_browser_navigation(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str]
+) -> None:
+    handoffs: list[RawResource | None] = []
+    shell = "<html><div id='app'></div><script src='/app.js'></script></html>"
+    requests, _ = routes(
+        monkeypatch,
+        lambda _: httpx.Response(
+            200,
+            text=shell,
+            headers={
+                "content-type": "text/html",
+                "content-security-policy": "script-src 'self'",
+                **headers,
+            },
+        ),
+        handoffs,
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert doc.ok and len(requests) == 1 and len(handoffs) == 1
+    if not headers or headers == {"vary": "Accept-Encoding"}:
+        assert handoffs[0] and handoffs[0].body == shell.encode()
+        assert handoffs[0].headers["content-security-policy"] == "script-src 'self'"
+    else:
+        assert handoffs == [None]
+
+
+async def test_redirected_html_is_not_used_as_original_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handoffs: list[RawResource | None] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        return (
+            httpx.Response(302, headers={"location": "/page"})
+            if request.url.path.endswith("bridge")
+            else httpx.Response(200, html="<html><script src='/app.js'></script></html>")
+        )
+
+    routes(monkeypatch, serve, handoffs)
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        assert (await engine.scrape(URL, ScrapeOptions(browser_http=True))).ok
+    assert handoffs == [None]
+
+
+@pytest.mark.parametrize(
+    ("title", "prompt"),
+    [
+        ("Verifying your browser | Example", "Complete the check below to continue to Example."),
+        ("Security Check - Example Guard", "Please complete the security check to continue."),
+    ],
+)
+async def test_short_verification_prompt_stops_even_when_it_needs_scripts(
+    monkeypatch: pytest.MonkeyPatch, title: str, prompt: str
+) -> None:
+    html = (
+        f"<html><head><title>{title}</title></head><body><p>{prompt}</p>"
+        "<script src='/widget.js'></script></body></html>"
+    )
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(200, html=html))
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True, browser_recovery=True))
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "waf_generic"
+    assert not doc.markdown and not renders and len(requests) == 1
+
+
+async def test_security_guide_with_a_significant_article_is_still_readable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    html = ARTICLE.replace(
+        "<title>Bridge inspection report", "<title>Verifying your browser"
+    ).replace("Report 0.", "A security prompt may say complete the check below to continue.")
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(200, html=html))
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert doc.ok and "Inspectors surveyed" in doc.markdown and len(requests) == 1 and not renders
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ScrapeOptions(browser_http=True, wait_for="#ready"),
+        ScrapeOptions(browser_http=True, mode="full"),
+        ScrapeOptions(browser_http=True, screenshots=True),
+        ScrapeOptions(browser_http=True, include_images=True),
+    ],
+)
+async def test_render_options_skip_http_probe(
+    monkeypatch: pytest.MonkeyPatch, options: ScrapeOptions
+) -> None:
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(200, html=ARTICLE))
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        assert (await engine.scrape(URL, options)).markdown == "Rendered fixture"
+    assert not requests and renders == [URL]
+
+
+async def test_connected_application_origin_keeps_rendered_login_detection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(401))
+    config = Settings(connected_browser=ConnectedBrowserSettings(login_fallback_origins=(ORIGIN,)))
+    async with Engine(config, gate=SchemeGate(), passes=None) as engine:
+        assert (
+            await engine.scrape(URL, ScrapeOptions(browser_http=True))
+        ).markdown == "Rendered fixture"
+    assert not requests and renders == [URL]
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected_chunks"),
+    [("declared-big", 0), ("streamed-big", 9), ("encoded", 0), ("mislabeled-html", 1)],
+)
+async def test_unusable_html_body_returns_to_chrome_with_bounded_transfer(
+    monkeypatch: pytest.MonkeyPatch, kind: str, expected_chunks: int
+) -> None:
+    chunks = []
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            for index in range(20):
+                chunks.append(index)
+                yield b"<!doctype html>".ljust(64 * 1024) if index == 0 else b" " * (64 * 1024)
+
+    headers = {"content-type": "text/html"}
+    if kind == "declared-big":
+        headers["content-length"] = str(20 * 64 * 1024)
+    elif kind == "encoded":
+        headers["content-encoding"] = "gzip"
+    elif kind == "mislabeled-html":
+        headers["content-type"] = "application/octet-stream"
+    requests, renders = routes(
+        monkeypatch, lambda _: httpx.Response(200, headers=headers, stream=Body())
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert doc.markdown == "Rendered fixture" and len(requests) == 1 and renders == [URL]
+    assert len(chunks) == expected_chunks
+    assert "html_source" not in doc.meta and "public_http" not in doc.meta
+
+
+@pytest.mark.parametrize("status", [200, 400])
+async def test_body_interruption_defers_only_a_successful_response(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"<html>Partial article"
+            raise httpx.RemoteProtocolError("Peer closed the connection")
+
+    requests, renders = routes(
+        monkeypatch,
+        lambda _: httpx.Response(
+            status, headers={"content-type": "text/html"}, stream=Interrupted()
+        ),
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert len(requests) == 1 and doc.ok == (status == 200)
+    assert renders == ([URL] if status == 200 else [])
+    assert "html_source" not in doc.meta and "public_http" not in doc.meta
+
+
+async def test_public_denial_skips_same_origin_paid_handoff_and_archive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(403, html=ARTICLE))
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+
+        async def forbidden(*args: object, **kwargs: object) -> None:
+            raise AssertionError(
+                "A refused public origin must not trigger another provider request"
+            )
+
+        monkeypatch.setattr(engine._fallback, "recover", forbidden)
+        monkeypatch.setattr(engine, "_may_disclose", forbidden)
+        options = ScrapeOptions(browser_http=True, fallback=True)
+        first, cached = await engine.scrape(URL, options), await engine.scrape(URL, options)
+    assert first.status == cached.status == "blocked" and cached.cached
+    assert len(requests) == 1 and not renders
+
+
+async def test_adapter_failure_never_masks_explicit_http_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests, renders = routes(monkeypatch, lambda _: httpx.Response(403, html=ARTICLE))
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+
+        async def adapter(*args: object) -> _Adapted:
+            return _Adapted(
+                ScrapeResult(page(URL).model_copy(update={"status": "error", "tier": "adapter"})),
+                endpoint_failed=True,
+            )
+
+        monkeypatch.setattr(engine, "_adapter", adapter)
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert doc.status == "blocked" and doc.http_status == 403 and len(requests) == 1 and not renders
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "message", "render"),
+    [
+        (400, {}, "Bad request", True),
+        (405, {}, "Method not supported", True),
+        (406, {"vary": "Accept"}, "Not Acceptable", True),
+        (406, {"vary": "Accept"}, "Access denied", False),
+        (406, {}, "Not Acceptable", False),
+        (451, {}, "Restricted", False),
+    ],
+)
+async def test_request_format_mismatch_can_render_but_access_refusal_stands(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    headers: dict[str, str],
+    message: str,
+    render: bool,
+) -> None:
+    requests, renders = routes(
+        monkeypatch, lambda _: httpx.Response(status, text=message, headers=headers)
+    )
+    async with Engine(gate=SchemeGate(), passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert len(requests) == 1 and bool(renders) == render
+    assert doc.ok == render
+    if not render:
+        assert doc.http_status == status and not doc.markdown
+
+
+async def test_private_redirect_peer_is_never_contacted(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def resolve(host: str) -> tuple[str, ...]:
+        return ("93.184.216.34",) if host == "example-forum.com" else ("127.0.0.1",)
+
+    class PublicPeer:
+        def get_extra_info(self, key: str) -> tuple[str, int]:
+            return ("93.184.216.34", 443)
+
+    requests, renders = routes(
+        monkeypatch,
+        lambda _: httpx.Response(
+            302,
+            headers={"location": "https://internal.example-forum.com/private"},
+            extensions={"network_stream": PublicPeer()},
+        ),
+    )
+    gate = PolicyGate(
+        Settings(policy_defaults=PolicySettings(default_jitter_s=0, default_min_interval_s=0)),
+        resolver=resolve,
+    )
+    async with Engine(gate=gate, passes=None) as engine:
+        doc = await engine.scrape(URL, ScrapeOptions(browser_http=True))
+    assert not doc.ok and doc.block and doc.block.kind == "private_address"
+    assert [str(request.url) for request in requests] == [URL] and not renders

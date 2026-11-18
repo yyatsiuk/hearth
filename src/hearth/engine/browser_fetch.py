@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 
 class _Request(BaseModel):
     url: str
+    method: str = ""
 
 
 class _Header(BaseModel):
@@ -60,6 +61,7 @@ class BrowserFetch:
         budget: RequestBudget | None = None,
         proxy: ProxyBridge | None = None,
         abort: Callable[[], Awaitable[bool]] | None = None,
+        prefetched: RawResource | None = None,
     ) -> None:
         self.page = page
         self.gate = gate
@@ -68,6 +70,8 @@ class BrowserFetch:
         self._job = current_job.get()
         self._budget = budget
         self._abort = abort
+        self._prefetched = prefetched
+        self.rendered_prefetch = False
         self._lease: AbstractAsyncContextManager[DispatchLease] | None = None
         self._main_admission = asyncio.Lock()
         self._dispatch: DispatchLease | None = None
@@ -342,27 +346,81 @@ class BrowserFetch:
             )
             self._observed = True
 
+    async def _check_redirect(self, paused: _Paused) -> None:
+        if paused.frameId == self._main_frame and self._feedback:
+            self._feedback.record(
+                "ok",
+                paused.responseStatusCode,
+                {h.name.lower(): h.value for h in paused.responseHeaders},
+            )
+            self._observed = True
+        location = next(
+            (h.value for h in paused.responseHeaders if h.name.lower() == "location"), None
+        )
+        if location:
+            admission = await self.gate.allows(urljoin(paused.request.url, location))
+            if not admission.allowed:
+                raise PermissionError(admission.reason or "Browser redirect denied")
+
+    async def _serve_prefetch(self, paused: _Paused, session: Session) -> bool:
+        # Only the first navigation can consume the response obtained in this scrape.
+        if not (
+            session is self.session
+            and paused.responseStatusCode is None
+            and paused.resourceType == "Document"
+            and paused.frameId == self._main_frame
+        ):
+            return False
+        raw, self._prefetched = self._prefetched, None
+        self.rendered_prefetch = False
+        if (
+            raw is None
+            or not raw.render_reusable
+            or paused.request.method != "GET"
+            or not (paused.request.url == raw.final_url == raw.url == self.url)
+        ):
+            return False
+        admission = await self._routing.admit(paused.request.url)
+        if not admission.allowed:
+            raise PermissionError(admission.reason or "Browser navigation denied")
+        # The body is already decoded. Keep content type, CSP and the other origin policies.
+        omit = {
+            "connection",
+            "content-encoding",
+            "content-length",
+            "keep-alive",
+            "proxy-authenticate",
+            "proxy-authorization",
+            "set-cookie",
+            "te",
+            "trailer",
+            "transfer-encoding",
+            "upgrade",
+        }
+        headers = {key: value for key, value in raw.headers.items() if key not in omit}
+        await session.send(
+            "Fetch.fulfillRequest",
+            {
+                "requestId": paused.requestId,
+                "responseCode": raw.status,
+                "responseHeaders": [{"name": k, "value": v} for k, v in headers.items()],
+                "body": base64.b64encode(raw.body).decode("ascii"),
+            },
+        )
+        self.response = (raw.status, headers)
+        self.rendered_prefetch = True
+        return True
+
     async def _handle_scoped(self, event: dict[str, Any], session: Session) -> None:
         paused = _Paused.model_validate(event)
         try:
             await self._acknowledge_response(paused)
             if self.failure is not None:
                 raise self.failure
+            if await self._serve_prefetch(paused, session):
+                return
             if paused.responseStatusCode and 300 <= paused.responseStatusCode < 400:
-                if paused.frameId == self._main_frame and self._feedback:
-                    self._feedback.record(
-                        "ok",
-                        paused.responseStatusCode,
-                        {h.name.lower(): h.value for h in paused.responseHeaders},
-                    )
-                    self._observed = True
-                location = next(
-                    (h.value for h in paused.responseHeaders if h.name.lower() == "location"), None
-                )
-                if location:
-                    admission = await self.gate.allows(urljoin(paused.request.url, location))
-                    if not admission.allowed:
-                        raise PermissionError(admission.reason or "Browser redirect denied")
+                await self._check_redirect(paused)
             if paused.responseStatusCode is None:
                 if paused.request.url.startswith(("http://", "https://")):
                     admission = await self._admit_request(paused)
