@@ -307,7 +307,7 @@ def is_article_body(node: Node) -> bool:
     )
 
 
-def _suggested_posts(node: Node) -> set[int]:
+def _suggested_posts(node: Node, page: _Page) -> set[int]:
     """Mensagens reprints whole posts after a labeled heading, without headline links."""
     found: set[int] = set()
     for i, heading in enumerate(node.children):
@@ -323,6 +323,7 @@ def _suggested_posts(node: Node) -> set[int]:
                 child.tag != "article"
                 or not re.fullmatch(r"post-\d+", post_id)
                 or _may_contain_replies(child)
+                or _has_title(child, page)
                 or post_id == node.attrs.get("id")
                 or post_id in posts
             ):
@@ -336,7 +337,7 @@ def _suggested_posts(node: Node) -> set[int]:
 
 def _collect(node: Node, page: _Page, in_body: bool = False) -> frozenset[int]:
     """The largest blocks under ``node`` that are a story list or a menu."""
-    found = _suggested_posts(node)
+    found = _suggested_posts(node, page)
     for child in node.children:
         if id(child) in found or child.tag == "#text" or _may_contain_replies(child):
             continue

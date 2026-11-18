@@ -152,6 +152,17 @@ def post(i: int) -> Node:
     return n("article", "", n("p", f"Text of post {i}. {SENTENCE}"), id=f"post-{i}")
 
 
+def test_suggestions_stop_at_the_post_with_the_page_title() -> None:
+    title = "The engineer's field report"
+    story = n(
+        "article", "", n("h1", title), n("p", "The field trial ended on Friday."), id="post-9"
+    )
+    heading = n("h3", "Other posts", **{"class": "related-posts-title"})
+    output = read(article(), heading, post(5), post(7), story, title=title)
+    assert title in output and "The field trial ended on Friday." in output
+    assert "Text of post" not in output
+
+
 def test_labeled_suggested_posts_are_removed_even_when_reprinted_in_full() -> None:
     # Mensagens renders the suggested posts as full, unlinked articles below this heading.
     suggestions = n("h3", "Você pode gostar...", **{"class": "relatedpoststitle"})
