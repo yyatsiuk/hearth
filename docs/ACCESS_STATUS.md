@@ -29,9 +29,12 @@ is enabled or proven to improve every site.
 ## Evaluation
 
 [The larger comparison](evals/browser-recovery-2026-11-17.md) reports both baselines
-separately: readable wall pairs 6→12, six gains and zero losses; control passages
+separately: quote-matched wall pairs 6→12, six gains and zero losses among valid pairs; control passages
 59/60 and 57/60→60/60. Five gains are attributable recovery-tier wins after both
-baselines failed. Quote matching does not prove completeness; some returned pages
+baselines failed (five of 13 consistently blocked pages). One excluded candidate call
+was daemon-busy on a page both baselines read; counting it as failure adds a loss.
+The statistical signal does not survive conservative sensitivity checks. Quote matching
+does not prove completeness; some returned pages
 include advertising or navigation noise.
 
 [The HTTP pilot](evals/browser-http-2026-11-17.md) has one valid pair, both Cloudflare
