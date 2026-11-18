@@ -29,13 +29,23 @@ is enabled or proven to improve every site.
 ## Evaluation
 
 [The larger comparison](evals/browser-recovery-2026-11-17.md) reports both baselines
-separately: readable wall pairs 6→12, six gains and zero losses; control passages
+separately: quote-matched wall pairs 6→12, six gains and zero losses among valid pairs; control passages
 59/60 and 57/60→60/60. Five gains are attributable recovery-tier wins after both
-baselines failed. Quote matching does not prove completeness; some returned pages
+baselines failed (five of 13 consistently blocked pages). One excluded candidate call
+was daemon-busy on a page both baselines read; counting it as failure adds a loss.
+The statistical signal does not survive conservative sensitivity checks. Quote matching
+does not prove completeness; some returned pages
 include advertising or navigation noise.
 
 [The HTTP pilot](evals/browser-http-2026-11-17.md) has one valid pair, both Cloudflare
 walls, plus an ordinary timeout. It provides no reason to enable native HTTP by default.
+
+[The driver comparison](evals/recovery-drivers-2026-11-17.md) ran seven of nine planned
+calls; one host was stopped after a login wall. On the two complete host triples,
+stock immediate inspection and Patchright each recovered 0/2 pages; delayed stock
+inspection recovered 1/2 (1/3 across all its calls). Both drivers passed the same 20
+local guard tests. The delayed gain occurred on that host's first call and is
+unreplicated; stock Playwright and existing production timing remain unchanged.
 
 The offline extraction set has 129 captures. Two accepted-record failures (Blind's
 saved timeout and TechCrunch missing passages) reproduced on main before these changes;
@@ -48,8 +58,8 @@ a Gutenberg capture is rate-limited. The accepted record was not rewritten.
   have not been established; personal-account cases require the operator's own grants.
 - Recovery profile persistence has local mechanism evidence, not a measured public
   clearance improvement.
-- Additional driver/attachment results are reported separately before adoption.
-  A custom replacement driver is conditional on demonstrated patched-driver gains.
+- The driver/inspection comparison is closed; no Patchright adoption, new delay
+  setting or custom replacement driver is supported by the current evidence.
 - No new paid-browser account, declared-agent registration or paid-access enrollment
   was created. Existing Firecrawl fallback remains separately configured and budgeted;
   its cost per recovered page on this new residue has not been measured.

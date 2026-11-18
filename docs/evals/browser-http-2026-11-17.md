@@ -1,7 +1,7 @@
 # Browser-like HTTP: public PDF pilot
 
-The optional transport remains off by default. This exploratory check found **no live
-benefit**: one valid ordinary/curl pair returned a Cloudflare challenge in both arms;
+The optional transport remains off by default. This exploratory check found **no observed
+benefit (one valid pair)**: ordinary/curl returned a Cloudflare challenge in both arms;
 the other baseline timed out and was ineligible for a product retry.
 
 Declared before dispatch, the panel was the two eligible public development ACM PDF

@@ -1,0 +1,124 @@
+{
+  "method": "Inspection of locally captured Markdown, not a full-page completeness comparison. No captured third-party text or tokenized URLs reproduced.",
+  "observed_challenge_shells_among_inspected_gains": 0,
+  "limits": "This cannot establish absence of false-success walls across other pages or runs.",
+  "entries": [
+    {
+      "id": "refusal-118",
+      "host": "scribd.com",
+      "arm": "candidate",
+      "body_sha256": "accb5349dbc75c7633b75cb4681f5300200e2fca64b5b63043acf8c2885e46da",
+      "words": 3949,
+      "assessment": "Visible Raft slide transcript present.",
+      "limitations": "No required quote matched; extent of original document not established. Same false-page label in all arms."
+    },
+    {
+      "id": "refusal-080",
+      "host": "kolachitech.com",
+      "arm": "candidate",
+      "body_sha256": "b31200ff614d4645576d07c64bf99a47a2eb3c0cb07dcb82355240677d721cce",
+      "words": 2794,
+      "assessment": "Shopify integration article present.",
+      "limitations": "Existing refusal-label mismatch in all arms; no post-run gold change."
+    },
+    {
+      "id": "wall-021",
+      "host": "chegg.com",
+      "arm": "candidate",
+      "body_sha256": "50d5bcb6103592c46c0a57c126222b072ded5d4258ebfca285ea85de500e3577",
+      "words": 356,
+      "assessment": "Question and answer preview with sign-up prompt.",
+      "limitations": "Does not establish full paywalled-answer access."
+    },
+    {
+      "id": "wall-223",
+      "host": "python-forum.io",
+      "arm": "candidate",
+      "body_sha256": "35a6702536ada984696162ffbd74f39861fd4846bc781f4c17c72a6b5133b88e",
+      "words": 687,
+      "assessment": "Python/pyenv forum question, code and replies present.",
+      "limitations": "Forum action links include tokenized queries; not reproduced in report. Completeness unmeasured."
+    },
+    {
+      "id": "wall-023",
+      "host": "claudepluginhub.com",
+      "arm": "candidate",
+      "body_sha256": "35f01801b4e2a73caf443f07c6bec27adce9a7946fe35a62960f0ab032ec3716",
+      "words": 1110,
+      "assessment": "Rust command guide; expected command/documentation text present.",
+      "limitations": "Contains navigation/catalog text; full-page completeness unmeasured."
+    },
+    {
+      "id": "wall-517",
+      "host": "wikidocs.net",
+      "arm": "candidate",
+      "body_sha256": "ca89243943b9b629a304e63512e8e72e1069e0ec2cdb2af5191bc60ee3dc8524",
+      "words": 379,
+      "assessment": "Python bytes/Unicode explanation and code present.",
+      "limitations": "Advertising-link noise; distiller reports low confidence."
+    },
+    {
+      "id": "wall-123",
+      "host": "howtosop.com",
+      "arm": "candidate",
+      "body_sha256": "41650bbb170a1a0c0064fcccadbb4a6a9506bcd1ad1643946bb849fbac2fae5c",
+      "words": 1004,
+      "assessment": "Expected instructional article text present through ordinary/copy path.",
+      "limitations": "Candidate has archived_copy warning; not a recovery-tier win."
+    },
+    {
+      "id": "wall-126",
+      "host": "iamroot.org",
+      "arm": "candidate",
+      "body_sha256": "d7ebfba35ba75504fda64aab79fe7486303408adac326c87b07eafcf3b07d906",
+      "words": 2290,
+      "assessment": "Korean Linux kernel technical notes present.",
+      "limitations": "Only required quoted passage establishes scorer success; no full-document reference."
+    },
+    {
+      "id": "wall-478",
+      "host": "shortscience.org",
+      "arm": "candidate",
+      "body_sha256": "488030648b57c2e18ddcb6f7ffbe6e903a874f68c98bc420b6ea5414f5c18a96",
+      "words": 190,
+      "assessment": "RankNet paper references and short explanation present.",
+      "limitations": "190-word summary, not a full paper."
+    },
+    {
+      "id": "wall-167",
+      "host": "npmjs.com",
+      "arm": "candidate",
+      "body_sha256": "409a92eac1ad2d9dfc576aaa54c43be2c6819f9cea44494c90d6326e0f169c63",
+      "words": 19763,
+      "assessment": "TypeScript package readme and code present.",
+      "limitations": "Frozen quote does not match current version/time wording. Huge version/dependent lists; remains scorer failure."
+    },
+    {
+      "id": "refusal-014",
+      "host": "baseten-hs5zm7yzx-blueprintbyb10.vercel.app",
+      "arm": "candidate",
+      "body_sha256": "d526c31339e5149d5ba29d20adb4cda0e3e95a28f20bd3c3d0a36d260e7b9093",
+      "words": 2929,
+      "assessment": "Speculative decoding article present.",
+      "limitations": "Existing refusal-label mismatch in all arms; no post-run gold change."
+    },
+    {
+      "id": "wall-058",
+      "host": "dl.acm.org",
+      "arm": "candidate",
+      "body_sha256": "2d09857a56520b5e53678958b9d05ba8c8ca5472e0957cadbfa1c4e4fb51ebed",
+      "words": 567,
+      "assessment": "ACM catalog/abstract text present.",
+      "limitations": "One of two reference passages matches; not PDF body. Candidate567words vs baselineA811."
+    },
+    {
+      "id": "wall-127",
+      "host": "impressivemagazine.com",
+      "arm": "candidate",
+      "body_sha256": "6aa57db901d806dc032e2c57334e89ec5e91ddd5b160e80ca342a510b0e2c1ac",
+      "words": 1947,
+      "assessment": "Kubernetes terminating-pod article present.",
+      "limitations": "Frozen quote does not match captured wording; remains scorer failure."
+    }
+  ]
+}

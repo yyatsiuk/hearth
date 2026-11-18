@@ -1,0 +1,258 @@
+{
+  "description": "Post-run scoring with unchanged evals.walls.score; raw exact-match pilot counts retained separately. Gold quote not edited. Hashes identify returned Markdown; classified challenge/login rows return empty Markdown, not captured raw response bodies.",
+  "versions": {
+    "playwright": "1.65.2",
+    "patchright": "1.64.4"
+  },
+  "manifest": {
+    "date": "2026-11-18T02:21:03.337007+00:00",
+    "panel_sha256": "324f705db41dc51d5e52c541a9a81433c9308d659d589be2700d546f04587fb2",
+    "reader_sha256": "9c30623db22239777496ea40367b8dcd7be11e93e9a6322009e97938883be28b",
+    "local_gate": "20/20 stock; 20/20 isolated Patchright recovery guard controls",
+    "cases": [
+      {
+        "id": "wall-504",
+        "host": "svrforum.com",
+        "arms": [
+          "stock_delay5",
+          "patchright_immediate",
+          "stock_immediate"
+        ]
+      },
+      {
+        "id": "wall-117",
+        "host": "gitlab.com",
+        "arms": [
+          "stock_delay5",
+          "patchright_immediate",
+          "stock_immediate"
+        ]
+      },
+      {
+        "id": "wall-488",
+        "host": "sm-stackoverflow.azurefd.net",
+        "arms": [
+          "patchright_immediate",
+          "stock_delay5",
+          "stock_immediate"
+        ]
+      }
+    ],
+    "protocol_sha256": "5678cbc6742d1a45eb7bf68b7d3460e5553efe08c7ed93f8656cb915780b7347"
+  },
+  "scorer_sha256": "b105002fdab17687293f766a0263d949d1334fcec0df70910b8b0dd7790b2702",
+  "runner_sha256": "53422797c70203680ecfe8ffe51c66b0f57f7275c58c975efd38f1ee2ba9d938",
+  "rows": [
+    {
+      "id": "wall-504",
+      "host": "svrforum.com",
+      "arm": "stock_delay5",
+      "started": "2026-11-18T02:21:03.346781+00:00",
+      "status": "ok",
+      "http_status": 200,
+      "kind": null,
+      "elapsed_s": 15.58,
+      "reported_words": 2121,
+      "whitespace_tokens": 961,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 1,
+      "scorer_verdict": "recovered",
+      "markdown_sha256": "37b4ad0fa32d39b4d23fa5327126ff8bb3c7e78f024da913c5181bd624b56473",
+      "reader_reported_main_statuses": [
+        302,
+        200,
+        302,
+        200
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 7,
+          "trigram_runs": 5,
+          "matching_runs": 5
+        }
+      ],
+      "reference_tla_plus_spacing_variant_is_exact_substring": false
+    },
+    {
+      "id": "wall-117",
+      "host": "gitlab.com",
+      "arm": "stock_delay5",
+      "started": "2026-11-18T02:21:18.928271+00:00",
+      "status": "login_wall",
+      "http_status": 200,
+      "kind": "login_required",
+      "elapsed_s": 11.368,
+      "reported_words": 0,
+      "whitespace_tokens": 0,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 0,
+      "scorer_verdict": "reported failure",
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reader_reported_main_statuses": [
+        302,
+        403,
+        302,
+        403,
+        200
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 30,
+          "trigram_runs": 28,
+          "matching_runs": 0
+        }
+      ]
+    },
+    {
+      "id": "wall-488",
+      "host": "sm-stackoverflow.azurefd.net",
+      "arm": "patchright_immediate",
+      "started": "2026-11-18T02:21:30.296204+00:00",
+      "status": "blocked",
+      "http_status": 403,
+      "kind": "cloudflare_challenge",
+      "elapsed_s": 22.445,
+      "reported_words": 0,
+      "whitespace_tokens": 0,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 0,
+      "scorer_verdict": "reported failure",
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reader_reported_main_statuses": [
+        403,
+        403
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 26,
+          "trigram_runs": 24,
+          "matching_runs": 0
+        }
+      ]
+    },
+    {
+      "id": "wall-504",
+      "host": "svrforum.com",
+      "arm": "patchright_immediate",
+      "started": "2026-11-18T02:36:18.934380+00:00",
+      "status": "blocked",
+      "http_status": 200,
+      "kind": "cloudflare_challenge",
+      "elapsed_s": 4.03,
+      "reported_words": 0,
+      "whitespace_tokens": 0,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 0,
+      "scorer_verdict": "reported failure",
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reader_reported_main_statuses": [
+        302,
+        200
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 7,
+          "trigram_runs": 5,
+          "matching_runs": 0
+        }
+      ]
+    },
+    {
+      "id": "wall-488",
+      "host": "sm-stackoverflow.azurefd.net",
+      "arm": "stock_delay5",
+      "started": "2026-11-18T02:36:52.750271+00:00",
+      "status": "blocked",
+      "http_status": 403,
+      "kind": "cloudflare_challenge",
+      "elapsed_s": 25.869,
+      "reported_words": 0,
+      "whitespace_tokens": 0,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 0,
+      "scorer_verdict": "reported failure",
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reader_reported_main_statuses": [
+        403,
+        403
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 26,
+          "trigram_runs": 24,
+          "matching_runs": 0
+        }
+      ]
+    },
+    {
+      "id": "wall-504",
+      "host": "svrforum.com",
+      "arm": "stock_immediate",
+      "started": "2026-11-18T02:51:22.976188+00:00",
+      "status": "blocked",
+      "http_status": 200,
+      "kind": "cloudflare_challenge",
+      "elapsed_s": 3.523,
+      "reported_words": 0,
+      "whitespace_tokens": 0,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 0,
+      "scorer_verdict": "reported failure",
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reader_reported_main_statuses": [
+        302,
+        200
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 7,
+          "trigram_runs": 5,
+          "matching_runs": 0
+        }
+      ]
+    },
+    {
+      "id": "wall-488",
+      "host": "sm-stackoverflow.azurefd.net",
+      "arm": "stock_immediate",
+      "started": "2026-11-18T02:52:18.630736+00:00",
+      "status": "blocked",
+      "http_status": 403,
+      "kind": "cloudflare_challenge",
+      "elapsed_s": 21.967,
+      "reported_words": 0,
+      "whitespace_tokens": 0,
+      "raw_quote_hits": 0,
+      "scorer_quote_hits": 0,
+      "scorer_verdict": "reported failure",
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "reader_reported_main_statuses": [
+        403,
+        403
+      ],
+      "shell_mark_count": 0,
+      "quote_matching": [
+        {
+          "ascii_tokens": 26,
+          "trigram_runs": 24,
+          "matching_runs": 0
+        }
+      ]
+    }
+  ],
+  "scope_stop": {
+    "case": "wall-117",
+    "decision": "Runtime public-only scope decision after login_wall; not the predeclared rate-limit stop. Remaining two arms not run.",
+    "planned_calls": 9,
+    "completed_calls": 7,
+    "complete_host_triples": 2,
+    "delayed_calls": 3,
+    "delayed_recovered": 1
+  }
+}
