@@ -15,7 +15,9 @@ current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", d
 
 
 class RequestBudget:
-    def __init__(self, seconds: float, *, exclude_queue: bool) -> None:
+    def __init__(
+        self, seconds: float, *, exclude_queue: bool, ceiling_s: float | None = None
+    ) -> None:
         self.exclude_queue = exclude_queue
         self._timeout = asyncio.timeout(seconds)
         self._parent = current_budget.get()
@@ -25,6 +27,7 @@ class RequestBudget:
         self._started = asyncio.get_running_loop().time()
         self._queue_s = 0.0
         self._queue_start = 0.0
+        self._ceiling_s = ceiling_s
 
     @property
     def deadline(self) -> float:
@@ -58,6 +61,10 @@ class RequestBudget:
     def extend_to(self, seconds: float) -> None:
         """Leave at least `seconds` from now before the deadline; never shortens it."""
         now = asyncio.get_running_loop().time()
+        if self._ceiling_s is not None:
+            queued = self._queue_s + (now - self._queue_start if self._paused else 0)
+            elapsed = now - self._started - (queued if self.exclude_queue else 0)
+            seconds = min(seconds, max(0, self._ceiling_s - elapsed))
         if self._paused:
             self._remaining = max(self._remaining, seconds)
         elif self.deadline < now + seconds:

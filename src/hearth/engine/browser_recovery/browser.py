@@ -1,0 +1,149 @@
+"""Disposable background Chrome using the normal owned-process cleanup."""
+
+import asyncio
+import json
+import logging
+import os
+import re
+import sys
+import tempfile
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from dataclasses import dataclass
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+
+from hearth.chrome import chrome_executable, discover_chrome
+from hearth.config import BrowserSettings, Settings, paths
+from hearth.engine.browser import ChromeManager, _finish_cleanup, hidden_launch_args
+from hearth.engine.browser_recovery.cdp import CDP
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RecoveryBrowser:
+    cdp: CDP
+    endpoint: str
+    profile: Path
+    target_id: str
+    session_id: str
+
+
+class _OwnedLaunch(ChromeManager):
+    """Reuse Hearth's profile/PID-verified shutdown without attaching Playwright."""
+
+    async def start(
+        self, profile: Path, proxy_server: str, conceal_automation: bool, account_url: str
+    ) -> None:
+        self._profile = profile
+        (profile / "hearth-owner.json").write_text(json.dumps({"pid": os.getpid()}))
+        # Account sign-in is disabled; any startup account-service call goes to our
+        # owned local rejection endpoint, never a public account service.
+        (profile / "Default").mkdir()
+        (profile / "Default" / "Preferences").write_text(
+            json.dumps(
+                {
+                    "signin": {"allowed": False, "allowed_on_next_startup": False},
+                }
+            )
+        )
+        app = discover_chrome(self.settings.chrome_app, None)
+        if app is None:
+            async with async_playwright() as playwright:
+                app = discover_chrome(None, Path(playwright.chromium.executable_path))
+        if app is None:
+            raise RuntimeError("Chrome not found for browser recovery")
+        args = [
+            *hidden_launch_args(profile, self.settings, proxied=True),
+            f"--proxy-server={proxy_server}",
+            f"--proxy-bypass-list=<-loopback>;{account_url.removeprefix('http://')}",
+            f"--gaia-url={account_url}/",
+            "--disable-quic",
+            "--disable-sync",
+            "--disable-component-update",
+            "--disable-default-apps",
+            # Host admission at CONNECT cannot see HTTP/2 origin coalescing inside TLS.
+            "--disable-http2",
+        ]
+        if conceal_automation:
+            args.remove("--enable-automation")
+            args.append("--disable-blink-features=AutomationControlled")
+        if sys.platform == "darwin" and app.suffix == ".app" and self.settings.mode != "headless":
+            launcher = await asyncio.create_subprocess_exec(
+                "/usr/bin/open", "-g", "-j", "-n", "-a", str(app), "--args", *args
+            )
+            if await launcher.wait():
+                raise RuntimeError("Background Chrome launch failed")
+        else:
+            executable = chrome_executable(app)
+            assert executable is not None
+            proc = await asyncio.create_subprocess_exec(
+                executable, "--headless", *args, stderr=asyncio.subprocess.DEVNULL
+            )
+            self._pid = proc.pid
+        async with asyncio.timeout(15):
+            while True:
+                try:
+                    port, path = (profile / "DevToolsActivePort").read_text().splitlines()
+                    if port.isdigit() and path.startswith("/devtools/browser/"):
+                        self.endpoint = f"http://127.0.0.1:{int(port)}"
+                        self.socket_url = f"ws://127.0.0.1:{int(port)}{path}"
+                        return
+                except (FileNotFoundError, ValueError):
+                    pass  # Chrome can still be writing its endpoint.
+                await asyncio.sleep(0.04)
+
+
+async def reject_account_request(
+    _reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> None:
+    try:
+        writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        async with asyncio.timeout(2):
+            await writer.drain()
+    except (OSError, TimeoutError):
+        pass  # The endpoint only rejects Chrome's optional startup request.
+    finally:
+        writer.close()
+        with suppress(OSError):
+            await writer.wait_closed()
+
+
+@asynccontextmanager
+async def open_recovery_browser(
+    proxy: dict[str, str],
+    *,
+    conceal_automation: bool = True,
+    settings: BrowserSettings | None = None,
+) -> AsyncIterator[RecoveryBrowser]:
+    server = proxy.get("server", "")
+    if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", server) or not (
+        0 < int(server.rsplit(":", 1)[1]) <= 65535
+    ):
+        raise ValueError("Browser recovery requires Hearth's loopback HTTP relay")
+    manager = _OwnedLaunch(settings or Settings().browser)
+    cdp = CDP()
+    root = paths().chrome_profiles.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    profile = Path(tempfile.mkdtemp(dir=root, prefix="hearth-recovery-"))
+    async with AsyncExitStack() as stack:
+        accounts = await stack.enter_async_context(
+            await asyncio.start_server(reject_account_request, "127.0.0.1", 0)
+        )
+        account_url = f"http://127.0.0.1:{accounts.sockets[0].getsockname()[1]}"
+        stack.push_async_callback(lambda: _finish_cleanup(manager.close()))
+        await _finish_cleanup(manager.start(profile, server, conceal_automation, account_url))
+        stack.push_async_callback(lambda: _finish_cleanup(cdp.close()))
+        await _finish_cleanup(cdp.open(manager.socket_url))
+        async with asyncio.timeout(10):
+            # A background target opens its own inactive window, like the production reader.
+            target = await cdp.send(
+                "Target.createTarget", {"url": "about:blank", "newWindow": True, "background": True}
+            )
+            target_id = target["targetId"]
+            attach = await cdp.send(
+                "Target.attachToTarget", {"targetId": target_id, "flatten": True}
+            )
+        yield RecoveryBrowser(cdp, manager.endpoint, profile, target_id, attach["sessionId"])

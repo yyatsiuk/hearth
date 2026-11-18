@@ -1,0 +1,110 @@
+"""Default recovery permissions are checked after real config changes."""
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+
+from hearth.config import Settings, paths
+from hearth.engine.browser_recovery import controller
+from hearth.engine.router import Engine, ScrapeResult
+from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.policy import PolicyGate
+from tests.unit.test_fallback_policy import public_dns
+
+URL = "https://example-forum.com/article"
+
+
+class WaitingCapacity(asyncio.Semaphore):
+    def __init__(self):
+        super().__init__(0)
+        self.waiting = asyncio.Event()
+
+    async def acquire(self):
+        self.waiting.set()
+        return await super().acquire()
+
+
+class BlockedReader(Engine):
+    reads = 0
+
+    async def _ladder(self, url, options, deadline, retry_on_block):
+        self.reads += 1
+        return ScrapeResult(
+            Document(
+                url=url,
+                final_url=url,
+                status="blocked",
+                fetched_at=datetime.now(UTC),
+                block=BlockInfo(kind="cloudflare_challenge", evidence="fixture", suggestion="Wait"),
+            )
+        )
+
+
+@pytest.mark.parametrize("override, expected_calls", [(None, 0), (True, 1)])
+async def test_disabling_default_while_waiting_for_capacity(monkeypatch, override, expected_calls):
+    config = paths().home / "config.toml"
+    config.write_text("[browser_recovery]\nenabled = true\n")
+    settings = Settings()
+    slots = WaitingCapacity()
+    calls = []
+
+    async def read(url, *, budget_s, settings, gate, options):
+        calls.append(settings.browser_recovery.enabled)
+        return controller.RecoveryRead(
+            Document(
+                url=url,
+                final_url=url,
+                status="ok",
+                tier="browser_recovery",
+                markdown="Recovered content",
+                fetched_at=datetime.now(UTC),
+            )
+        )
+
+    monkeypatch.setattr(controller, "read_with_artifact", read)
+    async with BlockedReader(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
+        engine._recovery.slots = slots
+        task = asyncio.create_task(
+            engine.scrape(URL, ScrapeOptions(fresh=True, browser_recovery=override))
+        )
+        try:
+            await asyncio.wait_for(slots.waiting.wait(), 2)
+            config.write_text("[browser_recovery]\nenabled = false\n")
+            slots.release()
+            result = await asyncio.wait_for(task, 2)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert len(calls) == expected_calls
+    assert result.ok == bool(expected_calls)
+    assert slots._value == 1
+
+
+async def test_default_revocation_during_cache_lookup(monkeypatch):
+    config = paths().home / "config.toml"
+    config.write_text("[browser_recovery]\nenabled = true\n")
+    settings = Settings()
+    async with BlockedReader(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
+
+        async def cached(url, options):
+            assert options.browser_recovery is True
+            config.write_text("[browser_recovery]\nenabled = false\n")
+            return Document(
+                url=url,
+                final_url=url,
+                status="ok",
+                tier="browser_recovery",
+                cached=True,
+                markdown="Cached article",
+                fetched_at=datetime.now(UTC),
+            )
+
+        async def unexpected(*args, **kwargs):
+            pytest.fail("A disabled default must not reuse or launch recovery")
+
+        monkeypatch.setattr(engine.cache, "get", cached)
+        monkeypatch.setattr(controller, "read_with_artifact", unexpected)
+        result = await engine.scrape(URL)
+    assert not result.cached and result.status == "blocked"
+    assert engine.reads == 1

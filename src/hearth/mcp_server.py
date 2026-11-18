@@ -161,7 +161,11 @@ async def _call[T](
         "A blocked or gone page may come back as an open-access copy of the same paper or "
         "the Internet Archive's dated copy; the header then says 'Read instead' and why. "
         "fallback=false refuses a paid Firecrawl read of a blocked page; by default the "
-        "user's config decides. Login or interactive challenges need the user's browser."
+        "user's config decides. browser_recovery=true automatically retries a bot challenge "
+        "in an owned background browser; false disables it; omitted uses config (default off). "
+        "timeout_s is a hard limit up to 120 seconds. Omitted uses 30 seconds for the ordinary "
+        "read and permits recovery extensions up to 120 seconds total. "
+        "Login or interactive challenges need the user's browser."
     ),
     structured_output=False,
 )
@@ -178,6 +182,8 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     images: bool = False,
     screenshots: bool = False,
     first_page: Annotated[int, Field(ge=1)] = 1,
+    browser_recovery: bool | None = None,
+    timeout_s: Annotated[float | None, Field(gt=0, le=120)] = None,
 ) -> str:
     request = await asyncio.to_thread(
         ScrapeRequest,
@@ -191,6 +197,8 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             include_images=images,
             screenshots=screenshots,
             first_page=first_page,
+            browser_recovery=browser_recovery,
+            timeout_s=timeout_s,
         ),
         save_to=save_to,
         section=section if save_to else None,

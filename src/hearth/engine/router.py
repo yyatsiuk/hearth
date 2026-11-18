@@ -28,6 +28,7 @@ from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
+from hearth.engine.browser_recovery.controller import BrowserRecovery
 from hearth.engine.detect import network_kind
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
@@ -88,6 +89,7 @@ class Engine:
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
+        self._recovery = BrowserRecovery(self.settings, self.gate, slots)
 
     async def __aenter__(self) -> Engine:
         return self
@@ -130,7 +132,9 @@ class Engine:
         trace: RouteTrace | None = None
         route = "direct"
         try:
-            async with RequestBudget(options.timeout_s, exclude_queue=bulk) as budget:
+            async with RequestBudget(
+                options.budget_s, exclude_queue=bulk, ceiling_s=options.timeout_s or 120
+            ) as budget:
                 admission = await self.gate.allows(normalized)
                 route = admission.egress
                 if not admission.allowed:
@@ -164,14 +168,15 @@ class Engine:
         options = await self._fallback.options(url, options)
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
-        cached = await self.cache.get(url, options) if reuse else None
+        cached = await self.cache.get(url, self._recovery.options(options)) if reuse else None
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
+            and await self._recovery.can_reuse(cached, options)
         ):
-            tier = "fallback" if cached.tier == "fallback" else "cache"
+            tier = cached.tier if cached.tier in {"fallback", "browser_recovery"} else "cache"
             reused = ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
             # A remembered block keeps the site from being asked again; a copy asks others.
             recovered = (
@@ -200,7 +205,7 @@ class Engine:
         )
         # A glance can hold less than the page; the next scrape must read the page itself.
         if not options.screenshots and not glancing.get():
-            await self.cache.put(url, options, document)
+            await self.cache.put(url, self._recovery.options(options), document)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
             ScrapeResult(document)
@@ -226,7 +231,18 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
+        result = await self._recover_browser(result, options, deadline)
         return await self._recover(url, options, deadline, result)
+
+    async def _recover_browser(
+        self, result: ScrapeResult, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult:
+        recovered = await self._recovery.recover(result.document, options, deadline)
+        if recovered is None:
+            return result
+        if recovered.retained_original:
+            return replace(result, document=recovered.document)
+        return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
 
     async def _recover(
         self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult
@@ -338,7 +354,7 @@ class Engine:
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         if looks_direct(url):
-            raw = await self.direct.fetch(url, timeout=options.timeout_s)
+            raw = await self.direct.fetch(url, timeout=options.budget_s)
             document = await asyncio.to_thread(
                 from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
             )
@@ -361,7 +377,7 @@ class Engine:
 
     async def _adapter(self, url: str, options: ScrapeOptions, deadline: float) -> _Adapted | None:
         # An adapter must finish within the caller's deadline, including CPU parsing.
-        seconds = min(request_deadline(deadline) - time.monotonic(), options.timeout_s * 0.6)
+        seconds = min(request_deadline(deadline) - time.monotonic(), options.budget_s * 0.6)
         adapter_deadline = time.monotonic() + seconds
 
         async def browser_bytes(endpoint: str) -> RawResource:

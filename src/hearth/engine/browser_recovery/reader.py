@@ -1,0 +1,271 @@
+"""Guarded background browser recovery, returning the exact captured artifact."""
+
+import asyncio
+import json
+import logging
+import time
+from contextlib import AsyncExitStack, suppress
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+
+from playwright.async_api import Browser, Error, Page, async_playwright
+from websockets.exceptions import WebSocketException
+
+from hearth.config import Settings, paths
+from hearth.egress.bridge import ProxyBridge
+from hearth.egress.errors import EgressUnavailable
+from hearth.engine.browser_recovery.browser import RecoveryBrowser, open_recovery_browser
+from hearth.engine.browser_recovery.guard import NetworkGuard
+from hearth.engine.diagrams import svg_labels
+from hearth.engine.documents import from_snapshot
+from hearth.engine.settle import SettleResult, settle
+from hearth.engine.shots import capture_shots, render_shots
+from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.models import Diagnostics, Document, ScrapeOptions
+from hearth.policy import normalize_url
+from hearth.ports import Gatekeeper
+from hearth.request_budget import RequestBudget, current_budget, request_deadline
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RecoveryRead:
+    document: Document
+    snapshot: PageSnapshot | None = None
+    retained_original: bool = False
+
+
+async def owned_page(attached: Browser, target_id: str) -> Page:
+    for context in attached.contexts:
+        for candidate in context.pages:
+            session = await context.new_cdp_session(candidate)
+            try:
+                target = await session.send("Target.getTargetInfo")
+                if target["targetInfo"]["targetId"] == target_id:
+                    return candidate
+            finally:
+                await session.detach()
+    raise RuntimeError("Owned recovery target disappeared")
+
+
+async def settle_after_navigation(
+    page: Page, guard: NetworkGuard, settings: Settings, deadline: float, options: ScrapeOptions
+) -> SettleResult:
+    started = time.monotonic()
+    while True:
+        response = guard.response
+        try:
+            result = await settle(
+                page,
+                settings.settle,
+                deadline=request_deadline(deadline),
+                wait_for=options.wait_for,
+                mode=options.mode,
+            )
+            return replace(result, elapsed_ms=int((time.monotonic() - started) * 1000))
+        except Error as error:
+            # Four live Cloudflare cases reloaded 403 -> 200 while evaluate was pending.
+            # Restart inspection only for that observed navigation, never a new request.
+            if (
+                not str(error).startswith("Page.evaluate: Execution context was destroyed")
+                or guard.response is None
+                or guard.response is response
+                or guard.failure is not None
+                or guard.settle_restarts >= 2
+                or time.monotonic() >= request_deadline(deadline)
+            ):
+                raise
+            guard.settle_restarts += 1
+
+
+async def inspect_later(  # noqa: PLR0915 - ordered capture with response-identity checks
+    browser: RecoveryBrowser,
+    guard: NetworkGuard,
+    url: str,
+    settings: Settings,
+    delay_s: float,
+    deadline: float,
+    options: ScrapeOptions,
+) -> RecoveryRead:
+    # Only Fetch/Page control runs during this wait: no Runtime.enable, JS evaluation,
+    # service-worker register replacement or WebSocket constructor replacement.
+    navigation = asyncio.create_task(guard.command("Page.navigate", {"url": url}))
+    failed = asyncio.create_task(guard.failed.wait())
+    try:
+        guard.phase = "waiting_to_inspect"
+        inspect_at = time.monotonic() + delay_s
+        while time.monotonic() < inspect_at:
+            if guard.failure:
+                raise guard.failure
+            await asyncio.sleep(0.1)
+        guard.phase = "navigation_commit"
+        await asyncio.wait((navigation, failed), return_when=asyncio.FIRST_COMPLETED)
+        if guard.failure:
+            raise guard.failure
+        navigated = await navigation
+        if navigated.get("errorText") or navigated.get("isDownload"):
+            raise RuntimeError(
+                f"Recovery navigation failed: {navigated.get('errorText') or 'download'}"
+            )
+        guard.phase = "attach"
+        async with async_playwright() as playwright:
+            attached = await playwright.chromium.connect_over_cdp(browser.endpoint)
+            try:
+                guard.phase = "select_target"
+                page = await owned_page(attached, browser.target_id)
+                if guard.response is None:
+                    raise RuntimeError("No matching main document response for recovery")
+                guard.phase = "final_admission"
+                if not (await guard.gate.allows(page.url)).allowed:
+                    raise PermissionError("Final recovery document refused")
+                guard.phase = "settle"
+                settled = await settle_after_navigation(page, guard, settings, deadline, options)
+                response, response_url = guard.response, guard.response_url
+                if response is None:
+                    raise RuntimeError("Main response changed before capture")
+                guard.phase = "capture"
+                diagrams = await svg_labels(
+                    page, page.url, max(1, (request_deadline(deadline) - time.monotonic()) * 250)
+                )
+                snapshot = await capture(
+                    page,
+                    url,
+                    seen_visible=settled.visible_nodes,
+                    observed_articles=settled.articles,
+                    diagrams=diagrams,
+                )
+                if normalize_url(snapshot.final_url) != normalize_url(response_url):
+                    raise RuntimeError("Capture no longer matches the admitted response")
+                guard.phase = "capture_admission"
+                if not (await guard.gate.allows(snapshot.final_url)).allowed:
+                    raise PermissionError("Capture policy changed")
+                if guard.response is not response or guard.response_url != response_url:
+                    raise RuntimeError("Main response changed during capture")
+                status, headers = response
+                snapshot = replace(snapshot, http_status=status, headers=headers)
+                guard.phase = "distill"
+                document = await asyncio.to_thread(
+                    from_snapshot, snapshot, options, settled.elapsed_ms - settled.scroll_ms
+                )
+                if options.screenshots:
+                    shots = await capture_shots(
+                        page, url, paths().home, (request_deadline(deadline) - time.monotonic()) / 2
+                    )
+                    document = document.model_copy(
+                        update={"markdown": document.markdown + render_shots(shots)}
+                    )
+                return RecoveryRead(document, snapshot)
+            finally:
+                await attached.close()
+    finally:
+        navigation.cancel()
+        failed.cancel()
+        await asyncio.gather(navigation, failed, return_exceptions=True)
+
+
+async def _stop_guard(pump: asyncio.Task[None], guard: NetworkGuard) -> None:
+    pump.cancel()
+    with suppress(asyncio.CancelledError):
+        await pump
+    await guard.close()
+
+
+async def read_with_artifact(
+    url: str,
+    *,
+    budget_s: float = 40,
+    delay_s: float = 0,
+    settings: Settings,
+    gate: Gatekeeper,
+    options: ScrapeOptions,
+) -> RecoveryRead:
+    started = time.monotonic()
+    phase = "startup"
+    guard = None
+    parent = current_budget.get()
+    bridge = ProxyBridge(gate)
+    try:
+        # Tear down after the attempt timer exits, using the caller's cleanup reserve.
+        async with (
+            AsyncExitStack() as resources,
+            RequestBudget(budget_s, exclude_queue=bool(parent and parent.exclude_queue)) as attempt,
+        ):
+            await resources.enter_async_context(bridge)
+            admission = await gate.allows(url)
+            if not admission.allowed or not admission.retry_on_block:
+                raise PermissionError("Host policy refused recovery")
+            browser = await resources.enter_async_context(
+                open_recovery_browser(
+                    bridge.proxy, conceal_automation=True, settings=settings.browser
+                )
+            )
+            guard = NetworkGuard(browser, gate, bridge.proxy)
+            pump = asyncio.create_task(guard.events())
+            resources.push_async_callback(_stop_guard, pump, guard)
+            await guard.install()
+            phase = "navigation_and_inspection"
+            result = await inspect_later(
+                browser, guard, url, settings, delay_s, attempt.deadline, options
+            )
+            bridge.check()
+            if guard.failure:
+                raise guard.failure
+        retry = guard.retry_after if guard else ""
+        document = result.document
+        return replace(
+            result,
+            document=document.model_copy(
+                update={
+                    "tier": "browser_recovery",
+                    "meta": {
+                        **document.meta,
+                        "retry_after": retry,
+                        "recovery_main_statuses": json.dumps(guard.main_statuses if guard else []),
+                        "recovery_settle_restarts": str(guard.settle_restarts if guard else 0),
+                    },
+                    "diagnostics": document.diagnostics.model_copy(
+                        update={
+                            "total_ms": int((time.monotonic() - started) * 1000),
+                            "warnings": (
+                                *document.diagnostics.warnings,
+                                "browser_recovery",
+                            ),
+                        }
+                    ),
+                }
+            ),
+        )
+    except (OSError, ValueError, TimeoutError, RuntimeError, Error, WebSocketException) as error:
+        failure = bridge.failure or (guard.failure if guard else None) or error
+        if isinstance(failure, EgressUnavailable):
+            raise failure from None
+        log.debug("Browser recovery failed (%s)", type(failure).__name__)
+        message = str(failure)
+        for secret in (guard.proxy["username"], guard.proxy["password"]) if guard else ():
+            message = message.replace(secret, "<redacted>")
+        message = "".join(c for c in message if c.isprintable() or c in "\n\t")[:1500]
+        status = (
+            429
+            if guard and guard.rate_limited
+            else (guard.response[0] if guard and guard.response else None)
+        )
+        return RecoveryRead(
+            Document(
+                url=url,
+                final_url=url,
+                status="error",
+                error=type(failure).__name__,
+                http_status=status,
+                meta={
+                    "recovery_failure_phase": guard.phase if guard else phase,
+                    "recovery_error_message_untrusted": message,
+                    "recovery_inspection_error_class": type(error).__name__,
+                    "recovery_main_statuses": json.dumps(guard.main_statuses if guard else []),
+                    "recovery_settle_restarts": str(guard.settle_restarts if guard else 0),
+                    "retry_after": guard.retry_after if guard else "",
+                },
+                diagnostics=Diagnostics(total_ms=int((time.monotonic() - started) * 1000)),
+                fetched_at=datetime.now(UTC),
+            )
+        )

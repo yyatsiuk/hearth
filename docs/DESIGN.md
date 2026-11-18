@@ -96,7 +96,7 @@ extraction offline in seconds.
 
 | Feature | Reason |
 |---|---|
-| CAPTCHA solving, stealth or fingerprint patches, user-agent spoofing, TLS impersonation, proxy rotation | Not built today. Until 2026-11-17 this was excluded by policy; the owner lifted that ban and decides this work (`AGENTS.md` rule 1). A blocked page is classified; only an explicit provider opt-in permits a commercial handoff. |
+| CAPTCHA solving, user-agent spoofing, TLS impersonation, proxy rotation | Not built today. The owner lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
 | Scraping behind a login | Account risk belongs in purpose-built, paced tooling, not a general reader. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
@@ -111,7 +111,7 @@ Each row is a decision with the alternative it beat and the evidence.
 |---|---|---|---|
 | 1 | Python 3.12, `uv`, `src/` layout | Node/TypeScript | Best libraries for the hard parts (Playwright, PDFium bindings). |
 | 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once. One process shares browser capacity, cache, and pacing across sessions. A Unix socket with mode 0600 cannot be reached from the LAN or from a web page, unlike a localhost port. |
-| 3 | **Real Google Chrome, headed, launched hidden in the background, honest about automation** | Headless Chromium | Measured on 24 protected or JavaScript-heavy pages: headless Chrome (which announces `HeadlessChrome`) was refused on 22; the same Chrome headed read 16, including pages the old stack could not. Nothing is spoofed: the user agent is the real one, and `--enable-automation` keeps `navigator.webdriver` true. |
+| 3 | **Real Google Chrome, headed and hidden in the background; ordinary reads announce automation** | Headless Chromium | Measured on 24 protected or JavaScript-heavy pages: headless Chrome was refused on 22; headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true. The separately enabled browser-recovery tier changes automation markers after a challenge; see Browser recovery below. |
 | 4 | Capture a `PageSnapshot` through CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node, covers shadow DOM and iframes, and took 42 ms (0.76 MB) on a long docs page. Layout is what separates content from chrome on sites with no semantic class names. |
 | 5 | Own distiller and Markdown emitter over the snapshot tree | trafilatura / readability + a generic HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists (Firecrawl's approach) miss utility-class sites. Owning both steps is what lets the eval drive quality. |
 | 6 | Wait for content quiescence, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed 0.1 s returned 197 of 1,286 words on a forum thread; `networkidle` hung for 45 s on two of twelve pages. Text-length stability adapts: static pages finish in under half a second. |
@@ -285,8 +285,10 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
    embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
    reader.
-6. **Classify.** Thin or blocked results are labelled, never returned as plain success.
-7. **Copies.** A blocked or gone page is read from an open copy of the same paper or an
+7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
+   is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
+   recovery cannot replace the original wall; rate limits stop escalation.
+8. **Copies.** A blocked or gone page is read from an open copy of the same paper or an
    archived copy of the same URL, labelled as such (see Copies). Otherwise the failure
    from step 6 stands.
 
@@ -384,6 +386,23 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
+### Browser recovery
+
+After a detected bot challenge, an explicitly enabled recovery tier retries the original
+URL in a separate owned Chrome process with automation markers disabled. Both CLI
+(`--browser-recovery`) and MCP (`browser_recovery=true`) use this same engine path.
+Configuration defaults off pending broader evaluation. A thin result cannot replace the
+original wall; a rate limit stops escalation. Successful content retains its recovery
+provenance in the cache and remains subject to current policy on reuse.
+
+An omitted scrape timeout starts with 30 seconds and permits bounded extension for
+recovery, up to 120 active seconds in total. An explicit timeout is a hard cap.
+The recovery attempt has its own timeout and reserves time for cleanup. Whole-process
+concurrency is capped at two and also consumes the ordinary browser capacity. Crawl and
+deep-read do not invoke it; batch and eval require an explicit per-request opt-in.
+See [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) for the guards, configuration and measured
+limitations. Open and archived copies follow this tier, then optional paid fallback.
+
 ### Copies
 
 A page the ladder could not read may still exist elsewhere. After the ladder (and before
@@ -435,9 +454,10 @@ original read failed in a way they can help with. `engine/recovery/`.
   `.local`, `.internal`, `.corp`, `.lan`, `.home` and the like).
 - **Time.** A Cloudflare challenge is waited out for up to 15 s before a page counts as
   blocked, and under load blocked reads took 24-40 s of the 30 s deadline, which left a
-  copy no time. The routes therefore get at least 20 s (`[recovery] min_time_s`) after the
-  page failed: a blocked page can answer that much later than the deadline. Running out of
-  that time, or any failure of the route, returns the original result.
+  copy no time. With an omitted caller timeout, routes can request another 20 s
+  (`[recovery] min_time_s`) after the page fails, within the 120 s total ceiling.
+  An explicit timeout is never extended. Running out of the available time, or any
+  failure of the route, returns the original result.
 - **Cache.** A copy is cached under the original URL for as long as a block (10 minutes),
   never for the day an HTML page gets, so it does not stand in for the live page. A
   remembered block is answered from a copy without asking the site again.
@@ -882,7 +902,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset=0`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `timeout_s=None`, `save_to`, `section`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown; `browser_recovery` overrides the off-by-default recovery config; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |

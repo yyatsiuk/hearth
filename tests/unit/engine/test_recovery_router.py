@@ -171,7 +171,7 @@ async def _scrape(
     recovery: RecoverySettings | None = None,
     cache: StoreCache | NullCache | None = None,
     gate: SchemeGate | None = None,
-    timeout_s: float = 30.0,
+    timeout_s: float | None = None,
 ) -> Document:
     settings = Settings(recovery=recovery or RecoverySettings())
     async with Engine(settings, cache=cache or NullCache(), gate=gate or PublicGate()) as engine:
@@ -300,10 +300,14 @@ async def test_a_route_that_runs_out_of_time_returns_the_original_result(
     assert result.status == "blocked" and result.block == CHALLENGE
 
 
-async def test_a_route_has_its_own_time_when_the_page_used_up_the_deadline(
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_copy_extension_respects_explicit_timeout(
     monkeypatch: pytest.MonkeyPatch,
+    explicit: bool,
 ) -> None:
     # A challenge is waited out for most of the deadline before it counts as blocked.
+    # Shrink the ordinary default to keep this real-clock regression test short.
+    monkeypatch.setattr(ScrapeOptions, "budget_s", property(lambda self: 2.0))
     browser = FakeBrowser(
         {PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): _doc(_snapshot(), markdown=BODY)},
         delay={PAGE: 1.8, _snapshot(): 1.0},
@@ -313,10 +317,13 @@ async def test_a_route_has_its_own_time_when_the_page_used_up_the_deadline(
         PAGE,
         Services(captures={PAGE: RECENT}),
         browser,
-        timeout_s=2.0,
+        timeout_s=2.0 if explicit else None,
         recovery=RecoverySettings(min_time_s=3.0),
     )
-    assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
+    if explicit:
+        assert result.status == "blocked" and browser.calls == [PAGE]
+    else:
+        assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
 
 
 @pytest.mark.parametrize(
