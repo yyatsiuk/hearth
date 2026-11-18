@@ -173,7 +173,10 @@ async def _call[T](
         "`hearth unlock` is for the user to run, then retry once."
         " browser='connected' explicitly uses the granted signed-in browser session, only "
         "when connected_browser.allow_mcp is enabled in config. This experimental HTML read "
-        "is uncached and never an automatic fallback. Inputs/editable drafts and frames are "
+        "is uncached. Default auto mode tries the public reader first. A login page at a "
+        "configured login_fallback_origins site can trigger one signed-in read with the same "
+        "MCP opt-in. Use browser='public' for public-only reads. Inputs, editable drafts "
+        "and frames are "
         "omitted; files and screenshots are unsupported. Page scripts run normally. "
         "Each offset re-reads the live page; use save_to for a stable long-document copy."
     ),
@@ -194,7 +197,7 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     first_page: Annotated[int, Field(ge=1)] = 1,
     browser_recovery: bool | None = None,
     browser_http: bool | None = None,
-    browser: BrowserChoice = "public",
+    browser: BrowserChoice = "auto",
     timeout_s: Annotated[float | None, Field(gt=0, le=120)] = None,
 ) -> str:
     request = await asyncio.to_thread(

@@ -24,6 +24,7 @@ class _Read:
     lease: AsyncExitStack = field(default_factory=AsyncExitStack)
     used: set[str] = field(default_factory=set)
     invalidated: bool = False
+    automatic: bool = False
 
 
 def _failure(url: str, reason: str, status: Status = "error") -> Document:
@@ -104,6 +105,16 @@ class ConnectedBrowser:
         except ValueError:
             return False
 
+    def _permitted_origin(self, read: _Read, url: str) -> bool:
+        return self._granted(url) and (
+            not read.automatic
+            or (
+                normalize_origin(url) == normalize_origin(read.url)
+                and normalize_origin(url)
+                in self.gate.settings.connected_browser.login_fallback_origins
+            )
+        )
+
     async def event(self, session: str, event: Event) -> None:
         self.check_session(session)
         if isinstance(event, Hello):
@@ -125,7 +136,7 @@ class ConnectedBrowser:
         # A main-frame redirect ends the previous document's capacity lease.
         await _finish_cleanup(read.lease.aclose())
         lease = AsyncExitStack()
-        if self._granted(event.url) and not read.result.done():
+        if self._permitted_origin(read, event.url) and not read.result.done():
             admission_task = asyncio.create_task(
                 lease.enter_async_context(self.gate.slot(event.url, connected=True))
             )
@@ -134,7 +145,12 @@ class ConnectedBrowser:
                     (admission_task, read.result), return_when=asyncio.FIRST_COMPLETED
                 )
                 if admission_task.done() and not read.result.done():
-                    allowed = admission_task.result().allowed and self._granted(event.url)
+                    admission = admission_task.result()
+                    allowed = (
+                        admission.allowed
+                        and (not read.automatic or admission.retry_on_block)
+                        and self._permitted_origin(read, event.url)
+                    )
             except BaseException:
                 await lease.aclose()
                 raise
@@ -152,7 +168,9 @@ class ConnectedBrowser:
             {"type": "decision", "id": event.id, "request": event.request, "allowed": allowed}
         )
 
-    async def _preflight(self, url: str, options: ScrapeOptions) -> Document | None:
+    async def _preflight(
+        self, url: str, options: ScrapeOptions, automatic: bool
+    ) -> Document | None:
         if options.screenshots or options.wait_for or options.first_page != 1:
             return _failure(
                 url,
@@ -165,26 +183,39 @@ class ConnectedBrowser:
             )
         if not self._granted(url):
             return _failure(url, "Grant this exact site in the Hearth extension first", "blocked")
-        if not (admission := await self.gate.allows_connected(url)).allowed:
+        admission = await self.gate.allows_connected(url)
+        if not admission.allowed or (
+            automatic
+            and (
+                not admission.retry_on_block
+                or normalize_origin(url)
+                not in self.gate.settings.connected_browser.login_fallback_origins
+            )
+        ):
             return _failure(url, admission.reason or "Host policy refused this read", "blocked")
-        if self._read or not self._available():
+        if self._read or not self._granted(url):
             return _failure(
                 url, "Connected browser became unavailable or busy; retry when connected"
             )
         return None
 
-    async def scrape(self, url: str, options: ScrapeOptions) -> Document:
+    async def scrape(
+        self, url: str, options: ScrapeOptions, *, automatic: bool = False
+    ) -> Document:
         try:
             url = normalize_connected_url(url)
         except ValueError:
             return _failure(url, "Connected browser requires an absolute HTTP(S) URL")
-        if refused := await self._preflight(url, options):
+        if refused := await self._preflight(url, options, automatic):
             return refused
         budget = options.budget_s
-        read = _Read(uuid4().hex, url, asyncio.get_running_loop().create_future(), url)
+        read = _Read(
+            uuid4().hex, url, asyncio.get_running_loop().create_future(), url, automatic=automatic
+        )
         read.used.add(url)
         self._read = read
-        self._last_read = time.monotonic()
+        if not automatic:
+            self._last_read = time.monotonic()
         try:
             self._send(
                 {"type": "read", "id": read.id, "url": url, "timeout_ms": int(budget * 1000)}
@@ -205,7 +236,8 @@ class ConnectedBrowser:
             finally:
                 if self._read is read:
                     self._read = None
-                self._last_read = time.monotonic()
+                if not automatic:
+                    self._last_read = time.monotonic()
 
     def _failure_document(self, read: _Read, result: Failure) -> Document:
         url = read.url
@@ -229,10 +261,11 @@ class ConnectedBrowser:
         return _failure(url, f"Connected browser: {result.reason}", status)
 
     async def _document(self, read: _Read, capture: Capture, options: ScrapeOptions) -> Document:
-        if capture.url != read.url or not self._granted(capture.final_url):
+        if capture.url != read.url or not self._permitted_origin(read, capture.final_url):
             return _failure(read.url, "Final document is outside the site grant", "blocked")
         for url in (read.url, capture.final_url):
-            if not (admission := await self.gate.allows_connected(url)).allowed:
+            admission = await self.gate.allows_connected(url)
+            if not admission.allowed or (read.automatic and not admission.retry_on_block):
                 return _failure(
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )
@@ -242,11 +275,12 @@ class ConnectedBrowser:
         if (
             self._read is not read
             or read.invalidated
-            or not all(self._granted(url) for url in (read.url, capture.final_url))
+            or not all(self._permitted_origin(read, url) for url in (read.url, capture.final_url))
         ):
             return _failure(read.url, "Site grant was removed during extraction", "blocked")
         for url in (read.url, capture.final_url):
-            if not (admission := await self.gate.allows_connected(url)).allowed:
+            admission = await self.gate.allows_connected(url)
+            if not admission.allowed or (read.automatic and not admission.retry_on_block):
                 return _failure(
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )

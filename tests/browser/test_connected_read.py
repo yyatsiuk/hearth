@@ -56,6 +56,7 @@ mistaking a login page, loading shell or navigation menu for useful content.</p>
 
 class Handler(BaseHTTPRequestHandler):
     hits: ClassVar[list[str]] = []
+    protected_sessions: ClassVar[list[bool]] = []
 
     def do_POST(self) -> None:
         self.hits.append("POST:" + self.path)
@@ -78,14 +79,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Set-Cookie", "hearth_fixture=; Max-Age=0; Path=/")
             body = b"<title>Signed out</title>Done"
-        elif path in {"/protected", "/data"}:
+        elif path in {"/protected", "/login-with-limit", "/data"}:
             signed_in = "hearth_fixture=synthetic" in self.headers.get("Cookie", "")
+            if path != "/data":
+                self.protected_sessions.append(signed_in)
             if path == "/data":
                 signed_in = (
                     signed_in
                     and "strict_fixture=opaque_fixture_session" in self.headers.get("Cookie", "")
                 )
             self.send_response(200 if signed_in else 401)
+            if path == "/login-with-limit":
+                self.send_header("Retry-After", "0")
             body = (
                 (ARTICLE if path == "/protected" else DATA)
                 if signed_in
@@ -136,6 +141,7 @@ class Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def signed_in_site() -> Iterator[str]:
     Handler.hits = []
+    Handler.protected_sessions = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -235,7 +241,10 @@ async def test_real_signed_in_read_through_cli_and_mcp(
         profile = root / f"chrome-{root.name}"
         profile.mkdir(mode=0o700)
         (root / "hearth").mkdir(mode=0o700)
-        (root / "hearth" / "config.toml").write_text("[connected_browser]\nallow_mcp = true\n")
+        (root / "hearth" / "config.toml").write_text(
+            "[connected_browser]\nallow_mcp = true\n"
+            f'login_fallback_origins = ["{signed_in_site}"]\n'
+        )
         extension = install(paths(), profile)
         await ensure_running()
         try:
@@ -279,6 +288,24 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 assert (
                     Handler.hits.count("/protected") == public_hits + 2
                 )  # Both uncached connected reads reached Chrome.
+                Handler.protected_sessions.clear()
+                auto = await cli_read(signed_in_site + "/protected", connected=False)
+                assert auto.ok and auto.tier == "connected_browser", auto.model_dump()
+                assert "connected_login_fallback" in auto.diagnostics.warnings
+                assert "Session-only sentence" in auto.markdown and not auto.cached
+                answer = await mcp_server.server.call_tool(
+                    "scrape", {"url": signed_in_site + "/protected"}
+                )
+                assert isinstance(answer, CallToolResult) and not answer.is_error
+                assert any(
+                    "Session-only sentence" in item.text
+                    for item in answer.content
+                    if item.type == "text"
+                )
+                assert Handler.protected_sessions == [False, True, False, True]
+                limited = await cli_read(signed_in_site + "/login-with-limit", connected=False)
+                assert not limited.ok and Handler.protected_sessions[-2:] == [True, False]
+                assert await driver.command("tabs") == tabs
                 async with ServiceClient() as client:
                     frames = await client.scrape(
                         ScrapeRequest(
@@ -305,10 +332,16 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await driver.command("seed", url=signed_in_site + "/expire")
                 expired = await cli_read(signed_in_site + "/protected", connected=True)
                 assert not expired.ok and "Session-only sentence" not in expired.markdown
+                Handler.protected_sessions.clear()
+                expired_auto = await cli_read(signed_in_site + "/protected", connected=False)
+                assert expired_auto.status == "login_wall" and expired_auto.tier == "browser"
+                assert Handler.protected_sessions == [False, False]
                 await _failure_paths(driver, signed_in_site, tabs)
                 for file in (root / "hearth").rglob("*"):
                     if file.is_file():
-                        assert b"opaque_fixture_session" not in file.read_bytes(), file
+                        contents = file.read_bytes()
+                        assert b"opaque_fixture_session" not in contents, file
+                        assert b"Session-only sentence" not in contents, file
                 started = time.monotonic()
                 await stop_daemon()
                 assert time.monotonic() - started < 4

@@ -140,6 +140,12 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
                 suggestion="Check the URL or use an archive.",
             ),
         )
+    if short and (
+        "prove your humanity" in text
+        or (security_heading and "verify you are human" in text)
+        or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
+    ):
+        return _blocked("waf_generic", "Human verification challenge with withheld content")
     login = heading.startswith(("sign in", "log in", "login")) or any(
         p in urlsplit(final_url).path.lower()
         for p in ("/login", "/signin", "/authwall", "-signin", "/sign-in")
@@ -167,12 +173,6 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
                 suggestion=_CONSENT,
             ),
         )
-    if short and (
-        "prove your humanity" in text
-        or (security_heading and "verify you are human" in text)
-        or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
-    ):
-        return _blocked("waf_generic", "Human verification challenge with withheld content")
     if http_status in {403, 406, 429}:
         return _blocked("http_429" if http_status == 429 else "http_403", f"HTTP {http_status}")
     if http_status is not None and http_status >= 500:

@@ -217,9 +217,9 @@ See [delivery status](docs/ACCESS_STATUS.md) for shipped features and remaining 
   or enable it in config; pages it cannot recover remain blocked.
   `hearth unlock` lets you pass a remaining check yourself in an ordinary Chrome window.
 - Click, type or accept dialogs on a page.
-- Automatically use a signed-in profile. An explicit experimental
-  [connected-browser reader](docs/CONNECTED_BROWSER.md) supports `--browser connected`
-  after installation and exact-site grants. MCP also requires a configuration opt-in.
+- Use a signed-in profile without a connected extension and exact-site grants. Single-page
+  scrapes can retry application login walls for explicitly configured origins. MCP also
+  requires operator opt-in. See [connected-browser setup](docs/CONNECTED_BROWSER.md).
 - Reach private addresses through the public reader unless allowed in config. Explicit
   connected-browser reads use the selected browser's DNS, VPN and network access.
 

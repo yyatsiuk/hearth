@@ -32,7 +32,8 @@ enabled = false              # requires `uv sync --extra browser-http`
 timeout_s = 8                # one browser-like HTTP attempt after a typed URL meets a bot wall
 
 [connected_browser]
-allow_mcp = false            # explicit signed-in reads require per-origin extension grants too
+allow_mcp = false            # permit signed-in reads through MCP
+login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
 
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
@@ -366,7 +367,8 @@ mode 0600. `hearth stats --days 7` summarises them.
 `hearth scrape URL --browser connected` uses an explicitly connected Chrome profile.
 MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
 The extension must be installed and granted each exact origin by the browser's user.
-Reads bypass the page cache and never act as an automatic fallback. Host `deny` and
+Signed-in reads bypass the page cache. Add an exact origin to
+`login_fallback_origins` to allow one signed-in retry after its public login wall. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See
 [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for setup, scope and known limitations.

@@ -32,7 +32,7 @@ Tier = Literal[
     "connected_browser",
     "fallback",
 ]
-BrowserChoice = Literal["public", "connected"]
+BrowserChoice = Literal["auto", "public", "connected"]
 Mode = Literal["main", "full"]
 TimeRange = Literal["day", "week", "month", "year"]
 
