@@ -7,9 +7,8 @@ from typing import Self
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from hearth.config import Settings
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
-from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
+from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -74,7 +73,7 @@ class ServiceClient:
         for attempt in range(2):
             # Long-lived clients can reconnect to a daemon replaced by another policy's client.
             await ensure_running()
-            expected = (await asyncio.to_thread(Settings)).policy_hash
+            expected = await presented_policy_hash()
             try:
                 response = await self._http.request(
                     method,
