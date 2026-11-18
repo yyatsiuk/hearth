@@ -536,32 +536,38 @@ relay yet, and a pin must never fall back to direct.
 ### Unlock and passes
 
 `hearth unlock <url>` (CLI only) lets a person pass a check once. hearth never clicks, types
-or solves anything: only the person touches the page; hearth watches. The browser stays
-honest (`--enable-automation`, real user agent, nothing patched).
+or solves anything, and it does not drive the window the person works in. The reader that
+later carries the pass is unchanged: real Chrome that says it is automated.
 
 - **Refusals**, one line and exit 1: the URL fails admission; the host's policy has
   `retry_on_block = false`; another unlock holds `$HEARTH_HOME/unlock.lock`; no macOS
   desktop session (`launchctl managername` is not `Aqua`) or `browser.mode = "headless"`;
   a fresh read that is a login wall, `not_found`, `error`, `unsupported` or a rate limit
   (nothing a person can pass). A fresh read that is already `ok` stores nothing and exits 0.
-- **The window.** One visible window in a short-lived Chrome instance of its own, launched
-  with the same arguments as the reader's but without `open -g -j` and with a foreground
-  target, so macOS brings it to the front: the one place hearth takes focus, because the
-  person asked. It is never the daemon's hidden instance: macOS hides, shows and activates
-  whole applications, so showing one window of that instance would put every page being
-  read at the same time on screen. Closing the instance puts everything back; the hidden
-  reader was never touched. The window's requests pass host policy and the private-network
-  guard like a read's.
-- **Watching.** About once a second the page is captured with `DOMSnapshot` (no scrolling,
-  no script in the page) and classified by the ordinary block detection, using the latest
-  main-frame response, since a passed check reloads the page. Success is two consecutive
-  looks that read as content without `thin_content`: one good look can be a page between
-  documents. Up to `unlock.timeout_s` (default 180 s). Timeout, Ctrl-C or the person
-  closing the window store nothing.
-- **The pass.** On success the cookies whose domain belongs to the unlocked host (or the
-  host it ended on) are stored, the instance is closed, and the page is read again the
-  normal way; the command prints the usual header and when the pass expires, never the
-  body. If that read meets the check again, the pass is removed and the command says so.
+- **The window** is an ordinary Chrome that hearth does not drive: no debugging port, no
+  automation flag, nothing injected or watched (`engine/plain_window.py`). The first
+  version opened the check in the reader's own driven Chrome; tried on a Cloudflare check
+  on 2026-11-17, the person clicked and the check came back, because a check refuses a
+  browser under automation whoever is clicking. The window runs on a throwaway profile
+  under `$HEARTH_HOME/unlock/`, with the page's address as its only argument beside the
+  first-run and mock-keychain switches, none of which a page can see. It is the one place
+  hearth puts a window in front, because the person asked.
+- **Waiting.** hearth cannot look into that window, so it waits for one of three things:
+  a check vendor's clearance cookie appearing in the profile's cookie database (names
+  only, read from a copy; Chrome writes cookies every 30 s, so this follows the pass by up
+  to half a minute), the person closing the window or quitting that Chrome, or
+  `unlock.timeout_s` (default 180 s). Then it quits the instance the way Cmd-Q does:
+  after a signal the cookie database was empty, after a quit it held the cookie.
+- **The pass.** The profile is then opened headless, with no page loaded, only to list its
+  cookies; those belonging to the unlocked host are stored and the profile is deleted.
+  Whether the check was passed shows in what follows: the page is read again the normal
+  way with the pass, and the command prints the cookie names the window left, the usual
+  header and one line about the pass, never the body. If that read meets the check again
+  the pass is removed and the command says so. An archived copy read in place of the page
+  does not count as the page reading. Cloudflare's clearance cookie is partitioned
+  (`SameSite=None; Secure; Partitioned`, its cookie reference): a pass keeps both halves
+  of Chrome's partition key, because a fresh context given the cookie with the site alone
+  stored it and never sent it.
 - **Site.** A pass is stored under the unlocked URL's host. It applies to a URL whose host
   is that host, a parent or subdomain of it, or within one of its cookies' `Domain`. All
   cookies are added to the throwaway context; Chrome enforces domain, path and `Secure`.

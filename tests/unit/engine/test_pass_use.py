@@ -40,7 +40,7 @@ class FakeContext:
             assert cookie["sameSite"] in _SAME_SITE
             assert set(cookie) <= {
                 "name", "value", "url", "domain", "path", "expires",
-                "httpOnly", "secure", "sameSite", "partitionKey",
+                "httpOnly", "secure", "sameSite", "partitionKey", "_crHasCrossSiteAncestor",
             }  # fmt: skip
         self.added.extend(cookies)
 

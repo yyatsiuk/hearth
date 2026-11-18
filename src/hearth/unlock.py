@@ -1,8 +1,8 @@
 """`hearth unlock <url>`: a person passes a site's check once; hearth keeps what the site set.
 
-hearth never clicks, types or solves anything here. It opens one window on the page, watches
-it about once a second with the ordinary block detection, and stores the site's cookies as a
-pass when the page reads as content.
+hearth never clicks, types or solves anything here, and it does not drive the window: the
+person passes the check in an ordinary Chrome, closes it, and hearth then stores the cookies
+the site set there as a pass. Whether the check was passed shows in the read that follows.
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from contextlib import AbstractAsyncContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
-from urllib.parse import urlsplit
 
 from hearth.config import Settings, paths
 from hearth.models import Document
@@ -33,21 +32,14 @@ _NOTHING_TO_PASS = {
     "error": "the page could not be read",
     "unsupported": "hearth cannot read this file type",
 }
-# A check settles into content and stays there; one good look can be a page mid-reload.
-_STABLE_LOOKS = 2
-_LOOK_INTERVAL_S = 1.0
-
-Outcome = Literal["passed", "timeout", "closed"]
+Outcome = Literal["passed", "closed", "timeout"]
+_COPY_WARNINGS = frozenset({"archived_copy", "open_copy"})
 
 
 class Window(Protocol):
-    @property
-    def closed(self) -> bool: ...
+    """The window the person works in. hearth does not drive it or look into it."""
 
-    @property
-    def final_url(self) -> str: ...
-
-    async def look(self) -> Document | None: ...
+    async def wait_done(self, timeout_s: float) -> Outcome: ...
 
     async def cookies(self) -> list[dict[str, Any]]: ...
 
@@ -102,33 +94,24 @@ def single_unlock() -> Iterator[bool]:
         os.close(descriptor)
 
 
-async def wait_for_pass(
-    window: Window, timeout_s: float, clock: Callable[[], float] = time.monotonic
-) -> Outcome:
-    """Watch until the page reads as content twice in a row, the window closes, or time ends."""
-    deadline = clock() + timeout_s
-    good = 0
-    while clock() < deadline:
-        if window.closed:
-            return "closed"
-        seen = await window.look()
-        if window.closed:
-            return "closed"
-        content = seen is not None and seen.ok and "thin_content" not in seen.diagnostics.warnings
-        good = good + 1 if content else 0
-        if good >= _STABLE_LOOKS:
-            return "passed"
-        await asyncio.sleep(max(0.0, min(_LOOK_INTERVAL_S, deadline - clock())))
-    return "timeout"
-
-
 def _minutes(seconds: float) -> str:
     minutes = max(1, round(seconds / 60))
     return f"{minutes} min" if minutes < 120 else f"{round(minutes / 60)} h"
 
 
+# Longer than any check vendor honours a clearance: the cookie's own date says nothing then.
+_OWN_DATE_MEANS_SOMETHING_S = 2 * 24 * 3600
+
+
 def pass_line(made: Pass, now: float | None = None) -> str:
     now = time.time() if now is None else now
+    if made.expires - now > _OWN_DATE_MEANS_SOMETHING_S:
+        # Cloudflare's cookie is dated a year ahead while the site honours it for as long
+        # as its owner set (30 minutes by default).
+        return (
+            f"Pass stored for {made.site}. The site decides how long it holds (often 30 "
+            "minutes); when it stops working hearth removes it and says so."
+        )
     when = datetime.fromtimestamp(made.expires).astimezone().strftime("%Y-%m-%d %H:%M")
     return f"Pass stored for {made.site}; it expires {when} (in {_minutes(made.expires - now)})."
 
@@ -165,7 +148,8 @@ async def unlock(url: str, timeout_s: float, deps: UnlockDeps) -> int:
             deps.say("Refused: another hearth unlock is in progress; finish or cancel it first.")
             return 1
         first = await deps.read(url)
-        if first.ok:
+        # A copy read in its place means the page itself was blocked or gone.
+        if first.ok and not _is_copy(first):
             deps.say(f"{url} reads fine; nothing to unlock.")
             return 0
         if reason := _not_passable(first):
@@ -174,34 +158,39 @@ async def unlock(url: str, timeout_s: float, deps: UnlockDeps) -> int:
         return await _in_window(url, timeout_s, deps)
 
 
+def _is_copy(document: Document) -> bool:
+    return bool(_COPY_WARNINGS.intersection(document.diagnostics.warnings))
+
+
 async def _in_window(url: str, timeout_s: float, deps: UnlockDeps) -> int:
     site = site_of(url)
     async with deps.window(url) as window:
         deps.say(
-            f"A Chrome window opened on {site}. Pass the check there; hearth only watches.\n"
-            f"This continues by itself once the page shows its content (up to "
-            f"{_minutes(timeout_s)}). Press Ctrl-C or close the window to cancel."
+            f"An ordinary Chrome window opened on {site}; hearth does not control it.\n"
+            "Pass the check there. The window closes by itself once the site has cleared "
+            "you (it can take half a minute); if it stays open with the page showing, close "
+            f"it yourself. It waits up to {_minutes(timeout_s)}. Press Ctrl-C to cancel."
         )
-        outcome = await wait_for_pass(window, timeout_s, deps.clock)
-        cookies = await window.cookies() if outcome == "passed" else []
-        final_host = urlsplit(window.final_url).hostname or site
-    if outcome == "timeout":
-        deps.say(f"No pass: the page did not show its content within {_minutes(timeout_s)}.")
-        return 1
-    if outcome == "closed":
-        deps.say("No pass: the window was closed. Nothing was stored.")
-        return 1
-    return await _store_and_read(url, site, final_host, cookies, deps)
+        outcome = await window.wait_done(timeout_s)
+        if outcome == "passed":
+            deps.say("The site cleared you; closing the window.")
+        elif outcome == "timeout":
+            deps.say(f"The window was still open after {_minutes(timeout_s)}; closing it.")
+        cookies = await window.cookies()
+    return await _store_and_read(url, site, cookies, deps)
 
 
 async def _store_and_read(
-    url: str, site: str, final_host: str, cookies: list[dict[str, Any]], deps: UnlockDeps
+    url: str, site: str, cookies: list[dict[str, Any]], deps: UnlockDeps
 ) -> int:
-    kept = site_cookies(cookies, (site, final_host), time.time())
+    kept = site_cookies(cookies, (site,), time.time())
     if not kept:
-        deps.say("The page opened, but the site set no cookie hearth could keep; nothing stored.")
+        deps.say("The site set no cookie in that window; nothing stored.")
         return 1
-    made = await asyncio.to_thread(deps.store.save, site, (final_host,), kept)
+    names = ", ".join(sorted({cookie.name for cookie in kept}))
+    deps.say(f"The window left {len(kept)} cookie(s) for {site}: {names}.")
+    made = await asyncio.to_thread(deps.store.save, site, (), kept)
+    # Whether the check was passed shows here: the reader reads the page with the pass.
     document = await deps.read(url)
     deps.say(render_header(document))
     current = await asyncio.to_thread(deps.store.for_host, site)
@@ -211,4 +200,4 @@ async def _store_and_read(
         deps.say("The pass did not work in hearth's reader and was removed.")
         return 1
     deps.say(pass_line(mine))
-    return 0 if document.ok else 1
+    return 0 if document.ok and not _is_copy(document) else 1

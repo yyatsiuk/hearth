@@ -33,7 +33,7 @@ def _read(url: str) -> Document:
 
 def _run_unlock(url: str, timeout_s: float, settings: Settings) -> int:
     # Playwright loads only for this command.
-    from hearth.engine.unlock_window import chrome_window  # noqa: PLC0415
+    from hearth.engine.plain_window import plain_window  # noqa: PLC0415
     from hearth.unlock import UnlockDeps, unlock  # noqa: PLC0415
 
     gate = PolicyGate(settings)
@@ -41,7 +41,7 @@ def _run_unlock(url: str, timeout_s: float, settings: Settings) -> int:
         gate=gate,
         store=PassStore(),
         read=lambda target: asyncio.to_thread(_read, target),
-        window=lambda target: chrome_window(target, gate, settings.browser),
+        window=lambda target: plain_window(target, settings.browser),
         say=typer.echo,
     )
     return asyncio.run(unlock(url, timeout_s, deps))
@@ -74,7 +74,7 @@ def register(app: typer.Typer, guard: Guard) -> None:
             typer.Option(min=10, max=1800, help="Seconds to wait (default: unlock.timeout_s)"),
         ] = None,
     ) -> None:
-        """Open a page in hearth's Chrome so you can pass its check once; hearth keeps it."""
+        """Open a page in an ordinary Chrome window so you can pass its check; hearth keeps it."""
         settings = guard(Settings)
         target = clean_url(url)
         if not target or not target.startswith(("http://", "https://")):

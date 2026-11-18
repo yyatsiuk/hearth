@@ -213,7 +213,32 @@ def test_a_pass_applies_to_its_hosts_and_cookie_domains(tmp_path: Path) -> None:
     assert store.for_host("example.org") == ()
 
 
-def test_site_cookies_keep_first_party_and_skip_partitioned_or_expired() -> None:
+def test_a_partitioned_cookie_is_kept_with_its_partition() -> None:
+    # Cloudflare sets cf_clearance as "SameSite=None; Secure; Partitioned" (its cookie
+    # reference). The first version dropped partitioned cookies, so a pass never held the
+    # clearance and every unlock failed in the reader.
+    raw = browser_cookie(
+        "cf_clearance", partitionKey="https://example.com", _crHasCrossSiteAncestor=False
+    )
+    (kept,) = site_cookies([raw], ["www.example.com"], NOW)
+    assert kept.partition_key == "https://example.com"
+    # Both halves of Chrome's partition key go back: with the site alone a fresh context
+    # stored the cookie and never sent it (checked in real Chrome).
+    back = kept.to_browser()
+    assert back["partitionKey"] == "https://example.com"
+    assert back["_crHasCrossSiteAncestor"] is False
+    assert StoredCookie.from_json(kept.to_json()) == kept
+    # The same cookie under another partition is another cookie.
+    other = browser_cookie("cf_clearance", partitionKey="https://embedder.example")
+    assert len(site_cookies([raw, other], ["www.example.com"], NOW)) == 2
+    # An ordinary cookie carries no partition key back to the browser.
+    assert (
+        "partitionKey"
+        not in site_cookies([browser_cookie()], ["www.example.com"], NOW)[0].to_browser()
+    )
+
+
+def test_site_cookies_keep_first_party_and_skip_expired() -> None:
     cookies = [
         browser_cookie(),
         browser_cookie("chip", partitionKey="https://example.com"),
@@ -223,4 +248,4 @@ def test_site_cookies_keep_first_party_and_skip_partitioned_or_expired() -> None
         {"name": "broken", "value": None, "domain": ".example.com"},
     ]
     kept = site_cookies(cookies, ["www.example.com"], NOW)
-    assert sorted(c.name for c in kept) == ["cf_clearance", "host_only"]
+    assert sorted(c.name for c in kept) == ["cf_clearance", "chip", "host_only"]

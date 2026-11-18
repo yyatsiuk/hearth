@@ -1,4 +1,4 @@
-"""Passes: the cookies a site set once a person passed its check in hearth's window.
+"""Passes: the cookies a site set once a person passed its check in the unlock window.
 
 Cookie values are credentials. They live only in ``$HEARTH_HOME/passes.json`` (mode 0600)
 and in a scrape's throwaway browser context: never in a Document, the cache, a log line, an
@@ -83,13 +83,20 @@ class StoredCookie:
     http_only: bool = False
     secure: bool = False
     same_site: SameSite = "Lax"
+    # The top-level site a partitioned (CHIPS) cookie belongs to, as Chrome reports it.
+    # Cloudflare's cf_clearance is partitioned; it goes back under the same partition.
+    partition_key: str | None = None
+    # The second half of Chrome's partition key, as Playwright reports it. Measured
+    # 2026-11-17: a fresh context sent a partitioned cookie again only when both halves were
+    # put back; with the site alone it was stored and never sent.
+    cross_site_ancestor: bool | None = None
 
     def expired(self, now: float) -> bool:
         return 0 < self.expires <= now
 
     def to_browser(self) -> dict[str, Any]:
         """The shape Playwright's ``BrowserContext.add_cookies`` accepts."""
-        return {
+        cookie: dict[str, Any] = {
             "name": self.name,
             "value": self.value,
             "domain": self.domain,
@@ -99,6 +106,11 @@ class StoredCookie:
             "secure": self.secure,
             "sameSite": self.same_site,
         }
+        if self.partition_key:
+            cookie["partitionKey"] = self.partition_key
+            if self.cross_site_ancestor is not None:
+                cookie["_crHasCrossSiteAncestor"] = self.cross_site_ancestor
+        return cookie
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -110,6 +122,8 @@ class StoredCookie:
             "http_only": self.http_only,
             "secure": self.secure,
             "same_site": self.same_site,
+            "partition_key": self.partition_key,
+            "cross_site_ancestor": self.cross_site_ancestor,
         }
 
     @classmethod
@@ -123,15 +137,13 @@ class StoredCookie:
             http_only=bool(data.get("http_only", False)),
             secure=bool(data.get("secure", False)),
             same_site=_same_site(data.get("same_site")),
+            partition_key=_partition(data.get("partition_key")),
+            cross_site_ancestor=_flag(data.get("cross_site_ancestor")),
         )
 
     @classmethod
     def from_browser(cls, cookie: Mapping[str, Any]) -> StoredCookie | None:
         """A cookie from Playwright's ``BrowserContext.cookies``; None when it cannot be kept."""
-        # A partitioned (CHIPS) cookie belongs to one embedding site; re-adding it without its
-        # partition would change where it is sent.
-        if cookie.get("partitionKey"):
-            return None
         try:
             return cls(
                 name=_text(cookie["name"]),
@@ -142,6 +154,8 @@ class StoredCookie:
                 http_only=bool(cookie.get("httpOnly", False)),
                 secure=bool(cookie.get("secure", False)),
                 same_site=_same_site(cookie.get("sameSite")),
+                partition_key=_partition(cookie.get("partitionKey")),
+                cross_site_ancestor=_flag(cookie.get("_crHasCrossSiteAncestor")),
             )
         except (KeyError, TypeError, ValueError):
             return None
@@ -153,6 +167,14 @@ def _text(value: object) -> str:
     return value
 
 
+def _flag(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _partition(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
 def _same_site(value: object) -> SameSite:
     return cast(SameSite, value if value in _SAME_SITE else "Lax")
 
@@ -162,13 +184,13 @@ def site_cookies(
 ) -> tuple[StoredCookie, ...]:
     """Keep the cookies belonging to these hosts; third-party cookies are dropped."""
     wanted = tuple(hosts)
-    kept: dict[tuple[str, str, str], StoredCookie] = {}
+    kept: dict[tuple[str, str, str, str | None], StoredCookie] = {}
     for raw in cookies:
         cookie = StoredCookie.from_browser(raw)
         if cookie is None or cookie.expired(now) or not cookie.name:
             continue
         if any(related(host, cookie.domain) for host in wanted):
-            kept[(cookie.name, cookie.domain, cookie.path)] = cookie
+            kept[(cookie.name, cookie.domain, cookie.path, cookie.partition_key)] = cookie
     return tuple(kept.values())
 
 

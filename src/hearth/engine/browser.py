@@ -145,11 +145,8 @@ class ChromeManager:
         *,
         proxied: bool = False,
         slots: asyncio.Semaphore | None = None,
-        visible: bool = False,
     ) -> None:
         self.settings = settings or BrowserSettings()
-        # Only `hearth unlock` asks for a visible browser: its own instance, in front, on macOS.
-        self._visible = visible
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._profile: Path | None = None
@@ -161,18 +158,11 @@ class ChromeManager:
         self._unsafe = False
         self._idle_task: asyncio.Task[None] | None = None
 
-    @property
-    def pid(self) -> int | None:
-        """The owned Chrome's process ID while it runs (macOS hidden or visible instance)."""
-        return self._pid
-
     async def _launch(self) -> Browser:
         if self._playwright is None:
             await reap_orphans()
             self._playwright = await async_playwright().start()
-        if self._visible and sys.platform != "darwin":
-            raise RuntimeError("A visible hearth window is available on macOS only")
-        if sys.platform != "darwin" or (self.settings.mode == "headless" and not self._visible):
+        if sys.platform != "darwin" or self.settings.mode == "headless":
             executable = None
             if self.settings.chrome_app is not None:
                 selected = discover_chrome(self.settings.chrome_app, None)
@@ -216,12 +206,10 @@ class ChromeManager:
             raise RuntimeError("Chrome not found; install Google Chrome or Playwright Chromium")
         args = hidden_launch_args(self._profile, self.settings, proxied=self._proxied)
         if app.suffix == ".app":
-            # -g -j: launched in the background and hidden. The unlock window's own instance is
-            # launched normally, so macOS activates it; the hidden instance is never touched.
-            hidden = () if self._visible else ("-g", "-j")
             proc = await asyncio.create_subprocess_exec(
                 "/usr/bin/open",
-                *hidden,
+                "-g",
+                "-j",
                 "-n",
                 "-a",
                 str(app),
@@ -399,7 +387,7 @@ class ChromeManager:
                         "url": "about:blank",
                         "browserContextId": next(iter(created)),
                         "newWindow": True,
-                        "background": not self._visible,
+                        "background": True,
                     },
                 )
             return await opened.value

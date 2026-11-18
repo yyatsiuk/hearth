@@ -1,7 +1,8 @@
-"""The unlock flow on fakes: when it refuses, when it waits, and what it stores."""
+"""The unlock flow on fakes: when it refuses, what it stores, and what it says."""
 
 import fcntl
 import os
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -12,10 +13,10 @@ import pytest
 
 from hearth.config import PolicySettings, Settings, paths
 from hearth.models import BlockInfo, Diagnostics, Document, Status
-from hearth.passes import PassStore, StoredCookie
+from hearth.passes import Pass, PassStore, StoredCookie
 from hearth.policy import PolicyGate
 from hearth.policy_files import HostPolicy
-from hearth.unlock import UnlockDeps, Window, unlock, wait_for_pass
+from hearth.unlock import Outcome, UnlockDeps, Window, pass_line, unlock
 
 URL = "https://www.example-forum.com/thread/1"
 SECRET = "unlock-secret"
@@ -35,61 +36,45 @@ def page(status: Status, kind: str | None = None, warnings: tuple[str, ...] = ()
 
 CHECK = page("blocked", "cloudflare_challenge")
 CONTENT = page("ok")
+COPY = page("ok", warnings=("archived_copy",))
 
 
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
+def clearance() -> dict[str, Any]:
+    # As Chrome reports Cloudflare's cookie: partitioned, both halves of the key.
+    return {
+        "name": "cf_clearance",
+        "value": SECRET,
+        "domain": ".example-forum.com",
+        "path": "/",
+        "expires": time.time() + 1800,
+        "httpOnly": True,
+        "secure": True,
+        "sameSite": "None",
+        "partitionKey": "https://example-forum.com",
+        "_crHasCrossSiteAncestor": False,
+    }
 
-    def __call__(self) -> float:
-        return self.now
+
+THIRD_PARTY = {"name": "ad", "value": "x", "domain": ".ads.example", "path": "/", "expires": -1}
 
 
 class FakeWindow:
-    """Plays a page through scripted looks; each look advances the clock one second."""
+    """The person's window: it only ends somehow and then holds some cookies."""
 
-    def __init__(self, looks: list[Document | None], clock: Clock, close_after: int = -1) -> None:
-        self.looks, self.clock, self.close_after = looks, clock, close_after
-        self.count = 0
-        self.cookie_reads = 0
+    def __init__(
+        self, outcome: Outcome = "passed", cookies: list[dict[str, Any]] | None = None
+    ) -> None:
+        self.outcome = outcome
+        self._cookies = [clearance(), THIRD_PARTY] if cookies is None else cookies
+        self.waited: float | None = None
 
-    @property
-    def closed(self) -> bool:
-        return self.count == self.close_after
-
-    @property
-    def final_url(self) -> str:
-        return URL
-
-    async def look(self) -> Document | None:
-        self.clock.now += 1
-        seen = self.looks[min(self.count, len(self.looks) - 1)]
-        self.count += 1
-        return seen
+    async def wait_done(self, timeout_s: float) -> Outcome:
+        self.waited = timeout_s
+        return self.outcome
 
     async def cookies(self) -> list[dict[str, Any]]:
-        self.cookie_reads += 1
-        return [
-            {
-                "name": "cf_clearance",
-                "value": SECRET,
-                "domain": ".example-forum.com",
-                "path": "/",
-                "expires": datetime.now(UTC).timestamp() + 1800,
-                "httpOnly": True,
-                "secure": True,
-                "sameSite": "None",
-            },
-            {"name": "ad", "value": "x", "domain": ".ads.example", "path": "/", "expires": -1},
-        ]
-
-
-@pytest.fixture(autouse=True)
-def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def instant(_: float) -> None:
-        return None
-
-    monkeypatch.setattr("hearth.unlock.asyncio.sleep", instant)
+        assert self.waited is not None, "cookies are read only after the window ended"
+        return self._cookies
 
 
 def gate(**rule: Any) -> PolicyGate:
@@ -115,7 +100,6 @@ class Run:
             read=self.read,
             window=self.open_window,
             say=self.said.append,
-            clock=window.clock if window else Clock(),
         )
 
     async def read(self, url: str) -> Document:
@@ -185,37 +169,43 @@ async def test_a_second_unlock_is_refused_while_one_runs() -> None:
 
 
 async def test_a_passed_check_is_stored_then_read_normally() -> None:
-    clock = Clock()
-    window = FakeWindow([CHECK, CHECK, None, CONTENT, CONTENT], clock)
+    window = FakeWindow()
     run = Run([CHECK, CONTENT], window)
-    assert await run() == 0
+    assert await run(timeout_s=120) == 0
     (made,) = run.store.list()
     assert made.site == "www.example-forum.com"
-    assert [c.name for c in made.cookies] == ["cf_clearance"]  # third-party cookie dropped
-    assert run.read_urls == [URL, URL] and window.count == 5
-    assert "A Chrome window opened on www.example-forum.com" in run.said[0]
-    assert "Status: ok" in run.said[1]
-    assert run.said[2].startswith("Pass stored for www.example-forum.com; it expires ")
+    # The site's own cookie with its partition; the advertiser's cookie is dropped.
+    (cookie,) = made.cookies
+    assert cookie.name == "cf_clearance" and cookie.partition_key == "https://example-forum.com"
+    assert run.read_urls == [URL, URL] and window.waited == 120
+    assert "hearth does not control it" in run.said[0]
+    assert run.said[1] == "The site cleared you; closing the window."
+    assert run.said[2] == "The window left 1 cookie(s) for www.example-forum.com: cf_clearance."
+    assert "Status: ok" in run.said[3]
+    assert run.said[4].startswith("Pass stored for www.example-forum.com; it expires ")
     assert "Body" not in run.text and SECRET not in run.text
 
 
-async def test_a_thin_or_flickering_page_is_not_a_pass() -> None:
-    clock = Clock()
-    thin = page("ok", warnings=("thin_content",))
-    window = FakeWindow([CONTENT, CHECK, thin, thin, CHECK], clock)
-    run = Run([CHECK], window)
-    assert await run(timeout_s=20) == 1
-    assert run.store.list() == () and window.cookie_reads == 0
-    assert run.said[-1].startswith("No pass: the page did not show its content within")
+@pytest.mark.parametrize(
+    ("outcome", "line"),
+    [("closed", None), ("timeout", "The window was still open after 3 min; closing it.")],
+)
+async def test_however_the_window_ended_its_cookies_are_tried(
+    outcome: Outcome, line: str | None
+) -> None:
+    # The person may close the window, or leave it open after passing: the read that
+    # follows says whether the check was passed.
+    run = Run([CHECK, CONTENT], FakeWindow(outcome))
+    assert await run() == 0
+    assert len(run.store.list()) == 1
+    assert (line in run.said) if line else all("closing" not in said for said in run.said[1:])
 
 
-async def test_closing_the_window_stores_nothing() -> None:
-    clock = Clock()
-    window = FakeWindow([CHECK], clock, close_after=3)
-    run = Run([CHECK], window)
+async def test_a_window_that_left_no_cookie_stores_nothing() -> None:
+    run = Run([CHECK], FakeWindow("closed", cookies=[THIRD_PARTY]))
     assert await run() == 1
-    assert run.said[-1] == "No pass: the window was closed. Nothing was stored."
-    assert run.store.list() == ()
+    assert run.said[-1] == "The site set no cookie in that window; nothing stored."
+    assert run.store.list() == () and run.read_urls == [URL]
 
 
 class StaleRun(Run):
@@ -225,27 +215,42 @@ class StaleRun(Run):
         return await super().read(url)
 
 
-async def test_the_reported_pass_is_the_one_just_made() -> None:
-    # An older pass for the parent host also applies; its expiry is not this pass's.
-    run = Run([CHECK, CONTENT], FakeWindow([CONTENT], Clock()))
-    old = StoredCookie("session", "old", "example-forum.com", expires=4e9)
-    run.store.save("example-forum.com", [], [old])
-    assert await run() == 0
-    assert run.said[2].startswith("Pass stored for www.example-forum.com; it expires ")
-    assert "(in 30 min)" in run.said[2]
-
-
 async def test_a_pass_that_fails_in_the_reader_is_reported() -> None:
-    run = StaleRun([CHECK, CHECK], FakeWindow([CONTENT], Clock()))
+    run = StaleRun([CHECK, CHECK], FakeWindow())
     assert await run() == 1
     assert run.said[-1] == "The pass did not work in hearth's reader and was removed."
 
 
-async def test_wait_for_pass_times_out_on_the_clock() -> None:
-    clock = Clock()
-    window = FakeWindow([CHECK], clock)
-    outcome = await wait_for_pass(window, 5, clock)
-    assert outcome == "timeout" and window.count == 5
+async def test_a_copy_read_in_place_of_the_page_is_not_the_page() -> None:
+    # hearth answers a blocked page from an archived copy. That is not "reads fine", before
+    # the window or after it.
+    run = Run([COPY, COPY], FakeWindow())
+    assert await run() == 1
+    assert run.opened == 1 and "nothing to unlock" not in run.text
+    removed = StaleRun([COPY, COPY], FakeWindow())
+    assert await removed() == 1
+    assert removed.said[-1] == "The pass did not work in hearth's reader and was removed."
+
+
+async def test_the_reported_pass_is_the_one_just_made() -> None:
+    # An older pass for the parent host also applies; its date is not this pass's.
+    run = Run([CHECK, CONTENT], FakeWindow())
+    old = StoredCookie("session", "old", "example-forum.com", expires=time.time() + 3600)
+    run.store.save("example-forum.com", [], [old])
+    assert await run() == 0
+    assert run.said[-1].startswith("Pass stored for www.example-forum.com; it expires ")
+    assert "(in 30 min)" in run.said[-1]
+
+
+def test_a_cookie_dated_a_year_ahead_is_not_reported_as_the_pass_lifetime() -> None:
+    # Cloudflare dates cf_clearance a year ahead and honours it for as long as the site's
+    # owner set, 30 minutes by default: "expires in 8760 h" was printed and was wrong.
+    now = time.time()
+    year = Pass("a.example", ("a.example",), now, now, now + 365 * 86400, ())
+    assert "The site decides how long it holds" in pass_line(year, now)
+    assert "8760" not in pass_line(year, now)
+    soon = Pass("a.example", ("a.example",), now, now, now + 1800, ())
+    assert pass_line(soon, now).endswith("(in 30 min).")
 
 
 def test_the_pass_file_is_under_hearth_home(tmp_path: Path) -> None:

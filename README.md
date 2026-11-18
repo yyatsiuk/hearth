@@ -184,12 +184,13 @@ names the command, so your agent can ask you to run it:
 hearth unlock 'https://example.com/article'
 ```
 
-A Chrome window opens on the page. Pass the check there; hearth only watches and never
-clicks. Once the page shows its content, hearth closes the window, keeps the cookies the
-site set as a *pass*, and reads the page the normal way. Later reads of that site carry
-the pass until it expires. Cloudflare remembers a passed check for 30 minutes by default,
-so on many sites a pass is short-lived; when one stops working hearth removes it and says
-to run unlock again. Ctrl-C or closing the window cancels, and nothing is kept.
+An ordinary Chrome window opens on the page; hearth does not control it. Pass the check
+there. The window closes by itself once the site has cleared you (it can take half a
+minute), or close it yourself when the page shows. hearth then keeps the cookies the site
+set as a *pass* and reads the page the normal way. Later reads of that site carry the pass
+for as long as the site honours it: Cloudflare remembers a passed check for 30 minutes by
+default, so on many sites a pass is short-lived, and when one stops working hearth removes
+it and says to run unlock again. Ctrl-C cancels, and nothing is kept.
 
 ```bash
 hearth passes                        # sites with a pass: created, expires, last used
@@ -204,7 +205,7 @@ refuses logins, sites whose policy says not to retry, and pages with nothing to 
 
 - Today it does not solve CAPTCHAs, patch browser fingerprints, spoof the user agent,
   impersonate TLS or rotate proxies. A page behind bot protection is reported as blocked;
-  `hearth unlock` lets you pass a check yourself, once, in hearth's own window.
+  `hearth unlock` lets you pass a check yourself, once, in an ordinary Chrome window.
 - Click, type or accept dialogs on a page.
 - Read anything behind a login. Use your own browser for those pages.
 - Reach private or local network addresses, unless you allow it in config.

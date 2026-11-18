@@ -1,4 +1,4 @@
-"""Which blocked results a person can pass once in hearth's window, and how to say so."""
+"""Which blocked results a person can pass once in the unlock window, and how to say so."""
 
 import shlex
 
@@ -34,7 +34,7 @@ def with_unlock_hint(document: Document, url: str) -> Document:
     if "hearth unlock" in current:
         return document  # already says so (a stale pass)
     hint = (
-        "person can pass this check once in hearth's own Chrome window: ask the user to "
+        "person can pass this check once in a Chrome window hearth opens: ask the user to "
         f"run `{unlock_command(url)}`, then retry once. Do not retry before that."
     )
     # Advice written for one site (Reddit's API credentials) is the lasting fix: it stays

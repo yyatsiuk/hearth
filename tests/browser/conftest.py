@@ -210,7 +210,16 @@ class FixtureHandler(BaseHTTPRequestHandler):
     def _gate(self, path: str) -> None:
         """A check like Cloudflare's: a button stands in for the person passing it."""
         passed = "fixture_clearance=ok" in self.headers.get("Cookie", "")
-        body = (GATE_CONTENT.format(path=path) if passed else GATE_CHECK).encode()
+        check = GATE_CHECK
+        if path.startswith("/gate/auto"):
+            # Presses its own button after a moment, as a person would, but not in a browser
+            # under automation: like a real check, it lets the ordinary window through and
+            # keeps the reader out. No test can press it: that window is not driven.
+            check += (
+                "<script>setTimeout(() => { if (!navigator.webdriver) "
+                "document.querySelector('#pass').click(); }, 400)</script>"
+            )
+        body = (GATE_CONTENT.format(path=path) if passed else check).encode()
         self.send_response(200 if passed else 403)
         if not passed:
             self.send_header("cf-mitigated", "challenge")
