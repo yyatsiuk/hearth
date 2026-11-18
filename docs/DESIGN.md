@@ -772,7 +772,7 @@ another: Stripe's 13 deferred roots and ~120 hidden nodes took ~360 ms sequentia
 ### Distill
 
 Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode="full"`
-skips steps 3 to 5.
+skips steps 3 to 6.
 
 1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
    controls, embeds.

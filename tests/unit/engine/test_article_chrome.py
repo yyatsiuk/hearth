@@ -106,3 +106,11 @@ def test_ticker_with_headlines_and_teasers_does_not_repeat_around_story() -> Non
     ticker = n("div", "", n("ul", "", *items), **{"class": "breaking-news"})
     result = read(ticker, BODY, ticker)
     assert "Headline 1" not in result and result.count(SENTENCE) == 1
+
+
+def test_publisher_metadata_after_the_body_starts_is_read_from_the_outer_document() -> None:
+    root = n(
+        "html", "", n("body", "", n("meta", "", property="og:title", content=TITLE), BODY, FOOTER)
+    )
+    snap = PageSnapshot(URL, URL, root, title=TITLE)
+    assert "Customer service" not in to_markdown(distill(snap).tree, ScrapeOptions())

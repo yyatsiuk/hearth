@@ -39,7 +39,8 @@ def _headlines(node: Node, titles: set[str]) -> Iterator[tuple[Node, ...]]:
 
 
 def _published_titles(root: Node) -> set[str]:
-    # Only the outer document's head identifies this story. Frames have their own titles.
+    # Legacy templates can place metadata directly in the body (Jerusalem Post).
+    # Ignore metadata inside embeds and article content.
     pending = [root]
     while pending:
         node = pending.pop()
@@ -47,7 +48,7 @@ def _published_titles(root: Node) -> set[str]:
             title = node.attrs.get("content", "")
             headline = re.split(r"\s+[|\u2013\u2014-]\s+", title, maxsplit=1)[0]
             return {value for s in (title, headline) if len(value := _title(s)) >= 12}
-        if not node.frame_url and node.tag in {"#document", "html", "head"}:
+        if not node.frame_url and node.tag in {"#document", "html", "head", "body"}:
             pending.extend(reversed(node.children))
     return set()
 
