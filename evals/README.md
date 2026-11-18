@@ -3,6 +3,8 @@
 The eval set decides whether a change is an improvement. The method is in
 `docs/DESIGN.md`, section 11. This file is the reference for case authors.
 
+For head-to-head results, per-page scores, and instructions for adding another reader, see the [four-reader benchmark](reader-comparison/README.md).
+
 ## Case files
 
 `evals/cases/<category>.yaml` holds a list of cases.
