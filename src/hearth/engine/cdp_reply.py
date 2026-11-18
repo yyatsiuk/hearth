@@ -19,5 +19,10 @@ async def send_unwrapped(
     impl = getattr(session, "_impl_obj", None)
     if impl is None:  # test doubles without Playwright's wrapper
         return await session.send(method, params)
-    reply: dict[str, Any] = await impl.send(method=method, params=params, timeout=None)
+    try:
+        # A private call. A changed signature raises here, before anything is sent.
+        pending = impl.send(method=method, params=params, timeout=None)
+    except TypeError:
+        return await session.send(method, params)
+    reply: dict[str, Any] = await pending
     return reply

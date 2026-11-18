@@ -50,6 +50,20 @@ async def test_real_wrapper_copies_the_reply_and_unwrapped_send_does_not() -> No
     assert impl.sent[-1] == ("DOMSnapshot.captureSnapshot", {"computedStyles": []}, None)
 
 
+async def test_changed_private_call_falls_back_to_the_public_one() -> None:
+    # The private signature is not a contract. If an upgrade changes it, a read must still
+    # work through the public call, not fail on every page.
+    class Changed(FakeImpl):
+        async def send(self, message: dict[str, Any]) -> dict[str, Any]:  # type: ignore[override]
+            raise AssertionError("called with a signature it no longer has")
+
+    public = AsyncMock(return_value=REPLY)
+    session = SimpleNamespace(_impl_obj=Changed(REPLY), send=public)
+    reply = await send_unwrapped(session, "DOMSnapshot.captureSnapshot", {})  # type: ignore[arg-type]
+    assert reply is REPLY
+    public.assert_awaited_once_with("DOMSnapshot.captureSnapshot", {})
+
+
 async def test_capture_reads_the_snapshot_without_the_wrapper(monkeypatch) -> None:
     impl = FakeImpl(REPLY)
 
