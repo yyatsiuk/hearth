@@ -1289,10 +1289,25 @@ library/
   nothing read. On the 131 the two stored model files compare as: nothing read, +0.113
   for the first and +0.127 for the second, a difference of +0.015 [+0.005, +0.025]; first
   10 read, +0.010 [+0.001, +0.021]. Up to a tenth of a query's pages were still waiting
-  for another read when this was measured, and 375 queries were not yet collected, read
-  and graded far enough to use, so a third model follows; the table is for the model
-  stored with it. The deep rows assume the pages are read; the next point is what a deep
-  search gets.
+  for another read when this was measured. The deep rows assume the pages are read; what
+  a deep search gets end to end is measured further down.
+- More queries of this kind no longer change the model. Measured 2026-11-18, when 713 of
+  the maintainer's queries were collected, read and graded far enough to use (93 more
+  were not): a third model, trained on 272 public and 498 private queries, against the
+  second on the 215 held out of those 713, which neither model trained on. The formula
+  scores 0.585 there.
+
+  | Search | Second model (stored) | Third model | Third over second |
+  |---|---|---|---|
+  | Nothing read | +0.127 | +0.128 | +0.001 [-0.006, +0.007], better on 84 queries, worse on 105 |
+  | Deep, first 5 read | +0.158 | +0.159 | +0.000 [-0.005, +0.006] |
+  | Deep, first 10 read | +0.181 | +0.178 | -0.003 [-0.008, +0.002] |
+  | Deep, first 10, only the pages back within 10 s | +0.156 | +0.153 | -0.003 [-0.009, +0.003] |
+  | Deep, first 20 read | +0.200 | +0.204 | +0.004 [-0.001, +0.010] |
+
+  No difference is outside its interval, so the second model stays the stored one and
+  the third is not shipped. Collecting more queries of this kind is not the next step
+  towards a better order.
 - Deep search end to end, measured 2026-11-17 with the first model on its held-out
   queries, with fresh reads and the 10 s deadline. Ten pages read at once slow each other
   in one browser: a full read took a median of 13.6 s then, against 6.6 s with three at
