@@ -153,9 +153,21 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     ] = False,
     fallback: Fallback = None,
     first_page: FirstPage = 1,
+    browser_recovery: Annotated[
+        bool | None,
+        typer.Option(
+            "--browser-recovery/--no-browser-recovery",
+            help="Retry a bot challenge in an owned browser (default: config)",
+        ),
+    ] = None,
+    timeout: Annotated[
+        float | None, typer.Option(min=0, max=120, help="Hard read deadline in seconds")
+    ] = None,
 ) -> None:
     """Read a URL as Markdown, or save the complete document with -o."""
     settings = _guard(Settings)
+    if timeout is not None and timeout <= 0:
+        raise typer.BadParameter("timeout must be greater than zero")
     if max_chars is None:
         max_chars = settings.output.default_max_chars
     if urlsplit(url).scheme == "file":
@@ -178,6 +190,8 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
                 screenshots=screenshots,
                 fallback=fallback,
                 first_page=first_page,
+                browser_recovery=browser_recovery,
+                timeout_s=timeout,
             ),
             save_to=str(output) if output else None,
             section=section if output else None,

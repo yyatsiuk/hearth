@@ -1,0 +1,84 @@
+"""Production recovery through the shared engine and its captured artifact."""
+
+import asyncio
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+from mcp.types import CallToolResult
+from tests.support.probe_site import serve
+
+from hearth import mcp_server
+from hearth.config import Settings
+from hearth.daemon.lifecycle import stop_daemon
+from hearth.engine.router import Engine
+from hearth.models import ScrapeOptions
+
+pytestmark = pytest.mark.browser
+
+ARTICLE = (
+    "<main><h1>Recovery fixture</h1><p>The recovered chapter contains the requested "
+    "engineering example.</p><pre><code>result = 42</code></pre>"
+    + "<p>Engineers inspect the request path, measure the response, verify the result, "
+    "and preserve the source document. This local example exercises the complete "
+    "reader with deterministic content and no external dependencies.</p>" * 5 + "</main>"
+)
+CHALLENGE = (
+    "<title>Just a moment...</title><p>Checking your browser</p><script>"
+    "if (!navigator.webdriver) { document.title = 'Recovery fixture'; "
+    "document.body.innerHTML = " + repr(ARTICLE) + "; }</script>"
+)
+
+
+async def test_normal_engine_automatically_recovers_and_returns_its_snapshot():
+    with serve() as origin:
+        origin.html["/article"] = CHALLENGE
+        url = origin.url("/article", host="127.0.0.1")
+        async with Engine(Settings(browser_recovery={"enabled": True})) as engine:
+            before = await engine.scrape(url, ScrapeOptions(fresh=True, browser_recovery=False))
+            assert before.status == "blocked"
+            after = await engine.scrape_with_artifact(url, ScrapeOptions(fresh=True))
+            assert after.document.ok, after.document.model_dump()
+            assert after.document.tier == "browser_recovery"
+            assert "requested engineering example" in after.document.markdown
+            assert "result = 42" in after.document.markdown
+            assert after.snapshot is not None
+            assert after.snapshot.final_url == url
+            cached = await engine.scrape(url)
+            assert cached.cached and cached.tier == "browser_recovery"
+            assert "requested engineering example" in cached.markdown
+
+
+async def test_cli_and_mcp_use_automatic_recovery(monkeypatch):
+
+    # The real subprocess daemon needs a short, isolated Unix-socket path as well.
+    with tempfile.TemporaryDirectory(prefix="hr-", dir="/tmp") as home, serve() as origin:
+        monkeypatch.setenv("HEARTH_HOME", home)
+        (Path(home) / "config.toml").write_text("[browser_recovery]\nenabled = true\n")
+        origin.html["/article"] = CHALLENGE
+        url = origin.url("/article", host="127.0.0.1")
+        try:
+            cli = await asyncio.create_subprocess_exec(
+                "uv",
+                "run",
+                "hearth",
+                "scrape",
+                url,
+                "--fresh",
+                "--json",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await cli.communicate()
+            assert cli.returncode == 0, stderr.decode() + stdout.decode()
+            document = json.loads(stdout)
+            assert document["tier"] == "browser_recovery"
+            assert "requested engineering example" in document["markdown"]
+            reply = await mcp_server.server.call_tool("scrape", {"url": url, "fresh": True})
+            assert isinstance(reply, CallToolResult) and not reply.is_error
+            text = "\n".join(item.text for item in reply.content if item.type == "text")
+            assert "requested engineering example" in text
+            assert "result = 42" in text
+        finally:
+            await stop_daemon()

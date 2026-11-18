@@ -57,6 +57,12 @@ class BrowserSettings(_Section):
     viewport_height: int = 900
 
 
+class BrowserRecoverySettings(_Section):
+    # Opt-in until the larger public development and holdout comparison is accepted.
+    enabled: bool = False
+    timeout_s: float = Field(default=40.0, ge=5, le=90)
+
+
 class SettleSettings(_Section):
     max_s: float = 8.0
     challenge_max_s: float = 15.0
@@ -169,6 +175,7 @@ class Settings(BaseSettings):
     )
 
     browser: BrowserSettings = BrowserSettings()
+    browser_recovery: BrowserRecoverySettings = BrowserRecoverySettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()

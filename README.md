@@ -52,10 +52,10 @@ Beyond single pages:
 - **One daemon for every agent session.** CLI and MCP clients are thin; a single local
   daemon owns the browser, the cache and per-host pacing, so five agents reading at once
   share one Chrome and never hammer the same site.
-- **A real browser, not a disguised one.** Headless Chrome is refused by most protected
-  sites; the same Chrome run normally (but hidden) reads many of them. Page reads spoof
-  nothing: the user agent is real and the automation flag stays on. (Search is different:
-  SearXNG asks each engine with a browser's identity, as metasearch engines do.)
+- **Real Chrome with optional recovery.** Ordinary page reads use Chrome with its
+  automation flag on. An opt-in recovery tier retries detected bot challenges in a
+  separate owned browser with automation markers disabled. It remains off by default
+  pending broader evaluation; see [browser recovery](docs/BROWSER_RECOVERY.md).
 - **Output sized for a context window.** Results are capped (30,000 characters by
   default), truncation is announced with the offset to continue from, and large reads can
   go straight to a file.
@@ -204,9 +204,12 @@ refuses logins, sites whose policy says not to retry, and pages with nothing to 
 
 ## What hearth will not do
 
-- Today it does not solve CAPTCHAs, patch browser fingerprints, spoof the user agent,
-  impersonate TLS or rotate proxies. A page behind bot protection is reported as blocked;
-  `hearth unlock` lets you pass a check yourself, once, in an ordinary Chrome window.
+- Today it does not solve CAPTCHAs, override the user agent, impersonate TLS or rotate
+  proxies. The ordinary browser announces automation; an
+  opt-in [browser recovery tier](docs/BROWSER_RECOVERY.md) retries bot challenges in an
+  owned Chrome with its automation markers disabled. Use `scrape --browser-recovery`
+  or enable it in config; pages it cannot recover remain blocked.
+  `hearth unlock` lets you pass a remaining check yourself in an ordinary Chrome window.
 - Click, type or accept dialogs on a page.
 - Read anything behind a login. Use your own browser for those pages.
 - Reach private or local network addresses, unless you allow it in config.

@@ -64,9 +64,10 @@ copyleft package, an import of one or a home-directory path in a tracked file.
    tampering with `navigator.webdriver`, TLS impersonation, proxy rotation. The owner
    lifted that ban on 2026-11-17: he wants hearth to read pages behind bot protection, as
    other open-source readers do. Such work is allowed when a task asks for it.
-   Today's reader does none of it. It launches real Chrome that identifies itself as
-   automated, and a page it cannot read is classified and reported as blocked
-   (`docs/DESIGN.md` sections 4 and 5). Two things hold whatever the reader can do: a host
+   The ordinary reader launches real Chrome that identifies itself as automated.
+   An opt-in browser recovery tier changes automation markers in a separate owned
+   browser after a detected challenge (`docs/BROWSER_RECOVERY.md`). Two things hold
+   whatever the reader can do: a host
    with a rule in the machine policy keeps every restriction of that rule, and a wall is
    never returned as content.
    **Video transcripts.** Platforms withhold captions from automated browsers (YouTube

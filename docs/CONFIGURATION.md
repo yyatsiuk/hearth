@@ -22,6 +22,10 @@ idle_close_s = 0              # close the owned Chrome when the last operation e
 viewport_width = 1280
 viewport_height = 900
 
+[browser_recovery]
+enabled = false              # retry bot challenges in an owned background Chrome
+timeout_s = 40               # attempt budget; cleanup uses the outer request reserve
+
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
 

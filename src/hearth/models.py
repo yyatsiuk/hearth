@@ -21,7 +21,7 @@ Status = Literal[
     "error",
 ]
 ContentType = Literal["html", "pdf", "text", "json", "xml", "adapter", "video", "office"]
-Tier = Literal["cache", "adapter", "video", "direct", "browser", "fallback"]
+Tier = Literal["cache", "adapter", "video", "direct", "browser", "browser_recovery", "fallback"]
 Mode = Literal["main", "full"]
 TimeRange = Literal["day", "week", "month", "year"]
 
@@ -37,14 +37,21 @@ class ScrapeOptions(Frozen):
     fresh: bool = False
     max_age_s: int | None = Field(default=None, ge=0)
     wait_for: str | None = None
-    timeout_s: float = Field(default=30.0, gt=0, le=120)
+    # None preserves a 30-second ordinary read with bounded recovery extensions.
+    # An explicit value remains a hard cap, including an explicit 30 seconds.
+    timeout_s: float | None = Field(default=None, gt=0, le=120)
     include_links: bool = True
     include_images: bool = False
     # Save the page top and its visuals as PNG files for agents that can view images.
     screenshots: bool = False
     fallback: bool | None = None
+    browser_recovery: bool | None = None
     # PDF only: the 1-based page to start reading at; long PDFs are read a window at a time.
     first_page: int = Field(default=1, ge=1)
+
+    @property
+    def budget_s(self) -> float:
+        return self.timeout_s if self.timeout_s is not None else 30.0
 
 
 class BlockInfo(Frozen):
