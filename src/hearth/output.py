@@ -1,7 +1,9 @@
 """Agent-facing rendering, lossless paging and confined file output."""
 
+import hashlib
 import json
 import os
+import re
 import secrets
 import tempfile
 from collections import Counter
@@ -20,7 +22,7 @@ from hearth.document_output import (
     render_header,
     render_outline_document,
 )
-from hearth.models import CrawlResult, Document
+from hearth.models import CrawlResult, Document, MapReport
 from hearth.paging import _slice
 from hearth.search_output import render_batch_search, render_search
 from hearth.sections import section_document
@@ -45,6 +47,7 @@ __all__ = [
     "render_search",
     "resolve_output",
     "save_document",
+    "save_map",
     "save_section",
     "write_confined",
     "write_index",
@@ -72,13 +75,42 @@ def _map_groups(urls: Sequence[str]) -> list[tuple[str, int]]:
     return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
 
 
-def render_map(urls: Sequence[str], saved: str | None = None) -> str:
+def _map_heading(urls: Sequence[str], report: MapReport | None) -> list[str]:
+    if report is None:
+        return [f"{len(urls)} URLs"]
+    head = f"{report.total:,} URLs"
+    if report.scope != "/":
+        head += f", {report.in_scope:,} under {_line(report.scope)} (listed first)"
+    if report.total > len(urls):
+        head += f"; the first {len(urls):,} are listed (raise limit for more)"
+    lines = [head]
+    if report.notes:
+        lines += ["", "Discovery notes:", *(f"- {_line(note)}" for note in report.notes)]
+    return lines
+
+
+def save_map(urls: Sequence[str], root: str) -> str:
+    """Write a map's URL list under hearth's output folder; the name is the list's hash."""
+    host = re.sub(r"[^a-z0-9.-]+", "-", (urlsplit(root).hostname or "site").lower())[:60]
+    content = "\n".join(urls) + "\n"
+    digest = hashlib.sha256(content.encode()).hexdigest()[:12]
+    target = paths().out_dir / f"map-{host}-{digest}.txt"
+    return write_confined(target, content, (paths().out_dir,), overwrite=True)
+
+
+def render_map(
+    urls: Sequence[str], saved: str | None = None, *, report: MapReport | None = None
+) -> str:
     opening, closing = _delimiters("URLs")
+    heading = _map_heading(urls, report)
     if saved is None and len(urls) <= MAP_INLINE:
-        return f"{len(urls)} URLs\n{opening}\n" + "\n".join(urls) + f"\n{closing}"
+        return "\n".join(heading) + f"\n{opening}\n" + "\n".join(urls) + f"\n{closing}"
     groups = _map_groups(urls)
-    lines = [f"{len(urls)} URLs" + (f", all saved to {_line(saved)}" if saved else "")]
-    lines += ["", f"By section ({len(groups)} sections, largest first):"]
+    if saved and report is not None and report.total > len(urls):
+        heading[0] += f", saved to {_line(saved)}"
+    elif saved:
+        heading[0] += f", all saved to {_line(saved)}"
+    lines = [*heading, "", f"By section ({len(groups)} sections, largest first):"]
     lines += [f"- {_line(path)}  {count}" for path, count in groups[:MAP_GROUPS]]
     if len(groups) > MAP_GROUPS:
         lines.append(f"- … {len(groups) - MAP_GROUPS} more sections")
