@@ -11,7 +11,14 @@ from pydantic import Field, field_validator, model_validator
 
 from hearth.changes.models import Target
 from hearth.config import Settings
-from hearth.models import BrowserChoice, CrawlOptions, Frozen, ScrapeOptions, SearchOptions
+from hearth.models import (
+    BrowserChoice,
+    CrawlOptions,
+    Document,
+    Frozen,
+    ScrapeOptions,
+    SearchOptions,
+)
 from hearth.output import OutputPathError, allowed_roots, preflight_output
 from hearth.policy_files import PolicyIdentity
 
@@ -136,6 +143,37 @@ class ChangesRequest(ClientRequest):
 
     target: Target
     since: date
+
+
+class EvidenceReadRequest(ClientRequest):
+    """`/v1/evidence-read`: an `evidence` call's page reads, one deadline for all of them.
+
+    A new endpoint with its own models (2026-11-19); a client started before it composes
+    the call from `/v1/search` and one-page `/v1/batch` reads, which are unchanged.
+    """
+
+    # The results in rank order; the first `pages` distinct pages are read, and the next
+    # result takes the slot of one that turns out to be another result's page.
+    urls: tuple[Annotated[str, Field(min_length=1, max_length=8192)], ...] = Field(
+        min_length=1, max_length=10
+    )
+    pages: int = Field(default=5, ge=1, le=5)
+    # Wall clock from when the daemon received the call, queue time included.
+    wait_s: float = Field(default=6, ge=1, le=30)
+
+
+class EvidencePage(Frozen):
+    url: str
+    # None: a copy of another result's page (`copy_of`, its index), or not read.
+    document: Document | None = None
+    copy_of: int | None = None
+    # When its reading was in hand, from the start of the call.
+    read_ms: int | None = None
+
+
+class EvidenceRead(Frozen):
+    pages: tuple[EvidencePage, ...]
+    elapsed_ms: int
 
 
 class Health(Frozen):

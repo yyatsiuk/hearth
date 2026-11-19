@@ -25,6 +25,7 @@ from hearth.daemon.batch import batch_scrape
 from hearth.daemon.build import build_id
 from hearth.daemon.documents import AdmittedEngine
 from hearth.daemon.engine_factory import create_engine
+from hearth.daemon.evidence import register as register_evidence
 from hearth.daemon.jobs import JobFailed, Jobs
 from hearth.daemon.logging import configure_logging, log_request
 from hearth.daemon.schemas import (
@@ -170,6 +171,8 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         # setup on the browser lock, past the client's 1 s limit (2026-11-18 load runs).
         leased = not native and request.url.path != "/v1/health"
         started = time.monotonic()
+        # An evidence call's deadline counts from here, queue time included (evidence.py).
+        request.state.received = asyncio.get_running_loop().time()
         service.active_requests += 1
         status = "error"
         try:
@@ -265,6 +268,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
 def _register_reads(app: FastAPI, service: Service) -> None:
     settings = service.settings
     register_browser(app, service.connected)
+    register_evidence(app, service.engine, service.gate)
 
     @app.post("/v1/scrape")
     async def scrape(body: ScrapeRequest, request: Request) -> Document:

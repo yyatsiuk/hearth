@@ -16,6 +16,8 @@ from hearth.daemon.schemas import (
     BatchSearchRequest,
     ChangesRequest,
     CrawlRequest,
+    EvidenceRead,
+    EvidenceReadRequest,
     MapRequest,
     ScrapeRequest,
     SearchRequest,
@@ -100,6 +102,9 @@ class ServiceClient:
         return TypeAdapter(tuple[Document, ...]).validate_python(
             await self.request("POST", "/v1/batch", request)
         )
+
+    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
+        return EvidenceRead.model_validate(await self.request("POST", "/v1/evidence-read", request))
 
     async def search(self, request: SearchRequest) -> SearchResponse:
         return SearchResponse.model_validate(await self.request("POST", "/v1/search", request))
