@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from types import MappingProxyType
@@ -26,6 +28,9 @@ PDF_CAP = 50 * 1024 * 1024
 TEXT_CAP = 5 * 1024 * 1024
 PUBLIC_HTML_ACCEPT = "text/html, application/xhtml+xml"
 PUBLIC_HTML_CAP = 512 * 1024
+# Block detection over a large body runs in a worker thread: on the 39 MB npm document for
+# vite it took 3.1 s (measured 2026-11-18), which stalled the daemon's event loop.
+DETECT_INLINE_BYTES = 1024 * 1024
 ResourceKind = Literal["pdf", "html", "text", "json", "xml", "binary"]
 
 
@@ -282,7 +287,8 @@ class DirectClient:
                         datetime.now(UTC),
                         render_reusable=self._public_html and _may_render_response(response, body),
                     )
-                verdict = detect(
+                judge = partial(
+                    detect,
                     raw.status,
                     raw.headers,
                     raw.final_url,
@@ -292,6 +298,9 @@ class DirectClient:
                     not in {"pdf", "binary"}
                     else "",
                     "",
+                )
+                verdict = (
+                    await asyncio.to_thread(judge) if len(body) > DETECT_INLINE_BYTES else judge()
                 )
                 feedback.record(
                     "blocked" if raw.status in {401, 403, 406, 429} else verdict.status,

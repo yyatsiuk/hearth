@@ -1,0 +1,132 @@
+"""Join registry versions with GitHub release notes into a report; pure functions."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time
+
+from hearth.changes.models import ChangesReport, NotesStatus, Release, Target
+from hearth.changes.versions import numbers, same_version, split_tag, tag_version
+from hearth.engine.changes.registry import Package, Published
+from hearth.engine.changes.releases import GitHubRelease
+
+
+@dataclass(frozen=True, slots=True)
+class Notes:
+    """What the GitHub side produced for a report."""
+
+    status: NotesStatus
+    releases: tuple[GitHubRelease, ...] = ()
+    detail: str | None = None
+    # The oldest release read when paging stopped before reaching `since`.
+    read_back_to: datetime | None = None
+
+
+def start_of(since: date) -> datetime:
+    return datetime.combine(since, time.min, UTC)
+
+
+def _match(version: str, package: str, releases: tuple[GitHubRelease, ...]) -> GitHubRelease | None:
+    # The tag first; some projects tag `release-2.0` and title the release `v2.0.0`.
+    for by_name in (False, True):
+        for release in releases:
+            tagged = tag_version(release.name if by_name else release.tag, package)
+            if tagged is not None and same_version(tagged, version):
+                return release
+    return None
+
+
+def registry_report(
+    target: Target,
+    since: date,
+    package: Package,
+    notes: Notes,
+    *,
+    sources: tuple[str, ...],
+    repository: str | None,
+    fetched_at: datetime,
+) -> ChangesReport:
+    current = next((p for p in package.versions if p.version == package.current), None)
+    include_pre = current is not None and current.prerelease
+    recent = [p for p in package.versions if p.published >= start_of(since)]
+    kept = [p for p in recent if not p.yanked and (include_pre or not p.prerelease)]
+    return ChangesReport(
+        target=target,
+        since=since,
+        fetched_at=fetched_at,
+        current=package.current,
+        current_published=current.published if current else None,
+        releases=tuple(_release(p, target.name, notes.releases) for p in kept),
+        prereleases_included=include_pre,
+        skipped_prereleases=sum(1 for p in recent if p.prerelease and not p.yanked)
+        * (not include_pre),
+        skipped_yanked=sum(1 for p in recent if p.yanked),
+        sources=sources,
+        repository=repository,
+        notes_status=notes.status,
+        notes_detail=notes.detail,
+        changelog=package.changelog,
+        github_read_back_to=notes.read_back_to,
+    )
+
+
+def _release(published: Published, package: str, releases: tuple[GitHubRelease, ...]) -> Release:
+    found = _match(published.version, package, releases)
+    return Release(
+        version=published.version,
+        published=published.published,
+        tag=found.tag if found else None,
+        notes=(found.notes or None) if found else None,
+        url=found.url if found else None,
+        prerelease=published.prerelease,
+        deprecated=published.deprecated,
+    )
+
+
+def _current(releases: tuple[GitHubRelease, ...]) -> GitHubRelease | None:
+    """The highest stable version; tags with a package prefix belong to sibling packages."""
+    stable = [r for r in releases if not r.prerelease]
+    own = [r for r in stable if (split := split_tag(r.tag)) is not None and not split[0]]
+    pool = own or stable
+    if pool:
+        return max(pool, key=lambda r: (numbers(r.tag), r.published))
+    # No stable release was read: the newest pre-release is what the project ships.
+    return max(releases, key=lambda r: r.published) if releases else None
+
+
+def github_report(
+    target: Target, since: date, notes: Notes, *, sources: tuple[str, ...], fetched_at: datetime
+) -> ChangesReport:
+    current = _current(notes.releases)
+    include_pre = current is not None and current.prerelease
+    recent = sorted(
+        (r for r in notes.releases if r.published >= start_of(since)),
+        key=lambda r: r.published,
+        reverse=True,
+    )
+    kept = [r for r in recent if include_pre or not r.prerelease]
+    return ChangesReport(
+        target=target,
+        since=since,
+        fetched_at=fetched_at,
+        current=current.tag if current else None,
+        current_published=current.published if current else None,
+        releases=tuple(
+            Release(
+                version=r.tag,
+                published=r.published,
+                tag=r.tag,
+                notes=r.notes or None,
+                url=r.url,
+                prerelease=r.prerelease,
+            )
+            for r in kept
+        ),
+        prereleases_included=include_pre,
+        skipped_prereleases=0 if include_pre else len(recent) - len(kept),
+        sources=sources,
+        repository=f"https://github.com/{target.name}",
+        notes_status=notes.status,
+        notes_detail=notes.detail,
+        github_read_back_to=notes.read_back_to,
+    )
