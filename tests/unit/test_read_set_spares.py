@@ -120,6 +120,26 @@ async def test_a_page_whose_plain_request_is_on_its_way_gets_no_spare_until_it_f
     assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "-"]
 
 
+async def test_a_page_whose_plain_request_is_still_on_its_way_gets_a_spare_later() -> None:
+    names = urls(5)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=0.05),
+            names[1]: Script(render_s=None, plain_s=5.0),  # its plain request never answers
+            names[2]: Script(render_s=0.05),
+            names[3]: Script(render_s=0.05),
+            names[4]: Script(),
+        }
+    )
+    later = EvidenceSparesSettings(after_s=0.1, pending_after_s=0.3, extra=3, keep_first=0)
+    began = time.monotonic()
+    pages = await call(engine, names, spares=later).read()
+    # No spare at 0.1 s; at 0.3 s one beside it, read at 0.35 s, and the call returns.
+    assert 0.3 <= time.monotonic() - began < 0.5
+    assert engine.started == names[:4]
+    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "-"]
+
+
 async def test_a_page_with_a_plain_reading_in_hand_gets_no_spare_and_stands_in_at_the_return() -> (
     None
 ):

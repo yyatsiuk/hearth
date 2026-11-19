@@ -12,7 +12,8 @@ The results below the first `pages` are spares ([evidence_spares]). A read that 
 without a usable reading gives its place to the next result, and a page with neither a
 reading nor a passing plain reading `after_s` after its read began gets the next result read
 beside it, once its plain request has ended without one or when it is not asked over plain
-HTTP. The call returns once it holds `pages` readings, or when nothing is left
+HTTP; a page whose plain request is still on its way gets one at `pending_after_s`. The
+call returns once it holds `pages` readings, or when nothing is left
 running; a page still being read then is given up and reads as not read in time. It never
 waits past its deadline, counted on the wall clock from when the call began, queue time
 included. Then, or when the caller goes away, every read still running is cancelled.
@@ -228,7 +229,7 @@ class ReadSet:
         while self._running() < cap and self._held() + self._running() < self._slots:
             if not self._start_next():
                 return
-        if not self._spares.after_s or self._held() >= self._slots:
+        if self._held() >= self._slots:
             return  # with enough readings in hand the call waits only for results it keeps
         kept = self._kept()
         for page in self._pages:
@@ -238,15 +239,20 @@ class ReadSet:
                 page.spared = True
 
     def _slow(self, page: _Page, now: float) -> bool:
-        """A page whose render alone can still answer for it, and has not yet.
+        return (due := self._due(page)) is not None and now >= due
 
-        A plain request still on its way is waited for: on one documentation host, where
-        plain requests queue behind each other, spares beside such pages displaced three
-        gold pages of 48 (site questions, 2026-11-19).
+    def _due(self, page: _Page) -> float | None:
+        """When a page with nothing in hand may get a spare beside it.
+
+        `after_s` into its read once no plain reading can come; a plain request still on its
+        way is waited for until `pending_after_s`. On one documentation host, where plain
+        requests queue behind each other, spares beside such pages at `after_s` displaced
+        three gold pages of 48 (site questions, 2026-11-19).
         """
-        if not page.running or page.spared or page.offered is not None or not page.no_plain:
-            return False
-        return page.started_at is not None and now - page.started_at >= self._spares.after_s
+        if not page.running or page.spared or page.offered is not None or page.started_at is None:
+            return None
+        wait = self._spares.after_s if page.no_plain else self._spares.pending_after_s
+        return page.started_at + wait if wait else None
 
     def _held(self) -> int:
         return sum(page.read for page in self._pages)
@@ -257,15 +263,12 @@ class ReadSet:
     def _wake(self, now: float) -> float:
         """The next moment the call has something to decide without a read ending."""
         wake = self._prefer_until if now < self._prefer_until else self.deadline
-        if self._spares.after_s:
-            kept = self._kept()
-            for page in self._pages:
-                if page.running and not page.spared and page.no_plain:
-                    due = (page.started_at or now) + self._spares.after_s
-                    # A page already due that got no spare (the caps) is looked at again
-                    # when a read ends.
-                    if page.index not in kept and due > now:
-                        wake = min(wake, due)
+        kept = self._kept()
+        for page in self._pages:
+            # A page already due that got no spare (the caps) is looked at again when a read
+            # ends or a plain request answers.
+            if page.index not in kept and (due := self._due(page)) is not None and due > now:
+                wake = min(wake, due)
         return min(wake, self.deadline)
 
     def _start_next(self) -> bool:

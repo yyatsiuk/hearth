@@ -123,23 +123,31 @@ class EvidenceSparesSettings(_Section):
     """The results below an `evidence` call's first `pages` (docs/DESIGN.md section 10).
 
     A read that ends without a usable reading gives its place to the next result, and a page
-    with nothing in hand after `after_s` gets the next result read beside it as a spare; the
-    call returns once it holds `pages` readings. Its own section, not fields of `[evidence]`:
+    with nothing in hand after `after_s` and no plain reading to come gets the next result
+    read beside it as a spare; the call returns once it holds `pages` readings. Only a client
+    that says it quotes every reading gets spares (`daemon/schemas.SPARES_HEADER`); a call
+    without it reads the first `pages`, as before. Its own section, not fields of `[evidence]`:
     a process started before a field existed rejects it in a section it knows and ignores a
     section it does not know (AGENTS.md traps). Not part of the policy fingerprint: it
     decides which results an evidence call reads, under the same host admission and pacing.
     """
 
-    # A page still without a reading or a passing plain reading this long after its read
-    # began gets a spare beside it; 0 starts no spares (failed pages are still replaced).
+    # A page still without a reading this long after its read began, and with no plain
+    # reading to come (refused, thin, not asked), gets a spare beside it; 0 starts none
+    # beside such pages (failed pages are still replaced).
     after_s: float = Field(default=1.5, ge=0, le=30)
+    # A page still without a reading this long after its read began, with its plain request
+    # still on its way, gets a spare beside it too; 0 waits for such a page.
+    pending_after_s: float = Field(default=3.0, ge=0, le=30)
     # Reads beyond `pages` running at once in one call.
     running: int = Field(default=2, ge=0, le=5)
     # Results started beyond `pages` in one call; 0 reads only the first `pages`, as before.
     extra: int = Field(default=3, ge=0, le=9)
     # The first this many results are never given up before the deadline while their read
-    # runs, and get no spare.
-    keep_first: int = Field(default=0, ge=0, le=5)
+    # runs, and get no spare. 2 against 0, side by side (2026-11-19): as many answers and
+    # first results, as many gold pages read as main on the site questions (0 read three
+    # fewer in the first round), 0.1 s slower at the median (docs/DESIGN.md section 10).
+    keep_first: int = Field(default=2, ge=0, le=5)
 
 
 class AdBlockingSettings(_Section):
