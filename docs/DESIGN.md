@@ -2733,12 +2733,14 @@ same host that are not, under the host's own concurrency and spacing, which are 
 Without this, on the site questions below, plain readings queued behind renders of their own
 call and arrived at a median of 2.86 s, 99 of 220 after 3 s; with it, at 1.27 s, 16 of 239. A
 host HTTP first already trusts is read as today: plain first, the browser if that fails. A
-render back within the preference window (`[evidence] prefer_render_s`, 3 s from when the
+render back within the preference window (`[evidence] prefer_render_s`, 1 s from when the
 call began) is the page's reading. After the window, a plain reading that passed the checks
 stands in at once for a page still rendering, and that render is stopped. The call
 returns as soon as every page has its reading: a render, a reading the ladder makes without
 one (a file, a site API, the cache, a trusted host), or a stand-in. A page with neither keeps
-rendering to the deadline; then whatever is still running is cancelled. When the caller
+rendering to the deadline; then whatever is still running is cancelled. Since spare reads
+(below), a page with nothing in hand gets the next result read beside it, and the call also
+returns once it holds `pages` readings, giving up what still runs. When the caller
 goes away (its connection closes), the same happens at once. Nothing of a call runs on
 after it returns: the losing reading of each page is cancelled, no HTTP-first comparison or
 spot check follows an evidence read (a trusted host's served read is counted; a due spot
@@ -2830,8 +2832,9 @@ read answered by a plain stand-in (67%) against 117 of 265 (44%). The 3 s run he
 4.01 s at the median where the round above took 4.37 s: run-to-run noise on this machine is
 of that size. A 4 s window ends every call that has all its readings early at 4 s instead of
 3 s, so it cannot help the median; in the stand-in study it changed the share of stand-ins
-from 38% to 31%. The window stays at 3 s: 2 s did not reach the 3.5 s target either, and it
-answers two pages in three from plain HTTP instead of fewer than half.
+from 38% to 31%. The window stayed at 3 s: 2 s did not reach the 3.5 s target either, and it
+answers two pages in three from plain HTTP instead of fewer than half. It is 1 s since spare
+reads (below), measured with them.
 
 *A call right after another.* The shipped code on the 48 site questions again, back to back
 against ten seconds of quiet before each question (two cold homes, the order rotating by
@@ -2839,6 +2842,159 @@ site): 3.12 s against 3.09 s at the median (p90 4.54 and 4.47 s), the gold page 
 and the answer in the reply for 38 in both, readings in hand at a median of 1.34 and 1.25 s.
 In both daemons no call had work left a second after its reply (96 calls; at the reply, up
 to five pages per call were still closing).
+
+**Spare reads** (`[evidence_spares]`, `read_set.py`; 2026-11-19). The daemon was sent ten
+results and read the first `pages`. A page whose read failed early (blocked, an error, not
+found) left its slot empty for the rest of the call while five more results waited, and a
+call waited for the render of a page with no passing plain reading, which came back readable
+in 13 of the 25 such calls above. The results below the first `pages` are now spares:
+
+- A read that ends without a usable reading gives its place to the next result at once.
+- A page with nothing in hand gets the next result read beside it: `after_s` (1.5 s) into
+  its read once no plain reading can come for it (its plain request ended without a passing
+  reading, or the page is not asked over plain HTTP: `StandIn.declined`), and
+  `pending_after_s` (3 s) into it while its plain request is still on its way.
+- At most `running` (2) reads beyond `pages` run at once, at most `extra` (3) results beyond
+  `pages` are started in a call (copies of a result do not count), and nothing is started
+  with less than 1.5 s left, as for a copy's slot.
+- The call returns once it holds `pages` readings: before the window, renders and readings
+  made without a render; after it, plain readings too. The plain readings in hand then stand
+  in rather than being given up. A page still being read is stopped and reads as not read in
+  time (`timeout` in the receipt, with the suggestion to read it on its own), like a page the
+  deadline ends. Without enough readings the call returns when nothing is left running, or
+  at its deadline.
+- The first `keep_first` (2) results are never given up while their read runs and get no
+  spare: the call waits for them until their read ends or the deadline comes, and starts no
+  more spares while it waits only for them.
+- Spares are reads like any other: host admission, two at a time per host, pacing and the
+  urgent plain request apply to them.
+
+Every result up to the last one started carries a document in the reply, its reading or the
+unread placeholder, so documents still pair with results by position. The client quotes
+every reading it receives (`evidence.render(..., page_limit=)`; the offline answers eval
+still renders five) and says so with the header `X-Hearth-Evidence-Spares: 1`. A call
+without the header, from a client of the day before, which renders the first five readings
+and would lose a page given up for a spare past the fifth result, reads the first `pages`
+only, as before.
+
+*Measured* (2026-11-19). General questions: the 59 `accept2` captures, each question's
+stored search response replayed (no search), the reply rendered by the arm's own client at
+2,000 and 4,000 characters and tested with the answers eval's `present`; every arm its own
+cold home and daemon, every call a fresh client process, the arm order rotating from
+question to question, 6 s wait. Read phase: the client's `read_results`, timed in the client.
+Pages read: readings with status `ok`, the spares' included. Peak Chrome pages: page targets
+of the arm's Chrome, sampled every 50 ms during the call. Site questions: the 48 questions
+above, replayed with `site_evidence.py run --replay`, the six of a site back to back, the arm
+order rotating from site to site. The old arm is main's code.
+
+The first version started a spare beside any page with neither a reading nor a passing plain
+reading at 1.5 s, a plain request still on its way included. Rule (a) returns once `pages`
+readings are in hand, whichever results they are; rule (b) never gives up the first two:
+
+| Round | Arm | Read phase median (mean, p90) | Pages read a call (past the fifth, in all) | First result read | Answer at 2,000 / 4,000 | Peak Chrome pages |
+|---|---|---|---|---|---|---|
+| first version | old | 3.91 s (4.35, 5.80) | 4.41 (0) | 57 | 49 / 54 | 5 |
+| first version | (a) | 3.09 s (3.46, 4.46) | 5.15 (59) | 55 | 49 / 54 | 7 |
+| first version | (b) | 3.18 s (3.88, 5.81) | 5.08 (50) | 55 | 48 / 54 | 7 |
+| spare only once no plain reading can come | old | 4.01 s (4.21, 5.78) | 4.53 (0) | 57 | 49 / 54 | 5 |
+| spare only once no plain reading can come | (a) | 3.09 s (3.61, 5.78) | 4.90 (40) | 55 | 50 / 53 | 7 |
+| spare only once no plain reading can come | (b) | 3.23 s (3.89, 5.79) | 4.86 (33) | 56 | 50 / 54 | 7 |
+
+| Round | Arm | Gold page read | Answer in the reply | Median s (mean, p90) | Pages read, of pages started |
+|---|---|---|---|---|---|
+| first version | old | 43 | 40 | 3.16 (3.41, 4.78) | 238 of 239 |
+| first version | (a) | 40 | 40 | 3.18 (3.40, 4.27) | 269 of 329 |
+| first version | (b) | 42 | 39 | 3.17 (3.58, 5.82) | 266 of 310 |
+| spare only once no plain reading can come | old | 43 | 40 | 3.12 (3.44, 5.30) | 235 of 240 |
+| spare only once no plain reading can come | (a) | 38 | 39 | 3.17 (3.89, 5.84) | 210 of 248 |
+| spare only once no plain reading can come | (b) | 43 | 40 | 3.15 (3.49, 4.99) | 238 of 242 |
+
+On one documentation host, five plain requests queue behind each other: in the first
+version the spares' plain readings filled calls before the gold page's own, which came after
+1.5 s (40 gold pages against 43). Only a page whose plain reading cannot come now gets a
+spare at `after_s`. In the second site round arm (a) lost five gold pages, four on one site
+whose pages stopped answering arm (a)'s daemon for six questions (no spare was started in
+those calls; every page ran to the deadline), so that round does not separate the rules on
+the site set; rule (b) matched main there on every count. On general questions the two rules
+read as many answers and first results; rule (a) was 0.09 to 0.14 s faster at the median.
+In main's reads the first results rule (a) gave up came 4.0 to 5.1 s into the call, or never
+(blocked, failed). Rule (b) is kept (`keep_first = 2`): it returns the page most likely to
+answer whenever it comes before the deadline, and it was the one that held the site counts.
+
+`after_s` 1.0, 1.5 and 2.0 under rule (a), the second round: 3.08, 3.09 and 3.15 s at the
+median, 4.85, 4.90 and 4.90 pages, the answer at 2,000 / 4,000 for 49 / 54, 50 / 53 and
+49 / 53, the first result read in 55, 55 and 54; 1.5 s is kept.
+
+Rendering every reading the daemon returned against the readings up to the fifth usable one
+and against the first five documents (a client of the day before), on the second round's
+stored readings: rule (a) 50 / 53, 50 / 53 and 48 / 53 answers at 2,000 / 4,000; rule (b)
+50 / 54, 50 / 54 and 48 / 54. The client renders every reading.
+
+*The later spare and the window* (third round, rule (b), the same method; the window is
+`[evidence] prefer_render_s`, and in every arm but the first two the spares are as kept):
+
+| Arm | Read phase median (mean, p90) | Pages read a call (past the fifth, in all) | Of them plain stand-ins | First result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|---|---|
+| old (main) | 3.75 s (4.20, 5.78) | 4.51 (0) | 169 of 266, 64% | 57 | 49 / 54 |
+| no spare for a page with a plain request on its way, window 3 s | 3.41 s (3.98, 5.79) | 4.85 (30) | 201 of 286, 70% | 56 | 49 / 54 |
+| window 3 s | 3.15 s (3.79, 5.79) | 4.88 (32) | 201 of 288, 70% | 56 | 51 / 54 |
+| window 2 s | 3.21 s (3.47, 5.79) | 4.85 (36) | 246 of 286, 86% | 56 | 50 / 54 |
+| window 1 s | 2.50 s (2.99, 5.79) | 4.90 (31) | 264 of 289, 91% | 56 | 51 / 54 |
+| window 0.5 s | 2.59 s (2.99, 5.79) | 4.88 (30) | 265 of 288, 92% | 56 | 51 / 54 |
+
+| Site questions, third round | Gold page read | Answer in the reply | Median s (mean, p90) | Pages read, of pages started |
+|---|---|---|---|---|
+| old (main) | 43 | 40 | 3.17 (3.44, 4.46) | 238 of 239 |
+| window 3 s | 43 | 40 | 3.14 (3.45, 5.28) | 239 of 248 |
+| window 1 s | 43 | 40 | 2.30 (2.61, 4.20) | 240 of 248 |
+| window 0.5 s | 43 | 39 | 2.28 (2.65, 4.37) | 241 of 246 |
+
+The later spare (`pending_after_s`, 3 s) took 0.26 s off the median at the 3 s window and
+is kept. The window is now 1 s (`prefer_render_s = 1`): against 3 s it is 0.65 s faster at
+the median on general questions and 0.84 s on site questions, with as many answers, first
+results and gold pages read. It answers nine pages in ten from plain HTTP instead of seven:
+the stand-in study above found such readings hold a median 0.991 of the rendered page's text,
+17 of 196 under 0.9, and those are in the reply now where a render would have been. 0.5 s
+was no faster and lost one site answer. The 90th percentile stays at the deadline in every
+arm: a first or second result with nothing in hand is waited for (rule (b)), and some pages
+have neither reading in six seconds.
+
+What this costs: in the third round the arms with spares started 343 to 352 reads for 59
+general calls against five a call for main (up to eight in one call), had up to seven Chrome
+pages open at once against five (five or fewer in the median call), and returned 42 to 59
+pages a round as not read in time (given up at the reply or ended by the deadline) against
+11.
+Spares queue per host like any read. Work of a call still ending a second after its reply
+(pages closing; the daemon's check) was found for main in 1 of 59 general calls in each of
+the first two rounds and in none of the third or of the site rounds. For the arms with
+spares: 0 to 2 of 59 general calls per arm (5 in 10 arm-rounds), on the site set 3 and 4 of
+48 with the first version, none in the second round, and 1 of 48 with the 1 s window in the
+third.
+
+*Starting Chrome beside the search, measured and not adopted.* Chrome closes
+`browser.idle_close_s` after its last work, and a call after that pays its launch. A
+`/v1/warm` request, sent by the client beside its search and answered at once while a
+background task launched Chrome under the browser lease (with a launch lock of its own, so
+the search's lease did not wait for the launch), was built and measured: two cold homes, one
+asking for the warm-up and one not, Chrome closing 3 s after its last work, before every call
+a wait until that home's Chrome had closed, then one question of the 59 with its stored
+response returned after the search time stored with it (one leased daemon request first, as
+the real search takes the lease), 12 questions asked in both homes, the order alternating.
+
+| Window | Arm | Read phase median (mean, max) | Pages read a call | Rendered a call |
+|---|---|---|---|---|
+| 3 s | without | 3.04 s (3.43, 5.78) | 4.92 | 1.75 |
+| 3 s | with the warm-up | 3.05 s (3.53, 5.79) | 5.00 | 1.58 |
+| 1 s | without | 1.78 s (2.39, 5.79) | 4.92 | 0.17 |
+| 1 s | with the warm-up | 2.23 s (2.62, 5.81) | 4.92 | 0.17 |
+
+Per question, with the warm-up minus without: at 3 s a median of +0.00 s (faster in 2, slower
+in 1); at 1 s a median of -0.14 s, faster in 7 by 0.03 to 0.41 s and slower in 2 by 2.3 and
+2.4 s, two questions where that arm's daemon started spares and waited for them while the
+other arm's pages all stood in without one. Every warm-up began a launch and answered in
+under 2 ms. At the 3 s window the plain readings standing in at 3 s hide the launch; at 1 s a
+call renders 0.17 pages and a cold Chrome rarely holds it. The help was not shown, so the
+warm-up is not in this change.
 
 ### Mac installation
 

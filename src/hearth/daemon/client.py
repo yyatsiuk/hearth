@@ -12,6 +12,7 @@ from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import (
+    SPARES_HEADER,
     BatchRequest,
     BatchSearchRequest,
     ChangesRequest,
@@ -56,9 +57,15 @@ class ServiceClient:
     ) -> None:
         await self._http.aclose()
 
-    async def request(self, method: str, endpoint: str, body: Frozen | None = None) -> object:
+    async def request(
+        self,
+        method: str,
+        endpoint: str,
+        body: Frozen | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> object:
         try:
-            response = await self._request_with_retry(method, endpoint, body)
+            response = await self._request_with_retry(method, endpoint, body, headers or {})
             if response.is_error:
                 raise ServiceError(
                     f"Daemon request failed ({response.status_code}): {response.text[:1000]}"
@@ -71,7 +78,7 @@ class ServiceClient:
             raise DaemonUnavailable(f"Daemon connection failed: {type(exc).__name__}") from exc
 
     async def _request_with_retry(
-        self, method: str, endpoint: str, body: Frozen | None
+        self, method: str, endpoint: str, body: Frozen | None, headers: dict[str, str]
     ) -> httpx.Response:
         payload = body.model_dump(mode="json") if body else None
         for attempt in range(2):
@@ -83,7 +90,7 @@ class ServiceClient:
                     method,
                     endpoint,
                     json=payload,
-                    headers={"X-Hearth-Policy": expected},
+                    headers={**headers, "X-Hearth-Policy": expected},
                 )
                 if response.headers.get("X-Hearth-Policy-Mismatch") == "1" and not attempt:
                     continue  # Explicit refusal happened before any side effect; safe to retry.
@@ -104,7 +111,11 @@ class ServiceClient:
         )
 
     async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
-        return EvidenceRead.model_validate(await self.request("POST", "/v1/evidence-read", request))
+        # This client quotes every reading it receives, past the first `pages` too.
+        reply = await self.request(
+            "POST", "/v1/evidence-read", request, headers={SPARES_HEADER: "1"}
+        )
+        return EvidenceRead.model_validate(reply)
 
     async def search(self, request: SearchRequest) -> SearchResponse:
         return SearchResponse.model_validate(await self.request("POST", "/v1/search", request))

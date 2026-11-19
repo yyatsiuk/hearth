@@ -190,9 +190,17 @@ class _Pack:
 
 
 def render(
-    response: SearchResponse, documents: Sequence[Document], question: str, max_chars: int
+    response: SearchResponse,
+    documents: Sequence[Document],
+    question: str,
+    max_chars: int,
+    *,
+    page_limit: int = 5,
 ) -> str:
-    docs = documents[: min(5, len(response.results))]
+    """The reply from the readings of the first `page_limit` results, `documents[i]` of
+    `response.results[i]`. A capture may hold readings of all ten results; an evidence
+    call's spares can read past the fifth, and the client then raises the limit to them."""
+    docs = documents[: min(page_limit, len(response.results))]
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
     items = sources(response, docs, limit)

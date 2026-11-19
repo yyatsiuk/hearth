@@ -93,6 +93,12 @@ class PlainRead:
     reason: str  # why the read goes to the browser; empty when it may be served
 
 
+def _declined() -> None:
+    """An evidence call's page read without a plain reading to stand in (read_set.py)."""
+    if (slot := standing_in.get()) is not None:
+        slot.declined()
+
+
 def comparable(document: Document, url: str) -> bool:
     """A browser reading worth comparing with: the live page itself, read in full."""
     warnings = set(document.diagnostics.warnings)
@@ -202,12 +208,14 @@ class HTTPFirst:
     ) -> R:
         """The page: over plain HTTP for a trusted host when it passes, else `browser()`."""
         if not await self.eligible(url, options):
+            _declined()
             return await browser()
         if (await self.store.get(url)).trusted:
             plain = await self._plain(url, options, deadline)
             if plain.document is not None:
                 await self._served(url, options, plain.document)
                 return served(plain.document, plain.raw)
+            _declined()
             result = await browser()
             # The browser read what HTTP could not: this host's pages are not reliably plain.
             # Running out of the request's own time says nothing about the host.

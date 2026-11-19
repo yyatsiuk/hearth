@@ -35,11 +35,15 @@ class Slot:
     def __init__(self, deadline: float) -> None:
         self.deadline = deadline
         self.offers: list[str] = []
+        self.declines = 0  # told that no passing plain reading will come
         self.call_needs_it = asyncio.Event()
         self.tracked: list[asyncio.Future[Any]] = []
 
     def offer(self, final_url: str) -> None:
         self.offers.append(final_url)
+
+    def declined(self) -> None:
+        self.declines += 1
 
     async def needed(self) -> None:
         await self.call_needs_it.wait()
@@ -99,7 +103,7 @@ async def test_a_render_not_back_when_the_call_needs_the_page_is_answered_by_its
     assert site.requests == [HOST + "/slow"] and slot.offers == [HOST + "/slow"]
     assert document.ok and document.tier == "direct"
     assert document.meta["html_source"] == "http_stand_in" and _method(document) == "plain HTTP"
-    assert "promotes the standby" in document.markdown
+    assert "promotes the standby" in document.markdown and slot.declines == 0
     # The render was given up and its page closed; the call can see that work end.
     assert "render cancelled" in site.events and "page closed" in site.events
     assert len(slot.tracked) == 1 and slot.tracked[0].done()
@@ -139,6 +143,22 @@ async def test_without_a_passing_plain_reading_the_render_keeps_its_time(
         document, took = await read(engine, slot, "/walled")
     assert document.tier == "browser" and took >= 0.4
     assert site.requests == [HOST + "/walled"] and not slot.offers
+    # The call learns at once that only the render can answer: it may read a spare beside it.
+    assert slot.declines == 1
+
+
+async def test_a_page_not_asked_over_plain_http_is_declined_before_its_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = Site(monkeypatch)
+    site.delay = 0.2
+    declined_while_rendering: list[bool] = []
+    async with Engine(Settings(http_first={"enabled": False}), gate=SchemeGate()) as engine:
+        slot = Slot(asyncio.get_running_loop().time() + 5)
+        slot.declined = lambda: declined_while_rendering.append(not site.renders)  # type: ignore[method-assign]
+        document, _ = await read(engine, slot, "/rendered-only")
+    assert document.tier == "browser" and site.requests == []
+    assert declined_while_rendering == [True]
 
 
 async def test_the_deadline_ends_a_page_with_neither_reading(

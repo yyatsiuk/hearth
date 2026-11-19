@@ -41,7 +41,14 @@ timeout_s = 5                # the plain request; a slower answer goes to the br
 after_s = 8                  # Chrome still busy after this: also ask over HTTP (0 = off)
 
 [evidence]
-prefer_render_s = 3          # an evidence page rendered by then is read so; after, plain HTTP stands in
+prefer_render_s = 1          # an evidence page rendered by then is read so; after, plain HTTP stands in
+
+[evidence_spares]
+after_s = 1.5                # a page with no plain reading to come gets the next result read beside it (0 = never)
+pending_after_s = 3          # the same for a page whose plain request is still on its way (0 = never)
+running = 2                  # reads beyond `pages` running at once in one call
+extra = 3                    # results started beyond `pages` in one call (0 = only the first pages)
+keep_first = 2               # the first results that are never given up while their read runs
 
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
@@ -249,7 +256,7 @@ unknown field in `[http_first]`.
 `evidence` reads its pages in one daemon call with one deadline, `wait_s` on the wall clock
 from when the daemon received the call, time spent queued included. Each page is a glance
 (no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is also asked over
-plain HTTP at once. `[evidence] prefer_render_s` (default 3) is the preference window: a
+plain HTTP at once. `[evidence] prefer_render_s` (default 1) is the preference window: a
 render back by then is the page's reading; after it, a plain reading that passed HTTP
 first's checks stands in for a page still rendering. The call returns as soon as every page
 has a reading; a page with neither keeps rendering until the deadline. A stand-in says `plain HTTP` on its source line (`meta.html_source =
@@ -259,6 +266,26 @@ trusted host's plain reading) is cached as usual. When the deadline comes or the
 away, every read of the call is cancelled. `[http_first] enabled = false` renders every page.
 The section is not part of the policy fingerprint, and a process started before it existed
 ignores it. Measurements in [DESIGN.md](DESIGN.md) section 10, Evidence for a question.
+
+The results below the first `pages` (the client sends up to ten) are spares,
+`[evidence_spares]`. A read that ends without a usable reading (blocked, an error, not found)
+gives its place to the next result at once. A page with nothing in hand gets the next result
+read beside it: `after_s` into its read once no plain reading can come for it (its plain
+request was refused or too thin, or the page is not asked over plain HTTP), and
+`pending_after_s` into it while its plain request is still on its way. At most `running`
+such reads run beside the pages at once, at most `extra` results beyond `pages` are started in
+one call (copies of a result do not count), and nothing is started with less than 1.5 s
+left. The call returns as soon as it holds `pages` readings: before the preference window,
+renders and readings made without a render; after it, plain stand-ins too. A page still being
+read then is stopped and reads as not read in time, with the suggestion to read it on its
+own. The first `keep_first` results are never given up that way and get no spare: the call
+waits for them until their read ends or the deadline comes. Spares are admitted, paced and
+limited to two at a time per host like every other read. `extra = 0` reads only the first
+`pages`, as before; with `after_s = 0` and `pending_after_s = 0` failed pages are still
+replaced but no spare is started beside a slow one. An MCP session started before this
+release reads the first `pages` only, as before: its client quotes only the first five
+readings and does not ask for spares. The section is not part of the policy fingerprint, and
+a process started before it existed ignores it.
 
 ## Ad and tracker hosts
 

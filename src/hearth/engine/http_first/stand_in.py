@@ -61,9 +61,12 @@ async def race[P: Plain](
                 return offered
             done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
             waiting -= done
-            if plain in done and (answer := plain.result()).document is not None:
-                offered = answer
-                slot.offer(answer.document.final_url)
+            if plain in done:
+                if (answer := plain.result()).document is not None:
+                    offered = answer
+                    slot.offer(answer.document.final_url)
+                else:
+                    slot.declined()
         return None
     finally:
         needed.cancel()

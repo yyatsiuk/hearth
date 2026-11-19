@@ -86,6 +86,10 @@ class StandIn(Protocol):
     def offer(self, final_url: str) -> None:
         """A passing plain reading of the page is in hand; it landed on `final_url`."""
 
+    def declined(self) -> None:
+        """No passing plain reading will come: the plain request ended without one, or the
+        page is not asked over plain HTTP."""
+
     async def needed(self) -> None:
         """Returns when a passing plain reading may stand in for the render."""
 

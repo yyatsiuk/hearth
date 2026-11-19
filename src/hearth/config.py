@@ -113,10 +113,42 @@ class EvidenceSettings(_Section):
     """
 
     # A glance render back this long after the call began is the page's reading. After it, a
-    # plain HTTP reading that passed the checks stands in for a page still rendering. 2 s
-    # against 3 s on 59 questions (2026-11-19): 3.69 s against 4.01 s at the median, as many
-    # pages, but 67% of them plain readings against 44% (docs/DESIGN.md section 10).
-    prefer_render_s: float = Field(default=3.0, ge=0, le=30)
+    # plain HTTP reading that passed the checks stands in for a page still rendering. With
+    # spare reads, 1 s against 3 s side by side (2026-11-19): 2.50 s against 3.15 s at the
+    # median on 59 general questions and 2.30 s against 3.14 s on 48 site questions, as many
+    # answers and gold pages, 91% of pages read plain against 70% (docs/DESIGN.md section 10).
+    prefer_render_s: float = Field(default=1.0, ge=0, le=30)
+
+
+class EvidenceSparesSettings(_Section):
+    """The results below an `evidence` call's first `pages` (docs/DESIGN.md section 10).
+
+    A read that ends without a usable reading gives its place to the next result, and a page
+    with nothing in hand after `after_s` and no plain reading to come gets the next result
+    read beside it as a spare; the call returns once it holds `pages` readings. Only a client
+    that says it quotes every reading gets spares (`daemon/schemas.SPARES_HEADER`); a call
+    without it reads the first `pages`, as before. Its own section, not fields of `[evidence]`:
+    a process started before a field existed rejects it in a section it knows and ignores a
+    section it does not know (AGENTS.md traps). Not part of the policy fingerprint: it
+    decides which results an evidence call reads, under the same host admission and pacing.
+    """
+
+    # A page still without a reading this long after its read began, and with no plain
+    # reading to come (refused, thin, not asked), gets a spare beside it; 0 starts none
+    # beside such pages (failed pages are still replaced).
+    after_s: float = Field(default=1.5, ge=0, le=30)
+    # A page still without a reading this long after its read began, with its plain request
+    # still on its way, gets a spare beside it too; 0 waits for such a page.
+    pending_after_s: float = Field(default=3.0, ge=0, le=30)
+    # Reads beyond `pages` running at once in one call.
+    running: int = Field(default=2, ge=0, le=5)
+    # Results started beyond `pages` in one call; 0 reads only the first `pages`, as before.
+    extra: int = Field(default=3, ge=0, le=9)
+    # The first this many results are never given up before the deadline while their read
+    # runs, and get no spare. 2 against 0, side by side (2026-11-19): as many answers and
+    # first results, as many gold pages read as main on the site questions (0 read three
+    # fewer in the first round), 0.1 s slower at the median (docs/DESIGN.md section 10).
+    keep_first: int = Field(default=2, ge=0, le=5)
 
 
 class AdBlockingSettings(_Section):
@@ -291,6 +323,7 @@ class Settings(BaseSettings):
     http_first: HTTPFirstSettings = HTTPFirstSettings()
     http_rescue: HTTPRescueSettings = HTTPRescueSettings()
     evidence: EvidenceSettings = EvidenceSettings()
+    evidence_spares: EvidenceSparesSettings = EvidenceSparesSettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
