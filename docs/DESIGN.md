@@ -120,7 +120,7 @@ Each row is a decision with the alternative it beat and the evidence.
 | 3 | **Real Google Chrome, headed and hidden in the background; ordinary reads announce automation** | Headless Chromium | Measured on 24 protected or JavaScript-heavy pages: headless Chrome was refused on 22; headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true. The separately enabled browser-recovery tier changes automation markers after a challenge; see Browser recovery below. |
 | 4 | Capture a `PageSnapshot` through CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node, covers shadow DOM and iframes, and took 42 ms (0.76 MB) on a long docs page. Layout is what separates content from chrome on sites with no semantic class names. |
 | 5 | Own distiller and Markdown emitter over the snapshot tree | trafilatura / readability + a generic HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists (Firecrawl's approach) miss utility-class sites. Owning both steps is what lets the eval drive quality. |
-| 6 | Wait for content quiescence, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed 0.1 s returned 197 of 1,286 words on a forum thread; `networkidle` hung for 45 s on two of twelve pages. Text-length stability adapts: static pages finish in under half a second. |
+| 6 | Wait for content quiescence, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed 0.1 s returned 197 of 1,286 words on a forum thread; `networkidle` hung for 45 s on two of twelve pages. Text-length stability adapts: static pages finish in under half a second. Amended 2026-11-18: the 2.5 s allowed for the load event is spent once per read, not again after the scroll pass; a page that never finishes loading paid it twice. Skipping the scroll pass on pages that look static, and ending the load wait when nothing still loading can change the text, were measured and not adopted (section 5, Settle). |
 | 7 | Route by content type: PDFs and text never go through the HTML path | One browser path for everything | 44% of the old stack's failing URLs were PDFs. |
 | 8 | Adapters for Hacker News, Stack Exchange, GitHub, npm, PyPI and Reddit | Scraping their HTML | Each offers a supported endpoint that returns the whole page as data. Stack Overflow and npm serve a challenge to an automated browser, and PyPI starts to after a few visits; their APIs are the front door. Reddit refuses anonymous clients on every route, including its `.json` views, so its adapter uses the OAuth API with the user's own app credentials and reports `blocked` without them. |
 | 9 | SQLite cache | Redis | No server to run. The old search cache hit 0.16% of the time and froze empty results for three days; here failures are never cached and every result reports its age. |
@@ -758,7 +758,13 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 250 ms while loading or 100 ms once complete.
 
 - Settled when the length is unchanged within 1% for three samples and either
-  `readyState` is `complete` or 2.5 s have passed. Hard cap 8 s.
+  `readyState` is `complete` or 2.5 s have passed since settling began. Hard cap 8 s.
+  The 2.5 s is spent once per read: the wait after the scroll pass counts from the same
+  start instead of granting a second one. `readyState` stays `interactive` until every
+  image, font and frame has loaded, so one stuck request holds it: on
+  `article-pg-startupideas` a 1x1 tracking pixel from a host that never answered kept a
+  7,212-word static essay waiting 2.6 s before the scroll pass and, because that wait
+  restarted, 2.6 s after it, while the twelve scroll steps took 0.2 s.
 - A visible main region containing only navigation, breadcrumbs or punctuation stays
   pending within that cap. Readable headings and Unicode prose keep the short static
   path. This prevents a stable SPA shell from being captured before its article arrives.
@@ -804,6 +810,40 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 reads to order its results) keeps the stability rule with both waits cut to 2 s, skips the
 scroll pass, and is not written to the page cache, so a later scrape reads the whole page.
 It can hold less than the page: what loads only on scrolling is missing.
+
+**Where the time goes** (2026-11-18, 74 HTML eval cases read live with per-sample
+tracing). Before the scroll pass, 42 pages had stable text but were not yet `complete`;
+waiting for the load event took them a median of 0.53 s, and six never reached it within
+the grace (`article-pg-startupideas` and five ad-heavy news and blog pages). On the 31
+pages the scroll pass left unchanged it took a median of 0.33 s (steps 0.12 s, final wait
+0.11 s); on the 35 where it set off requests or growth, a median of 1.9 s, nearly all in
+the final wait and mostly for third-party ad and analytics requests.
+
+Counting the load grace once per read was then checked on 71 pages read live with the old
+and new code alternately. It changed one: `article-pg-startupideas`, whose scroll pass went
+from 2.72 s to 0.32 s and whole read from 6.3 s to 4.1 s. On the five other pages that
+never finished loading, requests set off by the scroll held the final wait to its budget
+under both versions. Across the 71, the paired median change was 3 ms in settling and 0 ms
+in the scroll pass; no case lost recall or structure, and word counts differed only where
+repeated reads of one version differ too (a metered paywall, a comment widget, a donation
+footer).
+
+Skipping the scroll pass on pages that look static was measured and not built. With no
+scroll listener on the window or document, no frame, shadow root, reveal candidate or
+lazy image with alt text, and no live `IntersectionObserver` (counted with DevTools'
+`queryObjects`), 8 of the 74 pages qualified. On seven the pass takes 0.18-0.75 s once
+the grace is counted once; on `math-distill-momentum` the pass and its final wait
+collected 3,704 more characters, figure text built from data fetched during the pass.
+Counting observers alone took a median of 0.1 s and up to 4.4 s on ad-heavy pages.
+
+Ending the load wait early when nothing still loading can change the text was built and
+removed. The page can say so: no script, stylesheet or frame request in flight, no child
+frames, every image still loading already sized, no `load`, `pageshow` or
+`readystatechange` handler registered (DevTools' listener list). But the only two traced
+pages whose load waited on nothing but images and fonts, `article-pg-startupideas` and
+`article-fowler-microservices`, both register a `readystatechange` handler, and rendering
+when `readyState` turns `complete` is an established pattern, so the rule could not fire
+safely on either.
 
 `Diagnostics` records `navigation_ms`, `settle_ms` (initial quiescence), `scroll_ms`
 (including reveal tracking and final quiescence), `snapshot_ms`, and `extraction_ms`.

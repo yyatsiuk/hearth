@@ -20,6 +20,8 @@ class Sample:
     is_interstitial: bool
     elapsed: float
     is_pending: bool = False
+    # Seconds since the read began settling; the load grace is spent once per read.
+    settling: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,14 @@ class SettleResult:
     scroll_ms: int = 0
 
 
+def is_ready(sample: Sample) -> bool:
+    """Whether the page's own loading no longer stands between it and a stable read."""
+    # Counted from the start of settling: the wait after the scroll pass used to start its
+    # own 2.5 s, which a page that never loads (article-pg-startupideas) then spent twice.
+    settling = sample.elapsed if sample.settling is None else sample.settling
+    return sample.ready_state == "complete" or settling >= 2.5
+
+
 def advance(state: SettleState, sample: Sample, settings: SettleSettings) -> SettleState:
     stable = (
         state.stable + 1
@@ -47,11 +57,10 @@ def advance(state: SettleState, sample: Sample, settings: SettleSettings) -> Set
         else 1
     )
     cap = settings.challenge_max_s if sample.is_interstitial else settings.max_s
-    ready = sample.ready_state == "complete" or sample.elapsed >= 2.5
     done = sample.elapsed >= cap or (
         not sample.is_interstitial
         and not sample.is_pending
-        and ready
+        and is_ready(sample)
         and stable >= settings.stable_samples
     )
     return SettleState(sample.length, stable, done)
@@ -140,11 +149,14 @@ async def _quiesce(
     wait_for_code: bool = False,
     activity: ScrollActivity | None = None,
     before_scroll: bool = False,
+    origin: float | None = None,
 ) -> None:
     start = time.monotonic()
+    # When the read began settling; the load grace counts from there (see is_ready).
+    origin = start if origin is None else origin
     state = SettleState()
     # One fewer stable sample suffices on either side of a scroll pass, never both unobserved:
-    # - before it, for a loaded page that will be scrolled, because the final quiescence
+    # - before it, for a page past its load wait that will be scrolled, because the final quiescence
     #   repeats the window and holds 600 ms after any growth the pass causes;
     # - after it, when the whole pass was inert (no request, text or height change, or
     #   placeholder section), so the page has already been still since the pre-scroll sample.
@@ -159,23 +171,22 @@ async def _quiesce(
             or (wait_for_code and data.get("pendingCode", False))
             or scroll_pending
         )
-        state = advance(
-            state,
-            Sample(
-                data["length"],
-                data["ready"],
-                data["challenge"],
-                time.monotonic() - start,
-                is_pending=pending,
-            ),
-            settings,
+        now = time.monotonic()
+        sample = Sample(
+            data["length"],
+            data["ready"],
+            data["challenge"],
+            now - start,
+            is_pending=pending,
+            settling=now - origin,
         )
+        state = advance(state, sample, settings)
         # Empty shells get a brief grace; explicit loading indicators use the full bounded wait.
         if not data["length"] and time.monotonic() - start < min(2.5, settings.max_s):
             state = SettleState(state.length, state.stable, False)
         elif (
             state.stable >= early
-            and data["ready"] == "complete"
+            and is_ready(sample)
             and not data["challenge"]
             and not pending
             and (
@@ -254,14 +265,16 @@ async def settle(
         # What the page shows once it is still: no scroll pass for what loads further down.
         await _quiesce(page, glance_settings(settings), deadline, before_scroll=True)
         return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
-    await _quiesce(page, settings, deadline, before_scroll=True)
+    origin = time.monotonic()
+    await _quiesce(page, settings, deadline, before_scroll=True, origin=origin)
     taller = await page.evaluate("() => document.documentElement.scrollHeight > innerHeight")
     if not taller:
         return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
     scroll_start = time.monotonic()
     before = await page.evaluate(_SAMPLE)
     with ScrollActivity(page, before["length"], before["height"]) as activity:
-        return await _scroll(page, settings, deadline, mode, start, scroll_start, activity)
+        scrolled = await _scroll(page, settings, deadline, mode, scroll_start, activity, origin)
+    return replace(scrolled, elapsed_ms=int((time.monotonic() - start) * 1000))
 
 
 async def _scroll(
@@ -269,10 +282,11 @@ async def _scroll(
     settings: SettleSettings,
     deadline: float,
     mode: Mode,
-    start: float,
     scroll_start: float,
     activity: ScrollActivity,
+    origin: float,
 ) -> SettleResult:
+    """The scroll pass; its result counts only the pass, and `settle` adds the time before."""
     virtual = await page.evaluate(_VIRTUAL_STREAM)
     scroll_seconds = settings.virtual_scroll_max_s if virtual else settings.scroll_max_s
     steps = settings.virtual_scroll_max_steps if virtual else settings.scroll_max_steps
@@ -308,18 +322,26 @@ async def _scroll(
             )
             if bottom:
                 break
-        await _quiesce(page, settings, scroll_deadline, wait_for_code=True, activity=activity)
+        await _quiesce(
+            page,
+            settings,
+            scroll_deadline,
+            wait_for_code=True,
+            activity=activity,
+            origin=origin,
+        )
         await tracker.observe(deadline)
         # A delayed infinite-scroll response can extend the page during final quiescence.
         bottom = bottom and await page.evaluate(
             "() => scrollY + innerHeight >= document.documentElement.scrollHeight"
         )
         await page.evaluate("window.scrollTo({top: 0, left: 0, behavior: 'instant'})")
+        scroll_ms = int((time.monotonic() - scroll_start) * 1000)
         return SettleResult(
-            int((time.monotonic() - start) * 1000),
+            scroll_ms,
             tracker.visible,
             replace(tracker.articles, truncated=True)
             if virtual and not bottom
             else tracker.articles,
-            int((time.monotonic() - scroll_start) * 1000),
+            scroll_ms,
         )
