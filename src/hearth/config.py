@@ -87,6 +87,11 @@ class HTTPFirstSettings(_Section):
     # Every Nth HTTP read of a trusted host is also read in the browser and compared.
     spot_check_every: int = Field(default=10, ge=1, le=1000)
     timeout_s: float = Field(default=5, ge=1, le=30)
+    # A browser read still running this long after it began also asks the page over plain
+    # HTTP; if Chrome then runs out of time, that reading is the reply. 0 turns it off.
+    # On 2026-11-18, 15% of successful browser reads took over 20 s, and 58% of timed-out
+    # pages passed the plain checks (docs/DESIGN.md section 5, HTTP first, Rescue).
+    rescue_after_s: float = Field(default=8, ge=0, le=120)
 
 
 class ConnectedBrowserSettings(_Section):

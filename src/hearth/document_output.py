@@ -54,6 +54,12 @@ _WARNING_NOTES = {
         "Open copy: the page {original_state}, so this is an open-access copy of the same "
         "work ({identifier}{version}). Its text may differ from the publisher's version."
     ),
+    # A rescue is the page's markup, not what Chrome would have shown (docs/DESIGN.md 5).
+    "browser_timeout": (
+        "Chrome did not finish this page in time. This is its HTML read over plain HTTP, "
+        "not rendered: content that scripts draw may be missing. Call again with fresh=true "
+        "to try Chrome again."
+    ),
 }
 _COPY_VERSIONS = {
     "submittedVersion": ", the submitted manuscript",
@@ -227,7 +233,8 @@ _PLAIN_HTTP_NOTE = (
 
 
 def _source(doc: Document) -> str:
-    if doc.meta.get("html_source") == "http_first":
+    # HTTP first, or a rescue of a browser read that ran out of time.
+    if doc.meta.get("html_source") in {"http_first", "http_rescue"}:
         return "plain HTTP"
     credits = doc.meta.get("credits_used", "")
     if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():

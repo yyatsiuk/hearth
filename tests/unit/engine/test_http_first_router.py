@@ -9,6 +9,7 @@ from hearth.config import Settings
 from hearth.document_output import render_header
 from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
+from hearth.engine.browser import _finish_cleanup
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first import client as client_module
 from hearth.engine.http_first.agreement import agreement
@@ -61,26 +62,55 @@ class Site:
     ) -> None:
         self.requests: list[str] = []
         self.renders: list[str] = []
+        self.events: list[str] = []  # both sides in the order they happened
+        self.asked = asyncio.Event()  # set when the first plain request arrives
         self.browser_html = ARTICLE
         self.serve = serve or (lambda _: httpx.Response(200, html=ARTICLE))
         self.gate: asyncio.Event | None = None
+        self.delay = 0.0  # the browser read takes this long
+        self.hold: asyncio.Event | None = None  # and then hangs until this is set
+        self.fail: BaseException | None = None  # and then raises this
+        self.result: Document | None = None  # or returns this instead of the article
 
         async def receive(transport: RoutedTransport, request: httpx.Request) -> httpx.Response:
             self.requests.append(str(request.url))
+            self.events.append("plain")
+            self.asked.set()
             assert request.headers["user-agent"].startswith("hearth/")
             assert "cookie" not in request.headers
-            if self.gate is not None:
-                await self.gate.wait()
+            try:
+                if self.gate is not None:
+                    await self.gate.wait()
+            except asyncio.CancelledError:
+                self.events.append("plain cancelled")
+                raise
             return self.serve(request)
 
         async def browser(
             engine: Engine, url: str, options: ScrapeOptions, deadline: float, **_: object
         ) -> ScrapeResult:
             self.renders.append(url)
-            return ScrapeResult(browser_document(url, self.browser_html))
+            self.events.append("render")
+            try:
+                await asyncio.sleep(self.delay)
+                if self.hold is not None:
+                    await self.hold.wait()
+            except asyncio.CancelledError:
+                self.events.append("render cancelled")
+                # A real read closes its page here, shielded from further cancellation.
+                await _finish_cleanup(self._close_page())
+                raise
+            if self.fail is not None:
+                raise self.fail
+            self.events.append("rendered")
+            return ScrapeResult(self.result or browser_document(url, self.browser_html))
 
         monkeypatch.setattr(RoutedTransport, "handle_async_request", receive)
         monkeypatch.setattr(Engine, "_browser_scrape", browser)
+
+    async def _close_page(self) -> None:
+        await asyncio.sleep(0.05)
+        self.events.append("page closed")
 
 
 async def read(engine: Engine, path: str, options: ScrapeOptions | None = None) -> Document:
@@ -376,7 +406,9 @@ async def test_the_header_says_the_page_was_read_over_plain_http(
 
 def test_the_setting_is_not_part_of_the_policy_fingerprint() -> None:
     # A running session must keep its daemon when the section is switched (AGENTS.md traps).
-    switched = Settings(http_first={"enabled": True, "agreements": 5, "timeout_s": 3})
+    switched = Settings(
+        http_first={"enabled": True, "agreements": 5, "timeout_s": 3, "rescue_after_s": 0}
+    )
     assert switched.policy_hash == Settings().policy_hash
     assert "http_first" not in Settings().policy_inputs()
 
