@@ -21,6 +21,9 @@ log = logging.getLogger(__name__)
 # rescue's plain response may arrive: what follows the ladder (the copy and fallback checks,
 # the cache write, the daemon's reply) must still finish inside the caller's limit.
 MARGIN_S = 0.5
+# A read with a short limit of its own asks sooner, at this share of its time: host pacing
+# alone can take 1.5 s, and the plain answer must be in hand before the browser is given up.
+EARLY_SHARE = 0.4
 SOURCE = "http_rescue"
 WARNING = "browser_timeout"
 
@@ -30,6 +33,15 @@ class Plain(Protocol):
 
     @property
     def document(self) -> Document | None: ...
+
+
+def start_after(after_s: float, time_left: float) -> float:
+    """Seconds into a browser read at which its plain request starts.
+
+    `after_s` for an ordinary read (8 s of 30); sooner when the read has less time, as the
+    reads of an `evidence` call have, so that a short limit still ends with a page.
+    """
+    return min(after_s, max(0.0, time_left) * EARLY_SHARE)
 
 
 def timed_out(exc: BaseException) -> bool:

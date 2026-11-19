@@ -12,7 +12,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 from hearth.config import Settings
 from hearth.document_output import render_header
 from hearth.engine import Engine
-from hearth.engine.http_first.rescue import MARGIN_S
+from hearth.engine.http_first.rescue import MARGIN_S, start_after
 from hearth.models import Document, ScrapeOptions
 from hearth.request_context import glance, request_scope
 from tests.support.engine_defaults import SchemeGate
@@ -323,3 +323,24 @@ async def test_other_browser_failures_stand_even_with_a_passing_plain_reading(
     assert not document.ok and document.meta.get("html_source") != "http_rescue"
     assert site.requests == [HOST + "/a"]  # the rescue was asked, and not used
     assert record.streak == 0
+
+
+def test_a_short_limit_starts_the_plain_request_sooner() -> None:
+    assert start_after(8, 30) == 8  # an ordinary read: unchanged
+    assert start_after(8, 6) == pytest.approx(2.4)  # a page read for `evidence`
+    assert start_after(0.05, 30) == 0.05
+    assert start_after(8, -1) == 0
+
+
+async def test_with_the_default_start_a_short_limit_is_still_rescued(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The default start is 8 s into a read; a read with 3 s of its own would never get there.
+    site = Site(monkeypatch)
+    site.hold = asyncio.Event()
+    async with Engine(
+        Settings(http_first={"enabled": True}), gate=SchemeGate(), passes=None
+    ) as engine:
+        document, elapsed = await timed(engine, "/slow", ScrapeOptions(fresh=True, timeout_s=3))
+    assert_rescued(document)
+    assert 3 - MARGIN_S - 0.1 < elapsed < 3
