@@ -17,6 +17,8 @@ from hearth.engine.documents import from_snapshot
 from hearth.engine.public_html_http import read_response
 from hearth.engine.resources import from_raw
 from hearth.engine.router import ScrapeResult
+from hearth.engine.served_html import SOURCE as SERVED
+from hearth.engine.served_html import served_reading
 from hearth.engine.snapshot import PageSnapshot
 from hearth.evalkit.cases import Case
 from hearth.evalkit.provenance import finish_run
@@ -57,9 +59,11 @@ def _save_capture(case: Case, result: ScrapeResult, root: Path) -> None:
         kind = "adapter"
         result.adapter.save(root / "raw" / case.id)
     (snapshots / f"{case.id}.document.json").write_text(doc.model_dump_json(indent=2))
-    (snapshots / f"{case.id}.capture.json").write_text(
-        json.dumps({"kind": kind, "url": case.url, "fingerprint": case.fingerprint})
-    )
+    manifest: dict[str, object] = {"kind": kind, "url": case.url, "fingerprint": case.fingerprint}
+    if kind == "snapshot" and doc.meta.get("html_source") == SERVED:
+        # The snapshot shows an error screen; the reply was the saved response (served_html).
+        manifest["served"] = True
+    (snapshots / f"{case.id}.capture.json").write_text(json.dumps(manifest))
 
 
 def _live_options(case: Case, public_html: bool) -> ScrapeOptions:
@@ -102,6 +106,9 @@ def replay(case: Case, root: Path) -> Document:
         document = from_snapshot(
             PageSnapshot.load(directory / f"{case.id}.json.zst"), ScrapeOptions()
         )
+        if manifest.get("served"):
+            raw = RawResource.load(root / "raw" / case.id)
+            document = served_reading(document, raw, ScrapeOptions()) or document
     elif manifest["kind"] == "public_http":
         html_document = read_response(RawResource.load(root / "raw" / case.id), ScrapeOptions())
         if html_document is None:

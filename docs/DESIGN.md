@@ -402,6 +402,8 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    reader. With `[http_first]` enabled (the default), a host whose pages have read the
    same over plain HTTP as in the browser is asked over HTTP first, and a page Chrome
    cannot finish in time is answered with its plain HTTP reading (see HTTP first below).
+   A page whose scripts drew an error screen over a 2xx response that holds the page is
+   answered with that response, read without a browser (Block detection, below).
 7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
    is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
    recovery cannot replace the original wall; rate limits stop escalation.
@@ -1861,6 +1863,37 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
+
+**An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
+`article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
+wrong on our end", 32 words, title "Medium") in that day's live run of all cases. Read on
+2026-11-19 with a cold hearth home each time, three seconds apart: three reads of the
+article, one of another Airbnb post on `medium.com` and one of the Netflix post on
+Medium's custom domain (`netflixtechblog.com`) were all whole in the browser, and each
+plain HTTP answer (hearth's own client, HTTP 200, 197-263 KB) held the article (the
+browser-free reading of the Airbnb article: 3,320 words). Read in one warm home, the same
+article showed the error screen once in six reads, and twice in eight in a second run. In
+each such capture the document had answered HTTP 200 (a Cloudflare cache hit) and its
+inline `window.__APOLLO_STATE__` script, sent with the HTML, still held the whole article
+(73,398 characters), while the visible page was the screen alone: the page's own scripts
+replaced the article after the response arrived. What made them do so is not visible to
+the reader (no request of the page is logged). So when a rendered read is an error page by
+its own words (`error`, `error_page`) although the document answered 2xx, the main
+document's response, which Chrome already holds (`Response.body()`, within 3 s and the
+4 MiB HTML cap), is read without a browser as HTTP first reads a plain answer (lxml, then
+`from_snapshot`) and under its checks: an HTML 200 answer with no refresh, rate limit or
+challenge, and an `ok` reading of 50 words or more. It is then the reply, still tier
+`browser`, with `meta.html_source = "served_html"`, `meta.error_screen` (the evidence), the
+warning `script_error_screen` and the header line "Chrome showed an error screen once the
+page's scripts ran (...). This is the page as the server sent it, read without running its
+scripts: content they draw may be missing." No second request is made. A site that is
+really down sends the error in the response too, and the error stands; a page judged
+missing (`not_found`) is left alone. Such a reading never counts as a browser reading in
+HTTP first's comparisons. An eval capture keeps both the screen (the snapshot) and the
+response, and the manifest marks it, so the offline replay reads the same response. In the
+second warm run both error screens were answered this way: 3,320 words, all ten of the
+case's needles, no anti-needle, its heading and link checks passed. The page's title in
+that reading is the served HTML's `<title>`, which Medium sets to "Medium".
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
