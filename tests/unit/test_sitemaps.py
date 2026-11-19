@@ -9,10 +9,13 @@ from pathlib import Path
 
 import httpx
 import pytest
+from mcp.types import CallToolResult
 
-from hearth import site_reader, sitemaps
+from hearth import mcp_server, site_reader, sitemaps
 from hearth.config import PolicySettings, Settings
 from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
+from hearth.daemon.schemas import MapRequest
+from hearth.models import MapReport
 from hearth.output import render_map, save_map
 from hearth.policy import PolicyGate
 from hearth.site_map import map_report
@@ -343,3 +346,30 @@ async def test_sitemaps_are_read_two_at_a_time_and_kept_in_start_order() -> None
     result = await found(io)
     assert result.urls == (ROOT + "slow", ROOT + "fast", ROOT + "third")
     assert io.peak == 2
+
+
+async def test_mcp_map_names_the_file_with_every_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls = tuple(f"{ROOT}docs/{i}" for i in range(120))
+    report = MapReport(
+        urls=urls, total=300, scope="/docs/", in_scope=120, notes=("x.xml was cut at a cap.",)
+    )
+
+    class Client:
+        async def __aenter__(self) -> "Client":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def map_report(self, request: MapRequest) -> MapReport:
+            assert request.url == ROOT + "docs/"
+            return report
+
+    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    result = await mcp_server.server.call_tool("map", {"url": ROOT + "docs/"})
+    assert isinstance(result, CallToolResult) and not result.is_error
+    text = "\n".join(item.text for item in result.content if item.type == "text")
+    saved = text.split("saved to ", 1)[1].split("\n", 1)[0]
+    assert text.startswith("300 URLs, 120 under /docs/ (listed first); the first 120 are listed")
+    assert Path(saved).read_text().split() == list(urls) and "- x.xml was cut at a cap." in text
+    assert f"{ROOT}docs/49" in text and f"{ROOT}docs/50" not in text  # a sample, not the list
