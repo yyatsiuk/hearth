@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.schemas import BatchRequest, SearchRequest
 from hearth.evidence import render
-from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
 
 log = logging.getLogger(__name__)
 # Past the per-page limit, for a reply that is already on its way from the daemon.
@@ -20,6 +20,24 @@ async def answer(
     response = await client.search(request)
     urls = tuple(r.url for r in response.results[:pages])
     documents = await read(client, request, urls, wait_s)
+    return render(response, documents, request.query, max_chars)
+
+
+async def answer_pages(
+    client: ServiceClient,
+    request: SearchRequest,
+    urls: tuple[str, ...],
+    *,
+    wait_s: float,
+    max_chars: int,
+) -> str:
+    """The same reply for pages the caller names: no search, the given order is the rank."""
+    documents = await read(client, request, urls, wait_s)
+    results = tuple(
+        SearchResult(title=document.title or url, url=url)
+        for url, document in zip(urls, documents, strict=True)
+    )
+    response = SearchResponse(query=request.query, results=results)
     return render(response, documents, request.query, max_chars)
 
 

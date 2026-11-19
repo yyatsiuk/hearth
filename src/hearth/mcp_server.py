@@ -22,7 +22,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.document_output import validate_offset
-from hearth.evidence_client import answer
+from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -344,12 +344,14 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "facts newer than your training (versions, releases, recent events): a site's own "
         "API or page comes before pages that quote it, so check the dates when sources "
         "disagree. It waits wait_s seconds per page and says which results it could not "
-        "read. Use search to list URLs and scrape to read one page in full."
+        "read. Pass urls (up to five, the most authoritative first) to ask the question of "
+        "pages you already have instead of searching. Use search to list URLs and scrape "
+        "to read one page in full."
     ),
     structured_output=False,
 )
 @_output_errors
-async def evidence(
+async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     question: Annotated[str, Field(min_length=1, max_length=4096)],
     max_chars: Annotated[int, Field(ge=1000, le=30_000)] = 4000,
     pages: Annotated[int, Field(ge=1, le=5)] = 5,
@@ -357,6 +359,7 @@ async def evidence(
     time_range: TimeRange | None = None,
     site: str | None = None,
     lang: str | None = None,
+    urls: Annotated[list[str], Field(min_length=1, max_length=5)] | None = None,
 ) -> str:
     request = SearchRequest(
         cwd=str(Path.cwd()),
@@ -364,6 +367,12 @@ async def evidence(
         query=question,
         options=SearchOptions(time_range=time_range, site=site, lang=lang),
     )
+    if urls:
+        named = tuple(urls)
+        return await _call(
+            lambda client: answer_pages(client, request, named, wait_s=wait_s, max_chars=max_chars),
+            str,
+        )
     return await _call(
         lambda client: answer(client, request, pages=pages, wait_s=wait_s, max_chars=max_chars),
         str,
