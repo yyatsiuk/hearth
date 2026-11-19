@@ -113,10 +113,11 @@ class EvidenceSettings(_Section):
     """
 
     # A glance render back this long after the call began is the page's reading. After it, a
-    # plain HTTP reading that passed the checks stands in for a page still rendering. 2 s
-    # against 3 s on 59 questions (2026-11-19): 3.69 s against 4.01 s at the median, as many
-    # pages, but 67% of them plain readings against 44% (docs/DESIGN.md section 10).
-    prefer_render_s: float = Field(default=3.0, ge=0, le=30)
+    # plain HTTP reading that passed the checks stands in for a page still rendering. With
+    # spare reads, 1 s against 3 s side by side (2026-11-19): 2.50 s against 3.15 s at the
+    # median on 59 general questions and 2.30 s against 3.14 s on 48 site questions, as many
+    # answers and gold pages, 91% of pages read plain against 70% (docs/DESIGN.md section 10).
+    prefer_render_s: float = Field(default=1.0, ge=0, le=30)
 
 
 class EvidenceSparesSettings(_Section):
