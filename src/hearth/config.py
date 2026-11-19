@@ -176,6 +176,11 @@ class SearchSettings(_Section):
     searxng_url: str = "http://127.0.0.1:8081"
     timeout_s: float = 15.0
     min_interval_s: float = Field(default=2.0, ge=0)
+    # An engine with no answer this long after the search began is given up once most
+    # engines have answered with results. Measured 2026-11-19: the five engines answer in
+    # 0.5 to 1.1 s at the median and 0.8 to 2.0 s at the 95th percentile, and 9 of 28
+    # searches took 4.0 s, each waiting out one engine's timeout (docs/DESIGN.md section 10).
+    straggler_wait_s: float = Field(default=2.0, gt=0, le=15)
     # Engines for queries written in Chinese, Japanese or Korean script; empty means the
     # default engines. Measured 2026-11-16 on 8 such known-item queries: yahoo, duckduckgo
     # web, swisscows and naver each found all 8, while quark and baidu returned CAPTCHAs,
