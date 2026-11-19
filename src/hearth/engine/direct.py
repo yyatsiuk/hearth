@@ -170,9 +170,13 @@ class DirectClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         public_html: bool = False,
+        html_cap: int = PUBLIC_HTML_CAP,
     ) -> None:
         self.gate = gate
         self._public_html = public_html
+        # The static reader's structural limits set the default; the HTTP-first read
+        # (engine/http_first) builds a full tree and takes larger pages.
+        self._html_cap = html_cap
         headers = {"User-Agent": f"hearth/{__version__}", "Accept-Encoding": "identity"}
         if public_html:
             headers["Accept"] = PUBLIC_HTML_ACCEPT
@@ -266,7 +270,7 @@ class DirectClient:
                     if response.is_redirect and response.headers.get("location"):
                         body = b""
                     elif self._public_html:
-                        body = await _public_body(response, max_bytes)
+                        body = await _public_body(response, max_bytes, self._html_cap)
                     else:
                         body = await _read_body(response, max_bytes)
                     raw = RawResource(
@@ -333,7 +337,9 @@ async def _read_body(
     return bytes(chunks)
 
 
-async def _public_body(response: httpx.Response, max_bytes: int | None) -> bytes:
+async def _public_body(
+    response: httpx.Response, max_bytes: int | None, html_cap: int = PUBLIC_HTML_CAP
+) -> bytes:
     headers = response.headers
     if varies_on_accept(response.status_code, headers) and not public_rate_limit(
         response.status_code, headers
@@ -350,7 +356,7 @@ async def _public_body(response: httpx.Response, max_bytes: int | None) -> bytes
     ):
         return b""  # Explicit HTTP refusals are recorded even when their bodies cannot be decoded.
     if content_kind(b"", headers.get("content-type", "")) == "html":
-        cap = min(max_bytes or PUBLIC_HTML_CAP, PUBLIC_HTML_CAP)
+        cap = min(max_bytes or html_cap, html_cap)
         try:
             declared = int(headers.get("content-length", "0"))
         except ValueError:
