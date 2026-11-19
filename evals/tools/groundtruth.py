@@ -101,7 +101,12 @@ EXTRACT_JS = r"""
     if (!value) continue;
     const parent = node.parentElement;
     if (!parent) continue;
-    if (parent.closest("script,style,noscript,template,svg,canvas,select,textarea,button")) continue;
+    if (parent.closest("script,style,noscript,template,svg,canvas,select,textarea")) continue;
+    // A button's label is a control, except a disclosure button that is a heading's text or
+    // holds a link (Swagger UI's operation rows); the reader keeps the same ones.
+    const button = parent.closest("button");
+    if (button && !(button.hasAttribute("aria-expanded")
+        && (button.closest("h1,h2,h3,h4,h5,h6") || button.querySelector("a[href]")))) continue;
     if (parent.getClientRects().length === 0) continue;
     // Whitespace between inline elements (highlighted code tokens, inline math) is real
     // spacing: dropping it glues words together.

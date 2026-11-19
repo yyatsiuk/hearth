@@ -270,15 +270,30 @@ def _diagram(node: Node) -> Node | None:
     return replace(node, tag="p", attrs={}, children=(text,))
 
 
+def _disclosure(node: Node, heading: bool) -> bool:
+    """A button that names the part of the page it shows and hides, as <summary> does.
+
+    Its label is reading material when it is a heading's text (the accordion pattern,
+    `<h4><button aria-expanded>Models</button></h4>`) or holds a link: Swagger UI writes each
+    operation's method, path link and summary inside one (petstore.swagger.io). A bare label
+    ("Newest", "Code", "Share", "English (US)") is a control and stays out.
+    """
+    if node.tag != "button" or "aria-expanded" not in node.attrs:
+        return False
+    return heading or any(child.tag == "a" and child.attrs.get("href") for child in walk(node))
+
+
 def _visible_tree(
-    node: Node, reveal: bool = False, deferred_layout: bool = False
+    node: Node, reveal: bool = False, deferred_layout: bool = False, heading: bool = False
 ) -> tuple[Node | None, int]:
     reveal = reveal or _revealable(node)
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
     deferred_layout = deferred_layout or node.styles.get("content-visibility") == "auto"
+    heading = heading or re.fullmatch(r"h[1-6]", node.tag) is not None
     if node.tag == "svg":
         return _diagram(node), 1
-    if node.tag in _DROP or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
+    dropped = node.tag in _DROP and not _disclosure(node, heading)
+    if dropped or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
         return None, 1
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}
@@ -292,7 +307,7 @@ def _visible_tree(
     children: list[Node] = []
     removed = 0
     for child in node.children:
-        kept, count = _visible_tree(child, reveal or semantic, deferred_layout)
+        kept, count = _visible_tree(child, reveal or semantic, deferred_layout, heading)
         removed += count
         if kept:
             children.append(kept)

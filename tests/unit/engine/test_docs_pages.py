@@ -1,5 +1,7 @@
 """Documentation and API reference shapes the reader once dropped or garbled."""
 
+from dataclasses import replace
+
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
 from hearth.engine.markdown import to_markdown
@@ -97,3 +99,39 @@ def test_an_error_message_read_as_the_content_of_a_long_page_is_still_an_error_p
         content="Page not found. Maybe these stories will take you somewhere new?",
     )
     assert verdict.status == "not_found"
+
+
+def _operation(method: str, path: str, summary: str) -> Node:
+    label = n("span", method, **{"class": "opblock-summary-method"})
+    control = n(
+        "button",
+        "",
+        replace(label, styles={"display": "block"}),
+        n(
+            "div",
+            "",
+            n("span", "", n("a", path, href=f"#/pet/{summary.split(maxsplit=1)[0]}")),
+            n("div", summary, **{"class": "opblock-summary-description"}),
+        ),
+        **{"class": "opblock-summary-control", "aria-expanded": "false"},
+    )
+    copy = n("button", "Copy", **{"class": "copy-to-clipboard"})
+    return n("div", "", n("div", "", control, copy, **{"class": "opblock-summary"}))
+
+
+def test_swagger_operations_inside_disclosure_buttons_are_read() -> None:
+    output = md(
+        n("h1", "Petstore", n("small", "", n("pre", " 1.0.9 ", **{"class": "version"}))),
+        n("h3", "", n("a", "pet", href="#/pet"), n("small", "Everything about your Pets")),
+        _operation("POST", "/pet", "Add a new pet to the store"),
+        _operation("GET", "/pet/{petId}", "Find pet by ID"),
+        n("h4", "", n("button", "Models", **{"aria-expanded": "true"})),
+        n("button", "Try it out", **{"class": "try-out__btn"}),
+        n("button", "Newest", **{"aria-expanded": "false", "class": "sort-menu"}),
+    )
+    assert "# Petstore `1.0.9`" in output
+    assert "POST [/pet](https://example.com/api/#/pet/Add) Add a new pet to the store" in output
+    assert "GET [/pet/{petId}](https://example.com/api/#/pet/Find) Find pet by ID" in output
+    assert "#### Models" in output
+    # An action button, or a menu toggle with a bare label, is still not reading material.
+    assert "Try it out" not in output and "Copy" not in output and "Newest" not in output
