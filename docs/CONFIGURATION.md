@@ -31,6 +31,12 @@ profile = "fresh"            # persistent keeps only dedicated recovery cookies 
 enabled = false              # requires `uv sync --extra browser-http`
 timeout_s = 8                # one browser-like HTTP attempt after a typed URL meets a bot wall
 
+[http_first]
+enabled = false              # plain HTTP, no Chrome, for hosts whose pages read the same both ways
+agreements = 2               # agreeing browser/HTTP comparisons in a row before a host is trusted
+spot_check_every = 10        # every Nth HTTP read of a trusted host is also read in Chrome
+timeout_s = 5                # the plain request; a slower answer goes to the browser
+
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
@@ -187,6 +193,26 @@ longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Searc
 keyed by every search option; empty, degraded or warning-bearing responses are not stored.
 SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl
 results never outlive the HTML TTL and keep their provider attribution on cache hits.
+
+## HTTP first
+
+With `[http_first] enabled = true`, a host's pages are read in Chrome as before, and after
+each reply a background comparison asks the same page over plain HTTP (hearth's own
+`hearth/<version>` client) and extracts it without a browser. When `agreements` comparisons
+in a row agree, the host is trusted: its pages are asked over HTTP first and returned
+without rendering, in a fraction of the time (0.30 s against 3.22 s at the median on the
+eval's HTML pages). A refusal, timeout, non-HTML or thin answer goes to
+Chrome as if HTTP had never been tried, and then the host has to earn its trust again, as
+it does when a spot check (every `spot_check_every`-th HTTP read, read again in Chrome in
+the background) disagrees. Such a page says `html via plain HTTP` in its header and has
+`meta.html_source = "http_first"`; `browser_http=false` (CLI `--no-browser-http`) always
+renders. Batches use it; crawls, evals, deep-search glances, full mode, screenshots,
+`wait_for`, images, URL fragments, hosts with a pass and hosts whose policy has
+`retry_on_block = false` do not, and neither do calls that select the public-HTML path
+(`browser_http=true` or `[browser_http] public_html`). The per-host record lives in the
+cache database (`http_first_hosts`), survives restarts and `hearth cache clear`; delete
+that table to start over. The comparison and threshold are described, with the
+measurements behind them, in [DESIGN.md](DESIGN.md) section 5, HTTP first.
 
 ## Crawl and batch
 

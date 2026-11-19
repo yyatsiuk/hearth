@@ -297,7 +297,8 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
    embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
-   reader.
+   reader. With `[http_first]` enabled, a host whose pages have read the same over plain
+   HTTP as in the browser is asked over HTTP first (see HTTP first below).
 7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
    is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
    recovery cannot replace the original wall; rate limits stop escalation.
@@ -478,6 +479,160 @@ are removed. Decoded bodies and headers are bounded; cancellation closes the nat
 transfer. Results retain `browser_http` provenance in the cache and cannot be reused
 when that tier or the host's retry permission is disabled. See
 [BROWSER_HTTP.md](BROWSER_HTTP.md) for installation and limits.
+
+### HTTP first
+
+`[http_first] enabled = true` (default off) reads a page over plain HTTP, without Chrome,
+when its host has earned it, and in the browser otherwise. `engine/http_first/`.
+
+**Why.** Measured 2026-11-18 (a separate measurement, not part of this repository's eval): a
+browser read takes 1 to 6 s, a plain response 0.37 s at the
+median and extraction 17-67 ms. Of 3,000 pages the browser read correctly, one plain request
+each held all of the page for 83.1%, part of it for 5.8%; 5.1% were shells, 4.4% refused
+and 1.1% did not answer. No check on the response alone separates these: "300 words and
+three paragraphs or more" accepted 92% of answered pages, and 7.5% of those were partial or
+shells. A host's record does: where a host's first page held everything, its second did on
+762 of 815 (93.5%), and 61% of browser reads fall on hosts seen three times or more. The
+public-HTML opt-in above serves a response unrendered only when the page has no script and
+no stylesheet (nearly every page is still rendered) and lets an HTTP 403 end the read;
+neither suits this.
+
+**Which reads.** An ordinary single HTML read: not a file URL, not an adapter URL (nor the
+page read after an adapter's endpoint failed), not a copy, not a glance, crawl or eval read,
+none of the options that need rendering (the public-HTML path's `render_required`: full
+mode, screenshots, `wait_for`, images, a PDF page, a fragment), a host whose policy permits
+second attempts, no pass for the site (its cookies belong to the browser) and not a
+connected-browser login-fallback origin. `browser_http` must be omitted: `false` forces
+Chrome (also for a cached plain read), `true` selects the public-HTML path above, and so
+does `[browser_http] public_html`; the two never both ask.
+
+**Untrusted host.** The page is read in the browser exactly as without the setting, and
+that is the reply. After it, without delaying it, a background comparison asks the same URL
+over plain HTTP, extracts it without a browser and compares the two readings. A comparison
+needs an `ok`, non-thin browser reading of the page itself (tier `browser`, no copy, final
+URL on the same host). Agreement adds one to the host's run; disagreement, or a plain
+response that fails the checks below, resets it. `agreements` (default 2) in a row make
+the host trusted.
+
+**Trusted host.** The page is asked over plain HTTP first, through `DirectClient` in its
+public-HTML mode, so admission, pacing, the private-network guard, redirect admission and a
+size cap apply, with hearth's own `hearth/<version>` user agent, an HTML `Accept` header
+and no cookies kept. The cap is 4 MiB (`http_first/client.py`): 10 of the 78 eval responses
+were over the static reader's 512 KiB, up to 2 MiB. Time: `timeout_s` (default 5) or half
+the time left. The response must be HTTP 200 HTML with a body, no rate-limit header, no
+`cf-mitigated: challenge`, no `Refresh` header or `<meta http-equiv=refresh>`, no
+attachment, and a final URL on the requested host; the extraction must be `ok` (block
+detection runs on it) with at least 50 words. Then it is the reply. Anything else (refusal,
+timeout, odd response, thin extraction) goes to the browser as if HTTP had never been
+tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
+When that browser reading is `ok` and comparable, the host loses its trust (the browser
+read what HTTP could not); a page the browser cannot read either says nothing about the
+host and leaves the record alone.
+
+**Spot checks.** Every `spot_check_every`-th (default 10) HTTP read of a trusted host also
+starts a background browser read of that page, compared with what was served. One
+disagreement makes the host untrusted; it then has to earn `agreements` again. A check that
+cannot start (the background limit is reached) stays due for the next read.
+
+**What the caller sees.** Tier `direct` with `meta.html_source = "http_first"`, and in the
+header `html via plain HTTP` plus the line "Read over plain HTTP, not rendered in Chrome:
+earlier pages on this site read the same both ways. Pass browser_http=false to render it."
+No field was added to `Document` or `ScrapeOptions`. `diagnostics.navigation_ms` is the
+request and `extraction_ms` the extraction. Such a document is cached like any HTML page;
+a cache hit is served only while the setting is on, `browser_http` is omitted and the host
+is still trusted.
+
+**The record** is one row per host (`host[:port]`, exact name) in the cache database,
+table `http_first_hosts`: the run of agreeing comparisons, trusted or not, reads since the
+last spot check, and when it last changed. SQLite gives every process that shares the
+hearth home (the daemon, and an engine in an eval or a test) an atomic read-modify-write
+per host, the record survives a daemon restart, and `hearth cache clear`, which empties only
+the page and search tables, does not reset trust that took several reads to earn. At most
+5,000 hosts are kept, the longest unchanged dropped first. An unreadable database never
+makes a host trusted; a demotion that cannot be written still distrusts the host for the
+rest of the process.
+
+**Background work** runs at most one task per host and two at a time; a comparison that
+finds its host busy or the limit reached is dropped, not queued. It runs in a copy of the
+request's context with its own budget and route trace, re-checks admission (and
+`retry_on_block`) before it asks, and goes through the same admission and pacing as any
+request. A failure is logged and never reaches a reply. The engine cancels and joins it
+before closing Chrome, so a stopping daemon ends it cleanly. The section is not part of the
+policy fingerprint: it changes how a page is read, not what may be asked, and running
+sessions must survive it being switched (AGENTS.md traps).
+
+**Extraction without a browser.** The response is parsed with lxml (libxml2, BSD) into the
+same `PageSnapshot` tree the distiller reads, without layout: every rendered node gets one
+full-width box (no node is a narrow side column or a short top or bottom bar, so the
+geometry rules stay neutral), images and SVG take their size from their attributes,
+styles come from the markup (`hidden`, inline `display`, `visibility`, `opacity`,
+`position`, a closed `<dialog>`, `<input type=hidden>`), and `<head>`, script and style
+text has no box, so block detection does not see it. Content libxml2 leaves in `<head>`
+when a page omits `<body>` is moved into the body as an HTML5 parser does. Then the
+browser tier's own `from_snapshot` runs: block detection, the distiller and the Markdown
+emitter. The alternative, relaxing the static reader (`static_html.py`: its parser, the
+landmark region with navigation and footer links removed, its emitter), was measured on the
+same 69 responses: agreement with the browser at the median 0.915 against 0.974, at least
+0.9 on 39 pages against 50; this path scored higher on 47 pages and lower on none; eval
+anti-needles appeared on 55 pages against 9, with needle recall 0.972 against 0.969
+(median extraction 30 ms against 60 ms). What only rendering knows is missing: style
+sheets (a menu or side column a style sheet hides or places aside stays in), scripts
+(content they fetch or draw), frames and measured image sizes. The host record is what
+makes that acceptable.
+
+**Agreement** is measured on four-word runs (shingles) of each reading, after link targets
+and Markdown syntax are removed, case folded and Han, Kana and Hangul split into single
+characters: `recall` is the share of the browser's runs found in the plain reading
+(missing content), `precision` the share of the plain reading's runs found in the
+browser's (extra furniture), and the agreement the smaller of the two. Threshold 0.9.
+
+**Calibration** (2026-11-18; `evals/tools/http_first_calibrate.py`, live, serial). The 92
+HTML eval cases were each read in the browser and asked once over plain HTTP with the
+client above. 78 browser reads were `ok`. Of those, 9 stayed on the browser at the checks:
+4 refusals (HTTP 403), 4 shells (thin) and 1 meta refresh. On the 69 that passed, the
+agreement deciles were 0.0, 0.783, 0.867, 0.902, 0.961, 0.974, 0.981, 0.985, 0.998, 1.0
+and 1.0. Against the eval's needles and anti-needles:
+
+| Threshold | Agree | Of those, missing a needle | With an anti-needle | Clean pages below |
+|---|---|---|---|---|
+| 0.8 | 62 | 2 | 4 | 1 |
+| 0.85 | 58 | 1 | 3 | 3 |
+| 0.9 | 50 | 1 | 2 | 10 |
+| 0.95 | 44 | 1 | 1 | 15 |
+
+At 0.8 a blog whose code blocks a script fills in agrees (0.818): the response holds the
+code only in a hidden element, so its code fences come out empty. At 0.9 the one agreeing
+page that misses a needle is a GitHub repository README (0.973; the latest-commit line is
+not in the response), and the two with an anti-needle carry one line each ("Discuss
+Online", "Prefer the Guardian on Google"). Below 0.9, besides shells and partial pages
+(Discourse 0.313, Stripe's API reference 0.303, a GitHub repository page 0.555), are pages
+with text the browser reading does not have (Wikipedia's list of other-language editions
+in Japanese, Chinese and Arabic, 0.84-0.90; a USENIX menu of conference links, 0.721; the
+other hardware tabs of a mkdocs tab set on vLLM's quickstart, 0.828) and one where the plain
+reading keeps more than the browser's: Wikipedia's Fourier transform keeps its MathML as
+text, which the browser reading drops, so two needles written against the browser reading
+do not match (0.783). Quality on the 69 by category, plain against
+browser needle recall: article 0.989/1.0, code 0.899/1.0, docs 0.980/1.0, forum 0.900/1.0,
+i18n, long, news, paper and table 1.0/1.0, math 0.945/1.0, spa 0.667/0.733; pages with an
+anti-needle: article 3, code 2, docs 1, news 1, spa 2, none on the browser side. Times:
+browser reads 3.42 s median (8.44 s p90) on the 78; plain requests 0.28 s (0.90 s),
+extraction 70 ms (229 ms p90, 1.03 s for a 1.5 MB page), together 0.43 s (1.11 s).
+
+**With the setting on** (2026-11-18, same tool, `trust`, a fresh record): the 78 cases the
+browser read `ok` were each read three times in a row, fresh and serially, waiting for the
+background work after each read. 62 of the 234 reads, on 46 cases, were served over plain
+HTTP: 0.30 s at the median (0.98 s p90, 4.22 s at most) against 3.22 s (9.11 s p90) for the
+reads that went to the browser. Of 150 background comparisons 80 agreed and 49 differed; 10
+met HTTP 403, 7 were thin, 3 a meta refresh and 1 timed out. A host that refused once in
+three (netflixtechblog.com) or was thin once (pmc.ncbi.nlm.nih.gov) restarted its run and
+was not trusted. One spot check ran (en.wikipedia.org) and agreed. Against the browser
+reading of the same page (in this run, or for the 8 pages whose host was already trusted,
+the calibration run's), 4 of the 46 served pages differ on the eval's needles: one extra
+line on Cloudflare's blog and on the Guardian, a GitHub README without its latest-commit
+line, and Wikipedia's Fourier transform (0.783, as above), served because en.wikipedia.org
+was trusted through other pages. That is the risk this design takes: a host's record covers
+its next pages at the 93.5% measured above, not every page, and a page unlike the ones that
+earned the trust is caught only by a spot check.
 
 ### Browser recovery
 
