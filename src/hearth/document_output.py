@@ -119,7 +119,9 @@ def _head(doc: Document) -> list[str]:
     routes = tuple(
         route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
     )
-    route = "Route: " + _line(doc.diagnostics.egress)
+    # The network exit, not the reader: "direct" is also a reader tier's name, and a failed
+    # browser read showed only "Route: direct" (docs/DESIGN.md section 5, Egress routes).
+    route = "Network route: " + _line(doc.diagnostics.egress)
     if routes:
         route += "; also " + ", ".join(_line(name) for name in routes)
     lines.append(route)
@@ -273,7 +275,8 @@ def _failure(doc: Document) -> list[str]:
     if doc.block:
         status += f" ({_line(doc.block.kind)})"
     if doc.http_status:
-        status += f" · HTTP {doc.http_status}"
+        # A response came back, so a reader ran; name it as a successful read does.
+        status += f" · HTTP {doc.http_status} · via {_source(doc)}"
     steps = {
         "blocked": (
             "This site requires a human-operated browser. Do not retry with this tool; "

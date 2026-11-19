@@ -4,7 +4,8 @@ import re
 from collections.abc import Iterator
 from itertools import pairwise
 
-from hearth.engine.content import ContentNode, ContentTree
+from hearth.engine.code_lines import number_gutter
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
 from hearth.engine.markdown_math import equation_blocks, inline_math, is_equation_table, tex
 from hearth.engine.markdown_tables import table
 from hearth.engine.urls import clean_url
@@ -39,6 +40,7 @@ _FORMATTED = _CONTAINERS | {
     "blockquote",
     "summary",
     "details",
+    "button",
     "pre",
     "ul",
     "ol",
@@ -58,12 +60,20 @@ def _walk(node: ContentNode) -> Iterator[ContentNode]:
         yield from _walk(child)
 
 
+def _number_list(node: ContentNode) -> bool:
+    items = [child for child in node.children if plain(child).strip()]
+    return all(item.tag == "li" for item in items) and number_gutter(
+        node.tag, [plain(item) for item in items]
+    )
+
+
 def _code_text(node: ContentNode) -> str:
     classes = node.attrs.get("class", "")
     # Highlighters also use camel-cased gutter names (article-stripe-idempotency).
     if (
         _GUTTERS.search(classes)
         or "linenumbers" in classes.lower()
+        or _number_list(node)
         or ("data-slate-zero-width" in node.attrs and node.attrs.get("data-slate-length") == "0")
     ):
         return ""
@@ -85,6 +95,21 @@ def _pre_code_text(node: ContentNode) -> str:
             ("" if previous.endswith("\n") else "\n") + line for previous, line in pairwise(lines)
         )
     return _code_text(node)
+
+
+def _inline_code_blocks(node: ContentNode) -> ContentNode:
+    """`node` with each code block as inline code: a heading is one line, never a fence.
+
+    Swagger UI puts the API version in a `<pre>` inside the title heading.
+    """
+    if node.tag == "pre":
+        # A block stands apart from the words beside it; spaces keep it so on one line.
+        code = Inline("code", text=" ".join(_pre_code_text(node).split()))
+        return Inline("span", children=(Inline("#text", " "), code, Inline("#text", " ")))
+    children = tuple(_inline_code_blocks(child) for child in node.children)
+    if all(new is old for new, old in zip(children, node.children, strict=True)):
+        return node
+    return type(node)(node.tag, node.text, children, node.attrs)
 
 
 def fence(text: str, language: str = "") -> str:
@@ -254,10 +279,16 @@ class _Emitter:
         special = self._special(node)
         if special is not None:
             return special
-        text = self.children(node)
         tag = node.tag
         if re.fullmatch(r"h[1-6]", tag):
+            text = self.children(_inline_code_blocks(node))
             return "\n\n" + "#" * int(tag[1]) + " " + " ".join(text.split()) + "\n\n"
+        text = self.children(node)
+        if tag == "button":
+            # A disclosure button's label is one line, a block of its own when it holds blocks.
+            line = " ".join(text.split())
+            held = any(isinstance(child, Block) for child in _walk(node) if child is not node)
+            return f"\n\n{line}\n\n" if held and line else line
         if tag == "a":
             url = clean_url(node.attrs.get("href", ""), self.base)
             if not self.options.include_links or not url or not text.strip():

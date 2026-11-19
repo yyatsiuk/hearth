@@ -9,7 +9,7 @@ own machine, needs no API keys, and tells the agent plainly when a page could no
 $ hearth scrape https://docs.python.org/3/library/asyncio-task.html
 URL: https://docs.python.org/3/library/asyncio-task.html
 Title: Coroutines and tasks — Python 3.15.2 documentation
-Route: direct
+Network route: direct
 Status: ok · html via browser · 6,115 words · fetched 2026-11-16 08:33 UTC
 Showing characters 0-29,975 of 59,304. Continue with offset=29975.
 
