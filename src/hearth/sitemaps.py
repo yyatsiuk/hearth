@@ -1,0 +1,193 @@
+"""Find a site's pages from its sitemaps, bounded in files, URLs and time.
+
+Order of discovery (sitemaps.org and RFC 9309):
+1. `Sitemap:` lines in robots.txt, then `/sitemap.xml` and `/sitemap_index.xml`. An index's
+   children are read most relevant first: those sharing a word with the asked path.
+2. Only when nothing found lists a page under the asked path: `sitemap.xml` in that path's
+   directories, deepest first (docs.astral.sh has none at the root, one at `/uv/`).
+3. Only when still nothing: a Sphinx inventory in those directories (docs.python.org).
+"""
+
+import asyncio
+import heapq
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from urllib.parse import urljoin, urlsplit
+
+from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, site_url
+from hearth.sphinx_inventory import inventory_pages
+
+__all__ = ["Discovery", "discover", "scope_of", "under"]
+
+logger = logging.getLogger(__name__)
+# Measured 2026-11-19: Kubernetes reads 17 sitemaps, redis.io's index names 26.
+MAX_FILES = 50
+# The whole discovery; the daemon client gives a map call 130 s and the page read takes 30.
+DISCOVERY_SECONDS = 45.0
+# One sitemap; a slow one must not take the time of the others.
+SITEMAP_SECONDS = 30.0
+MAX_URLS = SITEMAP_MAX_URLS
+PATH_DIRS = 3
+INVENTORY_MAX_BYTES = 16 * 1024 * 1024
+
+
+def scope_of(url: str) -> str:
+    """The asked directory: `/3/index.html` -> `/3/`; `/terraform/docs` -> `/terraform/docs`."""
+    path = urlsplit(url).path or "/"
+    last = path.rsplit("/", 1)[-1]
+    return path[: len(path) - len(last)] if "." in last else path
+
+
+def under(url: str, scope: str) -> bool:
+    path = urlsplit(url).path or "/"
+    return path.startswith(scope) and (scope.endswith("/") or path[len(scope) :][:1] in ("", "/"))
+
+
+def _words(text: str) -> set[str]:
+    return {word for word in re.split(r"[^a-z0-9]+", text.casefold()) if word}
+
+
+@dataclass(frozen=True)
+class Discovery:
+    urls: tuple[str, ...]
+    notes: tuple[str, ...]
+
+
+@dataclass
+class _Run:
+    """One discovery's working state; owned by `discover` and never shared."""
+
+    reader: SiteReader
+    root: str
+    scope: str
+    deadline: float
+    queue: list[tuple[int, int, str]] = field(default_factory=list)
+    queued: set[str] = field(default_factory=set)
+    urls: dict[str, None] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+    files: int = 0
+    seq: int = 0
+
+    def push(self, url: str, rank: int) -> None:
+        if url not in self.queued:
+            self.queued.add(url)
+            self.seq += 1
+            heapq.heappush(self.queue, (rank, self.seq, url))
+
+    def found_under_scope(self) -> bool:
+        start = urlsplit(self.root).path
+        return any(under(u, self.scope) and urlsplit(u).path != start for u in self.urls)
+
+    def room(self) -> bool:
+        return (
+            self.files < MAX_FILES
+            and len(self.urls) < MAX_URLS
+            and time.monotonic() < self.deadline
+        )
+
+
+async def discover(reader: SiteReader, root: str) -> Discovery:
+    run = _Run(reader, root, scope_of(root), time.monotonic() + DISCOVERY_SECONDS)
+    origin = urljoin(root, "/")
+    robots = await reader.fetch(urljoin(origin, "robots.txt"), root, cross_host_redirects=True)
+    seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()
+    defaults = (urljoin(origin, "sitemap.xml"), urljoin(origin, "sitemap_index.xml"))
+    for url in await asyncio.to_thread(normal_links, root, (*seeds, *defaults)):
+        run.push(url, 0)
+    await _drain(run)
+    if run.scope != "/" and not run.found_under_scope():
+        for depth, folder in enumerate(_folders(run.scope)):
+            run.push(urljoin(origin, folder + "sitemap.xml"), -1000 + depth)
+        await _drain(run)
+    if run.scope != "/" and not run.found_under_scope():
+        await _inventory(run, origin)
+    if run.scope != "/" and not run.found_under_scope():
+        run.notes.append(
+            f"No sitemap lists pages under {run.scope}; the URLs under it come from the start "
+            "page's links. To follow links further, crawl the start page with a depth."
+        )
+    return Discovery(tuple(run.urls), tuple(run.notes))
+
+
+def _robots_sitemaps(body: bytes) -> tuple[str, ...]:
+    lines = body.decode("utf-8", errors="replace").splitlines()
+    return tuple(
+        line.split(":", 1)[1].strip()
+        for line in (raw.strip() for raw in lines)
+        if line.lower().startswith("sitemap:")
+    )
+
+
+def _folders(scope: str) -> tuple[str, ...]:
+    """The scope's directories, deepest first, without the root: `/a/b/c` -> /a/b/c/, /a/b/."""
+    parts = [part for part in scope.split("/") if part]
+    folders = ["/" + "/".join(parts[:end]) + "/" for end in range(len(parts), 0, -1)]
+    return tuple(folders[:PATH_DIRS])
+
+
+async def _drain(run: _Run) -> None:
+    wanted = _words(run.scope)
+    while run.queue and run.room():
+        _, _, url = heapq.heappop(run.queue)
+        run.files += 1
+        seconds = min(SITEMAP_SECONDS, run.deadline - time.monotonic())
+        read = await run.reader.read_sitemap(url, run.root, seconds=max(seconds, 0.1))
+        if read is None or read.kind == "none":
+            continue
+        links = await asyncio.to_thread(normal_links, run.root, read.urls)
+        if read.cut:
+            kept = f"its first {len(links):,} URLs are kept"
+            run.notes.append(f"{url} was cut at {read.cut}; {kept}.")
+        if read.kind == "index":
+            # Children sharing more words with the asked path first (MDN: en-us for /en-US/).
+            for link in links:
+                run.push(link, -len(wanted & _words(urlsplit(link).path)))
+            continue
+        for link in links:
+            if len(run.urls) >= MAX_URLS:
+                break
+            run.urls[link] = None
+    _note_unread(run)
+
+
+def _note_unread(run: _Run) -> None:
+    if not run.queue:
+        return
+    if len(run.urls) >= MAX_URLS:
+        reason = f"the cap of {MAX_URLS:,} URLs was reached"
+    elif run.files >= MAX_FILES:
+        reason = f"the cap of {MAX_FILES} sitemap files was reached"
+    else:
+        reason = f"the {DISCOVERY_SECONDS:g} s limit for sitemaps was reached"
+    run.notes.append(f"{len(run.queue)} sitemaps were not read: {reason}.")
+    logger.warning({"operation": "diagnostic", "event": "sitemaps_unread", "count": len(run.queue)})
+    run.queue.clear()
+
+
+async def _inventory(run: _Run, origin: str) -> None:
+    for folder in _folders(run.scope):
+        if not run.room():
+            return
+        run.files += 1
+        base = urljoin(origin, folder)
+        response = await run.reader.fetch(urljoin(base, "objects.inv"), run.root)
+        if response.status != 200:
+            continue
+        pages, cut = await asyncio.to_thread(
+            inventory_pages,
+            response.body,
+            base,
+            max_bytes=INVENTORY_MAX_BYTES,
+            max_urls=MAX_URLS - len(run.urls),
+        )
+        links = [link for raw in pages if (link := site_url(run.root, raw))]
+        if not links:
+            continue
+        run.urls.update(dict.fromkeys(links))
+        run.notes.append(
+            f"No sitemap lists pages under {run.scope}; {len(links):,} come from the Sphinx "
+            f"inventory {urljoin(base, 'objects.inv')}" + (f", cut at {cut}." if cut else ".")
+        )
+        return

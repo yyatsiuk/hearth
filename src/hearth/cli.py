@@ -54,6 +54,7 @@ from hearth.models import (
     CrawlResult,
     DocStats,
     Document,
+    MapReport,
     ScrapeOptions,
     SearchOptions,
     SearchResponse,
@@ -61,6 +62,7 @@ from hearth.models import (
 )
 from hearth.output import (
     CRAWL_INLINE,
+    MAP_INLINE,
     allowed_roots,
     render_batch,
     render_batch_search,
@@ -69,6 +71,7 @@ from hearth.output import (
     render_map,
     render_outline_document,
     render_search,
+    save_map,
     save_section,
 )
 from hearth.policy_files import PolicyError
@@ -471,14 +474,14 @@ def site_map(
 ) -> None:
     """List URLs from a site's sitemaps and start page."""
     request = MapRequest(cwd=str(Path.cwd()), url=url, search=search, limit=limit)
-    urls = _guard(
-        lambda: TypeAdapter(tuple[str, ...]).validate_python(
-            request_sync("POST", "/v1/map", request)
-        )
+    report = _guard(
+        lambda: MapReport.model_validate(request_sync("POST", "/v1/map/report", request))
     )
-    typer.echo(
-        TypeAdapter(tuple[str, ...]).dump_json(urls).decode() if json_output else render_map(urls)
-    )
+    if json_output:
+        typer.echo(TypeAdapter(tuple[str, ...]).dump_json(report.urls).decode())
+        return
+    saved = save_map(report.urls, url) if len(report.urls) > MAP_INLINE else None
+    typer.echo(render_map(report.urls, saved, report=report))
 
 
 @app.command()

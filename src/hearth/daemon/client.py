@@ -20,7 +20,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
-from hearth.models import CrawlResult, Document, Frozen, SearchResponse
+from hearth.models import CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.policy_files import PolicyError
 
 
@@ -118,6 +118,9 @@ class ServiceClient:
         return TypeAdapter(tuple[str, ...]).validate_python(
             await self.request("POST", "/v1/map", request)
         )
+
+    async def map_report(self, request: MapRequest) -> MapReport:
+        return MapReport.model_validate(await self.request("POST", "/v1/map/report", request))
 
     async def changes(self, request: ChangesRequest) -> ChangesReport:
         return ChangesReport.model_validate(await self.request("POST", "/v1/changes", request))
