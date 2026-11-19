@@ -104,6 +104,20 @@ class HTTPRescueSettings(_Section):
     after_s: float = Field(default=8, ge=0, le=120)
 
 
+class EvidenceSettings(_Section):
+    """The page reads of one `evidence` call (docs/DESIGN.md section 10, Evidence).
+
+    Its own section: a process started before it existed ignores it (AGENTS.md traps). Not
+    part of the policy fingerprint: it decides which of a page's readings answers for it in
+    an evidence reply, not what may be asked.
+    """
+
+    # A glance render back this long after the call began is the page's reading. After it, a
+    # plain HTTP reading that passed the checks stands in for a page still rendering, once
+    # every other page of the call has its reading too.
+    prefer_render_s: float = Field(default=3.0, ge=0, le=30)
+
+
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
@@ -266,6 +280,7 @@ class Settings(BaseSettings):
     browser_http: BrowserHTTPSettings = BrowserHTTPSettings()
     http_first: HTTPFirstSettings = HTTPFirstSettings()
     http_rescue: HTTPRescueSettings = HTTPRescueSettings()
+    evidence: EvidenceSettings = EvidenceSettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()

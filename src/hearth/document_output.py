@@ -252,8 +252,9 @@ _PLAIN_HTTP_NOTE = (
 
 
 def _source(doc: Document) -> str:
-    # HTTP first, or a rescue of a browser read that ran out of time.
-    if doc.meta.get("html_source") in {"http_first", "http_rescue"}:
+    # HTTP first, a rescue of a browser read that ran out of time, or a plain reading that
+    # stood in for an evidence call's render that was not back.
+    if doc.meta.get("html_source") in {"http_first", "http_rescue", "http_stand_in"}:
         return "plain HTTP"
     credits = doc.meta.get("credits_used", "")
     if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():

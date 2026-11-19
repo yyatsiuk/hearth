@@ -44,13 +44,20 @@ from hearth.engine.http_first.rescue import (
     timed_out,
     wait_for_browser,
 )
+from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import render_required
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
-from hearth.request_context import copies_allowed, current_job, glancing
+from hearth.request_context import (
+    StandIn,
+    copies_allowed,
+    current_job,
+    glancing,
+    standing_in,
+)
 
 log = logging.getLogger(__name__)
 # Agreement is the smaller of recall and precision of four-word runs (agreement.py).
@@ -151,7 +158,9 @@ class HTTPFirst:
             or self.control.enabled(options, public_html=True)
             or looks_direct(url)
             or render_required(url, options)
-            or glancing.get()
+            # A deep search's glances stay in the browser; an evidence call's are asked
+            # over plain HTTP beside the render (stand_in.py).
+            or (glancing.get() and standing_in.get() is None)
             or not copies_allowed.get()
             or current_job.get() in {"crawl", "eval"}
         ):
@@ -201,6 +210,8 @@ class HTTPFirst:
                 await self.store.compared(url, False, self.config.agreements)
                 log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
             return result
+        if (slot := standing_in.get()) is not None:
+            return await self._standing_in(url, options, deadline, browser, served, slot)
         if self.rescue_after_s > 0:
             return await self._rescuing(url, options, deadline, browser, served)
         result = await browser()
@@ -244,6 +255,46 @@ class HTTPFirst:
             await cancel_and_join((reading, rescue))
             raise
         self._follow(url, options, result.document, rescue)
+        return result
+
+    async def _standing_in[R: Read](
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        browser: Callable[[], Awaitable[R]],
+        served: Callable[[Document, RawResource | None], R],
+        slot: StandIn,
+    ) -> R:
+        """An evidence call's page: the glance render, or its plain reading standing in.
+
+        The host's record is left alone: a glance and the plain reading can both miss what
+        loads on scrolling and agree for that reason, and the call leaves nothing running
+        after it returns, so no comparison follows it.
+        """
+        reading = asyncio.ensure_future(browser())
+        plain = asyncio.create_task(self._rescue(url, options, deadline))
+        try:
+            offered = await race(reading, plain, slot)
+            if offered is not None:
+                assert offered.document is not None
+                # The render is given up; its page closes without delaying the reply.
+                self._abandon(reading)
+                slot.track(reading)
+                return served(stood_in(offered.document), offered.raw)
+            try:
+                result = reading.result()
+            except Exception as exc:
+                if not timed_out(exc):
+                    raise
+                late = await plain
+                if late.document is None:
+                    raise
+                return served(stood_in(late.document), late.raw)
+        except BaseException:
+            await cancel_and_join((reading, plain))
+            raise
+        await cancel_and_join((plain,))
         return result
 
     @staticmethod
@@ -308,8 +359,9 @@ class HTTPFirst:
 
     async def _served(self, url: str, options: ScrapeOptions, document: Document) -> None:
         every = self.config.spot_check_every
-        if not self._room(url):
-            # Counted, but a due check waits for a read that finds room for it.
+        if standing_in.get() is not None or not self._room(url):
+            # Counted, but a due check waits for a read that finds room for it; an
+            # evidence call leaves nothing running after it returns.
             await self.store.served(url, every, can_check=False)
             return
         # The background slot is taken before the record is read, so a due check can start.
