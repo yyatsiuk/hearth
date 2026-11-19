@@ -1617,6 +1617,7 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang` | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
@@ -1961,6 +1962,78 @@ library/
   Text output shares a 60,000-character budget. Structured responses are capped at 1 MB
   per query before daemon serialization; oversized documents retain bounded excerpts,
   continuation offsets, route provenance and provider/credit attribution.
+
+### Evidence for a question
+
+`evidence` searches for ten listings, then reads the first `pages` URLs side by side on
+the same daemon connection, each as its own one-page batch with `wait_s` as its limit and
+the paid fallback disabled (`evidence_client.read`). The client gives all of them up
+together half a second after `wait_s`: one batch of all pages returns only when its slowest
+page does, and a batch leaves queued time out of a page's limit, so a call with a 4 s wait
+once took 14.1 s. A page not back in time is an unread source with the reason `timeout`.
+Only successful reads supply page text. Every listing can supply an engine
+snippet, including listings below the page limit. Source numbers retain their original
+search rank so a failure in the reading receipt refers to the same number as a quotation.
+
+The shared passage selector builds candidates in each page. Evidence weights each distinct
+question term by how few matching blocks across the result set contain it. A year, number
+or edition can distinguish the requested row in a list of similar entries. The source title
+supplies subject context. The learned search rank and a read through a site API both raise
+a passage's standing. A short lead or release heading can compete on its own. Search
+quotes that overlap the page can identify a supporting paragraph and its continuation.
+
+The selector spends one character limit across all sources, including headers, delimiters
+and the reading receipt. Compact passages cost less. It favors new question terms and
+stops taking weak matches. Sources appear in order of their strongest selected evidence.
+Within a source, passages stay in page order, with heading paths, table labels and markers
+for skipped words. Ordinary prose links show their labels. Each source provides its URL,
+read method (including first-party API), and publication and update dates when supplied.
+
+A page with a selected passage speaks through that passage. A relevant listing can supply
+a snippet when the page contributes no passage, including when it was unread. Page history
+attributes repeated text to the source that displayed it. The receipt counts omitted
+sources and page words, groups unread pages by reason, and names `scrape` for a full read.
+
+Offline development measurements use the same captured inputs for each renderer. The
+SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for
+the captured registry version. Each cell counts replies that contain the gold answer.
+
+| Characters | SimpleQA search | SimpleQA evidence, round 1 | SimpleQA evidence, round 2 | Freshness search | Freshness evidence, round 1 | Freshness evidence, round 2 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 68/100 | 88/100 | 93/100 | 44/60 | 45/60 | 60/60 |
+| 4,000 | 81/100 | 92/100 | 95/100 | 53/60 | 54/60 | 60/60 |
+| 8,000 | 92/100 | 97/100 | 97/100 | 57/60 | 58/60 | 60/60 |
+
+The first five pages contained the gold for 95/100 SimpleQA questions and 59/60 freshness
+questions. For the remaining Kubernetes version, the gold appeared in listings below the
+page limit. A correct answer can miss when its words are farther apart than the SimpleQA
+window. An unrelated episode number can count as a hit. Quoted-answer correctness needs
+a separate model evaluation.
+
+**Acceptance on data captured after development** (2026-11-18; questions and packages the
+builder did not see). A model without tools answered from the reply alone, quoting it, and
+was graded against the gold answer: on 52 SimpleQA questions 77% correct from `evidence`
+at 2,000 characters against 63% from the `search` reply, and 87% against 75% at 4,000; on
+29 "latest version of X" questions about other packages, 29 of 29 at 2,000 against 23 (one
+of the 23 misses was a stale version given as the answer). One run of the model check
+carries about six points of noise: a second run scored the same `search` replies 69% and
+83%. Gold answer present, on the completed sets (59 questions, 45 packages): SimpleQA
+81 / 92 / 95% at 2,000 / 4,000 / 8,000 against 71 / 78 / 88%; other packages 100% at every
+size against 78 / 84 / 93%; and for 23
+latest-version questions asked in other words ("what version is X at now", "X newest
+release") 83 / 91 / 91% against 39 / 61 / 70%. Round 1 of the ranking, which ordered
+passages by how literally they repeated the question, scored 35 / 52 / 74% on that last
+set and tied round 2 on SimpleQA: the gain from source standing and the page's opening
+is on facts that changed recently, where a registry or releases page must come before
+pages that quote an old value.
+
+**Time, live** (2026-11-19, 12 new questions through the daemon, 2,000 characters, 6 s
+wait; the machine was busy and the connection unstable that night, so treat this as an
+upper range): 7.7 s at the median, 11.1 s at worst, 3.6 of 5 pages read per question, the
+answer present for 10 of 12. The search took 1.1 to 4.2 s of that. Pages that did not
+render in time arrived as plain HTTP readings through the rescue; advertising on result
+pages is what kept most of them from rendering (see the note on ad hosts in section 5 once
+that change lands).
 
 ### Mac installation
 

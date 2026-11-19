@@ -4,7 +4,7 @@ import math
 import re
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from heapq import heapify, heappop, heappush
@@ -110,11 +110,25 @@ class Evidence:
     hits: list[Hit]
 
 
-def _evidence(page: tuple[Block, ...], query: str) -> Evidence:
-    match = _matcher(query)
-    hits = [match(b.text) for b in page]
+def _hit(block: Block, match: Callable[[str], Hit]) -> Hit:
+    hit = match(block.text)
+    if hit.terms or not block.path or not block.path[-1].table:
+        return hit
+    # A column label can identify the requested field even when its values are just numbers.
+    label = match(block.path[-1].title)
+    return Hit(label.terms, 0.4 * label.quality, label.occurrences)
+
+
+def _evidence(
+    page: tuple[Block, ...],
+    match: Callable[[str], Hit],
+    corpus: tuple[int, Counter[str]] | None = None,
+) -> Evidence:
+    hits = [_hit(b, match) for b in page]
     body = [hit.terms for hit in hits]
-    df = Counter(w for terms in body for w in terms)
+    size, df = (
+        corpus if corpus is not None else (len(page), Counter(w for terms in body for w in terms))
+    )
     # Scope includes descendants. A title spanning most blocks contributes no evidence,
     # even when most of those blocks are several heading levels below it.
     scopes = Counter(h.number for block in page for h in block.path)
@@ -125,9 +139,7 @@ def _evidence(page: tuple[Block, ...], query: str) -> Evidence:
         if scopes[h.number] <= len(page) / 2 and (terms := match(h.title).terms)
     }
     words = set(df).union(*local.values())
-    weights = {
-        w: 0.35 + math.sqrt(math.log1p((len(page) - df[w] + 0.5) / (df[w] + 0.5))) for w in words
-    }
+    weights = {w: 0.35 + math.sqrt(math.log1p((size - df[w] + 0.5) / (df[w] + 0.5))) for w in words}
     # A literal phrase is a separately coverable feature even after its words have appeared.
     for word in weights:
         if word.startswith('"'):
@@ -206,7 +218,33 @@ def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Uni
 def rank(
     page: tuple[Block, ...], query: str, limit: int, copies: dict[int, str]
 ) -> tuple[list[Candidate], Evidence]:
-    evidence = _evidence(page, query)
+    return _rank(page, _evidence(page, _matcher(query)), limit, copies)
+
+
+def rank_collection(
+    pages: Sequence[tuple[Block, ...]],
+    query: str,
+    limit: int,
+    *,
+    normalize: Callable[[str], str] | None = None,
+) -> list[tuple[list[Candidate], Evidence]]:
+    """Comparable scores across texts, with units and heading scope local to each text."""
+    lexical = _matcher(query)
+
+    @cache
+    def match(text: str) -> Hit:
+        return lexical(normalize(text) if normalize else text)
+
+    corpus = (
+        sum(map(len, pages)),
+        Counter(w for page in pages for b in page for w in _hit(b, match).terms),
+    )
+    return [_rank(page, _evidence(page, match, corpus), limit, {}) for page in pages]
+
+
+def _rank(
+    page: tuple[Block, ...], evidence: Evidence, limit: int, copies: dict[int, str]
+) -> tuple[list[Candidate], Evidence]:
     if not any(evidence.body):
         return [], evidence
 
@@ -246,7 +284,7 @@ def rank(
     return sorted(ranked, key=lambda c: -c.score), evidence
 
 
-def _opening_priorities(ranked: list[Candidate]) -> list[float]:
+def _opening_priorities(ranked: Sequence[Candidate]) -> list[float]:
     """Favor the opening without overtaking a better match with 25% more body evidence."""
     priorities = []
     bounds: list[Candidate] = []
@@ -266,8 +304,8 @@ def _opening_priorities(ranked: list[Candidate]) -> list[float]:
     return priorities
 
 
-def choose(
-    ranked: list[Candidate], weights: dict[str, float], take: Callable[[Candidate], Terms]
+def choose[T: Candidate](
+    ranked: list[T], weights: dict[str, float], take: Callable[[T], Terms], *, novelty: float = 0.75
 ) -> None:
     """Lazy greedy: coverage can only decrease a candidate's priority after a successful fit."""
     priorities = _opening_priorities(ranked)
@@ -286,7 +324,7 @@ def choose(
             continue
         # Keep some value for a second explanation. New vocabulary and a fresh section
         # take precedence over another repetition of the same evidence.
-        value = priorities[i] * (0.25 + 0.75 * unseen / c.weight)
+        value = priorities[i] * ((1 - novelty) + novelty * unseen / c.weight)
         if c.section in sections:
             value *= 0.8
         key = (-value, pos, i)

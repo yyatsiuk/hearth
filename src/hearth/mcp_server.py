@@ -22,6 +22,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.document_output import validate_offset
+from hearth.evidence_client import answer
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -331,6 +332,41 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     return await _call(
         lambda client: client.search(request),
         lambda response: render_search(response, max_chars_each),
+    )
+
+
+@server.tool(
+    description=(
+        "Answer a question from the web in one call. evidence searches, reads the first "
+        "pages and returns the passages that bear on the question, best source first, each "
+        "under a numbered source with its URL, how it was read and its dates, all within "
+        "max_chars. Use it when you want the answer rather than a list of links, also for "
+        "facts newer than your training (versions, releases, recent events): a site's own "
+        "API or page comes before pages that quote it, so check the dates when sources "
+        "disagree. It waits wait_s seconds per page and says which results it could not "
+        "read. Use search to list URLs and scrape to read one page in full."
+    ),
+    structured_output=False,
+)
+@_output_errors
+async def evidence(
+    question: Annotated[str, Field(min_length=1, max_length=4096)],
+    max_chars: Annotated[int, Field(ge=1000, le=30_000)] = 4000,
+    pages: Annotated[int, Field(ge=1, le=5)] = 5,
+    wait_s: Annotated[float, Field(ge=1, le=30)] = 6,
+    time_range: TimeRange | None = None,
+    site: str | None = None,
+    lang: str | None = None,
+) -> str:
+    request = SearchRequest(
+        cwd=str(Path.cwd()),
+        source="mcp",
+        query=question,
+        options=SearchOptions(time_range=time_range, site=site, lang=lang),
+    )
+    return await _call(
+        lambda client: answer(client, request, pages=pages, wait_s=wait_s, max_chars=max_chars),
+        str,
     )
 
 
