@@ -1617,7 +1617,7 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang` | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
@@ -1971,7 +1971,9 @@ the paid fallback disabled (`evidence_client.read`). The client gives all of the
 together half a second after `wait_s`: one batch of all pages returns only when its slowest
 page does, and a batch leaves queued time out of a page's limit, so a call with a 4 s wait
 once took 14.1 s. A page not back in time is an unread source with the reason `timeout`.
-Only successful reads supply page text. Every listing can supply an engine
+Only successful reads supply page text. With `urls` (up to five; CLI `--url`, repeatable)
+there is no search: the named pages are read the same way, their given order stands in for
+the search rank, and no snippets exist, so every source speaks through its passages. Every listing can supply an engine
 snippet, including listings below the page limit. Source numbers retain their original
 search rank so a failure in the reading receipt refers to the same number as a quotation.
 

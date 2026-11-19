@@ -341,3 +341,23 @@ def test_successful_empty_read_requires_a_matching_snippet() -> None:
     )
     reply = render(response, (page(URL, text=""),), QUESTION, 1000)
     assert "1 page read" in reply and "Read the full article." not in reply
+
+
+async def test_urls_are_read_without_a_search_in_the_order_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    daemon = _Daemon(results())  # a search here would return nothing to read
+    daemon.stuck = {URL + "9"}
+    text = await _evidence(daemon, monkeypatch, urls=[URL + "7", URL + "9", URL + "8"])
+    assert "search" not in daemon.calls
+    assert sorted(daemon.calls) == [URL + "7", URL + "8", URL + "9"]
+    assert "The lunar relay is copper." in text and "2 pages read" in text and "timeout" in text
+    assert text.index(URL + "7") < text.index(URL + "8")
+
+
+async def test_more_than_five_urls_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcp_server, "ServiceClient", lambda: _Daemon(results()))
+    with pytest.raises(Exception, match=r"too_long|at most 5"):
+        await mcp_server.server.call_tool(
+            "evidence", {"question": QUESTION, "urls": [URL + str(i) for i in range(6)]}
+        )

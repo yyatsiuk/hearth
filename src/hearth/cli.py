@@ -29,7 +29,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.doctor import diagnose, render_doctor
 from hearth.document_output import validate_offset
-from hearth.evidence_client import answer
+from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -308,7 +308,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
 
 
 @app.command()
-def evidence(
+def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public interface
     question: str,
     max_chars: Annotated[int, typer.Option(min=1000, max=30_000)] = 4000,
     pages: Annotated[int, typer.Option(min=1, max=5)] = 5,
@@ -316,8 +316,14 @@ def evidence(
     time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
     site: str | None = None,
     lang: str | None = None,
+    url: Annotated[
+        list[str] | None,
+        typer.Option("--url", help="Ask these pages instead of searching (up to five)"),
+    ] = None,
 ) -> None:
     """Answer a question from the web: the passages that bear on it, with their sources."""
+    if url and len(url) > 5:
+        raise typer.BadParameter("At most five --url values", param_hint="--url")
 
     async def run() -> str:
         request = SearchRequest(
@@ -327,6 +333,10 @@ def evidence(
             options=SearchOptions(time_range=time_range, site=site, lang=lang),
         )
         async with ServiceClient() as client:
+            if url:
+                return await answer_pages(
+                    client, request, tuple(url), wait_s=wait_s, max_chars=max_chars
+                )
             return await answer(client, request, pages=pages, wait_s=wait_s, max_chars=max_chars)
 
     typer.echo(_guard(lambda: asyncio.run(run())))
