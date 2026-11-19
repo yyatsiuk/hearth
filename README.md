@@ -135,7 +135,7 @@ tool_timeout_sec = 150
 ```
 
 Tools: `scrape`, `outline`, `batch_scrape`, `search`, `batch_search`, `map`, `crawl`,
-`crawl_status`, `library_add`, `library_search`, `library_sync`, `library_list`. Each
+`crawl_status`, `changes`, `library_add`, `library_search`, `library_sync`, `library_list`. Each
 tool's description tells the agent how to use it. Results mark web content as untrusted.
 
 ## Command line
@@ -159,6 +159,11 @@ hearth batch-search "kafka consumer lag" "kafka rebalance protocol" -n 5
 hearth map https://docs.example.org --search guide --limit 100
 hearth crawl https://docs.example.org -o ./notes/docs --limit 25 --depth 2 --include '/guide/*'
 
+# What changed in a library since a date (registry versions, GitHub release notes)
+hearth changes pypi:fastapi --since 2025-06-01
+hearth changes npm:@playwright/test --max-chars 12000
+hearth changes github:astral-sh/uv
+
 # Docs library
 hearth library add https://docs.python.org/3/library/asyncio.html
 hearth library search "TaskGroup cancel exception"
@@ -172,7 +177,7 @@ hearth daemon logs --lines 50
 hearth daemon stop
 ```
 
-`--json` on `scrape`, `search` and `map` returns structured output. `hearth --help` and
+`--json` on `scrape`, `search`, `map` and `changes` returns structured output. `hearth --help` and
 `hearth <command> --help` list every option.
 
 ## Pages behind a check

@@ -1460,6 +1460,9 @@ which has no such quota, and keep working while `api.github.com` cools down. Mea
 of the 30 s deadline (it gets up to 60%, and sleeps for the `backoff` the API asks for)
 before the browser could start; every GitHub issue page also spent one refused request.
 
+The `changes` tool (section 8, Package changes) reads PyPI, npm and GitHub releases through
+the same `FetchContext`, so it shares this cool-down and the admission and pacing above.
+
 Hugging Face: the rendered card keeps the licence and paper tags inside buttons, which
 the reader drops as controls, and a dataset page opens with rows of its viewer (45,000
 characters for a 3,500-character card). The API states them as data. The browser reads
@@ -1621,6 +1624,7 @@ note = "Use the dedicated tool for this site."
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
 | `crawl_status` | `job_id` | Progress or the final index |
+| `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
 
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
@@ -1683,7 +1687,7 @@ the first pages, with the path of the full `index.md`.
 
 ### CLI
 
-`hearth scrape | batch-scrape | search | batch-search | map | crawl | unlock | passes | browser | mcp |
+`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | unlock | passes | browser | mcp |
 daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and
@@ -1751,6 +1755,74 @@ library/
   `AGENTS.md` lists them per project, and a synced project's mirrors count as used at its
   last sync, so eviction keeps them.
 - **CLI.** `hearth library add|refresh|sync|search|list|remove|path`.
+
+### Package changes
+
+A model's knowledge of a library ends at its training cutoff. `changes` (CLI
+`hearth changes <target> [--since YYYY-MM-DD] [--max-chars N]`) answers "what was released
+since then, and what did the project say about it" from the registry and the project's own
+GitHub releases, never from third-party changelog sites.
+
+- **Targets.** `pypi:<name>`, `npm:<name>` (scoped names too), `github:<owner>/<repo>`, or
+  the URL of a PyPI project page, an npm package page or a GitHub repository. A bare name
+  is refused with the accepted forms: the same name exists in several registries, and
+  guessing would be a silent mistake.
+- **Where it runs.** A daemon endpoint, `POST /v1/changes`, with its own request and reply
+  models (`ChangesRequest`, `ChangesReport`); no existing model or the health answer
+  changed, so a session started before it keeps working. The engine reads through the
+  adapters' `FetchContext`, so every request is admitted by host policy, paced, guarded
+  against private addresses and subject to the per-endpoint cool-down: once the GitHub
+  quota is used up, neither `changes` nor the GitHub adapter asks again until it resets.
+  Only `pypi.org`, `registry.npmjs.org` and `api.github.com` are asked. Composing the tool
+  in the client from existing calls was rejected: a scrape of an API URL takes the direct
+  tier, which has no cool-down, and caches the answer for a day. The client renders the
+  reply, as it does for `scrape`, so the size budget is a pure function of the report.
+- **Versions and dates come from the registry.** PyPI: the Index API (PEP 691 JSON with
+  PEP 700 upload times); a version's date is its first file's upload, a version is yanked
+  when every file is, and the current version is PyPI's rule (the highest version that is
+  not yanked, stable before pre-releases). The JSON API's `releases` key holds the same
+  data, but PyPI's documentation marks it deprecated in favour of the Index API, which was
+  also smaller (2026-11-18: fastapi 395 KB against 602 KB, numpy 2.88 MB against 3.79 MB).
+  The release's own JSON (`/pypi/<name>/<version>/json`) gives the project links: the
+  repository (a GitHub link first, funding links skipped) and a changelog link. npm: only
+  the full package document carries publish times (`time`); the abbreviated install
+  document has none, and a version document has no date. The full document is large
+  (react 7 MB, `@playwright/test` 10 MB, typescript 16 MB, vite 39 MB, measured 2026-11-18)
+  and is read uncompressed, as every direct read is, under a 64 MB cap; vite's took about
+  1 s to download here. `time` keeps entries for unpublished versions, so only versions
+  still in `versions` count, and npm's `latest` tag is the current version. GitHub
+  repositories: dates are the releases' publication times, and the current version is the
+  highest stable tag without a package prefix (`v1.37.2`, not `create-vite@9.3.4`).
+- **Notes come from GitHub releases** of the repository the registry metadata names (100
+  per page, at most three pages: anonymous clients have 60 requests an hour for every
+  tool). Paging stops once a page reaches a day before `since`: the listing is ordered by
+  creation, and on vite, kubernetes and fastapi a release appeared at most 0.51 days after
+  one dated earlier. A registry version takes the notes of the release whose tag or title
+  names it: `1.2.3`, `v1.2.3`, or `<package>@1.2.3` (also `-`, `_`, `/` and PEP 503
+  spellings); a sibling package's tag in a monorepo (`create-vite@9.3.4` for `vite`) is
+  not used. Notes keep the project's Markdown without HTML comments and GitHub's generated
+  "New Contributors" credits. A project without GitHub releases is reported as such, with
+  its changelog link when the metadata has one.
+- **Pre-releases and yanked versions** are left out and counted, unless the current
+  version is itself a pre-release. A GitHub release counts as a pre-release when it is
+  flagged or its tag says so (`-beta.1`, `rc1`): maintainers publish some without the flag.
+- **Fitting `max_chars`.** Every release keeps its version and date. Notes are split into
+  blocks (a list item, a paragraph or a fenced code block, with the headings above it) and
+  added in this order, each block only if it still fits: the newest release's blocks that
+  mention a breaking change, a removal or a deprecation (or sit under a heading that does),
+  then its other blocks up to half of the room left; the same breaking blocks of every
+  other release, major and minor releases before patches; the rest of the newest release;
+  then the other releases' blocks in the same order. A release that lost blocks ends with
+  a marker naming its full notes, the reply says how many releases were cut, and when even
+  the version list does not fit, the oldest versions are summarised as one dated range.
+  The words are `breaking`, `breaks`, `incompatib…`, `deprecat…`, `removed`, `removal`,
+  `drop` or `remove … support`, `no longer` and `end of life`. The imperative "remove" is
+  not one: in vite's and fastapi's notes it named internal clean-ups.
+- **Replies are reused for ten minutes** per target and date, to spare the GitHub quota; a
+  failure or a reply without GitHub's answer is not kept. The reply says when it was read.
+- **Block detection off the event loop.** Every direct read judges its body for walls to
+  pace the host; on vite's 39 MB document that took 3.1 s. A body over 1 MB is now judged
+  in a worker thread, with the same verdict, so the daemon keeps answering meanwhile.
 
 ## 9. Daemon
 
