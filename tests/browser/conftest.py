@@ -102,6 +102,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
             with contextlib.suppress(BrokenPipeError):
                 self.wfile.write(b"The scroll-triggered request supplied the final chapter.")
             return
+        if path == "/slow-image":
+            self._slow_image()
+            return
         if path in {"/cross-frame", "/cross-child", "/deep"}:
             if path == "/cross-frame":
                 body = (
@@ -205,6 +208,19 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         with contextlib.suppress(BrokenPipeError):
+            self.wfile.write(body)
+
+    def _slow_image(self) -> None:
+        """An image answered after `delay` ms, such as a tracking pixel that hangs."""
+        query = parse_qs(urlsplit(self.path).query)
+        time.sleep(int(query.get("delay", ["1200"])[0]) / 1000)
+        body = b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>'
+        # Chrome closes the connection of a request it stopped waiting for.
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
             self.wfile.write(body)
 
     def _gate(self, path: str) -> None:
