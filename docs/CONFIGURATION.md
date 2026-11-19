@@ -40,6 +40,9 @@ timeout_s = 5                # the plain request; a slower answer goes to the br
 [http_rescue]
 after_s = 8                  # Chrome still busy after this: also ask over HTTP (0 = off)
 
+[evidence]
+prefer_render_s = 3          # an evidence page rendered by then is read so; after, plain HTTP stands in
+
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
 
@@ -212,9 +215,10 @@ Chrome as if HTTP had never been tried, and then the host has to earn its trust 
 it does when a spot check (every `spot_check_every`-th HTTP read, read again in Chrome in
 the background) disagrees. Such a page says `html via plain HTTP` in its header and has
 `meta.html_source = "http_first"`; `browser_http=false` (CLI `--no-browser-http`) always
-renders. Batches use it; crawls, evals, deep-search glances, full mode, screenshots,
-`wait_for`, images, URL fragments, hosts with a pass and hosts whose policy has
-`retry_on_block = false` do not, and neither do calls that select the public-HTML path
+renders. Batches and `evidence` calls use it (see Evidence reads); crawls, evals,
+deep-search glances, full mode, screenshots, `wait_for`, images, URL fragments, hosts with a
+pass and hosts whose policy has `retry_on_block = false` do not, and neither do calls that
+select the public-HTML path
 (`browser_http=true` or `[browser_http] public_html`). The per-host record lives in the
 cache database (`http_first_hosts`), survives restarts and `hearth cache clear`; delete
 that table to start over. The comparison and threshold are described, with the
@@ -237,6 +241,22 @@ host's record. Other failures (a block, a refusal, a 404, a network error) are r
 before. The setting has its own section on purpose: a hearth process started before it
 existed (an open MCP session) ignores a section it does not know, where it would reject an
 unknown field in `[http_first]`.
+
+## Evidence reads
+
+`evidence` reads its pages in one daemon call with one deadline, `wait_s` on the wall clock
+from when the daemon received the call, time spent queued included. Each page is a glance
+(no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is also asked over
+plain HTTP at once. `[evidence] prefer_render_s` (default 3) is the preference window: a
+render back by then is the page's reading; after it, a plain reading that passed HTTP
+first's checks stands in for a page still rendering. The call returns as soon as every page
+has a reading; a page with neither keeps rendering until the deadline. A stand-in says `plain HTTP` on its source line (`meta.html_source =
+"http_stand_in"`). Glance renders and stand-ins are never written to the page cache, so a
+later `scrape` reads the whole page; what an evidence call reads whole (a file, a site API, a
+trusted host's plain reading) is cached as usual. When the deadline comes or the caller goes
+away, every read of the call is cancelled. `[http_first] enabled = false` renders every page.
+The section is not part of the policy fingerprint, and a process started before it existed
+ignores it. Measurements in [DESIGN.md](DESIGN.md) section 10, Evidence for a question.
 
 ## Ad and tracker hosts
 
