@@ -27,10 +27,21 @@ async def answer(
 ) -> str:
     response = await client.search(request)
     shown, documents = await read_results(
-        client, request, response, pages=pages, wait_s=wait_s, enough=True
+        client, request, response, pages=pages, wait_s=wait_s, enough=enough(request)
     )
     # A spare can read a result below the fifth: every reading the daemon returned is used.
     return render(shown, documents, request.query, max_chars, page_limit=len(documents))
+
+
+def enough(request: SearchRequest) -> bool:
+    """Whether the reply may come once enough readings are in hand (`[evidence_enough]`).
+
+    Not for a search restricted to one site: one host is read two pages at a time, so its
+    readings come in pairs and the page that answers is often among the later ones. On 48
+    site questions three readings read 37 and 40 gold pages against 43, with 41 and 39
+    answers in the reply against 41 (docs/DESIGN.md section 10, Enough readings).
+    """
+    return request.options.site is None
 
 
 async def answer_pages(

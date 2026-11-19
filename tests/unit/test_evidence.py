@@ -181,6 +181,16 @@ async def _evidence(daemon: _Daemon, monkeypatch: pytest.MonkeyPatch, **more: ob
     return "\n".join(item.text for item in reply.content if item.type == "text")
 
 
+@pytest.mark.parametrize(("site", "early"), [(None, True), ("example.com", False)])
+async def test_only_a_search_of_the_whole_web_may_answer_before_every_page_is_read(
+    monkeypatch: pytest.MonkeyPatch, site: str | None, early: bool
+) -> None:
+    daemon = _Daemon(results("Alpha", "Beta", "Gamma"))
+    await _evidence(daemon, monkeypatch, pages=2, **({"site": site} if site else {}))
+    # One host is read two pages at a time: a site search waits for `pages` readings.
+    assert daemon.enough is early
+
+
 async def test_mcp_evidence_searches_once_then_reads_the_pages_in_one_daemon_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

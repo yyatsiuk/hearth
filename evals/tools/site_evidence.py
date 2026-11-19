@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.schemas import SearchRequest
 from hearth.evidence import render
-from hearth.evidence_client import read_results
+from hearth.evidence_client import enough, read_results
 from hearth.models import SearchOptions, SearchResponse
 
 QUESTIONS = Path(__file__).resolve().parents[1] / "site" / "questions.jsonl"
@@ -114,9 +114,9 @@ async def ask(
             print("degraded search: waiting five minutes", flush=True)
             await asyncio.sleep(300)
     searched = time.monotonic()
-    # As `evidence` reads: the reply may come once enough readings are in hand.
+    # As `evidence` reads (a site-restricted search waits for `pages` readings).
     shown, documents = await read_results(
-        client, request, stored, pages=PAGES, wait_s=WAIT_S, enough=True
+        client, request, stored, pages=PAGES, wait_s=WAIT_S, enough=enough(request)
     )
     # As `evidence` renders it: a spare can read a result below the fifth.
     reply = render(shown, documents, question["question"], MAX_CHARS, page_limit=len(documents))
