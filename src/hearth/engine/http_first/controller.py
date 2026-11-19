@@ -57,6 +57,7 @@ from hearth.request_context import (
     current_job,
     glancing,
     standing_in,
+    urgent,
 )
 
 log = logging.getLogger(__name__)
@@ -347,6 +348,9 @@ class HTTPFirst:
         # Its own task: its queue waits must not pause the request's budget, which the
         # browser read beside it is using, and it may outlive a reply as the comparison.
         current_budget.set(None)
+        # An evidence call's renders hold the host's slots for seconds; its plain requests,
+        # which free theirs within a second, start first (policy.py).
+        urgent.set(standing_in.get() is not None)
         try:
             # All the time left: the browser is already running and needs none of it back.
             return await self._plain(url, options, ends, share=1.0)

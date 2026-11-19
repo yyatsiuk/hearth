@@ -64,6 +64,12 @@ def glance() -> Iterator[None]:
         glancing.reset(token)
 
 
+# True for a request that starts before others queued for the same host: an evidence call's
+# plain request, asked beside renders of the same host that each hold one of its slots for
+# seconds (engine/http_first/stand_in.py). The host's limits and spacing still apply.
+urgent: ContextVar[bool] = ContextVar("hearth_urgent", default=False)
+
+
 class StandIn(Protocol):
     """One page of an `evidence` call's reads (read_set.py), as the page's read sees it.
 

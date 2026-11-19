@@ -10,12 +10,13 @@ import httpx
 import pytest
 
 from hearth.config import Settings
+from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
 from hearth.evidence_sources import _method
 from hearth.models import Document, ScrapeOptions
 from hearth.request_budget import current_budget
-from hearth.request_context import current_job, glancing, standing_in
+from hearth.request_context import current_job, glancing, standing_in, urgent
 from tests.support.engine_defaults import SchemeGate
 from tests.unit.engine.test_http_first_router import (
     ARTICLE,
@@ -207,3 +208,28 @@ async def test_time_queued_for_chrome_or_the_host_counts_against_the_calls_deadl
         document, took = await read(engine, slot, "/queued")
     assert document.status == "error" and document.block and document.block.kind == "timeout"
     assert 0.6 <= took < 0.75
+
+
+async def test_the_plain_request_goes_ahead_of_renders_queued_for_its_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = Site(monkeypatch)
+    site.hold = asyncio.Event()
+    receive = RoutedTransport.handle_async_request  # the site's own, patched above
+    asked_urgently: list[bool] = []
+
+    async def recording(transport: RoutedTransport, request: httpx.Request) -> httpx.Response:
+        asked_urgently.append(urgent.get())  # what the host's gate sees (policy.py)
+        return await receive(transport, request)
+
+    monkeypatch.setattr(RoutedTransport, "handle_async_request", recording)
+    async with Engine(SETTINGS, gate=SchemeGate(), passes=None) as engine:
+        slot = Slot(asyncio.get_running_loop().time() + 5)
+        needed_after(slot, 0.1)
+        document, _ = await read(engine, slot, "/evidence")
+        # An ordinary read's rescue asks in its turn.
+        site.hold.set()
+        await engine.scrape(HOST + "/ordinary", ScrapeOptions(fresh=True, timeout_s=1))
+        await engine.http_first.drain()
+    assert document.meta["html_source"] == "http_stand_in"
+    assert asked_urgently == [True, False]
