@@ -681,7 +681,9 @@ full time: there is no early cut-off.
 - **When.** The reads HTTP first applies to (Which reads, above), on a host that is not
   trusted. A trusted host's page reaches the browser only after its plain read failed, so it
   has nothing to rescue with. When the browser read has not finished `after_s` after
-  it began, the page is asked once over plain HTTP beside it: the same client, admission,
+  it began (or 40% of the read's own time, whichever is sooner: `rescue.start_after`, so a
+  read with a 6 s limit asks at 2.4 s and still ends with a page), the page is asked once
+  over plain HTTP beside it: the same client, admission,
   pacing, checks and extraction, with the time left less 0.5 s (`rescue.MARGIN_S`), at most
   `timeout_s`, instead of half of it, since the browser is already running. A browser read
   that finishes sooner adds nothing; its comparison follows the reply as before.
@@ -1260,6 +1262,118 @@ Rules the emitter must satisfy (each has unit tests):
   a section whose whole body is one chart must not read as empty. Linked images of that
   size with a short alt are ad banners and logos and stay out.
 - Images off by default; when on, only images with alt text and a real size.
+
+### Dates
+
+A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
+read (`engine/page_dates.py`, parsing in `engine/dates.py`) records in `Document.meta`
+when the page says it was published (`published_time`) and last changed
+(`modified_time`), whenever the page states it in a machine-readable way. A date guessed
+from running text is never used: a wrong date is worse than none.
+
+**Sources, per field, in order of trust.** The first source that states the field decides
+it; nothing is averaged.
+
+1. JSON-LD (`<script type="application/ld+json">`): `datePublished` (else `dateCreated`)
+   and `dateModified` of the page's main item. Items are found at the top level, in arrays,
+   in `@graph` and under `mainEntity`; a type may be a list or prefixed (`schema:Article`).
+   Article-like types (Article, NewsArticle and its kinds, BlogPosting, TechArticle,
+   ScholarlyArticle, Report, SocialMediaPosting, DiscussionForumPosting, Question) are
+   preferred over page types (WebPage, CollectionPage, FAQPage, QAPage, ProfilePage and the
+   like); other types (WebSite, Organization, Comment, VideoObject) never count. When an
+   item's `url`, `@id` or `mainEntityOfPage` names the page (its URL, final URL or
+   canonical, ignoring scheme, fragment and a trailing slash), only such items count.
+   Malformed JSON is ignored.
+2. Meta tags, by `property`, `name` or `http-equiv`, case-insensitively. Published:
+   `article:published_time`, `citation_publication_date`, `dc.date.issued`,
+   `dcterms.created`, `prism.publicationdate`, `parsely-pub-date`, `sailthru.date`,
+   `citation_online_date`, `dc.date`, `date`. Changed: `article:modified_time`,
+   `og:updated_time`, `og:article:modified_time`, `dcterms.modified`, `last-modified`,
+   `revised`. The earlier name in each list wins. `prism.publicationdate` (Nature) and
+   `og:article:modified_time` (martinfowler.com) were added from the eval pages.
+3. Microdata: an element with `itemprop` `datePublished` (else `dateCreated`) or
+   `dateModified` (the `datetime` of a `<time>`, the `content` of anything else) that sits
+   in no item or in an item of the types above, and `<time pubdate datetime>`. Any other
+   `<time>` is not the page's date.
+
+Within one source, values that cannot mean the same moment are no value, and the next
+source decides: a listing states a date per entry, none of them the page's (Stack
+Overflow's question list states fifteen). An embedded frame's markup is not the page's.
+
+**Values.** ISO 8601 at the precision the source gave: `2014`, `2015-05`, `2024-05-01`,
+or a timestamp to the second with the page's own offset (`2026-11-02T14:30:00+00:00`; `Z`
+is written `+00:00`, fractions are dropped). A timestamp without a zone is stored without
+an offset (`2026-11-12T14:05:59`, ISO 8601 local time) and never assumed to be UTC; for the
+checks it may be anywhere from UTC-12 to UTC+14, and a date any instant of that day. Accepted
+formats: ISO 8601 and its reduced forms, `2017/04/04` and `2015/05` (Highwire `citation_*`),
+`2016 Jun 3` (PubMed), HTTP dates, Go's default format (`2026-08-16 13:47:16 +0500 +0500`,
+Hugo), and JavaScript's `Date.toString()` (`Wed Jul 11 2018 04:30:17 GMT-0400 (...)`).
+Anything else (`May 1, 2024`, `yesterday`) is no date.
+
+**Checks.** A date before 1990 (placeholders such as `0001-01-01` and the 1970 epoch) or
+more than a day after the read is dropped, and the next source is asked. A time of change
+that is certainly earlier than the publication is dropped.
+
+**The server's `Last-Modified`.** The design first used it as the time of change when the
+page states none and it is at least a day older than the read (servers that build pages on
+request send "now"). On the eval captures it would have supplied the update time of 8
+pages. Three docs.python.org pages carry the same second (2026-10-26 15:01:55), a site
+build, so "What's New in Python 3.12" (released 2023) would have read "Updated:
+2026-10-26"; ruanyifeng.com's article dated 2014-05-22 would have read "Updated:
+2026-01-23" with no change shown on the page; WCAG 2.1's is five days before the date the
+document states (6 May 2025); the other three (the Rust book, GitHub Next, a Lobsters
+listing) state no date to compare with. Nothing in one response separates a rebuild from
+an edit, so it is kept apart under its own name, `http_last_modified`, with the same
+conditions (no stated change, a day old, not before the publication), and is not shown as
+the page's update.
+
+**What the caller sees.** `meta` carries the keys as above (JSON output shows them as
+they are). The document header gains one line when the page states a date, days only:
+`Published: 2016-03-15 · Updated: 2017-11-29`; `Updated` is left out when it is the
+publication day, and there is no line when the page states neither. The day is the one in
+the offset the page wrote: Ars Technica states `2015-08-26T01:00:56+00:00`, which its own
+byline shows as Aug 25 in US time.
+
+**Read paths.** The browser snapshot keeps `<script>` text, every attribute and the
+response headers, so it needed no new capture; the browser-free reader (HTTP first and its
+rescue) builds the same tree with script text as unrendered text, and both go through
+`from_snapshot`. The optional public-HTML reader drops `<script>` in its own parser, so it
+reads the dates from the same layout-free tree; without JSON-LD it would report Medium's
+last edit as the publication (Medium's `article:published_time` is the edit time). A cached
+document keeps what it was read with; one cached before this change holds the raw meta
+value, which the header parses again and shows only when valid. Adapters and the video tier
+write the dates their APIs give into the Markdown (arXiv's submission and update dates, a
+video's upload date), not into `meta`, so they have no header line; PDF and Office reads
+carry no dates.
+
+**Measured** (2026-11-18, the 87 HTML eval captures re-read offline,
+`evals/tools/page_dates_coverage.py`; main before, this design after):
+
+| Category | Pages | Published | Changed | Either | `http_last_modified` |
+|---|---|---|---|---|---|
+| article | 16 | 8 → 12 | 0 → 10 | 8 → 13 | 0 |
+| docs | 18 | 2 → 2 | 0 → 4 | 2 → 5 | 3 |
+| forum | 2 | 1 → 1 | 0 → 0 | 1 → 1 | 1 |
+| i18n | 8 | 1 → 7 | 0 → 7 | 1 → 7 | 1 |
+| long | 5 | 0 → 1 | 0 → 1 | 0 → 1 | 2 |
+| math | 4 | 0 → 2 | 0 → 2 | 0 → 2 | 0 |
+| news | 7 | 6 → 7 | 0 → 7 | 6 → 7 | 0 |
+| paper | 4 | 0 → 3 | 0 → 1 | 0 → 3 | 0 |
+| spa | 5 | 0 → 1 | 0 → 1 | 0 → 1 | 1 |
+| table | 4 | 0 → 3 | 0 → 3 | 0 → 3 | 0 |
+| code, error, protected, wall | 14 | 0 | 0 | 0 | 0 |
+| all | 87 | 18 → 39 | 0 → 36 | 18 → 43 | 8 |
+
+Two of main's 18 publication dates were wrong: Medium's `article:published_time` is the
+last edit, so the Airbnb post of 2019-04-16 read as 2026-03-27 and the Netflix post of
+2011-07-19 as 2018-09-20; JSON-LD now outranks it. The values of 28 pages across ten
+categories were checked against the page's own byline or footer where it shows one (23
+pages) and against the stated values otherwise. Two remain that the page states but that
+are not the first publication: docs.docker.com writes the last commit into
+`article:published_time` (published and changed 2026-08-16), and postgresql.org writes the
+documentation build of its 2026-11-12 release; main reported both too. Extraction takes
+1 ms at the median and 17 ms on the largest page (56,585 nodes); the offline eval's scores
+and Markdown are identical to main's on all 129 cases.
 
 ### Block detection
 

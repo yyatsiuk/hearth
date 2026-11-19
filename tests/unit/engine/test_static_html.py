@@ -203,3 +203,15 @@ def test_standalone_verification_with_a_script_stays_a_refusal(title: str, promp
     html = f'<title>{title}</title><script src="/check.js"></script><p>{prompt}</p>'
     doc = read_html(raw(html), ScrapeOptions())
     assert doc and doc.status == "blocked" and not doc.markdown
+
+
+def test_dates_come_from_the_same_sources_as_the_other_readers() -> None:
+    # The reader's own parser drops <script>; JSON-LD must still outrank the meta tag.
+    head = (
+        '<script type="application/ld+json">'
+        '{"@type": "BlogPosting", "datePublished": "2019-04-16T22:01:01Z"}</script>'
+        '<meta property="article:published_time" content="2026-03-27T23:45:25.281Z">'
+    )
+    doc = read_html(raw(f"<head>{head}</head><body>{_MAIN}</body>"), ScrapeOptions())
+    assert doc is not None and doc.ok
+    assert doc.meta["published_time"] == "2019-04-16T22:01:01+00:00"

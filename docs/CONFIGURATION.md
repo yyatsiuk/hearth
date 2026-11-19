@@ -218,6 +218,7 @@ that table to start over. The comparison and threshold are described, with the
 measurements behind them, in [DESIGN.md](DESIGN.md) section 5, HTTP first.
 
 `[http_rescue] after_s` (default 8, `0` turns it off) rescues pages Chrome cannot finish in time.
+A read with a short limit asks sooner, at 40% of its time (2.4 s into a 6 s read).
 When Chrome is still reading such a page (same reads as above, on a host that is not
 trusted) that many seconds after it began, the page is also asked once over plain HTTP. If
 Chrome finishes, its reading is the reply and that one request is the host's comparison; if

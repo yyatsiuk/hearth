@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from hearth.engine.dates import parse_when, plausible
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
@@ -136,6 +137,8 @@ def _head(doc: Document) -> list[str]:
             f" (cached, {age // 3600} h old)" if age >= 3600 else f" (cached, {age // 60} min old)"
         )
     lines.append(status + _status_routes(doc))
+    if dates := _dates_line(doc):
+        lines.append(dates)
     if doc.meta.get("html_source") == "http_first":
         lines.append(_PLAIN_HTTP_NOTE)
     if doc.diagnostics.warnings:
@@ -147,6 +150,22 @@ def _head(doc: Document) -> list[str]:
             if warning in doc.diagnostics.warnings
         )
     return lines
+
+
+def _dates_line(doc: Document) -> str:
+    """The page's own dates, day only: "Published: 2024-05-01 · Updated: 2026-11-02"."""
+    days = {}
+    for key in ("published_time", "modified_time"):
+        # Parsed again: a document cached before dates were normalised holds the raw tag.
+        when = parse_when(doc.meta.get(key, ""))
+        if when is not None and plausible(when, doc.fetched_at):
+            days[key] = when.day
+    published, modified = days.get("published_time"), days.get("modified_time")
+    parts = [f"Published: {published}"] if published else []
+    # Most news pages state their publication again as the change; the day says it once.
+    if modified and modified != published:
+        parts.append(f"Updated: {modified}")
+    return " · ".join(parts)
 
 
 def render_header(doc: Document) -> str:
