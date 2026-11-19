@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from hearth.engine.adapters.common import document
+from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.source import close_fences, split_front_matter
 from hearth.engine.markdown import fence
 from hearth.models import Document, ScrapeOptions
@@ -100,6 +101,7 @@ def parse_readme(url: str, payload: object, options: ScrapeOptions) -> Document:
         raise ValueError("Unsupported GitHub content encoding")
     text = base64.b64decode("".join(file.content.split()), validate=True).decode("utf-8")
     base = file.html_url or url.rstrip("/") + "/blob/HEAD/" + (file.path or file.name)
+    text = readme_markdown(text, base, include_images=options.include_images)
     return document(url, file.name, text, options, base_url=base)
 
 
@@ -125,6 +127,7 @@ def parse_blob(url: str, content: bytes, options: ScrapeOptions) -> Document:
         # A Markdown file is a document, like a README. Fenced as source it had no
         # headings of its own, and its outline was the comments in its code blocks.
         metadata, body = split_front_matter(text)
+        body = readme_markdown(body, url, include_images=options.include_images)
         front = fence(metadata.rstrip("\n"), "yaml") + "\n\n" if metadata else ""
         return document(url, name, front + body, options)
     return document(url, name, fence(text, languages.get(suffix, "")), options)

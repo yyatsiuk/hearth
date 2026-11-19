@@ -6,6 +6,7 @@ from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
 from hearth.engine.email_login import has_email_code_form
+from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
 from hearth.engine.snapshot import Node, PageSnapshot, walk
@@ -102,9 +103,15 @@ def from_snapshot(
             + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
         )
     )
+    meta = metadata(snapshot)
     if verdict.status != "ok":
         markdown = ""
-    meta = metadata(snapshot)
+    elif options.mode == "main" and (
+        repository := repository_reading(snapshot, result.tree, options)
+    ):
+        # A repository homepage: facts, README and top-level names (github_repo.py).
+        markdown, words = repository.markdown, content_units(repository.markdown)
+        meta |= repository.meta
     if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, nodes)):
         meta["login_evidence"] = evidence
     return Document(

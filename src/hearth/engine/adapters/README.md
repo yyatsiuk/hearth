@@ -37,9 +37,10 @@ Reddit token request goes straight to the token endpoint and is not covered.
   [answer](https://api.stackexchange.com/docs/answers-on-questions), and
   [comment](https://api.stackexchange.com/docs/comments-on-posts) documentation.
 - GitHub: raw source files, REST READMEs, issues and PR discussion, review comments and
-  reviews. Explicit repository `#readme` URLs use the README endpoint; repository homepages
-  render in the browser to preserve the file list and commit context. PR `/files` and
-  `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
+  reviews. Explicit repository `#readme` URLs use the README endpoint. Repository
+  homepages render in the browser and spend no API quota; their reading is built from
+  the page itself (`engine/github_repo.py`): a header of the About facts, the README, the
+  top-level names. PR `/files` and `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
   Optional `[adapters.github] token_env` names an environment variable containing a token;
   the token is sent only to the GitHub API and is never part of a capture or config file.
   [Contents](https://docs.github.com/en/rest/repos/contents) and
@@ -61,7 +62,12 @@ Reddit token request goes straight to the token endpoint and is not covered.
   views use the browser. [API documentation](https://docs.pypi.org/api/json/).
 
 Source files are fenced; READMEs and Markdown files remain readable Markdown, with any
-front matter fenced as YAML. With images off, an image alone on its line keeps a label
+front matter fenced as YAML. HTML inside a README, a Markdown file, a PyPI or npm
+description or a Hugging Face card becomes Markdown first (`readme_html.py`): links keep
+their text and target, paragraphs, line breaks, headings, emphasis, code, lists, tables
+and `<details>` keep their content, comments go, and fenced, indented and inline code
+are left alone. With images off, an image inside a link or a heading (a badge, a logo)
+goes there; other images follow the rule below. With images off, an image alone on its line keeps a label
 (`[Image: alt]`), so a section that is only a figure is not empty; badges inside links
 stay out. Each supplied Markdown fragment closes any unfinished code fence before the next
 comment or generated link.

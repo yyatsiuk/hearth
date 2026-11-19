@@ -11,7 +11,7 @@
     - "Running on http://127.0.0.1:5000/ (Press CTRL+C to quit)"
     - "In order to grow the community of contributors and users, and allow the maintainers"
     - "See our detailed contributing documentation for many ways to contribute"
-    - "fix example typo"
+    - "pyproject.toml"
   anti_needles:
     - "Navigation Menu"
     - "Security and quality"
@@ -19,13 +19,12 @@
     - "Repository files navigation"
     - "GitHub, Inc."
   structure:
-    min_headings: 11
+    min_headings: 6
     min_code_blocks: 1
-    min_tables: 1
     links:
       - "https://werkzeug.palletsprojects.com/"
       - "https://jinja.palletsprojects.com/"
-  notes: "min_headings uses the 19 headings in content lines (the page JSON counts 22, three of them in chrome). The first code block is glued by the capture, so the code needle is from the second. The table needle is the commit message of a table row, short by nature."
+  notes: "min_headings: the repository title, the README's four headings and the file list. The first code block is glued by the capture, so the code needle is from the second. A repository homepage reads as facts, README and top-level names (github_repo.py), without the file table's commit messages, so the file needle is a top-level name."
 - id: code-github-blob-globals
   url: https://github.com/pallets/flask/blob/main/src/flask/globals.py
   category: code
@@ -60,7 +59,7 @@
     - "Specialized language for matching patterns in text"
     - "A simple command-line tool to dive into Awesome lists"
     - "View the latest updates of Awesome lists"
-    - "Remove Yeoman generator suggestion"
+    - "contributing.md"
   anti_needles:
     - "Navigation Menu"
     - "Security and quality"
@@ -69,8 +68,7 @@
     - "GitHub, Inc."
   structure:
     min_headings: 25
-    min_tables: 1
-  notes: "Link list: the content is link text plus a description. The table needle is a commit message from the file table."
+  notes: "Link list: the content is link text plus a description. The file needle is a top-level name: a repository homepage reads as facts, README and top-level names, without the file table's commit messages."
 - id: code-pypi-requests
   url: https://pypi.org/project/requests/
   category: code

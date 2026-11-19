@@ -81,6 +81,8 @@ def _inline(
     links: list[str],
     references: Mapping[str, str],
     depth: int = 0,
+    *,
+    in_label: bool = False,
 ) -> str:
     if depth > 32:
         raise ValueError("Markdown link nesting exceeds limit")
@@ -99,7 +101,8 @@ def _inline(
             result.append(text[i:end])
             i = end
             continue
-        auto = _autolink(text, i) if text[i] in {"<", "h"} else None
+        # A link's label is never a second link: `[https://x](https://x)` is one link.
+        auto = _autolink(text, i) if text[i] in {"<", "h"} and not in_label else None
         if auto:
             end, raw = auto
             resolved = clean_url(raw, base)
@@ -115,7 +118,13 @@ def _inline(
             if parsed:
                 start, close, end, target = parsed
                 label = _inline(
-                    text[start + 1 : close], base, options, links, references, depth + 1
+                    text[start + 1 : close],
+                    base,
+                    options,
+                    links,
+                    references,
+                    depth + 1,
+                    in_label=True,
                 )
                 resolved = clean_url(target, base)
                 if resolved and resolved.startswith(("http://", "https://")) and not image:
