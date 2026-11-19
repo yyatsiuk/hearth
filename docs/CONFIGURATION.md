@@ -72,6 +72,7 @@ scroll_max_s = 4.0
 ttl_html_s = 86400
 ttl_file_s = 604800
 ttl_blocked_s = 600
+ttl_not_found_s = 600        # a 404 or 410 is remembered this long; fresh=true asks again
 ttl_search_s = 900
 max_bytes = 314572800
 
@@ -95,6 +96,7 @@ monthly_credit_cap = 200
 searxng_url = "http://127.0.0.1:8081"
 timeout_s = 15.0
 min_interval_s = 2.0
+straggler_wait_s = 2.5        # an engine silent this long is given up once most have answered
 cjk_engines = ""              # empty: CJK queries use the default engines
 
 [output]

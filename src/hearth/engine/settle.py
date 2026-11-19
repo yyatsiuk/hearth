@@ -82,23 +82,42 @@ _SAMPLE = """() => {
     };
     const main = [...document.querySelectorAll('main,[role="main"]')].find(isDisplayed) || null;
     const root = main || document.body;
-    // Loading may continue after an SPA replaces its accessible spinner with an empty main.
-    const hasReadableText = element => {
+    const chrome = 'a,nav,header,footer,[role="navigation"],[role="banner"],'
+        + '[role="contentinfo"]';
+    // How much text of its own the element shows, counted up to `enough` characters.
+    const readableLength = (element, enough) => {
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
         let node;
-        while ((node = walker.nextNode())) {
+        let length = 0;
+        while (length < enough && (node = walker.nextNode())) {
             // Breadcrumbs and surrounding chrome can precede the article (W&B LayerNorm eval).
             if (!/[\\p{L}\\p{N}]/u.test(node.textContent)
-                || node.parentElement.closest('a,nav,header,footer,[role="navigation"],'
-                    + '[role="banner"],[role="contentinfo"]')) continue;
+                || node.parentElement.closest(chrome)) continue;
             range.selectNodeContents(node);
             const bounds = range.getBoundingClientRect();
             if (!bounds.width || !bounds.height) continue;
-            if (isDisplayed(node.parentElement)) return true;
+            if (isDisplayed(node.parentElement)) length += node.textContent.trim().length;
         }
-        return false;
+        return length;
     };
+    // Loading may continue after an SPA replaces its accessible spinner with an empty main.
+    const hasReadableText = element => readableLength(element, 1) > 0;
+    // A spinner with no role, label or text is still a spinner: something small that
+    // animates without end while the page shows little text of its own (three pulsing dots
+    // beside a maintenance notice: a W&B report read as 26 words, 2026-11-19). A large
+    // endless animation is decoration, and a spinner below an article that is already
+    // there (a feed that never finishes) does not hold the read.
+    const spinning = root !== null && readableLength(root, 500) < 500
+        && (document.getAnimations?.() || []).some(animation => {
+            const target = animation.effect?.target;
+            if (animation.playState !== 'running' || !target?.getBoundingClientRect
+                || animation.effect.getComputedTiming().iterations !== Infinity
+                || target.closest(chrome + ',[role="dialog"],[aria-modal="true"]')) return false;
+            const bounds = target.getBoundingClientRect();
+            return bounds.width > 0 && bounds.height > 0 && bounds.width <= 160
+                && bounds.height <= 160 && bounds.top < innerHeight && isDisplayed(target);
+        });
     const selector = '[aria-busy="true"],[role="progressbar"]:not([aria-valuenow]),'
         + 'progress:not([value])';
     const indicators = root ? [root, ...root.querySelectorAll(selector)] : [];
@@ -127,7 +146,8 @@ _SAMPLE = """() => {
         // too, on a page that shows little else (under 500 characters): an article with a
         // loader that never clears below it (a comments or feed widget) must not be held to
         // the cap. A screen-reader-only status (a 1 px box) does not hold the read either.
-        pending: document.body === null || loading || (main !== null && !hasReadableText(main))
+        pending: document.body === null || loading || spinning
+            || (main !== null && !hasReadableText(main))
             || [text, main?.innerText || '', ...(text.trim().length >= 500 ? []
                 : [...document.querySelectorAll('[role="status"]')].filter(element => {
                     const bounds = element.getBoundingClientRect();

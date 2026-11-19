@@ -39,7 +39,6 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
-from hearth.doctor import diagnose, render_doctor
 from hearth.document_output import validate_offset
 from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
@@ -691,6 +690,9 @@ def daemon_logs(lines: Annotated[int, typer.Option(min=1)] = 20) -> None:
 @app.command()
 def doctor() -> None:
     """Check Chrome, daemon, cache, PDF OCR, and individually paced search canaries."""
+    # Imported here: the doctor loads Playwright, which no other command needs at start.
+    from hearth.doctor import diagnose, render_doctor  # noqa: PLC0415
+
     report = _guard(lambda: asyncio.run(diagnose()))
     typer.echo(render_doctor(report))
     raise typer.Exit(report.exit_code)

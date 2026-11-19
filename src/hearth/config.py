@@ -194,6 +194,9 @@ class CacheSettings(_Section):
     ttl_html_s: int = 24 * 3600
     ttl_file_s: int = 7 * 24 * 3600
     ttl_blocked_s: int = 600
+    # A 404 or 410 is the site's own answer; it is remembered this long so a caller that
+    # asks for a dead URL again and again does not turn every call into a request.
+    ttl_not_found_s: int = 600
     ttl_search_s: int = 900
     max_bytes: int = 300 * 1024 * 1024
 
@@ -208,6 +211,12 @@ class SearchSettings(_Section):
     searxng_url: str = "http://127.0.0.1:8081"
     timeout_s: float = 15.0
     min_interval_s: float = Field(default=2.0, ge=0)
+    # An engine with no answer this long after the search began is given up once most
+    # engines have answered with results. Measured 2026-11-19: the five engines answer in
+    # 0.5 to 1.1 s at the median and 0.8 to 2.0 s at the 95th percentile, and 14 of 58
+    # searches of an agent run took 4.0 s, each waiting out one engine's timeout. 2.0 s cut
+    # a slow but live naver once in 30 searches, hence 2.5 (docs/DESIGN.md section 10).
+    straggler_wait_s: float = Field(default=2.5, gt=0, le=15)
     # Engines for queries written in Chinese, Japanese or Korean script; empty means the
     # default engines. Measured 2026-11-16 on 8 such known-item queries: yahoo, duckduckgo
     # web, swisscows and naver each found all 8, while quark and baidu returned CAPTCHAs,

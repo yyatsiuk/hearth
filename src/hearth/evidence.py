@@ -27,6 +27,31 @@ def _quotes(snippet: str) -> tuple[str, ...]:
     return tuple(words for s in re.split(r"…|\.{3,}", snippet) if (words := _quote_text(s)).strip())
 
 
+# A paragraph that opens by pointing back states the second half of a thought. Site question
+# gitlab-d3: the reply showed "As a result, when a pipeline ... detects a vulnerability" but
+# not the paragraph before it, which held the cause.
+_BACK_REFERENCE = re.compile(
+    r"(?:[*_]{1,2})?(?:As a result|As such|Therefore|Thus|Hence|Consequently|This means|"
+    r"That means|This is because|Because of this|For this reason|However|In this case|"
+    r"In that case|Otherwise|In other words)\b"
+)
+
+
+def _with_antecedent(page: Sequence[Block], indices: tuple[int, ...]) -> tuple[int, ...] | None:
+    """The unit with the paragraph before it, when its first paragraph refers back to it.
+
+    A paragraph this source already shows is left out again by the page history.
+    """
+    first = min(indices)
+    block = page[first]
+    if not first or block.kind != "prose" or not _BACK_REFERENCE.match(block.text):
+        return None
+    before = page[first - 1]
+    if before.kind != "prose" or not before.text or before.path != block.path:
+        return None
+    return (first - 1, *indices)
+
+
 @dataclass(frozen=True)
 class View:
     pieces: tuple[Block, ...] = ()
@@ -135,7 +160,11 @@ class _Pack:
             if view.pieces:
                 return frozenset()
             return frozenset(c.terms) if self.snippet(i, c.score) else frozenset()
-        for indices in (c.unit.indices, *c.unit.alternatives):
+        options = (c.unit.indices, *c.unit.alternatives)
+        if extended := _with_antecedent(self.items[i].page, c.unit.indices):
+            # Without room for both, the unit is tried alone as before.
+            options = (extended, *options)
+        for indices in options:
             blocks = tuple(self.items[i].page[j] for j in indices)
             parts, copies = previously_shown(blocks, self.seen)
             fresh = tuple(b for j, b in enumerate(parts) if j not in copies)

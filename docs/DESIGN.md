@@ -1352,6 +1352,16 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - A visible main region containing only navigation, breadcrumbs or punctuation stays
   pending within that cap. Readable headings and Unicode prose keep the short static
   path. This prevents a stable SPA shell from being captured before its article arrives.
+- A spinner with no role, label or text keeps a page pending within the 8 s cap too: a
+  displayed element of at most 160×160 px that animates without end (`document.
+  getAnimations()`, iterations infinite), outside page chrome and dialogs, while the main
+  region shows under 500 characters of its own text. A larger endless animation is
+  decoration, and a spinner below an article that is already there (a feed that never
+  finishes) does not hold the read. Found 2026-11-19: a Weights & Biases report showed
+  three pulsing dots beside a maintenance notice; the notice counted as readable text, the
+  text was stable, and the report was read as 26 words in 5.0 s. With the rule: 811 words,
+  settled in 5.3 s. A short page with a small endless animation that is not a spinner (a
+  pulsing "live" dot) is held to the cap; none is in the eval set.
 - A page whose only text is a loading placeholder ("Loading ...", "Loading…", "Please
   wait.") stays pending within the 8 s cap: the whole body, the main region, or a shown
   `role=status` region of at least 50×20 px (a screen-reader-only status does not count)
@@ -1629,6 +1639,55 @@ Rules the emitter must satisfy (each has unit tests):
   size with a short alt are ad banners and logos and stay out.
 - Images off by default; when on, only images with alt text and a real size.
 
+### Repository homepages
+
+A GitHub repository homepage (`https://github.com/<owner>/<repo>`, with or without a
+trailing slash; no query, no other tab) is a rendered page like any other, read in the
+browser or over HTTP first, so it costs no API quota. The REST API was rejected for it:
+a homepage needs four requests (`/repos`, `/readme`, `/contents/`, `/releases/latest`)
+out of 60 an hour for the whole machine, shared with the issue, pull request and README
+routes, and on 2026-11-19 another job on the same machine had left 12 of the 60. Read as
+any other page, the homepage was mostly file table: pola-rs/polars was 4,148 tokens,
+2,600 of them the table with a commit message and links per row, the README last and the
+About box missing.
+
+`engine/github_repo.py` builds the reading from what the page itself carries. GitHub's
+code view embeds its data as JSON (`<script type="application/json"
+data-target="react-app.embeddedData">`): the About box (`sidebarAboutData`: description,
+website, topics, stars, forks, watchers, licence, archived, fork parent, release and tag
+counts), the default branch, the commit count and the top-level tree. Two facts are only
+in the markup the script draws: the latest release (a link to
+`/<owner>/<repo>/releases/tag/<tag>` holding a `<relative-time datetime>`) and the time
+of the last commit on the default branch (`relative-time` inside
+`data-testid="latest-commit"`); the archive date is the banner's text. A plain HTTP read
+has the payload but not those two, so its header gives the release and tag counts and no
+last commit; it never says "none" unless the page data counts no release. The README is
+the `markdown-body` article (a plain-text README is a `div.plain` inside
+`SharedMarkdownContent`) taken from the page's own distilled tree, so its Markdown is
+the page reading's, word for word; the payload's rendered README is used only when the
+page has no such element. The reading is, in order: `# owner/repo`, the description, a
+list of facts (homepage, topics, licence, stars, forks and watchers, default branch with
+commit count and last commit date, latest release with its date and the release and tag
+counts, archived on, fork of, mirror, template), the README (or "This repository has no
+README."), then `# Files at the top level of <branch>` with the names on one line,
+folders marked `/`, and one link to browse them. Nothing else from the page: navigation,
+the latest-commit box, the file table's commit messages and dates, the sidebar's
+contributors and languages. `Document.meta` gains `repository`, `default_branch`,
+`license` and `stars`. The page is read as before when the payload is missing or does not
+validate, when the payload names a README the page does not show and carries no rendered
+copy, or when `mode="full"` asks for the whole page.
+
+Measured on 2026-11-19 on 12 repositories (polars, fastapi, transformers, black, flask,
+awesome, next.js, linux, nocode, atom (archived), a fork, a repository without a
+README), replaying one browser capture of each through both versions: 59,866 tokens
+before, 37,863 after; the README's first prose sentence moved from 1,724-26,780
+characters into the page to 240-930 (fastapi's About description is that sentence, at
+19); README recall against the README endpoint's file was 1.0 before and after on all
+eleven with a README; About facts the API states were present 49 of 104 times before and
+100 of 104 after. The four still missing are the API's `pushed_at` on four old
+repositories, which is not on the page: their last commit on the default branch is older
+than their last push (atom: last commit 2022-11-22, pushed 2023-01-03).
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -1756,7 +1815,13 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
-cached for 10 minutes so a loop of retries does not hammer the site.
+cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
+that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
+looping script asked for one missing file through the live install every 1.4 s for 19
+hours, and every call was a request to the site. A page hearth only judged missing from
+its text (`error_page`, served with another status) is read again each time, because that
+judgement has been wrong before. A remembered failure says so in its status line
+("remembered, 3 min old; fresh=true asks the site again").
 
 A check a person can pass (`cloudflare_challenge`, `datadome`, `perimeterx`, `waf_generic`,
 which is detected only from a human-verification prompt, and every `consent_wall`) gets a
@@ -1782,7 +1847,7 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 |---|---|---|
 | Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
-| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
 | Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
 | npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
 | PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
@@ -1825,6 +1890,30 @@ which has no such quota, and keep working while `api.github.com` cools down. Mea
 56 Stack Overflow pages in 15 minutes ended in `timeout`, because the adapter spent most
 of the 30 s deadline (it gets up to 60%, and sleeps for the `backoff` the API asks for)
 before the browser could start; every GitHub issue page also spent one refused request.
+
+**README HTML.** READMEs open with raw HTML: a centred logo inside a link, a row of
+badges, a `<p align="center">` tagline. Measured on 2026-11-19 over 26 readings (eight
+PyPI and four npm packages, eleven GitHub README endpoint readings, three Hugging Face
+cards), 15,944 of the characters in their first 1,500 characters were inside HTML tags
+(48-90% for fastapi, httpx, typer, polars, transformers and black on PyPI), 46,407 in all.
+Every reader that returns a README or a project description as Markdown (GitHub README
+endpoint and Markdown files, PyPI Markdown descriptions, npm READMEs, Hugging Face cards)
+passes it through one pure function, `adapters/readme_html.py`, before the shared
+Markdown cleanup. HTML blocks are found by CommonMark's rules (a block tag starts one that
+runs to the next blank line; a tag alone on its line starts one outside a paragraph), so
+Markdown between `<div align="center">` and `</div>` lines stays Markdown; each block goes
+through the page reader's own emitter, and inline tags in Markdown paragraphs become
+Markdown links, emphasis and code. Fenced, indented and inline code are never touched.
+With images off, an image inside a link or a heading is a badge or a logo and goes (with
+the link or heading it leaves empty); any other image becomes a Markdown image, so the
+rule for Markdown images decides (a figure alone on its line keeps `[Image: alt]`).
+`<details>` keeps its content with the summary as a bold line; comments go. After: 96
+characters in tags in the first 1,500 and 212 in all, every one a `<br>` the table
+emitter writes inside a GFM table cell, as it does for rendered pages. Recall of the
+original's visible words (markdown-it's rendering of the source, alt text excluded) was
+at least 0.999 on every reading before and after; no word was lost. A PyPI description
+typed `text/markdown` with parameters (`; charset=UTF-8; variant=GFM`) is Markdown, not
+reStructuredText. reStructuredText descriptions keep their `.. raw:: html` blocks.
 
 The `changes` tool (section 8, Package changes) reads PyPI, npm and GitHub releases through
 the same `FetchContext`, so it shares this cool-down and the admission and pacing above.
@@ -1995,6 +2084,17 @@ note = "Use the dedicated tool for this site."
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
 | `crawl_status` | `job_id` | Progress or the final index |
 | `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
+
+**Tool definitions are kept lean.** A session pays for every tool definition on every
+turn: on an agent run of 2026-11-19 a two-turn question cost about 16,800 input tokens with
+hearth's tools against about 5,500 with two built-in web tools, and the definitions were
+most of the difference. So the listing drops what no caller needs (`tool_schema.py`): the
+`title` pydantic writes for every property and argument object, and `default: null` on
+optional arguments. Both are annotations; the schema a call is validated against is
+untouched, and `anyOf [..., null]` stays so a caller may still send an explicit null. The
+instructions for the signed-in browser are in `scrape`'s description only when
+`connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
+and schemas across the fourteen tools (21% less).
 
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
@@ -2245,6 +2345,19 @@ GitHub releases, never from third-party changelog sites.
   engines are `options.engines` when given, else the enabled engines of the requested
   categories; `categories` is not forwarded, because SearXNG adds every engine of a named
   category to an `engines=` list.
+- A search does not wait for a stalled engine. An engine with no answer
+  `search.straggler_wait_s` (2.5 s) after the search began is given up once most of the
+  engines asked (more than half) have answered with results: its request is ended and
+  its health line reads "no answer within 2.5 s". With fewer answers the search goes on
+  waiting, one answer at a time, so two engines are always both waited for. Measured
+  2026-11-19 from SearXNG's own statistics over two days: the five default engines answer
+  in 0.5 to 1.1 s at the median and 0.8 to 2.0 s at the 95th percentile (naver is the
+  2.0). On an agent run that day 14 of 58 searches took 4.0 s, each waiting out one
+  engine's timeout at SearXNG's 4 s (yandex mostly), against a median of 1.7 s. Thirty
+  searches side by side with a 2.0 s wait, in five minutes when no engine stalled, were
+  no faster (1.32 s against 1.40 s at the median) and gave up a slow but live naver
+  once, so the default is 2.5 s: the wait is for the bad minutes, and should cost the
+  good ones nothing.
 - Fusion merges the lists and puts them in the formula's order, which is SearXNG's own.
   A page's rank in one engine is its 1-based place in that engine's list (SearXNG's
   `positions`) after that engine's own duplicates are removed.
@@ -2438,6 +2551,9 @@ stops taking weak matches. Sources appear in order of their strongest selected e
 Within a source, passages stay in page order, with heading paths, table labels and markers
 for skipped words. Ordinary prose links show their labels. Each source provides its URL,
 read method (including first-party API), and publication and update dates when supplied.
+A chosen paragraph that opens by referring back ("As a result", "However", "This means" and
+a few more connectives) is offered with the paragraph before it in the same section; without
+room for both it is shown alone (Small replies, below).
 
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
@@ -2546,6 +2662,47 @@ root sitemap, only one per project (`/uv/sitemap.xml`); and redis.io's sitemap i
 eleven sitemaps (pages, blog, videos and others), and `map` found 46 documentation URLs
 there and on the start page. Section 4, Map and sitemaps, has what changed and the
 measurements after it (2026-11-19).
+
+**Small replies: back-references and meaning-based scoring** (measured 2026-11-19, offline
+on the stored inputs of the three scorers: general `seen` 100 and `accept2` 59, site `dev` 24
+and `held` 24, fresh `captures` 60, `captures2` 45 and `captures3` 23). Answers in the pages
+read were still lost between 8,000 and 2,000 characters: 8 of 59 general and 5 of 24 held-out
+site answers. Two changes were tried as prototypes through the scorers' `--pack` hook, tuned
+on the development sets only, then run once on the held-out sets as fixed in advance.
+
+*Back-references (adopted).* A held-out site miss showed "As a result, when a pipeline ...
+detects a vulnerability" without the paragraph before it, which held the cause. The rule
+above tries such a paragraph together with its predecessor. It fires rarely: it changed 3 of
+687 development replies and no development answer. Held out, site questions 17 / 19 / 21 at
+2,000 / 4,000 / 8,000 characters against 16 / 18 / 21; general and fresh unchanged. Since the
+rule was written from a held-out miss, that gain is not independent evidence. No measurable
+time.
+
+*Meaning-based scoring (not adopted).* Each offer's text (heading path and blocks) and the
+question were embedded and the cosine similarity combined with today's score. Multiplying by
+the similarity, or fusing ranks, lost answers on every development set: similarity demotes
+table rows, short leads and engine snippets, which today's scoring rightly favours. The least
+harmful form only promotes: `score × exp(0.5 · max(0, z − 1))`, z the similarity standardised
+over the call's offers. Held out (today: general 48 / 54 / 56, site 16 / 18 / 21, fresh
+20 / 21 / 21):
+
+| Scoring | General `accept2` | Site `held` | Fresh `captures3` | At 2,000, all three | Median added per call |
+|---|---|---|---|---|---|
+| Static embeddings (`potion-retrieval-32M`, 129 MB), every offer | 48 / 54 / 54 | 17 / 19 / 20 | 19 / 21 / 21 | ±0 | 3 ms |
+| `bge-small-en-v1.5` (int8), the 40 best offers | 49 / 53 / 55 | 16 / 19 / 20 | 19 / 20 / 20 | ±0 | 225 ms |
+| The same plus back-references | 49 / 53 / 55 | 17 / 20 / 20 | 19 / 20 / 20 | +1 | 245 ms |
+| `bge-small-en-v1.5` (int8), every offer | 50 / 53 / 54 | 19 / 19 / 20 | 21 / 21 / 21 | +6 | 689 ms (p90 1.9 s) |
+
+The bar for building it in was 3 more answers at 2,000 characters over the three sets, no set
+down by more than one at any size, and at most 300 ms added at the median. Only the encoder
+over every offer gained at 2,000, and it lost two general answers at 8,000 and added 0.69 s
+a call at the median (four threads, on a machine shared with other jobs; unquantized 0.7 s
+with four threads and 1.5 s with two in the development runs; 100 to 250 offers a call). Over
+the 40 best offers it fits the time and gains nothing. Dynamic int8 quantization also makes a
+passage's vector depend on the other passages in its batch (cosine 0.996 to its vector
+alone), which changed one development answer between two runs. Loading in a fresh process
+costs little (static: 30 ms import, 50 ms load; encoder: 50 to 90 ms import, 80 to 170 ms
+load; warm file cache); the cost is encoding every passage of every page.
 
 **Reading the pages** (`/v1/evidence-read`, `read_set.py`, `engine/http_first/stand_in.py`;
 2026-11-19). The client used to compose the reads from existing calls: each page its own
