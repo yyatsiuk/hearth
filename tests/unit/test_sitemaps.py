@@ -17,7 +17,7 @@ from hearth.output import render_map, save_map
 from hearth.policy import PolicyGate
 from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
-from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapStream
+from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
 from hearth.sitemaps import discover, scope_of, under
 from tests.support.fake_engine import FakeEngine, page
 
@@ -316,3 +316,30 @@ async def test_body_rules_extension_does_not_leave_the_process() -> None:
     async with httpx.AsyncClient(transport=BoundedTransport(httpx.MockTransport(handle))) as c:
         response = await c.get(ROOT, extensions={BODY_RULES: BodyRules(10, gzip=True)})
     assert response.content == b"ok" and BODY_RULES not in forwarded[0]
+
+
+class TimedReader(SiteReader):
+    """Sitemaps answered in-process with set delays, without host pacing in the way."""
+
+    def __init__(self, delays: dict[str, float]) -> None:
+        super().__init__(transport=httpx.MockTransport(lambda _: httpx.Response(404)))
+        self.delays, self.active, self.peak = delays, 0, 0
+
+    async def read_sitemap(self, url: str, root: str, *, seconds: float) -> SitemapRead | None:
+        path = url.removeprefix(ROOT)
+        if path == "sitemap.xml":
+            return SitemapRead("index", tuple(ROOT + name for name in self.delays))
+        if path not in self.delays:
+            return None
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        await asyncio.sleep(self.delays[path])
+        self.active -= 1
+        return SitemapRead("urlset", (ROOT + path.removesuffix(".xml"),))
+
+
+async def test_sitemaps_are_read_two_at_a_time_and_kept_in_start_order() -> None:
+    io = TimedReader({"slow.xml": 0.3, "fast.xml": 0.01, "third.xml": 0.01})
+    result = await found(io)
+    assert result.urls == (ROOT + "slow", ROOT + "fast", ROOT + "third")
+    assert io.peak == 2

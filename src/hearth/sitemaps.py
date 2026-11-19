@@ -13,10 +13,12 @@ import heapq
 import logging
 import re
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
 from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, site_url
+from hearth.sitemap_parse import SitemapRead
 from hearth.sphinx_inventory import inventory_pages
 
 __all__ = ["Discovery", "discover", "scope_of", "under"]
@@ -28,6 +30,8 @@ MAX_FILES = 50
 DISCOVERY_SECONDS = 45.0
 # One sitemap; a slow one must not take the time of the others.
 SITEMAP_SECONDS = 30.0
+# Sitemaps read at once; host admission still decides (two per host at the start of a job).
+CONCURRENCY = 2
 MAX_URLS = SITEMAP_MAX_URLS
 PATH_DIRS = 3
 INVENTORY_MAX_BYTES = 16 * 1024 * 1024
@@ -68,6 +72,7 @@ class _Run:
     urls: dict[str, None] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     files: int = 0
+    sitemaps: int = 0
     seq: int = 0
 
     def push(self, url: str, rank: int) -> None:
@@ -93,10 +98,14 @@ async def discover(reader: SiteReader, root: str) -> Discovery:
     origin = urljoin(root, "/")
     robots = await reader.fetch(urljoin(origin, "robots.txt"), root, cross_host_redirects=True)
     seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()
-    defaults = (urljoin(origin, "sitemap.xml"), urljoin(origin, "sitemap_index.xml"))
-    for url in await asyncio.to_thread(normal_links, root, (*seeds, *defaults)):
+    for url in await asyncio.to_thread(
+        normal_links, root, (*seeds, urljoin(origin, "sitemap.xml"))
+    ):
         run.push(url, 0)
     await _drain(run)
+    if not run.sitemaps:  # a common second name, asked only when nothing else answered
+        run.push(urljoin(origin, "sitemap_index.xml"), 0)
+        await _drain(run)
     if run.scope != "/" and not run.found_under_scope():
         for depth, folder in enumerate(_folders(run.scope)):
             run.push(urljoin(origin, folder + "sitemap.xml"), -1000 + depth)
@@ -128,28 +137,45 @@ def _folders(scope: str) -> tuple[str, ...]:
 
 
 async def _drain(run: _Run) -> None:
-    wanted = _words(run.scope)
-    while run.queue and run.room():
-        _, _, url = heapq.heappop(run.queue)
-        run.files += 1
-        seconds = min(SITEMAP_SECONDS, run.deadline - time.monotonic())
-        read = await run.reader.read_sitemap(url, run.root, seconds=max(seconds, 0.1))
-        if read is None or read.kind == "none":
-            continue
-        links = await asyncio.to_thread(normal_links, run.root, read.urls)
-        if read.cut:
-            kept = f"its first {len(links):,} URLs are kept"
-            run.notes.append(f"{url} was cut at {read.cut}; {kept}.")
-        if read.kind == "index":
-            # Children sharing more words with the asked path first (MDN: en-us for /en-US/).
-            for link in links:
-                run.push(link, -len(wanted & _words(urlsplit(link).path)))
-            continue
-        for link in links:
-            if len(run.urls) >= MAX_URLS:
+    """Read queued sitemaps, `CONCURRENCY` at a time, committing results in start order."""
+    pending: deque[tuple[str, asyncio.Task[SitemapRead | None]]] = deque()
+    try:
+        while True:
+            while run.queue and len(pending) < CONCURRENCY and run.room():
+                _, _, url = heapq.heappop(run.queue)
+                run.files += 1
+                seconds = max(min(SITEMAP_SECONDS, run.deadline - time.monotonic()), 0.1)
+                read = run.reader.read_sitemap(url, run.root, seconds=seconds)
+                pending.append((url, asyncio.create_task(read)))
+            if not pending:
                 break
-            run.urls[link] = None
+            url, task = pending.popleft()
+            await _commit(run, url, await task)
+    finally:
+        for _, task in pending:
+            task.cancel()
+        await asyncio.gather(*(task for _, task in pending), return_exceptions=True)
     _note_unread(run)
+
+
+async def _commit(run: _Run, url: str, read: SitemapRead | None) -> None:
+    if read is None or read.kind == "none":
+        return
+    run.sitemaps += 1
+    links = await asyncio.to_thread(normal_links, run.root, read.urls)
+    if read.cut:
+        kept = f"its first {len(links):,} URLs are kept"
+        run.notes.append(f"{url} was cut at {read.cut}; {kept}.")
+    if read.kind == "index":
+        # Children sharing more words with the asked path first (MDN: en-us for /en-US/).
+        wanted = _words(run.scope)
+        for link in links:
+            run.push(link, -len(wanted & _words(urlsplit(link).path)))
+        return
+    for link in links:
+        if len(run.urls) >= MAX_URLS:
+            break
+        run.urls[link] = None
 
 
 def _note_unread(run: _Run) -> None:
