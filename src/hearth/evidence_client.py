@@ -1,26 +1,33 @@
-"""One search, then the first pages read side by side until one wall-clock deadline."""
+"""One search, then the first result pages read in the daemon until one wall-clock deadline."""
 
 import asyncio
 import logging
 from datetime import UTC, datetime
 
-from hearth.daemon.client import ServiceClient
-from hearth.daemon.schemas import BatchRequest, SearchRequest
+from pydantic import ValidationError
+
+from hearth.daemon.client import ServiceClient, ServiceError
+from hearth.daemon.lifecycle import DaemonUnavailable
+from hearth.daemon.schemas import EvidencePage, EvidenceReadRequest, SearchRequest
 from hearth.evidence import render
-from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
+from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
+from hearth.result_copies import collapse
 
 log = logging.getLogger(__name__)
-# Past the per-page limit, for a reply that is already on its way from the daemon.
-GRACE_S = 0.5
+# Past `wait_s`, for a reply already on its way: the daemon ends its reads by `wait_s` itself.
+# Then the call gives up, and the daemon, seeing its caller go, stops whatever still runs.
+GRACE_S = 1.0
+# Results offered to the daemon: the next one takes the slot of a page that turns out to be
+# another result's page (a redirect).
+CANDIDATES = 10
 
 
 async def answer(
     client: ServiceClient, request: SearchRequest, *, pages: int, wait_s: float, max_chars: int
 ) -> str:
     response = await client.search(request)
-    urls = tuple(r.url for r in response.results[:pages])
-    documents = await read(client, request, urls, wait_s)
-    return render(response, documents, request.query, max_chars)
+    shown, documents = await read_results(client, request, response, pages=pages, wait_s=wait_s)
+    return render(shown, documents, request.query, max_chars)
 
 
 async def answer_pages(
@@ -32,57 +39,74 @@ async def answer_pages(
     max_chars: int,
 ) -> str:
     """The same reply for pages the caller names: no search, the given order is the rank."""
-    documents = await read(client, request, urls, wait_s)
+    named = SearchResponse(
+        query=request.query, results=tuple(SearchResult(title=url, url=url) for url in urls)
+    )
+    shown, documents = await read_results(client, request, named, pages=len(urls), wait_s=wait_s)
     results = tuple(
-        SearchResult(title=document.title or url, url=url)
-        for url, document in zip(urls, documents, strict=True)
+        SearchResult(title=document.title or result.url, url=result.url)
+        for result, document in zip(shown.results, documents, strict=False)
     )
     response = SearchResponse(query=request.query, results=results)
     return render(response, documents, request.query, max_chars)
 
 
-async def read(
-    client: ServiceClient, request: SearchRequest, urls: tuple[str, ...], wait_s: float
-) -> tuple[Document, ...]:
-    """Each page as its own one-page batch; all are given up together after `wait_s`.
+async def read_results(
+    client: ServiceClient,
+    request: SearchRequest,
+    response: SearchResponse,
+    *,
+    pages: int,
+    wait_s: float,
+) -> tuple[SearchResponse, tuple[Document, ...]]:
+    """The results as the reply shows them, and the readings of the first `pages` of them.
 
-    One batch of all pages returns only when its slowest page does, and a batch leaves the
-    time a page spends queued out of its limit, so one call could take several times
-    `wait_s` (measured 2026-11-19: 14.1 s with a 4 s limit). One batch a page keeps the
-    batch's pacing between pages of one host (single reads start a second apart) and lets
-    the wait here bound the wall clock: what is not back in time is an unread source. The
-    paid fallback is refused: one question must not spend credits on five pages.
+    Copies of a result are left out before reading (result_copies.py), and so is a result
+    the daemon found to be another result's page, so the next result takes the slot. The
+    documents are those of the first results shown, in order. The paid fallback is refused:
+    one question must not spend credits on five pages.
     """
-    if not urls:
-        return ()
-    options = ScrapeOptions(timeout_s=wait_s, fallback=False)
-    tasks = [asyncio.create_task(_page(client, request, url, options)) for url in urls]
+    results = collapse(response.results)
+    candidates = tuple(result.url for result in results[:CANDIDATES])
+    if not candidates:
+        return response.model_copy(update={"results": results}), ()
+    read = await _read(client, request, candidates, min(pages, len(candidates)), wait_s)
+    copies = {index for index, page in enumerate(read) if page.copy_of is not None}
+    shown = tuple(result for index, result in enumerate(results) if index not in copies)
+    documents = tuple(
+        page.document
+        for index, page in enumerate(read)
+        if index not in copies and page.document is not None
+    )
+    return response.model_copy(update={"results": shown}), documents
+
+
+async def _read(
+    client: ServiceClient,
+    request: SearchRequest,
+    urls: tuple[str, ...],
+    pages: int,
+    wait_s: float,
+) -> tuple[EvidencePage, ...]:
+    body = EvidenceReadRequest(
+        cwd=request.cwd, source=request.source, urls=urls, pages=pages, wait_s=wait_s
+    )
     try:
-        await asyncio.wait(tasks, timeout=wait_s + GRACE_S)
-    finally:
-        for task in tasks:
-            if not task.done():
-                task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-    return tuple(_outcome(task, url) for task, url in zip(tasks, urls, strict=True))
-
-
-async def _page(
-    client: ServiceClient, request: SearchRequest, url: str, options: ScrapeOptions
-) -> Document:
-    batch = BatchRequest(cwd=request.cwd, source=request.source, urls=(url,), options=options)
-    return (await client.batch(batch))[0]
-
-
-def _outcome(task: asyncio.Task[Document], url: str) -> Document:
-    if task.cancelled():
-        return _unread(url, "timeout")
-    failure = task.exception()
-    if failure is None:
-        return task.result()
-    # One page's failed call is an unread source, not a failed reply.
-    log.warning("Evidence page read failed (%s)", type(failure).__name__)
-    return _unread(url, "error")
+        async with asyncio.timeout(wait_s + GRACE_S):
+            read = (await client.evidence_read(body)).pages
+        if len(read) == len(urls):
+            return read
+        kind = "error"
+    except TimeoutError:
+        kind = "timeout"
+    except (ServiceError, DaemonUnavailable, ValidationError) as exc:
+        # A failed call is unread sources, not a failed reply.
+        log.warning("Evidence page reads failed (%s)", type(exc).__name__)
+        kind = "error"
+    return tuple(
+        EvidencePage(url=url, document=_unread(url, kind) if index < pages else None)
+        for index, url in enumerate(urls)
+    )
 
 
 def _unread(url: str, kind: str) -> Document:

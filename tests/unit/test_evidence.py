@@ -8,8 +8,9 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth import evidence_client, mcp_server
+from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
-from hearth.daemon.schemas import BatchRequest, SearchRequest
+from hearth.daemon.schemas import EvidenceRead, EvidenceReadRequest, SearchRequest
 from hearth.evidence import render
 from hearth.models import (
     Document,
@@ -19,6 +20,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
+from hearth.read_set import ReadSet
 from tests.support.fake_engine import page
 
 URL = "https://example.com/"
@@ -115,13 +117,14 @@ def test_ignore_documents_after_five_and_report_timeout() -> None:
 
 
 class _Daemon:
-    """A daemon client that answers one search and each page read as the test says."""
+    """A daemon client that answers one search and runs the call's reads as the daemon does."""
 
     def __init__(self, response: SearchResponse) -> None:
         self.response = response
         self.calls: list[str] = []
         self.stuck: set[str] = set()
         self.broken: set[str] = set()
+        self.hang = False  # the whole daemon call never answers
 
     async def __aenter__(self) -> "_Daemon":
         return self
@@ -135,17 +138,36 @@ class _Daemon:
         self.options = request.options
         return self.response
 
-    async def batch(self, request: BatchRequest) -> tuple[Document, ...]:
-        # One page a batch, each with the wait as its limit and never the paid fallback.
-        assert request.source == "mcp" and len(request.urls) == 1
-        assert request.options == ScrapeOptions(timeout_s=1, fallback=False)
-        (url,) = request.urls
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        # Each page with the call's wait as its limit and never the paid fallback.
+        assert options is not None and options.fallback is False and options.timeout_s
+        assert options.timeout_s <= 1
         self.calls.append(url)
         if url in self.stuck:
             await asyncio.Event().wait()
         if url in self.broken:
             raise ServiceError("daemon refused")
-        return (page(url, text="The lunar relay is copper."),)
+        return page(url, text="The lunar relay is copper.")
+
+    async def close(self) -> None:
+        pass
+
+    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
+        # One call for all pages, the results in rank order, the wait as one deadline.
+        assert request.source == "mcp" and request.wait_s == 1
+        self.request = request
+        if self.hang:
+            await asyncio.Event().wait()
+        now = asyncio.get_running_loop().time()
+        reads = ReadSet(
+            self,
+            request.urls,
+            pages=request.pages,
+            deadline=now + request.wait_s - daemon_evidence.REPLY_S,
+            prefer_until=now + 3,
+        )
+        pages = await reads.read()
+        return EvidenceRead(pages=tuple(map(daemon_evidence._page, pages)), elapsed_ms=0)
 
 
 async def _evidence(daemon: _Daemon, monkeypatch: pytest.MonkeyPatch, **more: object) -> str:
@@ -156,7 +178,7 @@ async def _evidence(daemon: _Daemon, monkeypatch: pytest.MonkeyPatch, **more: ob
     return "\n".join(item.text for item in reply.content if item.type == "text")
 
 
-async def test_mcp_evidence_searches_once_then_reads_each_page_on_its_own(
+async def test_mcp_evidence_searches_once_then_reads_the_pages_in_one_daemon_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     daemon = _Daemon(results("Alpha", "Beta", "Gamma"))
@@ -165,7 +187,35 @@ async def test_mcp_evidence_searches_once_then_reads_each_page_on_its_own(
     )
     assert daemon.options == SearchOptions(time_range="week", site="example.com", lang="en")
     assert daemon.calls[0] == "search" and sorted(daemon.calls[1:]) == [URL + "1", URL + "2"]
+    assert daemon.request.urls == (URL + "1", URL + "2", URL + "3")
+    assert daemon.request.pages == 2
     assert "The lunar relay is copper." in text and "2 pages read" in text
+
+
+async def test_copies_of_a_result_are_read_once_and_the_next_result_takes_the_slot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = results("Alpha", "Beta", "Gamma", "Delta")
+    copy = response.results[0].model_copy(update={"url": URL + "1?utm_source=feed"})
+    response = response.model_copy(
+        update={"results": (response.results[0], copy, *response.results[1:])}
+    )
+    daemon = _Daemon(response)
+    text = await _evidence(daemon, monkeypatch, pages=2)
+    assert daemon.request.urls == (URL + "1", URL + "2", URL + "3", URL + "4")
+    assert sorted(daemon.calls[1:]) == [URL + "1", URL + "2"]
+    assert "utm_source" not in text and "2 pages read" in text and "4 results" in text
+
+
+async def test_a_daemon_that_never_answers_leaves_every_page_unread_on_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    daemon = _Daemon(results("Alpha", "Beta"))
+    daemon.hang = True
+    began = time.monotonic()
+    text = await _evidence(daemon, monkeypatch)
+    assert time.monotonic() - began < 1 + evidence_client.GRACE_S + 0.3
+    assert "0 pages read" in text and "[1] example.com, [2] example.com timeout" in text
 
 
 async def test_a_page_that_does_not_answer_in_time_is_unread_and_the_reply_is_on_time(

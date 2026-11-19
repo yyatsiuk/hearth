@@ -7,7 +7,8 @@ documentation site that answers a question?
 
 `run` asks each question of evals/site/questions.jsonl the way `hearth evidence
 "<question>" --site <host>` does (one search restricted to the site, the first five
-results read side by side, the reply rendered at 4,000 characters) through the daemon of
+distinct results read in one daemon call with one deadline, the reply rendered at 4,000
+characters) through the daemon of
 this checkout, one question at a time, with searches at least 3.2 s apart. It stores each
 search response, so `--replay` can read and render again from the same engine results
 without searching. `--cooldown` waits before each question so that reads a previous reply
@@ -37,7 +38,7 @@ from urllib.parse import urlsplit
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.schemas import SearchRequest
 from hearth.evidence import render
-from hearth.evidence_client import read
+from hearth.evidence_client import read_results
 from hearth.models import SearchOptions, SearchResponse
 
 QUESTIONS = Path(__file__).resolve().parents[1] / "site" / "questions.jsonl"
@@ -113,9 +114,8 @@ async def ask(
             print("degraded search: waiting five minutes", flush=True)
             await asyncio.sleep(300)
     searched = time.monotonic()
-    urls = tuple(r.url for r in stored.results[:PAGES])
-    documents = await read(client, request, urls, WAIT_S)
-    reply = render(stored, documents, question["question"], MAX_CHARS)
+    shown, documents = await read_results(client, request, stored, pages=PAGES, wait_s=WAIT_S)
+    reply = render(shown, documents, question["question"], MAX_CHARS)
     end = time.monotonic()
     return stored, documents, reply, {"search_s": searched - start, "total_s": end - start}
 
@@ -130,7 +130,13 @@ def row(question: dict, response: SearchResponse, documents: tuple, reply: str) 
         "results": len(urls),
         "result_urls": urls,
         "docs": [
-            {"url": d.url, "final_url": d.final_url, "status": d.status, "tier": d.tier}
+            {
+                "url": d.url,
+                "final_url": d.final_url,
+                "status": d.status,
+                "tier": d.tier,
+                "source": d.meta.get("html_source", ""),
+            }
             for d in documents
         ],
         "gold_rank": next((i + 1 for i, u in enumerate(urls) if is_gold(question, u)), None),
