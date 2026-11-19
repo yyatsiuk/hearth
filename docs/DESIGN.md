@@ -1996,6 +1996,17 @@ note = "Use the dedicated tool for this site."
 | `crawl_status` | `job_id` | Progress or the final index |
 | `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
 
+**Tool definitions are kept lean.** A session pays for every tool definition on every
+turn: on an agent run of 2026-11-19 a two-turn question cost about 16,800 input tokens with
+hearth's tools against about 5,500 with two built-in web tools, and the definitions were
+most of the difference. So the listing drops what no caller needs (`tool_schema.py`): the
+`title` pydantic writes for every property and argument object, and `default: null` on
+optional arguments. Both are annotations; the schema a call is validated against is
+untouched, and `anyOf [..., null]` stays so a caller may still send an explicit null. The
+instructions for the signed-in browser are in `scrape`'s description only when
+`connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
+and schemas across the fourteen tools (21% less).
+
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
 `A > B` breadcrumb, title prefix or fragment) returns one section with its subsections.
