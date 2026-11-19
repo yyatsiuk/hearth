@@ -1352,6 +1352,16 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - A visible main region containing only navigation, breadcrumbs or punctuation stays
   pending within that cap. Readable headings and Unicode prose keep the short static
   path. This prevents a stable SPA shell from being captured before its article arrives.
+- A spinner with no role, label or text keeps a page pending within the 8 s cap too: a
+  displayed element of at most 160×160 px that animates without end (`document.
+  getAnimations()`, iterations infinite), outside page chrome and dialogs, while the main
+  region shows under 500 characters of its own text. A larger endless animation is
+  decoration, and a spinner below an article that is already there (a feed that never
+  finishes) does not hold the read. Found 2026-11-19: a Weights & Biases report showed
+  three pulsing dots beside a maintenance notice; the notice counted as readable text, the
+  text was stable, and the report was read as 26 words in 5.0 s. With the rule: 811 words,
+  settled in 5.3 s. A short page with a small endless animation that is not a spinner (a
+  pulsing "live" dot) is held to the cap; none is in the eval set.
 - A page whose only text is a loading placeholder ("Loading ...", "Loading…", "Please
   wait.") stays pending within the 8 s cap: the whole body, the main region, or a shown
   `role=status` region of at least 50×20 px (a screen-reader-only status does not count)

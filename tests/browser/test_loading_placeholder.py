@@ -45,3 +45,36 @@ async def test_a_loader_that_never_clears_beside_an_article_does_not_hold_the_re
     assert document.diagnostics.settle_ms is not None
     # Far under the 8 s cap a pending page is held to.
     assert document.diagnostics.settle_ms < 3000, document.diagnostics
+
+
+async def test_a_spinner_with_no_name_holds_the_read_until_the_content_is_drawn() -> None:
+    # 2026-11-19: a Weights & Biases report was read as its maintenance notice (26 words)
+    # while three animated dots were still on screen; the report came a few seconds later.
+    with fixture_site() as root:
+        async with Engine() as engine:
+            document = await engine.scrape(root + "spinner-unlabelled")
+    assert document.ok, document.error
+    assert "does not depend on the batch size" in document.markdown
+    assert document.diagnostics.settle_ms is not None
+    assert 1400 <= document.diagnostics.settle_ms < 4000, document.diagnostics
+
+
+@pytest.mark.parametrize(
+    ("path", "needle"),
+    [
+        # The article is there: a spinner below it that never stops is not waited for.
+        ("spinner-beside-article", "calls every waiting vessel in by radio"),
+        # A large endless animation on a short page is decoration.
+        ("animated-banner-short-page", "The new release ships on Friday."),
+    ],
+)
+async def test_an_endless_animation_that_is_not_a_spinner_does_not_hold_the_read(
+    path: str, needle: str
+) -> None:
+    with fixture_site() as root:
+        async with Engine() as engine:
+            document = await engine.scrape(root + path)
+    assert document.ok, document.error
+    assert needle in document.markdown
+    assert document.diagnostics.settle_ms is not None
+    assert document.diagnostics.settle_ms < 3000, document.diagnostics
