@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from functools import partial
 from urllib.parse import urlsplit
 
 import httpx
@@ -23,6 +24,8 @@ from hearth.egress.context import RouteTrace, route_partition, route_scope, rout
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import selected_route_name
 from hearth.engine import video
+from hearth.engine.ad_hosts import listed_hosts
+from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown
@@ -102,6 +105,8 @@ class Engine:
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
+        # Ad and tracker hosts the reader's own Chrome does not load ([ad_blocking]).
+        self.ad_hosts = listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
         self.direct = DirectClient(self.gate)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
@@ -575,6 +580,37 @@ class Engine:
         use_passes: bool = False,
         prefetched: RawResource | None = None,
     ) -> ScrapeResult:
+        attempt = partial(
+            self._browser_attempt,
+            url,
+            options,
+            deadline,
+            use_passes=use_passes,
+            prefetched=prefetched,
+        )
+        result = await attempt(ad_hosts=self.ad_hosts)
+        if ad_block_notice(result.document) is None:
+            return result
+        # The page answered its refused ads by withholding its text: that thin reading is a
+        # wall, not the page. Read it once more with every request, within the same deadline;
+        # that reading is the reply (docs/DESIGN.md section 5, Ad hosts).
+        log.info("Ad-block notice instead of the page; reading it again with ads")
+        retried = await attempt(ad_hosts=frozenset())
+        document = retried.document.model_copy(
+            update={"meta": {**retried.document.meta, "ad_block_notice": "read again with ads"}}
+        )
+        return replace(retried, document=document)
+
+    async def _browser_attempt(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        *,
+        use_passes: bool,
+        prefetched: RawResource | None,
+        ad_hosts: frozenset[str],
+    ) -> ScrapeResult:
         budget = current_budget.get()
         async with (
             self._browser_page() as (page, proxy, manager),
@@ -586,6 +622,7 @@ class Engine:
                 proxy=proxy,
                 abort=manager.abort,
                 prefetched=prefetched,
+                ad_hosts=ad_hosts,
             ) as reader,
         ):
             # A pass was made from this machine's own address in real Chrome; a relayed or
@@ -695,6 +732,7 @@ class Engine:
         extraction_ms = int((time.monotonic() - extraction_start) * 1000)
         document = document.model_copy(
             update={
+                "meta": {**document.meta, **reader.ad_block.meta()},
                 "diagnostics": document.diagnostics.model_copy(
                     update={
                         "navigation_ms": navigation_ms,
@@ -706,7 +744,7 @@ class Engine:
                         "warnings": document.diagnostics.warnings
                         + (("virtualized_content_limit",) if settled.articles.truncated else ()),
                     }
-                )
+                ),
             }
         )
         if options.screenshots:
