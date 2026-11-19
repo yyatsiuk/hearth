@@ -1254,7 +1254,9 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - A page whose only text is a loading placeholder ("Loading ...", "Loading…", "Please
   wait.") stays pending within the 8 s cap: the whole body, the main region, or a shown
   `role=status` region of at least 50×20 px (a screen-reader-only status does not count)
-  saying only that. Redoc API references show "Loading ..." until their OpenAPI file is
+  saying only that. The status rule applies only while the page shows under 500 characters:
+  an article with a loader below it that never clears (a comments or feed widget) is not
+  held to the cap. Redoc API references show "Loading ..." until their OpenAPI file is
   parsed; the text is stable and the document complete 0.2 s in, so the read used to stop
   on the placeholder. Measured 2026-11-19 on first visits to Docker Engine API reference
   versions (repeat visits are fast and read whole either way, so each version was read
