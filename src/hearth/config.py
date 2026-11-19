@@ -52,7 +52,9 @@ class BrowserSettings(_Section):
     mode: Literal["auto", "hidden", "headless"] = "auto"
     chrome_app: Path | None = None
     max_tabs: int = Field(default=8, ge=1, le=16)
-    idle_close_s: int = Field(default=0, ge=0)
+    # Seconds an owned Chrome is kept after its last operation; 0 quits it at once. A read
+    # that finds Chrome running skips the launch and the teardown (docs/DESIGN.md section 5).
+    idle_close_s: int = Field(default=120, ge=0)
     viewport_width: int = 1280
     viewport_height: int = 900
 
