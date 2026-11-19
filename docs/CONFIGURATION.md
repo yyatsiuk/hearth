@@ -88,7 +88,7 @@ monthly_credit_cap = 200
 searxng_url = "http://127.0.0.1:8081"
 timeout_s = 15.0
 min_interval_s = 2.0
-straggler_wait_s = 2.0        # an engine silent this long is given up once most have answered
+straggler_wait_s = 2.5        # an engine silent this long is given up once most have answered
 cjk_engines = ""              # empty: CJK queries use the default engines
 
 [output]
