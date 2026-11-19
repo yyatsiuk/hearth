@@ -6,6 +6,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.engine.article_chrome import prune_article_chrome
+from hearth.engine.article_tail import prune_article_tail
 from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.gallery_captions import prune_gallery_captions
@@ -480,6 +481,8 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
         selected, count = prune_article_chrome(selected, snapshot, base)
         removed += count
         selected, count = prune_gallery_captions(selected)
+        removed += count
+        selected, count = prune_article_tail(selected, snapshot)
         removed += count
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
