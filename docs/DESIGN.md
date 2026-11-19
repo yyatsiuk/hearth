@@ -1462,8 +1462,10 @@ Rules the emitter must satisfy (each has unit tests):
   draws each line as a block `<span class="line">` and the text alone ran every line
   together ("ConfigDictclass User"). An empty line block is a blank line; newline text
   already there is not doubled; `::before` boxes, positioned overlays and gutters open no
-  line. On the eval captures this also split the run-on code of React, Stripe, Tailwind
-  and FastAPI pages into their lines.
+  line. A `<br>` inside code is a newline (habr.com draws code lines with them), except
+  one that ends a line block, which a browser does not draw either (Slate's empty-line
+  placeholder). On the eval captures this also split the run-on code of React, Stripe,
+  Tailwind, FastAPI and habr.com pages into their lines; no case's scores fell.
 - GFM tables; colspan and rowspan expanded; layout tables unwrapped; rows with no text
   omitted (a side-by-side diff pads an added file with one blank row per line). In a
   LaTeXML table the rows above the first rule that spans the table are the header and

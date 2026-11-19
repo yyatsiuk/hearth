@@ -280,3 +280,20 @@ def test_code_lines_with_newline_text_are_not_doubled() -> None:
     # A block ::before box draws the frame (Stripe docs); it does not open a blank line.
     frame = replace(n("::before"), styles={"display": "block"})
     assert md(n("pre", "", frame, code)) == "```python\na = 1\nb = 2\n```"
+
+
+def test_line_breaks_in_code_are_newlines() -> None:
+    code = n("code", "", n("span", "// heap"), n("br"), n("span", "function f() {}"))
+    assert md(n("pre", "", code)) == "```\n// heap\nfunction f() {}\n```"
+
+
+def test_a_break_that_ends_a_code_line_adds_no_line() -> None:
+    # Slate keeps an empty line open with a zero-width text and a <br> (spa-wandb-layernorm).
+    def line(*parts: Node) -> Node:
+        return replace(n("div", "", *parts), styles={"display": "block"})
+
+    placeholder = n(
+        "span", "\ufeff", n("br"), **{"data-slate-zero-width": "n", "data-slate-length": "0"}
+    )
+    code = n("pre", "", line(n("span", "a = 1"), n("br")), line(placeholder), line(n("span", "b")))
+    assert md(code) == "```\na = 1\n\nb\n```"

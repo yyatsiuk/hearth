@@ -28,13 +28,42 @@ def _is_line(node: Node) -> bool:
     )
 
 
-def _newline(near: Node) -> Node:
+# Marks the newline that stands for a <br>, which a browser ignores at the end of a line.
+_BREAK = "data-code-break"
+
+
+def _newline(near: Node, attrs: dict[str, str] | None = None) -> Node:
     rect = near.rect or Rect(0, 0, 0, 0)
-    return Node(tag="#text", text="\n", rect=Rect(rect.x, rect.y, 0, 0))
+    return Node(tag="#text", text="\n", attrs=attrs or {}, rect=Rect(rect.x, rect.y, 0, 0))
+
+
+def _without_final_break(node: Node) -> Node:
+    """`node` without a <br> that ends it: a line's last break draws no extra line.
+
+    Slate gives an empty code line a placeholder `<br>` (spa-wandb-layernorm), and the line
+    block itself already ends the line.
+    """
+    for index in range(len(node.children) - 1, -1, -1):
+        child = node.children[index]
+        if child.tag == "#text" and _BREAK in child.attrs:
+            return replace(node, children=node.children[:index] + node.children[index + 1 :])
+        if not text_content(child):
+            continue
+        if child.tag == "#text":
+            return node
+        trimmed = _without_final_break(child)
+        if trimmed is child:
+            return node
+        children = node.children[:index] + (trimmed,) + node.children[index + 1 :]
+        return replace(node, children=children)
+    return node
 
 
 def code_lines(node: Node) -> Node:
-    """`node` with a newline text node wherever a block-laid-out line begins without one."""
+    """`node` with a newline text node wherever a line begins without one."""
+    # The emitter reads code as text, and <br> has none (habr.com code blocks).
+    if node.tag == "br":
+        return _newline(node, {_BREAK: ""})
     if node.tag == "#text" or not node.children:
         return node
     children = tuple(code_lines(child) for child in node.children)
@@ -43,9 +72,10 @@ def code_lines(node: Node) -> Node:
     result: list[Node] = []
     unbroken = False  # the current line has begun and no newline has ended it
     previous_line = False
-    for child in children:
+    for original in children:
+        line = _is_line(original)
+        child = _without_final_break(original) if line else original
         text = text_content(child)
-        line = _is_line(child)
         gutter = bool(_GUTTER.search(child.attrs.get("class", "")))
         # An empty inline (Astro leaves "" between lines) neither opens nor ends a line.
         if not line and (not text or gutter):
