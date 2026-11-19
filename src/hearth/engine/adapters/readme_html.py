@@ -198,18 +198,20 @@ def _mask_code(text: str) -> tuple[str, list[str]]:
 
     def keep(match: re.Match[str]) -> str:
         spans.append(match[0])
-        return f"{len(spans) - 1}"
+        return f"{_MASK_OPEN}{len(spans) - 1}{_MASK_CLOSE}"
 
     return _CODE_SPAN.sub(keep, text), spans
 
 
 def _unmask(text: str, spans: list[str]) -> str:
-    return re.sub(r"(\d+)", lambda match: spans[int(match[1])], text)
+    return _MASKED.sub(lambda match: spans[int(match[1])], text)
 
 
 def _inline(text: str, include_images: bool) -> str:
     """Inline HTML in a Markdown paragraph as Markdown; the Markdown and code spans unchanged."""
-    if "<" not in text:
+    if "<" not in text or _MASK_OPEN in text or _MASK_CLOSE in text:
+        # No tag to convert; or the text itself holds the marks code is set aside behind
+        # (private-use characters), and is then left exactly as it is.
         return text
     masked, spans = _mask_code(text)
     result: list[str] = []

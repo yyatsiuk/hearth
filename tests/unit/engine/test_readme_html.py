@@ -129,3 +129,19 @@ def test_a_url_as_a_link_label_is_not_linked_twice() -> None:
         BASE, "README", "Visit [https://x.dev/docs](https://x.dev/docs).", ScrapeOptions()
     )
     assert doc.markdown == "Visit [https://x.dev/docs](https://x.dev/docs)."
+
+
+def test_text_that_holds_the_code_marks_itself_is_left_as_it_is() -> None:
+    # Code spans are set aside behind two private-use characters while tags are converted;
+    # a README that contains them must not be read as holding a span that was never made.
+    odd = "see 7 and `a<b>` <b>bold</b>"
+
+    assert readme_markdown(odd, "https://example.com/", include_images=False) == odd
+
+
+def test_digits_beside_inline_html_survive() -> None:
+    text = "Python 3.12 and <b>version 2</b> of `x<1>`"
+
+    assert readme_markdown(text, "https://example.com/", include_images=False) == (
+        "Python 3.12 and **version 2** of `x<1>`"
+    )
