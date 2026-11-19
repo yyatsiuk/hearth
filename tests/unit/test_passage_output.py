@@ -121,7 +121,7 @@ def test_no_query_keeps_the_sequential_reply_and_save_receipt(
     )
     monkeypatch.setattr("secrets.token_hex", lambda size: "a" * (size * 2))
     token = "a" * 32
-    head = f"URL: {URL}\nRoute: direct\nStatus: ok · html via browser · 0 words"
+    head = f"URL: {URL}\nNetwork route: direct\nStatus: ok · html via browser · 0 words"
     head += " · fetched 2026-01-01 00:00 UTC"
     expected = (
         head

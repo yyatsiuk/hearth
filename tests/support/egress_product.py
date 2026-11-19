@@ -111,7 +111,8 @@ async def _mcp_checks(
         before = len(proxy.targets)
         text = await _mcp_document(session, home, "mcp-egress-text", site.base + "/notes.txt")
         assert all(
-            value in text for value in ("Status: ok", "Route: nord", "via direct", TEXT_MARKER)
+            value in text
+            for value in ("Status: ok", "Network route: nord", "via direct", TEXT_MARKER)
         ), text
         _proxy_delivery(site, proxy, before)
         if browser:
@@ -119,7 +120,8 @@ async def _mcp_checks(
             text = await _mcp_document(session, home, "mcp-egress-browser", site.base + "/article")
             text = text.replace("\\_", "_")
             assert all(
-                value in text for value in ("Route: nord", "via browser", MAIN_MARKER, CHILD_MARKER)
+                value in text
+                for value in ("Network route: nord", "via browser", MAIN_MARKER, CHILD_MARKER)
             ), text
             _proxy_delivery(site, proxy, before, minimum=2)
         logger.info("PASS MCP egress: content and route header; upstream proxy received traffic")

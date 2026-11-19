@@ -149,3 +149,26 @@ def test_a_list_of_code_lines_inside_a_pre_is_code() -> None:
     assert "first = 1" in md(n("pre", "", lines))
     one = n("ol", "", n("li", "1"), n("li", "x"))
     assert "1x" in md(n("pre", "", one))
+
+
+def test_the_header_names_the_network_route_and_the_reader_of_a_failed_read() -> None:
+    from datetime import UTC, datetime  # noqa: PLC0415 - only this test builds a document
+
+    from hearth.document_output import render_header  # noqa: PLC0415
+    from hearth.models import BlockInfo, Document  # noqa: PLC0415
+
+    # "direct" is both the default network route and the name of a reader tier; a failed
+    # browser read once showed only "Route: direct", which read as "fetched directly".
+    doc = Document(
+        url="https://example.com/api/",
+        final_url="https://example.com/api/",
+        status="not_found",
+        http_status=200,
+        tier="browser",
+        block=BlockInfo(kind="error_page", evidence="The page says x", suggestion="Check."),
+        fetched_at=datetime(2026, 11, 19, tzinfo=UTC),
+    )
+    header = render_header(doc).splitlines()
+    assert "Network route: direct" in header
+    assert "Status: NOT_FOUND (error_page) · HTTP 200 · via browser" in header
+    assert not any(line.startswith("Route:") for line in header)
