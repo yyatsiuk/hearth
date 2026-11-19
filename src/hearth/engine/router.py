@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from urllib.parse import urlsplit
 
@@ -17,6 +17,7 @@ import httpx
 from playwright.async_api import Error, Page, ProxySettings
 
 from hearth.cache import SQLiteCache
+from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
@@ -34,6 +35,8 @@ from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_recovery.controller import BrowserRecovery
+from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
+from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import passable, with_unlock_hint
 from hearth.engine.detect import network_kind
 from hearth.engine.diagrams import svg_labels
@@ -107,6 +110,7 @@ class Engine:
         self.direct = DirectClient(self.gate)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
+        self.changes_reader = ChangesReader()
         self._fallback = FallbackRouter(self.settings, self.gate, self.cache, fallback)
         self._recovery = BrowserRecovery(self.settings, self.gate, slots)
         self._browser_http = BrowserHTTP(self.settings, self.gate)
@@ -141,6 +145,19 @@ class Engine:
 
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         return (await self.scrape_with_artifact(url, options)).document
+
+    async def changes(self, target: Target, since: date) -> ChangesReport:
+        """Releases since a date from the registry and GitHub, with the adapters' cool-down."""
+        context = FetchContext(
+            target.label,
+            self.direct,
+            self.gate,
+            _no_browser,
+            self.settings,
+            time.monotonic() + CHANGES_BUDGET_S,
+            self.endpoints,
+        )
+        return await self.changes_reader.read(context, target, since)
 
     async def scrape_with_artifact(
         self, url: str, options: ScrapeOptions | None = None

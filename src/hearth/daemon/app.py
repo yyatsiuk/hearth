@@ -15,6 +15,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 
 from hearth import __version__
 from hearth.cache import SQLiteCache
+from hearth.changes.models import ChangesReport
 from hearth.config import Settings, paths
 from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.routes import register as register_browser
@@ -29,6 +30,7 @@ from hearth.daemon.logging import configure_logging, log_request
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
+    ChangesRequest,
     CrawlRequest,
     Health,
     MapRequest,
@@ -342,6 +344,17 @@ def _register_reads(app: FastAPI, service: Service) -> None:
             "empty_search": any(not r.results for r in responses),
         }
         return tuple(bound_batch_response(response) for response in responses)
+
+    @app.post("/v1/changes")
+    async def changes(body: ChangesRequest, request: Request) -> ChangesReport:
+        report = await service.engine.changes(body.target, body.since)
+        request.state.log_fields = {
+            "host": (urlsplit(report.sources[0]).hostname or "") if report.sources else "",
+            "tier": "changes",
+            "status": "error" if report.error else "ok",
+            "cached": report.cached,
+        }
+        return report
 
     @app.post("/v1/map")
     async def site_map(body: MapRequest, request: Request) -> tuple[str, ...]:

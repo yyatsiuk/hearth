@@ -1675,6 +1675,9 @@ which has no such quota, and keep working while `api.github.com` cools down. Mea
 of the 30 s deadline (it gets up to 60%, and sleeps for the `backoff` the API asks for)
 before the browser could start; every GitHub issue page also spent one refused request.
 
+The `changes` tool (section 8, Package changes) reads PyPI, npm and GitHub releases through
+the same `FetchContext`, so it shares this cool-down and the admission and pacing above.
+
 Hugging Face: the rendered card keeps the licence and paper tags inside buttons, which
 the reader drops as controls, and a dataset page opens with rows of its viewer (45,000
 characters for a 3,500-character card). The API states them as data. The browser reads
@@ -1832,10 +1835,12 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
 | `crawl_status` | `job_id` | Progress or the final index |
+| `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
 
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
@@ -1898,7 +1903,7 @@ the first pages, with the path of the full `index.md`.
 
 ### CLI
 
-`hearth scrape | batch-scrape | search | batch-search | map | crawl | unlock | passes | browser | mcp |
+`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | unlock | passes | browser | mcp |
 daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and
@@ -1966,6 +1971,78 @@ library/
   `AGENTS.md` lists them per project, and a synced project's mirrors count as used at its
   last sync, so eviction keeps them.
 - **CLI.** `hearth library add|refresh|sync|search|list|remove|path`.
+
+### Package changes
+
+A model's knowledge of a library ends at its training cutoff. `changes` (CLI
+`hearth changes <target> [--since YYYY-MM-DD] [--max-chars N]`) answers "what was released
+since then, and what did the project say about it" from the registry and the project's own
+GitHub releases, never from third-party changelog sites.
+
+- **Targets.** `pypi:<name>`, `npm:<name>` (scoped names too), `github:<owner>/<repo>`, or
+  the URL of a PyPI project page, an npm package page or a GitHub repository. A bare name
+  is refused with the accepted forms: the same name exists in several registries, and
+  guessing would be a silent mistake.
+- **Where it runs.** A daemon endpoint, `POST /v1/changes`, with its own request and reply
+  models (`ChangesRequest`, `ChangesReport`); no existing model or the health answer
+  changed, so a session started before it keeps working. The engine reads through the
+  adapters' `FetchContext`, so every request is admitted by host policy, paced, guarded
+  against private addresses and subject to the per-endpoint cool-down: once the GitHub
+  quota is used up, neither `changes` nor the GitHub adapter asks again until it resets.
+  Only `pypi.org`, `registry.npmjs.org` and `api.github.com` are asked. Composing the tool
+  in the client from existing calls was rejected: a scrape of an API URL takes the direct
+  tier, which has no cool-down, and caches the answer for a day. The client renders the
+  reply, as it does for `scrape`, so the size budget is a pure function of the report.
+- **Versions and dates come from the registry.** PyPI: the Index API (PEP 691 JSON with
+  PEP 700 upload times); a version's date is its first file's upload, a version is yanked
+  when every file is, and the current version is PyPI's rule (the highest version that is
+  not yanked, stable before pre-releases). The JSON API's `releases` key holds the same
+  data, but PyPI's documentation marks it deprecated in favour of the Index API, which was
+  also smaller (2026-11-18: fastapi 395 KB against 602 KB, numpy 2.88 MB against 3.79 MB).
+  The release's own JSON (`/pypi/<name>/<version>/json`) gives the project links: the
+  repository (a GitHub link first, funding links skipped) and a changelog link. npm: only
+  the full package document carries publish times (`time`); the abbreviated install
+  document has none, and a version document has no date. The full document is large
+  (react 7 MB, `@playwright/test` 10 MB, typescript 16 MB, vite 39 MB, measured 2026-11-18)
+  and is read uncompressed, as every direct read is, under a 64 MB cap; vite's took about
+  1 s to download here. `time` keeps entries for unpublished versions, so only versions
+  still in `versions` count, and npm's `latest` tag is the current version. GitHub
+  repositories: dates are the releases' publication times, and the current version is the
+  highest stable tag without a package prefix (`v1.37.2`, not `create-vite@9.3.4`).
+- **Notes come from GitHub releases** of the repository the registry metadata names (100
+  per page, at most three pages: anonymous clients have 60 requests an hour for every
+  tool). Paging stops once a page reaches a day before `since`: the listing is ordered by
+  creation, and on vite, kubernetes and fastapi a release appeared at most 0.51 days after
+  one dated earlier. A registry version takes the notes of the release whose tag or title
+  names it: `1.2.3`, `v1.2.3`, or `<package>@1.2.3` (also `-`, `_`, `/` and PEP 503
+  spellings); a sibling package's tag in a monorepo (`create-vite@9.3.4` for `vite`) is
+  not used. Notes keep the project's Markdown without HTML comments and GitHub's generated
+  "New Contributors" credits. A project without GitHub releases is reported as such, with
+  its changelog link when the metadata has one.
+- **Order.** Newest day first; releases of one day by version, highest first: react
+  published 19.3.1 and the backports 19.0.9, 19.2.9 and 19.1.10 within eight minutes on
+  2026-10-14, and the newest release, whose notes are kept first, is then 19.3.1.
+- **Pre-releases and yanked versions** are left out and counted, unless the current
+  version is itself a pre-release. A GitHub release counts as a pre-release when it is
+  flagged or its tag says so (`-beta.1`, `rc1`): maintainers publish some without the flag.
+- **Fitting `max_chars`.** Every release keeps its version and date. Notes are split into
+  blocks (a list item, a paragraph or a fenced code block, with the headings above it) and
+  added in this order, each block only if it still fits: the newest release's blocks that
+  mention a breaking change, a removal or a deprecation (or sit under a heading that does),
+  then its other blocks up to half of the room left; the same breaking blocks of every
+  other release, major and minor releases before patches; the rest of the newest release;
+  then the other releases' blocks in the same order. A release that lost blocks ends with
+  a marker naming its full notes, the reply says how many releases were cut, and when even
+  the version list does not fit (it may take 60% of the room, less the newest release's
+  first block), the oldest versions are summarised as one dated range.
+  The words are `breaking`, `breaks`, `incompatib…`, `deprecat…`, `removed`, `removal`,
+  `drop` or `remove … support`, `no longer` and `end of life`. The imperative "remove" is
+  not one: in vite's and fastapi's notes it named internal clean-ups.
+- **Replies are reused for ten minutes** per target and date, to spare the GitHub quota; a
+  failure or a reply without GitHub's answer is not kept. The reply says when it was read.
+- **Block detection off the event loop.** Every direct read judges its body for walls to
+  pace the host; on vite's 39 MB document that took 3.1 s. A body over 1 MB is now judged
+  in a worker thread, with the same verdict, so the daemon keeps answering meanwhile.
 
 ## 9. Daemon
 
@@ -2176,6 +2253,80 @@ library/
   Text output shares a 60,000-character budget. Structured responses are capped at 1 MB
   per query before daemon serialization; oversized documents retain bounded excerpts,
   continuation offsets, route provenance and provider/credit attribution.
+
+### Evidence for a question
+
+`evidence` searches for ten listings, then reads the first `pages` URLs side by side on
+the same daemon connection, each as its own one-page batch with `wait_s` as its limit and
+the paid fallback disabled (`evidence_client.read`). The client gives all of them up
+together half a second after `wait_s`: one batch of all pages returns only when its slowest
+page does, and a batch leaves queued time out of a page's limit, so a call with a 4 s wait
+once took 14.1 s. A page not back in time is an unread source with the reason `timeout`.
+Only successful reads supply page text. With `urls` (up to five; CLI `--url`, repeatable)
+there is no search: the named pages are read the same way, their given order stands in for
+the search rank, and no snippets exist, so every source speaks through its passages. Every listing can supply an engine
+snippet, including listings below the page limit. Source numbers retain their original
+search rank so a failure in the reading receipt refers to the same number as a quotation.
+
+The shared passage selector builds candidates in each page. Evidence weights each distinct
+question term by how few matching blocks across the result set contain it. A year, number
+or edition can distinguish the requested row in a list of similar entries. The source title
+supplies subject context. The learned search rank and a read through a site API both raise
+a passage's standing. A short lead or release heading can compete on its own. Search
+quotes that overlap the page can identify a supporting paragraph and its continuation.
+
+The selector spends one character limit across all sources, including headers, delimiters
+and the reading receipt. Compact passages cost less. It favors new question terms and
+stops taking weak matches. Sources appear in order of their strongest selected evidence.
+Within a source, passages stay in page order, with heading paths, table labels and markers
+for skipped words. Ordinary prose links show their labels. Each source provides its URL,
+read method (including first-party API), and publication and update dates when supplied.
+
+A page with a selected passage speaks through that passage. A relevant listing can supply
+a snippet when the page contributes no passage, including when it was unread. Page history
+attributes repeated text to the source that displayed it. The receipt counts omitted
+sources and page words, groups unread pages by reason, and names `scrape` for a full read.
+
+Offline development measurements use the same captured inputs for each renderer. The
+SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for
+the captured registry version. Each cell counts replies that contain the gold answer.
+
+| Characters | SimpleQA search | SimpleQA evidence, round 1 | SimpleQA evidence, round 2 | Freshness search | Freshness evidence, round 1 | Freshness evidence, round 2 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 68/100 | 88/100 | 93/100 | 44/60 | 45/60 | 60/60 |
+| 4,000 | 81/100 | 92/100 | 95/100 | 53/60 | 54/60 | 60/60 |
+| 8,000 | 92/100 | 97/100 | 97/100 | 57/60 | 58/60 | 60/60 |
+
+The first five pages contained the gold for 95/100 SimpleQA questions and 59/60 freshness
+questions. For the remaining Kubernetes version, the gold appeared in listings below the
+page limit. A correct answer can miss when its words are farther apart than the SimpleQA
+window. An unrelated episode number can count as a hit. Quoted-answer correctness needs
+a separate model evaluation.
+
+**Acceptance on data captured after development** (2026-11-18; questions and packages the
+builder did not see). A model without tools answered from the reply alone, quoting it, and
+was graded against the gold answer: on 52 SimpleQA questions 77% correct from `evidence`
+at 2,000 characters against 63% from the `search` reply, and 87% against 75% at 4,000; on
+29 "latest version of X" questions about other packages, 29 of 29 at 2,000 against 23 (one
+of the 23 misses was a stale version given as the answer). One run of the model check
+carries about six points of noise: a second run scored the same `search` replies 69% and
+83%. Gold answer present, on the completed sets (59 questions, 45 packages): SimpleQA
+81 / 92 / 95% at 2,000 / 4,000 / 8,000 against 71 / 78 / 88%; other packages 100% at every
+size against 78 / 84 / 93%; and for 23
+latest-version questions asked in other words ("what version is X at now", "X newest
+release") 83 / 91 / 91% against 39 / 61 / 70%. Round 1 of the ranking, which ordered
+passages by how literally they repeated the question, scored 35 / 52 / 74% on that last
+set and tied round 2 on SimpleQA: the gain from source standing and the page's opening
+is on facts that changed recently, where a registry or releases page must come before
+pages that quote an old value.
+
+**Time, live** (2026-11-19, 12 new questions through the daemon, 2,000 characters, 6 s
+wait; the machine was busy and the connection unstable that night, so treat this as an
+upper range): 7.7 s at the median, 11.1 s at worst, 3.6 of 5 pages read per question, the
+answer present for 10 of 12. The search took 1.1 to 4.2 s of that. Pages that did not
+render in time arrived as plain HTTP readings through the rescue; advertising on result
+pages is what kept most of them from rendering (see the note on ad hosts in section 5 once
+that change lands).
 
 ### Mac installation
 

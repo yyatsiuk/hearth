@@ -5,7 +5,7 @@ import importlib
 import sqlite3
 from collections import deque
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, cast
 from urllib.parse import unquote, urlsplit
@@ -15,13 +15,25 @@ from pydantic import TypeAdapter, ValidationError
 
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
+from hearth.changes.models import ChangesReport
+from hearth.changes.render import render_changes
+from hearth.changes.target import (
+    DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
+)
+from hearth.changes.target import (
+    MAX_MAX_CHARS,
+    MIN_MAX_CHARS,
+    parse_since,
+    parse_target,
+)
 from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
-from hearth.daemon.client import ServiceError, request_sync
+from hearth.daemon.client import ServiceClient, ServiceError, request_sync
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, probe_health, stop_daemon
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
+    ChangesRequest,
     CrawlRequest,
     MapRequest,
     ScrapeRequest,
@@ -29,6 +41,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.doctor import diagnose, render_doctor
 from hearth.document_output import validate_offset
+from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -306,6 +319,41 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     )
 
 
+@app.command()
+def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public interface
+    question: str,
+    max_chars: Annotated[int, typer.Option(min=1000, max=30_000)] = 4000,
+    pages: Annotated[int, typer.Option(min=1, max=5)] = 5,
+    wait_s: Annotated[float, typer.Option(min=1, max=30)] = 6,
+    time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
+    site: str | None = None,
+    lang: str | None = None,
+    url: Annotated[
+        list[str] | None,
+        typer.Option("--url", help="Ask these pages instead of searching (up to five)"),
+    ] = None,
+) -> None:
+    """Answer a question from the web: the passages that bear on it, with their sources."""
+    if url and len(url) > 5:
+        raise typer.BadParameter("At most five --url values", param_hint="--url")
+
+    async def run() -> str:
+        request = SearchRequest(
+            cwd=str(Path.cwd()),
+            source="cli",
+            query=question,
+            options=SearchOptions(time_range=time_range, site=site, lang=lang),
+        )
+        async with ServiceClient() as client:
+            if url:
+                return await answer_pages(
+                    client, request, tuple(url), wait_s=wait_s, max_chars=max_chars
+                )
+            return await answer(client, request, pages=pages, wait_s=wait_s, max_chars=max_chars)
+
+    typer.echo(_guard(lambda: asyncio.run(run())))
+
+
 @app.command("batch-search")
 def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search option.
     queries: list[str],
@@ -382,6 +430,35 @@ def batch_scrape(
     )
     typer.echo(render_batch(documents, max_chars_each, query))
     if any(not doc.ok for doc in documents):
+        raise typer.Exit(1)
+
+
+@app.command()
+def changes(
+    target: Annotated[
+        str, typer.Argument(help="pypi:<name>, npm:<name>, github:<owner>/<repo> or a project URL")
+    ],
+    since: Annotated[str | None, typer.Option(help="YYYY-MM-DD; default twelve months ago")] = None,
+    max_chars: Annotated[
+        int, typer.Option(min=MIN_MAX_CHARS, max=MAX_MAX_CHARS, help="Size of the whole reply")
+    ] = CHANGES_MAX_CHARS,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Releases since a date with their release notes, from the registry and GitHub."""
+    request = _guard(
+        lambda: ChangesRequest(
+            cwd=str(Path.cwd()),
+            target=parse_target(target),
+            since=parse_since(since, date.today()),
+        )
+    )
+    report = _guard(
+        lambda: ChangesReport.model_validate(request_sync("POST", "/v1/changes", request))
+    )
+    typer.echo(
+        report.model_dump_json(indent=2) if json_output else render_changes(report, max_chars)
+    )
+    if report.error:
         raise typer.Exit(1)
 
 

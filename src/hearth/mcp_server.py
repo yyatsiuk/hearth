@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import date
 from functools import wraps
 from pathlib import Path
 from typing import Annotated
@@ -10,18 +11,23 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field, ValidationError
 
 from hearth import __version__
+from hearth.changes.render import render_changes
+from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
+from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, SessionOutdated
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
+    ChangesRequest,
     CrawlRequest,
     MapRequest,
     ScrapeRequest,
     SearchRequest,
 )
 from hearth.document_output import validate_offset
+from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -63,6 +69,8 @@ server: MCPServer[None] = MCPServer(
         "Mirrored documentation lives as Markdown files in the hearth library; call "
         "library_search before searching the web for API or docs questions, and "
         "library_add to mirror a docs subtree you will consult repeatedly.\n"
+        "Before using or upgrading a library, call changes with since set to your training "
+        "cutoff to learn the releases and breaking changes that came after it.\n"
         "For a question about a long page use scrape with query. Use outline for headings.\n"
         "Pages behind a login need the user's own browser; do not retry blocked pages. "
         "When a blocked result names `hearth unlock <url>`, ask the user to run it "
@@ -336,6 +344,50 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 
 @server.tool(
     description=(
+        "Answer a question from the web in one call. evidence searches, reads the first "
+        "pages and returns the passages that bear on the question, best source first, each "
+        "under a numbered source with its URL, how it was read and its dates, all within "
+        "max_chars. Use it when you want the answer rather than a list of links, also for "
+        "facts newer than your training (versions, releases, recent events): a site's own "
+        "API or page comes before pages that quote it, so check the dates when sources "
+        "disagree. It waits wait_s seconds per page and says which results it could not "
+        "read. Pass urls (up to five, the most authoritative first) to ask the question of "
+        "pages you already have instead of searching. Use search to list URLs and scrape "
+        "to read one page in full."
+    ),
+    structured_output=False,
+)
+@_output_errors
+async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
+    question: Annotated[str, Field(min_length=1, max_length=4096)],
+    max_chars: Annotated[int, Field(ge=1000, le=30_000)] = 4000,
+    pages: Annotated[int, Field(ge=1, le=5)] = 5,
+    wait_s: Annotated[float, Field(ge=1, le=30)] = 6,
+    time_range: TimeRange | None = None,
+    site: str | None = None,
+    lang: str | None = None,
+    urls: Annotated[list[str], Field(min_length=1, max_length=5)] | None = None,
+) -> str:
+    request = SearchRequest(
+        cwd=str(Path.cwd()),
+        source="mcp",
+        query=question,
+        options=SearchOptions(time_range=time_range, site=site, lang=lang),
+    )
+    if urls:
+        named = tuple(urls)
+        return await _call(
+            lambda client: answer_pages(client, request, named, wait_s=wait_s, max_chars=max_chars),
+            str,
+        )
+    return await _call(
+        lambda client: answer(client, request, pages=pages, wait_s=wait_s, max_chars=max_chars),
+        str,
+    )
+
+
+@server.tool(
+    description=(
         "Search 1-10 queries concurrently with individual engine health. deep=true reads "
         "the first results of each query before ordering them (slower; see search). "
         "scrape_top shows passages for each search query within max_chars_each "
@@ -444,6 +496,35 @@ async def crawl(
 )
 async def crawl_status(job_id: str) -> str:
     return await _call(lambda client: client.crawl_status(job_id), _crawl_reply)
+
+
+@server.tool(
+    description=(
+        "Releases of a library since a date, newest first, with the project's own release "
+        "notes from its package registry and GitHub releases. Call it before using or "
+        "upgrading a library, with since set to your training cutoff, to learn what changed "
+        "after it: new versions, breaking changes, removals and deprecations. target is "
+        "pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL; "
+        "since is YYYY-MM-DD (default: twelve months ago); max_chars (1,500-30,000) bounds "
+        "the whole reply, which names any notes it had to cut."
+    ),
+    structured_output=False,
+)
+@_output_errors
+async def changes(
+    target: str,
+    since: str | None = None,
+    max_chars: Annotated[int, Field(ge=MIN_MAX_CHARS, le=MAX_MAX_CHARS)] = CHANGES_MAX_CHARS,
+) -> str:
+    request = ChangesRequest(
+        cwd=str(Path.cwd()),
+        source="mcp",
+        target=parse_target(target),
+        since=parse_since(since, date.today()),
+    )
+    return await _call(
+        lambda client: client.changes(request), lambda report: render_changes(report, max_chars)
+    )
 
 
 @server.tool(

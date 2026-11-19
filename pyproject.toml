@@ -15,6 +15,9 @@ dependencies = [
     "mammoth>=1.13.0",
     "mcp>=2.3,<3",
     "openpyxl>=3.1.5",
+    # PEP 440 versions and wheel/sdist names for `changes` (Apache-2.0 or BSD-2-Clause);
+    # already locked through other packages.
+    "packaging>=24",
     "playwright>=1.49",
     # OCR for scanned PDF pages through Apple's Vision framework (MIT; macOS only).
     "pyobjc-framework-Cocoa>=12; sys_platform == 'darwin'",
