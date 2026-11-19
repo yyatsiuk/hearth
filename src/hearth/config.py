@@ -151,6 +151,24 @@ class EvidenceSparesSettings(_Section):
     keep_first: int = Field(default=2, ge=0, le=5)
 
 
+class EvidenceEnoughSettings(_Section):
+    """When an `evidence` call has read enough (docs/DESIGN.md section 10, Enough readings).
+
+    The call returns once it holds `readings` usable readings and its first results
+    (`[evidence_spares] keep_first`) have ended; the results not read by then speak through
+    their search snippets. Only a client that says it renders such a reply gets this
+    (`daemon/schemas.ENOUGH_HEADER`); a call without it returns at `pages` readings, as
+    before. Its own section: a process started before it existed ignores it (AGENTS.md
+    traps). Not part of the policy fingerprint: it decides when a call stops reading.
+    """
+
+    readings: int = Field(default=3, ge=1, le=5)
+    # With `readings` in hand, a result after the first among `[evidence_spares] keep_first`
+    # is waited for at most this long into its read; 0 waits for it until the deadline. The
+    # first result is always waited for until the deadline.
+    later_kept_s: float = Field(default=2.5, ge=0, le=30)
+
+
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
@@ -324,6 +342,7 @@ class Settings(BaseSettings):
     http_rescue: HTTPRescueSettings = HTTPRescueSettings()
     evidence: EvidenceSettings = EvidenceSettings()
     evidence_spares: EvidenceSparesSettings = EvidenceSparesSettings()
+    evidence_enough: EvidenceEnoughSettings = EvidenceEnoughSettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()

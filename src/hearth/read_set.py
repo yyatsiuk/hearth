@@ -27,12 +27,13 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from hearth.config import EvidenceSparesSettings
+from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
@@ -120,10 +121,13 @@ class ReadSet:
         deadline: float,
         prefer_until: float,
         spares: EvidenceSparesSettings | None = None,
+        enough: EvidenceEnoughSettings | None = None,
     ) -> None:
         self._engine = engine
         self.deadline, self._prefer_until = deadline, min(prefer_until, deadline - NEED_MARGIN_S)
         self._spares = spares or EvidenceSparesSettings()
+        # Readings that end the call once its first results have ended; `pages` by default.
+        self._need = min(enough.readings, pages) if enough else pages
         self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
         first: dict[tuple[str, str, str], int] = {}
         for page in self._pages:
@@ -134,6 +138,9 @@ class ReadSet:
         self._slots = pages
         self.clock = asyncio.get_running_loop().time
         self._started = self.clock()
+        # Kept results after the first are waited for this long into their read once the
+        # call holds enough readings; to the deadline by default.
+        self._later_s = enough.later_kept_s if enough and enough.later_kept_s else math.inf
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
 
@@ -205,16 +212,31 @@ class ReadSet:
                 changed.cancel()
 
     def _kept(self) -> set[int]:
-        """The first results, never given up while their read runs and given no spare."""
+        """The first results, not given up while their read runs and given no spare.
+
+        With `later_kept_s` set, a kept result after the first is kept that long into its
+        read: replayed on stored readings, it took the 90th percentile of 100 calls from 4.8
+        and 5.6 s to 2.6 and 2.7 s with as many answers and first results read
+        (docs/DESIGN.md section 10, Enough readings).
+        """
         own = [page.index for page in self._pages if page.copy_of is None]
-        return set(own[: self._spares.keep_first])
+        now = self.clock()
+        return {
+            index
+            for place, index in enumerate(own[: self._spares.keep_first])
+            if place == 0 or now < self._keep_until(self._pages[index])
+        }
+
+    def _keep_until(self, page: _Page) -> float:
+        started = page.started_at
+        return math.inf if started is None else started + self._later_s
 
     def _enough(self, now: float) -> bool:
-        """Whether the call holds `pages` readings and may give up the reads still running."""
+        """Whether the call holds enough readings and may give up the reads still running."""
         held = sum(page.read for page in self._pages)
         if now >= self._prefer_until:
             held += sum(page.running and page.offered is not None for page in self._pages)
-        if held < self._slots:
+        if held < self._need:
             return False
         kept = self._kept()
         return not any(
@@ -264,6 +286,9 @@ class ReadSet:
         """The next moment the call has something to decide without a read ending."""
         wake = self._prefer_until if now < self._prefer_until else self.deadline
         kept = self._kept()
+        for index in kept:
+            if (until := self._keep_until(self._pages[index])) > now:
+                wake = min(wake, until)
         for page in self._pages:
             # A page already due that got no spare (the caps) is looked at again when a read
             # ends or a plain request answers.

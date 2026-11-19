@@ -318,7 +318,10 @@ class _Client:
     async def warm(self) -> None:
         return None
 
-    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
+    async def evidence_read(
+        self, request: EvidenceReadRequest, *, enough: bool = False
+    ) -> EvidenceRead:
+        # Five readings end the call here whatever the client asks (test_read_set_enough.py).
         now = asyncio.get_running_loop().time()
         reads = ReadSet(
             self.engine,

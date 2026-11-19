@@ -12,8 +12,14 @@ import logging
 
 from fastapi import FastAPI, Request
 
-from hearth.config import EvidenceSparesSettings
-from hearth.daemon.schemas import SPARES_HEADER, EvidencePage, EvidenceRead, EvidenceReadRequest
+from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.daemon.schemas import (
+    ENOUGH_HEADER,
+    SPARES_HEADER,
+    EvidencePage,
+    EvidenceRead,
+    EvidenceReadRequest,
+)
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
@@ -38,6 +44,7 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
             deadline=received + body.wait_s - REPLY_S,
             prefer_until=received + gate.settings.evidence.prefer_render_s,
             spares=_spares(request, gate),
+            enough=_enough(request, gate),
         )
         reading = asyncio.ensure_future(reads.read())
         gone = asyncio.ensure_future(_disconnected(request))
@@ -64,6 +71,14 @@ def _spares(request: Request, gate: PolicyGate) -> EvidenceSparesSettings:
     if request.headers.get(SPARES_HEADER) == "1":
         return gate.settings.evidence_spares
     return EvidenceSparesSettings(extra=0)
+
+
+def _enough(request: Request, gate: PolicyGate) -> EvidenceEnoughSettings | None:
+    """When the call has read enough; None (`pages` readings) for a client that has not
+    asked for an earlier reply."""
+    if request.headers.get(ENOUGH_HEADER) == "1":
+        return gate.settings.evidence_enough
+    return None
 
 
 async def _disconnected(request: Request) -> None:

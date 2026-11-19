@@ -12,6 +12,7 @@ from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import (
+    ENOUGH_HEADER,
     SPARES_HEADER,
     BatchRequest,
     BatchSearchRequest,
@@ -110,11 +111,13 @@ class ServiceClient:
             await self.request("POST", "/v1/batch", request)
         )
 
-    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
-        # This client quotes every reading it receives, past the first `pages` too.
-        reply = await self.request(
-            "POST", "/v1/evidence-read", request, headers={SPARES_HEADER: "1"}
-        )
+    async def evidence_read(
+        self, request: EvidenceReadRequest, *, enough: bool = False
+    ) -> EvidenceRead:
+        # This client quotes every reading it receives, past the first `pages` too, and with
+        # `enough` takes the reply once the call holds the readings the daemon deems enough.
+        headers = {SPARES_HEADER: "1", **({ENOUGH_HEADER: "1"} if enough else {})}
+        reply = await self.request("POST", "/v1/evidence-read", request, headers=headers)
         return EvidenceRead.model_validate(reply)
 
     async def search(self, request: SearchRequest) -> SearchResponse:

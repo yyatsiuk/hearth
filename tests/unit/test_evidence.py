@@ -153,10 +153,12 @@ class _Daemon:
     async def close(self) -> None:
         pass
 
-    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
+    async def evidence_read(
+        self, request: EvidenceReadRequest, *, enough: bool = False
+    ) -> EvidenceRead:
         # One call for all pages, the results in rank order, the wait as one deadline.
         assert request.source == "mcp" and request.wait_s == 1
-        self.request = request
+        self.request, self.enough = request, enough
         if self.hang:
             await asyncio.Event().wait()
         now = asyncio.get_running_loop().time()

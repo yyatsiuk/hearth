@@ -166,6 +166,10 @@ class EvidenceReadRequest(ClientRequest):
 # (2026-11-19). A call without it reads the first `pages` only, as before: a client from
 # before spare reads renders five readings and would lose a page given up for a spare.
 SPARES_HEADER = "X-Hearth-Evidence-Spares"
+# Sent by a client that accepts a reply once the call holds `[evidence_enough] readings`
+# readings and its first results have ended (2026-11-20). A call without it returns at
+# `pages` readings, as before.
+ENOUGH_HEADER = "X-Hearth-Evidence-Enough"
 
 
 class EvidencePage(Frozen):

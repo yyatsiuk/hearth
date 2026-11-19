@@ -26,7 +26,9 @@ async def answer(
     client: ServiceClient, request: SearchRequest, *, pages: int, wait_s: float, max_chars: int
 ) -> str:
     response = await client.search(request)
-    shown, documents = await read_results(client, request, response, pages=pages, wait_s=wait_s)
+    shown, documents = await read_results(
+        client, request, response, pages=pages, wait_s=wait_s, enough=True
+    )
     # A spare can read a result below the fifth: every reading the daemon returned is used.
     return render(shown, documents, request.query, max_chars, page_limit=len(documents))
 
@@ -59,19 +61,23 @@ async def read_results(
     *,
     pages: int,
     wait_s: float,
+    enough: bool = False,
 ) -> tuple[SearchResponse, tuple[Document, ...]]:
     """The results as the reply shows them, and the readings of the first `pages` of them.
 
     Copies of a result are left out before reading (result_copies.py), and so is a result
     the daemon found to be another result's page, so the next result takes the slot. The
     documents are those of the first results shown, in order. The paid fallback is refused:
-    one question must not spend credits on five pages.
+    one question must not spend credits on five pages. With `enough` the daemon may answer
+    once it holds fewer readings than `pages` (`[evidence_enough]`); pages the caller named
+    are all waited for.
     """
     results = collapse(response.results)
     candidates = tuple(result.url for result in results[:CANDIDATES])
     if not candidates:
         return response.model_copy(update={"results": results}), ()
-    read = await _read(client, request, candidates, min(pages, len(candidates)), wait_s)
+    pages = min(pages, len(candidates))
+    read = await _read(client, request, candidates, pages, wait_s, enough=enough)
     copies = {index for index, page in enumerate(read) if page.copy_of is not None}
     shown = tuple(result for index, result in enumerate(results) if index not in copies)
     documents = tuple(
@@ -88,13 +94,15 @@ async def _read(
     urls: tuple[str, ...],
     pages: int,
     wait_s: float,
+    *,
+    enough: bool,
 ) -> tuple[EvidencePage, ...]:
     body = EvidenceReadRequest(
         cwd=request.cwd, source=request.source, urls=urls, pages=pages, wait_s=wait_s
     )
     try:
         async with asyncio.timeout(wait_s + GRACE_S):
-            read = (await client.evidence_read(body)).pages
+            read = (await client.evidence_read(body, enough=enough)).pages
         if len(read) == len(urls):
             return read
         kind = "error"
