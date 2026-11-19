@@ -339,3 +339,12 @@ async def test_repository_without_releases_and_with_none_since() -> None:
         report = await engine.changes(Target(ecosystem="pypi", name="demo-lib"), date(2026, 5, 1))
     assert report.notes_status == "not_needed" and report.releases == ()
     assert report.current == "2.0.0" and list(api.requests) == [INDEX]
+
+
+async def test_unreadable_project_links_keep_the_versions() -> None:
+    api = Api({INDEX: _json(pypi_index()), METADATA: lambda: httpx.Response(503)})
+    async with await _engine(api) as engine:
+        report = await engine.changes(Target(ecosystem="pypi", name="demo-lib"), SINCE)
+    assert report.error is None and len(report.releases) == 4
+    assert report.notes_status == "unavailable"
+    assert report.notes_detail == "project links: PyPI answered HTTP 503"

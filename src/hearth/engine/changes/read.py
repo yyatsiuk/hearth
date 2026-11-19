@@ -128,6 +128,8 @@ async def _registry_notes(
 ) -> Notes:
     if not any(p.published >= start_of(since) for p in package.versions):
         return Notes("not_needed")
+    if package.links_error:
+        return Notes("unavailable", detail=package.links_error)
     if repo is None:
         return Notes("not_github" if package.repository else "no_repository")
     try:
@@ -148,8 +150,12 @@ async def _pypi(ctx: FetchContext, target: Target, since: date, sources: list[st
     if current is None or not any(p.published >= start_of(since) for p in versions):
         return Package(versions=versions, current=current)
     metadata = pypi_metadata_url(target.name, current)
-    raw = await _get(ctx, metadata, sources, None, None, target)
-    repository, changelog = await asyncio.to_thread(parse_pypi_metadata, raw)
+    try:
+        raw = await _get(ctx, metadata, sources, None, None, target)
+        repository, changelog = await asyncio.to_thread(parse_pypi_metadata, raw)
+    except (Unavailable, ValueError) as exc:
+        reason = str(exc) if isinstance(exc, Unavailable) else _refused(exc)
+        return Package(versions, current, links_error=f"project links: {reason}")
     return Package(versions, current, repository, changelog)
 
 

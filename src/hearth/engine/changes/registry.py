@@ -49,6 +49,8 @@ class Package:
     current: str | None
     repository: str | None = None
     changelog: str | None = None
+    # Why the project links could not be read; the versions and dates still stand.
+    links_error: str | None = None
 
 
 def when(value: str) -> datetime:
