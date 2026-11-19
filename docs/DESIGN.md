@@ -681,7 +681,9 @@ full time: there is no early cut-off.
 - **When.** The reads HTTP first applies to (Which reads, above), on a host that is not
   trusted. A trusted host's page reaches the browser only after its plain read failed, so it
   has nothing to rescue with. When the browser read has not finished `after_s` after
-  it began, the page is asked once over plain HTTP beside it: the same client, admission,
+  it began (or 40% of the read's own time, whichever is sooner: `rescue.start_after`, so a
+  read with a 6 s limit asks at 2.4 s and still ends with a page), the page is asked once
+  over plain HTTP beside it: the same client, admission,
   pacing, checks and extraction, with the time left less 0.5 s (`rescue.MARGIN_S`), at most
   `timeout_s`, instead of half of it, since the browser is already running. A browser read
   that finishes sooner adds nothing; its comparison follows the reply as before.
