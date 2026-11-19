@@ -17,6 +17,7 @@ from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import resolve_route
+from hearth.engine.ad_hosts import listed_hosts
 from hearth.engine.browser_recovery.browser import (
     RecoveryBrowser,
     open_recovery_browser,
@@ -228,7 +229,12 @@ async def read_with_artifact(
                     profile_key=await _kept_key(url, settings, gate),
                 )
             )
-            guard = NetworkGuard(browser, gate, bridge.proxy)
+            guard = NetworkGuard(
+                browser,
+                gate,
+                bridge.proxy,
+                listed_hosts() if settings.ad_blocking.enabled else frozenset(),
+            )
             pump = asyncio.create_task(guard.events())
             resources.push_async_callback(_stop_guard, pump, guard)
             await guard.install()
@@ -250,6 +256,7 @@ async def read_with_artifact(
                     "tier": "browser_recovery",
                     "meta": {
                         **document.meta,
+                        **(guard.ad_block.meta() if guard else {}),
                         "retry_after": retry,
                         "recovery_profile": browser.lease.kind if browser.lease else "fresh",
                         "recovery_main_statuses": json.dumps(guard.main_statuses if guard else []),

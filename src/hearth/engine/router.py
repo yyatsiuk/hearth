@@ -22,6 +22,7 @@ from hearth.egress.context import RouteTrace, route_partition, route_scope, rout
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import selected_route_name
 from hearth.engine import video
+from hearth.engine.ad_hosts import listed_hosts
 from hearth.engine.adapters import reddit
 from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown
@@ -99,6 +100,8 @@ class Engine:
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
+        # Ad and tracker hosts the reader's own Chrome does not load ([ad_blocking]).
+        self.ad_hosts = listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
         self.direct = DirectClient(self.gate)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
@@ -569,6 +572,7 @@ class Engine:
                 proxy=proxy,
                 abort=manager.abort,
                 prefetched=prefetched,
+                ad_hosts=self.ad_hosts,
             ) as reader,
         ):
             # A pass was made from this machine's own address in real Chrome; a relayed or
@@ -678,6 +682,7 @@ class Engine:
         extraction_ms = int((time.monotonic() - extraction_start) * 1000)
         document = document.model_copy(
             update={
+                "meta": {**document.meta, **reader.ad_block.meta()},
                 "diagnostics": document.diagnostics.model_copy(
                     update={
                         "navigation_ms": navigation_ms,
@@ -689,7 +694,7 @@ class Engine:
                         "warnings": document.diagnostics.warnings
                         + (("virtualized_content_limit",) if settled.articles.truncated else ()),
                     }
-                )
+                ),
             }
         )
         if options.screenshots:

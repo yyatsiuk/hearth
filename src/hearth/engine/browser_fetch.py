@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.browser import BrowserRouting
 from hearth.egress.errors import EgressUnavailable
+from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
 from hearth.engine.cdp_targets import Session, TargetGuard
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, RawResource, content_kind
@@ -51,7 +52,7 @@ class _Paused(BaseModel):
 
 
 class BrowserFetch:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only collaborators of one page read
         self,
         page: Page,
         gate: Gatekeeper,
@@ -61,8 +62,11 @@ class BrowserFetch:
         proxy: ProxyBridge | None = None,
         abort: Callable[[], Awaitable[bool]] | None = None,
         prefetched: RawResource | None = None,
+        ad_hosts: frozenset[str] = frozenset(),
     ) -> None:
         self.page = page
+        # Listed ad and tracker hosts are refused before admission (ad_hosts.txt).
+        self.ad_block = AdBlock(ad_hosts, url)
         self.gate = gate
         self._routing = BrowserRouting(gate, proxy)
         self.url = url
@@ -251,6 +255,9 @@ class BrowserFetch:
 
     async def _websocket(self, route: WebSocketRoute) -> None:
         parts = urlsplit(route.url)
+        if self.ad_block.refuses(route.url, main_document=False):
+            await route.close(code=1008, reason="Ad or tracker host refused by the reader")
+            return
         try:
             admission = await self._routing.admit(
                 urlunsplit(parts._replace(scheme="https" if parts.scheme == "wss" else "http"))
@@ -267,6 +274,13 @@ class BrowserFetch:
     async def _admit(self, route: Route) -> None:
         try:
             if route.request.is_navigation_request() and route.request.frame.page != self.page:
+                await route.abort("blockedbyclient")
+                return
+            main = (
+                route.request.is_navigation_request()
+                and route.request.frame == self.page.main_frame
+            )
+            if self.ad_block.refuses(route.request.url, main_document=main):
                 await route.abort("blockedbyclient")
                 return
             admission = await self._routing.admit(route.request.url)
@@ -420,6 +434,13 @@ class BrowserFetch:
             if paused.responseStatusCode and 300 <= paused.responseStatusCode < 400:
                 await self._check_redirect(paused)
             if paused.responseStatusCode is None:
+                main = paused.resourceType == "Document" and paused.frameId == self._main_frame
+                if self.ad_block.refuses(paused.request.url, main_document=main):
+                    await session.send(
+                        "Fetch.failRequest",
+                        {"requestId": paused.requestId, "errorReason": "BlockedByClient"},
+                    )
+                    return
                 if paused.request.url.startswith(("http://", "https://")):
                     admission = await self._admit_request(paused)
                     if not admission.allowed:
