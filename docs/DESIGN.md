@@ -665,10 +665,19 @@ relay yet, and a pin must never fall back to direct.
   script. A unit test asserts the launch arguments contain `--enable-automation` and
   contain none of the flags that hide automation. This is how the reader works today, not
   a ban (`AGENTS.md` rule 1).
-- Lazy start on the first browser-tier request; owned instances close when the last
-  operation ends, including concurrent and queued work. `browser.idle_close_s` can
-  explicitly retain them longer. Browser teardown adds to operation wall time but is
-  excluded from a page's `diagnostics.total_ms`; bulk jobs share the final teardown.
+- Lazy start on the first browser-tier request. An owned instance is kept for
+  `browser.idle_close_s` seconds (default 120) after its last operation ends, including
+  concurrent and queued work, and quits when that time passes with no new operation;
+  `0` quits it at once. Each read still gets its own browser context, so nothing of one
+  read is visible to the next. Measured 2026-11-18 on six consecutive fresh reads: 4.2 s
+  of wall time per read when Chrome was launched and quit around each, 2.4 s per read
+  after the first when it was kept (the fixed part inside a read fell from about 550 ms
+  to 160 ms, and the teardown left the wall time). In that day's daemon log 164 browser
+  reads began with Chrome closed; keeping it 60 s would have found it running for 82% of
+  them, 120 s for 87%, 300 s for 93%. The cost is memory: an idle kept Chrome held about
+  0.8 GB resident, summed over its ten processes, for up to two minutes after the last
+  read. Where Chrome does quit with the operation, the teardown adds to the wall time but
+  is excluded from a page's `diagnostics.total_ms`; bulk jobs share the final teardown.
   Lease release and context cleanup finish even if cancellation repeats during shutdown.
   The daemon can reuse the Playwright driver; the browser and its profile are closed.
   Orphaned instances from a dead daemon are reaped at start (parent PID 1 and our

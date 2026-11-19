@@ -18,7 +18,7 @@ changing configuration; the next call starts a daemon with the new settings.
 mode = "auto"                 # auto | hidden | headless (auto: hidden on macOS, else headless)
 # chrome_app = "/Applications/Google Chrome.app"  # optional explicit location
 max_tabs = 8
-idle_close_s = 0              # close the owned Chrome when the last operation ends
+idle_close_s = 120            # seconds to keep the owned Chrome after the last operation; 0 quits it at once
 viewport_width = 1280
 viewport_height = 900
 

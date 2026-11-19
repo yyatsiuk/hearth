@@ -13,9 +13,14 @@ from hearth.engine import browser as browser_module
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 
+# These tests are about the close itself, so Chrome quits when the last operation ends.
+# The default keeps it for a while; the last three tests cover that.
+AT_ONCE = BrowserSettings(idle_close_s=0)
+HEADLESS_AT_ONCE = BrowserSettings(mode="headless", idle_close_s=0)
+
 
 async def test_browser_closes_after_last_operation_even_on_cancellation(monkeypatch) -> None:
-    manager = ChromeManager()
+    manager = ChromeManager(AT_ONCE)
     closed = asyncio.Event()
     session = SimpleNamespace(send=AsyncMock(side_effect=lambda *_: closed.set()))
     browser = SimpleNamespace(
@@ -44,7 +49,7 @@ async def test_browser_closes_after_last_operation_even_on_cancellation(monkeypa
 
 
 async def test_queued_page_keeps_browser_alive_until_its_completion(monkeypatch) -> None:
-    manager = ChromeManager(slots=asyncio.Semaphore(1))
+    manager = ChromeManager(AT_ONCE, slots=asyncio.Semaphore(1))
     closed = asyncio.Event()
     session = SimpleNamespace(send=AsyncMock(side_effect=lambda *_: closed.set()))
     browser = SimpleNamespace(
@@ -71,7 +76,7 @@ async def test_queued_page_keeps_browser_alive_until_its_completion(monkeypatch)
 
 
 async def test_cancellation_while_waiting_for_release_does_not_leak_browser() -> None:
-    manager = ChromeManager()
+    manager = ChromeManager(AT_ONCE)
     closed = asyncio.Event()
     session = SimpleNamespace(send=AsyncMock(side_effect=lambda *_: closed.set()))
     manager._browser = SimpleNamespace(
@@ -101,7 +106,7 @@ async def test_cancellation_while_waiting_for_release_does_not_leak_browser() ->
 
 
 async def test_cancellation_during_shutdown_waits_until_browser_is_closed() -> None:
-    manager = ChromeManager()
+    manager = ChromeManager(AT_ONCE)
     closing, finish, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
     async def send(*args: object) -> None:
@@ -131,7 +136,7 @@ async def test_cancellation_during_shutdown_waits_until_browser_is_closed() -> N
 
 
 async def test_operation_closes_browser_and_manager_close_stops_driver() -> None:
-    manager = ChromeManager()
+    manager = ChromeManager(AT_ONCE)
     closed = asyncio.Event()
     session = SimpleNamespace(send=AsyncMock(side_effect=lambda *_: closed.set()))
     driver = SimpleNamespace(stop=AsyncMock())
@@ -160,7 +165,7 @@ async def test_stalled_browser_close_terminates_only_verified_owned_process(
     proc = await asyncio.create_subprocess_exec(
         sys.executable, "-c", "import time; time.sleep(60)", f"--user-data-dir={profile}"
     )
-    manager = ChromeManager()
+    manager = ChromeManager(AT_ONCE)
     manager._profile, manager._pid = profile, proc.pid
     entered, unblock = asyncio.Event(), asyncio.Event()
 
@@ -203,7 +208,7 @@ async def test_stalled_browser_close_terminates_only_verified_owned_process(
 
 async def test_stalled_context_close_does_not_block_operation(monkeypatch) -> None:
     monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.05, raising=False)
-    manager = ChromeManager()
+    manager = ChromeManager(AT_ONCE)
     closed = asyncio.Event()
     unblock = asyncio.Event()
     context = SimpleNamespace(new_page=AsyncMock(), close=AsyncMock(side_effect=unblock.wait))
@@ -233,7 +238,7 @@ async def test_headless_stalled_cdp_also_bounds_browser_and_driver_stop(
     monkeypatch, caplog, close_fails: bool
 ) -> None:
     monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.05)
-    manager = ChromeManager(BrowserSettings(mode="headless"))
+    manager = ChromeManager(HEADLESS_AT_ONCE)
     wait = asyncio.Event().wait
     manager._playwright = SimpleNamespace(stop=AsyncMock(side_effect=wait))
     manager._browser = SimpleNamespace(
@@ -249,7 +254,7 @@ async def test_headless_stalled_cdp_also_bounds_browser_and_driver_stop(
 
 
 async def test_cancelled_headless_launch_stops_owned_driver() -> None:
-    manager = ChromeManager(BrowserSettings(mode="headless"))
+    manager = ChromeManager(HEADLESS_AT_ONCE)
     started = asyncio.Event()
 
     async def launch(**kwargs: object) -> None:
@@ -298,7 +303,7 @@ async def test_stalled_fetch_context_retains_host_lease_until_browser_stops(
 
 async def test_abort_quarantines_manager_when_headless_driver_stop_stalls(monkeypatch) -> None:
     monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.05)
-    manager = ChromeManager(BrowserSettings(mode="headless"))
+    manager = ChromeManager(HEADLESS_AT_ONCE)
     manager._playwright = SimpleNamespace(stop=AsyncMock(side_effect=asyncio.Event().wait))
     manager._browser = SimpleNamespace(
         is_connected=lambda: True,
@@ -328,3 +333,56 @@ async def test_fetch_releases_host_when_other_cleanup_stalls(monkeypatch) -> Non
     reader.session = SimpleNamespace(detach=AsyncMock(side_effect=asyncio.Event().wait))
     await asyncio.wait_for(reader.__aexit__(), timeout=1)
     assert released.is_set()
+
+
+def _kept_browser(manager: ChromeManager) -> asyncio.Event:
+    closed = asyncio.Event()
+    session = SimpleNamespace(send=AsyncMock(side_effect=lambda *_: closed.set()))
+    manager._browser = SimpleNamespace(
+        is_connected=lambda: not closed.is_set(),
+        new_browser_cdp_session=AsyncMock(return_value=session),
+    )
+    return closed
+
+
+async def test_default_keeps_browser_for_the_next_operation_until_manager_close() -> None:
+    manager = ChromeManager()
+    closed = _kept_browser(manager)
+
+    async with manager.operation():
+        pass
+    waiting = manager._idle_task
+    assert waiting is not None and not closed.is_set()
+
+    async with manager.operation():
+        assert manager._idle_task is None
+    await asyncio.sleep(0)
+    assert waiting.cancelled() and not closed.is_set()
+
+    await manager.close()
+    assert closed.is_set() and manager._idle_task is None
+
+
+async def test_kept_browser_closes_once_the_idle_time_passes() -> None:
+    # A wait this short is not a valid setting; it keeps the test fast.
+    manager = ChromeManager(BrowserSettings().model_copy(update={"idle_close_s": 0.02}))
+    closed = _kept_browser(manager)
+
+    async with manager.operation():
+        pass
+    waiting = manager._idle_task
+    assert waiting is not None and not closed.is_set()
+    await asyncio.wait_for(waiting, timeout=1)
+    assert closed.is_set() and manager._idle_task is None
+
+
+async def test_operation_begun_during_the_idle_time_keeps_the_browser() -> None:
+    manager = ChromeManager(BrowserSettings().model_copy(update={"idle_close_s": 0.02}))
+    closed = _kept_browser(manager)
+
+    async with manager.operation():
+        pass
+    async with manager.operation():
+        await asyncio.sleep(0.06)
+        assert not closed.is_set()
+    await asyncio.wait_for(closed.wait(), timeout=1)
