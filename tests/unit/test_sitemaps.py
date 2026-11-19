@@ -2,6 +2,7 @@
 
 import asyncio
 import gzip
+import tracemalloc
 import zlib
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -95,9 +96,15 @@ async def test_gzip_file_inside_gzip_transfer_and_other_encodings_refused() -> N
 def test_decompression_bomb_stops_at_the_cap() -> None:
     bomb = gzip.compress(b"\0" * (20 * 1024 * 1024))  # about 20 KB on the wire
     layer = Gunzip(max_bytes=4096)
-    with pytest.raises(SitemapCut) as cut:
-        layer.feed(bomb)
+    tracemalloc.start()
+    try:
+        with pytest.raises(SitemapCut) as cut:
+            layer.feed(bomb)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
     assert len(cut.value.args[1]) == 4096 and "decompressed size cap" in cut.value.args[0]
+    assert peak < 1024 * 1024  # never inflated the 20 MB
 
 
 def test_compressed_sitemap_cut_at_the_cap_keeps_what_was_read() -> None:
@@ -131,6 +138,31 @@ async def test_oversized_sitemap_is_streamed_and_cut(monkeypatch: pytest.MonkeyP
     assert 100 < len(result.urls) < 4000 and result.urls[0] == ROOT + "page-0"
     assert len(sent) <= 5  # stopped reading near 16 KB, never took all 170 KB
     assert any("sitemap.xml was cut at the transfer cap" in note for note in result.notes)
+
+
+async def test_gzip_sitemap_stops_reading_the_wire_at_the_decompressed_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(site_reader, "SITEMAP_MAX_BYTES", 16 * 1024)
+    body = gzip.compress(urlset(*(f"page-{i}" for i in range(20_000))))
+    sent: list[int] = []
+
+    class Chunks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            for start in range(0, len(body), 1024):
+                sent.append(start)
+                yield body[start : start + 1024]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=Chunks())
+
+    io = reader_for(handle)
+    try:
+        read = await io.read_sitemap(ROOT + "sitemap.xml", ROOT, seconds=5)
+    finally:
+        await io.close()
+    assert read is not None and read.cut and "decompressed size cap" in read.cut
+    assert 100 < len(read.urls) < 20_000 and len(sent) <= 4  # the wire cap is 16 chunks
 
 
 async def test_slow_sitemap_is_cut_at_its_time_limit() -> None:
@@ -192,7 +224,7 @@ async def test_large_index_reads_the_matching_child_first_and_stops_at_the_file_
 async def test_unsafe_declaration_split_across_chunks_is_refused() -> None:
     stream = SitemapStream(gzip_encoded=False, max_bytes=1 << 20, max_urls=10)
     stream.feed(b'<?xml version="1.0"?><!DOC')
-    stream.feed(b'TYPE x [<!ENTITY a "b">]><urlset><url><loc>https://docs.example/a</loc>')
+    stream.feed(b"TYPE urlset><urlset><url><loc>https://docs.example/a</loc>")
     read = stream.finish()
     assert read.kind == "none" and read.urls == ()
 
