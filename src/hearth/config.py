@@ -70,6 +70,21 @@ class BrowserHTTPSettings(_Section):
     timeout_s: float = Field(default=8, ge=1, le=30)
 
 
+class HTTPFirstSettings(_Section):
+    """Plain HTTP for hosts whose pages read the same over HTTP as in the browser.
+
+    Not part of the policy fingerprint: it changes how a page is read, not what may be
+    asked, and a running session must keep working when it is switched (AGENTS.md traps).
+    """
+
+    enabled: bool = False
+    # Agreeing comparisons in a row before a host's pages are read over HTTP.
+    agreements: int = Field(default=2, ge=1, le=50)
+    # Every Nth HTTP read of a trusted host is also read in the browser and compared.
+    spot_check_every: int = Field(default=10, ge=1, le=1000)
+    timeout_s: float = Field(default=5, ge=1, le=30)
+
+
 class ConnectedBrowserSettings(_Section):
     allow_mcp: bool = False
     login_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
@@ -218,6 +233,7 @@ class Settings(BaseSettings):
     browser: BrowserSettings = BrowserSettings()
     browser_recovery: BrowserRecoverySettings = BrowserRecoverySettings()
     browser_http: BrowserHTTPSettings = BrowserHTTPSettings()
+    http_first: HTTPFirstSettings = HTTPFirstSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()

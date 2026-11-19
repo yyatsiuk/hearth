@@ -33,7 +33,7 @@ class PublicRead:
     document: Document | None
 
 
-def _render_required(url: str, options: ScrapeOptions) -> bool:
+def render_required(url: str, options: ScrapeOptions) -> bool:
     return bool(
         options.mode != "main"
         or options.screenshots
@@ -115,7 +115,7 @@ class PublicHTMLHTTP:
             await self.client.close()
 
     def _eligible(self, url: str, options: ScrapeOptions) -> bool:
-        if not self.control.enabled(options, public_html=True) or _render_required(url, options):
+        if not self.control.enabled(options, public_html=True) or render_required(url, options):
             return False
         origins = self.control.settings.connected_browser.login_fallback_origins
         if origins:

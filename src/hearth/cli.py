@@ -176,7 +176,10 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         bool | None,
         typer.Option(
             "--browser-http/--no-browser-http",
-            help="Try identified HTTP for public HTML and optional native HTTP for blocked files",
+            help=(
+                "Try identified HTTP for public HTML and optional native HTTP for blocked files;"
+                " --no-browser-http always renders HTML in Chrome"
+            ),
         ),
     ] = None,
     timeout: Annotated[
