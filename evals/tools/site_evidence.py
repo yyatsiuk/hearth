@@ -115,7 +115,8 @@ async def ask(
             await asyncio.sleep(300)
     searched = time.monotonic()
     shown, documents = await read_results(client, request, stored, pages=PAGES, wait_s=WAIT_S)
-    reply = render(shown, documents, question["question"], MAX_CHARS)
+    # As `evidence` renders it: a spare can read a result below the fifth.
+    reply = render(shown, documents, question["question"], MAX_CHARS, page_limit=len(documents))
     end = time.monotonic()
     return stored, documents, reply, {"search_s": searched - start, "total_s": end - start}
 

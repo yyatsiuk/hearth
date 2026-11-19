@@ -27,7 +27,8 @@ async def answer(
 ) -> str:
     response = await client.search(request)
     shown, documents = await read_results(client, request, response, pages=pages, wait_s=wait_s)
-    return render(shown, documents, request.query, max_chars)
+    # A spare can read a result below the fifth: every reading the daemon returned is used.
+    return render(shown, documents, request.query, max_chars, page_limit=len(documents))
 
 
 async def answer_pages(

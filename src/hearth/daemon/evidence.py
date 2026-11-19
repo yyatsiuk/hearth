@@ -36,6 +36,7 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
             pages=body.pages,
             deadline=received + body.wait_s - REPLY_S,
             prefer_until=received + gate.settings.evidence.prefer_render_s,
+            spares=gate.settings.evidence_spares,
         )
         reading = asyncio.ensure_future(reads.read())
         gone = asyncio.ensure_future(_disconnected(request))
@@ -52,7 +53,7 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
             request.state.log_fields = {"tier": "evidence", "status": "cancelled"}
             return EvidenceRead(pages=(), elapsed_ms=elapsed_ms)
         pages = reading.result()
-        request.state.log_fields = _log_fields(pages, reads.unwinding())
+        request.state.log_fields = {**_log_fields(pages, reads.unwinding()), **reads.counts()}
         loop.call_later(CHECK_AFTER_S, _check, reads)
         return EvidenceRead(pages=tuple(map(_page, pages)), elapsed_ms=elapsed_ms)
 

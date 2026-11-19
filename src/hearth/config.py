@@ -119,6 +119,29 @@ class EvidenceSettings(_Section):
     prefer_render_s: float = Field(default=3.0, ge=0, le=30)
 
 
+class EvidenceSparesSettings(_Section):
+    """The results below an `evidence` call's first `pages` (docs/DESIGN.md section 10).
+
+    A read that ends without a usable reading gives its place to the next result, and a page
+    with nothing in hand after `after_s` gets the next result read beside it as a spare; the
+    call returns once it holds `pages` readings. Its own section, not fields of `[evidence]`:
+    a process started before a field existed rejects it in a section it knows and ignores a
+    section it does not know (AGENTS.md traps). Not part of the policy fingerprint: it
+    decides which results an evidence call reads, under the same host admission and pacing.
+    """
+
+    # A page still without a reading or a passing plain reading this long after its read
+    # began gets a spare beside it; 0 starts no spares (failed pages are still replaced).
+    after_s: float = Field(default=1.5, ge=0, le=30)
+    # Reads beyond `pages` running at once in one call.
+    running: int = Field(default=2, ge=0, le=5)
+    # Results started beyond `pages` in one call; 0 reads only the first `pages`, as before.
+    extra: int = Field(default=3, ge=0, le=9)
+    # The first this many results are never given up before the deadline while their read
+    # runs, and get no spare.
+    keep_first: int = Field(default=0, ge=0, le=5)
+
+
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
@@ -282,6 +305,7 @@ class Settings(BaseSettings):
     http_first: HTTPFirstSettings = HTTPFirstSettings()
     http_rescue: HTTPRescueSettings = HTTPRescueSettings()
     evidence: EvidenceSettings = EvidenceSettings()
+    evidence_spares: EvidenceSparesSettings = EvidenceSparesSettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
