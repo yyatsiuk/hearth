@@ -163,6 +163,23 @@ async def test_the_first_results_kept_are_never_given_up_and_get_no_spare() -> N
     assert words(pages) == ["timeout", "Rendered", "timeout", "Rendered", "Rendered"]
 
 
+async def test_no_spare_is_started_once_enough_readings_wait_only_for_a_kept_result() -> None:
+    names = urls(5)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=1.2),  # kept: the call waits for it
+            names[1]: Script(render_s=0.3),  # slow at 0.2 s: the third result beside it
+            names[2]: Script(render_s=0.3),  # slow at 0.4 s: the fourth result beside it
+            names[3]: Script(render_s=None),  # slow at 0.6 s, with two readings in hand
+            names[4]: Script(),
+        }
+    )
+    kept = EvidenceSparesSettings(after_s=0.2, running=2, extra=3, keep_first=1)
+    pages = await call(engine, names, pages=2, spares=kept).read()
+    assert engine.started == names[:4]
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "timeout", "-"]
+
+
 async def test_spares_running_at_once_and_results_started_per_call_are_capped() -> None:
     names = urls(10)
     engine = Engine({url: Script(render_s=None) for url in names})

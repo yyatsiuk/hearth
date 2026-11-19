@@ -222,8 +222,8 @@ class ReadSet:
         while self._running() < cap and self._held() + self._running() < self._slots:
             if not self._start_next():
                 return
-        if not self._spares.after_s:
-            return
+        if not self._spares.after_s or self._held() >= self._slots:
+            return  # with enough readings in hand the call waits only for results it keeps
         kept = self._kept()
         for page in self._pages:
             if self._running() >= cap:
