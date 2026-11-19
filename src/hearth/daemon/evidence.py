@@ -12,7 +12,8 @@ import logging
 
 from fastapi import FastAPI, Request
 
-from hearth.daemon.schemas import EvidencePage, EvidenceRead, EvidenceReadRequest
+from hearth.config import EvidenceSparesSettings
+from hearth.daemon.schemas import SPARES_HEADER, EvidencePage, EvidenceRead, EvidenceReadRequest
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
@@ -36,7 +37,7 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
             pages=body.pages,
             deadline=received + body.wait_s - REPLY_S,
             prefer_until=received + gate.settings.evidence.prefer_render_s,
-            spares=gate.settings.evidence_spares,
+            spares=_spares(request, gate),
         )
         reading = asyncio.ensure_future(reads.read())
         gone = asyncio.ensure_future(_disconnected(request))
@@ -56,6 +57,13 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
         request.state.log_fields = {**_log_fields(pages, reads.unwinding()), **reads.counts()}
         loop.call_later(CHECK_AFTER_S, _check, reads)
         return EvidenceRead(pages=tuple(map(_page, pages)), elapsed_ms=elapsed_ms)
+
+
+def _spares(request: Request, gate: PolicyGate) -> EvidenceSparesSettings:
+    """The call's spares; none for a client that quotes only the first five readings."""
+    if request.headers.get(SPARES_HEADER) == "1":
+        return gate.settings.evidence_spares
+    return EvidenceSparesSettings(extra=0)
 
 
 async def _disconnected(request: Request) -> None:

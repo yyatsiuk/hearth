@@ -14,7 +14,7 @@ import uvicorn
 
 import hearth.daemon.app as app_module
 from hearth.config import PolicySettings, Settings
-from hearth.daemon.schemas import EvidenceRead
+from hearth.daemon.schemas import SPARES_HEADER, EvidenceRead
 from hearth.models import Document, ScrapeOptions
 from tests.support.fake_engine import page
 
@@ -24,8 +24,8 @@ URLS = [f"https://docs.example.com/{name}" for name in ("a", "b", "c")]
 class Engine:
     """Pages that never finish unless named fast; records what was cancelled."""
 
-    def __init__(self, fast: tuple[str, ...] = ()) -> None:
-        self.fast = fast
+    def __init__(self, fast: tuple[str, ...] = (), blocked: tuple[str, ...] = ()) -> None:
+        self.fast, self.blocked = fast, blocked
         self.started: list[str] = []
         self.cancelled: list[str] = []
 
@@ -33,6 +33,8 @@ class Engine:
         self.started.append(url)
         if url in self.fast:
             return page(url, text="Fast page")
+        if url in self.blocked:
+            return page(url).model_copy(update={"status": "blocked", "markdown": ""})
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -109,3 +111,35 @@ async def test_the_reply_comes_at_the_deadline_with_the_pages_that_were_read(
     assert first.document and first.document.ok and first.read_ms is not None
     assert second.document and second.document.block and second.document.block.kind == "timeout"
     assert third.document is None and engine.started == URLS[:2]
+
+
+async def test_only_a_client_that_quotes_every_reading_gets_spares(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    urls = [f"https://docs.example.com/{name}" for name in ("a", "b", "c", "d")]
+    engine = Engine(fast=(urls[0], urls[2]), blocked=(urls[1],))
+    body = {"cwd": str(tmp_path), "urls": urls, "pages": 2, "wait_s": 3}
+    async with daemon(monkeypatch, engine) as socket, client(socket) as http:
+        # A client from before spare reads renders the first five readings: as before, the
+        # blocked page is not replaced.
+        before = EvidenceRead.model_validate(
+            (await http.post("/v1/evidence-read", json=body)).json()
+        )
+        assert engine.started == urls[:2]
+        engine.started.clear()
+        headers = {SPARES_HEADER: "1"}
+        reply = await http.post("/v1/evidence-read", json=body, headers=headers)
+        after = EvidenceRead.model_validate(reply.json())
+        assert engine.started == urls[:3]
+    assert [p.document.status if p.document else None for p in before.pages] == [
+        "ok",
+        "blocked",
+        None,
+        None,
+    ]
+    assert [p.document.status if p.document else None for p in after.pages] == [
+        "ok",
+        "blocked",
+        "ok",
+        None,
+    ]

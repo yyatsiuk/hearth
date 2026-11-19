@@ -162,6 +162,12 @@ class EvidenceReadRequest(ClientRequest):
     wait_s: float = Field(default=6, ge=1, le=30)
 
 
+# Sent by a client that quotes every reading of an evidence call, past the first `pages` too
+# (2026-11-19). A call without it reads the first `pages` only, as before: a client from
+# before spare reads renders five readings and would lose a page given up for a spare.
+SPARES_HEADER = "X-Hearth-Evidence-Spares"
+
+
 class EvidencePage(Frozen):
     url: str
     # None: a copy of another result's page (`copy_of`, its index), or not read.
