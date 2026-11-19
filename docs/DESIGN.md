@@ -2335,6 +2335,19 @@ GitHub releases, never from third-party changelog sites.
   engines are `options.engines` when given, else the enabled engines of the requested
   categories; `categories` is not forwarded, because SearXNG adds every engine of a named
   category to an `engines=` list.
+- A search does not wait for a stalled engine. An engine with no answer
+  `search.straggler_wait_s` (2.5 s) after the search began is given up once most of the
+  engines asked (more than half) have answered with results: its request is ended and
+  its health line reads "no answer within 2.5 s". With fewer answers the search goes on
+  waiting, one answer at a time, so two engines are always both waited for. Measured
+  2026-11-19 from SearXNG's own statistics over two days: the five default engines answer
+  in 0.5 to 1.1 s at the median and 0.8 to 2.0 s at the 95th percentile (naver is the
+  2.0). On an agent run that day 14 of 58 searches took 4.0 s, each waiting out one
+  engine's timeout at SearXNG's 4 s (yandex mostly), against a median of 1.7 s. Thirty
+  searches side by side with a 2.0 s wait, in five minutes when no engine stalled, were
+  no faster (1.32 s against 1.40 s at the median) and gave up a slow but live naver
+  once, so the default is 2.5 s: the wait is for the bad minutes, and should cost the
+  good ones nothing.
 - Fusion merges the lists and puts them in the formula's order, which is SearXNG's own.
   A page's rank in one engine is its 1-based place in that engine's list (SearXNG's
   `positions`) after that engine's own duplicates are removed.
