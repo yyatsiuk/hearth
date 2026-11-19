@@ -105,3 +105,12 @@ async def test_an_unreadable_database_never_trusts(tmp_path: Path) -> None:
     path = tmp_path / "cache.db"
     path.write_bytes(b"not a database" * 100)
     assert not (await HostRecords(path).get(URL)).trusted
+
+
+async def test_counts_say_how_many_recorded_hosts_are_trusted(tmp_path: Path) -> None:
+    store = HostRecords(tmp_path / "cache.db")
+    assert store.counts() == (0, 0)
+    for _ in range(2):
+        await store.compared("https://a.example-forum.com/x", True, 2)
+    await store.compared("https://b.example-forum.com/x", True, 2)
+    assert store.counts() == (2, 1)

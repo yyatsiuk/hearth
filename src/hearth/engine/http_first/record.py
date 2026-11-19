@@ -121,6 +121,14 @@ class HostRecords:
                 raise
             return result
 
+    def counts(self) -> tuple[int, int]:
+        """Hosts with a record, and how many of them are trusted (`hearth doctor`)."""
+        with self._lock, closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT COUNT(*), COALESCE(SUM(trusted), 0) FROM http_first_hosts"
+            ).fetchone()
+        return int(row[0]), int(row[1])
+
     async def get(self, url: str) -> HostRecord:
         """The host's record; an unreadable database never makes a host trusted."""
         host = host_of(url)

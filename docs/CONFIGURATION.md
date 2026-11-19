@@ -33,7 +33,7 @@ timeout_s = 8                # one browser-like HTTP attempt after a typed URL m
 
 [http_first]
 enabled = false              # plain HTTP, no Chrome, for hosts whose pages read the same both ways
-agreements = 2               # agreeing browser/HTTP comparisons in a row before a host is trusted
+agreements = 3               # agreeing browser/HTTP comparisons in a row before a host is trusted
 spot_check_every = 10        # every Nth HTTP read of a trusted host is also read in Chrome
 timeout_s = 5                # the plain request; a slower answer goes to the browser
 
@@ -199,7 +199,7 @@ results never outlive the HTML TTL and keep their provider attribution on cache 
 With `[http_first] enabled = true`, a host's pages are read in Chrome as before, and after
 each reply a background comparison asks the same page over plain HTTP (hearth's own
 `hearth/<version>` client) and extracts it without a browser. When `agreements` comparisons
-in a row agree, the host is trusted: its pages are asked over HTTP first and returned
+in a row agree (0.95 or more of each reading found in the other), the host is trusted: its pages are asked over HTTP first and returned
 without rendering, in a fraction of the time (0.30 s against 3.22 s at the median on the
 eval's HTML pages). A refusal, timeout, non-HTML or thin answer goes to
 Chrome as if HTTP had never been tried, and then the host has to earn its trust again, as

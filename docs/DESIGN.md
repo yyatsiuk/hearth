@@ -510,9 +510,9 @@ does `[browser_http] public_html`; the two never both ask.
 that is the reply. After it, without delaying it, a background comparison asks the same URL
 over plain HTTP, extracts it without a browser and compares the two readings. A comparison
 needs an `ok`, non-thin browser reading of the page itself (tier `browser`, no copy, final
-URL on the same host). Agreement adds one to the host's run; disagreement, or a plain
-response that fails the checks below, resets it. `agreements` (default 2) in a row make
-the host trusted.
+URL on the same host). An agreement of 0.95 or more adds one to the host's run; anything
+less, or a plain response that fails the checks below, resets it. `agreements` (default 3)
+in a row make the host trusted.
 
 **Trusted host.** The page is asked over plain HTTP first, through `DirectClient` in its
 public-HTML mode, so admission, pacing, the private-network guard, redirect admission and a
@@ -530,9 +530,9 @@ read what HTTP could not); a page the browser cannot read either says nothing ab
 host and leaves the record alone.
 
 **Spot checks.** Every `spot_check_every`-th (default 10) HTTP read of a trusted host also
-starts a background browser read of that page, compared with what was served. One
-disagreement makes the host untrusted; it then has to earn `agreements` again. A check that
-cannot start (the background limit is reached) stays due for the next read.
+starts a background browser read of that page, compared with what was served. An
+agreement under 0.9 makes the host untrusted; it then has to earn `agreements` again. A
+check that cannot start (the background limit is reached) stays due for the next read.
 
 **What the caller sees.** Tier `direct` with `meta.html_source = "http_first"`, and in the
 header `html via plain HTTP` plus the line "Read over plain HTTP, not rendered in Chrome:
@@ -550,7 +550,9 @@ per host, the record survives a daemon restart, and `hearth cache clear`, which 
 the page and search tables, does not reset trust that took several reads to earn. At most
 5,000 hosts are kept, the longest unchanged dropped first. An unreadable database never
 makes a host trusted; a demotion that cannot be written still distrusts the host for the
-rest of the process.
+rest of the process. `hearth doctor` has an `HTTP first` line: off, or how many of the
+recorded hosts are read over plain HTTP. The daemon log keeps no message text, so the
+record is where a host's state is seen.
 
 **Background work** runs at most one task per host and two at a time; a comparison that
 finds its host busy or the limit reached is dropped, not queued. It runs in a copy of the
@@ -584,7 +586,10 @@ makes that acceptable.
 and Markdown syntax are removed, case folded and Han, Kana and Hangul split into single
 characters: `recall` is the share of the browser's runs found in the plain reading
 (missing content), `precision` the share of the plain reading's runs found in the
-browser's (extra furniture), and the agreement the smaller of the two. Threshold 0.9.
+browser's (extra furniture), and the agreement the smaller of the two. Two lines are drawn
+on it (`controller.EARN` and `KEEP`): a comparison counts toward trust at 0.95 or more, and
+a spot check of a trusted host keeps the trust at 0.9 or more. The first is stricter
+because a host that only just agrees is a poor guide to its next pages (the replay below).
 
 **Calibration** (2026-11-18; `evals/tools/http_first_calibrate.py`, live, serial). The 92
 HTML eval cases were each read in the browser and asked once over plain HTTP with the
@@ -618,7 +623,32 @@ anti-needle: article 3, code 2, docs 1, news 1, spa 2, none on the browser side.
 browser reads 3.42 s median (8.44 s p90) on the 78; plain requests 0.28 s (0.90 s),
 extraction 70 ms (229 ms p90, 1.03 s for a 1.5 MB page), together 0.43 s (1.11 s).
 
-**With the setting on** (2026-11-18, same tool, `trust`, a fresh record): the 78 cases the
+**Replay on stored reads** (2026-11-18, a separate measurement, not part of this
+repository's eval). 1,790 pages on 400 hosts that the browser had read a day or two earlier,
+three to six pages a host, were each asked once through this path (the same client, checks,
+extraction and agreement measure), and the trust rule was replayed over each host's pages
+in a fixed order. 86.8% of the responses passed the checks (5.1% thin, 3.9% HTTP 403), and
+64.0% of those agreed with the stored browser reading at 0.9 or more; a page that changed
+in between counts against the plain read. A host's first pages predict its later ones only
+when they agree closely: where the first two both scored 0.95 or more, 92.7% of the later
+pages scored 0.9 or more; where the lower of the two was between 0.9 and 0.95, 75.3% did;
+between 0.8 and 0.9, 52.7%. What the rule would have served, of the 994 reads that came
+after a host's first two pages:
+
+| Agreements in a row, at | Served over HTTP | Of those, missing content (recall under 0.9) | Recall under 0.7 | Extra text (precision under 0.9) |
+|---|---|---|---|---|
+| 2, at 0.9 | 473 | 6.8% | 1.3% | 9.1% |
+| 2, at 0.95 | 368 | 4.1% | 1.1% | 7.1% |
+| 3, at 0.9 | 232 | 6.0% | 0.9% | 8.6% |
+| 3, at 0.95 (the defaults) | 177 | 2.3% | none | 5.1% |
+
+The defaults were set from this table: three agreements at 0.95 serve fewer reads in a
+host's first six pages and cut the reads that miss content to a third. A served read took
+0.70 s at the median (1.54 s p90). With at most six pages a host, the table says how
+quickly trust is earned, not what share of reads a long-running install serves.
+
+**With the setting on** (2026-11-18, same tool, `trust`, a fresh record; run with two
+agreements at 0.9, before the defaults were tightened to three at 0.95): the 78 cases the
 browser read `ok` were each read three times in a row, fresh and serially, waiting for the
 background work after each read. 62 of the 234 reads, on 46 cases, were served over plain
 HTTP: 0.30 s at the median (0.98 s p90, 4.22 s at most) against 3.22 s (9.11 s p90) for the
@@ -1557,7 +1587,8 @@ library/
 - `hearth stats` reads the log: success rate by host and tier, block kinds, empty
   searches. `hearth doctor` checks Chrome, the daemon, the cache, a fresh daemon scrape of
   `https://example.com` (tier, status, milliseconds), PDF OCR (a sample line recognised in a
-  fresh process; informational, it never changes the exit code), and every search engine with
+  fresh process; informational, it never changes the exit code), HTTP first (off, or how many
+  recorded hosts are read over plain HTTP; informational), and every search engine with
   a canary query. It exits non-zero when the scrape is not `ok` or general search has fewer than
   two working engines.
 

@@ -81,7 +81,7 @@ class HTTPFirstSettings(_Section):
 
     enabled: bool = False
     # Agreeing comparisons in a row before a host's pages are read over HTTP.
-    agreements: int = Field(default=2, ge=1, le=50)
+    agreements: int = Field(default=3, ge=1, le=50)
     # Every Nth HTTP read of a trusted host is also read in the browser and compared.
     spot_check_every: int = Field(default=10, ge=1, le=1000)
     timeout_s: float = Field(default=5, ge=1, le=30)

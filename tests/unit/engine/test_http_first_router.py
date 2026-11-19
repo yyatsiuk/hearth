@@ -11,7 +11,8 @@ from hearth.egress.transport import RoutedTransport
 from hearth.engine import Engine
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first import client as client_module
-from hearth.engine.http_first.controller import HTTPFirst
+from hearth.engine.http_first.agreement import agreement
+from hearth.engine.http_first.controller import EARN, KEEP, HTTPFirst
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
@@ -36,6 +37,8 @@ OTHER = ARTICLE.replace(
         for i in range(8)
     ),
 )
+# One more line than the article: close to it, but short of what earns trust.
+NEAR = ARTICLE.replace("</main>", "<p>See the weekly review notes.</p></main>")
 ON = Settings(http_first={"enabled": True})
 
 
@@ -86,8 +89,9 @@ async def read(engine: Engine, path: str, options: ScrapeOptions | None = None) 
 
 
 async def trust(engine: Engine) -> None:
-    for _ in range(engine.settings.http_first.agreements):
-        await engine.http_first.store.compared(HOST + "/seed", True, 2)
+    agreements = engine.settings.http_first.agreements
+    for _ in range(agreements):
+        await engine.http_first.store.compared(HOST + "/seed", True, agreements)
 
 
 async def test_off_by_default_no_plain_request_and_the_reply_is_unchanged(
@@ -137,10 +141,13 @@ async def test_a_host_earns_trust_then_its_pages_are_served_over_http(
         assert site.requests == [HOST + "/one"]  # the background comparison
         assert (await engine.http_first.store.get(HOST)).streak == 1
         await read(engine, "/two")
+        record = await engine.http_first.store.get(HOST)
+        assert record.streak == 2 and not record.trusted
+        await read(engine, "/three")
         assert (await engine.http_first.store.get(HOST)).trusted
-        served = await read(engine, "/three")
-    assert site.renders == [HOST + "/one", HOST + "/two"]
-    assert site.requests[-1] == HOST + "/three"
+        served = await read(engine, "/four")
+    assert site.renders == [HOST + "/one", HOST + "/two", HOST + "/three"]
+    assert site.requests[-1] == HOST + "/four"
     assert served.ok and served.tier == "direct" and served.meta["html_source"] == "http_first"
     assert "promotes the standby" in served.markdown
     assert served.diagnostics.navigation_ms is not None
@@ -248,7 +255,36 @@ async def test_a_spot_check_that_agrees_keeps_trust(monkeypatch: pytest.MonkeyPa
         await trust(engine)
         assert (await read(engine, "/a")).tier == "direct"
         record = await engine.http_first.store.get(HOST)
-    assert site.renders == [HOST + "/a"] and record.trusted and record.streak == 3
+    assert site.renders == [HOST + "/a"] and record.trusted
+    assert record.streak == settings.http_first.agreements + 1
+
+
+def _near_score() -> float:
+    article = browser_document(HOST + "/a").markdown
+    return agreement(article, browser_document(HOST + "/a", NEAR).markdown).score
+
+
+async def test_a_near_agreement_does_not_earn_trust(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert KEEP <= _near_score() < EARN
+    site = Site(monkeypatch, lambda _: httpx.Response(200, html=NEAR))
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        for path in ("/one", "/two", "/three", "/four"):
+            assert (await read(engine, path)).tier == "browser"
+        record = await engine.http_first.store.get(HOST)
+    assert not record.trusted and record.streak == 0 and len(site.requests) == 4
+
+
+async def test_a_near_agreement_keeps_trust_at_a_spot_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert KEEP <= _near_score() < EARN
+    site = Site(monkeypatch, lambda _: httpx.Response(200, html=NEAR))
+    settings = Settings(http_first={"enabled": True, "spot_check_every": 1})
+    async with Engine(settings, gate=SchemeGate(), passes=None) as engine:
+        await trust(engine)
+        assert (await read(engine, "/a")).tier == "direct"
+        assert site.renders == [HOST + "/a"]  # spot-checked against the browser's article
+        assert (await engine.http_first.store.get(HOST)).trusted
 
 
 async def test_browser_http_false_forces_the_browser_and_skips_a_cached_plain_read(

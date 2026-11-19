@@ -7,7 +7,7 @@ resets it. A host with `agreements` agreeing comparisons in a row is trusted: it
 are asked over plain HTTP first, and a response that passes the checks is returned without
 rendering. Anything else goes to the browser as if HTTP had never been tried. Every
 `spot_check_every`-th HTTP read of a trusted host is also read in the browser in the
-background; one disagreement makes the host untrusted again.
+background; one reading that differs makes the host untrusted again.
 """
 
 from __future__ import annotations
@@ -39,11 +39,17 @@ from hearth.request_budget import RequestBudget, current_budget, request_deadlin
 from hearth.request_context import copies_allowed, current_job, glancing
 
 log = logging.getLogger(__name__)
-# The smaller of recall and precision of four-word runs. On the eval's 69 HTML pages whose
-# plain response passed the checks (2026-11-18): at 0.9, 50 agree; one of them misses an
-# eval needle and two carry one unwanted line each. At 0.8 a page whose code blocks are
-# drawn by scripts (empty in the response) also agrees (docs/DESIGN.md section 5).
-AGREEMENT = 0.9
+# Agreement is the smaller of recall and precision of four-word runs (agreement.py).
+# EARN is what a comparison needs to count toward trust. A host that only just agrees is a
+# poor guide to its next pages: over 1,790 stored browser reads on 400 hosts (2026-11-18),
+# where a host's first two pages both scored 0.95 or more, 92.7% of its later pages scored
+# 0.9 or more; where they scored 0.9 to 0.95, 75.3% did (docs/DESIGN.md section 5).
+EARN = 0.95
+# KEEP is what a spot check of a trusted host needs to keep the trust: a served page this
+# close to the browser reading is the small difference the eval calibration accepts (at
+# 0.9, 50 of 69 pages agree, one missing an eval needle; at 0.8 a page whose code blocks
+# scripts draw also agrees).
+KEEP = 0.9
 # At most this many background comparisons and spot checks run at once, one per host.
 MAX_BACKGROUND = 2
 # A spot check is an ordinary browser read; a comparison is one plain request.
@@ -239,7 +245,7 @@ class HTTPFirst:
             if plain.document is not None
             else Agreement(0.0, 0.0)
         )
-        agreed = found.score >= AGREEMENT
+        agreed = found.score >= EARN
         record = await self.store.compared(url, agreed, self.config.agreements)
         log.info(
             "HTTP-first comparison: %s recall=%.3f precision=%.3f %s streak=%d trusted=%s",
@@ -258,7 +264,7 @@ class HTTPFirst:
         if not comparable(browser, url):
             return  # the browser could not read it either: no evidence about the host
         found = agreement(browser.markdown, served.markdown)
-        record = await self.store.compared(url, found.score >= AGREEMENT, self.config.agreements)
+        record = await self.store.compared(url, found.score >= KEEP, self.config.agreements)
         log.info(
             "HTTP-first spot check: %s recall=%.3f precision=%.3f trusted=%s",
             host_of(url),
