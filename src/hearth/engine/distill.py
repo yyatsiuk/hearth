@@ -232,6 +232,15 @@ _SVG_NON_RENDERING = {
 }
 
 
+def _drawn_text(node: Node) -> list[Node]:
+    """Text nodes of an SVG, without stylesheets and scripts, which are not drawn."""
+    if node.tag in {"style", "script"}:
+        return []
+    if node.tag == "#text":
+        return [node]
+    return [text for child in node.children for text in _drawn_text(child)]
+
+
 def _diagram(node: Node) -> Node | None:
     """An inline SVG diagram kept as one line of its own labels, where it sits in the page."""
     if node.rect is None or node.rect.width < _DIAGRAM_MIN[0] or node.rect.height < _DIAGRAM_MIN[1]:
@@ -239,7 +248,8 @@ def _diagram(node: Node) -> Node | None:
     # A publisher's icon sprite can have a layout box even when it only defines symbols.
     if all(child.tag in _SVG_NON_RENDERING for child in node.children):
         return None
-    texts = [item for item in walk(node) if item.tag == "#text" and item.text.strip()]
+    # Mermaid writes its theme into a <style> inside the SVG (FastAPI and GitLab docs).
+    texts = [item for item in _drawn_text(node) if item.text.strip()]
     labels = list(dict.fromkeys(" ".join(item.text.split()) for item in texts))
     if len(labels) < _DIAGRAM_LABELS:
         return None

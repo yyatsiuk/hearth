@@ -237,3 +237,13 @@ def test_svg_sprite_definitions_do_not_become_diagram_labels() -> None:
         styles={"visibility": "hidden"},
     )
     assert md(sprite, hidden_sprite, diagram) == "Diagram text: Ingress · Queue · Worker"
+
+
+def test_diagram_stylesheet_is_not_a_label() -> None:
+    # Mermaid writes its theme as a <style> child of the SVG (FastAPI, GitLab docs).
+    style = n("style", "#mermaid-1{font-family:sans-serif;fill:#333;}.node rect{fill:#ECECFF;}")
+    nodes = n("g", "", *(n("p", label) for label in ("Client", "API", "Database")))
+    script = n("script", "window.renderDiagram();")
+    output = md(n("svg", "", style, nodes, script))
+    assert output == "Diagram text: Client · API · Database"
+
