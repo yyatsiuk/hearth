@@ -154,8 +154,10 @@ async def test_a_page_with_a_plain_reading_in_hand_gets_no_spare_and_stands_in_a
             names[5]: Script(),
         }
     )
+    # A plain request still on its way would get a spare at 0.2 s; one that answered does not.
+    soon = EvidenceSparesSettings(after_s=0.1, pending_after_s=0.2, extra=3, keep_first=0)
     began = time.monotonic()
-    pages = await call(engine, names, prefer_s=0.3).read()
+    pages = await call(engine, names, prefer_s=0.3, spares=soon).read()
     # At the window the plain reading stands in: with the spare's, three pages are in hand.
     assert 0.3 <= time.monotonic() - began < 0.45
     # One spare only (for the second result); the first stands in rather than being given up.
