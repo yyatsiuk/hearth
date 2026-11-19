@@ -21,6 +21,8 @@ _TEASER_UNITS = 1_000
 # pages that discuss an error are articles.
 _ERROR_TITLE_UNITS = 120
 _ERROR_TEXT_UNITS = 60
+# Content units a loading placeholder can hold ("please wait" is two).
+_NOT_RENDERED_UNITS = 3
 _NOT_FOUND_TEXT = re.compile(
     r"\b(?:page|post|story|article|file|document)\s+(?:was\s+|could\s+)?not\s+(?:be\s+)?found\b"
     r"|\b404\s+not\s+found\b|\berror\s+404\b|\b404\s+error\b"
@@ -41,6 +43,11 @@ _FAILED_TITLE = re.compile(
     r"|service\s+(?:temporarily\s+)?unavailable)|50[0234](?:\s+error)?|error(?:\s+50[0234])?"
     r"|something\s+went\s+wrong|oops!?"
 )
+# A script-drawn page's placeholder: "Loading ...", "Loading…", "Please wait." Redoc API
+# references show "Loading ..." until their OpenAPI file is parsed (docs.docker.com).
+# Shared with the settle sampler, which keeps waiting while this is all the page shows.
+LOADING_TEXT = r"^(?:loading|please wait)(?:\s*[.\u2026])*$"
+_LOADING = re.compile(LOADING_TEXT, re.IGNORECASE)
 _TITLE_PARTS = re.compile(r"\s+[-|\u00b7\u2022\u2013\u2014]\s+|\s*[|\u00b7\u2022\u2013\u2014]\s*")
 
 
@@ -99,6 +106,26 @@ def _error_page(heading: str, text: str, read: int, http_status: int | None) -> 
     return None
 
 
+def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
+    """A page whose only words are a loading placeholder its script never replaced."""
+    shown = next(
+        (" ".join(t.split()) for t in (content, text) if _LOADING.fullmatch(" ".join(t.split()))),
+        None,
+    )
+    if read > _NOT_RENDERED_UNITS or shown is None:
+        return None
+    return Verdict(
+        "error",
+        BlockInfo(
+            kind="not_rendered",
+            evidence=f'The page still showed only "{shown}" when reading stopped: its content'
+            " is drawn by a script that had not finished.",
+            suggestion="Retry once later; if it fails again, read the data the page loads"
+            " (an API reference's OpenAPI file) or open it in your own browser.",
+        ),
+    )
+
+
 def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     http_status: int | None,
     headers: Mapping[str, str],
@@ -109,6 +136,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     content_units_read: int | None = None,
     *,
     rendered: bool = False,
+    content: str = "",
 ) -> Verdict:
     headers = {k.lower(): v.lower() for k, v in headers.items()}
     rate_headers = {
@@ -214,8 +242,11 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     read = content_units(text) if content_units_read is None else content_units_read
     # Only a rendered page has a title and main content to judge; raw API or text bodies
     # are short for other reasons.
-    if rendered and (error := _error_page(heading, text, read, http_status)) is not None:
-        return error
+    if rendered and (
+        failure := _error_page(heading, text, read, http_status)
+        or _not_rendered(visible_text, content, read)
+    ):
+        return failure
     if read < _TEASER_UNITS and (
         "paywall" in dom
         or "subscription to read" in text

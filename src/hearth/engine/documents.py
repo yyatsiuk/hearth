@@ -80,7 +80,8 @@ def from_snapshot(
     visible = " ".join(n.text for n in nodes if n.rect is not None)
     markers = " ".join(" ".join(n.attrs.values()) for n in nodes)
     result = distill(snapshot, options.mode)
-    read = content_units(readable_text(result.tree.root))
+    readable = readable_text(result.tree.root)
+    read = content_units(readable)
     verdict = detect(
         snapshot.http_status,
         snapshot.headers,
@@ -90,6 +91,7 @@ def from_snapshot(
         markers,
         read,
         rendered=True,
+        content=readable,
     )
     markdown = to_markdown(result.tree, options)
     words = read if verdict.status == "ok" else 0
