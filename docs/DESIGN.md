@@ -1756,7 +1756,13 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
-cached for 10 minutes so a loop of retries does not hammer the site.
+cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
+that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
+looping script asked for one missing file through the live install every 1.4 s for 19
+hours, and every call was a request to the site. A page hearth only judged missing from
+its text (`error_page`, served with another status) is read again each time, because that
+judgement has been wrong before. A remembered failure says so in its status line
+("remembered, 3 min old; fresh=true asks the site again").
 
 A check a person can pass (`cloudflare_challenge`, `datadome`, `perimeterx`, `waf_generic`,
 which is detected only from a human-verification prompt, and every `consent_wall`) gets a

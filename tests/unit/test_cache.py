@@ -140,3 +140,36 @@ async def test_a_copy_read_instead_of_the_page_is_kept_only_as_long_as_a_block(
     assert hit and warning in hit.diagnostics.warnings and hit.meta["read_instead"] == "x"
     now[0] += 601
     assert await cache.get(doc.url, ScrapeOptions()) is None
+
+
+async def test_a_page_the_site_says_is_gone_is_asked_again_only_after_a_while(
+    tmp_path: Path,
+) -> None:
+    # 2026-11-19: a looping script asked for the same missing file every 1.4 s for 19 hours,
+    # and every call became a request to the site.
+    now = [1000.0]
+    cache = SQLiteCache(
+        tmp_path / "cache.db", CacheSettings(ttl_not_found_s=600), clock=lambda: now[0]
+    )
+    for status in (404, 410):
+        gone = document(url=f"https://example.com/{status}", status="not_found", http_status=status)
+        await cache.put(gone.url, ScrapeOptions(), gone)
+        now[0] = 1599
+        remembered = await cache.get(gone.url, ScrapeOptions())
+        assert remembered is not None and remembered.cached
+        assert (remembered.status, remembered.http_status) == ("not_found", status)
+        # fresh=true asks the site again.
+        assert await cache.get(gone.url, ScrapeOptions(fresh=True)) is None
+        now[0] = 1601
+        assert await cache.get(gone.url, ScrapeOptions()) is None
+        now[0] = 1000.0
+
+
+async def test_a_page_only_judged_missing_by_its_text_is_not_remembered(tmp_path: Path) -> None:
+    # An error page served with 200 is hearth's own reading of the text, which has been
+    # wrong before (a reference page quoting "page not found"); it is read again each time.
+    cache = SQLiteCache(tmp_path / "cache.db", CacheSettings(), clock=lambda: 1000.0)
+    for status in (200, None, 500):
+        soft = document(status="not_found", http_status=status)
+        await cache.put(soft.url, ScrapeOptions(), soft)
+        assert await cache.get(soft.url, ScrapeOptions()) is None

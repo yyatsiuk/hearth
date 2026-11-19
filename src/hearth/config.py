@@ -162,6 +162,9 @@ class CacheSettings(_Section):
     ttl_html_s: int = 24 * 3600
     ttl_file_s: int = 7 * 24 * 3600
     ttl_blocked_s: int = 600
+    # A 404 or 410 is the site's own answer; it is remembered this long so a caller that
+    # asks for a dead URL again and again does not turn every call into a request.
+    ttl_not_found_s: int = 600
     ttl_search_s: int = 900
     max_bytes: int = 300 * 1024 * 1024
 

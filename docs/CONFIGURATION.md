@@ -65,6 +65,7 @@ scroll_max_s = 4.0
 ttl_html_s = 86400
 ttl_file_s = 604800
 ttl_blocked_s = 600
+ttl_not_found_s = 600        # a 404 or 410 is remembered this long; fresh=true asks again
 ttl_search_s = 900
 max_bytes = 314572800
 
