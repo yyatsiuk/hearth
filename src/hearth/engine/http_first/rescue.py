@@ -1,7 +1,7 @@
 """A browser read that runs out of time, answered with the page's plain HTTP reading.
 
-When Chrome has not finished an eligible page `rescue_after_s` after the read began, the
-page is asked once over plain HTTP beside it (docs/DESIGN.md 5, HTTP first, Rescue). The
+When Chrome has not finished an eligible page `[http_rescue] after_s` after the read began,
+the page is asked once over plain HTTP beside it (docs/DESIGN.md 5, HTTP first, Rescue). The
 browser keeps all its time; only a plain reading that passed the checks lets it be given up,
 shortly before the request's deadline, so that the reply still arrives in time.
 """

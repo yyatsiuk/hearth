@@ -87,11 +87,21 @@ class HTTPFirstSettings(_Section):
     # Every Nth HTTP read of a trusted host is also read in the browser and compared.
     spot_check_every: int = Field(default=10, ge=1, le=1000)
     timeout_s: float = Field(default=5, ge=1, le=30)
+
+
+class HTTPRescueSettings(_Section):
+    """A browser read that runs out of time, answered with the page's plain HTTP reading.
+
+    Applies where HTTP first applies. Its own section, not a field of `[http_first]`: a
+    process started before a field existed rejects it in a section it knows, and ignores a
+    section it does not know (AGENTS.md traps). Not part of the policy fingerprint.
+    """
+
     # A browser read still running this long after it began also asks the page over plain
     # HTTP; if Chrome then runs out of time, that reading is the reply. 0 turns it off.
     # On 2026-11-18, 15% of successful browser reads took over 20 s, and 58% of timed-out
     # pages passed the plain checks (docs/DESIGN.md section 5, HTTP first, Rescue).
-    rescue_after_s: float = Field(default=8, ge=0, le=120)
+    after_s: float = Field(default=8, ge=0, le=120)
 
 
 class ConnectedBrowserSettings(_Section):
@@ -243,6 +253,7 @@ class Settings(BaseSettings):
     browser_recovery: BrowserRecoverySettings = BrowserRecoverySettings()
     browser_http: BrowserHTTPSettings = BrowserHTTPSettings()
     http_first: HTTPFirstSettings = HTTPFirstSettings()
+    http_rescue: HTTPRescueSettings = HTTPRescueSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()

@@ -26,8 +26,8 @@ from tests.unit.engine.test_http_first_router import (
 )
 
 # The plain request is asked 50 ms into a browser read; a limit of 1.8 s leaves it 1.25 s.
-RESCUE = Settings(http_first={"enabled": True, "rescue_after_s": 0.05})
-NO_RESCUE = Settings(http_first={"enabled": True, "rescue_after_s": 0})
+RESCUE = Settings(http_first={"enabled": True}, http_rescue={"after_s": 0.05})
+NO_RESCUE = Settings(http_first={"enabled": True}, http_rescue={"after_s": 0})
 LIMIT = 1.8
 NOTE = (
     "Chrome did not finish this page in time. This is its HTML read over plain HTTP, not "
@@ -143,7 +143,7 @@ async def test_a_fast_browser_read_asks_over_http_only_after_its_reply(
 ) -> None:
     site = Site(monkeypatch)
     site.delay = 0.1
-    settings = Settings(http_first={"enabled": True, "rescue_after_s": 0.5})
+    settings = Settings(http_first={"enabled": True}, http_rescue={"after_s": 0.5})
     async with Engine(settings, gate=SchemeGate(), passes=None) as engine:
         document, _ = await timed(engine, "/fast", ScrapeOptions(fresh=True))
         await engine.http_first.drain()
@@ -220,7 +220,7 @@ async def test_close_cancels_a_rescue_kept_as_the_comparison(
 
 @pytest.mark.parametrize(
     "settings",
-    [NO_RESCUE, Settings(http_first={"enabled": False, "rescue_after_s": 0.05})],
+    [NO_RESCUE, Settings(http_first={"enabled": False}, http_rescue={"after_s": 0.05})],
     ids=["rescue-off", "http-first-off"],
 )
 async def test_switched_off_nothing_is_asked_during_the_read(

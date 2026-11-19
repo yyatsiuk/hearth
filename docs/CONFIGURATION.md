@@ -36,7 +36,9 @@ enabled = true               # plain HTTP, no Chrome, for hosts whose pages read
 agreements = 3               # agreeing browser/HTTP comparisons in a row before a host is trusted
 spot_check_every = 10        # every Nth HTTP read of a trusted host is also read in Chrome
 timeout_s = 5                # the plain request; a slower answer goes to the browser
-rescue_after_s = 8           # Chrome still busy after this: also ask over HTTP (0 = off)
+
+[http_rescue]
+after_s = 8                  # Chrome still busy after this: also ask over HTTP (0 = off)
 
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
@@ -215,7 +217,7 @@ cache database (`http_first_hosts`), survives restarts and `hearth cache clear`;
 that table to start over. The comparison and threshold are described, with the
 measurements behind them, in [DESIGN.md](DESIGN.md) section 5, HTTP first.
 
-`rescue_after_s` (default 8, `0` turns it off) rescues pages Chrome cannot finish in time.
+`[http_rescue] after_s` (default 8, `0` turns it off) rescues pages Chrome cannot finish in time.
 When Chrome is still reading such a page (same reads as above, on a host that is not
 trusted) that many seconds after it began, the page is also asked once over plain HTTP. If
 Chrome finishes, its reading is the reply and that one request is the host's comparison; if
@@ -228,8 +230,9 @@ HTML read over plain HTTP, not rendered: ...". It is cached like any page (so re
 `offset` does not wait again) and reused while HTTP first and the rescue are on and
 `browser_http` is omitted; `fresh=true` tries Chrome again. A rescue does not change the
 host's record. Other failures (a block, a refusal, a 404, a network error) are returned as
-before. Leave the line out of `config.toml` unless you change it: a hearth process started
-before this setting existed (an open MCP session) rejects an unknown field in this section.
+before. The setting has its own section on purpose: a hearth process started before it
+existed (an open MCP session) ignores a section it does not know, where it would reject an
+unknown field in `[http_first]`.
 
 ## Crawl and batch
 

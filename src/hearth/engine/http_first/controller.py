@@ -9,7 +9,7 @@ rendering. Anything else goes to the browser as if HTTP had never been tried. Ev
 `spot_check_every`-th HTTP read of a trusted host is also read in the browser in the
 background; one reading that differs makes the host untrusted again.
 
-A browser read of an untrusted host's page that is still running `rescue_after_s` after it
+A browser read of an untrusted host's page still running `[http_rescue] after_s` after it
 began asks the page over plain HTTP beside it (rescue.py). That one request is the read's
 comparison; when Chrome runs out of time and the plain reading passed, it is the reply.
 """
@@ -118,8 +118,16 @@ class HTTPFirst:
 
     @property
     def config(self) -> HTTPFirstSettings:
-        settings = self.gate.settings if isinstance(self.gate, PolicyGate) else self._settings
-        return settings.http_first
+        return self._current.http_first
+
+    @property
+    def _current(self) -> Settings:
+        return self.gate.settings if isinstance(self.gate, PolicyGate) else self._settings
+
+    @property
+    def rescue_after_s(self) -> float:
+        """Seconds before a running browser read also asks over plain HTTP; 0 is off."""
+        return self._current.http_rescue.after_s
 
     async def close(self) -> None:
         await cancel_and_join((*self._tasks.values(), *self._abandoned))
@@ -160,11 +168,7 @@ class HTTPFirst:
         source = document.meta.get("html_source")
         if source == SOURCE:
             # A rescue says nothing about the host; it stands while rescues are on.
-            return (
-                self.config.enabled
-                and self.config.rescue_after_s > 0
-                and options.browser_http is None
-            )
+            return self.config.enabled and self.rescue_after_s > 0 and options.browser_http is None
         if source != "http_first":
             return True
         return (
@@ -196,7 +200,7 @@ class HTTPFirst:
                 await self.store.compared(url, False, self.config.agreements)
                 log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
             return result
-        if self.config.rescue_after_s > 0:
+        if self.rescue_after_s > 0:
             return await self._rescuing(url, options, deadline, browser, served)
         result = await browser()
         self._follow(url, options, result.document, None)
@@ -214,7 +218,7 @@ class HTTPFirst:
         reading = asyncio.ensure_future(browser())
         rescue: asyncio.Task[PlainRead] | None = None
         try:
-            await asyncio.wait({reading}, timeout=self.config.rescue_after_s)
+            await asyncio.wait({reading}, timeout=self.rescue_after_s)
             if not reading.done():
                 rescue = asyncio.create_task(self._rescue(url, options, deadline))
                 await wait_for_browser(reading, rescue, lambda: request_deadline(deadline))

@@ -13,7 +13,7 @@ LIMIT = 4.0
 
 
 async def test_a_page_chrome_cannot_finish_is_read_over_plain_http(fixture_server: str) -> None:
-    async with Engine(Settings(http_first={"rescue_after_s": 0.5})) as engine:
+    async with Engine(Settings(http_rescue={"after_s": 0.5})) as engine:
         started = time.monotonic()
         busy = await engine.scrape(fixture_server + "/busy", ScrapeOptions(timeout_s=LIMIT))
         elapsed = time.monotonic() - started

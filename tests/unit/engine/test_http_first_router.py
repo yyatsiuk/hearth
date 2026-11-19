@@ -407,10 +407,10 @@ async def test_the_header_says_the_page_was_read_over_plain_http(
 def test_the_setting_is_not_part_of_the_policy_fingerprint() -> None:
     # A running session must keep its daemon when the section is switched (AGENTS.md traps).
     switched = Settings(
-        http_first={"enabled": True, "agreements": 5, "timeout_s": 3, "rescue_after_s": 0}
+        http_first={"enabled": True, "agreements": 5, "timeout_s": 3}, http_rescue={"after_s": 0}
     )
     assert switched.policy_hash == Settings().policy_hash
-    assert "http_first" not in Settings().policy_inputs()
+    assert not {"http_first", "http_rescue"} & set(Settings().policy_inputs())
 
 
 async def test_a_due_spot_check_waits_while_the_host_is_busy(

@@ -667,7 +667,7 @@ was trusted through other pages. That is the risk this design takes: a host's re
 its next pages at the 93.5% measured above, not every page, and a page unlike the ones that
 earned the trust is caught only by a spot check.
 
-**Rescue.** `rescue_after_s` (default 8; 0 turns it off) answers a page Chrome cannot finish
+**Rescue.** `[http_rescue] after_s` (default 8; 0 turns it off) answers a page Chrome cannot finish
 in time with its plain reading. `engine/http_first/rescue.py`. Why, measured 2026-11-18 (a
 separate measurement, not part of this repository's eval): in one day's daemon log, 26 of 321
 reads timed out in the browser; they took 44 s each on average and returned nothing, 28.5% of
@@ -680,7 +680,7 @@ full time: there is no early cut-off.
 
 - **When.** The reads HTTP first applies to (Which reads, above), on a host that is not
   trusted. A trusted host's page reaches the browser only after its plain read failed, so it
-  has nothing to rescue with. When the browser read has not finished `rescue_after_s` after
+  has nothing to rescue with. When the browser read has not finished `after_s` after
   it began, the page is asked once over plain HTTP beside it: the same client, admission,
   pacing, checks and extraction, with the time left less 0.5 s (`rescue.MARGIN_S`), at most
   `timeout_s`, instead of half of it, since the browser is already running. A browser read
@@ -715,7 +715,7 @@ full time: there is no early cut-off.
   the whole read and single-scrape pacing spaces starts 1 s apart plus up to 0.5 s of jitter,
   so the rescue waits for both. A host rule of one request at a time leaves the rescue
   waiting for the browser, and a short explicit limit can leave it no time: at `timeout_s=3`
-  with `rescue_after_s=1`, paulgraham.com's main document was admitted at 0.76 s and the
+  with `after_s = 1`, paulgraham.com's main document was admitted at 0.76 s and the
   rescue, asked at 1.01 s, at 2.17 s, and it timed out at 2.50 s.
 - **Measured** (2026-11-18). On the local page whose script never yields: replies at 2.50 s
   with a 3 s limit (rescue after 1 s), 3.50 s with 4 s (after 0.5 s), and 29.51 s with the
