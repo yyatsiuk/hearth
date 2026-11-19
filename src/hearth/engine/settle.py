@@ -124,13 +124,15 @@ _SAMPLE = """() => {
         // A script-drawn page can show only its placeholder ("Loading ...") for seconds,
         // inside a main region or as the whole body (Redoc API references, docs.docker.com).
         // A shown status region that says only that, beside a toolbar (the Redoc demo), counts
-        // too; a screen-reader-only status (a 1 px box) does not hold the read.
+        // too, on a page that shows little else (under 500 characters): an article with a
+        // loader that never clears below it (a comments or feed widget) must not be held to
+        // the cap. A screen-reader-only status (a 1 px box) does not hold the read either.
         pending: document.body === null || loading || (main !== null && !hasReadableText(main))
-            || [text, main?.innerText || '', ...[...document.querySelectorAll('[role="status"]')]
-                .filter(element => {
+            || [text, main?.innerText || '', ...(text.trim().length >= 500 ? []
+                : [...document.querySelectorAll('[role="status"]')].filter(element => {
                     const bounds = element.getBoundingClientRect();
                     return bounds.width >= 50 && bounds.height >= 20 && isDisplayed(element);
-                }).map(element => element.innerText)].some(shown =>
+                }).map(element => element.innerText))].some(shown =>
                 new RegExp(__LOADING__, 'iu').test(shown.replace(/\\s+/g, ' ').trim())),
         challenge: /just a moment|checking your browser|verifying you are human/i
             .test(document.title)

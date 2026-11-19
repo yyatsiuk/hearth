@@ -82,6 +82,14 @@ class Handler(BaseHTTPRequestHandler):
                 "Place an order for the products on the menu.</p>'"
                 ", 1200);</script>"
             ),
+            # An article with a loader below it that never clears (a comments widget).
+            "/loading-status-beside-article": (
+                "<title>Harbour notes</title><main><article><h1>Harbour notes</h1>"
+                + "<p>The harbour master opens the lock gates two hours before high water and "
+                "calls every waiting vessel in by radio in the order it arrived.</p>" * 6
+                + "</article></main><div role='status' style='width:300px;height:80px'>"
+                "<p>Loading...</p></div>"
+            ),
             "/loading-placeholder-forever": (
                 "<meta charset='utf-8'><title>API reference</title>"
                 "<header><a href='/'>Docs</a></header>"
