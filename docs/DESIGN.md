@@ -2113,6 +2113,67 @@ render in time arrived as plain HTTP readings through the rescue; advertising on
 pages is what kept most of them from rendering (see the note on ad hosts in section 5 once
 that change lands).
 
+**Questions about one site** (measured 2026-11-19; `evals/site/questions.jsonl`, run with
+`evals/tools/site_evidence.py`). 48 questions on eight documentation sites (Kubernetes,
+Docker, FastAPI, Pydantic, Django, GitLab, HashiCorp, Prometheus), six a site. Each was
+written in a developer's words from one page drawn from the site's `map` in a fixed hash
+order, half of them deep (three or more path segments under the documentation root, or an
+older version), with a short answer copied from that page. Asked as `evidence --site` at
+4,000 characters. The first row searched; the others read and rendered again from its stored
+engine results:
+
+| Reading | Gold page in the first five / ten results | Gold page read | Answer in the reply | Answer in the pages read | Median s |
+|---|---|---|---|---|---|
+| One question after another (live) | 41 / 44 | 17 | 31 | 22 | 7.9 |
+| 25 s apart, fresh home | 41 / 44 | 28 | 31 | 36 | 6.5 + search |
+| 10 s apart, the eight hosts trusted for plain HTTP, page cache emptied each time | 41 / 44 | 42 | 38 | 45 | 2.4 + search |
+
+The search took a median of 1.3 s. The engines reach these pages: the same page in some
+documentation version was in the first ten for 46. Of the seven gold pages outside the first
+five, one was the second result under an address that redirects (308) to it, one was sixth
+behind two copies of the first result that differed only in a `?ref=` parameter, one was
+first in another version than the one the question named, one was eighth, and for three the
+engines listed related pages instead (a parent command page, a tutorial, the same page in
+another version seventh). What lost answers was reading. All five pages come from one host,
+which reads two at a time, and the wait is 6 s. One-page reads took a median of 4.3 s in the
+daemon with the questions 25 s apart and 10.9 s one after another: reads a reply gave up on
+keep running, and the next question's reads queue behind them. Plain HTTP reads of trusted
+hosts (HTTP first above) lifted the last row. A fresh home earns that trust by chance of
+which reads succeed: in another fresh-home run on the same engine results (with the fallback
+below) five hosts were trusted at the end against three in the second row's run, and seven
+more replies held the answer, every one from a page the engines had listed. With reading
+fast, 10 replies lacked the answer: 7 had read the gold page but the passages at 4,000
+characters missed it, and 3 did not have the page among the five.
+
+A fallback through the site's own index was measured and not adopted. It ranked the site's
+sitemap URLs by the question's words in their paths (a word few of the site's URLs share
+counts more, a version the question names selects that version, translations and generated
+listings are skipped) and gave some of the five reading slots to the best of them. Offline,
+on the stored engine results, path ranking alone put the gold page first for 9 of 48 and in
+its first five for 27, and giving it three slots raised the gold pages among the five from
+41 to 43 (gained 4, lost 2). Read live on the same results with reading fast (last row),
+three slots: gold page read 43 instead of 42 (gained 4, lost 3), answer in the reply 38
+either way (one gained and one lost, both on pages the engines listed), median time +0.04 s
+on the 41 questions whose gold page the engines had in the first five. The four gold pages
+it added were the two named old versions, whose answer the reply already had from another
+version, the page behind the `?ref=` copies, whose answer it also had, and one whose
+passages missed the answer. One slot added only the page behind the `?ref=` copies; that run
+read 37 gold pages and held 36 answers, its losses where pages the engines listed timed out
+(pydantic.dev lost its plain-HTTP trust early in that run and its browser reads did not
+return in time), at +0.29 s. Run-to-run reading noise is larger than anything the sitemap
+adds. Sitemap discovery itself took 2.2 to 25.3 s a site (Django: 32,861 URLs in 25.3 s;
+Kubernetes: 6,993 in 23.9 s), so a product version would also need an index kept between
+calls.
+
+`map` could not list the pages of six documentation sites tried first: developer.mozilla.org
+serves its `.xml.gz` sitemaps with `Content-Encoding: gzip`, which the bounded transport
+refuses; www.postgresql.org has one 4.6 MB sitemap, over the 2 MB response limit;
+doc.rust-lang.org lists its pages in a text sitemap (`sitemap.txt`), which the XML parser
+rejects; docs.python.org's sitemap lists only the version home pages; docs.astral.sh has no
+root sitemap, only one per project (`/uv/sitemap.xml`); and redis.io's sitemap index names
+eleven sitemaps (pages, blog, videos and others), and `map` found 46 documentation URLs
+there and on the start page.
+
 ### Mac installation
 
 `scripts/setup-mac.sh` checks uv, Docker and Chrome, installs the locked Python 3.12
