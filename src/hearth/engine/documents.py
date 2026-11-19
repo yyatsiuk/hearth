@@ -7,6 +7,7 @@ from hearth.engine.detect import detect
 from hearth.engine.distill import distill
 from hearth.engine.email_login import has_email_code_form
 from hearth.engine.markdown import to_markdown
+from hearth.engine.page_dates import page_dates
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
@@ -30,8 +31,6 @@ def metadata(snapshot: PageSnapshot) -> dict[str, str]:
         "og:description": "description",
         "author": "author",
         "og:site_name": "site_name",
-        "article:published_time": "published_time",
-        "date": "published_time",
         "og:locale": "lang",
     }
     for node in walk(snapshot.root):
@@ -45,7 +44,9 @@ def metadata(snapshot: PageSnapshot) -> dict[str, str]:
             url = clean_url(node.attrs.get("href", ""), snapshot.final_url)
             if url:
                 meta["canonical"] = url
-    return meta
+    urls = (snapshot.url, snapshot.final_url, meta.get("canonical", ""))
+    dates = page_dates(snapshot.root, snapshot.headers, snapshot.captured_at, urls)
+    return meta | dates.meta()
 
 
 def _login_evidence(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> str | None:
