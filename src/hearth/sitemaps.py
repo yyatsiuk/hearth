@@ -96,8 +96,10 @@ class _Run:
         )
 
 
-async def discover(reader: SiteReader, root: str) -> Discovery:
-    run = _Run(reader, root, scope_of(root), time.monotonic() + DISCOVERY_SECONDS)
+async def discover(reader: SiteReader, root: str, scope: str | None = None) -> Discovery:
+    """`scope` is the asked directory; by default the root URL's own."""
+    scope = scope_of(root) if scope is None else scope
+    run = _Run(reader, root, scope, time.monotonic() + DISCOVERY_SECONDS)
     origin = urljoin(root, "/")
     robots = await reader.fetch(urljoin(origin, "robots.txt"), root, cross_host_redirects=True)
     seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()

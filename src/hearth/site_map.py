@@ -7,7 +7,7 @@ from hearth.daemon.documents import scrape_page
 from hearth.models import MapReport
 from hearth.policy import normalize_url
 from hearth.ports import ScrapeEngine
-from hearth.site_reader import SiteReader, normal_links
+from hearth.site_reader import SiteReader, normal_links, same_site
 from hearth.sitemaps import discover, scope_of, under
 
 __all__ = ["map_report", "map_site"]
@@ -23,18 +23,18 @@ async def map_report(
 ) -> MapReport:
     if not 1 <= limit <= 50_000:
         raise ValueError("map limit must be between 1 and 50000")
-    root = normalize_url(url)
+    asked = normalize_url(url)
     own_reader = reader is None
     reader = reader or SiteReader()
     try:
-        document = await scrape_page(engine, root)
+        document = await scrape_page(engine, asked)
         root = normalize_url(document.final_url)
-        found = await discover(reader, root)
+        scope = _scope(asked, root)
+        found = await discover(reader, root, scope)
         links = await asyncio.to_thread(normal_links, root, document.links)
     finally:
         if own_reader:
             await reader.close()
-    scope = scope_of(root)
     merged = (
         url
         for url in dict.fromkeys((*found.urls, *links))
@@ -48,6 +48,15 @@ async def map_report(
         in_scope=len(inside),
         notes=found.notes,
     )
+
+
+def _scope(asked: str, final: str) -> str:
+    """The asked directory, unless a redirect left it (another host, another version).
+
+    prometheus.io/docs/ redirects to /docs/introduction/overview/; the question is /docs/.
+    """
+    scope = scope_of(asked)
+    return scope if same_site(asked, final) and under(final, scope) else scope_of(final)
 
 
 def _partition(urls: Iterable[str], scope: str) -> tuple[list[str], list[str]]:

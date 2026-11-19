@@ -371,7 +371,8 @@ async def test_mcp_map_names_the_file_with_every_url(monkeypatch: pytest.MonkeyP
     text = "\n".join(item.text for item in result.content if item.type == "text")
     saved = text.split("saved to ", 1)[1].split("\n", 1)[0]
     assert text.startswith("300 URLs, 120 under /docs/ (listed first); the first 120 are listed")
-    assert Path(saved).read_text().split() == list(urls) and "- x.xml was cut at a cap." in text
+    listed = (await asyncio.to_thread(Path(saved).read_text)).split()
+    assert listed == list(urls) and "- x.xml was cut at a cap." in text
     assert f"{ROOT}docs/49" in text and f"{ROOT}docs/50" not in text  # a sample, not the list
 
 
@@ -390,3 +391,16 @@ async def test_a_read_waiting_past_its_limit_is_given_up(monkeypatch: pytest.Mon
     result = await found(io)
     assert result.urls == (ROOT + "next",)
     assert asyncio.get_running_loop().time() - started < 2
+
+
+async def test_a_redirect_inside_the_asked_path_keeps_it_as_the_scope() -> None:
+    asked, final = ROOT + "docs/", ROOT + "docs/intro/overview/"
+    start = page(asked, links=(ROOT + "docs/guide/",)).model_copy(update={"final_url": final})
+    seen: list[str] = []
+    io = site({"/sitemap.xml": urlset("docs/intro/overview/", "docs/api/", "blog/")}, seen)
+    try:
+        report = await map_report(FakeEngine({asked: start}), asked, reader=io)
+    finally:
+        await io.close()
+    assert (report.scope, report.in_scope) == ("/docs/", 3)
+    assert seen == ["/robots.txt", "/sitemap.xml"]  # no probes under the leaf page
