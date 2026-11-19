@@ -7,6 +7,7 @@ from hearth.engine.detect import detect
 from hearth.engine.distill import distill
 from hearth.engine.email_login import has_email_code_form
 from hearth.engine.github_repo import reading as repository_reading
+from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
 from hearth.engine.snapshot import Node, PageSnapshot, walk
@@ -108,8 +109,10 @@ def from_snapshot(
         markdown = ""
     elif options.mode == "main" and (
         repository := repository_reading(snapshot, result.tree, options)
+        or folder_reading(snapshot, result.tree, options)
     ):
-        # A repository homepage: facts, README and top-level names (github_repo.py).
+        # A repository homepage: facts, README and top-level names (github_repo.py); a
+        # folder: its names and README (github_tree.py).
         markdown, words = repository.markdown, content_units(repository.markdown)
         meta |= repository.meta
     if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, nodes)):

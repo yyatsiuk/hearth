@@ -180,8 +180,9 @@ def test_only_repository_homepages_are_read_this_way() -> None:
     assert homepage(URL) == ("acme", "widget") and homepage(URL + "/") == ("acme", "widget")
     for url in (URL + "/tree/main", URL + "/issues", URL + "?tab=License-1-ov-file"):
         assert homepage(url) is None
-    tree = _read(_page(_payload()), url=URL + "/tree/main").markdown
-    assert "fix a typo in the guide" in tree
+    # Another tab reads as any page; the top level at a ref is test_github_tree.py's.
+    issues = _read(_page(_payload()), url=URL + "/issues").markdown
+    assert "fix a typo in the guide" in issues
     # The whole page was asked for.
     full = _read(_page(_payload()), options=ScrapeOptions(mode="full")).markdown
     assert "fix a typo in the guide" in full

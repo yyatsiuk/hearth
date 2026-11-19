@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
@@ -22,6 +24,7 @@ from hearth.models import ScrapeOptions
 log = logging.getLogger(__name__)
 
 HOSTS = frozenset({"github.com", "www.github.com"})
+NAME = re.compile(r"[A-Za-z0-9_.-]+")
 # Names beyond this are counted, not listed (a monorepo root has about 70; a folder page
 # lists up to 1,000).
 MAX_NAMES = 200
@@ -48,6 +51,22 @@ class LayoutRepo(PageData):
 
 class LayoutRoute(PageData):
     repo: LayoutRepo = LayoutRepo()
+
+
+def folder_page(url: str) -> tuple[str, str] | None:
+    """Owner and name when `url` is a folder page: `/<owner>/<repo>/tree/<ref>[/<path>]`.
+
+    A ref may hold slashes (`feature/x`), so where the ref ends is the page data's to say.
+    """
+    parts = urlsplit(url)
+    if (parts.hostname or "").lower() not in HOSTS or parts.query:
+        return None
+    segments = [segment for segment in parts.path.split("/") if segment]
+    if len(segments) < 4 or segments[2] != "tree":
+        return None
+    if not all(NAME.fullmatch(segment) for segment in segments[:2]):
+        return None
+    return segments[0], segments[1]
 
 
 def embedded_data(root: Node) -> object | None:

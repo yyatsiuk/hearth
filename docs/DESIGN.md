@@ -1688,6 +1688,54 @@ eleven with a README; About facts the API states were present 49 of 104 times be
 repositories, which is not on the page: their last commit on the default branch is older
 than their last push (atom: last commit 2022-11-22, pushed 2023-01-03).
 
+**The top level at a ref** (`/tree/<branch-or-tag>`) carries the same page data under the
+folder route's name (`codeViewTreeRoute`, path `/`, with the homepage's overview), so it
+reads as the homepage does, with the names under `# Files at the top level of <ref>` and the
+browse link at that ref. Its commit count and last commit are the ref's (flask's tag 3.0.0
+counts 5,173 commits, main 5,566), so when the ref is not the default branch they move from
+the default-branch line to their own: `- Showing tag 3.0.0: 5,173 commits · last commit
+2023-09-30`.
+
+**Folder pages** (`/<owner>/<repo>/tree/<ref>/<path>`, `engine/github_tree.py`). Read as
+any other page, a folder was furniture around a table: `pallets/flask/tree/main/src/flask`
+was 204 words in the browser, its 21 names inside rows that repeat a commit message and an
+age under "Repository navigation", "Directory actions" and "Latest commit", and 83 words
+over plain HTTP, each name three times. A folder of more than 1,000 entries
+(DefinitelyTyped's `types`, 8,582) came back as 1,000 table rows (112,307 characters) and
+did not say the rest were left out. The folder route of the page data holds the path, the
+ref (name, branch or tag, commit), the entries in the page's order with their kind, how
+many there are in all (`totalCount`; the page lists at most 1,000) and the folder's README
+(`readme.richText`). Where a ref ends in the URL is the page data's to say, since a ref may
+hold slashes. The reading is: `# owner/repo/path`, the folder and repository and the ref
+with its short commit, `# Files in <path>` with the names on one line (folders marked `/`,
+at most 200 as on the homepage, then `and N more`), a line saying how many entries the page
+itself left out when GitHub truncated the folder, the URL pattern for opening an entry, and
+the README (the page's own `markdown-body` element, else the page data's copy) or "This
+folder has no README.". `Document.meta` gains `repository`, `folder` and `ref`. The page is
+read as before when the data is missing or does not validate, when it names a README the
+page neither shows nor carries, and with `mode="full"`. A file page (`/blob/`) is the GitHub
+adapter's (section 6): the file's own text from `raw.githubusercontent.com`.
+
+Measured on 2026-11-19, live captures replayed through main and this design (words as
+hearth counts them, characters of Markdown):
+
+| Page | Before | After |
+|---|---|---|
+| flask `src/flask` (21 entries, no README) | 204 words, 5,236 chars | 47 words, 612 chars |
+| uv `crates` (92 entries, README) | 1,258 words, 38,970 chars | 428 words, 6,988 chars |
+| cpython `Lib` (191 entries) | 2,334 words, 77,531 chars | 217 words, 2,994 chars |
+| DefinitelyTyped `types` (8,582 entries, 1,000 on the page) | 1,064 words, 112,307 chars, no notice | 245 words, 4,532 chars, 200 listed and the rest counted |
+| flask `/tree/main` | 318 words, 5,682 chars | 253 words, 2,262 chars (homepage reading) |
+| flask `/tree/3.0.0` | 414 words, 6,897 chars | 284 words, 2,994 chars (homepage reading) |
+
+On the three folders under 200 entries the names line is exactly the page data's names, in
+order (21, 92 and 191); the README Markdown is the page's own element, identical line for
+line with the before reading on uv's `crates`. Over plain
+HTTP the page data and the README element are in the markup, so the plain reading equals
+the browser's (uv `crates`: identical README; flask `src/flask`: 47 words, which HTTP first
+counts as thin and hands to the browser, which reads the same). The eval cases
+`code-github-folder-flask` and `code-github-folder-uv-crates` pin folders at tags.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -1847,7 +1895,7 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 |---|---|---|
 | Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
-| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages and folder pages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
 | Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
 | npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
 | PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |

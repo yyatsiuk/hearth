@@ -30,15 +30,17 @@ import re
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
-from pydantic import ValidationError, field_validator
+from pydantic import AliasChoices, Field, ValidationError, field_validator
 
 from hearth.engine.content import ContentTree
 from hearth.engine.github_page import (
     HOSTS,
+    NAME,
     LayoutRoute,
     PageData,
     TreeItem,
     embedded_data,
+    folder_page,
     link,
     names_line,
     readme_markdown,
@@ -48,7 +50,7 @@ from hearth.models import ScrapeOptions
 
 log = logging.getLogger(__name__)
 
-_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+_KINDS = {"branch": "branch", "tag": "tag"}
 _ARCHIVED = re.compile(r"This repository was archived by the owner on ([^.]+)\.")
 
 
@@ -65,6 +67,7 @@ class _Tree(PageData):
 
 class _Ref(PageData):
     name: str = ""
+    ref_type: str = ""
 
 
 class _Topic(PageData):
@@ -130,13 +133,18 @@ class _Overview(PageData):
 
 
 class _RepoRoute(PageData):
+    path: str = ""
     ref_info: _Ref = _Ref()
     tree: _Tree = _Tree()
     overview: _Overview
 
 
 class _Payload(PageData):
-    code_view_repo_route: _RepoRoute
+    # The homepage's route; the top level at a branch or tag (`/tree/<ref>`) carries the
+    # same overview under the folder route's name.
+    code_view_repo_route: _RepoRoute = Field(
+        validation_alias=AliasChoices("codeViewRepoRoute", "codeViewTreeRoute")
+    )
     code_view_layout_route: LayoutRoute = LayoutRoute()
 
 
@@ -163,7 +171,7 @@ def homepage(url: str) -> tuple[str, str] | None:
     if (parts.hostname or "").lower() not in HOSTS or parts.query:
         return None
     segments = [segment for segment in parts.path.split("/") if segment]
-    if len(segments) != 2 or not all(_NAME.fullmatch(segment) for segment in segments):
+    if len(segments) != 2 or not all(NAME.fullmatch(segment) for segment in segments):
         return None
     return segments[0], segments[1]
 
@@ -226,11 +234,16 @@ def _facts(
 ) -> list[str]:
     about = page.code_view_repo_route.overview.sidebar_about_data or _About()
     owner, name = repository
-    branch = (
-        page.code_view_layout_route.repo.default_branch or page.code_view_repo_route.ref_info.name
-    )
+    shown = page.code_view_repo_route.ref_info
+    branch = page.code_view_layout_route.repo.default_branch or shown.name
     commits = page.code_view_repo_route.overview.commit_count
     last_commit = _last_commit(root)
+    history = _joined(
+        f"{commits} {'commit' if commits == '1' else 'commits'}" if commits else "",
+        f"last commit {last_commit}" if last_commit else "",
+    )
+    # The commit count and last commit belong to the ref the page shows (`/tree/3.0.0`).
+    elsewhere = bool(shown.name) and shown.name != branch
     license_ = about.repo.license
     release = _release(root, owner, name)
     releases = about.sections.releases if about.sections and about.sections.releases else None
@@ -246,14 +259,8 @@ def _facts(
                 _count(about.watcher_count, "watching"),
             ),
         ),
-        (
-            "Default branch",
-            _joined(
-                branch,
-                f"{commits} {'commit' if commits == '1' else 'commits'}" if commits else "",
-                f"last commit {last_commit}" if last_commit else "",
-            ),
-        ),
+        ("Default branch", branch if elsewhere else _joined(branch, history)),
+        (f"Showing {_KINDS.get(shown.ref_type, 'ref')} {shown.name}", history if elsewhere else ""),
         ("Latest release" if release else "Releases", _release_line(release, releases, options)),
     ]
     facts = [f"- {label}: {value}" for label, value in lines if value]
@@ -307,12 +314,16 @@ def _readme(page: _Payload, tree: ContentTree, options: ScrapeOptions) -> str | 
 def reading(
     snapshot: PageSnapshot, tree: ContentTree, options: ScrapeOptions
 ) -> RepositoryReading | None:
-    """The repository homepage as header, README and top-level names; None reads it as before."""
+    """The repository homepage, or its top level at a ref (`/tree/<ref>`), as header, README
+    and top-level names; None reads it as before."""
     repository = homepage(snapshot.final_url) or homepage(snapshot.url)
+    at_ref = repository is None
+    repository = repository or folder_page(snapshot.final_url) or folder_page(snapshot.url)
     if repository is None:
         return None
     page = _payload(snapshot.root)
-    if page is None:
+    # A folder below the top level is github_tree.py's.
+    if page is None or (at_ref and page.code_view_repo_route.path.strip("/")):
         return None
     layout = page.code_view_layout_route.repo
     if layout.owner_login and layout.name:
@@ -325,6 +336,7 @@ def reading(
     about = page.code_view_repo_route.overview.sidebar_about_data or _About()
     description = " ".join((about.description or "").split())
     branch = layout.default_branch or page.code_view_repo_route.ref_info.name
+    shown = page.code_view_repo_route.ref_info.name or branch
     parts = [f"# {owner}/{name}"]
     parts += [description] if description else []
     parts.append("\n".join(_facts(page, snapshot.root, repository, options)))
@@ -332,8 +344,8 @@ def reading(
     tree_data = page.code_view_repo_route.tree
     names = names_line(tree_data.items, tree_data.total_count)
     if names:
-        tree_url = f"https://github.com/{owner}/{name}/tree/{branch}" if branch else ""
-        heading = f"# Files at the top level{f' of {branch}' if branch else ''}"
+        tree_url = f"https://github.com/{owner}/{name}/tree/{shown}" if shown else ""
+        heading = f"# Files at the top level{f' of {shown}' if shown else ''}"
         browse = f"\n\n{link('Browse the files', tree_url, options)}" if tree_url else ""
         parts.append(f"{heading}\n\n{names}{browse}")
     meta = {
