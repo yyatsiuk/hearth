@@ -116,7 +116,13 @@ def _header(report: ChangesReport, shown: int) -> list[str]:
     fetched = report.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     return [
         f"Changes: {name} · {current}",
-        f"Releases since {report.since}: {total} · with GitHub release notes: {with_notes}"
+        f"Releases since {report.since}: {total}"
+        + (
+            " (pre-releases included: the current version is one)"
+            if report.prereleases_included
+            else ""
+        )
+        + f" · with GitHub release notes: {with_notes}"
         + (f" · notes shown here: {shown}" if shown < with_notes else ""),
         f"Sources: {_sources(report)} · read {fetched}" + (" (cached)" if report.cached else ""),
     ]
@@ -152,8 +158,6 @@ def _not_available(report: ChangesReport, items: list[Item]) -> str:
     facts = []
     if report.skipped_prereleases:
         facts.append(f"{report.skipped_prereleases} pre-releases left out")
-    if report.prereleases_included:
-        facts.append("pre-releases included because the current version is one")
     if report.skipped_yanked:
         facts.append(f"{report.skipped_yanked} yanked versions left out")
     facts.extend(_notes_facts(report, items))

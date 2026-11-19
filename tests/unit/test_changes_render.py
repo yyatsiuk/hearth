@@ -233,3 +233,16 @@ def test_no_release_since_the_date() -> None:
     reply = render_changes(report)
     assert reply.splitlines()[-2:] == ["No releases since 2025-11-18.", "Not available: nothing."]
     assert "untrusted" not in reply
+
+
+def test_prereleases_listed_when_the_current_version_is_one() -> None:
+    report = _report(
+        _release("2.0.0-rc.2", 2, "* rc", prerelease=True),
+        _release("2.0.0-rc.1", 1, "* rc", prerelease=True),
+        prereleases_included=True,
+    )
+    reply = render_changes(report)
+    assert (
+        "Releases since 2025-11-18: 2 (pre-releases included: the current version is one)" in reply
+    )
+    assert "## 2.0.0-rc.2 · 2026-01-03 · pre-release" in reply

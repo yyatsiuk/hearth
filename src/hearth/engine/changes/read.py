@@ -50,7 +50,8 @@ MAX_PAGES = 3
 # page reaches a day before `since`.
 ORDER_SLACK = timedelta(days=1)
 CACHE_TTL_S = 600.0
-CACHE_ENTRIES = 64
+# A report holds up to 300 releases' notes (nodejs/node writes about 50 KB per release).
+CACHE_ENTRIES = 16
 _FAILURES = (AdapterEndpointError, PermissionError, ValueError, OSError, httpx.HTTPError)
 
 
