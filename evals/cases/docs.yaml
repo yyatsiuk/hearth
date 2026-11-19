@@ -488,3 +488,89 @@
       - "https://peps.python.org/pep-0292/"
       - "https://docs.python.org/3.12/library/decimal.html"
   notes: The tables are rendered as bare p lines (Option / Meaning cells), so the table needle is one cell sentence. Code blocks are pre lines whose inner line breaks vanish (">>> ...)'a, b, c'>>>"), so the code needle is a statement that is identical either way. The footer copyright line is BODY and not used.
+
+- id: docs-docker-engine-api-v147
+  url: https://docs.docker.com/reference/api/engine/version/v1.47/
+  category: docs
+  expect: ok
+  needles:
+    - "It is the API the Docker client uses to communicate with the Engine"
+    - "Timeout to stop a container in seconds. If omitted, the daemon-wide default is used."
+    - "is used to calculate the CPU usage percentage. It is not an exact copy of the cpu_stats field."
+    - "Tune a container's PIDs limit. Set 0 or -1 for unlimited, or null to not change."
+    - "This creates an additional reference (tag) to the source image."
+    - "Get a tarball containing all images and metadata for a repository."
+    - "Listen address used for inter-manager communication if the node gets promoted to manager"
+    - "Session allows server to call back to the client for advanced capabilities."
+  anti_needles:
+    - "API docs by Redocly"
+  structure:
+    min_headings: 100
+    min_tables: 20
+  notes: A Redoc page. Its text is drawn by a script after the OpenAPI file is parsed, and before that it shows only "Loading ..."; a reader that settles on the stable placeholder returns one word as ok. The PIDs needle is a table cell. The sidebar repeats only section names, so the one anti-needle is the Redoc credit link.
+
+- id: docs-fastapi-sub-dependencies
+  url: https://fastapi.tiangolo.com/tutorial/dependencies/sub-dependencies/
+  category: docs
+  expect: ok
+  needles:
+    - "You can create dependencies that have sub-dependencies."
+    - "It declares an optional query parameter q as a str, and then it just returns it."
+    - "def query_extractor(q: str | None = None): return q"
+    - "Notice that we are only declaring one dependency in the path operation function"
+    - "FastAPI will know that it has to solve query_extractor first"
+    - "And it will save the returned value in a \"cache\" and pass it to all the \"dependants\" that need it"
+    - "allows you to declare arbitrarily deeply nested dependency \"graphs\" (trees)"
+    - "And you will also see the amounts of code it will save you."
+  anti_needles:
+    - "Subscribe to the FastAPI and friends newsletter"
+    - "Concurrency and async / await"
+    - "Python Types Intro"
+  structure:
+    min_headings: 5
+    min_code_blocks: 6
+  notes: Holds a Mermaid flowchart drawn in a shadow root, whose SVG carries Mermaid's theme as a style element. The stylesheet text once led the Diagram text line ("#__mermaid_0{font-family:"trebuchet ms"..."); it is not visible text, so no anti-needle can name it (verify_cases requires anti-needles to be visible) and tests/unit/engine/test_extraction.py guards it. The diagram labels are not in the ground truth either, for the same reason.
+
+- id: docs-gitlab-architecture
+  url: https://docs.gitlab.com/development/architecture/
+  category: docs
+  expect: ok
+  needles:
+    - "There are two software distributions of GitLab:"
+    - "the shared state between services needs to be carefully considered when architecting new features"
+    - "GitLab AI Gateway is a standalone-service that will give access to AI features to all users of GitLab"
+    - "The GitLab agent for Kubernetes is an active in-cluster component for solving GitLab and Kubernetes integration tasks"
+    - "Below we describe the different paths that HTTP vs. SSH Git requests take."
+    - "AuthorizedKeysCommand is replaced with an AuthorizedPrincipalsCommand"
+    - "this architecture is only useful if you have millions of users"
+    - "A SaaS model gateway is available to enable AI-native features."
+  anti_needles:
+    - "This website uses cookies"
+    - "Acceptable use of user licenses"
+    - "Get free trial"
+  structure:
+    min_headings: 40
+    min_tables: 1
+  notes: Several Mermaid diagrams; each SVG carries Mermaid's theme as a style element, whose text once appeared in the Diagram text lines ("#mermaid-1795085764483{font-family:GitLab Sans;..."). Not visible text, so it cannot be an anti-needle (verify_cases requires anti-needles to be visible); tests/unit/engine/test_extraction.py guards it.
+
+- id: docs-pydantic-models
+  url: https://pydantic.dev/docs/validation/latest/concepts/models/
+  category: docs
+  expect: ok
+  needles:
+    - "Models are simply classes which inherit from BaseModel and define fields as annotated attributes."
+    - "from pydantic import BaseModel, ConfigDict class User(BaseModel):"
+    - "user.id = 321 assert user.id == 321"
+    - "Calling dict on the instance will also provide a dictionary, but nested fields will not be recursively converted into dictionaries."
+    - "model_validate_json(): Validates the given JSON data against the Pydantic model."
+    - "Pydantic models can be defined with a “custom root type” by subclassing pydantic.RootModel."
+    - "Private attribute names must start with underscore to prevent conflicts with model fields."
+    - "print(f'{id(c1.arr) == id(c2.arr)=}') #> id(c1.arr) == id(c2.arr)=False"
+  anti_needles:
+    - "Enterprise Support"
+    - "Pydantic Logfire"
+    - "Previous Changelog"
+  structure:
+    min_headings: 20
+    min_code_blocks: 40
+  notes: Code lines are display:block spans with no newline text between them; a reader that joins their text gets "ConfigDictclass User" and "321assert". Three needles span two code lines, so the spacing score sees a lost line break.

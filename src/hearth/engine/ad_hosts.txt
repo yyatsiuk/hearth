@@ -168,6 +168,9 @@ tremorhub.com
 lkqd.net
 fwmrm.net
 adswizz.com
+assemblyexchange.com
+technoratimedia.com
+monetixads.com
 
 # Header bidding wrappers, prebid servers and ad yield managers
 pub.network
@@ -261,6 +264,8 @@ carbonads.net
 buysellads.com
 ethicalads.io
 skimresources.com
+tblcontent.com
+sellwild.com
 
 # Ad-supported video players and outstream video ad units
 connatix.com
