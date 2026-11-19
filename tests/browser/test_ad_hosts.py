@@ -36,6 +36,13 @@ AD_SCRIPT = (
     b".insertAdjacentHTML('beforeend', '<p>Sponsored banner from the ad script.</p>'));"
 )
 AD_FRAME = b"<p>Sponsored frame content from the ad server.</p>"
+# A site that withholds its article when its ad script fails to load.
+WALLED = """<!doctype html><html lang="en"><head><title>Tide tables</title></head><body><main>
+<h1>Tide tables</h1><p>High water at the harbour mouth comes fifty minutes later each day,
+and spring tides follow the new and the full moon by about two days.</p></main>
+<script src="http://{script}:{port}/ad/gpt.js" onerror="document.querySelector('main')
+.innerHTML='<h2>Please allow ads on our site</h2><p>Looks like you are using an ad blocker.'
++ ' Please turn off your ad blocker and refresh the page.</p>'"></script></body></html>"""
 
 
 @pytest.fixture
@@ -51,6 +58,9 @@ def ad_site() -> Iterator[tuple[int, list[tuple[str, str]]]]:
                 body, kind = AD_SCRIPT, "application/javascript"
             elif path == "/ad/frame":
                 body, kind = AD_FRAME, "text/html"
+            elif path == "/walled":
+                body = WALLED.format(script=SCRIPT_HOST, port=port).encode()
+                kind = "text/html; charset=utf-8"
             else:
                 body = ARTICLE.format(script=SCRIPT_HOST, frame=FRAME_HOST, port=port).encode()
                 kind = "text/html; charset=utf-8"
@@ -124,3 +134,16 @@ async def test_a_page_on_a_listed_site_is_read_with_that_sites_own_hosts(
     assert sorted(hits) == [(FRAME_HOST, "/ad/frame"), (FRAME_HOST, "/article")]
     assert "Sponsored frame content" in markdown and "Sponsored banner" not in markdown
     assert meta["blocked_requests"] == "1"
+
+
+async def test_a_page_that_withholds_its_text_without_ads_is_read_again_with_them(
+    ad_site: tuple[int, list[tuple[str, str]]],
+) -> None:
+    port, hits = ad_site
+    markdown, meta, _ = await _read(f"http://127.0.0.1:{port}/walled", enabled=True)
+    assert "spring tides follow the new and the full moon" in markdown
+    assert "ad blocker" not in markdown
+    assert meta["ad_block_notice"] == "read again with ads"
+    assert "blocked_requests" not in meta
+    # The first reading refused the script; the second loaded it.
+    assert [path for _, path in hits] == ["/walled", "/walled", "/ad/gpt.js"]

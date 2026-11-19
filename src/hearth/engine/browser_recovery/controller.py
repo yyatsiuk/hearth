@@ -5,6 +5,7 @@ import time
 from contextlib import AsyncExitStack, nullcontext
 
 from hearth.config import Settings
+from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
@@ -128,7 +129,12 @@ class BrowserRecovery:
                     }
                 )
             )
-        if candidate.ok and "thin_content" not in candidate.diagnostics.warnings:
+        # A page that answered refused ads with a notice is a wall too (ad_notice.py).
+        if (
+            candidate.ok
+            and "thin_content" not in candidate.diagnostics.warnings
+            and ad_block_notice(candidate) is None
+        ):
             return recovered
         # Retain the original, meaningful wall verdict; retain only bounded diagnostics.
         return RecoveryRead(
