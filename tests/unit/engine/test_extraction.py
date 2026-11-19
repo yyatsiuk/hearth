@@ -277,4 +277,6 @@ def test_code_lines_with_newline_text_are_not_doubled() -> None:
 
     newline = Node(tag="#text", text="\n", rect=Rect(0, 0, 0, 20))
     code = n("code", "", line("a = 1"), newline, line("b = 2"), **{"class": "language-python"})
-    assert md(n("pre", "", code)) == "```python\na = 1\nb = 2\n```"
+    # A block ::before box draws the frame (Stripe docs); it does not open a blank line.
+    frame = replace(n("::before"), styles={"display": "block"})
+    assert md(n("pre", "", frame, code)) == "```python\na = 1\nb = 2\n```"

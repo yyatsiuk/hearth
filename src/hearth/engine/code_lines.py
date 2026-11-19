@@ -18,8 +18,10 @@ _GUTTER = re.compile(r"gutter|line-?numbers?|linenos?", re.IGNORECASE)
 
 
 def _is_line(node: Node) -> bool:
+    # A ::before box (Stripe's code frame) is decoration, not a line of the code.
     return (
         node.tag != "#text"
+        and not node.tag.startswith("::")
         and node.styles.get("display") in _LINE_DISPLAYS
         and node.styles.get("position") not in {"absolute", "fixed"}
         and not _GUTTER.search(node.attrs.get("class", ""))
