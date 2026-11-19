@@ -81,7 +81,9 @@ def standalone_verification(title: str, text: str) -> bool:
     ) and content_units(message) < 80
 
 
-def _error_page(heading: str, text: str, read: int, http_status: int | None) -> Verdict | None:
+def _error_page(
+    heading: str, text: str, read: int, http_status: int | None, content: str, short: bool
+) -> Verdict | None:
     """A rendered page whose only content is an error message, whatever the HTTP status."""
     parts = [part.strip() for part in _TITLE_PARTS.split(heading) if part.strip()]
     for status, title, body, step in (
@@ -91,7 +93,10 @@ def _error_page(heading: str, text: str, read: int, http_status: int | None) -> 
         titled = read < _ERROR_TITLE_UNITS and next(
             (part for part in parts if title.fullmatch(part)), None
         )
-        said = read < _ERROR_TEXT_UNITS and body.search(text)
+        # The message must be what was read, or the page must be short as a whole: a long
+        # page whose extraction failed is not an error page because an example error body
+        # appears in it (docs.docker.com's API reference shows {"message": "page not found"}).
+        said = read < _ERROR_TEXT_UNITS and (body.search(content) or (short and body.search(text)))
         phrase = titled or (said.group(0) if said else None)
         if phrase:
             served = f"HTTP {http_status}" if http_status is not None else "no HTTP status"
@@ -243,7 +248,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     # Only a rendered page has a title and main content to judge; raw API or text bodies
     # are short for other reasons.
     if rendered and (
-        failure := _error_page(heading, text, read, http_status)
+        failure := _error_page(heading, text, read, http_status, content.lower(), short)
         or _not_rendered(visible_text, content, read)
     ):
         return failure

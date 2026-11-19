@@ -62,6 +62,8 @@ _LANDMARKS = {"navigation", "banner", "contentinfo", "complementary", "dialog", 
 _HINT = re.compile(r"\b(cookie|consent|newsletter|share|related|breadcrumb|promo|sidebar)\b")
 # Consent managers name themselves inside longer ids ("CybotCookiebotDialog" on dl.acm.org).
 _CONSENT = re.compile(r"cookie|consent")
+# A class that names a part the element has or lacks ("with-sidebar", "has-toc", "no-nav").
+_CONTAINS = re.compile(r"(?:with|has|no|without)[-_]", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +133,15 @@ def _document_resources(anchors: list[Node], url: str) -> bool:
     )
 
 
+def _hints(node: Node) -> str:
+    """Class and id words, without names that describe what the element contains."""
+    names = (node.attrs.get("class", "") + " " + node.attrs.get("id", "")).split()
+    # "with-sidebar" is a layout that HAS a sidebar: docs.docker.com's API reference index
+    # sits in one, and scoring it as the sidebar left 19 words of the reference.
+    kept = (name for name in names if not _CONTAINS.match(name))
+    return re.sub(r"[-_]", " ", " ".join(kept))
+
+
 def _boilerplate(
     node: Node, snapshot: PageSnapshot, in_content: bool = False, flow_rect: Rect | None = None
 ) -> bool:
@@ -168,7 +179,7 @@ def _boilerplate(
     score = (
         1.5 if navigation_links and not _document_resources(anchors, snapshot.final_url) else 0.0
     )
-    hints = re.sub(r"[-_]", " ", node.attrs.get("class", "") + " " + node.attrs.get("id", ""))
+    hints = _hints(node)
     score += 1.5 if _HINT.search(hints.lower()) or _CONSENT.search(hints.lower()) else 0
     # Newsletter styling plus a fieldset identifies in-flow signup UI (news-verge-alphago).
     if "newsletter" in hints.lower().split() and any(n.tag == "fieldset" for n in walk(node)):
