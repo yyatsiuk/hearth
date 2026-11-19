@@ -2,9 +2,8 @@
 
 docs/DESIGN.md section 10, Evidence for a question. The page is asked over plain HTTP at
 once beside its glance render, with the rescue's request, checks and extraction. The render
-is the page's reading when it is back before the call needs the page. A plain reading that
-passed the checks answers instead when the call needs the page first (`StandIn.needed`: the
-preference window has passed and every other page of the call has a reading too). A page
+is the page's reading when it is back within the call's preference window. After it, a plain
+reading that passed the checks answers for a page still rendering (`StandIn.needed`). A page
 with neither keeps rendering until the call's deadline. Nothing of the page's read runs on
 after it returns: the losing reading is cancelled.
 """
@@ -48,7 +47,7 @@ def holds_less(document: Document) -> bool:
 async def race[P: Plain](
     reading: asyncio.Future[Any], plain: asyncio.Task[P], slot: StandIn
 ) -> P | None:
-    """None once the render is back; a passing plain reading when the call needs it first.
+    """None once the render is back; a passing plain reading once it may stand in first.
 
     A passing plain reading is offered to the call as soon as it arrives, so the call can
     tell when every page has a reading in hand.

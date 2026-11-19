@@ -132,17 +132,23 @@ async def test_the_call_returns_once_every_page_has_a_reading_not_at_the_deadlin
     assert engine.cancelled == [names[0]] and reads.unwinding() == 0
 
 
-async def test_a_render_back_after_the_window_still_wins_while_another_page_is_needed() -> None:
-    names = urls(2)
+async def test_after_the_window_a_plain_reading_stands_in_while_another_page_renders() -> None:
+    names = urls(3)
     engine = Engine(
         {
-            names[0]: Script(render_s=0.35, plain_s=0.02),  # back after the window
+            names[0]: Script(render_s=0.35, plain_s=0.02),  # its render would come later
             names[1]: Script(render_s=0.5),  # no plain reading: the call waits for it
+            names[2]: Script(render_s=0.05, plain_s=0.02),  # rendered within the window
         }
     )
-    pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.1).read()
-    assert [p.document.markdown.split()[0] for p in pages if p.document] == ["Rendered"] * 2
-    assert not engine.cancelled
+    began = time.monotonic()
+    pages = await call(engine, names, pages=3, wait_s=5, prefer_s=0.1).read()
+    assert 0.5 <= time.monotonic() - began < 0.6
+    words = [p.document.markdown.split()[0] for p in pages if p.document]
+    assert words == ["Plain", "Rendered", "Rendered"]
+    # The stand-in is taken at the window and its render stopped, not left to compete.
+    assert pages[0].read_s is not None and pages[0].read_s < 0.05
+    assert engine.cancelled == [names[0]]
 
 
 async def test_plain_readings_stand_in_before_the_deadline_for_a_page_still_rendering() -> None:

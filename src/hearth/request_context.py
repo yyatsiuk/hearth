@@ -74,8 +74,8 @@ class StandIn(Protocol):
     """One page of an `evidence` call's reads (read_set.py), as the page's read sees it.
 
     The page is asked over plain HTTP at once beside its glance render. A plain reading that
-    passed the checks is offered; it answers for the page only when the call needs the
-    page's reading before the render is back (`needed`).
+    passed the checks is offered; it answers for the page when the preference window has
+    passed and the render is not back (`needed`).
     """
 
     @property
@@ -87,7 +87,7 @@ class StandIn(Protocol):
         """A passing plain reading of the page is in hand; it landed on `final_url`."""
 
     async def needed(self) -> None:
-        """Returns when the call needs this page's reading now."""
+        """Returns when a passing plain reading may stand in for the render."""
 
     def track(self, work: Future[Any]) -> None:
         """Work of this page given up and still ending (a render closing its page)."""

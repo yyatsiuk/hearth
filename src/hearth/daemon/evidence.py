@@ -13,6 +13,7 @@ import logging
 from fastapi import FastAPI, Request
 
 from hearth.daemon.schemas import EvidencePage, EvidenceRead, EvidenceReadRequest
+from hearth.engine.http_first.stand_in import SOURCE
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.read_set import PageRead, ReadSet
@@ -81,7 +82,7 @@ def _log_fields(pages: tuple[PageRead, ...], unwinding: int) -> dict[str, object
         "cached": bool(documents) and all(document.cached for document in documents),
         "pages": len(documents),
         "pages_read": len(read),
-        "stand_ins": sum(d.meta.get("html_source") == "http_stand_in" for d in read),
+        "stand_ins": sum(d.meta.get("html_source") == SOURCE for d in read),
         "copies": sum(page.copy_of is not None for page in pages),
         "unwinding": unwinding,
     }

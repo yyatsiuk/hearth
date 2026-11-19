@@ -113,8 +113,7 @@ class EvidenceSettings(_Section):
     """
 
     # A glance render back this long after the call began is the page's reading. After it, a
-    # plain HTTP reading that passed the checks stands in for a page still rendering, once
-    # every other page of the call has its reading too.
+    # plain HTTP reading that passed the checks stands in for a page still rendering.
     prefer_render_s: float = Field(default=3.0, ge=0, le=30)
 
 
