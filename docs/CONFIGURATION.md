@@ -249,9 +249,10 @@ loads that site's own hosts. Content delivery networks, comment widgets, video, 
 social embeds, maps, code sandboxes, login and payment providers, consent managers and bot
 checks are never listed, so a consent or challenge wall is still seen and reported. A read
 that refused requests says how many in `meta.blocked_requests`; nothing is added to the
-header. A page that answers refused ads by withholding or covering its text with a request to
-allow them is read once more with every request loaded, within the same time limit, and says
-so in `meta.ad_block_notice`. It applies to the ordinary reader and the browser recovery tier, not to a connected
+header. A page that answers refused ads by showing a request to allow them in place of its
+text (a reading under 50 words) is read once more with every request loaded, within the same
+time limit, and says so in `meta.ad_block_notice`; a page that keeps its text beside such a
+request is not read again. Paywall and subscription-meter hosts are never listed either. It applies to the ordinary reader and the browser recovery tier, not to a connected
 browser or the window `hearth unlock` opens. `enabled = false` loads every request as before;
 pages cached while it was on are reused until they expire (use `fresh=true` to re-read). The
 setting has its own section for the same reason as `[http_rescue]`. The list, its groups and

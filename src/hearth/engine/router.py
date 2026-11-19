@@ -574,10 +574,10 @@ class Engine:
         result = await attempt(ad_hosts=self.ad_hosts)
         if ad_block_notice(result.document) is None:
             return result
-        # The page answered its refused ads by withholding or covering its text: that reading
-        # is a wall, not the page. Read it once more with every request, within the same
-        # deadline; that reading is the reply (docs/DESIGN.md section 5, Ad hosts).
-        log.info("Ad-block notice on a page; reading it again with ads")
+        # The page answered its refused ads by withholding its text: that thin reading is a
+        # wall, not the page. Read it once more with every request, within the same deadline;
+        # that reading is the reply (docs/DESIGN.md section 5, Ad hosts).
+        log.info("Ad-block notice instead of the page; reading it again with ads")
         retried = await attempt(ad_hosts=frozenset())
         document = retried.document.model_copy(
             update={"meta": {**retried.document.meta, "ad_block_notice": "read again with ads"}}

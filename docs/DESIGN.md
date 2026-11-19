@@ -1027,7 +1027,8 @@ names, a subdomain or a parent of one, a duplicate, or a subdomain of another en
 | Code sandboxes and embedded code (CodePen, JSFiddle, CodeSandbox, StackBlitz, gists) | Code is content |
 | Login and payment providers | A login wall must stay recognisable, and checkouts must not break |
 | Consent managers (OneTrust, Cookiebot, TrustArc, Didomi, Sourcepoint, Funding Choices, InMobi Choice, LiveRamp) | A page can hold its text until consent; hearth must see the consent wall to report it |
-| Bot checks and challenges (reCAPTCHA, hCaptcha, Turnstile, DataDome, PerimeterX, Arkose, AWS WAF) | hearth must still see and report a challenge; refusing its script could leave a blank page that reads as thin instead |
+| Bot checks and challenges (reCAPTCHA, hCaptcha, Turnstile, DataDome, PerimeterX, Arkose, AWS WAF, fingerprinting and fraud checks, waiting rooms) | hearth must still see and report a challenge; refusing its script could leave a blank page that reads as thin instead |
+| Paywalls and subscription meters (Piano, Poool, Zephr, Pelcro, Subscribe with Google) | Refusing a meter's script would read past a paywall; the wall must load, be seen and be reported |
 
 Some hosts were left out on purpose. `googletagmanager.com` loads analytics tags, but a
 site that kept Google Optimize's anti-flicker snippet hides the whole page (`opacity: 0`)
@@ -1038,30 +1039,32 @@ tools (Optimizely, VWO) can hide a page while they load for the same reason. A c
 domain that is also a documentation or content site (`segment.com`, `amplitude.com`,
 `mixpanel.com`) is listed only by its collection hosts, when at all.
 
-**A wall caused by blocking.** Some sites answer refused ads by asking for them back. The 80
-pages the list was built from were read again with blocking, and three did: tvtropes.org
-withheld its text and showed "please allow ads" instead (36 words, `ok` with `thin_content`,
-against 2,576 words read without blocking); soaps.sheknows.com and wordplays.com kept their
-text and added a request to turn the ad blocker off. Of the HTML eval cases read with
-blocking, one did the same (`news-techcrunch-k8s`, a "Support us by disabling your adblocker"
-box under the article); none of the 60 measured pages did.
+**A notice in place of the page.** Some sites answer refused ads by asking for them back.
+The 80 pages the list was built from were read again with blocking, and three showed such a
+request; of the HTML eval cases read with blocking one did (`news-techcrunch-k8s`); none of
+the 60 measured pages did. What the four readings held decides what the reader does:
 
-Such a reading is a wall, not the page, so it is never the reply. When a reading that refused
-requests is `ok` and its text asks for its ads back (`engine/ad_notice.py`: "using / disabling
-/ turn off ... ad blocker", "ad blockers prevent ...", "allow ads"), the page is read once more
-with every request loaded, within the same deadline, and that reading is the reply, with
-`meta.ad_block_notice = "read again with ads"`. Reporting the page as blocked was the
-alternative and was not chosen: each of the four reads in full with its ads, and a page that
-does not finish in time is still answered by the plain-HTTP rescue. Measured with the fallback:
-tvtropes.org 2,532 words in 3.7 s and 5.4 s for both readings together, wordplays.com 978 and
-958 words in 21.0 s and 23.4 s, soaps.sheknows.com 628 words in 15.4 s once and the rescue's
-plain reading (606 words, 29.6 s) once; `news-techcrunch-k8s` 1,209 words, recall and
-structure 1.0, in 23.1 s, against 4.8 s for the blocked reading with the box and 19.2 s
-without blocking in the comparison below. So a notice costs a second read. The browser
-recovery tier does not read twice: a recovery reading with such a notice counts as a failed
-recovery and the original challenge stands. Not covered: a site that hides its text without
-saying why, and memory between reads (the next read of such a site is refused its ads again
-and pays the second read again).
+| Page | Read without its ads | Read with them |
+|---|---|---|
+| soaps.sheknows.com | 672 words in 5.1 s, the notice one line among them | 628 words in 15.4 s |
+| wordplays.com | 1,032 words in 9.5 s, the notice two lines | 978 words in 21.0 s |
+| `news-techcrunch-k8s` | 2,542 words, recall and structure 1.0, in 4.8 s | 1,209 words, recall and structure 1.0, in 19.2 s |
+| tvtropes.org | 36 words, `thin_content`: "please allow ads" instead of the text | 2,532 words |
+
+Three kept all their text and read two to four times faster without their ads, so those
+readings stand as they are. Only the fourth is a wall. When a reading that refused requests is `ok`,
+thin (`thin_content`, under 50 words) and its text asks for its ads back
+(`engine/ad_notice.py`: "using / disabling / turn off ... ad blocker", "ad blockers prevent
+...", "allow ads"), the page is read once more with every request loaded, within the same
+deadline, and that reading is the reply, with `meta.ad_block_notice = "read again with ads"`.
+Measured: tvtropes.org 2,532 words in 3.7 s and 5.4 s for both readings together. A second
+read that does not finish in time is answered as any read that runs out of time is, by the
+plain-HTTP rescue or a timeout; the thin notice is never the reply. The first build read
+again on every notice, thin or not, which cost the three whole pages 15 to 23 s each for a
+reading no better; that rule was dropped before the merge. The browser recovery tier needs
+no rule of its own: it already counts a thin reading as a failed recovery. Not covered: a
+site that hides its text without saying why, and memory between reads (the next read of
+such a site is refused its ads again and pays the second read again).
 
 **Measured** (2026-11-19, in-process engine with the default settings, real hidden Chrome,
 a fresh hearth home per arm, `timeout_s=30`, `fresh=true`; load average 6-13 from other
@@ -1110,8 +1113,8 @@ rescue without blocking read in Chrome with it (all 21 five at once; 4 of them o
 too).
 
 **Eval cases** (2026-11-19, `hearth eval run --live` over the 111 HTML cases, blocking off and
-on alternating every ten cases, a hearth home per arm, run before the ad-block notice
-fallback existed; of the blocked outputs, only `news-techcrunch-k8s` holds a notice). 42 cases
+on alternating every ten cases, a hearth home per arm, of the blocked outputs, only
+`news-techcrunch-k8s` holds an ad-block notice, beside its whole text). 42 cases
 refused at least one request, 355 in all, up to 52 on one page.
 
 | Category | Cases | Recall off / on | Structure off / on | Words off / on | Read time, median, off / on |
@@ -1139,12 +1142,16 @@ refused at least one request, 355 in all, up to 52 on one page.
   check page asks no listed host), so blocking does not decide it.
 - The code and forum gains are three site-API reads that failed in the arm without blocking
   (a GitLab README, two Stack Overflow questions).
-- No case lost more than 2% of its words. Four gained: the Verge's read without blocking
-  stopped at its metered paywall, TechCrunch's scroll pass pulled in the next two stories,
-  NPR kept a donation box, and on Blind (`forum-blind-sd-tips`) the sidebar's "Hot" and "Most
+- No case lost more than 2% of its words. Three gained because of blocking: TechCrunch's
+  scroll pass pulled in the next two stories, NPR kept a donation box, and on Blind (`forum-blind-sd-tips`) the sidebar's "Hot" and "Most
   Read" lists, which start near the top of the page with blocking and lower down without it,
   were kept as content: two anti-needles. Read twice more each way, both blocked reads kept them and
   the one unblocked read that finished in time did not.
+- The Verge's words differ by read, not by arm: its meter cuts the article at "Subscribe to
+  The Verge to continue reading" on some reads. In this run the cut fell in the arm without
+  blocking; in seven more reads it fell on 1 of 3 with blocking and 1 of 4 without. Blocking
+  does not get past the meter, and must not: paywall and subscription-meter hosts are never
+  listed.
 - Read time per case, median 2.40 s without blocking and 2.22 s with it; on the 92 cases read
   in the browser in both arms, the 90th percentile 10.8 s and 5.8 s; all 111 together 459 s
   and 349 s.

@@ -1,4 +1,4 @@
-"""A page that answers refused ads with a notice is read again with ads, once."""
+"""A page that shows a notice instead of its text is read again with ads, once."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -9,11 +9,11 @@ from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.router import ScrapeResult
-from hearth.models import Document, ScrapeOptions
+from hearth.models import Diagnostics, Document, ScrapeOptions
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 
-def _doc(markdown: str, *, refused: int = 3, status: str = "ok") -> Document:
+def _doc(markdown: str, *, refused: int = 3, status: str = "ok", thin: bool = True) -> Document:
     meta = {"blocked_requests": str(refused)} if refused else {}
     return Document(
         url="https://example.com/a",
@@ -21,6 +21,7 @@ def _doc(markdown: str, *, refused: int = 3, status: str = "ok") -> Document:
         status=status,  # type: ignore[arg-type]
         markdown=markdown,
         meta=meta,
+        diagnostics=Diagnostics(warnings=("thin_content",) if thin else ()),
         fetched_at=datetime.now(UTC),
     )
 
@@ -58,6 +59,13 @@ def test_only_an_ok_reading_that_refused_requests_can_hold_a_notice() -> None:
     assert ad_block_notice(_doc(notice, status="blocked")) is None
 
 
+def test_a_reading_with_its_text_beside_the_notice_stands() -> None:
+    # Three of the four pages that showed a notice kept all their text (ad_notice.py).
+    article = "# Character\n\n" + "The whole biography. " * 40
+    whole = _doc(article + "\n\nAd blockers prevent us from providing you this.", thin=False)
+    assert ad_block_notice(whole) is None
+
+
 async def test_a_notice_reading_is_replaced_by_one_read_with_ads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -68,7 +76,7 @@ async def test_a_notice_reading_is_replaced_by_one_read_with_ads(
         calls.append(ad_hosts)
         if ad_hosts:
             return ScrapeResult(_doc("Please allow ads on our site or subscribe."))
-        return ScrapeResult(_doc("# Article\n\nThe whole article.", refused=0))
+        return ScrapeResult(_doc("# Article\n\nThe whole article.", refused=0, thin=False))
 
     monkeypatch.setattr(engine, "_browser_attempt", attempt)
     result = await engine._browser_scrape("https://example.com/a", ScrapeOptions(), 0.0)
@@ -84,7 +92,7 @@ async def test_a_reading_without_a_notice_is_read_once(monkeypatch: pytest.Monke
 
     async def attempt(*args: Any, ad_hosts: frozenset[str], **kwargs: Any) -> ScrapeResult:
         calls.append(ad_hosts)
-        return ScrapeResult(_doc("# Article\n\nThe article, with its ads refused."))
+        return ScrapeResult(_doc("# Article\n\nThe article, with its ads refused.", thin=False))
 
     monkeypatch.setattr(engine, "_browser_attempt", attempt)
     result = await engine._browser_scrape("https://example.com/a", ScrapeOptions(), 0.0)

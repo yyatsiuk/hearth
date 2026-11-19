@@ -262,6 +262,40 @@ NEVER_LISTED: MappingProxyType[str, frozenset[str]] = MappingProxyType(
                 "akamai.com",
                 "aws.amazon.com",
                 "awswaf.com",
+                "perimeterx.com",
+                "hsprotect.net",
+                "shapesecurity.com",
+                "perfdrive.com",
+                "netacea.net",
+                "queue-it.net",
+                "fpjs.io",
+                "fpjscdn.net",
+                "fingerprint.com",
+                "siftscience.com",
+                "sift.com",
+                "forter.com",
+                "riskified.com",
+                "online-metrix.net",
+            }
+        ),
+        # Refusing a meter's script would read past a paywall: the wall must load, be seen
+        # and be reported like any other.
+        "paywalls and subscription meters": frozenset(
+            {
+                "piano.io",
+                "tinypass.com",
+                "cxense.com",
+                "poool.fr",
+                "zephr.com",
+                "pelcro.com",
+                "laterpay.net",
+                "memberful.com",
+                "wallkit.net",
+                "steadyhq.com",
+                "evolok.net",
+                "blueconic.net",
+                "arcpublishing.com",
+                "news.google.com",
             }
         ),
     }
