@@ -373,3 +373,20 @@ async def test_mcp_map_names_the_file_with_every_url(monkeypatch: pytest.MonkeyP
     assert text.startswith("300 URLs, 120 under /docs/ (listed first); the first 120 are listed")
     assert Path(saved).read_text().split() == list(urls) and "- x.xml was cut at a cap." in text
     assert f"{ROOT}docs/49" in text and f"{ROOT}docs/50" not in text  # a sample, not the list
+
+
+async def test_a_plain_text_error_page_is_not_a_sitemap() -> None:
+    seen: list[str] = []
+    io = site({"/sitemap.xml": "Not found", "/sitemap_index.xml": urlset("a")}, seen)
+    assert (await found(io)).urls == (ROOT + "a",)
+    assert seen[-1] == "/sitemap_index.xml"
+
+
+async def test_a_read_waiting_past_its_limit_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sitemaps, "SITEMAP_SECONDS", 0.05)
+    monkeypatch.setattr(sitemaps, "WAIT_MARGIN", 0.05)
+    io = TimedReader({"held.xml": 30.0, "next.xml": 0.0})
+    started = asyncio.get_running_loop().time()
+    result = await found(io)
+    assert result.urls == (ROOT + "next",)
+    assert asyncio.get_running_loop().time() - started < 2

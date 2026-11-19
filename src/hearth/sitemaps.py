@@ -14,6 +14,7 @@ import logging
 import re
 import time
 from collections import deque
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
@@ -32,6 +33,8 @@ DISCOVERY_SECONDS = 45.0
 SITEMAP_SECONDS = 30.0
 # Sitemaps read at once; host admission still decides (two per host at the start of a job).
 CONCURRENCY = 2
+# Past a sitemap's own time limit, the most a read may still take (its headers, its turn).
+WAIT_MARGIN = 3.0
 MAX_URLS = SITEMAP_MAX_URLS
 PATH_DIRS = 3
 INVENTORY_MAX_BYTES = 16 * 1024 * 1024
@@ -145,7 +148,7 @@ async def _drain(run: _Run) -> None:
                 _, _, url = heapq.heappop(run.queue)
                 run.files += 1
                 seconds = max(min(SITEMAP_SECONDS, run.deadline - time.monotonic()), 0.1)
-                read = run.reader.read_sitemap(url, run.root, seconds=seconds)
+                read = _bounded(run.reader.read_sitemap(url, run.root, seconds=seconds), seconds)
                 pending.append((url, asyncio.create_task(read)))
             if not pending:
                 break
@@ -156,6 +159,16 @@ async def _drain(run: _Run) -> None:
             task.cancel()
         await asyncio.gather(*(task for _, task in pending), return_exceptions=True)
     _note_unread(run)
+
+
+async def _bounded(read: Awaitable[SitemapRead | None], seconds: float) -> SitemapRead | None:
+    """A wait for the host's turn (a Retry-After cooldown) must not outlast the deadline."""
+    try:
+        async with asyncio.timeout(seconds + WAIT_MARGIN):
+            return await read
+    except TimeoutError:
+        logger.warning({"operation": "diagnostic", "event": "sitemap_wait_timeout"})
+        return None
 
 
 async def _commit(run: _Run, url: str, read: SitemapRead | None) -> None:
@@ -187,7 +200,9 @@ def _note_unread(run: _Run) -> None:
         reason = f"the cap of {MAX_FILES} sitemap files was reached"
     else:
         reason = f"the {DISCOVERY_SECONDS:g} s limit for sitemaps was reached"
-    run.notes.append(f"{len(run.queue)} sitemaps were not read: {reason}.")
+    count = len(run.queue)
+    what = "1 sitemap was" if count == 1 else f"{count} sitemaps were"
+    run.notes.append(f"{what} not read: {reason}.")
     logger.warning({"operation": "diagnostic", "event": "sitemaps_unread", "count": len(run.queue)})
     run.queue.clear()
 

@@ -229,7 +229,8 @@ class SitemapStream:
             except (ElementTree.ParseError, ValueError, zlib.error) as exc:
                 self._fail(exc)
         kind = self._reader.kind if isinstance(self._reader, _Locs) else "text"
-        if self._reader is None or (self._error and not self._urls):
+        # A body that never parsed, or a text body with no URL (a plain-text error page).
+        if self._reader is None or (not self._urls and (self._error or kind == "text")):
             kind = "none"
         return SitemapRead(
             kind=kind,
