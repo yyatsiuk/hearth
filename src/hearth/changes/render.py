@@ -69,16 +69,15 @@ def _version(value: str) -> str:
 
 def _url(value: str | None) -> str | None:
     """A URL from metadata, shown only when it is a plain http(s) address."""
-    if not value:
+    text = (value or "").strip()
+    try:
+        parts = urlsplit(text)
+        host = parts.hostname
+    except ValueError:  # a malformed address, such as an unclosed IPv6 bracket
         return None
-    parts = urlsplit(value.strip())
-    if (
-        parts.scheme not in {"http", "https"}
-        or not parts.hostname
-        or any(c.isspace() for c in value)
-    ):
+    if parts.scheme not in {"http", "https"} or not host or any(c.isspace() for c in text):
         return None
-    return value.strip()[:200]
+    return text[:200]
 
 
 def _item(release: Release) -> Item:
