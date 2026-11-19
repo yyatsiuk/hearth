@@ -135,6 +135,7 @@ Each row is a decision with the alternative it beat and the evidence.
 | 18 | Video pages read through yt-dlp: metadata, chapters and a timestamped transcript | Honest Chrome, the page's caption track, the transcript panel's private API | YouTube returns empty caption bodies to DevTools-controlled Chrome, even for the player's own token-bearing request (measured 2026-11-16, `content-length: 0`). A video page is useless to an agent without its transcript, so this tier is an explicit, scoped exception to the honesty rule (see `AGENTS.md`). |
 | 19 | A blocked or gone page is answered from an open copy of the same paper (by DOI) or the Internet Archive's copy of the same URL, labelled with what was read and when | Returning the failure; accepting any page that contains the walled page's quoted text | Identity by identifier: matching text was wrong 4 times out of 5 (a conference digest, a proceedings index, the paper a commentary was about). See Copies in section 5. |
 | 20 | Scanned PDF pages read by Apple's Vision framework through PyObjC (MIT), a macOS-only dependency | Tesseract, RapidOCR, a compiled Swift helper | Measured on 2026-11-18 on eight synthetic scans (Helvetica, Times, Courier at 7-11 pt, two columns, 2 degrees of rotation, 100 and 72 dpi with blur): Vision's accurate level read 99.4-100% of characters at 0.13-0.16 s a page; Tesseract 5.5 (already on this Mac through Homebrew) 90.8-99.9% at 0.48-0.72 s; RapidOCR 1.4 (PP-OCRv4) 32-98% with lines out of order and words run together, at 0.74-1.03 s, after a 208 MB install that includes LGPL FFmpeg. Vision needs no model download and adds 31 MB of wheels; PyObjC wheels need no compiler, unlike a Swift helper. See Scanned pages in section 5. |
+| 21 | Refuse requests to a hand-written list of ad and tracker hosts inside the reader's own request interception, on by default | Loading every request; making the hosts unresolvable with a Chrome launch flag; a published blocklist | Ad-heavy pages were the largest cause of slow and timed-out reads. Interception already sees every request, works on proxied routes (where Chrome resolves no names), skips the gate's DNS lookup, exempts the page itself and counts what it refused; a launch flag does none of these. EasyList and Peter Lowe's list are not permissively licensed. See Ad hosts in section 5. |
 
 ### Crawl scheduling
 
@@ -948,6 +949,213 @@ relay yet, and a pin must never fall back to direct.
   peak Chrome process-tree RSS for four contexts and 3712 MiB for eight on a 36 GiB
   machine; shared pages may be counted more than once by summed RSS. Per-host caps
   still bound each site independently of this browser-wide ceiling.
+
+### Ad hosts
+
+`[ad_blocking] enabled = true` (the default): a page's requests to a listed ad or tracker
+host, or to any subdomain of one, are refused inside the reader's own Chrome before they
+leave it. `engine/ad_hosts.py`; the list is `engine/ad_hosts.txt`. `enabled = false` loads
+every request, as before.
+
+**Why.** Pages loaded with advertising were the largest cause of slow and timed-out reads
+(measured 2026-11-19, in-process engine, real hidden Chrome). A famousbirthdays.com profile
+read alone took 13.0 s for 283 words (scroll pass 5.0 s, DOM snapshot 6.9 s) and the same
+person's onthisday.com page did not finish in 30 s, against 0.9 s for a Wikipedia article.
+Those two with three Wikipedia pages took 29.5 s together; each Wikipedia page took 5 to 25 s, Chrome's GPU
+process ran at about 190% CPU and the renderer processes grew past 80 (ad frames).
+With about 80 common ad and tracker hosts made unresolvable for that Chrome (a throwaway
+launch flag), the two read in 1.3 s and 2.2 s with the same words and the five together in
+7.2 s. In one day of the owner's use, 26 of 321 browser reads timed out, 28.5% of all read
+time. On 80 of the public pages that had timed out or taken over 10 s, hearth recorded
+56,093 requests, 52,761 of them to other sites than the page's own; 46,400 (83% of all)
+went to hosts this list now names.
+
+**How.** The reader already intercepts every request twice to admit it: through
+Playwright's context route and through the DevTools Fetch handler it installs on the page
+and on every out-of-process frame and worker (`engine/browser_fetch.py`). A request to a
+listed host is refused (`BlockedByClient`) by whichever of the two sees it first, before
+host admission, so the gate spends no DNS lookup or pacing slot on it; a WebSocket to a
+listed host is closed the same way. The check is a set lookup per label of the host name
+(about 0.6 microseconds a request), so a page that asks no listed host pays nothing it can
+measure. Chrome's own launch flags were the alternative (`--host-resolver-rules`, which is
+how the experiment above made the hosts unresolvable) and were not used: on a proxied route
+Chrome hands host names to the relay instead of resolving them, so the flag would block
+nothing there;
+every ad request would still pass both interception layers and the gate's own DNS lookup
+before Chrome's resolver failed it; the page itself could not be exempted and nothing could
+be counted; and Chrome is kept between reads (Browser tier above), so the switch would need
+a relaunch. No launch argument changed.
+
+- **The page itself is never refused.** The main document is exempt, through redirects. A
+  page that is itself on a listed site (an ad company's own web pages) also loads that
+  site's own hosts, which there are its scripts and styles, not a third party's ads; the
+  site follows the main document, so a click-tracking URL that redirects to an article
+  does not exempt the tracker on the article.
+- **Where.** The ordinary reader on the direct and proxied routes, the browser half of
+  HTTP-first comparisons and spot checks, the adapters' browser reads, and the recovery
+  browser's own network guard (`browser_recovery/guard.py`). Not the person's own Chrome
+  (a connected read goes through the extension, which hearth does not intercept), not the
+  window `hearth unlock` opens (hearth does not drive it), and not plain HTTP reads, which
+  load no subresources.
+- **What the caller sees.** `meta.blocked_requests`, the number refused, on a read that
+  refused any, and `meta.ad_block_notice` on a page read again with its ads (below); no
+  header line and no warning. No field was added to `Document`.
+
+**The list** (329 hosts in 14 groups) is ours, written by hand: from the requests recorded
+on those 80 pages, counted per registrable domain and classified one at a time from the top, plus
+well-known ad and analytics hosts. EasyList and Peter Lowe's list were not used: they are
+not permissively licensed (AGENTS.md rule 6). Its groups: Google ad serving and
+measurement; Google and Microsoft analytics tags; Amazon advertising; ad exchanges and
+supply-side platforms; header-bidding wrappers and prebid servers; demand-side platforms,
+retargeting and ad servers; native ads and sponsored recommendation widgets; ad-supported
+video players and outstream video ad units; ad quality and verification; ad-block
+detection and ad recovery; identity, cookie matching and audience data; audience
+measurement and analytics; social networks' ad pixels; behavioural marketing overlays. On
+the 80 recorded pages the list covers 87.9% of the requests to other sites; what is left
+is mostly what must never be listed.
+
+**Never listed** (`ad_hosts.NEVER_LISTED`; a unit test fails when an entry is one of these
+names, a subdomain or a parent of one, a duplicate, or a subdomain of another entry):
+
+| Group | Why it must load |
+|---|---|
+| Content delivery and asset hosts (CloudFront, Akamai, Fastly, jsDelivr, unpkg, cdnjs, gstatic, Google Fonts and Ajax, Cloudflare) | Pages serve their own scripts, styles and images from them |
+| Comment and discussion widgets (Disqus, utterances, giscus, Coral, Viafoura, OpenWeb, Facebook comments) | Forum and comment text is content; `ssp.disqus.com` (Disqus ads) is left alone for that reason |
+| Video and audio embeds (YouTube, Vimeo, Wistia, Brightcove, JW Player, podcasts) | The transcript and the player are the content |
+| Social post embeds (X, Instagram, TikTok, LinkedIn, Reddit, Pinterest widgets) | An embedded post is quoted content |
+| Maps | A map is content |
+| Code sandboxes and embedded code (CodePen, JSFiddle, CodeSandbox, StackBlitz, gists) | Code is content |
+| Login and payment providers | A login wall must stay recognisable, and checkouts must not break |
+| Consent managers (OneTrust, Cookiebot, TrustArc, Didomi, Sourcepoint, Funding Choices, InMobi Choice, LiveRamp) | A page can hold its text until consent; hearth must see the consent wall to report it |
+| Bot checks and challenges (reCAPTCHA, hCaptcha, Turnstile, DataDome, PerimeterX, Arkose, AWS WAF) | hearth must still see and report a challenge; refusing its script could leave a blank page that reads as thin instead |
+
+Some hosts were left out on purpose. `googletagmanager.com` loads analytics tags, but a
+site that kept Google Optimize's anti-flicker snippet hides the whole page (`opacity: 0`)
+until the tag manager answers or a 4 s timer fires, and a read that finishes sooner would
+capture a page with nothing visible. `imasdk.googleapis.com` (video ad SDK) could stall a
+content player that waits for it. Tag managers (`adobedtm.com`, Tealium) and A/B testing
+tools (Optimizely, VWO) can hide a page while they load for the same reason. A company
+domain that is also a documentation or content site (`segment.com`, `amplitude.com`,
+`mixpanel.com`) is listed only by its collection hosts, when at all.
+
+**A wall caused by blocking.** Some sites answer refused ads by asking for them back. The 80
+pages the list was built from were read again with blocking, and three did: tvtropes.org
+withheld its text and showed "please allow ads" instead (36 words, `ok` with `thin_content`,
+against 2,576 words read without blocking); soaps.sheknows.com and wordplays.com kept their
+text and added a request to turn the ad blocker off. Of the HTML eval cases read with
+blocking, one did the same (`news-techcrunch-k8s`, a "Support us by disabling your adblocker"
+box under the article); none of the 60 measured pages did.
+
+Such a reading is a wall, not the page, so it is never the reply. When a reading that refused
+requests is `ok` and its text asks for its ads back (`engine/ad_notice.py`: "using / disabling
+/ turn off ... ad blocker", "ad blockers prevent ...", "allow ads"), the page is read once more
+with every request loaded, within the same deadline, and that reading is the reply, with
+`meta.ad_block_notice = "read again with ads"`. Reporting the page as blocked was the
+alternative and was not chosen: each of the four reads in full with its ads, and a page that
+does not finish in time is still answered by the plain-HTTP rescue. Measured with the fallback:
+tvtropes.org 2,532 words in 3.7 s and 5.4 s for both readings together, wordplays.com 978 and
+958 words in 21.0 s and 23.4 s, soaps.sheknows.com 628 words in 15.4 s once and the rescue's
+plain reading (606 words, 29.6 s) once; `news-techcrunch-k8s` 1,209 words, recall and
+structure 1.0, in 23.1 s, against 4.8 s for the blocked reading with the box and 19.2 s
+without blocking in the comparison below. So a notice costs a second read. The browser
+recovery tier does not read twice: a recovery reading with such a notice counts as a failed
+recovery and the original challenge stands. Not covered: a site that hides its text without
+saying why, and memory between reads (the next read of such a site is refused its ads again
+and pays the second read again).
+
+**Measured** (2026-11-19, in-process engine with the default settings, real hidden Chrome,
+a fresh hearth home per arm, `timeout_s=30`, `fresh=true`; load average 6-13 from other
+work). 60 pages drawn at random (fixed seed) from 217 public pages, one per host, that had
+timed out or taken over 10 s in the owner's use, none of them among the 80 the list was
+built from. Each page was read with blocking off and on, the arms alternating every ten
+pages; first one page at a time, then five at once.
+
+| 60 pages | One at a time, off | One at a time, on | Five at once, off | Five at once, on |
+|---|---|---|---|---|
+| Read `ok` in the browser | 51 | 54 | 32 | 55 |
+| Rescued over plain HTTP (Chrome ran out of time) | 3 | 0 | 15 | 0 |
+| Timed out | 1 | 0 | 7 | 0 |
+| `ok` but thin (no refused request on any of them) | 1 | 2 | 3 | 1 |
+| Gone, answered from an archived copy / `not_found` | 1 / 0 | 1 / 0 | 0 / 1 | 1 / 0 |
+| Cloudflare challenge reported as `blocked` | 1 | 1 | 0 (timed out) | 1 |
+| Error (a host that no longer resolves; a page that navigated during capture) | 2 | 2 | 2 | 2 |
+| Time per read, median | 5.9 s | 3.3 s | 22.2 s | 7.5 s |
+| Time per read, 90th percentile | 21.3 s | 6.9 s | 30.1 s | 18.3 s |
+| All reads together | 546 s | 253 s | 1,232 s | 536 s |
+| Time per group of five, median (max) | | | 29.9 s (32.9) | 11.0 s (25.3) |
+| Requests refused: pages with any, total, per page median / p90 / max | | 44, 1,094, 4 / 80 / 229 | | 44, 1,069, 4 / 86 / 107 |
+
+Words, one at a time, on the 56 pages `ok` in both arms: 108,900 off, 108,757 on (-0.13%).
+Five at once the off arm's words are mostly plain-HTTP readings, so they do not compare.
+Every page whose words fell by 3% or more, or whose status got worse, was read side by side:
+
+- What blocking removed was advertising: Google and admaster text ads on a blog
+  (mikegravel.org, 1,364 to 1,295 words), Outbrain's sponsored links on a news article
+  (deseret.com), a video ad player's caption on a Fandom wiki.
+- On deseret.com three "Related" boxes linking to the site's own stories also went, in all 4
+  blocked reads: they are in the markup and visible in the blocked reads' snapshots, and the
+  distiller dropped them; the one browser read without blocking kept them. In 3 of the 4 the
+  page's own invisible Cloudflare Turnstile frame (a never-listed host, not refused) showed
+  "Verification failed" in the text; in the unblocked browser read it did not. Neither cause
+  was established; the article is whole in every read.
+- On timesofindia.com the read without blocking returned a sponsored travel article ("produced
+  on behalf of Dubai Tourism"), not the requested story; the blocked read returned the story.
+- The rest varied by read, not by arm: a Globe and Mail promotion that rotates, and pages
+  with no refused request (dailymail.com, tubitv.com, versio.io, pubmed, bachcare.co.nz).
+  Five at once, the "worse" word counts compare a rescued plain-HTTP reading with a browser
+  reading (1news.co.nz 1,452 against 382 words; read one at a time, both arms gave 382).
+
+No page read worse because of blocking. 21 pages that timed out or needed the plain-HTTP
+rescue without blocking read in Chrome with it (all 21 five at once; 4 of them one at a time
+too).
+
+**Eval cases** (2026-11-19, `hearth eval run --live` over the 111 HTML cases, blocking off and
+on alternating every ten cases, a hearth home per arm, run before the ad-block notice
+fallback existed; of the blocked outputs, only `news-techcrunch-k8s` holds a notice). 42 cases
+refused at least one request, 355 in all, up to 52 on one page.
+
+| Category | Cases | Recall off / on | Structure off / on | Words off / on | Read time, median, off / on |
+|---|---|---|---|---|---|
+| article | 17 | 1.000 / 1.000 | 1.000 / 1.000 | 63,689 / 63,677 | 2.65 / 1.90 s |
+| code | 7 | 0.857 / 1.000 | 0.829 / 0.971 | 8,267 / 8,999 | 1.39 / 2.15 s |
+| docs | 18 | 1.000 / 1.000 | 1.000 / 1.000 | 51,521 / 51,521 | 2.15 / 1.99 s |
+| error | 10 | 1.000 / 1.000 | 1.000 / 1.000 | 0 / 0 | 1.09 / 1.22 s |
+| forum | 10 | 0.800 / 1.000 | 1.000 / 1.000 | 45,174 / 76,561 | 3.75 / 3.03 s |
+| i18n | 8 | 1.000 / 0.875 | 1.000 / 0.875 | 26,155 / 22,876 | 1.56 / 1.33 s |
+| long | 5 | 1.000 / 1.000 | 1.000 / 1.000 | 116,014 / 116,014 | 3.01 / 3.22 s |
+| math | 4 | 1.000 / 1.000 | 1.000 / 1.000 | 36,693 / 36,693 | 2.81 / 3.63 s |
+| news | 7 | 1.000 / 1.000 | 1.000 / 1.000 | 14,556 / 16,117 | 10.37 / 4.39 s |
+| paper | 5 | 0.800 / 0.800 | 0.800 / 0.800 | 22,131 / 22,131 | 5.08 / 5.01 s |
+| protected | 7 | 1.000 / 1.000 | 1.000 / 1.000 | 1,174 / 1,174 | 2.87 / 2.88 s |
+| spa | 5 | 0.840 / 0.840 | 0.867 / 0.867 | 6,030 / 6,050 | 2.21 / 2.70 s |
+| table | 4 | 1.000 / 1.000 | 1.000 / 1.000 | 28,489 / 28,489 | 2.14 / 2.50 s |
+| wall | 4 | 1.000 / 1.000 | 1.000 / 1.000 | 0 / 0 | 2.94 / 2.42 s |
+
+- Every protected and wall case kept its status and kind: DataDome three times, a Cloudflare
+  challenge, a generic WAF check, an HTTP 403 and four login walls.
+- One case lost recall: `i18n-zh-csdn-distlock` read `ok` without blocking and `error` (HTTP
+  521) with it. 521 is CSDN's own check page. Read again, it gave 521 on 7 of 8 reads with
+  blocking and 2 of 4 without, and no request was refused on any 521 reading with blocking (the
+  check page asks no listed host), so blocking does not decide it.
+- The code and forum gains are three site-API reads that failed in the arm without blocking
+  (a GitLab README, two Stack Overflow questions).
+- No case lost more than 2% of its words. Four gained: the Verge's read without blocking
+  stopped at its metered paywall, TechCrunch's scroll pass pulled in the next two stories,
+  NPR kept a donation box, and on Blind (`forum-blind-sd-tips`) the sidebar's "Hot" and "Most
+  Read" lists, which start near the top of the page with blocking and lower down without it,
+  were kept as content: two anti-needles. Read twice more each way, both blocked reads kept them and
+  the one unblocked read that finished in time did not.
+- Read time per case, median 2.40 s without blocking and 2.22 s with it; on the 92 cases read
+  in the browser in both arms, the 90th percentile 10.8 s and 5.8 s; all 111 together 459 s
+  and 349 s.
+
+**Processes and CPU**, sampled with `ps` every half second over each group of five (`%CPU`
+is macOS's decaying average): renderer processes at the peak, median over the 12 groups, 77
+without blocking (21 to 143) and 21.5 with it (16 to 32); the GPU process's peak was the same
+in both (267% and 266%), but its CPU time per group fell from 38 s to 13.5 s (median of mean
+`%CPU` times the group's wall time), and all of hearth's Chrome processes together from 129 s
+to 43 s. The first group: 76 renderers and a 271% GPU peak over 24.5 s without blocking, 22
+and 277% over 11.0 s with it.
 
 ### Unlock and passes
 
