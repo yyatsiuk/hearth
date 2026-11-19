@@ -80,7 +80,8 @@ extraction offline in seconds.
 - `batch_scrape` — several URLs in one call, optionally written to files.
 - `search` — web search with optional scrape of the top results.
 - `batch_search` — 1–10 independent queries with shared options and ordered results.
-- `map` — list a site's URLs (sitemaps plus links on the start page).
+- `map` — list a site's URLs (sitemaps, gzip and text included, a path's own sitemap, a
+  Sphinx inventory, plus links on the start page), the asked path's first.
 - `crawl` — breadth-first crawl of one site into a directory of Markdown files.
 - Parallel crawl workers with deterministic discovery ordering and a shared adaptive
   host throttle for crawl and batch jobs.
@@ -164,6 +165,101 @@ server arrival times, independently of scheduler timestamps.
 Font/media blocking was tested across all 129 eval cases and did not meet the
 no-category-loss condition (one forum timeout in the filtered run). It remains a
 benchmark-only experiment; production downloads fonts, media and images normally.
+
+### Map and sitemaps
+
+`map` reads the start page (its links), then the site's sitemaps (`sitemaps.py`), and lists
+the URLs under the asked directory first (`/3/index.html` asks for `/3/`; when the start
+page redirects inside it, as prometheus.io's `/docs/` does, the asked directory stays).
+Steps 2 and 3 run only when the steps before found no page under the asked directory other
+than the start page itself:
+
+1. `Sitemap:` lines in robots.txt (any case) and `/sitemap.xml`; `/sitemap_index.xml` only
+   when no sitemap answered. An index's children that share a word with the asked path are
+   read first (MDN's `/sitemaps/en-us/sitemap.xml.gz` for `/en-US/docs/Web/`; redis.io's
+   `/docs/latest/sitemap.xml`, the last of 26 children, for `/docs/latest/`).
+2. `sitemap.xml` in the asked path's directories, deepest first, at most three
+   (docs.astral.sh has none at the root and one at `/uv/`).
+3. A Sphinx inventory, `objects.inv`, in the same directories. Sphinx writes it next to every
+   site it builds; its `std:doc` entries name every page. docs.python.org's sitemap lists seven
+   version home pages; `/3/objects.inv` (168 KB, one request) names 553 pages.
+
+When all three find nothing under the path, the reply says so and that the URLs under it come
+from the start page's links (doc.rust-lang.org: its `sitemap.txt` lists only `/stable/`,
+`/beta/` and `/nightly/`).
+
+A sitemap is read as a stream: each wire chunk passes through at most two gzip layers (a
+`Content-Encoding: gzip` transfer and a gzip file, either or both) into a pull parser or a
+line reader, and only `<loc>` values directly inside `<url>` or `<sitemap>` are kept. For
+sitemap requests only, the bounded transport asks for and passes through gzip, still
+compressed; every other encoding is still refused, and robots.txt and pages still get
+`identity`. A DTD or entity declaration, also one split across two chunks, ends the read.
+
+| Limit | Value | Why |
+|---|---|---|
+| Wire bytes, one sitemap | 50 MB | The protocol's largest uncompressed sitemap |
+| Decompressed bytes, each gzip layer and the parsed text | 50 MB | The same; a gzip bomb stops here with at most this much inflated (`zlib` `max_length`) |
+| URLs, one sitemap and the whole map | 50,000 | The protocol's largest sitemap; `map`'s largest `limit` |
+| Time, one sitemap | 30 s | A slow sitemap must not take the others' time |
+| Sitemap files a map reads, 404s included | 50 | redis.io's index names 26, Kubernetes' 17 |
+| Time, all discovery | 45 s | The client gives a map call 130 s; the start page read takes up to 30 |
+| Sitemaps read at once | 2 | Host admission still decides; with the 1 s default spacing this helps when one sitemap is slow (Django's English sitemap took 11 s) |
+| Directories probed (steps 2 and 3) | 3 | The asked path's own and two parents |
+| Sphinx inventory, decompressed | 16 MB | docs.python.org's is 1.4 MB |
+
+A read that reaches a limit keeps what it read, and the reply lists it under "Discovery
+notes" (`<url> was cut at the size cap of 50 MB; its first N URLs are kept`, `N sitemaps
+were not read: ...`), and so does a sitemap named by robots.txt or an index that answers
+anything but 200, 404 or 410 (`<url> could not be read: HTTP 503`). Every request still
+goes through host admission and pacing, stays on the site and follows at most five
+redirects.
+
+Lists over 100 URLs come back as a summary with a 50-URL sample, and the CLI and the MCP tool
+write every listed URL to `~/.hearth/out/map-<host>-<hash>.txt` and name it (or to
+`save_to`). The counts and notes travel in a new model, `MapReport`, from a new endpoint,
+`/v1/map/report`; `/v1/map` still returns the bare list for sessions started before.
+
+A link walk inside `map` was not built. On docs.python.org a depth-1 walk from `/3/` (the
+crawl measured it: 24 page reads, 15.7 s) reached 529 of the inventory's 553 pages; the
+inventory takes one request. A site with neither a useful sitemap nor an inventory is what
+`crawl` is for, and it already walks links with a depth and a page cap.
+
+Measured 2026-11-19, `hearth map <url> --limit 50000`, one `HEARTH_HOME`, two runs on main
+and two on this design. The URL count under the documentation path is in brackets. Times
+include the start-page read in Chrome, whose run-to-run noise is several seconds.
+
+| Site, path | URLs before | URLs after | Seconds before | Seconds after |
+|---|---|---|---|---|
+| developer.mozilla.org `/en-US/docs/Web/` (`/en-US/docs/`) | 116 (89) | 50,000 (14,755) | 24.2, 16.7 | 15.2, 14.8 |
+| www.postgresql.org `/docs/current/` | 146 (106) | 29,678 (1,153) | 9.4, 5.2 | 6.1, 5.2 |
+| doc.rust-lang.org `/std/` | 251 (232) | 254 (232) | 8.2, 5.3 | 6.4, 6.5 |
+| docs.astral.sh `/uv/` | 84 (84) | 84 (84) | 5.2, 3.5 | 5.9, 5.8 |
+| redis.io `/docs/latest/` | 2,425 (46) | 9,583 (6,873) | 32.9, 27.6 | 35.0, 34.7 |
+| docs.python.org `/3/` | 45 (24) | 579 (558) | 6.3, 5.3 | 4.7, 5.7 |
+| kubernetes.io `/docs/` | 6,995 (1,065) | 6,995 (1,065) | 29.0, 24.9 | 24.7, 23.6 |
+| docs.docker.com `/` | 2,355 | 2,355 | 8.7, 4.1 | 2.8, 3.8 |
+| fastapi.tiangolo.com `/` | 166 | 166 | 10.7, 6.3 | 2.8, 4.4 |
+| docs.pydantic.dev `/latest/` (`/docs/validation/` after the redirect) | 2,370 (1,215) | 2,370 (1,215) | 8.6, 6.4 | 4.3, 5.0 |
+| docs.djangoproject.com `/en/stable/` (`/en/`) | 32,898 (11,252) | 32,898 (11,252) | 26.3, 41.7 | 20.4, 18.9 |
+| docs.gitlab.com `/` | 7,483 | 7,485 | 10.9, 7.9 | 5.1, 6.0 |
+| developer.hashicorp.com `/terraform/docs` (`/terraform/`) | 7,116 (1,901) | 840 (232), 7,116 (1,901) | 12.2, 9.3 | 12.0, 5.0 |
+| prometheus.io `/docs/` | 244 (177) | 244 (177) | 9.3, 3.6 | 3.5, 3.1 |
+
+In the first run after, developer.hashicorp.com's `server-sitemap.xml` (7,145 URLs) did not
+answer 200 and only its other sitemap was read; main drops such a sitemap silently too, and
+the reply now names it (`<url> could not be read: HTTP <status>`). The second run read it.
+docs.astral.sh was listed before too: its start page links every `/uv/` page, and the
+sitemap at `/uv/` names the same 84. redis.io stays slow because its 28 sitemaps wait for
+the host's 1 s spacing between single requests. MDN stops at 50,000 URLs, English first.
+
+Discovery alone (no browser; main's sitemap code and this design's, alternately, on the same
+roots, one run each) took on main and on this design: Kubernetes 24.2 and 22.2 s, Django
+(`/en/stable/`) 30.4 and 39.2 s, redis.io 26.5 and 34.1 s, docs.docker.com 2.8 and 1.4 s,
+fastapi 2.8 and 1.4 s, pydantic 5.6 and 2.4 s, GitLab 5.1 and 4.3 s, HashiCorp 5.9 and 3.7 s,
+Prometheus 2.6 and 1.3 s. The two slower ones read more: Django's `/en/stable/` is listed by
+no sitemap, so the path probes and `/en/stable/objects.inv` (680 pages) ran; redis.io's
+`/docs/latest/sitemap.xml` (6,868 URLs) was not read on main. Not asking `/sitemap_index.xml`
+when `/sitemap.xml` answered saves one request a site.
 
 ### Commercial fallback
 
@@ -1869,7 +1965,7 @@ note = "Use the dedicated tool for this site."
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
-| `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
+| `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to `save_to` |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
 | `crawl_status` | `job_id` | Progress or the final index |
 | `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
@@ -2419,7 +2515,8 @@ doc.rust-lang.org lists its pages in a text sitemap (`sitemap.txt`), which the X
 rejects; docs.python.org's sitemap lists only the version home pages; docs.astral.sh has no
 root sitemap, only one per project (`/uv/sitemap.xml`); and redis.io's sitemap index names
 eleven sitemaps (pages, blog, videos and others), and `map` found 46 documentation URLs
-there and on the start page.
+there and on the start page. Section 4, Map and sitemaps, has what changed and the
+measurements after it (2026-11-19).
 
 ### Mac installation
 
@@ -2521,7 +2618,10 @@ src/hearth/
   cache.py             SQLite cache
   search/              SearXNG client, query routing, fusion, the learned ranker
                        (features, trees, ranker.json) and deep-search reads
-  crawl.py             map and crawl
+  crawl.py             crawl
+  site_map.py          map; sitemaps.py discovery, sitemap_parse.py streaming parser,
+                       site_reader.py bounded robots and sitemap reads,
+                       sphinx_inventory.py objects.inv pages
   output.py            budgets, paging, rendering for agents, save_to
   daemon/              app, lifecycle, client
   passes.py            the pass store (cookies kept after a passed check)

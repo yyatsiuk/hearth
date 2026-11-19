@@ -47,11 +47,12 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
-from hearth.models import CrawlResult, Document, SearchResponse
+from hearth.models import CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, preflight_output, save_section
 from hearth.policy import PolicyGate
 from hearth.search import SearxngClient
 from hearth.search.budget import bound_batch_response
+from hearth.site_map import map_report
 from hearth.stats import UsageStats, collect_stats
 
 
@@ -360,5 +361,12 @@ def _register_reads(app: FastAPI, service: Service) -> None:
     async def site_map(body: MapRequest, request: Request) -> tuple[str, ...]:
         request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
         return await map_site(
+            service.engine, body.url, body.search, body.limit, reader=service.reader
+        )
+
+    @app.post("/v1/map/report")
+    async def site_map_report(body: MapRequest, request: Request) -> MapReport:
+        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
+        return await map_report(
             service.engine, body.url, body.search, body.limit, reader=service.reader
         )
