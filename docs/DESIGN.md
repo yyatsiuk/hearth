@@ -1803,6 +1803,9 @@ GitHub releases, never from third-party changelog sites.
   not used. Notes keep the project's Markdown without HTML comments and GitHub's generated
   "New Contributors" credits. A project without GitHub releases is reported as such, with
   its changelog link when the metadata has one.
+- **Order.** Newest day first; releases of one day by version, highest first: react
+  published 19.3.1 and the backports 19.0.9, 19.2.9 and 19.1.10 within eight minutes on
+  2026-10-14, and the newest release, whose notes are kept first, is then 19.3.1.
 - **Pre-releases and yanked versions** are left out and counted, unless the current
   version is itself a pre-release. A GitHub release counts as a pre-release when it is
   flagged or its tag says so (`-beta.1`, `rc1`): maintainers publish some without the flag.
@@ -1814,7 +1817,8 @@ GitHub releases, never from third-party changelog sites.
   other release, major and minor releases before patches; the rest of the newest release;
   then the other releases' blocks in the same order. A release that lost blocks ends with
   a marker naming its full notes, the reply says how many releases were cut, and when even
-  the version list does not fit, the oldest versions are summarised as one dated range.
+  the version list does not fit (it may take 60% of the room, less the newest release's
+  first block), the oldest versions are summarised as one dated range.
   The words are `breaking`, `breaks`, `incompatib…`, `deprecat…`, `removed`, `removal`,
   `drop` or `remove … support`, `no longer` and `end of life`. The imperative "remove" is
   not one: in vite's and fastapi's notes it named internal clean-ups.
