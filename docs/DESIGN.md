@@ -1001,7 +1001,7 @@ a relaunch. No launch argument changed.
   refused any, and `meta.ad_block_notice` on a page read again with its ads (below); no
   header line and no warning. No field was added to `Document`.
 
-**The list** (329 hosts in 14 groups) is ours, written by hand: from the requests recorded
+**The list** (334 hosts in 14 groups) is ours, written by hand: from the requests recorded
 on those 80 pages, counted per registrable domain and classified one at a time from the top, plus
 well-known ad and analytics hosts. EasyList and Peter Lowe's list were not used: they are
 not permissively licensed (AGENTS.md rule 6). Its groups: Google ad serving and
@@ -1013,6 +1013,12 @@ detection and ad recovery; identity, cookie matching and audience data; audience
 measurement and analytics; social networks' ad pixels; behavioural marketing overlays. On
 the 80 recorded pages the list covers 87.9% of the requests to other sites; what is left
 is mostly what must never be listed.
+Five hosts were added the same day from twelve result pages that still ran out of a 6 s
+limit when read five at once with blocking on: a Taboola content host (its name resolves to
+Taboola's), three exchanges (one named in Prebid's bidder documentation, one by its own
+site, one by its `prebid` and `dsp-service` hosts) and a sponsored-listings widget. One busy
+domain on those pages (137 requests on one page) was left out because nothing confirmed
+what it is.
 
 **Never listed** (`ad_hosts.NEVER_LISTED`; a unit test fails when an entry is one of these
 names, a subdomain or a parent of one, a duplicate, or a subdomain of another entry):
