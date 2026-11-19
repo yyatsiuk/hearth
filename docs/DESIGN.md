@@ -2551,6 +2551,9 @@ stops taking weak matches. Sources appear in order of their strongest selected e
 Within a source, passages stay in page order, with heading paths, table labels and markers
 for skipped words. Ordinary prose links show their labels. Each source provides its URL,
 read method (including first-party API), and publication and update dates when supplied.
+A chosen paragraph that opens by referring back ("As a result", "However", "This means" and
+a few more connectives) is offered with the paragraph before it in the same section; without
+room for both it is shown alone (Small replies, below).
 
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
@@ -2659,6 +2662,47 @@ root sitemap, only one per project (`/uv/sitemap.xml`); and redis.io's sitemap i
 eleven sitemaps (pages, blog, videos and others), and `map` found 46 documentation URLs
 there and on the start page. Section 4, Map and sitemaps, has what changed and the
 measurements after it (2026-11-19).
+
+**Small replies: back-references and meaning-based scoring** (measured 2026-11-19, offline
+on the stored inputs of the three scorers: general `seen` 100 and `accept2` 59, site `dev` 24
+and `held` 24, fresh `captures` 60, `captures2` 45 and `captures3` 23). Answers in the pages
+read were still lost between 8,000 and 2,000 characters: 8 of 59 general and 5 of 24 held-out
+site answers. Two changes were tried as prototypes through the scorers' `--pack` hook, tuned
+on the development sets only, then run once on the held-out sets as fixed in advance.
+
+*Back-references (adopted).* A held-out site miss showed "As a result, when a pipeline ...
+detects a vulnerability" without the paragraph before it, which held the cause. The rule
+above tries such a paragraph together with its predecessor. It fires rarely: it changed 3 of
+687 development replies and no development answer. Held out, site questions 17 / 19 / 21 at
+2,000 / 4,000 / 8,000 characters against 16 / 18 / 21; general and fresh unchanged. Since the
+rule was written from a held-out miss, that gain is not independent evidence. No measurable
+time.
+
+*Meaning-based scoring (not adopted).* Each offer's text (heading path and blocks) and the
+question were embedded and the cosine similarity combined with today's score. Multiplying by
+the similarity, or fusing ranks, lost answers on every development set: similarity demotes
+table rows, short leads and engine snippets, which today's scoring rightly favours. The least
+harmful form only promotes: `score × exp(0.5 · max(0, z − 1))`, z the similarity standardised
+over the call's offers. Held out (today: general 48 / 54 / 56, site 16 / 18 / 21, fresh
+20 / 21 / 21):
+
+| Scoring | General `accept2` | Site `held` | Fresh `captures3` | At 2,000, all three | Median added per call |
+|---|---|---|---|---|---|
+| Static embeddings (`potion-retrieval-32M`, 129 MB), every offer | 48 / 54 / 54 | 17 / 19 / 20 | 19 / 21 / 21 | ±0 | 3 ms |
+| `bge-small-en-v1.5` (int8), the 40 best offers | 49 / 53 / 55 | 16 / 19 / 20 | 19 / 20 / 20 | ±0 | 225 ms |
+| The same plus back-references | 49 / 53 / 55 | 17 / 20 / 20 | 19 / 20 / 20 | +1 | 245 ms |
+| `bge-small-en-v1.5` (int8), every offer | 50 / 53 / 54 | 19 / 19 / 20 | 21 / 21 / 21 | +6 | 689 ms (p90 1.9 s) |
+
+The bar for building it in was 3 more answers at 2,000 characters over the three sets, no set
+down by more than one at any size, and at most 300 ms added at the median. Only the encoder
+over every offer gained at 2,000, and it lost two general answers at 8,000 and added 0.69 s
+a call at the median (four threads, on a machine shared with other jobs; unquantized 0.7 s
+with four threads and 1.5 s with two in the development runs; 100 to 250 offers a call). Over
+the 40 best offers it fits the time and gains nothing. Dynamic int8 quantization also makes a
+passage's vector depend on the other passages in its batch (cosine 0.996 to its vector
+alone), which changed one development answer between two runs. Loading in a fresh process
+costs little (static: 30 ms import, 50 ms load; encoder: 50 to 90 ms import, 80 to 170 ms
+load; warm file cache); the cost is encoding every passage of every page.
 
 **Reading the pages** (`/v1/evidence-read`, `read_set.py`, `engine/http_first/stand_in.py`;
 2026-11-19). The client used to compose the reads from existing calls: each page its own
