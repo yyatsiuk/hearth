@@ -1,9 +1,10 @@
 """Task-local job identity inherited by all of a job's outgoing requests."""
 
+from asyncio import Future
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Literal
+from typing import Any, Literal, Protocol
 
 Job = Literal["scrape", "batch", "crawl", "eval"]
 current_job: ContextVar[Job] = ContextVar("hearth_job", default="scrape")
@@ -61,3 +62,36 @@ def glance() -> Iterator[None]:
         yield
     finally:
         glancing.reset(token)
+
+
+# True for a request that starts before others queued for the same host: an evidence call's
+# plain request, asked beside renders of the same host that each hold one of its slots for
+# seconds (engine/http_first/stand_in.py). The host's limits and spacing still apply.
+urgent: ContextVar[bool] = ContextVar("hearth_urgent", default=False)
+
+
+class StandIn(Protocol):
+    """One page of an `evidence` call's reads (read_set.py), as the page's read sees it.
+
+    The page is asked over plain HTTP at once beside its glance render. A plain reading that
+    passed the checks is offered; it answers for the page when the preference window has
+    passed and the render is not back (`needed`).
+    """
+
+    @property
+    def deadline(self) -> float:
+        """The call's end on the event loop's clock; the page's reads end with it."""
+        ...
+
+    def offer(self, final_url: str) -> None:
+        """A passing plain reading of the page is in hand; it landed on `final_url`."""
+
+    async def needed(self) -> None:
+        """Returns when a passing plain reading may stand in for the render."""
+
+    def track(self, work: Future[Any]) -> None:
+        """Work of this page given up and still ending (a render closing its page)."""
+
+
+# Set for each page read of one `evidence` call (read_set.py); None for every other read.
+standing_in: ContextVar[StandIn | None] = ContextVar("hearth_standing_in", default=None)

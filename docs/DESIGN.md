@@ -1962,7 +1962,10 @@ note = "Use the dedicated tool for this site."
   a host capped at one request never ramps above one. Their effective bulk limits
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
-  timeout.
+  timeout, except in an `evidence` call, whose reads end on the wall clock.
+- A request marked urgent (an `evidence` call's plain request beside a render; section 10,
+  Evidence for a question) starts before requests queued for the same host that are not.
+  Concurrency and spacing still apply to it; it only goes first in the queue.
 - Site-specific rules are user config, not repo defaults.
 - Fallback is a retry and cannot relax machine policy. Its unconditional public-address
   guard applies even when `allow_private_hosts` permits ordinary fixture reads.
@@ -1986,7 +1989,7 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The pages are read for at most `wait_s` in all, and a result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to `save_to` |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
@@ -2213,6 +2216,11 @@ GitHub releases, never from third-party changelog sites.
   With both changes, alternating the old and new code under the same load (two runs
   each, load average 40-53), probes over a second fell from 13 of 150 per run (longest
   2.5 and 3.4 s) to none (longest 0.68 and 0.48 s).
+- `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
+  from when the request arrived, and is the one request that watches its connection: when
+  the caller goes away, its reads are cancelled (section 10, Evidence for a question). Other
+  requests run to the end after their caller leaves; a finished read is cached and answers
+  the caller's retry.
 - Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl`, rotated at 10 MB,
   three files kept: host, tier, status, block kind, milliseconds, words, cache hit.
   No page content. JSON logs, rotated backups and process stderr logs are mode 0600.
@@ -2407,17 +2415,15 @@ GitHub releases, never from third-party changelog sites.
 
 ### Evidence for a question
 
-`evidence` searches for ten listings, then reads the first `pages` URLs side by side on
-the same daemon connection, each as its own one-page batch with `wait_s` as its limit and
-the paid fallback disabled (`evidence_client.read`). The client gives all of them up
-together half a second after `wait_s`: one batch of all pages returns only when its slowest
-page does, and a batch leaves queued time out of a page's limit, so a call with a 4 s wait
-once took 14.1 s. A page not back in time is an unread source with the reason `timeout`.
-Only successful reads supply page text. With `urls` (up to five; CLI `--url`, repeatable)
-there is no search: the named pages are read the same way, their given order stands in for
-the search rank, and no snippets exist, so every source speaks through its passages. Every listing can supply an engine
-snippet, including listings below the page limit. Source numbers retain their original
-search rank so a failure in the reading receipt refers to the same number as a quotation.
+`evidence` searches for ten listings, leaves out the listings that are copies of an earlier
+one, and has the daemon read the first `pages` of the rest in one call with one deadline
+(`/v1/evidence-read`, `read_set.py`; Reading the pages, below). A page not read in time is
+an unread source with the reason `timeout`. Only successful reads supply page text. With
+`urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
+the same way, their given order stands in for the search rank, and no snippets exist, so
+every source speaks through its passages. Every listing can supply an engine snippet,
+including listings below the page limit. Source numbers follow the listings as shown, so a
+failure in the reading receipt refers to the same number as a quotation.
 
 The shared passage selector builds candidates in each page. Evidence weights each distinct
 question term by how few matching blocks across the result set contain it. A year, number
@@ -2540,6 +2546,142 @@ root sitemap, only one per project (`/uv/sitemap.xml`); and redis.io's sitemap i
 eleven sitemaps (pages, blog, videos and others), and `map` found 46 documentation URLs
 there and on the start page. Section 4, Map and sitemaps, has what changed and the
 measurements after it (2026-11-19).
+
+**Reading the pages** (`/v1/evidence-read`, `read_set.py`, `engine/http_first/stand_in.py`;
+2026-11-19). The client used to compose the reads from existing calls: each page its own
+one-page `/v1/batch` with `wait_s` as its limit, all given up half a second after `wait_s`.
+That had four faults, measured that night with ad blocking on. A call took the whole wait
+(6.2 s median on 24 questions, 4.0 of 5 pages read): one slow page held it. Pages given up by
+the client kept running in the daemon, and a batch leaves time spent queued out of a page's
+limit, so a page still queued started late and ran its whole limit after the caller left: on
+the 48 site questions asked back to back, one-page reads took a median of 10.9 s (161 of 240
+past 6.5 s), and the next question queued behind them. Five pages of one host were asked two
+at a time behind each other's renders. And 11 of 240 first-five slots there went to copies
+of another result.
+
+Now the reads are one daemon operation with one wall-clock deadline: `wait_s` from when the
+daemon received the call (noted before the browser lease), queue time included, less 0.25 s
+for the reply. The client leaves out results that are copies of an earlier one
+(`result_copies.py`: the same address but for a referral or campaign parameter named by an
+analytics platform or a `ref` naming a referring host, a fragment, the scheme, a trailing
+slash, a `.md` twin or a directory's `index.html`/`index.md`; `?ref=main`, `?in=`, `?amp=`
+and `page.html` beside `page/` stay distinct, since they can select other content), and
+sends the first ten of the rest; the daemon reads the first `pages`. Each page is read as
+batch pacing reads it, as a glance (section 5, Settle), with the paid fallback refused, and a
+page HTTP first may ask (its eligibility, a host whose policy permits second attempts, no
+pass) is also asked over plain HTTP at once, with the rescue's request, checks and
+extraction. A render holds one of its host's request slots for its whole read, so such a
+plain request is urgent (`request_context.urgent`): it starts before requests queued for the
+same host that are not, under the host's own concurrency and spacing, which are unchanged.
+Without this, on the site questions below, plain readings queued behind renders of their own
+call and arrived at a median of 2.86 s, 99 of 220 after 3 s; with it, at 1.27 s, 16 of 239. A
+host HTTP first already trusts is read as today: plain first, the browser if that fails. A
+render back within the preference window (`[evidence] prefer_render_s`, 3 s from when the
+call began) is the page's reading. After the window, a plain reading that passed the checks
+stands in at once for a page still rendering, and that render is stopped. The call
+returns as soon as every page has its reading: a render, a reading the ladder makes without
+one (a file, a site API, the cache, a trusted host), or a stand-in. A page with neither keeps
+rendering to the deadline; then whatever is still running is cancelled. When the caller
+goes away (its connection closes), the same happens at once. Nothing of a call runs on
+after it returns: the losing reading of each page is cancelled, no HTTP-first comparison or
+spot check follows an evidence read (a trusted host's served read is counted; a due spot
+check waits for an ordinary read), and the daemon logs a warning when work of a call (a page
+still closing) remains a second after the reply. A read
+that lands on another result's page (a redirect) is that page: the later-ranked one is
+dropped and the next result takes its slot, while 1.5 s remain. A stand-in's source line
+says `plain HTTP` (`meta.html_source = "http_stand_in"`).
+
+Caching: a glance render and a plain reading standing in for one can hold less than the page
+(what loads on scrolling, what scripts draw), so neither is written to the page cache, for
+anyone: a later `scrape` reads the page itself. What an evidence call reads whole, a file, a
+site API's answer or a trusted host's plain reading, is the reading a scrape would get and
+is cached as usual. A stand-in leaves the host's HTTP-first record alone: a glance and a
+plain reading can both miss what loads on scrolling and agree for that reason.
+
+*What a stand-in costs* (2026-11-19, the 59 `accept2` SimpleQA captures, each question's
+first five result pages read live in one engine with batch pacing, both readings run to
+their end: a glance render with a 6 s limit and, beside it from the same moment, the plain
+request). 287 of 295 pages could be asked over plain HTTP and 226 passed the checks; the
+plain reading was in hand at a median of 0.66 s, an `ok` render at 3.48 s. On the 196 pages
+with both an `ok` render and a passing plain reading, the plain reading held a median 0.991
+of the render's four-word runs (HTTP first's recall); 17 held under 0.9, 8 under 0.7 and 5
+under 0.5. Replaying the call's rule on these arrival times for each window:
+
+| Window | Pages read a call | Of them, plain stand-ins | Stand-ins with a render to compare: recall median / under 0.9 | Call median |
+|---|---|---|---|---|
+| none (renders only, to the deadline) | 3.61 | 0 | | 5.75 s |
+| 2 s | 4.31 | 102 of 254 (40%) | 0.994 / 2 of 72 | 4.83 s |
+| 3 s | 4.31 | 96 of 254 (38%) | 0.991 / 2 of 66 | 4.83 s |
+| 4 s | 4.31 | 78 of 254 (31%) | 0.991 / 2 of 48 | 4.83 s |
+
+The pages that stood in were mostly the easy ones (2 of 66 under 0.9 at 3 s, against 17 of
+196 over all pages). The window barely moved the median here because the calls past it were
+held by a page with neither reading, mostly one whose plain request was refused (HTTP 403)
+and whose render was slow or blocked; it decides how many calls end at the window itself.
+
+*Questions about one site, back to back* (2026-11-19, the 48 questions above replayed from
+their stored engine results with `site_evidence.py run --replay`, no cooldown; each arm its
+own cold home and daemon, running its six questions of a site one after another, the arm
+order rotating from site to site; the old arm is main's code):
+
+| Reading | Gold page read | Answer in the reply | Answer in the pages read | Median s (p90) | Pages read (rendered / plain stand-in / other) |
+|---|---|---|---|---|---|
+| Old: one-page batches | 36 | 35 | 42 | 4.94 (6.53) | 199 of 240 (100 / 0 / 99: 93 over plain HTTP, from trusted hosts or rescues, and 6 cached) |
+| One call, renders kept to the end of the call, plain requests not urgent | 39 | 36 | 43 | 4.21 (5.80) | 219 of 239 (122 / 92 / 5) |
+| The same with urgent plain requests | 43 | 38 | 45 | 3.10 (3.83) | 238 of 240 (29 / 203 / 6) |
+| Shipped: urgent, stand-ins taken page by page at the window | 43 | 38 | 45 | 3.09 (4.49) | 239 of 240 (22 / 211 / 6) |
+
+The old arm did better here than the first row of the table above (17 gold pages read) because
+ad blocking had landed and its hosts earned HTTP-first trust within each site's six questions;
+its one-page reads still ran on after the reply in the daemon (median 2.4 s, 37 of 240 past
+6.5 s, the longest 19.4 s). Reads of one call that were still ending at its reply (a page
+closing) ended within a second in every call: the daemon's check a second later warned in
+none of the 48 calls of any new arm, nor in the general calls below.
+
+*General questions* (the 59 `accept2` captures: question, gold answer and stored search
+response, the first five result pages read live, the reply rendered by `evidence.render` and
+tested with the answers eval's `present`; each arm its own cold home and daemon, every call a
+fresh client process, the arm order rotating from question to question, 6 s wait):
+
+| Reading | Read phase median (mean, p90) | Pages read a call (rendered / plain / other) | First result read | Answer present at 2,000 / 4,000 |
+|---|---|---|---|---|
+| Old: one-page batches | 6.23 s (5.76, 6.50) | 4.02 (147 / 84 rescues and trusted plain / 6) | 50 | 49 / 54 |
+| One call, renders kept to the end of the call, urgent plain requests | 4.47 s (4.37, 5.78) | 4.42 (173 / 83 / 5) | 55 | 48 / 53 |
+| Shipped: stand-ins taken page by page at the window | 4.37 s (4.30, 5.78) | 4.41 (129 / 127 / 4) | 55 | 49 / 54 |
+
+An earlier round of the same comparison, before plain requests were urgent and with renders
+kept to the end of the call, gave 6.19 s, 4.08 pages and 50 / 54 for the old reads against
+4.84 s, 4.34 pages and 48 / 54. The read phase target of 3.5 s was not met. Of the shipped
+arm's 59 calls, 20 ended at the window (3.0 s), 12 at the deadline (a page with nothing in
+hand: 17 pages timed out), and 27 in between. In 25 of those the call waited for the render
+of a page without a passing plain reading (refused, thin, or a page HTTP first does not
+ask), and that render came back readable in 13, blocked in 10 and failed in 2; in the other
+2 the last reading was a plain one that arrived late. Letting such a page stop holding the
+call earlier trades pages for time: replayed on the stand-in study's arrival times, releasing a page whose
+plain request was refused at 3.5 s gave a 3.5 s median but 4.14 pages a call (against 4.31),
+and returning at 3.5 s once four pages were read, 3.5 s and 4.10; measured live on 15
+questions, the first of these was no faster (3.43 s against 3.24 s) and read fewer pages
+(4.47 against 4.73), so it was not kept. Where the answers differ from the old reads (3 of
+59), the new reply read more pages and the passage selection, which this change does not
+touch, gave the room to others: at 2,000 characters one question lost its answer ("3") and one
+gained it, at 4,000 one lost and one gained.
+
+*The window.* Run live side by side on the same 59 questions (shipped code, cold homes), a 2 s
+window against 3 s: 3.69 s against 4.01 s at the median, 4.49 pages a call either way, the
+answer present at 2,000 / 4,000 characters for 47 / 54 against 48 / 54, and 177 of 265 pages
+read answered by a plain stand-in (67%) against 117 of 265 (44%). The 3 s run here took
+4.01 s at the median where the round above took 4.37 s: run-to-run noise on this machine is
+of that size. A 4 s window ends every call that has all its readings early at 4 s instead of
+3 s, so it cannot help the median; in the stand-in study it changed the share of stand-ins
+from 38% to 31%. The window stays at 3 s: 2 s did not reach the 3.5 s target either, and it
+answers two pages in three from plain HTTP instead of fewer than half.
+
+*A call right after another.* The shipped code on the 48 site questions again, back to back
+against ten seconds of quiet before each question (two cold homes, the order rotating by
+site): 3.12 s against 3.09 s at the median (p90 4.54 and 4.47 s), the gold page read for 43
+and the answer in the reply for 38 in both, readings in hand at a median of 1.34 and 1.25 s.
+In both daemons no call had work left a second after its reply (96 calls; at the reply, up
+to five pages per call were still closing).
 
 ### Mac installation
 

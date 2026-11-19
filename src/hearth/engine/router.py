@@ -44,6 +44,7 @@ from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.controller import HTTPFirst
+from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
@@ -57,7 +58,13 @@ from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
-from hearth.request_context import copies_allowed, copy_host_scope, current_job, glancing
+from hearth.request_context import (
+    copies_allowed,
+    copy_host_scope,
+    current_job,
+    glancing,
+    standing_in,
+)
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -170,7 +177,9 @@ class Engine:
     ) -> ScrapeResult:
         options = options or ScrapeOptions()
         start = time.monotonic()
-        bulk = current_job.get() in {"crawl", "batch"}
+        # Bulk reads leave queued time out of a page's limit; an evidence call's reads end
+        # with the call, on the wall clock (read_set.py).
+        bulk = current_job.get() in {"crawl", "batch"} and standing_in.get() is None
         normalized = clean_url(url)
         if not normalized or not normalized.startswith(("http://", "https://")):
             return ScrapeResult(self._error(url, "Invalid HTTP(S) URL"))
@@ -259,7 +268,9 @@ class Engine:
             }
         )
         # A glance can hold less than the page; the next scrape must read the page itself.
-        if not options.screenshots and not glancing.get():
+        # An evidence call's reads are glances too, and what they read whole is cached.
+        partial = glancing.get() and (standing_in.get() is None or holds_less(document))
+        if not options.screenshots and not partial:
             await self.cache.put(
                 url, self._browser_http.options(self._recovery.options(options), url), document
             )

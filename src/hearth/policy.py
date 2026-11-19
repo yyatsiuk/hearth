@@ -14,7 +14,7 @@ from urllib.parse import unquote_plus, urlsplit, urlunsplit
 from hearth.config import HostPolicy, Settings
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
-from hearth.request_context import copy_excluded_hosts, current_job
+from hearth.request_context import copy_excluded_hosts, current_job, urgent
 from hearth.throttle import AdaptiveThrottle
 
 logger = logging.getLogger(__name__)
@@ -102,6 +102,7 @@ class PolicyGate:
         self._conditions: dict[str, asyncio.Condition] = {}
         self._active: dict[str, int] = {}
         self._pending_dispatch: dict[str, object] = {}
+        self._urgent: dict[str, int] = {}  # urgent requests waiting to start, by host
         self.policy_error: str | None = None
         self._reload_lock = asyncio.Lock()
         self._last_start: dict[str, float] = {}
@@ -355,38 +356,52 @@ class PolicyGate:
         self, url: str, host: str, condition: asyncio.Condition, *, connected: bool = False
     ) -> Admission:
         jitter = self._random() * self.settings.policy_defaults.default_jitter_s
+        first = urgent.get()
         async with condition:
-            while True:
-                admission = await (self.allows_connected(url) if connected else self.allows(url))
-                if not admission.allowed:
-                    return admission
-                limit, spacing = self._limits(host)
-                if current_job.get() not in {"crawl", "batch"}:
-                    spacing += jitter
-                if host in self._pending_dispatch or self._active.get(host, 0) >= limit:
-                    await condition.wait()
-                    continue
-                wait = (
-                    max(
-                        self._last_start.get(host, -float("inf")) + spacing,
-                        self._throttle.ready_at(host),
+            self._urgent[host] = self._urgent.get(host, 0) + first
+            try:
+                while True:
+                    admission = await (
+                        self.allows_connected(url) if connected else self.allows(url)
                     )
-                    - self._clock()
-                )
-                if wait > 0:
-                    # Release capacity while sleeping so active requests can finish and
-                    # feedback or tightened policy is observed before the next start.
-                    condition.release()
-                    try:
-                        await self._sleep(wait)
-                    finally:
-                        await condition.acquire()
-                    continue
-                self._last_start[host] = self._clock()
-                self._active[host] = self._active.get(host, 0) + 1
-                if (token := _dispatch_token.get()) is not None:
-                    self._pending_dispatch[host] = token
-                return admission
+                    if not admission.allowed:
+                        return admission
+                    limit, spacing = self._limits(host)
+                    if current_job.get() not in {"crawl", "batch"}:
+                        spacing += jitter
+                    if (
+                        host in self._pending_dispatch
+                        or self._active.get(host, 0) >= limit
+                        # Urgent requests queued for the host start before the others.
+                        or (not first and self._urgent[host])
+                    ):
+                        await condition.wait()
+                        continue
+                    wait = (
+                        max(
+                            self._last_start.get(host, -float("inf")) + spacing,
+                            self._throttle.ready_at(host),
+                        )
+                        - self._clock()
+                    )
+                    if wait > 0:
+                        # Release capacity while sleeping so active requests can finish and
+                        # feedback or tightened policy is observed before the next start.
+                        condition.release()
+                        try:
+                            await self._sleep(wait)
+                        finally:
+                            await condition.acquire()
+                        continue
+                    self._last_start[host] = self._clock()
+                    self._active[host] = self._active.get(host, 0) + 1
+                    if (token := _dispatch_token.get()) is not None:
+                        self._pending_dispatch[host] = token
+                    return admission
+            finally:
+                self._urgent[host] -= first
+                if first:
+                    condition.notify_all()
 
     def _limits(self, host: str) -> tuple[int, float]:
         defaults, rule = self.settings.policy_defaults, self._rule(host)
