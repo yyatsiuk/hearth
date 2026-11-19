@@ -53,3 +53,36 @@ def test_error_pages_served_as_success_are_reported(title: str, text: str, statu
 )
 def test_pages_about_errors_stay_readable(title: str, text: str) -> None:
     assert _verdict(title, text).status == "ok"
+
+
+@pytest.mark.parametrize("placeholder", ["Loading ...", "Loading…", "loading", "Please wait."])
+def test_a_page_left_showing_its_loading_placeholder_did_not_render(placeholder: str) -> None:
+    # Redoc API references show "Loading ..." until their OpenAPI file is parsed.
+    verdict = detect(
+        200, {}, "https://example.com/api/", "API reference", placeholder, "", 1, rendered=True
+    )
+    assert verdict.status == "error"
+    assert verdict.block is not None and verdict.block.kind == "not_rendered"
+    assert placeholder.strip() in verdict.block.evidence
+
+
+def test_loading_placeholder_in_the_main_content_beside_chrome_did_not_render() -> None:
+    visible = "Docs Guides API Search Loading ... Privacy Terms"
+    verdict = detect(
+        200,
+        {},
+        "https://example.com/api/",
+        "API",
+        visible,
+        "",
+        1,
+        rendered=True,
+        content="  Loading ...  ",
+    )
+    assert verdict.status == "error"
+
+
+def test_loading_words_in_real_content_stay_readable() -> None:
+    text = "Loading data from the warehouse takes about two minutes."
+    verdict = detect(200, {}, "https://example.com/", "Guide", text, "", 9, rendered=True)
+    assert verdict.status == "ok"

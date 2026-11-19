@@ -62,6 +62,31 @@ class Handler(BaseHTTPRequestHandler):
                 "The complete article arrived after the unlabelled breadcrumb shell.</p>'"
                 ", 1000);</script>"
             ),
+            # Redoc's shape: a custom element whose only text is "Loading ..." until the
+            # script has parsed the API description.
+            "/loading-placeholder": (
+                "<title>API reference</title><main><article><redoc>"
+                "<div>Loading ...</div></redoc></article></main><script>"
+                "setTimeout(() => document.querySelector('redoc').innerHTML = "
+                "'<h1>Containers</h1><p>"
+                "Create a container from an image with the given configuration.</p>'"
+                ", 1200);</script>"
+            ),
+            # The Redoc demo's shape: no main region, a toolbar beside a status loader.
+            "/loading-status": (
+                "<title>API demo</title><nav><a href='/'>Home</a> <label>Cors</label></nav>"
+                "<div id='spec'><div role='status' style='width:300px;height:80px'>"
+                "<p>Loading..</p></div></div><script>"
+                "setTimeout(() => document.querySelector('#spec').innerHTML = "
+                "'<h1>Orders</h1><p>"
+                "Place an order for the products on the menu.</p>'"
+                ", 1200);</script>"
+            ),
+            "/loading-placeholder-forever": (
+                "<meta charset='utf-8'><title>API reference</title>"
+                "<header><a href='/'>Docs</a></header>"
+                "<main><article><div>Loading\u2026</div></article></main>"
+            ),
             "/static-heading-only": "<title>Static heading</title><main><h1>Readme</h1></main>",
             "/static-unicode-prose": (
                 "<meta charset='utf-8'><title>Static Unicode prose</title>"
