@@ -17,6 +17,7 @@ from hearth.changes.models import Target
 from hearth.changes.versions import looks_prerelease, tag_version
 from hearth.engine import Engine
 from hearth.engine.changes import read
+from hearth.engine.changes.assemble import Notes, registry_report
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.changes.registry import (
     github_repo,
@@ -348,3 +349,27 @@ async def test_unreadable_project_links_keep_the_versions() -> None:
     assert report.error is None and len(report.releases) == 4
     assert report.notes_status == "unavailable"
     assert report.notes_detail == "project links: PyPI answered HTTP 503"
+
+
+def test_releases_of_one_day_list_the_highest_version_first() -> None:
+    document = {
+        "dist-tags": {"latest": "19.3.1"},
+        "versions": {v: {} for v in ("19.3.1", "19.2.9", "19.1.10", "19.3.0")},
+        "time": {
+            "19.3.1": "2026-10-14T16:47:15.290Z",
+            "19.2.9": "2026-10-14T16:54:43.794Z",
+            "19.1.10": "2026-10-14T16:54:54.500Z",
+            "19.3.0": "2026-09-09T10:00:00.000Z",
+        },
+    }
+    package = parse_npm(json.dumps(document).encode())
+    report = registry_report(
+        Target(ecosystem="npm", name="react"),
+        SINCE,
+        package,
+        Notes("not_needed"),
+        sources=(),
+        repository=None,
+        fetched_at=datetime.now(UTC),
+    )
+    assert [r.version for r in report.releases] == ["19.3.1", "19.2.9", "19.1.10", "19.3.0"]

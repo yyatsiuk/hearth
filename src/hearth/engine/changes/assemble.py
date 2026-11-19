@@ -26,6 +26,14 @@ def start_of(since: date) -> datetime:
     return datetime.combine(since, time.min, UTC)
 
 
+def newest_first(published: datetime, version: str) -> tuple[date, tuple[int, ...], datetime]:
+    """Order by day, then by version: react published 19.3.1 and the backports 19.0.9,
+    19.2.9 and 19.1.10 within eight minutes (2026-10-14); the reply shows days, and the
+    newest release, whose notes are kept first, should be 19.3.1, not the last backport.
+    """
+    return published.astimezone(UTC).date(), numbers(version), published
+
+
 def _match(version: str, package: str, releases: tuple[GitHubRelease, ...]) -> GitHubRelease | None:
     # The tag first; some projects tag `release-2.0` and title the release `v2.0.0`.
     for by_name in (False, True):
@@ -49,7 +57,11 @@ def registry_report(
     current = next((p for p in package.versions if p.version == package.current), None)
     include_pre = current is not None and current.prerelease
     recent = [p for p in package.versions if p.published >= start_of(since)]
-    kept = [p for p in recent if not p.yanked and (include_pre or not p.prerelease)]
+    kept = sorted(
+        (p for p in recent if not p.yanked and (include_pre or not p.prerelease)),
+        key=lambda p: newest_first(p.published, p.version),
+        reverse=True,
+    )
     return ChangesReport(
         target=target,
         since=since,
@@ -101,7 +113,7 @@ def github_report(
     include_pre = current is not None and current.prerelease
     recent = sorted(
         (r for r in notes.releases if r.published >= start_of(since)),
-        key=lambda r: r.published,
+        key=lambda r: newest_first(r.published, r.tag),
         reverse=True,
     )
     kept = [r for r in recent if include_pre or not r.prerelease]
