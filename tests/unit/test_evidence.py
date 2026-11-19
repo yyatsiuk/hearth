@@ -1,11 +1,14 @@
 """What a caller can cite, what was read, and what fits in one reply."""
 
+import asyncio
 import re
+import time
 
 import pytest
 from mcp.types import CallToolResult
 
-from hearth import mcp_server
+from hearth import evidence_client, mcp_server
+from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import BatchRequest, SearchRequest
 from hearth.evidence import render
 from hearth.models import (
@@ -111,51 +114,72 @@ def test_ignore_documents_after_five_and_report_timeout() -> None:
     assert "timeout" in reply and "page limit" in reply
 
 
-async def test_mcp_evidence_uses_one_search_then_one_unpaid_batch(
+class _Daemon:
+    """A daemon client that answers one search and each page read as the test says."""
+
+    def __init__(self, response: SearchResponse) -> None:
+        self.response = response
+        self.calls: list[str] = []
+        self.stuck: set[str] = set()
+        self.broken: set[str] = set()
+
+    async def __aenter__(self) -> "_Daemon":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        pass
+
+    async def search(self, request: SearchRequest) -> SearchResponse:
+        assert request.source == "mcp" and request.query == QUESTION
+        self.calls.append("search")
+        self.options = request.options
+        return self.response
+
+    async def batch(self, request: BatchRequest) -> tuple[Document, ...]:
+        # One page a batch, each with the wait as its limit and never the paid fallback.
+        assert request.source == "mcp" and len(request.urls) == 1
+        assert request.options == ScrapeOptions(timeout_s=1, fallback=False)
+        (url,) = request.urls
+        self.calls.append(url)
+        if url in self.stuck:
+            await asyncio.Event().wait()
+        if url in self.broken:
+            raise ServiceError("daemon refused")
+        return (page(url, text="The lunar relay is copper."),)
+
+
+async def _evidence(daemon: _Daemon, monkeypatch: pytest.MonkeyPatch, **more: object) -> str:
+    monkeypatch.setattr(mcp_server, "ServiceClient", lambda: daemon)
+    arguments = {"question": QUESTION, "wait_s": 1, "max_chars": 1000, **more}
+    reply = await mcp_server.server.call_tool("evidence", arguments)
+    assert isinstance(reply, CallToolResult) and not reply.is_error
+    return "\n".join(item.text for item in reply.content if item.type == "text")
+
+
+async def test_mcp_evidence_searches_once_then_reads_each_page_on_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    response = results("Alpha", "Beta", "Gamma")
-    calls = []
-
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            pass
-
-        async def search(self, request: SearchRequest) -> SearchResponse:
-            assert request.source == "mcp" and request.query == QUESTION
-            assert request.options == SearchOptions(
-                time_range="week", site="example.com", lang="en"
-            )
-            calls.append("search")
-            return response
-
-        async def batch(self, request: BatchRequest) -> tuple[Document, ...]:
-            assert request.source == "mcp" and request.urls == (URL + "1", URL + "2")
-            assert request.options == ScrapeOptions(timeout_s=3, fallback=False)
-            calls.append("batch")
-            return tuple(page(url, text="The lunar relay is copper.") for url in request.urls)
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
-    reply = await mcp_server.server.call_tool(
-        "evidence",
-        {
-            "question": QUESTION,
-            "pages": 2,
-            "wait_s": 3,
-            "site": "example.com",
-            "lang": "en",
-            "time_range": "week",
-            "max_chars": 1000,
-        },
+    daemon = _Daemon(results("Alpha", "Beta", "Gamma"))
+    text = await _evidence(
+        daemon, monkeypatch, pages=2, site="example.com", lang="en", time_range="week"
     )
-    assert isinstance(reply, CallToolResult) and not reply.is_error
-    assert calls == ["search", "batch"]
-    assert any(
-        item.type == "text" and "The lunar relay is copper." in item.text for item in reply.content
-    )
+    assert daemon.options == SearchOptions(time_range="week", site="example.com", lang="en")
+    assert daemon.calls[0] == "search" and sorted(daemon.calls[1:]) == [URL + "1", URL + "2"]
+    assert "The lunar relay is copper." in text and "2 pages read" in text
+
+
+async def test_a_page_that_does_not_answer_in_time_is_unread_and_the_reply_is_on_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    daemon = _Daemon(results("Alpha", "Beta", "Gamma"))
+    daemon.stuck = {URL + "2"}
+    daemon.broken = {URL + "3"}
+    began = time.monotonic()
+    text = await _evidence(daemon, monkeypatch, pages=3)
+    # The wall clock is bounded by the wait plus a short grace, whatever a page does.
+    assert time.monotonic() - began < 1 + evidence_client.GRACE_S + 0.4
+    assert "1 page read" in text and "The lunar relay is copper." in text
+    assert "timeout" in text and "error" in text
 
 
 def test_engine_quotes_preserve_disagreement_and_keep_their_provenance() -> None:

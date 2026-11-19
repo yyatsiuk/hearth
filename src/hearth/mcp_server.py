@@ -337,10 +337,14 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 
 @server.tool(
     description=(
-        "Use evidence for a question that several public pages can help answer. "
-        "It returns citable passages and search snippets, strongest first, within one "
-        "max_chars limit. Reads up to five pages with a per-page wait_s deadline and "
-        "reports unread sources. Use search to discover URLs and scrape for a full page."
+        "Answer a question from the web in one call. evidence searches, reads the first "
+        "pages and returns the passages that bear on the question, best source first, each "
+        "under a numbered source with its URL, how it was read and its dates, all within "
+        "max_chars. Use it when you want the answer rather than a list of links, also for "
+        "facts newer than your training (versions, releases, recent events): a site's own "
+        "API or page comes before pages that quote it, so check the dates when sources "
+        "disagree. It waits wait_s seconds per page and says which results it could not "
+        "read. Use search to list URLs and scrape to read one page in full."
     ),
     structured_output=False,
 )

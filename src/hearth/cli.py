@@ -317,7 +317,7 @@ def evidence(
     site: str | None = None,
     lang: str | None = None,
 ) -> None:
-    """Find passages for a question. Use search to discover URLs and scrape for a full page."""
+    """Answer a question from the web: the passages that bear on it, with their sources."""
 
     async def run() -> str:
         request = SearchRequest(

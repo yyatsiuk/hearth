@@ -1965,9 +1965,13 @@ library/
 
 ### Evidence for a question
 
-`evidence` searches for ten listings, then reads the first `pages` URLs with one ordinary
-batch on the same daemon connection. Each page has the requested timeout and paid fallback
-is disabled. Only successful reads supply page text. Every listing can supply an engine
+`evidence` searches for ten listings, then reads the first `pages` URLs side by side on
+the same daemon connection, each as its own one-page batch with `wait_s` as its limit and
+the paid fallback disabled (`evidence_client.read`). The client gives all of them up
+together half a second after `wait_s`: one batch of all pages returns only when its slowest
+page does, and a batch leaves queued time out of a page's limit, so a call with a 4 s wait
+once took 14.1 s. A page not back in time is an unread source with the reason `timeout`.
+Only successful reads supply page text. Every listing can supply an engine
 snippet, including listings below the page limit. Source numbers retain their original
 search rank so a failure in the reading receipt refers to the same number as a quotation.
 
@@ -2005,6 +2009,31 @@ questions. For the remaining Kubernetes version, the gold appeared in listings b
 page limit. A correct answer can miss when its words are farther apart than the SimpleQA
 window. An unrelated episode number can count as a hit. Quoted-answer correctness needs
 a separate model evaluation.
+
+**Acceptance on data captured after development** (2026-11-18; questions and packages the
+builder did not see). A model without tools answered from the reply alone, quoting it, and
+was graded against the gold answer: on 52 SimpleQA questions 77% correct from `evidence`
+at 2,000 characters against 63% from the `search` reply, and 87% against 75% at 4,000; on
+29 "latest version of X" questions about other packages, 29 of 29 at 2,000 against 23 (one
+of the 23 misses was a stale version given as the answer). One run of the model check
+carries about six points of noise: a second run scored the same `search` replies 69% and
+83%. Gold answer present, on the completed sets (59 questions, 45 packages): SimpleQA
+81 / 92 / 95% at 2,000 / 4,000 / 8,000 against 71 / 78 / 88%; other packages 100% at every
+size against 78 / 84 / 93%; and for 23
+latest-version questions asked in other words ("what version is X at now", "X newest
+release") 83 / 91 / 91% against 39 / 61 / 70%. Round 1 of the ranking, which ordered
+passages by how literally they repeated the question, scored 35 / 52 / 74% on that last
+set and tied round 2 on SimpleQA: the gain from source standing and the page's opening
+is on facts that changed recently, where a registry or releases page must come before
+pages that quote an old value.
+
+**Time, live** (2026-11-19, 12 new questions through the daemon, 2,000 characters, 6 s
+wait; the machine was busy and the connection unstable that night, so treat this as an
+upper range): 7.7 s at the median, 11.1 s at worst, 3.6 of 5 pages read per question, the
+answer present for 10 of 12. The search took 1.1 to 4.2 s of that. Pages that did not
+render in time arrived as plain HTTP readings through the rescue; advertising on result
+pages is what kept most of them from rendering (see the note on ad hosts in section 5 once
+that change lands).
 
 ### Mac installation
 
