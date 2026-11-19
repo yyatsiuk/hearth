@@ -71,6 +71,18 @@ def test_failure_rendering(status: str) -> None:
     assert "DO NOT SHOW" not in rendered
 
 
+def test_a_remembered_failure_says_so_and_how_to_ask_the_site_again() -> None:
+    gone = doc(status="not_found", http_status=404, fetched_at=datetime.now(UTC))
+
+    live = render_document(gone, 100, 0)
+    remembered = render_document(gone.model_copy(update={"cached": True, "tier": "cache"}), 100, 0)
+
+    assert "remembered" not in live
+    assert "Status: NOT_FOUND · HTTP 404 · via cache (remembered, 0 min old; fresh=true asks" in (
+        remembered
+    )
+
+
 def test_output_paths_and_front_matter(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()
