@@ -11,7 +11,8 @@ passed the checks standing in for a render not back.
 The results below the first `pages` are spares ([evidence_spares]). A read that ends
 without a usable reading gives its place to the next result, and a page with neither a
 reading nor a passing plain reading `after_s` after its read began gets the next result read
-beside it. The call returns once it holds `pages` readings, or when nothing is left
+beside it, once its plain request has ended without one or when it is not asked over plain
+HTTP. The call returns once it holds `pages` readings, or when nothing is left
 running; a page still being read then is given up and reads as not read in time. It never
 waits past its deadline, counted on the wall clock from when the call began, queue time
 included. Then, or when the caller goes away, every read still running is cancelled.
@@ -67,6 +68,7 @@ class _Page:
         self.offered_at: float | None = None
         self.started_at: float | None = None
         self.done_at: float | None = None
+        self.no_plain = False  # no passing plain reading will come (stand_in.py)
         self.spared = False  # a spare was started beside it
 
     @property
@@ -75,6 +77,10 @@ class _Page:
 
     def offer(self, final_url: str) -> None:
         self.offered, self.offered_at = final_url, self.call.clock()
+        self.call.changed.set()
+
+    def declined(self) -> None:
+        self.no_plain = True
         self.call.changed.set()
 
     async def needed(self) -> None:
@@ -232,7 +238,13 @@ class ReadSet:
                 page.spared = True
 
     def _slow(self, page: _Page, now: float) -> bool:
-        if not page.running or page.spared or page.offered is not None:
+        """A page whose render alone can still answer for it, and has not yet.
+
+        A plain request still on its way is waited for: on one documentation host, where
+        plain requests queue behind each other, spares beside such pages displaced three
+        gold pages of 48 (site questions, 2026-11-19).
+        """
+        if not page.running or page.spared or page.offered is not None or not page.no_plain:
             return False
         return page.started_at is not None and now - page.started_at >= self._spares.after_s
 
@@ -248,7 +260,7 @@ class ReadSet:
         if self._spares.after_s:
             kept = self._kept()
             for page in self._pages:
-                if page.running and not page.spared and page.offered is None:
+                if page.running and not page.spared and page.no_plain:
                     due = (page.started_at or now) + self._spares.after_s
                     # A page already due that got no spare (the caps) is looked at again
                     # when a read ends.

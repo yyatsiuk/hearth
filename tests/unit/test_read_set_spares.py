@@ -98,6 +98,28 @@ async def test_a_page_with_nothing_in_hand_gets_a_spare_and_is_given_up_once_eno
     assert engine.cancelled == engine.closed == [names[1]] and reads.unwinding() == 0
 
 
+async def test_a_page_whose_plain_request_is_on_its_way_gets_no_spare_until_it_fails() -> None:
+    names = urls(5)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=0.05),
+            names[1]: Script(render_s=None, plain_s=0.3, plain_ok=False),  # declines at 0.3 s
+            names[2]: Script(render_s=0.15, plain_s=0.02),  # the call looks again at 0.15 s
+            names[3]: Script(render_s=0.05),
+            names[4]: Script(),
+        }
+    )
+    reads = call(engine, names)
+    task = asyncio.create_task(reads.read())
+    await asyncio.sleep(0.2)
+    # Past `after_s` (0.1 s), but its plain request may still answer for it: no spare yet.
+    assert engine.started == names[:3]
+    pages = await task
+    # Declined at 0.3 s: a spare at once, read 0.05 s later.
+    assert engine.started == names[:4]
+    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "-"]
+
+
 async def test_a_page_with_a_plain_reading_in_hand_gets_no_spare_and_stands_in_at_the_return() -> (
     None
 ):

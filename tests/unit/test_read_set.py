@@ -22,6 +22,7 @@ class Script:
     plain_s: float | None = None  # a passing plain reading after this long; None: none
     final: str | None = None  # where the read lands (a redirect)
     status: str = "ok"  # how the render ends: "blocked" or "error" is a read without a reading
+    plain_ok: bool = True  # False: the plain request ends after `plain_s` without a reading
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,8 @@ class Engine:
         if script.plain_s is None:
             return Plain(None)
         await asyncio.sleep(script.plain_s)
+        if not script.plain_ok:
+            return Plain(None)
         landed = script.final or url
         return Plain(page(url, text="Plain " + url).model_copy(update={"final_url": landed}))
 
