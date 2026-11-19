@@ -404,3 +404,18 @@ async def test_a_redirect_inside_the_asked_path_keeps_it_as_the_scope() -> None:
         await io.close()
     assert (report.scope, report.in_scope) == ("/docs/", 3)
     assert seen == ["/robots.txt", "/sitemap.xml"]  # no probes under the leaf page
+
+
+async def test_a_named_sitemap_that_fails_is_reported() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="Sitemap: https://docs.example/server-sitemap.xml")
+        if request.url.path == "/server-sitemap.xml":
+            return httpx.Response(503)
+        if request.url.path == "/sitemap.xml":
+            return httpx.Response(200, content=urlset("a"))
+        return httpx.Response(404)
+
+    result = await found(reader_for(handle))
+    assert result.urls == (ROOT + "a",)
+    assert result.notes == ("https://docs.example/server-sitemap.xml could not be read: HTTP 503.",)

@@ -82,7 +82,8 @@ class SiteReader:
     async def read_sitemap(self, url: str, root: str, *, seconds: float) -> SitemapRead | None:
         """Stream one sitemap; at a cap or the time limit, what was read so far, marked cut.
 
-        None when there is no sitemap there (not 200, refused, failed before the body).
+        None when there is no sitemap there (404 or 410). Any other failure is a read of
+        kind "none" whose `cut` says why, so the caller can say which sitemap it lost.
         """
         deadline = time.monotonic() + seconds
 
@@ -95,7 +96,15 @@ class SiteReader:
         result = await self._request(
             url, root, consume, BodyRules(SITEMAP_MAX_BYTES, gzip=True), seconds + 2, False
         )
-        return result.sitemap if result.status == 200 else None
+        if result.status == 200 and result.sitemap is not None:
+            return result.sitemap
+        if result.status in (404, 410):
+            return None
+        reason = f"HTTP {result.status}" if result.status else "no answer (refused or failed)"
+        logger.warning(
+            {"operation": "diagnostic", "event": "sitemap_unavailable", "reason": reason}
+        )
+        return SitemapRead("none", cut=reason)
 
     async def _request(
         self,

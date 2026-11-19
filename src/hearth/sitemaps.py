@@ -72,6 +72,7 @@ class _Run:
     deadline: float
     queue: list[tuple[int, int, str]] = field(default_factory=list)
     queued: set[str] = field(default_factory=set)
+    probes: set[str] = field(default_factory=set)
     urls: dict[str, None] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     files: int = 0
@@ -103,17 +104,20 @@ async def discover(reader: SiteReader, root: str, scope: str | None = None) -> D
     origin = urljoin(root, "/")
     robots = await reader.fetch(urljoin(origin, "robots.txt"), root, cross_host_redirects=True)
     seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()
-    for url in await asyncio.to_thread(
-        normal_links, root, (*seeds, urljoin(origin, "sitemap.xml"))
-    ):
+    named = await asyncio.to_thread(normal_links, root, seeds)
+    guesses = (urljoin(origin, "sitemap.xml"), urljoin(origin, "sitemap_index.xml"))
+    run.probes.update(set(guesses) - set(named))
+    for url in (*named, guesses[0]):
         run.push(url, 0)
     await _drain(run)
     if not run.sitemaps:  # a common second name, asked only when nothing else answered
-        run.push(urljoin(origin, "sitemap_index.xml"), 0)
+        run.push(guesses[1], 0)
         await _drain(run)
     if run.scope != "/" and not run.found_under_scope():
         for depth, folder in enumerate(_folders(run.scope)):
-            run.push(urljoin(origin, folder + "sitemap.xml"), -1000 + depth)
+            probe = urljoin(origin, folder + "sitemap.xml")
+            run.probes.add(probe)
+            run.push(probe, -1000 + depth)
         await _drain(run)
     if run.scope != "/" and not run.found_under_scope():
         await _inventory(run, origin)
@@ -175,6 +179,9 @@ async def _bounded(read: Awaitable[SitemapRead | None], seconds: float) -> Sitem
 
 async def _commit(run: _Run, url: str, read: SitemapRead | None) -> None:
     if read is None or read.kind == "none":
+        # A named sitemap that failed is reported; a guessed one (a path probe) is not.
+        if read is not None and read.cut and url not in run.probes:
+            run.notes.append(f"{url} could not be read: {read.cut}.")
         return
     run.sitemaps += 1
     links = await asyncio.to_thread(normal_links, run.root, read.urls)
