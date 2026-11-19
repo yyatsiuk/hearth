@@ -6,6 +6,7 @@ from itertools import pairwise
 
 from hearth.engine.code_lines import number_gutter
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
+from hearth.engine.image_alts import repeated_descriptions
 from hearth.engine.markdown_math import equation_blocks, inline_math, is_equation_table, tex
 from hearth.engine.markdown_tables import table
 from hearth.engine.urls import clean_url
@@ -159,6 +160,10 @@ class _Emitter:
             for image in _walk(anchor)
             if image.tag == "img"
         )
+        # Image lines whose words the text already holds (image_alts.py). A linked image
+        # keeps its line: the link is the way to the picture (math-wiki-fourier's File:
+        # pages, long-wiki-ww2's flag links).
+        self.repeated = repeated_descriptions(tree.root) - self.linked
 
     def children(self, node: ContentNode) -> str:
         parts: list[str] = []
@@ -238,6 +243,8 @@ class _Emitter:
             figure = (
                 width >= _FIGURE_MIN[0] and height >= _FIGURE_MIN[1] and id(node) not in self.linked
             )
+            if id(node) in self.repeated:
+                return ""
             return f"[Image: {_escape(alt)}]" if figure or len(alt.split()) >= 3 else ""
         return f"![{_escape(alt)}]({url})" if url else ""
 
