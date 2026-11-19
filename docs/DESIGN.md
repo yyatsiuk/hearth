@@ -1245,6 +1245,18 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - A visible main region containing only navigation, breadcrumbs or punctuation stays
   pending within that cap. Readable headings and Unicode prose keep the short static
   path. This prevents a stable SPA shell from being captured before its article arrives.
+- A page whose only text is a loading placeholder ("Loading ...", "Loading…", "Please
+  wait.") stays pending within the 8 s cap: the whole body, the main region, or a shown
+  `role=status` region of at least 50×20 px (a screen-reader-only status does not count)
+  saying only that. Redoc API references show "Loading ..." until their OpenAPI file is
+  parsed; the text is stable and the document complete 0.2 s in, so the read used to stop
+  on the placeholder. Measured 2026-11-19 on first visits to Docker Engine API reference
+  versions (repeat visits are fast and read whole either way, so each version was read
+  once by one side): the previous code returned "Loading ..." as `ok` on 6 of 7 (v1.41-v1.47;
+  v1.44 read whole), this rule read all 5 tried (v1.40, v1.48-v1.51) whole, 16,549-18,352
+  words, settling in 1.0-1.2 s. A
+  placeholder still showing at the cap is reported, not returned (Block detection,
+  `not_rendered`).
 - If the page is a recognised automatic interstitial ("Just a moment…"), keep waiting up
   to 15 s for it to clear on its own. Waiting is all that is done; nothing is clicked.
 - Then one scroll pass for lazy content: viewport-sized steps to the bottom, at most 12
@@ -1445,6 +1457,13 @@ Rules the emitter must satisfy (each has unit tests):
   links reduced to their text.
 - Fenced code with the language taken from the element's class; whitespace preserved
   exactly; line-number gutters removed; fence longer than any backtick run inside.
+  A line laid out as a block (`display: block`, `flex`, `list-item`...) with no newline
+  text before it starts a new line (`engine/code_lines.py`): pydantic.dev's highlighter
+  draws each line as a block `<span class="line">` and the text alone ran every line
+  together ("ConfigDictclass User"). An empty line block is a blank line; newline text
+  already there is not doubled; `::before` boxes, positioned overlays and gutters open no
+  line. On the eval captures this also split the run-on code of React, Stripe, Tailwind
+  and FastAPI pages into their lines.
 - GFM tables; colspan and rowspan expanded; layout tables unwrapped; rows with no text
   omitted (a side-by-side diff pads an added file with one blank row per line). In a
   LaTeXML table the rows above the first rule that spans the table are the header and
@@ -1456,7 +1475,10 @@ Rules the emitter must satisfy (each has unit tests):
 - Diagrams: an agent cannot see a picture, but an SVG diagram carries its words. An inline
   `<svg>` at least 200×100 px with three or more distinct text labels becomes one
   `Diagram text: a · b · c` line where it sits; smaller or label-poor SVGs (icons, logos)
-  are dropped. An inline SVG with only definitions or metadata at its top level contributes
+  are dropped. Text inside the SVG's `<style>` and `<script>` is not drawn and is not a
+  label: Mermaid writes its theme as a `<style>` in every diagram, which led the line with
+  a stylesheet on FastAPI and GitLab documentation (842 instead of 1,197 words on
+  `docs-fastapi-sub-dependencies`, 5,635 instead of 6,265 on `docs-gitlab-architecture`). An inline SVG with only definitions or metadata at its top level contributes
   no diagram text, even with a full-size layout box. For `<img>` SVGs of that size, the
   page's own fetch reads the SVG it already loaded (bounded to 3 s and 12 images, through
   normal request admission) and
@@ -1601,7 +1623,7 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
