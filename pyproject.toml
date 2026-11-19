@@ -10,6 +10,8 @@ dependencies = [
     "defusedxml>=0.7.1",
     "fastapi>=0.115",
     "httpx[http2]>=0.27",
+    # HTML parsing for the HTTP-first read (BSD-3-Clause); already locked through python-pptx.
+    "lxml>=6.1",
     "mammoth>=1.13.0",
     "mcp>=2.3,<3",
     "openpyxl>=3.1.5",
@@ -114,5 +116,5 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*", "curl_cffi.*", "objc.*", "Vision.*", "Quartz.*", "Foundation.*"]
+module = ["lxml.*", "pypdfium2.*", "zstandard.*", "defusedxml.*", "mammoth.*", "pptx.*", "openpyxl.*", "yt_dlp.*", "curl_cffi.*", "objc.*", "Vision.*", "Quartz.*", "Foundation.*"]
 ignore_missing_imports = true

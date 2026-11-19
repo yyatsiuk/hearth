@@ -130,6 +130,8 @@ def _head(doc: Document) -> list[str]:
             f" (cached, {age // 3600} h old)" if age >= 3600 else f" (cached, {age // 60} min old)"
         )
     lines.append(status + _status_routes(doc))
+    if doc.meta.get("html_source") == "http_first":
+        lines.append(_PLAIN_HTTP_NOTE)
     if doc.diagnostics.warnings:
         lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
         fields = _note_fields(doc)
@@ -217,7 +219,16 @@ def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
     return lines
 
 
+# A page read without Chrome must say so: scripts and style sheets did not run on it.
+_PLAIN_HTTP_NOTE = (
+    "Read over plain HTTP, not rendered in Chrome: earlier pages on this site read the same "
+    "both ways. Pass browser_http=false to render it."
+)
+
+
 def _source(doc: Document) -> str:
+    if doc.meta.get("html_source") == "http_first":
+        return "plain HTTP"
     credits = doc.meta.get("credits_used", "")
     if doc.tier == "fallback" and doc.meta.get("provider") == "firecrawl" and credits.isdecimal():
         return f"firecrawl (fallback, {credits} credits)"

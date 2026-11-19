@@ -17,6 +17,7 @@ from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine import pdf_ocr
+from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import packaged_model
@@ -126,7 +127,23 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
         )
     checks.append(await _credit_check(settings))
     checks.append(await asyncio.to_thread(_ocr_check))
+    checks.append(await asyncio.to_thread(_http_first_check, settings))
     return checks, daemon_ok
+
+
+def _http_first_check(settings: Settings) -> Check:
+    """Which hosts are read over plain HTTP instead of Chrome; informative, never a failure."""
+    if not settings.http_first.enabled:
+        return Check(
+            name="HTTP first", passed=True, detail="Off; HTML pages are rendered in Chrome"
+        )
+    try:
+        hosts, trusted = HostRecords().counts()
+    except sqlite3.Error as exc:
+        detail = f"On; the host record could not be read ({type(exc).__name__})"
+        return Check(name="HTTP first", passed=True, detail=detail)
+    detail = f"On; {trusted} of {hosts} hosts with a record are read over plain HTTP"
+    return Check(name="HTTP first", passed=True, detail=detail)
 
 
 def _ocr_check() -> Check:

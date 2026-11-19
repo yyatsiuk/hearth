@@ -171,6 +171,8 @@ async def _call[T](
         "in an owned background browser; false disables it; omitted uses config (default off). "
         "browser_http=true requests HTML as Hearth first and renders complex pages in Chrome. "
         "For blocked files it enables the optional native transport. Default off. "
+        "browser_http=false always renders the page in Chrome, also on a site that "
+        "config reads over plain HTTP. "
         "timeout_s is a hard limit up to 120 seconds. Omitted uses 30 seconds for the ordinary "
         "read and permits recovery extensions up to 120 seconds total. "
         "Logins need the user's browser; a blocked result that names "

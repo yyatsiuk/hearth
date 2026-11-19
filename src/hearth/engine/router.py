@@ -37,6 +37,7 @@ from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
@@ -105,6 +106,10 @@ class Engine:
         self._recovery = BrowserRecovery(self.settings, self.gate, slots)
         self._browser_http = BrowserHTTP(self.settings, self.gate)
         self._public_html = PublicHTMLHTTP(self._browser_http, self.passes)
+        # Plain HTTP for hosts whose pages read the same as in the browser ([http_first]).
+        self.http_first = HTTPFirst(
+            self.settings, self.gate, self._browser_http, self.passes, self._background_browser
+        )
 
     async def __aenter__(self) -> Engine:
         return self
@@ -113,6 +118,8 @@ class Engine:
         await self.close()
 
     async def close(self) -> None:
+        # Background comparisons may hold a browser page; stop them before the browser.
+        await self.http_first.close()
         await self.browser.close()
         await self.proxy_browser.close()
         await self.direct.close()
@@ -196,6 +203,7 @@ class Engine:
             and await self._recovery.can_reuse(cached, options)
             and await self._browser_http.can_reuse(cached, options)
             and await self._public_html.can_reuse(cached, options)
+            and await self.http_first.can_reuse(cached, options)
         ):
             tier = (
                 cached.tier
@@ -362,6 +370,17 @@ class Engine:
         if video.handles(url):
             return ScrapeResult(await video.read(url, self.gate, deadline))
         adapted = await self._adapter(url, options, deadline)
+        if adapted is None and retry_on_block:
+            # The page itself: a copy is read with retry_on_block=False (`_recover`), an
+            # adapter URL never gets here, and a host rule against second attempts keeps
+            # the page on the browser alone.
+            return await self.http_first.read(
+                url,
+                options,
+                deadline,
+                lambda: self._page_tiers(url, options, deadline, retry_on_block),
+                lambda document, raw: ScrapeResult(document, raw=raw),
+            )
         if adapted is None:
             return await self._page_tiers(url, options, deadline, retry_on_block)
         if not adapted.endpoint_failed:
@@ -681,6 +700,14 @@ class Engine:
             )
         reader.observe(document)
         return ScrapeResult(document, snapshot)
+
+    async def _background_browser(self, url: str, options: ScrapeOptions) -> Document:
+        """A browser read outside any request: an HTTP-first spot check."""
+        async with (
+            self.operation(),
+            RequestBudget(options.budget_s, exclude_queue=False) as budget,
+        ):
+            return (await self._browser_scrape(url, options, budget.deadline)).document
 
     @asynccontextmanager
     async def _browser_page(
