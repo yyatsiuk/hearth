@@ -135,3 +135,17 @@ def test_swagger_operations_inside_disclosure_buttons_are_read() -> None:
     assert "#### Models" in output
     # An action button, or a menu toggle with a bare label, is still not reading material.
     assert "Try it out" not in output and "Copy" not in output and "Newest" not in output
+
+
+def test_a_line_number_list_beside_the_code_is_a_gutter() -> None:
+    # CSDN puts the numbers in a list positioned beside the code inside the <pre>.
+    gutter = n("ul", "", *(n("li", str(i)) for i in range(1, 4)), **{"class": "pre-numbering"})
+    code = n("code", "if ok:\n    run()\nend\n", **{"class": "language-python"})
+    assert md(n("pre", "", code, gutter)) == "```python\nif ok:\n    run()\nend\n```"
+
+
+def test_a_list_of_code_lines_inside_a_pre_is_code() -> None:
+    lines = n("ol", "", n("li", "first = 1"), n("li", "second = 2"), **{"class": "linenums"})
+    assert "first = 1" in md(n("pre", "", lines))
+    one = n("ol", "", n("li", "1"), n("li", "x"))
+    assert "1x" in md(n("pre", "", one))

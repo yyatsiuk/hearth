@@ -4,7 +4,8 @@ import re
 from collections.abc import Iterator
 from itertools import pairwise
 
-from hearth.engine.content import Block, ContentNode, ContentTree, Inline
+from hearth.engine.code_lines import number_gutter
+from hearth.engine.content import Block, ContentNode, ContentTree, Inline, plain
 from hearth.engine.markdown_math import equation_blocks, inline_math, is_equation_table, tex
 from hearth.engine.markdown_tables import table
 from hearth.engine.urls import clean_url
@@ -59,12 +60,20 @@ def _walk(node: ContentNode) -> Iterator[ContentNode]:
         yield from _walk(child)
 
 
+def _number_list(node: ContentNode) -> bool:
+    items = [child for child in node.children if plain(child).strip()]
+    return all(item.tag == "li" for item in items) and number_gutter(
+        node.tag, [plain(item) for item in items]
+    )
+
+
 def _code_text(node: ContentNode) -> str:
     classes = node.attrs.get("class", "")
     # Highlighters also use camel-cased gutter names (article-stripe-idempotency).
     if (
         _GUTTERS.search(classes)
         or "linenumbers" in classes.lower()
+        or _number_list(node)
         or ("data-slate-zero-width" in node.attrs and node.attrs.get("data-slate-length") == "0")
     ):
         return ""
