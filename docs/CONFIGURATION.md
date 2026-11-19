@@ -36,6 +36,7 @@ enabled = true               # plain HTTP, no Chrome, for hosts whose pages read
 agreements = 3               # agreeing browser/HTTP comparisons in a row before a host is trusted
 spot_check_every = 10        # every Nth HTTP read of a trusted host is also read in Chrome
 timeout_s = 5                # the plain request; a slower answer goes to the browser
+rescue_after_s = 8           # Chrome still busy after this: also ask over HTTP (0 = off)
 
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
@@ -213,6 +214,22 @@ renders. Batches use it; crawls, evals, deep-search glances, full mode, screensh
 cache database (`http_first_hosts`), survives restarts and `hearth cache clear`; delete
 that table to start over. The comparison and threshold are described, with the
 measurements behind them, in [DESIGN.md](DESIGN.md) section 5, HTTP first.
+
+`rescue_after_s` (default 8, `0` turns it off) rescues pages Chrome cannot finish in time.
+When Chrome is still reading such a page (same reads as above, on a host that is not
+trusted) that many seconds after it began, the page is also asked once over plain HTTP. If
+Chrome finishes, its reading is the reply and that one request is the host's comparison; if
+Chrome runs out of time and the plain reading passed the checks, the plain reading is the
+reply instead of the timeout error. Chrome keeps its full time; it is given up 0.5 s before
+the deadline only when a passing plain reading is in hand, so the reply still arrives within
+`timeout_s`. Such a page has `meta.html_source = "http_rescue"`, the warning
+`browser_timeout` and the header line "Chrome did not finish this page in time. This is its
+HTML read over plain HTTP, not rendered: ...". It is cached like any page (so reading on with
+`offset` does not wait again) and reused while HTTP first and the rescue are on and
+`browser_http` is omitted; `fresh=true` tries Chrome again. A rescue does not change the
+host's record. Other failures (a block, a refusal, a 404, a network error) are returned as
+before. Leave the line out of `config.toml` unless you change it: a hearth process started
+before this setting existed (an open MCP session) rejects an unknown field in this section.
 
 ## Crawl and batch
 
