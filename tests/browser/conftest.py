@@ -74,6 +74,14 @@ scrollY > 500 && scrollY < 2000 ? '1' : '0'})</script>""",
 <img src="/flow.svg" alt="" width="300" height="120"></main>""",
     "/renavigate": "<title>Redirecting</title><script>"
     'setTimeout(() => location.assign("/article"), 200)</script>',
+    # The article is in the markup, but its script never yields: Chrome cannot finish it.
+    "/busy": """<!doctype html><html lang="en"><head><title>Busy article</title></head><body>
+<main><h1>Busy article</h1><p>The replica drains its queue before the operator promotes it.
+Each step is written into the change log, and the standby waits until the lag reaches zero.
+Only then does the operator switch the traffic, check the error rate and close the ticket.</p>
+<p>The script below keeps the page busy forever, so the browser never finishes reading it,
+while the text above was in the response all along.</p></main>
+<script>for (;;) {}</script></body></html>""",
 }
 
 

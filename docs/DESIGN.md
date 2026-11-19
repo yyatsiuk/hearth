@@ -298,7 +298,8 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
    embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
    reader. With `[http_first]` enabled (the default), a host whose pages have read the
-   same over plain HTTP as in the browser is asked over HTTP first (see HTTP first below).
+   same over plain HTTP as in the browser is asked over HTTP first, and a page Chrome
+   cannot finish in time is answered with its plain HTTP reading (see HTTP first below).
 7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
    is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
    recovery cannot replace the original wall; rate limits stop escalation.
@@ -665,6 +666,78 @@ line, and Wikipedia's Fourier transform (0.783, as above), served because en.wik
 was trusted through other pages. That is the risk this design takes: a host's record covers
 its next pages at the 93.5% measured above, not every page, and a page unlike the ones that
 earned the trust is caught only by a spot check.
+
+**Rescue.** `[http_rescue] after_s` (default 8; 0 turns it off) answers a page Chrome cannot finish
+in time with its plain reading. `engine/http_first/rescue.py`. Why, measured 2026-11-18 (a
+separate measurement, not part of this repository's eval): in one day's daemon log, 26 of 321
+reads timed out in the browser; they took 44 s each on average and returned nothing, 28.5% of
+all read time. 300 pages (one per host) whose browser read had timed out were asked once
+through this path's plain request, checks and extraction: 174 (58%) passed the checks, 169 of
+them with 200 words or more, in 0.85 s at the median; 20% did not answer and 7% refused. The
+same test on pages the browser found blocked read 7%, so only timeouts are rescued. Successful
+browser reads were slow that day (6.5 s at the median, 15% after 20 s), so Chrome keeps its
+full time: there is no early cut-off.
+
+- **When.** The reads HTTP first applies to (Which reads, above), on a host that is not
+  trusted. A trusted host's page reaches the browser only after its plain read failed, so it
+  has nothing to rescue with. When the browser read has not finished `after_s` after
+  it began, the page is asked once over plain HTTP beside it: the same client, admission,
+  pacing, checks and extraction, with the time left less 0.5 s (`rescue.MARGIN_S`), at most
+  `timeout_s`, instead of half of it, since the browser is already running. A browser read
+  that finishes sooner adds nothing; its comparison follows the reply as before.
+- **The browser finishes.** Its reading is the reply, as before. The rescue's result is that
+  read's comparison (`EARN`, `store.compared`); no second plain request is made. A rescue
+  still in flight does not delay the reply: it becomes the background comparison, under the
+  same limits (one per host, two at a time; dropped and cancelled when there is no room).
+- **The browser times out.** If the plain reading passed the checks, it is the reply instead
+  of the timeout error; without one the error is unchanged. A block, a refusal, an HTTP error,
+  a network error or a 404 is returned as before and the plain reading is not used.
+- **How a timeout surfaces, and time.** The request's own deadline (`RequestBudget`) cancels
+  the read; on a local page whose script never yields, both with the script inline and from a
+  timer, it cancelled `page.goto` at the 4 s limit. Where Playwright's own limit ends first
+  (opening a page waits up to 15 s) the read raises instead; that is rescued too
+  (`rescue.timed_out`: a TimeoutError, or an error the error document calls `timeout`;
+  today an exception without a message is also called `timeout`). A deadline cannot be rescued
+  after it fires, so the browser read runs in its own task, and when a passing plain reading
+  is in hand it is given up 0.5 s before the request's deadline, an explicit `timeout_s`
+  included. It is cancelled, and its page closes in the background (`_finish_cleanup`, as for
+  any cancelled read); the engine's `close()` joins it, and the plain request, before Chrome
+  closes. Cancelling the caller's request cancels both and waits for the page to close.
+- **What the caller sees.** Tier `direct`, `meta.html_source = "http_rescue"`, the warning
+  `browser_timeout`, `html via plain HTTP` in the header and the line "Chrome did not finish
+  this page in time. This is its HTML read over plain HTTP, not rendered: content that scripts
+  draw may be missing. Call again with fresh=true to try Chrome again." The page is cached like
+  any page, so reading on with `offset` does not wait again; it is reused while HTTP first and
+  the rescue are on and `browser_http` is omitted, and `fresh=true` tries Chrome again. A
+  rescue does not change the host's record: running out of time says nothing about how its
+  pages read.
+- **Limits.** The browser's main-document request holds one of the host's request slots for
+  the whole read and single-scrape pacing spaces starts 1 s apart plus up to 0.5 s of jitter,
+  so the rescue waits for both. A host rule of one request at a time leaves the rescue
+  waiting for the browser, and a short explicit limit can leave it no time: at `timeout_s=3`
+  with `after_s = 1`, paulgraham.com's main document was admitted at 0.76 s and the
+  rescue, asked at 1.01 s, at 2.17 s, and it timed out at 2.50 s.
+- **Measured** (2026-11-18). On the local page whose script never yields: replies at 2.50 s
+  with a 3 s limit (rescue after 1 s), 3.50 s with 4 s (after 0.5 s), and 29.51 s with the
+  defaults (no limit given, rescue after 8 s), against a timeout error at 4.03-4.04 s with a
+  4 s limit today; the given-up page closed 0.03-0.04 s after the reply. Live, through the
+  daemon in a separate hearth home, six eval pages read fresh and in series (`total_ms`; the
+  CLI's wall time adds 0.9-1.1 s):
+
+  | Page | Today, 4 s limit | Rescue after 2 s, 4 s limit | Ordinary read |
+  |---|---|---|---|
+  | paulgraham.com, startupideas | timeout, 4,016 ms | ok, rescue, 7,212 words, 3,501 ms | 7,212 words, 4,371 ms |
+  | theguardian.com, AlphaGo | ok, browser, 587 words, 2,559 ms | ok, rescue, 647 words, 3,501 ms | 1,451 words, 5,115 ms |
+  | martinfowler.com, microservices | ok, browser, 6,111 words | ok, browser, 6,111 words | 6,111 words |
+  | allthingsdistributed.com, Dynamo | ok, plain (trusted) | ok, browser, 15,149 words | 15,157 words (plain) |
+  | docs.python.org, asyncio-task | ok, plain (trusted) | ok, browser, 5,141 words | 5,141 words (plain) |
+  | kubernetes.io, disruptions | ok, plain (trusted) | ok, browser, 2,075 words | 2,114 words (plain) |
+
+  The last three hosts earned trust from the comparisons of these runs. The rescued
+  paulgraham.com reading agreed with a browser reading at 0.999; the Guardian's held all nine
+  of the eval's needles (and one anti-needle) but only 0.389 of the browser reading's
+  four-word runs, which had 1,451 words that time. With a 3 s limit and the rescue after 1 s,
+  the Guardian was rescued (2,501 ms) and paulgraham.com was not (the pacing above).
 
 ### Browser recovery
 

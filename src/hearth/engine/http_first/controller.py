@@ -8,6 +8,10 @@ are asked over plain HTTP first, and a response that passes the checks is return
 rendering. Anything else goes to the browser as if HTTP had never been tried. Every
 `spot_check_every`-th HTTP read of a trusted host is also read in the browser in the
 background; one reading that differs makes the host untrusted again.
+
+A browser read of an untrusted host's page still running `[http_rescue] after_s` after it
+began asks the page over plain HTTP beside it (rescue.py). That one request is the read's
+comparison; when Chrome runs out of time and the plain reading passed, it is the reply.
 """
 
 from __future__ import annotations
@@ -30,6 +34,15 @@ from hearth.engine.http_first.checks import MIN_WORDS, document_verdict, plain_v
 from hearth.engine.http_first.client import plain_client
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.http_first.record import HostRecords, host_of
+from hearth.engine.http_first.rescue import (
+    MARGIN_S,
+    SOURCE,
+    abandoned,
+    cancel_and_join,
+    rescued,
+    timed_out,
+    wait_for_browser,
+)
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import render_required
 from hearth.models import Document, ScrapeOptions
@@ -99,25 +112,33 @@ class HTTPFirst:
         self.store = store if store is not None else HostRecords()
         self._client: DirectClient | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        # Cancelled work still ending: browser reads given up for a rescue (closing their
+        # page) and rescues no longer needed. close() joins them before Chrome is closed.
+        self._abandoned: set[asyncio.Future[Any]] = set()
 
     @property
     def config(self) -> HTTPFirstSettings:
-        settings = self.gate.settings if isinstance(self.gate, PolicyGate) else self._settings
-        return settings.http_first
+        return self._current.http_first
+
+    @property
+    def _current(self) -> Settings:
+        return self.gate.settings if isinstance(self.gate, PolicyGate) else self._settings
+
+    @property
+    def rescue_after_s(self) -> float:
+        """Seconds before a running browser read also asks over plain HTTP; 0 is off."""
+        return self._current.http_rescue.after_s
 
     async def close(self) -> None:
-        tasks = tuple(self._tasks.values())
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await cancel_and_join((*self._tasks.values(), *self._abandoned))
         self._tasks.clear()
         if self._client is not None:
             await self._client.close()
             self._client = None
 
     async def drain(self) -> None:
-        """Wait for background comparisons and spot checks (evals and tests)."""
-        while tasks := tuple(self._tasks.values()):
+        """Wait for background comparisons, spot checks and abandoned work (evals, tests)."""
+        while tasks := (*self._tasks.values(), *self._abandoned):
             await asyncio.gather(*tasks, return_exceptions=True)
 
     async def eligible(self, url: str, options: ScrapeOptions) -> bool:
@@ -144,7 +165,11 @@ class HTTPFirst:
         return not await self.passes.newer_than(url, datetime.fromtimestamp(0, UTC))
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
-        if document.meta.get("html_source") != "http_first":
+        source = document.meta.get("html_source")
+        if source == SOURCE:
+            # A rescue says nothing about the host; it stands while rescues are on.
+            return self.config.enabled and self.rescue_after_s > 0 and options.browser_http is None
+        if source != "http_first":
             return True
         return (
             self.config.enabled
@@ -175,10 +200,109 @@ class HTTPFirst:
                 await self.store.compared(url, False, self.config.agreements)
                 log.info("HTTP-first: %s untrusted (%s)", host_of(url), plain.reason)
             return result
+        if self.rescue_after_s > 0:
+            return await self._rescuing(url, options, deadline, browser, served)
         result = await browser()
-        if comparable(result.document, url):
-            self._spawn(url, self._compare(url, options, result.document))
+        self._follow(url, options, result.document, None)
         return result
+
+    async def _rescuing[R: Read](
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        browser: Callable[[], Awaitable[R]],
+        served: Callable[[Document, RawResource | None], R],
+    ) -> R:
+        """The browser's reading; the plain one when Chrome runs out of time and it passed."""
+        reading = asyncio.ensure_future(browser())
+        rescue: asyncio.Task[PlainRead] | None = None
+        try:
+            await asyncio.wait({reading}, timeout=self.rescue_after_s)
+            if not reading.done():
+                rescue = asyncio.create_task(self._rescue(url, options, deadline))
+                await wait_for_browser(reading, rescue, lambda: request_deadline(deadline))
+            if not reading.done():
+                # Given up shortly before the deadline with a passing reading in hand. Its
+                # cleanup goes on without delaying the reply; close() joins it.
+                assert rescue is not None
+                self._abandon(reading)
+                return self._rescued(url, rescue.result(), served)
+            try:
+                result = reading.result()
+            except Exception as exc:
+                # Only running out of time is rescued; a block, refusal or 404 stands.
+                if rescue is None or not timed_out(exc):
+                    raise
+                plain = await rescue
+                if plain.document is None:
+                    raise
+                return self._rescued(url, plain, served)
+        except BaseException:
+            await cancel_and_join((reading, rescue))
+            raise
+        self._follow(url, options, result.document, rescue)
+        return result
+
+    @staticmethod
+    def _rescued[R](
+        url: str, plain: PlainRead, served: Callable[[Document, RawResource | None], R]
+    ) -> R:
+        assert plain.document is not None
+        log.info("HTTP-first rescue: %s read over plain HTTP after a browser timeout", host_of(url))
+        # The host's record is left alone: a timeout says nothing about how its pages read.
+        return served(rescued(plain.document), plain.raw)
+
+    def _follow(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        document: Document,
+        rescue: asyncio.Task[PlainRead] | None,
+    ) -> None:
+        """After the browser's reply, one plain request in all is the read's comparison."""
+        work = (
+            self._compare(url, options, document)
+            if rescue is None
+            else self._compare_rescue(url, options, document, rescue)
+        )
+        if comparable(document, url) and self._spawn(url, work):
+            return
+        work.close()
+        if rescue is not None and not rescue.done():
+            self._abandon(rescue)  # no comparison to make, or no room for one: dropped
+
+    def _abandon(self, work: asyncio.Future[Any]) -> None:
+        work.cancel()
+        self._abandoned.add(work)
+        work.add_done_callback(self._abandoned.discard)
+        work.add_done_callback(abandoned)
+
+    async def _compare_rescue(
+        self, url: str, options: ScrapeOptions, browser: Document, rescue: asyncio.Task[PlainRead]
+    ) -> None:
+        plain = await rescue
+        if plain.reason == "no_time":
+            # The rescue never asked: the comparison asks now, as it does without a rescue.
+            await self._compare(url, options, browser)
+            return
+        await self._record(url, browser, plain)
+
+    async def _rescue(self, url: str, options: ScrapeOptions, deadline: float) -> PlainRead:
+        """The page over plain HTTP, answered before the request's deadline less the margin."""
+        ends = request_deadline(deadline) - MARGIN_S
+        # Its own task: its queue waits must not pause the request's budget, which the
+        # browser read beside it is using, and it may outlive a reply as the comparison.
+        current_budget.set(None)
+        try:
+            # All the time left: the browser is already running and needs none of it back.
+            return await self._plain(url, options, ends, share=1.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # The rescue never affects a reply beyond failing to provide one.
+            log.warning("HTTP-first rescue failed (%s)", type(exc).__name__)
+            return PlainRead(None, None, f"rescue_{type(exc).__name__}")
 
     async def _served(self, url: str, options: ScrapeOptions, document: Document) -> None:
         every = self.config.spot_check_every
@@ -199,14 +323,16 @@ class HTTPFirst:
         running = {host for host, task in self._tasks.items() if not task.done()}
         return host_of(url) not in running and len(running) < MAX_BACKGROUND
 
-    def _spawn(self, url: str, work: Coroutine[Any, Any, None]) -> None:
+    def _spawn(self, url: str, work: Coroutine[Any, Any, None]) -> bool:
+        """Start background work; False when it was dropped for lack of room."""
         host = host_of(url)
         if not self._room(url):
             work.close()  # bounded: a host already being compared, or the limit is reached
-            return
+            return False
         task = asyncio.create_task(self._background(work))
         self._tasks[host] = task
         task.add_done_callback(lambda done: self._finished(host, done))
+        return True
 
     def _finished(self, host: str, task: asyncio.Task[None]) -> None:
         if self._tasks.get(host) is task:
@@ -240,6 +366,9 @@ class HTTPFirst:
         # Waiting for the host's pacing slot is not the host's answer time.
         async with RequestBudget(self.config.timeout_s * 2, exclude_queue=True) as budget:
             plain = await self._plain(url, options, budget.deadline)
+        await self._record(url, browser, plain)
+
+    async def _record(self, url: str, browser: Document, plain: PlainRead) -> None:
         found = (
             agreement(browser.markdown, plain.document.markdown)
             if plain.document is not None
@@ -273,9 +402,11 @@ class HTTPFirst:
             record.trusted,
         )
 
-    async def _plain(self, url: str, options: ScrapeOptions, deadline: float) -> PlainRead:
+    async def _plain(
+        self, url: str, options: ScrapeOptions, deadline: float, share: float = 0.5
+    ) -> PlainRead:
         started = time.monotonic()
-        fetched = await self._fetch(url, deadline)
+        fetched = await self._fetch(url, deadline, share)
         if isinstance(fetched, str):
             return PlainRead(None, None, fetched)
         if reason := plain_verdict(fetched) or (
@@ -297,9 +428,13 @@ class HTTPFirst:
         )
         return PlainRead(fetched, document.model_copy(update={"diagnostics": timed}), "")
 
-    async def _fetch(self, url: str, deadline: float) -> RawResource | str:
-        """The response, or why there is none."""
-        seconds = min(self.config.timeout_s, (request_deadline(deadline) - time.monotonic()) / 2)
+    async def _fetch(self, url: str, deadline: float, share: float) -> RawResource | str:
+        """The response, or why there is none, in `share` of the time left at most.
+
+        Half by default: a trusted host's page that fails here still needs the browser.
+        """
+        left = request_deadline(deadline) - time.monotonic()
+        seconds = min(self.config.timeout_s, left * share)
         if seconds < 1:
             return "no_time"
         if self._client is None:
