@@ -54,7 +54,7 @@ def _without_final_break(node: Node) -> Node:
         trimmed = _without_final_break(child)
         if trimmed is child:
             return node
-        children = node.children[:index] + (trimmed,) + node.children[index + 1 :]
+        children = (*node.children[:index], trimmed, *node.children[index + 1 :])
         return replace(node, children=children)
     return node
 
