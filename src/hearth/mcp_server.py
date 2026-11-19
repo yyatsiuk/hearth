@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import date
 from functools import wraps
 from pathlib import Path
 from typing import Annotated
@@ -10,12 +11,16 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field, ValidationError
 
 from hearth import __version__
+from hearth.changes.render import render_changes
+from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
+from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, SessionOutdated
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
+    ChangesRequest,
     CrawlRequest,
     MapRequest,
     ScrapeRequest,
@@ -63,6 +68,8 @@ server: MCPServer[None] = MCPServer(
         "Mirrored documentation lives as Markdown files in the hearth library; call "
         "library_search before searching the web for API or docs questions, and "
         "library_add to mirror a docs subtree you will consult repeatedly.\n"
+        "Before using or upgrading a library, call changes with since set to your training "
+        "cutoff to learn the releases and breaking changes that came after it.\n"
         "For a question about a long page use scrape with query. Use outline for headings.\n"
         "Pages behind a login need the user's own browser; do not retry blocked pages. "
         "When a blocked result names `hearth unlock <url>`, ask the user to run it "
@@ -444,6 +451,35 @@ async def crawl(
 )
 async def crawl_status(job_id: str) -> str:
     return await _call(lambda client: client.crawl_status(job_id), _crawl_reply)
+
+
+@server.tool(
+    description=(
+        "Releases of a library since a date, newest first, with the project's own release "
+        "notes from its package registry and GitHub releases. Call it before using or "
+        "upgrading a library, with since set to your training cutoff, to learn what changed "
+        "after it: new versions, breaking changes, removals and deprecations. target is "
+        "pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL; "
+        "since is YYYY-MM-DD (default: twelve months ago); max_chars (1,500-30,000) bounds "
+        "the whole reply, which names any notes it had to cut."
+    ),
+    structured_output=False,
+)
+@_output_errors
+async def changes(
+    target: str,
+    since: str | None = None,
+    max_chars: Annotated[int, Field(ge=MIN_MAX_CHARS, le=MAX_MAX_CHARS)] = CHANGES_MAX_CHARS,
+) -> str:
+    request = ChangesRequest(
+        cwd=str(Path.cwd()),
+        source="mcp",
+        target=parse_target(target),
+        since=parse_since(since, date.today()),
+    )
+    return await _call(
+        lambda client: client.changes(request), lambda report: render_changes(report, max_chars)
+    )
 
 
 @server.tool(

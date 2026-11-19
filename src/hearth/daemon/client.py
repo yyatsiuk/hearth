@@ -7,12 +7,14 @@ from typing import Self
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from hearth.changes.models import ChangesReport
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
+    ChangesRequest,
     CrawlRequest,
     MapRequest,
     ScrapeRequest,
@@ -116,6 +118,9 @@ class ServiceClient:
         return TypeAdapter(tuple[str, ...]).validate_python(
             await self.request("POST", "/v1/map", request)
         )
+
+    async def changes(self, request: ChangesRequest) -> ChangesReport:
+        return ChangesReport.model_validate(await self.request("POST", "/v1/changes", request))
 
     async def crawl(self, request: CrawlRequest) -> CrawlResult:
         return CrawlResult.model_validate(await self.request("POST", "/v1/crawl", request))
