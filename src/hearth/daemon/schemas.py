@@ -3,11 +3,13 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
+from hearth.changes.models import Target
 from hearth.config import Settings
 from hearth.models import BrowserChoice, CrawlOptions, Frozen, ScrapeOptions, SearchOptions
 from hearth.output import OutputPathError, allowed_roots, preflight_output
@@ -127,6 +129,13 @@ class CrawlRequest(ClientRequest):
     out_dir: str = Field(min_length=1)
     options: CrawlOptions = CrawlOptions()
     overwrite: bool = False
+
+
+class ChangesRequest(ClientRequest):
+    """`changes`: a new endpoint with its own models; no existing model gained a field."""
+
+    target: Target
+    since: date
 
 
 class Health(Frozen):

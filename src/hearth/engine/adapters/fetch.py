@@ -85,7 +85,12 @@ class FetchContext:
         return request_deadline(self._deadline)
 
     async def fetch(
-        self, url: str, *, browser: bool = False, headers: Mapping[str, str] | None = None
+        self,
+        url: str,
+        *,
+        browser: bool = False,
+        headers: Mapping[str, str] | None = None,
+        max_bytes: int | None = None,
     ) -> RawResource:
         host = endpoint_host(url)
         remembered = self.cooldown.remembered(host)
@@ -95,7 +100,7 @@ class FetchContext:
             # A new exception for each page: one instance must not be raised in several tasks.
             raise type(remembered)(*remembered.args)
         try:
-            resource = await self._fetch(url, browser, headers)
+            resource = await self._fetch(url, browser, headers, max_bytes)
         except (httpx.TimeoutException, TimeoutError):
             self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
             raise
@@ -115,13 +120,17 @@ class FetchContext:
         return resource
 
     async def _fetch(
-        self, url: str, browser: bool, headers: Mapping[str, str] | None
+        self, url: str, browser: bool, headers: Mapping[str, str] | None, max_bytes: int | None
     ) -> RawResource:
         return (
             await self.browser(url)
             if browser
             else await self.direct.fetch(
-                url, timeout=max(0.01, self.deadline - time.monotonic()), headers=headers
+                url,
+                timeout=max(0.01, self.deadline - time.monotonic()),
+                headers=headers,
+                # None keeps the direct reader's own cap (5 MB for JSON and text).
+                max_bytes=max_bytes,
             )
         )
 

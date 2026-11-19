@@ -1,11 +1,13 @@
 """Keep admission reasons and individual page failures visible at service boundaries."""
 
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import cast
 
+from hearth.changes.models import ChangesReport, Target
 from hearth.egress.context import RouteTrace
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import selected_route_name
@@ -109,6 +111,13 @@ class AdmittedEngine:
         return RouteTrace(admission.egress, "").stamp(
             failed_document(url, reason, BlockInfo(kind=kind, evidence=reason, suggestion=step))
         )
+
+    async def changes(self, target: Target, since: date) -> ChangesReport:
+        # Each API request is admitted and paced on its own inside the engine (FetchContext).
+        read = getattr(self._engine, "changes", None)
+        if read is None:
+            raise ValueError("This engine does not read package changes")
+        return await cast(Callable[[Target, date], Awaitable[ChangesReport]], read)(target, since)
 
     async def close(self) -> None:
         await self._engine.close()
