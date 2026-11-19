@@ -4,6 +4,7 @@ import asyncio
 from contextlib import AsyncExitStack
 from typing import Any
 
+from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser_recovery.browser import RecoveryBrowser
 from hearth.policy import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
@@ -11,8 +12,16 @@ from hearth.request_budget import network_slot
 
 
 class NetworkGuard:
-    def __init__(self, browser: RecoveryBrowser, gate: Gatekeeper, proxy: dict[str, str]) -> None:
+    def __init__(
+        self,
+        browser: RecoveryBrowser,
+        gate: Gatekeeper,
+        proxy: dict[str, str],
+        ad_hosts: frozenset[str] = frozenset(),
+    ) -> None:
         self.browser, self.gate, self.proxy = browser, gate, proxy
+        # Listed ad and tracker hosts are refused as in the ordinary reader (ad_hosts.txt).
+        self.ad_block = AdBlock(ad_hosts)
         self.lease = AsyncExitStack()
         self.dispatch: DispatchLease | None = None
         self.lock = asyncio.Lock()
@@ -100,6 +109,11 @@ class NetworkGuard:
             return
         url = params["request"]["url"]
         main = params.get("resourceType") == "Document" and params.get("frameId") == self.main_frame
+        if self.ad_block.refuses(url, main_document=main):
+            await self.command(
+                "Fetch.failRequest", {"requestId": request_id, "errorReason": "BlockedByClient"}
+            )
+            return
         if main:
             async with self.lock:
                 self.response = None

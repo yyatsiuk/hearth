@@ -104,6 +104,18 @@ class HTTPRescueSettings(_Section):
     after_s: float = Field(default=8, ge=0, le=120)
 
 
+class AdBlockingSettings(_Section):
+    """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
+
+    `src/hearth/engine/ad_hosts.txt`; docs/DESIGN.md section 5, Ad hosts. Its own section:
+    a process started before a field existed rejects it in a section it knows and ignores
+    a section it does not know (AGENTS.md traps). Not part of the policy fingerprint: it
+    changes what a page loads, not what may be asked. `enabled = false` loads every request.
+    """
+
+    enabled: bool = True
+
+
 class ConnectedBrowserSettings(_Section):
     allow_mcp: bool = False
     login_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
@@ -254,6 +266,7 @@ class Settings(BaseSettings):
     browser_http: BrowserHTTPSettings = BrowserHTTPSettings()
     http_first: HTTPFirstSettings = HTTPFirstSettings()
     http_rescue: HTTPRescueSettings = HTTPRescueSettings()
+    ad_blocking: AdBlockingSettings = AdBlockingSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()

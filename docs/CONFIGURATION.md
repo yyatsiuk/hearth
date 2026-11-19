@@ -40,6 +40,9 @@ timeout_s = 5                # the plain request; a slower answer goes to the br
 [http_rescue]
 after_s = 8                  # Chrome still busy after this: also ask over HTTP (0 = off)
 
+[ad_blocking]
+enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
+
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
@@ -234,6 +237,26 @@ host's record. Other failures (a block, a refusal, a 404, a network error) are r
 before. The setting has its own section on purpose: a hearth process started before it
 existed (an open MCP session) ignores a section it does not know, where it would reject an
 unknown field in `[http_first]`.
+
+## Ad and tracker hosts
+
+With `[ad_blocking] enabled = true` (the default), a page's requests to a host in
+`src/hearth/engine/ad_hosts.txt`, or to any subdomain of one, are refused inside hearth's own
+Chrome before they leave it: ad exchanges and ad servers, header-bidding and ad-quality
+vendors, ad-supported video players and audience and analytics trackers. The page's own main
+document is never refused, and a page on a listed site (an ad company's own web site) still
+loads that site's own hosts. Content delivery networks, comment widgets, video, audio and
+social embeds, maps, code sandboxes, login and payment providers, consent managers and bot
+checks are never listed, so a consent or challenge wall is still seen and reported. A read
+that refused requests says how many in `meta.blocked_requests`; nothing is added to the
+header. A page that answers refused ads by showing a request to allow them in place of its
+text (a reading under 50 words) is read once more with every request loaded, within the same
+time limit, and says so in `meta.ad_block_notice`; a page that keeps its text beside such a
+request is not read again. Paywall and subscription-meter hosts are never listed either. It applies to the ordinary reader and the browser recovery tier, not to a connected
+browser or the window `hearth unlock` opens. `enabled = false` loads every request as before;
+pages cached while it was on are reused until they expire (use `fresh=true` to re-read). The
+setting has its own section for the same reason as `[http_rescue]`. The list, its groups and
+the measurements behind it are in [DESIGN.md](DESIGN.md) section 5, Ad hosts.
 
 ## Crawl and batch
 
