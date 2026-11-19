@@ -32,7 +32,7 @@ enabled = false              # requires `uv sync --extra browser-http`
 timeout_s = 8                # one browser-like HTTP attempt after a typed URL meets a bot wall
 
 [http_first]
-enabled = false              # plain HTTP, no Chrome, for hosts whose pages read the same both ways
+enabled = true               # plain HTTP, no Chrome, for hosts whose pages read the same both ways
 agreements = 3               # agreeing browser/HTTP comparisons in a row before a host is trusted
 spot_check_every = 10        # every Nth HTTP read of a trusted host is also read in Chrome
 timeout_s = 5                # the plain request; a slower answer goes to the browser
@@ -196,7 +196,7 @@ results never outlive the HTML TTL and keep their provider attribution on cache 
 
 ## HTTP first
 
-With `[http_first] enabled = true`, a host's pages are read in Chrome as before, and after
+With `[http_first] enabled = true` (the default), a host's pages are read in Chrome first, and after
 each reply a background comparison asks the same page over plain HTTP (hearth's own
 `hearth/<version>` client) and extracts it without a browser. When `agreements` comparisons
 in a row agree (0.95 or more of each reading found in the other), the host is trusted: its pages are asked over HTTP first and returned

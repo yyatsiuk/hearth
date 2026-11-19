@@ -40,6 +40,7 @@ OTHER = ARTICLE.replace(
 # One more line than the article: close to it, but short of what earns trust.
 NEAR = ARTICLE.replace("</main>", "<p>See the weekly review notes.</p></main>")
 ON = Settings(http_first={"enabled": True})
+OFF = Settings(http_first={"enabled": False})
 
 
 def browser_document(url: str, html: str = ARTICLE) -> Document:
@@ -94,7 +95,7 @@ async def trust(engine: Engine) -> None:
         await engine.http_first.store.compared(HOST + "/seed", True, agreements)
 
 
-async def test_off_by_default_no_plain_request_and_the_reply_is_unchanged(
+async def test_switched_off_no_plain_request_and_the_reply_is_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     site = Site(monkeypatch)
@@ -104,7 +105,7 @@ async def test_off_by_default_no_plain_request_and_the_reply_is_unchanged(
         return ScrapeResult(fixed)
 
     monkeypatch.setattr(Engine, "_browser_scrape", browser)
-    async with Engine(gate=SchemeGate(), passes=None) as engine:
+    async with Engine(OFF, gate=SchemeGate(), passes=None) as engine:
         today = await read(engine, "/a")
         assert not engine.http_first._tasks
         assert not (await engine.http_first.store.get(HOST)).streak
@@ -120,7 +121,7 @@ async def test_off_by_default_no_plain_request_and_the_reply_is_unchanged(
         return await browser()
 
     monkeypatch.setattr(HTTPFirst, "read", without)
-    async with Engine(gate=SchemeGate(), passes=None) as engine:
+    async with Engine(OFF, gate=SchemeGate(), passes=None) as engine:
         before = await read(engine, "/a")
     assert site.requests == []
 
