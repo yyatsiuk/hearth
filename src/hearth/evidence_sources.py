@@ -4,7 +4,7 @@ import hashlib
 import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -61,24 +61,92 @@ def _rows(block: Block) -> Iterator[Block]:
         word_start += words
 
 
-_INLINE_LINK = re.compile(r"\[([^\[\]\n]+)\]\(https?://[^()\s]+\)")
+# Match code spans first so a link written as an example stays literal. An API
+# link can itself have a code-formatted label, e.g. [`MissingAlias`](...).
+_INLINE_LINK = re.compile(
+    r"(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
+    r"|\[(?P<label>[^\[\]\n]+)\]\([^()\s]+\)"
+)
 
 
 def _visible_links(markdown: str) -> str:
-    # Keep the label as read and the source URL in its header. Literal Markdown
-    # in examples, and lines containing inline code, retain their exact spelling.
+    # Keep the label as read and the source URL in its header.
     if "](" not in markdown:
         return markdown
-    parts = []
+    parts: list[str] = []
+    prose: list[str] = []
+
+    def flush() -> None:
+        paragraph = "".join(prose)
+        if "](" in paragraph:
+            paragraph = _INLINE_LINK.sub(lambda m: m["label"] or m[0], paragraph)
+        parts.append(paragraph)
+        prose.clear()
+
     fence = None
     for line in markdown.splitlines(keepends=True):
         after = fence_after_line(fence, line.rstrip("\r\n"))
-        if fence is None and after is None and "`" not in line and not line.startswith("    "):
-            parts.append(_INLINE_LINK.sub(r"\1", line))
+        if fence is None and after is None and line.strip() and not line.startswith(("    ", "\t")):
+            prose.append(line)
         else:
+            if prose:
+                flush()
             parts.append(line)
         fence = after
+    if prose:
+        flush()
     return "".join(parts)
+
+
+_STANZA_BREAK = re.compile(r"\r?\n[ \t]*\r?\n(?=\S)")
+
+
+def _stanzas(block: Block) -> Iterator[Block]:
+    """A configuration entry can appear in both a short example and a whole schema."""
+    opening, _, rest = block.text.partition("\n")
+    body, _, closing = rest.rpartition("\n")
+    marker = fence_after_line(None, opening)
+    cuts = list(_STANZA_BREAK.finditer(body))
+    if (
+        not cuts
+        or not marker
+        or opening.strip()[len(marker) :].strip().lower() not in {"", "yaml", "yml"}
+        or fence_after_line(marker, closing)
+    ):
+        yield block
+        return
+    # Untagged fences can contain programs or multiline strings. Require a
+    # mapping throughout, including the bracketed optional fields in schema docs.
+    keys = [
+        line
+        for line in body.splitlines()
+        if line and not line[0].isspace() and not line.startswith("#")
+    ]
+    if not keys or not all(re.match(r"(?:\[\s*)?[\w.-]+\s*:", line) for line in keys):
+        yield block
+        return
+    start = 0
+    word_start = block.word_start
+    for cut in [*cuts, None]:
+        part = body[start : cut.start() if cut else len(body)]
+        text = f"{opening}\n{part}\n{closing}"
+        # Reopened fences are display markup. Charge only words at original positions.
+        words = len(part.split())
+        if start == 0:
+            words += len(opening.split())
+        if cut is None:
+            words += len(closing.split())
+        yield replace(
+            block,
+            text=text,
+            source=text,
+            words=words,
+            word_start=word_start,
+            start=block.start + (len(opening) + 1 + start if start else 0),
+        )
+        if cut:
+            start = cut.end()
+        word_start += words
 
 
 def _page(markdown: str, limit: int) -> tuple[Block, ...]:
@@ -87,6 +155,8 @@ def _page(markdown: str, limit: int) -> tuple[Block, ...]:
     for b in blocks(markdown, limit):
         if b.kind == "table" and len(b.text) > limit and b.text.count("\n") >= 2:
             page.extend(_rows(b))
+        elif b.kind == "code":
+            page.extend(_stanzas(b))
         else:
             page.append(b)
     return tuple(page)

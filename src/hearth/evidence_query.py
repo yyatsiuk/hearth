@@ -47,13 +47,24 @@ class Question:
     asked: str
     date: bool
     release: bool
+    flags: frozenset[str]
+
+
+def flags(text: str) -> frozenset[str]:
+    return frozenset(re.findall(r"(?<![\w-])--\w+(?:[.-]\w+)*", text))
 
 
 def _date_pattern(question: str) -> re.Pattern[str] | None:
-    match = _DATE_REQUEST.search(question)
+    # In "when installing ..., which file ...?" the clause after the comma asks
+    # the question. "What happens when ...?" likewise asks for an outcome.
+    interrogative = r"\b(?:what|which|where|who|how|why)\b"
+    clause = re.split(r",\s*(?=" + interrogative + ")", question, flags=re.I)[-1]
+    match = _DATE_REQUEST.search(clause)
     if not match:
         return None
     spec = match[0].lower()
+    if spec == "when" and re.search(interrogative, clause[: match.start()], re.I):
+        return None
     if "day" in spec or "date" in spec or spec == "when":
         return re.compile(
             rf"\b(?:{_MONTH}[ .-]+\d{{1,2}}(?:st|nd|rd|th)?,? [12]\d{{3}}|"
@@ -108,7 +119,14 @@ def parse(question: str) -> Question:
         return lexical + (" " + DATE_TERM if date and date.search(text) else "")
 
     query = normalize(query) + (" " + DATE_TERM if date else "")
-    return Question(query, normalize, words(question), bool(date), bool(_RELEASE.search(question)))
+    return Question(
+        query,
+        normalize,
+        words(question),
+        bool(date),
+        bool(_RELEASE.search(question)),
+        flags(question),
+    )
 
 
 def _stem_match(match: re.Match[str]) -> str:

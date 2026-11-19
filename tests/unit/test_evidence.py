@@ -11,6 +11,7 @@ from hearth import evidence_client, mcp_server
 from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import BatchRequest, SearchRequest
 from hearth.evidence import render
+from hearth.evidence_query import parse
 from hearth.models import (
     Document,
     EngineHealth,
@@ -330,6 +331,54 @@ def test_code_examples_keep_literal_links_in_evidence() -> None:
     markdown = f"## Relay commands\n\n```sh\nrelay lookup '{link}'\n```"
     reply = render(results(""), (page(URL, text=markdown),), "Which relay lookup command?", 1000)
     assert markdown in reply
+
+
+def test_definition_can_stand_alone_when_its_example_exceeds_the_budget() -> None:
+    definition = "The `normalize_key` method returns an empty tuple for an unknown alias."
+    example = "\n".join(f"assert normalize_key('alias-{i}') == ()" for i in range(80))
+    markdown = f"# Manual\n\nOverview.\n\n## Aliases\n\n{definition}\n\n```py\n{example}\n```"
+    reply = render(
+        results(""), (page(URL, text=markdown),), "What does normalize_key return?", 1000
+    )
+    assert definition in reply and "## Aliases" in reply
+
+
+def test_linked_api_name_stays_with_its_sentence_and_literal_link_is_preserved() -> None:
+    destination = "https://example.com/" + "reference/" * 65
+    literal = "``look up\n[alias](https://example.com/alias)``"
+    markdown = f"An unknown {literal} raises [`MissingAlias`]({destination})."
+    reply = render(
+        results(""), (page(URL, text=markdown),), "What does an unknown alias raise?", 1000
+    )
+    assert f"An unknown {literal} raises `MissingAlias`." in reply
+
+
+def test_large_configuration_quotes_one_complete_stanza_across_two_sources() -> None:
+    stanza = "# Copper shields the lunar relay.\nshield: copper"
+    padding = "\n\n".join(f"fixture_{i}: unused" for i in range(110))
+    docs = (
+        page(URL + "1", text=f"```yaml\n{padding}\n\n{stanza}\n```"),
+        page(URL + "2", text=f"```yaml\n{stanza}\n\n{padding}\n```"),
+    )
+    reply = render(results("", ""), docs, QUESTION, 1000)
+    assert reply.count(f"```yaml\n{stanza}\n```") == 1 and "fixture_" not in reply
+    assert "also shown in" in reply and len(reply) <= 1000
+    # Only one source contributes its eight stanza words and one authored fence.
+    assert "451 page words omitted" in reply
+
+
+@pytest.mark.parametrize("language", ["py", ""])
+def test_blank_lines_in_a_program_string_are_not_excerpt_boundaries(language: str) -> None:
+    program = 'log = """' + "x" * 1100 + '\n\nrelay: copper\n\n"""'
+    doc = page(URL, text=f"```{language}\n{program}\n```")
+    assert "relay: copper" not in render(results(""), (doc,), QUESTION, 1000)
+
+
+def test_date_requests_and_conditional_when() -> None:
+    assert parse("When exactly did the relay launch?").date
+    assert parse("Can you tell me when the relay launched?").date
+    assert not parse("When starting the relay, which signal is sent?").date
+    assert not parse("What happens when the relay starts?").date
 
 
 def test_successful_empty_read_requires_a_matching_snippet() -> None:
