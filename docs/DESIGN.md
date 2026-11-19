@@ -1503,7 +1503,7 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang` | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Includes read methods, unread pages and reasons. Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang` | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
@@ -1857,35 +1857,40 @@ is disabled. Only successful reads supply page text. Every listing can supply an
 snippet, including listings below the page limit. Source numbers retain their original
 search rank so a failure in the reading receipt refers to the same number as a quotation.
 
-The existing passage selector compares blocks using term frequencies across the retrieved
-texts. Heading scope and examples stay local to their page. A matching title can supply
-context for a snippet, and a passage with a calendar date gets more weight for a date
-question. Rows in a long table compete individually and retain their column labels.
-Sources appear in order of their strongest selected evidence, with search rank breaking
-ties. Within each source, passages appear in reading order.
+The shared passage selector builds candidates in each page. Evidence weights each distinct
+question term by how few matching blocks across the result set contain it. A year, number
+or edition can distinguish the requested row in a list of similar entries. The source title
+supplies subject context. The learned search rank and a read through a site API both raise
+a passage's standing. A short lead or release heading can compete on its own. Search
+quotes that overlap the page can identify a supporting paragraph and its continuation.
 
-Selection spends one character budget on the complete reply, including URLs, delimiters
-and the reading receipt. It favors additional coverage of the question and stops taking
-candidates below a quarter of the strongest score shown. Page history attributes repeated
-paragraphs to their source. A snippet already quoted by a displayed page costs at most a
-source reference. The receipt counts omitted sources and words from the received pages,
-groups unread pages by reason and names `scrape` for a full read. The delimiter token is
-derived from the displayed body so offline rendering is repeatable.
+The selector spends one character limit across all sources, including headers, delimiters
+and the reading receipt. Compact passages cost less. It favors new question terms and
+stops taking weak matches. Sources appear in order of their strongest selected evidence.
+Within a source, passages stay in page order, with heading paths, table labels and markers
+for skipped words. Ordinary prose links show their labels. Each source provides its URL,
+read method (including first-party API), and publication and update dates when supplied.
 
-Measured offline on 50 captured SimpleQA development questions on 2026-11-18. Each
-cell counts replies containing the gold answer within the stated whole-reply budget.
+A page with a selected passage speaks through that passage. A relevant listing can supply
+a snippet when the page contributes no passage, including when it was unread. Page history
+attributes repeated text to the source that displayed it. The receipt counts omitted
+sources and page words, groups unread pages by reason, and names `scrape` for a full read.
 
-| Characters | Search with five pages | Evidence |
-|---:|---:|---:|
-| 2,000 | 34/50 (68%) | 46/50 (92%) |
-| 4,000 | 41/50 (82%) | 47/50 (94%) |
-| 8,000 | 44/50 (88%) | 48/50 (96%) |
-| 16,000 | 46/50 (92%) | 48/50 (96%) |
+Offline development measurements use the same captured inputs for each renderer. The
+SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for
+the captured registry version. Each cell counts replies that contain the gold answer.
 
-The ten listings contained the answer for 44 questions and pages one through five
-contained it for 49. The scorer looks for all gold words in a short window. A citation
-number can count as a hit, and a correct name can miss when the gold also includes an
-alias. These are development-set retrieval measurements.
+| Characters | SimpleQA search | SimpleQA evidence, round 1 | SimpleQA evidence, round 2 | Freshness search | Freshness evidence, round 1 | Freshness evidence, round 2 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2,000 | 68/100 | 88/100 | 93/100 | 44/60 | 45/60 | 60/60 |
+| 4,000 | 81/100 | 92/100 | 95/100 | 53/60 | 54/60 | 60/60 |
+| 8,000 | 92/100 | 97/100 | 97/100 | 57/60 | 58/60 | 60/60 |
+
+The first five pages contained the gold for 95/100 SimpleQA questions and 59/60 freshness
+questions. For the remaining Kubernetes version, the gold appeared in listings below the
+page limit. A correct answer can miss when its words are farther apart than the SimpleQA
+window. An unrelated episode number can count as a hit. Quoted-answer correctness needs
+a separate model evaluation.
 
 ### Mac installation
 

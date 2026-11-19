@@ -1,0 +1,242 @@
+"""Score evidence across a result set using its vocabulary and source order."""
+
+import math
+import re
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from itertools import batched
+
+from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, parse, words
+from hearth.evidence_sources import Source
+from hearth.passage_blocks import Block
+from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
+from hearth.passage_units import Unit
+
+
+@dataclass(frozen=True, slots=True)
+class Offer(Candidate):
+    source: int
+    snippet: bool
+    hits: Sequence[Terms]
+
+
+def _field(text: str) -> tuple[Block, ...]:
+    return (Block(text, "prose", 0, 0, len(text.split()), (), source=text),) if text else ()
+
+
+type Ranking = tuple[list[Candidate], Evidence]
+
+
+def _weights(ranked: Sequence[Ranking]) -> dict[str, float]:
+    # Count distinct matches per passage. Long lists of off-topic blocks carry no
+    # information about which question words distinguish the plausible answers.
+    passages = [ts for j, (_, ev) in enumerate(ranked) if j % 3 != 2 for ts in ev.body if ts]
+    counts = Counter(t for terms in passages for t in terms)
+    terms = {t for _, ev in ranked for t in ev.weights}
+
+    def multiplier(term: str) -> int:
+        # Years, measures and numbered editions distinguish otherwise identical descriptions.
+        if any(ch.isdigit() for ch in term) or re.fullmatch(
+            r"(?=[ivx]{2,}$)x{0,3}(?:ix|iv|v?i{0,3})", term
+        ):
+            return 3
+        return 2 if term == DATE_TERM else 1
+
+    return {
+        t: (0.5 + math.log((len(passages) + 1) / (counts[t] + 1))) * multiplier(t) for t in terms
+    }
+
+
+_CURRENT = re.compile(r"\b(?:current|latest|stable)\b", re.I)
+_LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
+
+
+def _shingles(text: str) -> set[tuple[str, str, str]]:
+    tokens = words(_LINK.sub(r"\1", text)).split()
+    return set(zip(tokens, tokens[1:], tokens[2:], strict=False))
+
+
+def _coverage(terms: Sequence[str], weights: dict[str, float]) -> float:
+    values = [weights[t] for t in terms]
+    return sum(values) + 1.5 * max(values, default=0.0)
+
+
+def _lead(page: Sequence[Block]) -> int | None:
+    # Isolated heading paths and image markup often precede the first actual statement.
+    return next(
+        (
+            i
+            for i, b in enumerate(page[:10])
+            if b.text.strip() and not b.text.startswith(("<", "![", "[!", "[ ]", "---"))
+        ),
+        None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    number: int
+    source: Source
+    evidence: Evidence
+    subject: Terms
+    question: Question
+    weights: dict[str, float]
+
+    @property
+    def prior(self) -> float:
+        return (1 + 1.8 / (1 + self.number)) * (1.65 if self.source.adapter else 1)
+
+    def offer(self, unit: Unit, terms: tuple[str, ...], score: float) -> Offer:
+        block = self.source.page[unit.indices[0]]
+        section = block.path[-1].number if block.path else 0
+        return Offer(
+            unit,
+            section,
+            terms,
+            sum(self.weights[t] for t in terms),
+            score,
+            block.start,
+            self.number,
+            False,
+            self.evidence.body,
+        )
+
+
+def _openings(page: Page) -> list[Offer]:
+    blocks = page.source.page
+    # Reference articles can place a summary table before their introductory definition.
+    intro = next(
+        (
+            j
+            for j, b in enumerate(blocks[:160])
+            if b.kind == "prose" and b.text.startswith("**") and b.words >= 10 and len(b.path) <= 1
+        ),
+        None,
+    )
+    choices = []
+    for index in dict.fromkeys((_lead(blocks), intro)):
+        if index is None:
+            continue
+        b = blocks[index]
+        terms = tuple(sorted(page.subject | page.evidence.body[index]))
+        if terms:
+            score = _coverage(terms, page.weights) * (1.0 if page.number < 2 else 0.65)
+            if page.question.release and VERSION.search(
+                " ".join([b.text, *(h.title for h in b.path)])
+            ):
+                # A release heading can consist entirely of the requested value.
+                # The source rank is already in the prior for every opening.
+                score = 3 * _coverage(terms, page.weights)
+                if any(VERSION.fullmatch(h.title.strip()) for h in b.path):
+                    score *= 2
+            signal = answer_signal(page.question.asked, page.question.date, b.text)
+            choices.append(page.offer(Unit((index,)), terms, page.prior * score * signal))
+    return choices
+
+
+def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
+    choices = []
+    q = page.question
+    quote = _shingles(page.source.snippet) - _shingles(q.asked)
+    for c in ranked:
+        blocks = [page.source.page[k] for k in c.unit.indices]
+        text = " ".join(b.text for b in blocks)
+        value = _coverage(c.terms, page.weights)
+        # Title supplies context without charging each block for restating the subject.
+        context = _coverage(sorted(page.subject.difference(c.terms)), page.weights)
+        score = (value + 0.35 * context + 0.38 * c.score) * answer_signal(q.asked, q.date, text)
+        score *= 1 + min(0.35, len(quote & _shingles(text)) / 15)
+        score *= 1 + 0.6 * math.exp(-c.start / 1800)
+        if len(blocks) == 1 and blocks[0].kind == "table":
+            score *= 1.35  # A labeled row often contains the fact in full.
+        if q.release:
+            if re.search(r"<(?:img|svg|a)\b", text, re.I):
+                score *= 0.1
+            elif VERSION.search(text) and _CURRENT.search(text):
+                score *= 1.4
+        choices.append(page.offer(c.unit, c.terms, page.prior * score))
+    return choices
+
+
+def _quoted(page: Page, terms: tuple[str, ...], score: float) -> Offer | None:
+    # An engine may quote the subject in one sentence and the answer in the next.
+    # Recover the actual page blocks, including their authored order and attribution.
+    source, ev = page.source, page.evidence
+    quote = _shingles(source.snippet) - _shingles(page.question.asked)
+    if not quote or not source.page:
+        return None
+    votes = [len(quote & _shingles(b.text)) for b in source.page]
+    ix = max(range(len(votes)), key=votes.__getitem__)
+    if votes[ix] < 3:
+        return None
+    b = source.page[ix]
+    near = [
+        j
+        for j in (ix - 1, ix + 1)
+        if 0 <= j < len(votes)
+        and votes[j] >= 2
+        and b.path == source.page[j].path
+        and b.kind == source.page[j].kind == "prose"
+    ]
+    indices = tuple(sorted([ix, *near]))
+    if not any(ev.body[j] for j in indices):
+        return None
+    support = min(1.0, sum(votes[j] for j in indices) / min(20, len(quote)))
+    matched = tuple(sorted(set(terms).union(*(ev.body[j] for j in indices))))
+    return page.offer(Unit(indices, ((ix,),)), matched, score * (1 + support))
+
+
+def _listing(page: Page, snippet: Ranking, title: Ranking) -> list[Offer]:
+    candidates = snippet[0] or (title[0] if not page.source.read else [])
+    if not candidates or not page.source.snippet:
+        return []
+    c = candidates[0]
+    q = page.question
+    value = _coverage(c.terms, page.weights)
+    value += 0.75 * _coverage(sorted(page.subject.difference(c.terms)), page.weights)
+    score = (value + 0.38 * c.score) * (1 + 1.1 / (1 + page.number))
+    score *= answer_signal(q.asked, q.date, page.source.snippet)
+    # An unread release listing can be newer than the readable release history.
+    if q.release and VERSION.search(page.source.snippet) and _CURRENT.search(page.source.snippet):
+        score *= 2
+    quoted = _quoted(page, c.terms, score)
+    snippet_score = score * (0.75 if any(page.evidence.body) else 1.0)
+    listing = Offer(
+        c.unit,
+        0,
+        c.terms,
+        sum(page.weights[t] for t in c.terms),
+        snippet_score,
+        0,
+        page.number,
+        True,
+        snippet[1].body,
+    )
+    return [quoted, listing] if quoted else [listing]
+
+
+def _priority(c: Offer, source: Source, count: int) -> Offer:
+    # A short row or lead can deliver as much evidence as a long introductory paragraph.
+    size = (
+        len(source.snippet) if c.snippet else sum(len(source.page[j].text) for j in c.unit.indices)
+    )
+    cost = 0.6 + 0.4 * (size / 200) ** 0.7
+    section = (c.section * count + c.source) * 2 + int(c.snippet)
+    return replace(c, score=c.score**0.91 / cost, section=section)
+
+
+def offers(
+    items: Sequence[Source], question: str, limit: int
+) -> tuple[list[Offer], dict[str, float]]:
+    q = parse(question)
+    fields = [field for s in items for field in (s.page, _field(s.snippet), _field(s.title))]
+    ranked = rank_collection(fields, q.query, limit, normalize=q.normalize)
+    weights = _weights(ranked)
+    choices: list[Offer] = []
+    for i, (body, snippet, title) in enumerate(batched(ranked, 3)):
+        subject = title[1].body[0] if title[1].body else frozenset()
+        page = Page(i, items[i], body[1], subject, q, weights)
+        candidates = _passages(page, body[0]) + _openings(page) + _listing(page, snippet, title)
+        choices.extend(_priority(c, items[i], len(items)) for c in candidates)
+    return sorted(choices, key=lambda c: -c.score), weights

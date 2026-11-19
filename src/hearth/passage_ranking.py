@@ -222,10 +222,19 @@ def rank(
 
 
 def rank_collection(
-    pages: Sequence[tuple[Block, ...]], query: str, limit: int
+    pages: Sequence[tuple[Block, ...]],
+    query: str,
+    limit: int,
+    *,
+    normalize: Callable[[str], str] | None = None,
 ) -> list[tuple[list[Candidate], Evidence]]:
     """Comparable scores across texts, with units and heading scope local to each text."""
-    match = _matcher(query)
+    lexical = _matcher(query)
+
+    @cache
+    def match(text: str) -> Hit:
+        return lexical(normalize(text) if normalize else text)
+
     corpus = (
         sum(map(len, pages)),
         Counter(w for page in pages for b in page for w in _hit(b, match).terms),
@@ -296,7 +305,7 @@ def _opening_priorities(ranked: Sequence[Candidate]) -> list[float]:
 
 
 def choose[T: Candidate](
-    ranked: list[T], weights: dict[str, float], take: Callable[[T], Terms]
+    ranked: list[T], weights: dict[str, float], take: Callable[[T], Terms], *, novelty: float = 0.75
 ) -> None:
     """Lazy greedy: coverage can only decrease a candidate's priority after a successful fit."""
     priorities = _opening_priorities(ranked)
@@ -315,7 +324,7 @@ def choose[T: Candidate](
             continue
         # Keep some value for a second explanation. New vocabulary and a fresh section
         # take precedence over another repetition of the same evidence.
-        value = priorities[i] * (0.25 + 0.75 * unseen / c.weight)
+        value = priorities[i] * ((1 - novelty) + novelty * unseen / c.weight)
         if c.section in sections:
             value *= 0.8
         key = (-value, pos, i)

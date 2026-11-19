@@ -7,7 +7,8 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
-from hearth.evidence_sources import Offer, Source, health, offers, receipt, sources
+from hearth.evidence_ranking import Offer, offers
+from hearth.evidence_sources import Source, health, receipt, sources
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_history import History, previously_shown, remember
@@ -102,7 +103,7 @@ class _Pack:
         if len(body) > self.room:
             return False
         self.views, self.body = proposal, body
-        self.best = max(self.best, view.score)
+        self.best = max(v.score for v in proposal.values())
         return True
 
     def snippet(self, i: int, score: float) -> bool:
@@ -126,12 +127,14 @@ class _Pack:
 
     def take(self, c: Offer) -> Terms:
         # A large unshown table or URL must never set the relevance floor for other sources.
-        if c.score < self.best / 4:
+        if c.score < self.best / 8:
             return frozenset()
         i = c.source
-        if c.snippet:
-            return frozenset(c.terms) if self.snippet(i, c.score) else frozenset()
         view = self.views.get(i, View())
+        if c.snippet:
+            if view.pieces:
+                return frozenset()
+            return frozenset(c.terms) if self.snippet(i, c.score) else frozenset()
         for indices in (c.unit.indices, *c.unit.alternatives):
             blocks = tuple(self.items[i].page[j] for j in indices)
             parts, copies = previously_shown(blocks, self.seen)
@@ -140,7 +143,12 @@ class _Pack:
             if not fresh and also == view.also:
                 continue
             pieces = tuple(sorted((*view.pieces, *fresh), key=lambda b: b.start))
-            trial = View(pieces, view.snippet, also, max(view.score, c.score))
+            trial = View(
+                pieces,
+                "" if pieces else view.snippet,
+                also,
+                c.score if fresh and view.snippet else max(view.score, c.score),
+            )
             if self._put(i, trial):
                 remember(self.seen, fresh, str(i))
                 return frozenset().union(*(c.hits[j] for j in indices)) if fresh else frozenset()
@@ -152,7 +160,7 @@ def render(
 ) -> str:
     docs = documents[: min(5, len(response.results))]
     # Short prose units leave room for corroboration even at the smallest supported limit.
-    limit = min(500, max(100, max_chars // 4))
+    limit = min(420, max(180, max_chars // 7))
     items = sources(response, docs, limit)
     total = sum(s.words for s in items)
     read = receipt(response, docs)
@@ -175,10 +183,12 @@ def render(
         return footer(len(items), total)[: max(0, max_chars)]
     pack = _Pack(items, question, max_chars - overhead)
     ranked, weights = offers(items, question, limit)
-    choose(ranked, weights, pack.take)
-    if not pack.views:
-        for i, s in enumerate(items):
-            if s.snippet:
-                pack.snippet(i, 0.0)
+    choose(ranked, weights, pack.take, novelty=0.45)
+    # The selector may credit a shared paragraph to another source. This source
+    # can still supply its own relevant listing without repeating a read passage.
+    for c in ranked:
+        view = pack.views.get(c.source)
+        if c.snippet and view and view.also and not (view.pieces or view.snippet):
+            pack.snippet(c.source, c.score)
     shown = sum(v.page[1] for v in pack.views.values())
     return frame(pack.body, footer(len(items) - len(pack.views), total - shown))

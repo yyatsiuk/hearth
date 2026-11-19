@@ -5,14 +5,14 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from itertools import batched
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, Heading, blocks
-from hearth.passage_ranking import Candidate, Terms, rank_collection
 from hearth.search_output import _health
+from hearth.sections import fence_after_line
 
 
 def _short(text: str, size: int) -> str:
@@ -23,7 +23,7 @@ def _short(text: str, size: int) -> str:
 def _method(doc: Document | None) -> str:
     if not doc or not doc.ok:
         return "snippet only"
-    method = _source(doc)
+    method = "first-party API" if doc.tier == "adapter" else _source(doc)
     if method in {"browser", "browser_recovery", "connected_browser"}:
         method = "rendered"
     if doc.meta.get("read_instead"):
@@ -61,7 +61,28 @@ def _rows(block: Block) -> Iterator[Block]:
         word_start += words
 
 
+_INLINE_LINK = re.compile(r"\[([^\[\]\n]+)\]\(https?://[^()\s]+\)")
+
+
+def _visible_links(markdown: str) -> str:
+    # Keep the label as read and the source URL in its header. Literal Markdown
+    # in examples, and lines containing inline code, retain their exact spelling.
+    if "](" not in markdown:
+        return markdown
+    parts = []
+    fence = None
+    for line in markdown.splitlines(keepends=True):
+        after = fence_after_line(fence, line.rstrip("\r\n"))
+        if fence is None and after is None and "`" not in line and not line.startswith("    "):
+            parts.append(_INLINE_LINK.sub(r"\1", line))
+        else:
+            parts.append(line)
+        fence = after
+    return "".join(parts)
+
+
 def _page(markdown: str, limit: int) -> tuple[Block, ...]:
+    markdown = _visible_links(markdown)
     page: list[Block] = []
     for b in blocks(markdown, limit):
         if b.kind == "table" and len(b.text) > limit and b.text.count("\n") >= 2:
@@ -78,6 +99,27 @@ class Source:
     page: tuple[Block, ...]
     snippet: str
     words: int
+    read: bool
+    adapter: bool
+
+
+def _date(value: str) -> str:
+    try:
+        return datetime.fromisoformat(value).date().isoformat()
+    except ValueError:
+        return ""
+
+
+def _dates(doc: Document | None, listing: str | None) -> str:
+    meta = doc.meta if doc and doc.ok else {}
+    published = _date(meta.get("published_time", ""))
+    modified = _date(meta.get("modified_time", ""))
+    dates = [published] if published else []
+    if modified:
+        dates.append("updated " + modified)
+    if listing and (_date(listing) or listing) not in (published, modified):
+        dates.append(("listing " if dates else "") + _short(listing, 40))
+    return " · " + ", ".join(dates) if dates else ""
 
 
 def sources(response: SearchResponse, docs: Sequence[Document], limit: int) -> list[Source]:
@@ -85,11 +127,22 @@ def sources(response: SearchResponse, docs: Sequence[Document], limit: int) -> l
     for i, item in enumerate(response.results):
         doc = docs[i] if i < len(docs) else None
         markdown = doc.markdown if doc and doc.ok else ""
-        date = " · " + _short(item.published, 40) if item.published else ""
+        date = _dates(doc, item.published)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
+        doc_title = doc.title if doc and doc.ok else ""
+        heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
+        subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         result.append(
-            Source(head, title, _page(markdown, limit), _line(item.snippet), len(markdown.split()))
+            Source(
+                head,
+                subject,
+                _page(markdown, limit),
+                _line(item.snippet),
+                len(markdown.split()),
+                bool(doc and doc.ok),
+                bool(doc and doc.ok and doc.tier == "adapter"),
+            )
         )
     return result
 
@@ -136,95 +189,3 @@ def health(response: SearchResponse) -> str:
     warnings = _short(" · ".join(response.warnings), 120)
     label = "Search degraded" if response.degraded else "Search warning"
     return "\n" + " · ".join(filter(None, (label, _short(engines, 125), warnings)))
-
-
-@dataclass(frozen=True, slots=True)
-class Offer(Candidate):
-    source: int
-    snippet: bool
-    hits: Sequence[Terms]
-
-
-def _field(text: str) -> tuple[Block, ...]:
-    return (Block(text, "prose", 0, 0, len(text.split()), (), source=text),) if text else ()
-
-
-_MONTH = (
-    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?"
-    r"|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-)
-_DATE = re.compile(
-    rf"\b(?:{_MONTH}\.? (?:\d{{4}}|\d{{1,2}})|\d{{1,2}} {_MONTH}|\d{{4}}-\d{{2}}-\d{{2}})\b", re.I
-)
-
-
-_DATE_REQUEST = re.compile(
-    r"\bwhen\b|\b(?:what|which)\s+(?:(?:was|is)\s+the\s+)?(?:exact\s+)?"
-    r"(?:date|month|day|year)\b(?:[,\s]+(?:and\s+)?(?:month|day|year)\b)*",
-    re.I,
-)
-
-
-def _answer_signal(asked: str, wants_date: bool, text: str) -> float:
-    # An engine sometimes quotes the question verbatim with no answer after it.
-    visible = _words(text)
-    _, echo, tail = visible.rpartition(asked) if asked else ("", "", "")
-    if echo and (not tail or (len(tail.split()) <= 2 and re.search(r'\?["}\]]', text))):
-        return 0.15
-    if wants_date and _DATE.search(text):
-        return 1.5
-    return 1.0
-
-
-def _words(text: str) -> str:
-    return " ".join(re.findall(r"[^\W_]+", text.casefold()))
-
-
-def offers(
-    items: Sequence[Source], question: str, limit: int
-) -> tuple[list[Offer], dict[str, float]]:
-    texts = [(s.page, _field(s.snippet), _field(s.title)) for s in items]
-    # "Month, day and year" describes the answer format; it also matches unrelated timelines.
-    date_request = _DATE_REQUEST.search(question)
-    query = _DATE_REQUEST.sub(" ", question, count=1) if date_request else question
-    query = re.sub(r"(?i)\b(?:was|were|been|has|have|had)\b", " ", query)
-    ranked = rank_collection([field for row in texts for field in row], query, limit)
-    weights = {term: w for _, ev in ranked for term, w in ev.weights.items()}
-    asked = _words(question)
-    wants_date = bool(date_request)
-    choices = []
-    for i, (page, snippet, title) in enumerate(batched(ranked, 3)):
-        subject = title[1].body[0] if title[1].body else frozenset()
-        for field, ranking in enumerate((page, snippet)):
-            candidates, evidence = ranking
-            parts = texts[i][field]
-            if not parts:
-                continue
-            # A title can anchor an implicit engine quote or a one-paragraph date answer.
-            implicit = not candidates
-            if implicit and (
-                field or (len(parts) == 1 and wants_date and _DATE.search(parts[0].text))
-            ):
-                candidates, evidence = title
-            for c in candidates:
-                passage = " ".join(parts[k].text for k in c.unit.indices)
-                context = sum(weights[t] for t in sorted(subject.difference(c.terms)))
-                score = (c.score + 0.5 * min(c.weight, context)) * _answer_signal(
-                    asked, wants_date, passage
-                )
-                # Keep section identity local to a source when the shared selector tracks novelty.
-                section = (c.section * len(items) + i) * 2 + field
-                choices.append(
-                    Offer(
-                        c.unit,
-                        section,
-                        c.terms,
-                        c.weight,
-                        score * 0.5 if implicit else score,
-                        c.start,
-                        i,
-                        bool(field),
-                        evidence.body,
-                    )
-                )
-    return sorted(choices, key=lambda c: -c.score), weights
