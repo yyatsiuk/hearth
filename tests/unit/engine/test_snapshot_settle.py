@@ -45,6 +45,21 @@ def test_settle_waits_for_growth_and_bounds_interstitials() -> None:
     assert advance(SettleState(), Sample(0, "loading", False, 8), settings).done
 
 
+def test_the_load_grace_is_spent_once_per_read() -> None:
+    settings = SettleSettings()
+    # The wait after the scroll pass of a page that never finishes loading starts 3 s into
+    # settling (article-pg-startupideas): it no longer waits out a second 2.5 s.
+    state = SettleState()
+    for elapsed in (0.0, 0.1, 0.2):
+        sample = Sample(40577, "interactive", False, elapsed, settling=3 + elapsed)
+        state = advance(state, sample, settings)
+    assert state.done
+    state = SettleState()
+    for elapsed in (0.0, 0.1, 0.2):
+        state = advance(state, Sample(40577, "interactive", False, elapsed), settings)
+    assert not state.done
+
+
 def test_decode_rare_arrays_frames_and_roundtrip(tmp_path: Path) -> None:
     raw = {
         "strings": [
