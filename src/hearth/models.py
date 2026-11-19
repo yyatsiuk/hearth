@@ -211,3 +211,13 @@ class CrawlResult(Frozen):
     pages: tuple[CrawlPage, ...] = ()
     queued: int = 0
     failure: Document | None = None
+
+
+class MapReport(Frozen):
+    """`map` with what discovery read: a new model for `/v1/map/report`; `/v1/map` is unchanged."""
+
+    urls: tuple[str, ...]
+    total: int  # URLs found that match `search`, before `limit`
+    scope: str  # the asked directory; its URLs are listed first
+    in_scope: int  # of `total`, under `scope`
+    notes: tuple[str, ...] = ()  # sitemaps cut at a cap, sitemaps not read, where URLs came from

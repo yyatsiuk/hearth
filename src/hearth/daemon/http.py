@@ -1,11 +1,26 @@
 """Refuse content encoding before HTTPX can decode an unbounded response."""
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 import httpx
 
 MAX_HTTP_BYTES = 2 * 1024 * 1024
 MAX_SERVICE_BYTES = 64 * 1024 * 1024
+# Request extension naming per-request body rules; removed before the request leaves.
+BODY_RULES = "hearth.body_rules"
+
+
+@dataclass(frozen=True)
+class BodyRules:
+    """Per-request rules: a wire byte limit, and whether a gzip-encoded body is accepted.
+
+    A gzip body is passed through still compressed (read it with `aiter_raw`); the caller
+    decompresses it under its own cap. Every other encoding is still refused.
+    """
+
+    limit: int
+    gzip: bool = False
 
 
 class LimitedStream(httpx.AsyncByteStream):
@@ -29,24 +44,29 @@ class BoundedTransport(httpx.AsyncBaseTransport):
         self._transport, self._limit = transport, limit
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        extensions = dict(request.extensions)
+        rules = extensions.pop(BODY_RULES, None)
+        if not isinstance(rules, BodyRules):
+            rules = BodyRules(self._limit)
         headers = httpx.Headers(request.headers)
-        headers["Accept-Encoding"] = "identity"
+        headers["Accept-Encoding"] = "gzip" if rules.gzip else "identity"
         outgoing = httpx.Request(
             request.method,
             request.url,
             headers=headers,
             stream=request.stream,
-            extensions=request.extensions,
+            extensions=extensions,
         )
         response = await self._transport.handle_async_request(outgoing)
-        if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+        encoding = response.headers.get("content-encoding", "identity").strip().lower()
+        if encoding != "identity" and not (rules.gzip and encoding in ("gzip", "x-gzip")):
             await response.aclose()
             raise httpx.DecodingError("Encoded HTTP responses are refused", request=request)
         assert isinstance(response.stream, httpx.AsyncByteStream)
         return httpx.Response(
             response.status_code,
             headers=response.headers,
-            stream=LimitedStream(response.stream, self._limit),
+            stream=LimitedStream(response.stream, rules.limit),
             extensions=response.extensions,
         )
 

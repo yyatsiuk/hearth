@@ -1,7 +1,7 @@
 """Small stdio MCP facade. All work is delegated to the local daemon."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from datetime import date
 from functools import wraps
 from pathlib import Path
@@ -38,6 +38,7 @@ from hearth.models import (
     BrowserChoice,
     CrawlOptions,
     CrawlResult,
+    MapReport,
     Mode,
     ScrapeOptions,
     SearchOptions,
@@ -45,6 +46,7 @@ from hearth.models import (
 )
 from hearth.output import (
     CRAWL_INLINE,
+    MAP_INLINE,
     OutputPathError,
     allowed_roots,
     render_batch,
@@ -54,6 +56,7 @@ from hearth.output import (
     render_map,
     render_outline_document,
     render_search,
+    save_map,
     write_confined,
 )
 from hearth.policy_files import PolicyError
@@ -431,9 +434,10 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
 @server.tool(
     name="map",
     description=(
-        "List same-site URLs from sitemaps and the start page; no recursive page crawl. "
-        "More than 100 URLs come back as a summary by section with a sample; save_to writes "
-        "every URL to a file (one per line) and returns only the summary."
+        "List same-site URLs from sitemaps (robots.txt, indexes, gzip, text, the path's own "
+        "sitemap) and the start page; no recursive page crawl. URLs under the asked path come "
+        "first. More than 100 URLs come back as a summary by section with a sample, and every "
+        "URL is written to a file (one per line) that the reply names; save_to picks the file."
     ),
     structured_output=False,
 )
@@ -446,18 +450,20 @@ async def site_map(
 ) -> str:
     request = MapRequest(cwd=str(Path.cwd()), url=url, search=search, limit=limit)
 
-    def render(urls: Sequence[str]) -> str:
+    def render(report: MapReport) -> str:
+        urls = report.urls
         if save_to is None:
-            return render_map(urls)
+            saved = save_map(urls, url) if len(urls) > MAP_INLINE else None
+            return render_map(urls, saved, report=report)
         settings = Settings()
         target = Path(save_to).expanduser()
         target = target if target.is_absolute() else Path.cwd() / target
         saved = write_confined(
             target, "\n".join(urls) + "\n", allowed_roots(Path.cwd(), settings), overwrite=False
         )
-        return render_map(urls, saved=saved)
+        return render_map(urls, saved=saved, report=report)
 
-    return await _call(lambda client: client.map(request), render)
+    return await _call(lambda client: client.map_report(request), render)
 
 
 @server.tool(

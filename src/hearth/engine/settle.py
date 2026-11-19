@@ -1,12 +1,14 @@
 """Bounded content quiescence; timing decisions are independent of Playwright."""
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass, field, replace
 
 from playwright.async_api import Page
 
 from hearth.config import SettleSettings
+from hearth.engine.detect import LOADING_TEXT
 from hearth.engine.scroll_activity import ScrollActivity
 from hearth.engine.snapshot_articles import ArticleHistory
 from hearth.engine.visibility import RevealTracker
@@ -119,12 +121,25 @@ _SAMPLE = """() => {
                 && element.innerText.trim().length < bounds.height / 10;
         }),
         // A navigation can commit its head before the parser has received any body.
+        // A script-drawn page can show only its placeholder ("Loading ...") for seconds,
+        // inside a main region or as the whole body (Redoc API references, docs.docker.com).
+        // A shown status region that says only that, beside a toolbar (the Redoc demo), counts
+        // too, on a page that shows little else (under 500 characters): an article with a
+        // loader that never clears below it (a comments or feed widget) must not be held to
+        // the cap. A screen-reader-only status (a 1 px box) does not hold the read either.
         pending: document.body === null || loading || (main !== null && !hasReadableText(main))
-            || /^(loading[.\u2026]*|please wait[.\u2026]*)$/i.test(text.trim()),
+            || [text, main?.innerText || '', ...(text.trim().length >= 500 ? []
+                : [...document.querySelectorAll('[role="status"]')].filter(element => {
+                    const bounds = element.getBoundingClientRect();
+                    return bounds.width >= 50 && bounds.height >= 20 && isDisplayed(element);
+                }).map(element => element.innerText))].some(shown =>
+                new RegExp(__LOADING__, 'iu').test(shown.replace(/\\s+/g, ' ').trim())),
         challenge: /just a moment|checking your browser|verifying you are human/i
             .test(document.title)
     };
 }"""
+
+_SAMPLE = _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT))
 
 _VIRTUAL_STREAM = """() => {
     const articles = [...document.querySelectorAll('article[id]')];
