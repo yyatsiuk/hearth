@@ -1,0 +1,29 @@
+"""Starting a client must not load the reading engine: every CLI call pays for its imports."""
+
+import subprocess
+import sys
+
+
+def loaded(module: str) -> set[str]:
+    code = (
+        f"import {module}, sys; "
+        "print(','.join(sorted(m for m in ('playwright', 'hearth.engine.router') "
+        "if m in sys.modules)))"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    return set(filter(None, done.stdout.strip().split(",")))
+
+
+def test_the_command_line_starts_without_the_engine_or_playwright() -> None:
+    assert loaded("hearth.cli") == set()
+
+
+def test_the_mcp_server_starts_without_the_engine_or_playwright() -> None:
+    assert loaded("hearth.mcp_server") == set()
+
+
+def test_the_engine_is_still_importable_from_its_package() -> None:
+    from hearth.engine import Engine  # noqa: PLC0415
+    from hearth.engine.router import Engine as RouterEngine  # noqa: PLC0415
+
+    assert Engine is RouterEngine
