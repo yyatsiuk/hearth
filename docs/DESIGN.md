@@ -1629,6 +1629,55 @@ Rules the emitter must satisfy (each has unit tests):
   size with a short alt are ad banners and logos and stay out.
 - Images off by default; when on, only images with alt text and a real size.
 
+### Repository homepages
+
+A GitHub repository homepage (`https://github.com/<owner>/<repo>`, with or without a
+trailing slash; no query, no other tab) is a rendered page like any other, read in the
+browser or over HTTP first, so it costs no API quota. The REST API was rejected for it:
+a homepage needs four requests (`/repos`, `/readme`, `/contents/`, `/releases/latest`)
+out of 60 an hour for the whole machine, shared with the issue, pull request and README
+routes, and on 2026-11-19 another job on the same machine had left 12 of the 60. Read as
+any other page, the homepage was mostly file table: pola-rs/polars was 4,148 tokens,
+2,600 of them the table with a commit message and links per row, the README last and the
+About box missing.
+
+`engine/github_repo.py` builds the reading from what the page itself carries. GitHub's
+code view embeds its data as JSON (`<script type="application/json"
+data-target="react-app.embeddedData">`): the About box (`sidebarAboutData`: description,
+website, topics, stars, forks, watchers, licence, archived, fork parent, release and tag
+counts), the default branch, the commit count and the top-level tree. Two facts are only
+in the markup the script draws: the latest release (a link to
+`/<owner>/<repo>/releases/tag/<tag>` holding a `<relative-time datetime>`) and the time
+of the last commit on the default branch (`relative-time` inside
+`data-testid="latest-commit"`); the archive date is the banner's text. A plain HTTP read
+has the payload but not those two, so its header gives the release and tag counts and no
+last commit; it never says "none" unless the page data counts no release. The README is
+the `markdown-body` article (a plain-text README is a `div.plain` inside
+`SharedMarkdownContent`) taken from the page's own distilled tree, so its Markdown is
+the page reading's, word for word; the payload's rendered README is used only when the
+page has no such element. The reading is, in order: `# owner/repo`, the description, a
+list of facts (homepage, topics, licence, stars, forks and watchers, default branch with
+commit count and last commit date, latest release with its date and the release and tag
+counts, archived on, fork of, mirror, template), the README (or "This repository has no
+README."), then `# Files at the top level of <branch>` with the names on one line,
+folders marked `/`, and one link to browse them. Nothing else from the page: navigation,
+the latest-commit box, the file table's commit messages and dates, the sidebar's
+contributors and languages. `Document.meta` gains `repository`, `default_branch`,
+`license` and `stars`. The page is read as before when the payload is missing or does not
+validate, when the payload names a README the page does not show and carries no rendered
+copy, or when `mode="full"` asks for the whole page.
+
+Measured on 2026-11-19 on 12 repositories (polars, fastapi, transformers, black, flask,
+awesome, next.js, linux, nocode, atom (archived), a fork, a repository without a
+README), replaying one browser capture of each through both versions: 59,866 tokens
+before, 37,863 after; the README's first prose sentence moved from 1,724-26,780
+characters into the page to 240-930 (fastapi's About description is that sentence, at
+19); README recall against the README endpoint's file was 1.0 before and after on all
+eleven with a README; About facts the API states were present 49 of 104 times before and
+100 of 104 after. The four still missing are the API's `pushed_at` on four old
+repositories, which is not on the page: their last commit on the default branch is older
+than their last push (atom: last commit 2022-11-22, pushed 2023-01-03).
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -1788,7 +1837,7 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 |---|---|---|
 | Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
-| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
 | Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
 | npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
 | PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
@@ -1831,6 +1880,30 @@ which has no such quota, and keep working while `api.github.com` cools down. Mea
 56 Stack Overflow pages in 15 minutes ended in `timeout`, because the adapter spent most
 of the 30 s deadline (it gets up to 60%, and sleeps for the `backoff` the API asks for)
 before the browser could start; every GitHub issue page also spent one refused request.
+
+**README HTML.** READMEs open with raw HTML: a centred logo inside a link, a row of
+badges, a `<p align="center">` tagline. Measured on 2026-11-19 over 26 readings (eight
+PyPI and four npm packages, eleven GitHub README endpoint readings, three Hugging Face
+cards), 15,944 of the characters in their first 1,500 characters were inside HTML tags
+(48-90% for fastapi, httpx, typer, polars, transformers and black on PyPI), 46,407 in all.
+Every reader that returns a README or a project description as Markdown (GitHub README
+endpoint and Markdown files, PyPI Markdown descriptions, npm READMEs, Hugging Face cards)
+passes it through one pure function, `adapters/readme_html.py`, before the shared
+Markdown cleanup. HTML blocks are found by CommonMark's rules (a block tag starts one that
+runs to the next blank line; a tag alone on its line starts one outside a paragraph), so
+Markdown between `<div align="center">` and `</div>` lines stays Markdown; each block goes
+through the page reader's own emitter, and inline tags in Markdown paragraphs become
+Markdown links, emphasis and code. Fenced, indented and inline code are never touched.
+With images off, an image inside a link or a heading is a badge or a logo and goes (with
+the link or heading it leaves empty); any other image becomes a Markdown image, so the
+rule for Markdown images decides (a figure alone on its line keeps `[Image: alt]`).
+`<details>` keeps its content with the summary as a bold line; comments go. After: 96
+characters in tags in the first 1,500 and 212 in all, every one a `<br>` the table
+emitter writes inside a GFM table cell, as it does for rendered pages. Recall of the
+original's visible words (markdown-it's rendering of the source, alt text excluded) was
+at least 0.999 on every reading before and after; no word was lost. A PyPI description
+typed `text/markdown` with parameters (`; charset=UTF-8; variant=GFM`) is Markdown, not
+reStructuredText. reStructuredText descriptions keep their `.. raw:: html` blocks.
 
 The `changes` tool (section 8, Package changes) reads PyPI, npm and GitHub releases through
 the same `FetchContext`, so it shares this cool-down and the admission and pacing above.
