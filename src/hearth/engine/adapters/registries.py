@@ -7,6 +7,7 @@ from urllib.parse import quote, urlsplit
 from pydantic import BaseModel, ConfigDict, Field
 
 from hearth.engine.adapters.common import document
+from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.source import close_fences
 from hearth.engine.direct import RawResource
 from hearth.engine.markdown import fence
@@ -137,18 +138,21 @@ def parse(url: str, name: str, payload: object, options: ScrapeOptions) -> Docum
     if name == "npm":
         npm = _Npm.model_validate(payload)
         version = npm.version or npm.tags.get("latest", "unknown")
-        body = (
-            f"# {npm.name}\n\nLatest version: {version}\n\n"
-            f"{npm.description}\n\n{close_fences(npm.readme)}"
+        readme = readme_markdown(
+            close_fences(npm.readme), url, include_images=options.include_images
         )
+        body = f"# {npm.name}\n\nLatest version: {version}\n\n{npm.description}\n\n{readme}"
         if npm.homepage:
             body += f"\n\n[Homepage]({npm.homepage})"
         return document(url, npm.name, body, options)
     info = _PyPI.model_validate(payload).info
-    description = info.description
-    if info.description_content_type != "text/markdown":
-        description = rst_markdown(description)
-    description = close_fences(description)
+    description = close_fences(info.description)
+    # The type may carry parameters: "text/markdown; charset=UTF-8; variant=GFM".
+    content_type = (info.description_content_type or "").split(";")[0].strip().lower()
+    if content_type == "text/markdown":
+        description = readme_markdown(description, url, include_images=options.include_images)
+    else:
+        description = close_fences(rst_markdown(info.description))
     body = f"# {info.name}\n\nLatest version: {info.version}\n\n{description}"
     body += "\n\n" + "\n".join(
         f"- [{label}]({target})" for label, target in (info.project_urls or {}).items()
