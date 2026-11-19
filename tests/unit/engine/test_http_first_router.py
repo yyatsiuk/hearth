@@ -433,3 +433,38 @@ async def test_a_due_spot_check_waits_while_the_host_is_busy(
         await engine.http_first.drain()
         await read(engine, "/b")
     assert site.renders == [HOST + "/b"]  # the next read found room and ran the due check
+
+
+async def test_drain_ends_when_work_finished_just_before_it_was_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 2026-11-19: about one run of this file in 25 never ended. Gathering work that has
+    # already finished returns without a turn of the event loop, so the callbacks that take
+    # finished work out of the table never ran and drain() span.
+    from hearth.engine.http_first import controller  # noqa: PLC0415
+
+    calls = 0
+    gather = asyncio.gather
+
+    def counted(*work: object, **options: object) -> object:
+        nonlocal calls
+        calls += 1
+        assert calls < 50, "drain() spins without letting the event loop run"
+        return gather(*work, **options)  # type: ignore[arg-type, call-overload]
+
+    monkeypatch.setattr(controller.asyncio, "gather", counted)
+
+    async def nothing() -> None:
+        return None
+
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        assert engine.http_first._spawn(HOST + "/a", nothing())
+        # One turn of the loop: the work runs and finishes; its done callback is queued
+        # behind this coroutine, so drain() starts with finished work still in the table.
+        await asyncio.sleep(0)
+        (task,) = engine.http_first._tasks.values()
+        assert task.done()
+
+        await engine.http_first.drain()
+
+        assert not engine.http_first._tasks
