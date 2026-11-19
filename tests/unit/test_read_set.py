@@ -1,0 +1,222 @@
+"""An evidence call's reads: one deadline, a reading per page, nothing left running."""
+
+import asyncio
+import time
+from dataclasses import dataclass
+
+import pytest
+
+from hearth.engine.browser import _finish_cleanup
+from hearth.engine.http_first.stand_in import race, stood_in
+from hearth.models import Document, ScrapeOptions
+from hearth.read_set import NEED_MARGIN_S, ReadSet
+from hearth.request_context import current_job, glancing, standing_in
+from tests.support.fake_engine import page
+
+HOST = "https://docs.example.com/"
+
+
+@dataclass(frozen=True)
+class Script:
+    render_s: float | None = 0.05  # None: the render never finishes
+    plain_s: float | None = None  # a passing plain reading after this long; None: none
+    final: str | None = None  # where the read lands (a redirect)
+
+
+@dataclass(frozen=True)
+class Plain:
+    document: Document | None
+
+
+class Engine:
+    """Each page as the HTTP-first stand-in path reads it: a render and a plain reading."""
+
+    def __init__(self, scripts: dict[str, Script]) -> None:
+        self.scripts = scripts
+        self.started: list[str] = []
+        self.cancelled: list[str] = []
+        self.closed: list[str] = []
+
+    async def _render(self, url: str, script: Script) -> Document:
+        try:
+            if script.render_s is None:
+                await asyncio.Event().wait()
+            await asyncio.sleep(script.render_s or 0)
+        except asyncio.CancelledError:
+            self.cancelled.append(url)
+            # A real read closes its page here, shielded from further cancellation.
+            await _finish_cleanup(self._close(url))
+            raise
+        landed = script.final or url
+        return page(url, text="Rendered " + url).model_copy(update={"final_url": landed})
+
+    async def _close(self, url: str) -> None:
+        await asyncio.sleep(0.05)
+        self.closed.append(url)
+
+    async def _plain(self, url: str, script: Script) -> Plain:
+        if script.plain_s is None:
+            return Plain(None)
+        await asyncio.sleep(script.plain_s)
+        landed = script.final or url
+        return Plain(page(url, text="Plain " + url).model_copy(update={"final_url": landed}))
+
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        slot = standing_in.get()
+        assert slot is not None and glancing.get() and current_job.get() == "batch"
+        assert options is not None and options.fallback is False and options.timeout_s
+        assert options.timeout_s <= slot.deadline - asyncio.get_running_loop().time() + 0.01
+        self.started.append(url)
+        script = self.scripts[url]
+        reading = asyncio.ensure_future(self._render(url, script))
+        plain = asyncio.ensure_future(self._plain(url, script))
+        try:
+            offered = await race(reading, plain, slot)
+        except asyncio.CancelledError:
+            for work in (reading, plain):
+                work.cancel()
+            await asyncio.gather(reading, plain, return_exceptions=True)
+            raise
+        if offered is not None:
+            assert offered.document is not None
+            reading.cancel()
+            slot.track(reading)
+            return stood_in(offered.document)
+        plain.cancel()
+        return reading.result()
+
+    async def close(self) -> None:
+        return None
+
+
+def call(engine: Engine, urls: list[str], *, pages: int, wait_s: float, prefer_s: float) -> ReadSet:
+    now = asyncio.get_running_loop().time()
+    return ReadSet(engine, urls, pages=pages, deadline=now + wait_s, prefer_until=now + prefer_s)
+
+
+def urls(n: int) -> list[str]:
+    return [f"{HOST}page-{i}" for i in range(n)]
+
+
+async def test_a_page_that_never_finishes_ends_at_the_deadline_and_leaves_nothing_running() -> None:
+    names = urls(3)
+    engine = Engine({names[0]: Script(), names[1]: Script(render_s=None), names[2]: Script()})
+    reads = call(engine, names, pages=3, wait_s=0.6, prefer_s=0.2)
+    began = time.monotonic()
+    pages = await reads.read()
+    assert time.monotonic() - began < 0.6 + 0.05
+    assert [p.document.status for p in pages if p.document] == ["ok", "error", "ok"]
+    stuck = pages[1].document
+    assert stuck is not None and stuck.block is not None and stuck.block.kind == "timeout"
+    # Cancelled at the deadline; its page closes within a moment of the reply.
+    assert reads.unwinding() == 1
+    await asyncio.sleep(0.1)
+    assert engine.cancelled == engine.closed == [names[1]] and reads.unwinding() == 0
+
+
+async def test_the_call_returns_once_every_page_has_a_reading_not_at_the_deadline() -> None:
+    names = urls(2)
+    # The first page renders slowly but its plain reading is in hand at once; the second
+    # renders within the preference window.
+    engine = Engine({names[0]: Script(render_s=None, plain_s=0.02), names[1]: Script(render_s=0.1)})
+    reads = call(engine, names, pages=2, wait_s=5, prefer_s=0.3)
+    began = time.monotonic()
+    pages = await reads.read()
+    took = time.monotonic() - began
+    assert 0.3 <= took < 0.45, took
+    first, second = (p.document for p in pages)
+    assert first is not None and first.meta["html_source"] == "http_stand_in"
+    assert first.markdown.startswith("Plain") and pages[0].read_s and pages[0].read_s < 0.1
+    assert second is not None and second.markdown.startswith("Rendered")
+    await asyncio.sleep(0.1)
+    assert engine.cancelled == [names[0]] and reads.unwinding() == 0
+
+
+async def test_after_the_window_a_plain_reading_stands_in_while_another_page_renders() -> None:
+    names = urls(3)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=0.35, plain_s=0.02),  # its render would come later
+            names[1]: Script(render_s=0.5),  # no plain reading: the call waits for it
+            names[2]: Script(render_s=0.05, plain_s=0.02),  # rendered within the window
+        }
+    )
+    began = time.monotonic()
+    pages = await call(engine, names, pages=3, wait_s=5, prefer_s=0.1).read()
+    assert 0.5 <= time.monotonic() - began < 0.6
+    words = [p.document.markdown.split()[0] for p in pages if p.document]
+    assert words == ["Plain", "Rendered", "Rendered"]
+    # The stand-in is taken at the window and its render stopped, not left to compete.
+    assert pages[0].read_s is not None and pages[0].read_s < 0.05
+    assert engine.cancelled == [names[0]]
+
+
+async def test_plain_readings_stand_in_before_the_deadline_for_a_page_still_rendering() -> None:
+    names = urls(2)
+    engine = Engine(
+        {names[0]: Script(render_s=None, plain_s=0.02), names[1]: Script(render_s=None)}
+    )
+    began = time.monotonic()
+    pages = await call(engine, names, pages=2, wait_s=1.0, prefer_s=0.2).read()
+    took = time.monotonic() - began
+    assert 1.0 - 0.05 < took < 1.05
+    first, second = (p.document for p in pages)
+    assert first is not None and first.meta["html_source"] == "http_stand_in"
+    assert pages[0].read_s is not None and pages[0].read_s < 0.1
+    assert second is not None and second.status == "error"
+    await asyncio.sleep(0.1)
+    assert sorted(engine.cancelled) == sorted(engine.closed) == sorted(names)
+    assert NEED_MARGIN_S < 1.0
+
+
+async def test_a_read_that_lands_on_another_results_page_frees_its_slot() -> None:
+    names = urls(4)
+    # The second result redirects to the first; the third takes its slot.
+    engine = Engine(
+        {
+            names[0]: Script(render_s=0.3),
+            names[1]: Script(render_s=None, plain_s=0.05, final=names[0]),
+            names[2]: Script(render_s=0.1),
+            names[3]: Script(),
+        }
+    )
+    pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.2).read()
+    assert engine.started == names[:3]
+    assert pages[1].document is None and pages[1].copy_of == 0
+    assert [p.document is not None for p in pages] == [True, False, True, False]
+    assert names[1] in engine.cancelled
+
+
+async def test_copies_the_addresses_show_are_never_read() -> None:
+    names = [HOST + "a/", HOST + "a/?utm_source=x", HOST + "a.md", HOST + "b/"]
+    engine = Engine({url: Script() for url in names})
+    pages = await call(engine, names, pages=2, wait_s=5, prefer_s=0.2).read()
+    assert engine.started == [names[0], names[3]]
+    assert [p.copy_of for p in pages] == [None, 0, 0, None]
+
+
+async def test_a_caller_that_goes_away_cancels_every_read() -> None:
+    names = urls(3)
+    engine = Engine({url: Script(render_s=None, plain_s=None) for url in names})
+    reads = call(engine, names, pages=3, wait_s=30, prefer_s=3)
+    task = asyncio.create_task(reads.read())
+    await asyncio.sleep(0.1)
+    assert engine.started == names
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert reads.unwinding() == 3
+    await asyncio.sleep(0.1)
+    assert sorted(engine.cancelled) == sorted(engine.closed) == sorted(names)
+    assert reads.unwinding() == 0
+
+
+async def test_a_failed_page_read_is_an_unread_source() -> None:
+    class Broken(Engine):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            raise RuntimeError("engine bug")
+
+    pages = await call(Broken({}), urls(1), pages=1, wait_s=1, prefer_s=0.2).read()
+    document = pages[0].document
+    assert document is not None and document.block is not None
+    assert document.block.kind == "error"

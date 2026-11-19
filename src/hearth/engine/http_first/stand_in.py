@@ -1,0 +1,69 @@
+"""A page of an `evidence` call: its glance render, or its plain reading standing in.
+
+docs/DESIGN.md section 10, Evidence for a question. The page is asked over plain HTTP at
+once beside its glance render, with the rescue's request, checks and extraction. The render
+is the page's reading when it is back within the call's preference window. After it, a plain
+reading that passed the checks answers for a page still rendering (`StandIn.needed`). A page
+with neither keeps rendering until the call's deadline. Nothing of the page's read runs on
+after it returns: the losing reading is cancelled.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Protocol
+
+from hearth.models import Document
+from hearth.request_context import StandIn
+
+SOURCE = "http_stand_in"
+
+
+class Plain(Protocol):
+    """The plain request's result; only its passing document is read here."""
+
+    @property
+    def document(self) -> Document | None: ...
+
+
+def stood_in(document: Document) -> Document:
+    """A passing plain reading, labelled as answering for a render that was not back."""
+    return document.model_copy(update={"meta": {**document.meta, "html_source": SOURCE}})
+
+
+def holds_less(document: Document) -> bool:
+    """Whether an evidence read's reading can hold less than the page.
+
+    A glance render (no scroll pass, short settle) and a plain reading standing in for one
+    can; such a reading is never written to the page cache, so `scrape` reads the page.
+    What an evidence call reads without rendering (a file, a site API, a trusted host's
+    plain HTTP reading) is the same reading a scrape would get.
+    """
+    if document.meta.get("html_source") == SOURCE:
+        return True
+    return document.content_type == "html" and document.tier in {"browser", "browser_recovery"}
+
+
+async def race[P: Plain](
+    reading: asyncio.Future[Any], plain: asyncio.Task[P], slot: StandIn
+) -> P | None:
+    """None once the render is back; a passing plain reading once it may stand in first.
+
+    A passing plain reading is offered to the call as soon as it arrives, so the call can
+    tell when every page has a reading in hand.
+    """
+    needed = asyncio.ensure_future(slot.needed())
+    offered: P | None = None
+    waiting: set[asyncio.Future[Any]] = {reading, plain, needed}
+    try:
+        while not reading.done():
+            if offered is not None and needed.done():
+                return offered
+            done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+            waiting -= done
+            if plain in done and (answer := plain.result()).document is not None:
+                offered = answer
+                slot.offer(answer.document.final_url)
+        return None
+    finally:
+        needed.cancel()

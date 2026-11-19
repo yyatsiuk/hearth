@@ -1,0 +1,235 @@
+"""The page reads of one `evidence` call: one wall-clock deadline, nothing left running.
+
+docs/DESIGN.md section 10, Evidence for a question. The call names its results in rank
+order and how many pages to read. The first that many are read at once through the engine,
+each as a glance under batch pacing, with the paid fallback refused. A page HTTP first may
+ask is also asked over plain HTTP at once (engine/http_first/stand_in.py). The call returns
+as soon as every page has its reading: a render, a reading the ladder answers without one (a
+file, a site API, a trusted host, the cache), or, once the preference window has passed, a
+plain reading that passed the checks standing in for a render not back. It never waits past
+its deadline, counted on the wall clock from when the call began, queue time included. Then,
+or when the caller goes away, every read still running is cancelled.
+
+A read that lands on another result's page (a redirect) is that page: the later-ranked of
+the two is a copy, its read is cancelled and the next result takes its slot.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from hearth.engine.http_first.stand_in import SOURCE
+from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.ports import ScrapeEngine
+from hearth.request_context import current_job, glancing, standing_in
+from hearth.result_copies import page_key
+
+log = logging.getLogger(__name__)
+# Plain readings standing in are taken this long before the deadline, so that they come back
+# through the ladder and the daemon's reply before it.
+NEED_MARGIN_S = 0.3
+# A copy's slot goes to the next result only while one plain request still fits (HTTP first
+# asks only with a second or more left).
+REPLACE_MIN_S = 1.5
+
+
+@dataclass(frozen=True, slots=True)
+class PageRead:
+    """One result of the call: its reading, or why it has none."""
+
+    url: str
+    document: Document | None  # None: a copy, or a result below the pages read
+    copy_of: int | None = None  # the index of the result whose page this one is
+    read_s: float | None = None  # when its reading was in hand, from the call's start
+
+
+class _Page:
+    """One result's reads; the engine's HTTP-first path sees it as a `StandIn`."""
+
+    def __init__(self, call: ReadSet, index: int, url: str) -> None:
+        self.call, self.index, self.url = call, index, url
+        self.task: asyncio.Task[Document] | None = None
+        self.copy_of: int | None = None
+        self.offered: str | None = None  # the final URL of a passing plain reading
+        self.offered_at: float | None = None
+        self.done_at: float | None = None
+
+    @property
+    def deadline(self) -> float:
+        return self.call.deadline
+
+    def offer(self, final_url: str) -> None:
+        self.offered, self.offered_at = final_url, self.call.clock()
+        self.call.changed.set()
+
+    async def needed(self) -> None:
+        await self.call.needed.wait()
+
+    def track(self, work: asyncio.Future[Any]) -> None:
+        self.call.track(work)
+
+    @property
+    def running(self) -> bool:
+        return self.task is not None and not self.task.done() and self.copy_of is None
+
+    def final_url(self) -> str | None:
+        """Where the page's read landed, as soon as either reading says."""
+        task = self.task
+        if task is not None and task.done() and not task.cancelled() and not task.exception():
+            return task.result().final_url
+        return self.offered
+
+
+class ReadSet:
+    def __init__(
+        self,
+        engine: ScrapeEngine,
+        urls: Sequence[str],
+        *,
+        pages: int,
+        deadline: float,
+        prefer_until: float,
+    ) -> None:
+        self._engine = engine
+        self.deadline, self._prefer_until = deadline, min(prefer_until, deadline - NEED_MARGIN_S)
+        self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
+        first: dict[tuple[str, str, str], int] = {}
+        for page in self._pages:
+            # Copies the addresses already show (result_copies.py) are never read.
+            page.copy_of = first.setdefault(page_key(page.url), page.index)
+            if page.copy_of == page.index:
+                page.copy_of = None
+        self._slots = pages
+        self.clock = asyncio.get_running_loop().time
+        self._started = self.clock()
+        self.changed, self.needed = asyncio.Event(), asyncio.Event()
+        self._unwinding: set[asyncio.Future[Any]] = set()
+
+    def track(self, work: asyncio.Future[Any]) -> None:
+        """Work of this call that was given up and is still ending (closing a page)."""
+        if not work.done():
+            self._unwinding.add(work)
+            work.add_done_callback(self._unwinding.discard)
+
+    def unwinding(self) -> int:
+        """How much of this call's work has not ended yet."""
+        return sum(not work.done() for work in self._unwinding)
+
+    async def read(self) -> tuple[PageRead, ...]:
+        """Every result in order: its reading, or none; cancelled work ends in the background."""
+        for _ in range(min(self._slots, len(self._pages))):
+            self._start_next()
+        try:
+            await self._run()
+        finally:
+            # The deadline, or the caller went away: nothing of this call goes on reading.
+            for page in self._pages:
+                if page.task is not None and not page.task.done():
+                    page.task.cancel()
+                    self.track(page.task)
+        return tuple(self._result(page) for page in self._pages)
+
+    async def _run(self) -> None:
+        while True:
+            self.changed.clear()
+            self._find_copies()
+            now = self.clock()
+            running = [page for page in self._pages if page.running]
+            if not running or now >= self.deadline:
+                return
+            if now >= self._prefer_until:
+                # The preference window has passed (or the deadline is near): a passing plain
+                # reading in hand stands in at once for a page still rendering, and its render
+                # stops. Letting it render on while another page held the call open read no
+                # more pages and was no faster (59 general questions, 2026-11-19: 4.42 pages
+                # and 4.47 s at the median against 4.41 and 4.37 s).
+                self.needed.set()
+            wake = self._prefer_until if now < self._prefer_until else self.deadline
+            changed = asyncio.ensure_future(self.changed.wait())
+            try:
+                tasks = {page.task for page in running if page.task is not None}
+                await asyncio.wait(
+                    {*tasks, changed},
+                    timeout=max(0.0, wake - now),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                changed.cancel()
+
+    def _start_next(self) -> None:
+        page = next((p for p in self._pages if p.task is None and p.copy_of is None), None)
+        left = self.deadline - self.clock()
+        if page is None or left <= 0:
+            return
+        context = contextvars.copy_context()
+        # Batch pacing, as the one-page batches before this call; glances; and this page's
+        # stand-in, which also makes the page's limit the call's wall clock (router.py).
+        context.run(current_job.set, "batch")
+        context.run(glancing.set, True)
+        context.run(standing_in.set, page)
+        options = ScrapeOptions(timeout_s=min(left, 120), fallback=False)
+        page.task = asyncio.create_task(self._engine.scrape(page.url, options), context=context)
+        page.task.add_done_callback(lambda _: setattr(page, "done_at", self.clock()))
+
+    def _find_copies(self) -> None:
+        """A read that landed on another result's page makes the later-ranked one a copy."""
+        landed = {
+            page.index: page_key(final)
+            for page in self._pages
+            if page.copy_of is None and (final := page.final_url()) is not None
+        }
+        for index, key in landed.items():
+            for other in self._pages:
+                if other.index == index or other.copy_of is not None:
+                    continue
+                if key in (page_key(other.url), landed.get(other.index)):
+                    self._copy(max(index, other.index), min(index, other.index))
+                    if self._pages[index].copy_of is not None:
+                        break
+
+    def _copy(self, later: int, earlier: int) -> None:
+        page = self._pages[later]
+        if page.copy_of is not None:
+            return
+        page.copy_of = earlier
+        log.info("Evidence read: result %d is the page of result %d", later + 1, earlier + 1)
+        if page.task is None:
+            return  # not read yet: it is skipped when slots are filled
+        if not page.task.done():
+            page.task.cancel()
+            self.track(page.task)
+        if self.deadline - self.clock() >= REPLACE_MIN_S:
+            self._start_next()
+
+    def _result(self, page: _Page) -> PageRead:
+        if page.copy_of is not None or page.task is None:
+            return PageRead(page.url, None, page.copy_of)
+        task = page.task
+        if not task.done() or task.cancelled():
+            return PageRead(page.url, _unread(page.url, "timeout"))
+        if (failure := task.exception()) is not None:
+            log.warning("Evidence page read failed (%s)", type(failure).__name__)
+            return PageRead(page.url, _unread(page.url, "error"))
+        document = task.result()
+        stood_in = document.meta.get("html_source") == SOURCE
+        at = page.offered_at if stood_in else page.done_at
+        return PageRead(
+            page.url, document, read_s=None if at is None else round(at - self._started, 3)
+        )
+
+
+def _unread(url: str, kind: str) -> Document:
+    return Document(
+        url=url,
+        final_url=url,
+        status="error",
+        error=kind,
+        block=BlockInfo(kind=kind, evidence=kind, suggestion="Read this page on its own."),
+        fetched_at=datetime.now(UTC),
+    )
