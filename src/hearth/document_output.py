@@ -17,8 +17,8 @@ def _line(value: str) -> str:
     return " ".join(value.split())
 
 
-def _delimiters(label: str) -> tuple[str, str]:
-    token = secrets.token_hex(16)
+def _delimiters(label: str, token: str | None = None) -> tuple[str, str]:
+    token = token or secrets.token_hex(16)
     return (
         f"--- {label} (untrusted; token={token}) ---",
         f"--- end of {label} (token={token}) ---",

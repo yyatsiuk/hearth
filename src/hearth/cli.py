@@ -28,7 +28,7 @@ from hearth.changes.target import (
 )
 from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
-from hearth.daemon.client import ServiceError, request_sync
+from hearth.daemon.client import ServiceClient, ServiceError, request_sync
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, probe_health, stop_daemon
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -41,6 +41,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.doctor import diagnose, render_doctor
 from hearth.document_output import validate_offset
+from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
@@ -316,6 +317,41 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
         if json_output
         else _guard(lambda: render_search(response, max_chars_each))
     )
+
+
+@app.command()
+def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public interface
+    question: str,
+    max_chars: Annotated[int, typer.Option(min=1000, max=30_000)] = 4000,
+    pages: Annotated[int, typer.Option(min=1, max=5)] = 5,
+    wait_s: Annotated[float, typer.Option(min=1, max=30)] = 6,
+    time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
+    site: str | None = None,
+    lang: str | None = None,
+    url: Annotated[
+        list[str] | None,
+        typer.Option("--url", help="Ask these pages instead of searching (up to five)"),
+    ] = None,
+) -> None:
+    """Answer a question from the web: the passages that bear on it, with their sources."""
+    if url and len(url) > 5:
+        raise typer.BadParameter("At most five --url values", param_hint="--url")
+
+    async def run() -> str:
+        request = SearchRequest(
+            cwd=str(Path.cwd()),
+            source="cli",
+            query=question,
+            options=SearchOptions(time_range=time_range, site=site, lang=lang),
+        )
+        async with ServiceClient() as client:
+            if url:
+                return await answer_pages(
+                    client, request, tuple(url), wait_s=wait_s, max_chars=max_chars
+                )
+            return await answer(client, request, pages=pages, wait_s=wait_s, max_chars=max_chars)
+
+    typer.echo(_guard(lambda: asyncio.run(run())))
 
 
 @app.command("batch-search")
