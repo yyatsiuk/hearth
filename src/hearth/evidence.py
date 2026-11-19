@@ -1,0 +1,184 @@
+"""Pack question-relevant passages and search snippets under one whole-reply limit."""
+
+import hashlib
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from functools import cached_property
+
+from hearth.document_output import _delimiters, _line
+from hearth.evidence_sources import Offer, Source, health, offers, receipt, sources
+from hearth.models import Document, SearchResponse
+from hearth.passage_blocks import Block, assemble
+from hearth.passage_history import History, previously_shown, remember
+from hearth.passage_ranking import Terms, choose
+from hearth.passages import select
+
+
+def _quote_text(text: str) -> str:
+    # Preserve signs, operators and numbers when deciding if two sources say the same thing.
+    visible = re.sub(r"\[([^\[\]]*)\]\([^()\s]*\)", r"\1", text)
+    return " " + " ".join(re.findall(r"\w+|[^\w\s]", visible.casefold())) + " "
+
+
+def _quotes(snippet: str) -> tuple[str, ...]:
+    # Engine ellipses can join non-contiguous quotes from the same page.
+    return tuple(words for s in re.split(r"…|\.{3,}", snippet) if (words := _quote_text(s)).strip())
+
+
+@dataclass(frozen=True)
+class View:
+    pieces: tuple[Block, ...] = ()
+    snippet: str = ""
+    also: frozenset[int] = frozenset()
+    score: float = 0.0
+
+    @cached_property
+    def page(self) -> tuple[str, int]:
+        return assemble(self.pieces)
+
+    @cached_property
+    def plain(self) -> str:
+        return _quote_text(self.page[0])
+
+    @cached_property
+    def quotes(self) -> tuple[str, ...]:
+        return _quotes(self.snippet)
+
+
+def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
+    """Prefer a read passage over the same snippet, regardless of which fit first."""
+    sections: list[str] = []
+    references: list[str] = []
+    ordered = sorted(views, key=lambda i: (-views[i].score, i))
+    snippets: dict[int, str] = {}
+    for i in ordered:
+        view = views[i]
+        fields = [view.page[0]] if view.pieces else []
+        notes = []
+        if view.snippet:
+            owner = _quote_owner(i, view, views, snippets)
+            if owner is None:
+                fields.append("Snippet: " + view.snippet)
+                snippets[i] = _quote_text(view.snippet)
+            elif owner != i:
+                notes.append(f"Search snippet also shown in [{owner + 1}].")
+        if view.also:
+            refs = ", ".join(f"[{j + 1}]" for j in sorted(view.also))
+            notes.append(f"Page passage also shown in {refs}.")
+        # Put the evidence before sections that only attribute a duplicate.
+        target = sections if fields else references
+        target.append("\n".join((items[i].header, *fields, *notes)))
+    return "\n\n".join((*sections, *references))
+
+
+def _quote_owner(
+    i: int, view: View, views: dict[int, View], snippets: dict[int, str]
+) -> int | None:
+    quotes = view.quotes
+    if not quotes:
+        return None
+    if all(q in view.plain for q in quotes):
+        return i
+    for j, other in views.items():
+        if j != i and all(q in other.plain for q in quotes):
+            return j
+    return next((j for j, earlier in snippets.items() if all(q in earlier for q in quotes)), None)
+
+
+class _Pack:
+    def __init__(self, items: Sequence[Source], question: str, room: int) -> None:
+        self.items = items
+        self.question = question
+        self.room = room
+        self.views: dict[int, View] = {}
+        self.body = ""
+        self.seen: History = {}
+        self.best = 0.0
+
+    def _put(self, i: int, view: View) -> bool:
+        proposal = self.views | {i: view}
+        body = _sections(self.items, proposal)
+        if len(body) > self.room:
+            return False
+        self.views, self.body = proposal, body
+        self.best = max(self.best, view.score)
+        return True
+
+    def snippet(self, i: int, score: float) -> bool:
+        view = self.views.get(i, View())
+        snippet = self.items[i].snippet
+        trial = replace(view, snippet=snippet, score=max(score, view.score))
+        if self._put(i, trial):
+            return True
+        # A long engine quote may be the only available evidence. Keep a readable excerpt.
+        room = self.room - len(self.body) - len("\n\nSnippet: …  …")
+        if i not in self.views:
+            room -= len(self.items[i].header) + 1
+        if room < 100 or len(snippet) <= room:
+            return False
+        excerpt = _line(select(snippet, self.question, room).text)
+        if not excerpt:
+            return False
+        start = "" if snippet.startswith(excerpt) else "… "
+        end = "" if snippet.endswith(excerpt) else " …"
+        return self._put(i, replace(trial, snippet=start + excerpt + end))
+
+    def take(self, c: Offer) -> Terms:
+        # A large unshown table or URL must never set the relevance floor for other sources.
+        if c.score < self.best / 4:
+            return frozenset()
+        i = c.source
+        if c.snippet:
+            return frozenset(c.terms) if self.snippet(i, c.score) else frozenset()
+        view = self.views.get(i, View())
+        for indices in (c.unit.indices, *c.unit.alternatives):
+            blocks = tuple(self.items[i].page[j] for j in indices)
+            parts, copies = previously_shown(blocks, self.seen)
+            fresh = tuple(b for j, b in enumerate(parts) if j not in copies)
+            also = view.also.union(int(owner) for owner in copies.values()) - {i}
+            if not fresh and also == view.also:
+                continue
+            pieces = tuple(sorted((*view.pieces, *fresh), key=lambda b: b.start))
+            trial = View(pieces, view.snippet, also, max(view.score, c.score))
+            if self._put(i, trial):
+                remember(self.seen, fresh, str(i))
+                return frozenset().union(*(c.hits[j] for j in indices)) if fresh else frozenset()
+        return frozenset()
+
+
+def render(
+    response: SearchResponse, documents: Sequence[Document], question: str, max_chars: int
+) -> str:
+    docs = documents[: min(5, len(response.results))]
+    # Short prose units leave room for corroboration even at the smallest supported limit.
+    limit = min(500, max(100, max_chars // 4))
+    items = sources(response, docs, limit)
+    total = sum(s.words for s in items)
+    read = receipt(response, docs)
+    warning = health(response)
+
+    def footer(omitted: int, words: int) -> str:
+        return (
+            f"{read}\n{omitted} sources omitted · {words:,} page words omitted · "
+            f"Use scrape for a full result.{warning}"
+        )
+
+    def frame(body: str, note: str) -> str:
+        # Bind both delimiters to the exact content without using randomness or a clock.
+        token = hashlib.blake2s(body.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
+        start, end = _delimiters("evidence", token)
+        return "\n".join((start, body, end, note))
+
+    overhead = len(frame("", footer(len(items), total)))
+    if max_chars < overhead:
+        return footer(len(items), total)[: max(0, max_chars)]
+    pack = _Pack(items, question, max_chars - overhead)
+    ranked, weights = offers(items, question, limit)
+    choose(ranked, weights, pack.take)
+    if not pack.views:
+        for i, s in enumerate(items):
+            if s.snippet:
+                pack.snippet(i, 0.0)
+    shown = sum(v.page[1] for v in pack.views.values())
+    return frame(pack.body, footer(len(items) - len(pack.views), total - shown))

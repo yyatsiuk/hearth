@@ -22,6 +22,7 @@ class Heading:
     line: str
     word_start: int
     words: int
+    table: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +210,11 @@ def prefix(previous: Block | None, block: Block) -> str:
     if previous and gap:
         pieces.append(f"[… {gap:,} words skipped …]")
     pieces.extend(h.line for h in headings)
+    if block.kind == "table" and block.path and block.path[-1].table:
+        # A discontinuous row run needs column labels below the skipped-word marker.
+        if block.path[-1] not in headings:
+            pieces.append(block.path[-1].line)
+        return "\n\n".join(pieces) + "\n"
     if block.text:
         pieces.append("")
     return "\n\n".join(pieces)

@@ -1503,6 +1503,7 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang` | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Includes read methods, unread pages and reasons. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | Up to 100 URLs inline; more as a summary by folder with a 50-URL sample; `save_to` writes every URL to a file and returns the summary |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
@@ -1847,6 +1848,44 @@ library/
   Text output shares a 60,000-character budget. Structured responses are capped at 1 MB
   per query before daemon serialization; oversized documents retain bounded excerpts,
   continuation offsets, route provenance and provider/credit attribution.
+
+### Evidence for a question
+
+`evidence` searches for ten listings, then reads the first `pages` URLs with one ordinary
+batch on the same daemon connection. Each page has the requested timeout and paid fallback
+is disabled. Only successful reads supply page text. Every listing can supply an engine
+snippet, including listings below the page limit. Source numbers retain their original
+search rank so a failure in the reading receipt refers to the same number as a quotation.
+
+The existing passage selector compares blocks using term frequencies across the retrieved
+texts. Heading scope and examples stay local to their page. A matching title can supply
+context for a snippet, and a passage with a calendar date gets more weight for a date
+question. Rows in a long table compete individually and retain their column labels.
+Sources appear in order of their strongest selected evidence, with search rank breaking
+ties. Within each source, passages appear in reading order.
+
+Selection spends one character budget on the complete reply, including URLs, delimiters
+and the reading receipt. It favors additional coverage of the question and stops taking
+candidates below a quarter of the strongest score shown. Page history attributes repeated
+paragraphs to their source. A snippet already quoted by a displayed page costs at most a
+source reference. The receipt counts omitted sources and words from the received pages,
+groups unread pages by reason and names `scrape` for a full read. The delimiter token is
+derived from the displayed body so offline rendering is repeatable.
+
+Measured offline on 50 captured SimpleQA development questions on 2026-11-18. Each
+cell counts replies containing the gold answer within the stated whole-reply budget.
+
+| Characters | Search with five pages | Evidence |
+|---:|---:|---:|
+| 2,000 | 34/50 (68%) | 46/50 (92%) |
+| 4,000 | 41/50 (82%) | 47/50 (94%) |
+| 8,000 | 44/50 (88%) | 48/50 (96%) |
+| 16,000 | 46/50 (92%) | 48/50 (96%) |
+
+The ten listings contained the answer for 44 questions and pages one through five
+contained it for 49. The scorer looks for all gold words in a short window. A citation
+number can count as a hit, and a correct name can miss when the gold also includes an
+alias. These are development-set retrieval measurements.
 
 ### Mac installation
 
