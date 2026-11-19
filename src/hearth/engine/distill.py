@@ -62,6 +62,8 @@ _LANDMARKS = {"navigation", "banner", "contentinfo", "complementary", "dialog", 
 _HINT = re.compile(r"\b(cookie|consent|newsletter|share|related|breadcrumb|promo|sidebar)\b")
 # Consent managers name themselves inside longer ids ("CybotCookiebotDialog" on dl.acm.org).
 _CONSENT = re.compile(r"cookie|consent")
+# A class that names a part the element has or lacks ("with-sidebar", "has-toc", "no-nav").
+_CONTAINS = re.compile(r"(?:with|has|no|without)[-_]", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +133,15 @@ def _document_resources(anchors: list[Node], url: str) -> bool:
     )
 
 
+def _hints(node: Node) -> str:
+    """Class and id words, without names that describe what the element contains."""
+    names = (node.attrs.get("class", "") + " " + node.attrs.get("id", "")).split()
+    # "with-sidebar" is a layout that HAS a sidebar: docs.docker.com's API reference index
+    # sits in one, and scoring it as the sidebar left 19 words of the reference.
+    kept = (name for name in names if not _CONTAINS.match(name))
+    return re.sub(r"[-_]", " ", " ".join(kept))
+
+
 def _boilerplate(
     node: Node, snapshot: PageSnapshot, in_content: bool = False, flow_rect: Rect | None = None
 ) -> bool:
@@ -168,7 +179,7 @@ def _boilerplate(
     score = (
         1.5 if navigation_links and not _document_resources(anchors, snapshot.final_url) else 0.0
     )
-    hints = re.sub(r"[-_]", " ", node.attrs.get("class", "") + " " + node.attrs.get("id", ""))
+    hints = _hints(node)
     score += 1.5 if _HINT.search(hints.lower()) or _CONSENT.search(hints.lower()) else 0
     # Newsletter styling plus a fieldset identifies in-flow signup UI (news-verge-alphago).
     if "newsletter" in hints.lower().split() and any(n.tag == "fieldset" for n in walk(node)):
@@ -259,15 +270,30 @@ def _diagram(node: Node) -> Node | None:
     return replace(node, tag="p", attrs={}, children=(text,))
 
 
+def _disclosure(node: Node, heading: bool) -> bool:
+    """A button that names the part of the page it shows and hides, as <summary> does.
+
+    Its label is reading material when it is a heading's text (the accordion pattern,
+    `<h4><button aria-expanded>Models</button></h4>`) or holds a link: Swagger UI writes each
+    operation's method, path link and summary inside one (petstore.swagger.io). A bare label
+    ("Newest", "Code", "Share", "English (US)") is a control and stays out.
+    """
+    if node.tag != "button" or "aria-expanded" not in node.attrs:
+        return False
+    return heading or any(child.tag == "a" and child.attrs.get("href") for child in walk(node))
+
+
 def _visible_tree(
-    node: Node, reveal: bool = False, deferred_layout: bool = False
+    node: Node, reveal: bool = False, deferred_layout: bool = False, heading: bool = False
 ) -> tuple[Node | None, int]:
     reveal = reveal or _revealable(node)
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
     deferred_layout = deferred_layout or node.styles.get("content-visibility") == "auto"
+    heading = heading or re.fullmatch(r"h[1-6]", node.tag) is not None
     if node.tag == "svg":
         return _diagram(node), 1
-    if node.tag in _DROP or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
+    dropped = node.tag in _DROP and not _disclosure(node, heading)
+    if dropped or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
         return None, 1
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}
@@ -281,7 +307,7 @@ def _visible_tree(
     children: list[Node] = []
     removed = 0
     for child in node.children:
-        kept, count = _visible_tree(child, reveal or semantic, deferred_layout)
+        kept, count = _visible_tree(child, reveal or semantic, deferred_layout, heading)
         removed += count
         if kept:
             children.append(kept)

@@ -361,7 +361,12 @@ failure after the provider write remains unknown. A client closing a partial res
 does not disable other requests using the same proxy bridge.
 
 Every document records `diagnostics.egress` and the ordered `egress_routes` required during
-the read, including failed attempts; the rendered header displays them. Routing configuration and job partition
+the read, including failed attempts; the rendered header displays them on a `Network route:`
+line. The line names the network exit, not the reader: `direct` is also a reader tier, and a
+failed browser read of the Docker Engine API v1.57 reference showed only `Route: direct` while
+its JSON said `tier: browser`, which read as a direct fetch. The status line of a failed read
+that got a response names its reader too (`Status: NOT_FOUND (error_page) · HTTP 200 · via
+browser`), as a successful read's does. Routing configuration and job partition
 cache entries. A cached document keeps its original route provenance. Unknown or failed
 routes are visible errors even when another route could reach the same URL.
 
@@ -1500,15 +1505,27 @@ Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode=
 skips steps 3 to 6.
 
 1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
-   controls, embeds.
+   controls, embeds. Kept: a disclosure button (`aria-expanded`) whose label is a heading's
+   text (`<h4><button aria-expanded>Models</button></h4>`) or that holds a link. Swagger UI
+   writes each operation's method, path link and summary inside one, so petstore.swagger.io
+   read as its tag names alone, without one of its 20 operations
+   (`docs-swagger-petstore`). Bare labels stay out: the eval captures hold 386 labelled
+   disclosure buttons after chrome removal, on 28 pages; none holds a link, three are PMC
+   section headings, and the rest are controls ("Newest", "Code", "Sponsor", "English
+   (US)", "Share", like counts). Keeping every disclosure button added such words to 20
+   cases. Swagger's model names are bare labels too and are not read.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
 3. Score each block for boilerplate from independent signals and remove blocks over the
    threshold: landmark tags and ARIA roles (nav, banner, contentinfo, complementary,
    dialog, menu); `position: fixed|sticky`; geometry (narrow side columns, top bars,
    page-bottom regions); link density; weak class/id hints (cookie, consent, newsletter,
-   share, related, breadcrumb, promo). A box with no size has no position: content in a
-   closed `<details>` reports an empty box at the origin, which is not a side column
+   share, related, breadcrumb, promo, sidebar). A class that names a part the element has
+   or lacks (`with-sidebar`, `has-toc`, `no-nav`) is not a hint: docs.docker.com's API
+   reference index sits in `div.reading-layout.with-sidebar`, whose operation links (link
+   density 0.70) plus the "sidebar" hint removed 13,091 of the 13,336 characters in its
+   `<main>` and left 19 words (`docs-docker-engine-api-v157`). A box with no size has no
+   position: content in a closed `<details>` reports an empty box at the origin, which is not a side column
    (a results table of model links inside one was dropped). "cookie" and "consent"
    also count inside longer names, since consent managers name themselves that way
    (`CybotCookiebotDialog`: fixed, and 40% of an ACM page's text).
@@ -1560,7 +1577,13 @@ Rules the emitter must satisfy (each has unit tests):
 - Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
   links reduced to their text.
 - Fenced code with the language taken from the element's class; whitespace preserved
-  exactly; line-number gutters removed; fence longer than any backtick run inside.
+  exactly; line-number gutters removed; fence longer than any backtick run inside. A gutter
+  is named as one (`line-numbers`, `gutter`...) or is a list inside the code block whose
+  items are exactly 1, 2, 3...: CSDN's `ul.pre-numbering` printed "1 2 3 4 5" after its code
+  (`i18n-zh-csdn-distlock`). A code block inside a heading is inline code, since a heading
+  is one line: Swagger UI's version badges are `<pre>` elements in its title, once emitted
+  as fences inside the `#` line. A kept disclosure button (Distill, step 1) is one line, a
+  paragraph of its own when it holds blocks: `POST [/pet](...) Add a new pet to the store`.
   A line laid out as a block (`display: block`, `flex`, `list-item`...) with no newline
   text before it starts a new line (`engine/code_lines.py`): pydantic.dev's highlighter
   draws each line as a block `<span class="line">` and the text alone ran every line
@@ -1727,7 +1750,7 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
 | `login_wall` | — | The content needs an account. |
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
-| `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. |
+| `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |

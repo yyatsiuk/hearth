@@ -574,3 +574,46 @@
     min_headings: 20
     min_code_blocks: 40
   notes: Code lines are display:block spans with no newline text between them; a reader that joins their text gets "ConfigDictclass User" and "321assert". Three needles span two code lines, so the spacing score sees a lost line break.
+
+- id: docs-docker-engine-api-v157
+  url: https://docs.docker.com/reference/api/engine/version/v1.57/
+  category: docs
+  expect: ok
+  needles:
+    - "It is the API the Docker client uses to communicate with the Engine"
+    - "Using the API without a version-prefix is deprecated and will be removed in a future release."
+    - "The serveraddress is a domain/IP without a protocol."
+    - "curl --unix-socket /var/run/docker.sock http://localhost/v1.57/version"
+    - "you first need to create an exec instance, then start it"
+    - "A task is a container running on a swarm. It is the atomic scheduling unit of swarm."
+    - "Configs are application configurations that can be used by services."
+    - "POST /commit Create a new image from a container"
+  anti_needles:
+    - "Ask a question about Docker"
+    - "This website uses cookies to enhance user experience"
+    - "API catalog"
+  structure:
+    min_headings: 14
+    min_code_blocks: 2
+  notes: The index of an API reference that is not Redoc (compare docs-docker-engine-api-v147). The reference sits in a layout div with the class "reading-layout with-sidebar", which the boilerplate hint "sidebar" once matched; with its dense operation links that removed 16,456 of 16,671 visible characters, and the overview's example error body {"message":"page not found"} then made the page read as not_found. Its operation rows are links laid out as grids, read as one run-on line, so the operation needle is found but loses its spacing.
+
+- id: docs-swagger-petstore
+  url: https://petstore.swagger.io/
+  category: docs
+  expect: ok
+  needles:
+    - "you can use the api key special-key to test the authorization filters"
+    - "PUT /pet Update an existing pet"
+    - "GET /pet/findByStatus Finds Pets by status"
+    - "POST /pet/{petId}/uploadImage uploads an image"
+    - "DELETE /store/order/{orderId} Delete purchase order by ID"
+    - "POST /user/createWithList Creates list of users with given input array"
+    - "GET /user/logout Logs out current logged in user session"
+  anti_needles:
+    - "About cookies on this site"
+    - "We use cookies to collect and analyze information on site performance"
+  structure:
+    min_headings: 5
+    links:
+      - "https://petstore.swagger.io/v2/swagger.json"
+  notes: Swagger UI writes each operation's method, path link and summary inside a button with aria-expanded, which a reader that drops every button loses; its version badges are pre elements inside the h1, once emitted as code fences in the heading. The ground truth keeps the same disclosure buttons (evals/tools/groundtruth.py). The model names under "Models" are bare-label disclosure buttons and are not needles.

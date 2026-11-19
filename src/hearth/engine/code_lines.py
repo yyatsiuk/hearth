@@ -7,6 +7,7 @@ copy of the page's text in a browser keeps the breaks, so the reader keeps them 
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import replace
 
 from hearth.engine.snapshot import Node, Rect, _with_children, text_content
@@ -17,6 +18,24 @@ _LINE_DISPLAYS = {"block", "flex", "grid", "list-item", "table", "table-row", "f
 _GUTTER = re.compile(r"gutter|line-?numbers?|linenos?", re.IGNORECASE)
 
 
+def number_gutter(tag: str, items: Sequence[str]) -> bool:
+    """A list whose items are the line numbers 1, 2, 3...: a gutter whatever its class.
+
+    CSDN draws its line numbers as `<ul class="pre-numbering">` beside the code.
+    """
+    numbers = [str(number) for number in range(1, len(items) + 1)]
+    return tag in {"ul", "ol"} and bool(items) and [item.strip() for item in items] == numbers
+
+
+def _gutter(node: Node) -> bool:
+    if _GUTTER.search(node.attrs.get("class", "")):
+        return True
+    items = [child for child in node.children if text_content(child).strip()]
+    return all(item.tag == "li" for item in items) and number_gutter(
+        node.tag, [text_content(item) for item in items]
+    )
+
+
 def _is_line(node: Node) -> bool:
     # A ::before box (Stripe's code frame) is decoration, not a line of the code.
     return (
@@ -24,7 +43,7 @@ def _is_line(node: Node) -> bool:
         and not node.tag.startswith("::")
         and node.styles.get("display") in _LINE_DISPLAYS
         and node.styles.get("position") not in {"absolute", "fixed"}
-        and not _GUTTER.search(node.attrs.get("class", ""))
+        and not _gutter(node)
     )
 
 
@@ -76,7 +95,7 @@ def code_lines(node: Node) -> Node:
         line = _is_line(original)
         child = _without_final_break(original) if line else original
         text = text_content(child)
-        gutter = bool(_GUTTER.search(child.attrs.get("class", "")))
+        gutter = _gutter(child)
         # An empty inline (Astro leaves "" between lines) neither opens nor ends a line.
         if not line and (not text or gutter):
             result.append(child)
