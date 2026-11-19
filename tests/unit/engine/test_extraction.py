@@ -247,3 +247,34 @@ def test_diagram_stylesheet_is_not_a_label() -> None:
     output = md(n("svg", "", style, nodes, script))
     assert output == "Diagram text: Client · API · Database"
 
+
+def test_code_lines_laid_out_as_blocks_keep_their_line_breaks() -> None:
+    # Highlighters can draw each source line as a block without newline text (pydantic.dev).
+    def line(*parts: Node) -> Node:
+        return replace(n("span", "", *parts, **{"class": "line"}), styles={"display": "block"})
+
+    def empty() -> Node:
+        return replace(line(), children=(Node(tag="#text", text="", rect=Rect(0, 0, 0, 20)),))
+
+    code = n(
+        "code",
+        "",
+        line(n("span", "from"), n("span", " pydantic import BaseModel")),
+        empty(),
+        line(n("span", "class"), n("span", " User(BaseModel):")),
+        line(n("span", "    id: int")),
+        **{"class": "language-python"},
+    )
+    output = md(n("pre", "", code))
+    assert output == (
+        "```python\nfrom pydantic import BaseModel\n\nclass User(BaseModel):\n    id: int\n```"
+    )
+
+
+def test_code_lines_with_newline_text_are_not_doubled() -> None:
+    def line(text: str) -> Node:
+        return replace(n("span", text, **{"class": "line"}), styles={"display": "block"})
+
+    newline = Node(tag="#text", text="\n", rect=Rect(0, 0, 0, 20))
+    code = n("code", "", line("a = 1"), newline, line("b = 2"), **{"class": "language-python"})
+    assert md(n("pre", "", code)) == "```python\na = 1\nb = 2\n```"

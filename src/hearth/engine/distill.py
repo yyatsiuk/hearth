@@ -6,6 +6,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.engine.article_chrome import prune_article_chrome
+from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
@@ -404,7 +405,9 @@ def _content(node: Node, base_url: str) -> ContentNode:
         if key in attrs:
             attrs[key] = clean_url(attrs[key], base_url) or ""
     cls = Block if node.tag in _BLOCKS else Inline
-    return cls(node.tag, node.text, tuple(_content(c, base_url) for c in node.children), attrs)
+    # A code block can show its line breaks through layout alone (pydantic.dev docs).
+    children = code_lines(node).children if node.tag == "pre" else node.children
+    return cls(node.tag, node.text, tuple(_content(c, base_url) for c in children), attrs)
 
 
 def _base(root: Node, url: str) -> str:
