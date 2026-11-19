@@ -3,11 +3,11 @@
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched
 
-from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, parse, words
+from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, flags, parse, words
 from hearth.evidence_sources import Source
 from hearth.passage_blocks import Block
 from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
@@ -135,11 +135,33 @@ def _openings(page: Page) -> list[Offer]:
     return choices
 
 
+def _examples(page: Page, ranked: Sequence[Candidate]) -> Iterator[Candidate]:
+    for c in ranked:
+        yield c
+        # The sentence introducing an example or explaining its result can
+        # answer a question even when the whole example costs too much.
+        if len(c.unit.indices) == 1 or all(
+            page.source.page[j].kind == "prose" for j in c.unit.indices
+        ):
+            continue
+        for j in c.unit.indices:
+            block = page.source.page[j]
+            hit = page.evidence.hits[j]
+            # A bare introduction ("For example, given this file:") needs its example.
+            if not hit.terms or (
+                block.kind == "prose" and block.text.endswith(":") and "`" not in block.text
+            ):
+                continue
+            terms = tuple(sorted(hit.terms))
+            weight = sum(page.evidence.weights[t] for t in terms)
+            yield Candidate(Unit((j,)), c.section, terms, weight, weight * hit.quality, block.start)
+
+
 def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
     choices = []
     q = page.question
     quote = _shingles(page.source.snippet) - _shingles(q.asked)
-    for c in ranked:
+    for c in _examples(page, ranked):
         blocks = [page.source.page[k] for k in c.unit.indices]
         text = " ".join(b.text for b in blocks)
         value = _coverage(c.terms, page.weights)
@@ -148,6 +170,9 @@ def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
         score = (value + 0.35 * context + 0.38 * c.score) * answer_signal(q.asked, q.date, text)
         score *= 1 + min(0.35, len(quote & _shingles(text)) / 15)
         score *= 1 + 0.6 * math.exp(-c.start / 1800)
+        # Prose about a platform is weaker evidence for "--platform" than its literal use.
+        if q.flags and q.flags & flags(_LINK.sub(r"\1", text)):
+            score *= 2
         if len(blocks) == 1 and blocks[0].kind == "table":
             score *= 1.35  # A labeled row often contains the fact in full.
         if q.release:

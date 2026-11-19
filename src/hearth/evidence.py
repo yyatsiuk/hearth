@@ -150,7 +150,12 @@ class _Pack:
                 c.score if fresh and view.snippet else max(view.score, c.score),
             )
             if self._put(i, trial):
-                remember(self.seen, fresh, str(i))
+                # A fenced excerpt is indivisible. Its deduplication span covers
+                # both fence lines even if one or both were reopened for display.
+                visible = tuple(
+                    replace(b, words=len(b.text.split())) if b.kind == "code" else b for b in fresh
+                )
+                remember(self.seen, visible, str(i))
                 return frozenset().union(*(c.hits[j] for j in indices)) if fresh else frozenset()
         return frozenset()
 
