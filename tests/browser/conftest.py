@@ -39,6 +39,18 @@ ARTICLE = """<!doctype html><html lang="en"><head><title>Fixture article</title>
 <a href="/next?utm_source=fixture">Next page</a></main>
 <footer>Footer noise</footer></body></html>"""
 
+# A page that states its publication three ways (JSON-LD is the most trusted) and no time
+# of change, so the server's Last-Modified is reported apart (docs/DESIGN.md 5, Dates).
+DATED = """<!doctype html><html lang="en"><head><title>Dated article</title>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [
+{"@type": "WebPage", "name": "Dated article"},
+{"@type": "BlogPosting", "datePublished": "2019-04-16T22:01:01Z"}]}</script>
+<meta property="article:published_time" content="2026-03-27T23:45:25.281Z"></head><body>
+<main><h1>Dated article</h1><p>Published long ago, as its own markup says three ways.
+<time itemprop="datePublished" datetime="2020-01-01">January 2020</time></p></main>
+</body></html>"""
+DATED_LAST_MODIFIED = "Mon, 26 Oct 2026 15:01:55 GMT"
+
 PAGES = {
     "/article": ARTICLE,
     "/delayed": """<title>Delayed</title><main><p>Loading</p></main><script>
@@ -72,6 +84,7 @@ scrollY > 500 && scrollY < 2000 ? '1' : '0'})</script>""",
 <svg width="16" height="16"><text x="0" y="12">x</text></svg>
 <p>Deployment proceeds in three stages.</p>
 <img src="/flow.svg" alt="" width="300" height="120"></main>""",
+    "/dated": DATED,
     "/renavigate": "<title>Redirecting</title><script>"
     'setTimeout(() => location.assign("/article"), 200)</script>',
     # The article is in the markup, but its script never yields: Chrome cannot finish it.
@@ -214,6 +227,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.send_response(200 if path in PAGES or path == "/misleading.txt" else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if path == "/dated":
+            self.send_header("Last-Modified", DATED_LAST_MODIFIED)
         self.end_headers()
         with contextlib.suppress(BrokenPipeError):
             self.wfile.write(body)
