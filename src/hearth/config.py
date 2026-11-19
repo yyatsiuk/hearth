@@ -77,9 +77,11 @@ class HTTPFirstSettings(_Section):
 
     Not part of the policy fingerprint: it changes how a page is read, not what may be
     asked, and a running session must keep working when it is switched (AGENTS.md traps).
+    On by default since 2026-11-18, the owner's decision after the replay on stored reads
+    (docs/DESIGN.md section 5, HTTP first); `enabled = false` renders every page in Chrome.
     """
 
-    enabled: bool = False
+    enabled: bool = True
     # Agreeing comparisons in a row before a host's pages are read over HTTP.
     agreements: int = Field(default=3, ge=1, le=50)
     # Every Nth HTTP read of a trusted host is also read in the browser and compared.

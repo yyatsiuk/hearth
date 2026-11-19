@@ -297,8 +297,8 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
    embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
-   reader. With `[http_first]` enabled, a host whose pages have read the same over plain
-   HTTP as in the browser is asked over HTTP first (see HTTP first below).
+   reader. With `[http_first]` enabled (the default), a host whose pages have read the
+   same over plain HTTP as in the browser is asked over HTTP first (see HTTP first below).
 7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
    is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
    recovery cannot replace the original wall; rate limits stop escalation.
@@ -482,8 +482,10 @@ when that tier or the host's retry permission is disabled. See
 
 ### HTTP first
 
-`[http_first] enabled = true` (default off) reads a page over plain HTTP, without Chrome,
-when its host has earned it, and in the browser otherwise. `engine/http_first/`.
+`[http_first] enabled = true` (the default) reads a page over plain HTTP, without Chrome,
+when its host has earned it, and in the browser otherwise. `engine/http_first/`. It shipped
+switched off and was made the default on 2026-11-18 by the owner's decision, after the
+replay on stored reads below; `enabled = false` renders every page in Chrome.
 
 **Why.** Measured 2026-11-18 (a separate measurement, not part of this repository's eval): a
 browser read takes 1 to 6 s, a plain response 0.37 s at the
