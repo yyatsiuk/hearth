@@ -149,6 +149,10 @@ class HTTPFirst:
         """Wait for background comparisons, spot checks and abandoned work (evals, tests)."""
         while tasks := (*self._tasks.values(), *self._abandoned):
             await asyncio.gather(*tasks, return_exceptions=True)
+            # Gathering work that has already finished returns without a turn of the event
+            # loop, and the callbacks that take finished work out of these tables run only
+            # on one. Without this turn the loop above never ended (one test run in 25).
+            await asyncio.sleep(0)
 
     async def eligible(self, url: str, options: ScrapeOptions) -> bool:
         """An ordinary HTML read that a plain response could answer."""

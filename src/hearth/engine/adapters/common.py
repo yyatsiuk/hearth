@@ -11,7 +11,21 @@ from hearth.engine.documents import stats
 from hearth.engine.markdown import to_markdown
 from hearth.models import Diagnostics, Document, ScrapeOptions
 
-_VOID = {"br", "hr", "img", "input", "meta", "link", "wbr"}
+# HTML void elements: `<picture><source ...><img ...>` must not nest the image in the source.
+_VOID = {
+    "area",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "track",
+    "wbr",
+}
 _DROP = {"script", "style", "template", "noscript", "iframe", "object"}
 
 
@@ -70,11 +84,16 @@ class _Fragment(HTMLParser):
         return ContentTree(ContentNode("div", children=tuple(self.stack[0][2])), base)
 
 
-def html_markdown(text: str, base: str) -> str:
+def html_tree(text: str, base: str) -> ContentTree:
+    """An HTML fragment as content values, with active content dropped."""
     parser = _Fragment()
     parser.feed(text)
     parser.close()
-    return to_markdown(parser.tree(base))
+    return parser.tree(base)
+
+
+def html_markdown(text: str, base: str) -> str:
+    return to_markdown(html_tree(text, base))
 
 
 def timestamp(value: float | str | None) -> str:

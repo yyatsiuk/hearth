@@ -271,7 +271,12 @@ class SearxngClient:
     async def _ask_engines(
         self, query: str, options: SearchOptions, engines: tuple[str, ...]
     ) -> tuple[EngineOutcome, ...]:
-        """One search is one paced query: a slot and a start, then every engine at once."""
+        """One search is one paced query: a slot and a start, then every engine at once.
+
+        An engine still silent `straggler_wait_s` after the start is given up once most of
+        the engines have answered with results; its request is ended and it is reported as
+        late. With fewer answers the search goes on waiting, one answer at a time.
+        """
         queries = engine_queries(query, engines)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         async with self._query_slots:
@@ -280,12 +285,29 @@ class SearxngClient:
                 if delay > 0:
                     await asyncio.sleep(delay)
                 self._last_query = self._clock()
-            async with asyncio.TaskGroup() as group:
-                tasks = [
-                    group.create_task(self._ask_engine(queries[engine], options, engine))
-                    for engine in engines
-                ]
-        return tuple(task.result() for task in tasks)
+            tasks = [
+                asyncio.create_task(self._ask_engine(queries[engine], options, engine))
+                for engine in engines
+            ]
+            try:
+                await self._enough(tasks)
+            finally:
+                late = [task for task in tasks if not task.done()]
+                for task in late:
+                    task.cancel()
+                await asyncio.gather(*late, return_exceptions=True)
+        return tuple(
+            _late(engine, self.settings.straggler_wait_s) if task.cancelled() else task.result()
+            for engine, task in zip(engines, tasks, strict=True)
+        )
+
+    async def _enough(self, tasks: list[asyncio.Task[EngineOutcome]]) -> None:
+        """Returns when every engine has answered, or the rest are not worth the wait."""
+        most = len(tasks) // 2 + 1
+        done, pending = await asyncio.wait(tasks, timeout=self.settings.straggler_wait_s)
+        while pending and sum(map(_has_results, done)) < most:
+            answered, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            done |= answered
 
     async def _ask_engine(self, query: str, options: SearchOptions, engine: str) -> EngineOutcome:
         params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
@@ -306,6 +328,18 @@ def _with_page(result: SearchResult, document: Document) -> SearchResult:
         reason = "nearly_empty"  # the ranker counts such a page as unreadable
     note = PageRead(status=document.status, reason=reason, words=document.stats.words)
     return result.model_copy(update={"page": note})
+
+
+def _has_results(task: asyncio.Task[EngineOutcome]) -> bool:
+    if task.cancelled() or task.exception() is not None:
+        return False
+    payload = task.result().payload
+    return payload is not None and bool(payload.results)
+
+
+def _late(engine: str, wait_s: float) -> EngineOutcome:
+    logger.warning({"operation": "diagnostic", "event": "search_engine_late", "engine": engine})
+    return EngineOutcome(engine, reason=f"no answer within {wait_s:g} s")
 
 
 def _failure(engine: str, exc: Exception) -> EngineOutcome:

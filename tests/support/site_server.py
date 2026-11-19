@@ -9,6 +9,12 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 
+_DOTS_STYLE = (
+    "<style>@keyframes pulse{0%{opacity:.2}50%{opacity:1}100%{opacity:.2}}"
+    ".dot{display:inline-block;width:8px;height:8px;margin:2px;border-radius:50%;"
+    "background:#999;animation:pulse 1s infinite}</style>"
+)
+
 
 class Handler(BaseHTTPRequestHandler):
     server: ThreadingHTTPServer
@@ -90,6 +96,36 @@ class Handler(BaseHTTPRequestHandler):
                 * 6
                 + "</article></main><div role='status' style='width:300px;height:80px'>"
                 "<p>Loading...</p></div>"
+            ),
+            # A spinner with no role, label or text: three dots that pulse without end,
+            # beside a notice, until the report is drawn (a Weights & Biases report).
+            "/spinner-unlabelled": (
+                "<title>Run report</title>"
+                + _DOTS_STYLE
+                + "<header><a href='/'>Reports</a> <a href='/login'>Log in</a></header>"
+                "<main><p>Scheduled maintenance tonight from six to seven; expect delays.</p>"
+                "<div id='report'><span class='dot'></span><span class='dot'></span>"
+                "<span class='dot'></span></div></main><script>"
+                "setTimeout(() => document.getElementById('report').innerHTML = "
+                "'<h1>Layer normalisation</h1>' + '<p>Layer normalisation rescales the "
+                "activations of one layer for each example on its own, so it does not depend "
+                "on the batch size.</p>'.repeat(4), 1500);</script>"
+            ),
+            # The same dots below an article that is already there (a feed still loading).
+            "/spinner-beside-article": (
+                "<title>Harbour notes</title>" + _DOTS_STYLE + "<main><article>"
+                "<h1>Harbour notes</h1>"
+                + "<p>The harbour master opens the lock gates two hours before high water and "
+                "calls every waiting vessel in by radio in the order it arrived.</p>"
+                * 6
+                + "</article><div><span class='dot'></span><span class='dot'></span></div></main>"
+            ),
+            # A short page with a large endless animation: decoration, not a spinner.
+            "/animated-banner-short-page": (
+                "<title>Launch day</title>"
+                + _DOTS_STYLE
+                + "<main><h1>Launch day</h1><p>The new release ships on Friday.</p>"
+                "<div class='dot' style='width:600px;height:300px;border-radius:0'></div></main>"
             ),
             "/loading-placeholder-forever": (
                 "<meta charset='utf-8'><title>API reference</title>"

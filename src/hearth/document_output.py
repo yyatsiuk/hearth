@@ -277,6 +277,10 @@ def _failure(doc: Document) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
+    if doc.cached:
+        # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
+        age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
+        status += f" (remembered, {age // 60} min old; fresh=true asks the site again)"
     steps = {
         "blocked": (
             "This site requires a human-operated browser. Do not retry with this tool; "

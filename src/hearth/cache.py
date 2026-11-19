@@ -185,6 +185,11 @@ class SQLiteCache:
             document.diagnostics.warnings
         ):
             ttl = self.settings.ttl_blocked_s
+        elif document.status == "not_found" and document.http_status in (404, 410):
+            # The site's own answer, not hearth's reading of an error page (that one is read
+            # again each time). 2026-11-19: a looping script asked for one missing file
+            # every 1.4 s for 19 hours, a request each time.
+            ttl = self.settings.ttl_not_found_s
         elif document.ok and not {"thin_content", "pdf_time_limit"} & set(
             document.diagnostics.warnings
         ):

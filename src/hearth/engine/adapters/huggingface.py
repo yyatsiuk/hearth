@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hearth.engine.adapters.common import document
+from hearth.engine.adapters.readme_html import readme_markdown
 from hearth.engine.adapters.source import split_front_matter
 from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions
@@ -226,6 +227,7 @@ def parse(url: str, resources: Sequence[RawResource], options: ScrapeOptions) ->
     readme = resources[1].body.decode("utf-8", "replace") if len(resources) > 1 else ""
     # The front matter repeats the metadata above, with evaluation tables in YAML.
     _, body = split_front_matter(readme)
+    body = readme_markdown(body, card.files_url, include_images=options.include_images)
     body = body.strip() or "This repository has no README card."
     markdown = "\n".join([*_header(card, repo), "", body])
     return document(url, repo.id, markdown, options, base_url=card.files_url)
