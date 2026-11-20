@@ -84,7 +84,9 @@ async def test_unlock_in_an_ordinary_window_stores_a_pass_the_reader_uses(
         deps = UnlockDeps(
             gate=PolicyGate(Settings()),
             store=PassStore(),
-            read=lambda url: engine.scrape(url, ScrapeOptions(fresh=True)),
+            # As `hearth unlock` reads (cli_unlock._read): the ordinary reader alone. The
+            # recovery browser, on by default, would pass this fixture's check by itself.
+            read=lambda url: engine.scrape(url, ScrapeOptions(fresh=True, browser_recovery=False)),
             window=plain_window,
             say=said.append,
         )

@@ -177,7 +177,11 @@ async def _scrape(
     timeout_s: float | None = None,
     unlock_available: bool = False,
 ) -> Document:
-    settings = Settings(recovery=recovery or RecoverySettings())
+    # These tests are about copies after the ordinary read. The recovery browser, on by
+    # default, comes between the two and has its own tests (test_browser_recovery_*).
+    settings = Settings(
+        recovery=recovery or RecoverySettings(), browser_recovery={"enabled": False}
+    )
     async with Engine(
         settings, cache=cache or NullCache(), gate=gate or PublicGate(), passes=None
     ) as engine:
