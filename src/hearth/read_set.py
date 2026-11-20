@@ -128,13 +128,8 @@ class ReadSet:
         self._spares = spares or EvidenceSparesSettings()
         # Readings that end the call once its first results have ended; `pages` by default.
         self._need = min(enough.readings, pages) if enough else pages
-        self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
-        first: dict[tuple[str, str, str], int] = {}
-        for page in self._pages:
-            # Copies the addresses already show (result_copies.py) are never read.
-            page.copy_of = first.setdefault(page_key(page.url), page.index)
-            if page.copy_of == page.index:
-                page.copy_of = None
+        self._pages: list[_Page] = []
+        self._set_order(urls)
         self._slots = pages
         self.clock = asyncio.get_running_loop().time
         self._started = self.clock()
@@ -143,6 +138,15 @@ class ReadSet:
         self._later_s = enough.later_kept_s if enough and enough.later_kept_s else math.inf
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
+
+    def _set_order(self, urls: Sequence[str]) -> None:
+        self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
+        first: dict[tuple[str, str, str], int] = {}
+        for page in self._pages:
+            # Copies the addresses already show (result_copies.py) are never read.
+            page.copy_of = first.setdefault(page_key(page.url), page.index)
+            if page.copy_of == page.index:
+                page.copy_of = None
 
     def track(self, work: asyncio.Future[Any]) -> None:
         """Work of this call that was given up and is still ending (closing a page)."""
@@ -165,7 +169,9 @@ class ReadSet:
 
     async def read(self) -> tuple[PageRead, ...]:
         """Every result in order: its reading, or none; cancelled work ends in the background."""
-        for _ in range(min(self._slots, len(self._pages))):
+        first = [page for page in self._pages if page.copy_of is None][: self._slots]
+        # Pages begun before the order was known (early_reads.py) already have their read.
+        for _ in range(sum(page.task is None for page in first)):
             self._start_next()
         try:
             await self._run()
@@ -176,7 +182,10 @@ class ReadSet:
                 if page.task is not None and not page.task.done():
                     page.task.cancel()
                     self.track(page.task)
-        return tuple(self._result(page) for page in self._pages)
+        # A result not started below one that was (a page begun early) is unread, so that
+        # documents still pair with results by position.
+        last = max((p.index for p in self._pages if p.task and p.copy_of is None), default=-1)
+        return tuple(self._result(page, last) for page in self._pages)
 
     async def _run(self) -> None:
         while True:
@@ -302,6 +311,11 @@ class ReadSet:
         left = self.deadline - self.clock()
         if page is None or left <= 0 or own >= self._slots + self._spares.extra:
             return False
+        self._launch(page, left)
+        return True
+
+    def _launch(self, page: _Page, left: float) -> None:
+        """Start a page's read: batch pacing, a glance, the page as its own stand-in."""
         context = contextvars.copy_context()
         # Batch pacing, as the one-page batches before this call; glances; and this page's
         # stand-in, which also makes the page's limit the call's wall clock (router.py).
@@ -312,7 +326,6 @@ class ReadSet:
         page.started_at = self.clock()
         page.task = asyncio.create_task(self._engine.scrape(page.url, options), context=context)
         page.task.add_done_callback(lambda _: setattr(page, "done_at", self.clock()))
-        return True
 
     def _find_copies(self) -> None:
         """A read that landed on another result's page makes the later-ranked one a copy."""
@@ -341,9 +354,11 @@ class ReadSet:
             page.task.cancel()
             self.track(page.task)
 
-    def _result(self, page: _Page) -> PageRead:
-        if page.copy_of is not None or page.task is None:
+    def _result(self, page: _Page, last: int) -> PageRead:
+        if page.copy_of is not None:
             return PageRead(page.url, None, page.copy_of)
+        if page.task is None:
+            return PageRead(page.url, _unread(page.url, "timeout") if page.index < last else None)
         task = page.task
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.

@@ -18,8 +18,10 @@ from hearth.daemon.schemas import (
     BatchSearchRequest,
     ChangesRequest,
     CrawlRequest,
+    EvidenceAnswer,
     EvidenceRead,
     EvidenceReadRequest,
+    EvidenceRequest,
     MapRequest,
     ScrapeRequest,
     SearchRequest,
@@ -29,7 +31,10 @@ from hearth.policy_files import PolicyError
 
 
 class ServiceError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        # The daemon's HTTP status; 404 from a daemon that has no such endpoint.
+        self.status = status
 
 
 class ServiceClient:
@@ -69,7 +74,8 @@ class ServiceClient:
             response = await self._request_with_retry(method, endpoint, body, headers or {})
             if response.is_error:
                 raise ServiceError(
-                    f"Daemon request failed ({response.status_code}): {response.text[:1000]}"
+                    f"Daemon request failed ({response.status_code}): {response.text[:1000]}",
+                    response.status_code,
                 )
             data: object = response.json()
             return data
@@ -119,6 +125,10 @@ class ServiceClient:
         headers = {SPARES_HEADER: "1", **({ENOUGH_HEADER: "1"} if enough else {})}
         reply = await self.request("POST", "/v1/evidence-read", request, headers=headers)
         return EvidenceRead.model_validate(reply)
+
+    async def evidence(self, request: EvidenceRequest) -> EvidenceAnswer:
+        """Search and read in one call; a daemon from before it answers 404 (ServiceError)."""
+        return EvidenceAnswer.model_validate(await self.request("POST", "/v1/evidence", request))
 
     async def search(self, request: SearchRequest) -> SearchResponse:
         return SearchResponse.model_validate(await self.request("POST", "/v1/search", request))

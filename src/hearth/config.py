@@ -169,6 +169,22 @@ class EvidenceEnoughSettings(_Section):
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
 
 
+class EvidenceEarlySettings(_Section):
+    """Reading while the search runs (`/v1/evidence`; docs/DESIGN.md section 10).
+
+    Once a page is within the first `top` results of `engines` of the engines that have
+    answered, its read begins, at most `most` such pages a call; the final order decides
+    which of them keep their place. Its own section: a process started before it existed
+    ignores it (AGENTS.md traps). Not part of the policy fingerprint: it decides when a
+    call's reads begin, under the same host admission and pacing.
+    """
+
+    enabled: bool = True
+    top: int = Field(default=3, ge=1, le=10)
+    engines: int = Field(default=2, ge=1, le=5)
+    most: int = Field(default=5, ge=1, le=5)
+
+
 class AdBlockingSettings(_Section):
     """Requests to listed ad and tracker hosts are refused in the reader's own Chrome.
 
@@ -343,6 +359,7 @@ class Settings(BaseSettings):
     evidence: EvidenceSettings = EvidenceSettings()
     evidence_spares: EvidenceSparesSettings = EvidenceSparesSettings()
     evidence_enough: EvidenceEnoughSettings = EvidenceEnoughSettings()
+    evidence_early: EvidenceEarlySettings = EvidenceEarlySettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()

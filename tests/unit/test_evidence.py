@@ -10,7 +10,13 @@ from mcp.types import CallToolResult
 from hearth import evidence_client, mcp_server
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
-from hearth.daemon.schemas import EvidenceRead, EvidenceReadRequest, SearchRequest
+from hearth.daemon.schemas import (
+    EvidenceAnswer,
+    EvidenceRead,
+    EvidenceReadRequest,
+    EvidenceRequest,
+    SearchRequest,
+)
 from hearth.evidence import render
 from hearth.evidence_query import parse
 from hearth.models import (
@@ -132,6 +138,11 @@ class _Daemon:
 
     async def __aexit__(self, *args: object) -> None:
         pass
+
+    async def evidence(self, request: EvidenceRequest) -> EvidenceAnswer:
+        # A daemon from before `/v1/evidence`: the client searches, then asks for the reads
+        # (test_evidence_answer.py has the one-call path).
+        raise ServiceError("Daemon request failed (404)", 404)
 
     async def search(self, request: SearchRequest) -> SearchResponse:
         assert request.source == "mcp" and request.query == QUESTION
