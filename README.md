@@ -68,7 +68,7 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
 
 - Git and [uv](https://docs.astral.sh/uv/), with uv's tool bin directory on your `PATH`. The repository is private today. The command needs GitHub read access until the repository is public.
 - **macOS** is the supported platform. Install Google Chrome. Docker with Compose (for example, Docker Desktop) is optional and provides web search.
-- **Linux** is experimental and has not been tested end to end. The reader uses headless Chromium. If it is missing, setup prints the Playwright install command for hearth's own Python environment. Docker Engine with Compose provides the same search service. Hidden Chrome and scanned-PDF OCR require macOS. Windows is unsupported.
+- **Linux** is experimental and has not been tested end to end. The reader uses headless Chromium. If it is missing, setup prints the Playwright install command for hearth's own Python environment. Docker Engine with Compose provides the same search service. Hidden Chrome, scanned-PDF OCR and the `hearth unlock` window require macOS. Windows is unsupported.
 
 ## Troubleshooting
 

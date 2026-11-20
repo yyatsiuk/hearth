@@ -3704,7 +3704,8 @@ bind-mounted settings change, including on a retry after an interrupted upgrade.
 Setup checks Chrome before provisioning search, waits for container health and runs doctor.
 Without Docker or Compose it checks the reader and reports the missing local search service.
 Agent registration is a command printed for the person to run. Linux setup is experimental:
-the browser is headless and scanned PDFs have no OCR. macOS is the tested installation path.
+the browser is headless. Scanned-PDF OCR and the interactive `hearth unlock` window require
+macOS. macOS is the tested installation path.
 The daemon socket remains scoped to the package directory, and the running build is checked
 against the installed Python files before a client reuses it.
 

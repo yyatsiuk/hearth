@@ -125,7 +125,7 @@ def run_setup(*, dry_run: bool, quick: bool, emit: Callable[[str], None]) -> int
     if sys.platform == "linux":
         emit(
             "Linux is experimental: headless Chromium and optional Docker search. "
-            "Hidden Chrome and scanned-PDF OCR require macOS."
+            "Hidden Chrome, scanned-PDF OCR and hearth unlock require macOS."
         )
     doctor = "hearth doctor --quick" if quick else "hearth doctor"
     if dry_run:
