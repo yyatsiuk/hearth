@@ -155,7 +155,7 @@ async function start({relaunch = false} = {}) {
     await waitFor(() => popup.evaluate(`Array.from(document.querySelectorAll('#sites li')).some(row => row.firstChild.textContent === ${JSON.stringify(site.origin)})`), 'exact grant');
     return status();
   }
-  async function restart() {
+  async function restart(interruptedGrant) {
     const before = await tabs();
     const leftover = await popup.evaluate(`(async()=>{
       const tab=await chrome.tabs.create({url:'about:blank',active:false});
@@ -172,6 +172,10 @@ async function start({relaunch = false} = {}) {
     try {
       await popup.send('ServiceWorker.enable');
       await waitFor(() => workerVersion?.runningStatus === 'running', 'running worker');
+      if (interruptedGrant) {
+        // The worker died after Chrome granted access and before the exact site was saved.
+        await popup.evaluate(`chrome.storage.local.set({origins: [], pendingOrigin: ${JSON.stringify(origin.origin)}})`);
+      }
       await popup.send('ServiceWorker.stopWorker', {versionId: workerVersion.versionId});
       await waitFor(() => workerVersion?.runningStatus === 'stopped', 'worker to stop');
       const afterRestart = await status(); // wakes a new worker that reads storage.session
@@ -193,6 +197,9 @@ async function start({relaunch = false} = {}) {
         await waitFor(() => popup.evaluate(`Boolean(${button})`), 'configured site button');
         assert(!(await status()).origins.includes(origin.origin));
         await allowChromeHost(origin);
+        // Old installs can already have Chrome's broad permission but no Hearth intent.
+        assert(await popup.evaluate("chrome.permissions.request({origins:['http://127.0.0.1/*']})"));
+        assert.deepEqual((await status()).origins, []);
         await popup.evaluate(`(${button}).click()`);
         await waitFor(async () => (await status()).origins.includes(origin.origin), 'suggested grant');
         return status();
@@ -226,7 +233,7 @@ async function start({relaunch = false} = {}) {
       }
       case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
       case 'state': return status();
-      case 'restart': return restart();
+      case 'restart': return restart(request.interruptedGrant);
       case 'close': return true;
       default: throw Error('Unknown fixture command');
     }

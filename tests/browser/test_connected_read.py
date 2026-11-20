@@ -421,7 +421,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await driver.command("connect")
                 await wait_connected()
                 await driver.command("allowSuggested")
-                assert (await driver.command("restart"))["tabs"] == tabs
+                assert (await driver.command("restart", interruptedGrant=True))["tabs"] == tabs
                 state = await driver.command("state")
                 assert state["connected"] is False and state["origins"] == [signed_in_site]
                 await wait_connected(False)

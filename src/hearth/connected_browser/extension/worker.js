@@ -17,7 +17,10 @@ const startup = (async () => {
   origins = saved.filter(exactOrigin);
   await reconcileGrants();
 })();
-const state = () => ({connected: port !== null, origins, suggestedSites: port ? suggestedSites : [], connectOnStartup, connectionError});
+const state = () => ({
+  connected: port !== null, origins, suggestedSites: port ? suggestedSites : [],
+  connectOnStartup, connectionError,
+});
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 const refreshPopup = () => {
   // Normal while the popup is closed.
@@ -62,27 +65,32 @@ async function requestSite(origin) {
   try {
     // Dispatch the journal write first. Both Chrome calls must start in this message
     // handler: awaiting storage first loses Chrome's forwarded user gesture.
-    const recorded = chrome.storage.local.set({pendingOrigin: origin});
-    const approved = chrome.permissions.request(permissionFor(origin));
-    const [, allowed] = await Promise.all([recorded, approved]);
-    if (!allowed) throw Error('Site access declined.');
-    await serial(reconcileGrants);
-    if (!origins.includes(origin)) throw Error('Site access is unavailable. Check Chrome site access and the 100-site limit.');
+    const [recorded, approval] = await Promise.allSettled([
+      chrome.storage.local.set({pendingOrigin: origin}),
+      chrome.permissions.request(permissionFor(origin)),
+    ]);
+    if (recorded.status === 'rejected') throw recorded.reason;
+    if (approval.status === 'rejected' || !approval.value) {
+      await serial(() => chrome.storage.local.remove('pendingOrigin'));
+      throw approval.reason ?? Error('Site access declined.');
+    }
+    await serial(async () => {
+      // Leave the journal recoverable if saving the approved grant fails.
+      await reconcileGrants();
+      await chrome.storage.local.remove('pendingOrigin');
+    });
+    if (!origins.includes(origin)) throw Error('Site access is unavailable. Check the site permission and the 100-site limit.');
     return state();
   } finally {
-    try {
-      await serial(() => chrome.storage.local.remove('pendingOrigin'));
-    } finally {
-      requestingSite = false;
-    }
+    requestingSite = false;
   }
 }
 
 async function updateOrigins(values) {
   const removed = origins.filter(origin => !values.includes(origin));
+  await chrome.storage.local.set({origins: values});
   origins = values;
   if (removed.some(origin => read?.used.has(origin))) read.cancel('origin_not_granted');
-  await chrome.storage.local.set({origins});
   announce();
 }
 
