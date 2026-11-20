@@ -60,7 +60,14 @@ Reddit token request goes straight to the token endpoint and is not covered.
   [file API](https://github.com/jsdelivr/data.jsdelivr.com), and
   [CDN](https://www.jsdelivr.com/documentation) documentation.
 - PyPI: public registry JSON with project description, version and links. Explicit version
-  views use the browser. [API documentation](https://docs.pypi.org/api/json/).
+  views use the browser. The project document is read under a 32 MB cap, not the direct
+  reader's 5 MB for JSON: it lists every file of every release (aiohttp's: 9.5 MB).
+  [API documentation](https://docs.pypi.org/api/json/).
+- The registries' own latest-metadata addresses of a package (`pypi.org/pypi/<name>/json`,
+  `registry.npmjs.org/<name>` and `/<name>/latest`) read as the package page does, version
+  first, instead of as raw JSON whose version sits past the first 30,000 characters. One
+  version's metadata (`/pypi/<name>/<version>/json`, `registry.npmjs.org/<name>/<version>`)
+  is read as it is.
 
 Source files are fenced; READMEs and Markdown files remain readable Markdown, with any
 front matter fenced as YAML. HTML inside a README, a Markdown file, a PyPI or npm
