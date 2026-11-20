@@ -45,6 +45,7 @@ from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
+from hearth.engine.navigation_check import PendingCheck, navigate
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
@@ -671,15 +672,12 @@ class Engine:
         navigation_start = budget.active_s if budget else time.monotonic()
         response = None
         try:
-            response = await page.goto(
-                url,
-                wait_until="domcontentloaded",
-                timeout=(
-                    0
-                    if budget and budget.exclude_queue
-                    else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
-                ),
+            timeout_ms = (
+                0
+                if budget and budget.exclude_queue
+                else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
             )
+            response = await navigate(page, reader, url, options, timeout_ms)
         except Error as exc:
             if reader.failure:
                 raise reader.failure from exc
@@ -688,6 +686,8 @@ class Engine:
         reader.navigation_done()
         navigation_end = budget.active_s if budget else time.monotonic()
         navigation_ms = int((navigation_end - navigation_start) * 1000)
+        if isinstance(response, PendingCheck):
+            return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
         if reader.raw:
             document = await asyncio.to_thread(
                 from_raw,

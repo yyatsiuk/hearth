@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PAGES, FixtureHandler
+from conftest import BUTTON_CHECK, PAGES, FixtureHandler
 from hearth.config import Settings, SettleSettings
 from hearth.engine import Engine
 from hearth.models import ScrapeOptions
@@ -205,3 +205,43 @@ async def test_decorative_empty_section_does_not_consume_scroll_budget(
     assert doc.diagnostics.scroll_ms is not None
     assert doc.diagnostics.scroll_ms < min(1800, scroll_max_s * 1000 + 200), doc.diagnostics
     assert doc.diagnostics.total_ms < 2500, doc.diagnostics
+
+
+async def test_visible_visitor_check_while_deferred_script_holds_domcontentloaded(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/slow-check",
+        BUTTON_CHECK.replace("the button below", "here")
+        + '<script defer src="/lazy-data?delay=12000"></script>',
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(
+            fixture_server + "/slow-check",
+            ScrapeOptions(timeout_s=8, browser_recovery=False, fallback=False),
+        )
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "waf_generic", doc.error
+    assert doc.stats.words == 0 and "hearth unlock" in doc.block.suggestion
+    assert doc.diagnostics.total_ms < 7500
+
+
+async def test_continue_form_on_a_loading_page_waits_for_its_real_content(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/slow-notice",
+        '<title>Fixture store</title><main><h2>Press here to continue.</h2>'
+        '<form action="/next"><button>Continue</button></form></main>'
+        '<script defer src="/lazy-data?delay=3500"></script>'
+        '<script>document.addEventListener("DOMContentLoaded", () => {'
+        'document.querySelector("main").innerHTML = "<h1>Desk lamp</h1><p>Brass shade.</p>";'
+        "});</script>",
+    )
+    async with Engine() as engine:
+        doc = await engine.scrape(
+            fixture_server + "/slow-notice",
+            ScrapeOptions(timeout_s=12, browser_recovery=False, fallback=False),
+        )
+    assert doc.ok and "Brass shade." in doc.markdown
