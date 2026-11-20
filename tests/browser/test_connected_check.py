@@ -141,7 +141,7 @@ async def _not_connected(shop: str) -> None:
     assert result.status == "blocked" and result.block, result.model_dump()
     assert result.block.kind == "waf_generic" and UNAVAILABLE in result.diagnostics.warnings
     assert "hearth unlock" in result.block.suggestion
-    assert "click Connect in the Hearth extension" in result.block.suggestion
+    assert "Click Connect in the Hearth extension" in result.block.suggestion
     assert requests("/products/shade") and not any(requests("/products/shade"))
 
 
