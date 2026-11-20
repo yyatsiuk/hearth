@@ -214,7 +214,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
         or standalone_verification(heading, text)
     ):
         evidence = (
-            f'Visitor-check form with one submit button: "{button_prompt}"'
+            f'Visitor-check form: "{button_prompt}"'
             if button_prompt
             else "Human verification challenge with withheld content"
         )
