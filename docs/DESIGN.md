@@ -2716,6 +2716,11 @@ GitHub releases, never from third-party changelog sites.
 - A client that cannot connect takes a lock file, starts the daemon detached, and waits
   for `/v1/health`. The health response carries the code version, build and loaded policy
   identity; a client that sees a mismatch asks the daemon to exit and starts a new one.
+- The build ID covers Python files. A data-only update takes effect in the running daemon:
+  new browser reads load the current ad-host list, and search, batch search and evidence
+  check the ranker file version before ranking new results. Cached results keep their TTL.
+  Compose and SearXNG templates are read by `hearth setup`. Extension assets are staged by
+  `hearth browser install` and loaded by Chrome when the extension is reloaded.
 - Exits after 30 idle minutes. Nothing runs when nothing is used.
 - Health answers outside the browser lease. Every other request holds the lease for its
   whole run, so Chrome stays up between its pages; the lease's lock is also held through
