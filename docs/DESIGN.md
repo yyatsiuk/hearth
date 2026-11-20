@@ -2242,6 +2242,37 @@ instructions for the signed-in browser are in `scrape`'s description only when
 `connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
 and schemas across the fourteen tools (21% less).
 
+**Tool sets.** `[mcp] tools = "small"` (`tool_sets.py`) lists four tools instead of
+fourteen: `evidence`, `scrape`, `changes` and `search`. Agents answering 208 public
+questions on 2026-11-19 called `evidence` 117 times, `scrape` 96, `changes` 29, `search` 6
+and `batch_scrape` once, and none of the other nine. `search` stays although it is rarely
+called: it is the only one of the four that returns URLs rather than passages, the step an
+agent takes when `evidence` misses. `batch_scrape` is left out; its definition costs as much
+as `changes`. The four keep their names, arguments, descriptions and behaviour, so a prompt
+written for the full set still works for them. The server instructions lose the lines about
+tools that are not listed (library, map, crawl, outline, `out_dir`) and the first line
+names only listed tools; nothing is added. A call to an unlisted tool fails exactly as a
+call to an unknown tool does (`Unknown tool: <name>`). The default is `all`, and with it the
+`initialize` and `tools/list` answers are byte for byte those of the build before the switch.
+The setting is a section of its own, outside the policy fingerprint, so a process started
+before it ignores it; `hearth mcp --tools small|all` and `HEARTH_MCP__TOOLS` choose per
+agent configuration, so one agent can have the small set while another keeps all.
+
+What one turn costs, measured 2026-11-19 with the answer harness: the input tokens of a
+question answered without a tool call (Sonnet, Claude Code print mode, the harness's system
+prompt; three runs each, identical) minus the same with no MCP server (919 tokens):
+
+| Server lists | `tools/list` characters | Instructions characters | Tokens a turn |
+|---|---|---|---|
+| All fourteen tools (default) | 11,697 | 920 | 5,731 |
+| The four, full instructions (measured only) | 6,263 | 920 | 3,273 |
+| The four, their own instructions (`small`) | 6,263 | 631 | 3,182 |
+
+Characters are the compact JSON of the `tools` array and the `instructions` string as the
+server sends them. The four descriptions were also searched for sentences that steer an
+agent towards a tool the small set does not list: there are none (the only hits are
+"library" meaning a software package in `changes`), so no description is shortened.
+
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
 `A > B` breadcrumb, title prefix or fragment) returns one section with its subsections.
