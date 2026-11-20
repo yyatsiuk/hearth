@@ -21,7 +21,7 @@ from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
-from hearth.egress.errors import EgressUnavailable
+from hearth.egress.errors import EgressUnavailable, reader_phase
 from hearth.egress.selection import selected_route_name
 from hearth.engine import video
 from hearth.engine.ad_hosts import listed_hosts
@@ -195,7 +195,8 @@ class Engine:
                 route = admission.egress
                 if not admission.allowed:
                     raise PermissionError(admission.reason or "Denied by policy")
-                route = await selected_route_name(self.gate, normalized)
+                with reader_phase("route_selection"):
+                    route = await selected_route_name(self.gate, normalized)
                 with route_scope(route, route_partition(self.gate)) as trace:
                     return await self._read_admitted(
                         normalized, options, budget, start, admission.retry_on_block, trace
@@ -204,11 +205,24 @@ class Engine:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
-            log.warning("Scrape failed: kind=%s", network_kind(message))
-            route = exc.route if isinstance(exc, EgressUnavailable) else route
+            elapsed_ms = int((time.monotonic() - start) * 1000)
+            if isinstance(exc, EgressUnavailable):
+                route = exc.route
+                log.warning(
+                    {
+                        "operation": "diagnostic",
+                        "event": "egress_unavailable",
+                        "host": urlsplit(normalized).hostname,
+                        "route": route,
+                        "milliseconds": elapsed_ms,
+                        **exc.diagnostics,
+                    }
+                )
+            else:
+                log.warning("Scrape failed: kind=%s", network_kind(message))
             trace = trace or RouteTrace(route, "")
             trace.record(route)
-            error = self._error(url, message, elapsed_ms=int((time.monotonic() - start) * 1000))
+            error = self._error(url, message, elapsed_ms=elapsed_ms)
             return ScrapeResult(trace.stamp(error))
 
     async def _read_admitted(
@@ -293,7 +307,8 @@ class Engine:
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
         try:
-            result = await self._ladder(url, options, deadline, retry_on_block)
+            with reader_phase("ordinary"):
+                result = await self._ladder(url, options, deadline, retry_on_block)
         except (EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
@@ -308,7 +323,9 @@ class Engine:
             return recovered
         # A public HTTP refusal ends reads of the origin. An independent copy can still answer.
         if not refused_public_http(result.document):
-            result = await self._recover_browser(result, options, deadline)
+            block = result.document.block
+            with reader_phase("browser_recovery", block.kind if block else None):
+                result = await self._recover_browser(result, options, deadline)
         return await self._recover(url, options, deadline, result)
 
     async def _recover_browser(

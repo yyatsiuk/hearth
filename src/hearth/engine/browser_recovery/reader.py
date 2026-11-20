@@ -278,6 +278,10 @@ async def read_with_artifact(
     except (OSError, ValueError, TimeoutError, RuntimeError, Error, WebSocketException) as error:
         failure = bridge.failure or (guard.failure if guard else None) or error
         if isinstance(failure, EgressUnavailable):
+            failure.diagnostics.update(
+                inspection_phase=guard.phase if guard else phase,
+                attempt_ms=int((time.monotonic() - started) * 1000),
+            )
             raise failure from None
         log.debug("Browser recovery failed (%s)", type(failure).__name__)
         message = str(failure)
