@@ -597,7 +597,8 @@ When connected, the extension offers an **Allow** button for each distinct origi
 and `[[connected_product_pages]]`. The person chooses which origins to grant. The
 profile checkbox **Connect when Chrome starts** and the install-wide
 `[connected_startup] enabled = true` each opt in to automatic connection on Chrome
-start or extension reload. Both default to off. The native host reads the configuration
+start or extension reload. Both default to off. For a pre-self-update extension, run
+`hearth browser install` and restart Chrome once to apply the setting. The native host reads the configuration
 from the home that staged it. An opted-in profile can wait for the daemon to start. Its
 session uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
 a connected profile resumes automatically until its existing idle deadline, with either

@@ -20,6 +20,7 @@ from tests.support import connected_settle, connected_update
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
+from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, stop_daemon
@@ -626,5 +627,49 @@ async def test_staged_update_and_configured_startup(
                 await connected_update.exercise(
                     driver, extension, signed_in_site, Handler, wait_connected
                 )
+        finally:
+            await stop_daemon()
+
+
+async def test_full_restart_replaces_legacy_registration_before_the_first_read(
+    signed_in_site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform != "darwin" or not shutil.which("node"):
+        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    with tempfile.TemporaryDirectory(prefix="hcm-", dir="/tmp") as directory:
+        root = await asyncio.to_thread(Path(directory).resolve)
+        monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
+        profile = root / f"chrome-{root.name}"
+        profile.mkdir(mode=0o700)
+        with monkeypatch.context() as patch:
+            patch.setattr(staging, "EXTENSION_ASSETS", connected_update.legacy_package(root))
+            extension = install(paths(), profile)
+        await ensure_running()
+        try:
+            async with browser_driver(extension, profile, signed_in_site) as driver:
+                await driver.command("connect")
+                await wait_connected()
+                await driver.command("grant")
+                legacy = await driver.command("registration")
+                assert legacy["active"].endswith("/worker.js") and legacy["version"] == "1.0.0"
+                (paths().home / "config.toml").write_text("[connected_startup]\nenabled = true\n")
+                install(paths())
+                assert not (extension / "worker.js").exists()
+                build = (extension.parent / "build").read_text()
+                await driver.command("restartBrowser", withoutPopup=True)
+                async with ServiceClient() as client, asyncio.timeout(10):
+                    while True:
+                        state = await client.request("GET", "/v1/browser/status")
+                        if (
+                            state["connected"]
+                            and state["worker_build"] == state["manifest_build"] == build
+                        ):
+                            break
+                        await asyncio.sleep(0.05)
+                assert state["origins"] == [signed_in_site]
+                document = await cli_read(signed_in_site + "/frames", connected=True)
+                assert document.ok and "Session-only sentence" in document.markdown
+                current = await driver.command("registration")
+                assert current["active"].endswith("/background.js") and not current.get("waiting")
         finally:
             await stop_daemon()

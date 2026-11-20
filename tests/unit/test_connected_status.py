@@ -45,7 +45,7 @@ def test_status_tracks_native_installation_without_assuming_chrome_loaded_it(
     online = details(settings, browser.status())
     assert online["idle_expires_at"] and online["extension_loaded"] is True
     assert f"Granted origins: {SITE}" in render(online) and "this hour: 2" in render(online)
-    (extension / "worker.js").unlink()
+    (extension / "background.js").unlink()
     assert installation_state(layout) == "incomplete"
 
 

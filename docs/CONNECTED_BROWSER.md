@@ -307,10 +307,10 @@ idle expiry, click **Connect**. Either startup opt-in starts a fresh connection 
 the next Chrome startup or manual extension reload.
 
 **Upgrade an existing installation.** Run `hearth browser install`. For a copy loaded
-before self-update support, click **Reload** on the Hearth card in `chrome://extensions`
-once. Restarting Chrome alone can load the new manifest while keeping the old worker.
-With `[connected_startup] enabled = true` or the profile checkbox selected, that one
-Reload also connects. Otherwise click **Connect** once to start the session.
+before self-update support, **restart Chrome, or click the reload arrow** on the Hearth
+card in `chrome://extensions`. Do this once. For the restart option, quit Chrome fully
+and reopen it. With `[connected_startup] enabled = true` or the profile checkbox selected,
+either action also connects. Otherwise click **Connect** once to start the session.
 
 On later installs, a connected profile picks up a changed build without clicks. Hearth
 publishes its identity after staging all files. The daemon checks on native command

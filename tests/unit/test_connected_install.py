@@ -26,7 +26,7 @@ def test_install_upgrades_owned_launcher_and_removes_partial_stage(
     monkeypatch.setattr("hearth.connected_browser.install.sys.executable", "/synthetic/python")
     assert install(layout, chrome) == extension
     assert launcher.read_text() != previous and "/synthetic/python" in launcher.read_text()
-    (extension / "worker.js").unlink()  # A partial stage remains removable.
+    (extension / "background.js").unlink()  # A partial stage remains removable.
     uninstall(layout)
     assert not launcher.exists()
     assert not list((chrome / "NativeMessagingHosts").iterdir())
@@ -48,7 +48,7 @@ def test_install_refuses_symlink_and_modified_owned_asset(tmp_path: Path) -> Non
     with pytest.raises(ValueError, match="symlink"):
         install(layout, link)
     extension = install(layout, chrome)
-    changed = extension / "worker.js"
+    changed = extension / "background.js"
     changed.write_text("User modification, preserve it.")
     with pytest.raises(ValueError, match="modified"):
         install(layout, chrome)
@@ -103,7 +103,7 @@ def test_only_a_complete_changed_stage_publishes_a_new_build(
     marker = extension.parent / "build"
     first = marker.read_text()
     assert json.loads((extension / "manifest.json").read_bytes())["version_name"] == first
-    assert first in (extension / "worker.js").read_text()
+    assert first in (extension / "background.js").read_text()
     install(layout)
     assert marker.read_text() == first
 
@@ -125,5 +125,45 @@ def test_only_a_complete_changed_stage_publishes_a_new_build(
     assert not marker.exists()
     install(layout)
     assert (
-        marker.read_text() != first and marker.read_text() in (extension / "worker.js").read_text()
+        marker.read_text() != first
+        and marker.read_text() in (extension / "background.js").read_text()
     )
+
+
+def test_retiring_an_asset_checks_ownership_and_survives_interruption(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "package"
+    shutil.copytree(staging.EXTENSION_ASSETS, source)
+    (source / "worker.js").write_bytes(b"// old entry point")
+    monkeypatch.setattr(staging, "EXTENSION_ASSETS", source)
+    layout = DaemonPaths(home=tmp_path / "hearth", install_id="test")
+    profile = tmp_path / "chrome"
+    profile.mkdir(mode=0o700)
+    extension = install(layout, profile)
+    old = extension / "worker.js"
+    other = extension / "owner.txt"
+    other.write_text("keep")
+    (source / old.name).unlink()
+    old.write_text("modified locally")
+    with pytest.raises(ValueError, match="modified"):
+        install(layout)
+    assert old.read_text() == "modified locally"
+
+    old.write_bytes(b"// old entry point")
+    write = staging._write
+
+    def interrupted(path: Path, body: bytes, mode: int = 0o600) -> None:
+        if path.name == "build":
+            raise OSError("fixture stopped before publish")
+        write(path, body, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(staging, "_write", interrupted)
+        with pytest.raises(OSError, match="before publish"):
+            install(layout)
+    assert not old.exists() and not (extension.parent / "build").exists()
+    assert str(old) in json.loads((extension.parent / "installation.json").read_bytes())
+    install(layout)
+    assert str(old) not in json.loads((extension.parent / "installation.json").read_bytes())
+    assert other.read_text() == "keep"

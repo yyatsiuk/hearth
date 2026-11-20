@@ -1009,7 +1009,13 @@ time. The extension keeps the token in Chrome session storage during an interrup
 Disconnect and idle expiry revoke it. Each resumed port gets a new IPC session and sends
 its current grants. Staging publishes a digest of the extension assets last. A capable
 worker reports its embedded digest and Chrome's loaded manifest digest after the daemon
-advertises update support. The daemon offers a reload only between reads and reserves
+advertises update support. To migrate the original unpacked extension on a Chrome
+restart, manifest version 1.1.0 names `background.js`. During installation that worker
+calls `skipWaiting()` when the active registration still names a different script.
+In the restart fixture, changing only the path left the old registration active.
+Bumping the version too registered the new script, but it stayed waiting and the
+connected read failed until the new worker took over. Later builds keep the same entry point.
+The daemon offers a reload only between reads and reserves
 the port through the handoff. A one-use ticket in local storage carries the existing
 lease across reload for up to 60 seconds. A saved attempted digest prevents reload
 loops. The CLI keeps an unconfirmed reload visible even if Chrome rejects the manifest.

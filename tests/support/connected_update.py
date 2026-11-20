@@ -24,9 +24,7 @@ async def stage_variant(assets: Path) -> None:
     """Run the real CLI against a fixture copy of the extension with an added API."""
     program = """
 import sys
-from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import hearth.connected_browser.install as staging
 from hearth.browser_cli import app
@@ -98,6 +96,7 @@ async def exercise(
                 await asyncio.sleep(0.1)
         elapsed("new manifest and native connection observed")
         worker = await driver.command("worker")
+        assert worker["script"] == before["script"] == "/background.js"
         assert worker["epoch"] != before["epoch"] and worker["idleAPI"] == "function"
         snapshot = await driver.command("build")
         assert snapshot["state"]["runningBuild"] == expected
@@ -112,9 +111,9 @@ async def exercise(
         # This reproduces a mismatching reload without disabling the extension itself.
         await driver.command("openPopup")
         await driver.command("startupPreference", enabled=True)
-        source = assets / "worker.js"
+        source = assets / "background.js"
         original = source.read_bytes()
-        source.write_bytes((extension / "worker.js").read_bytes())
+        source.write_bytes((extension / "background.js").read_bytes())
         await stage_variant(assets)
         mismatch = (extension.parent / "build").read_text()
         deadline = (await client.request("GET", "/v1/browser/status"))["idle_expires_at"]
@@ -181,3 +180,18 @@ async def exercise(
     await driver.command("reloadCard")
     await wait_connected(True)
     elapsed("config-only card reload connected again")
+
+
+def legacy_package(directory: Path) -> Path:
+    """A 1.0.0 unpacked registration with a real reader but no build reporting."""
+    source = directory / "legacy"
+    shutil.copytree(staging.EXTENSION_ASSETS, source)
+    manifest = source / "manifest.json"
+    data = json.loads(manifest.read_bytes())
+    current_worker = source / data["background"]["service_worker"]
+    worker = current_worker.rename(source / "worker.js")
+    worker.write_bytes(worker.read_bytes().replace(b"HEARTH_STAGED_BUILD", b"legacy"))
+    data["background"]["service_worker"] = worker.name
+    data["version"] = "1.0.0"
+    manifest.write_text(json.dumps(data))
+    return source

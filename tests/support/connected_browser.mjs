@@ -181,11 +181,12 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       const tab=await chrome.tabs.create({url:'about:blank',active:false});
       await chrome.storage.session.set({ownedTabId:tab.id});return tab.id;
     })()`);
+    const workerUrl = await popup.evaluate("chrome.runtime.getURL(chrome.runtime.getManifest().background.service_worker)");
     let workerVersion;
     const track = msg => {
       if (msg.method !== 'ServiceWorker.workerVersionUpdated') return;
       for (const record of msg.params.versions) {
-        if (record.scriptURL === popupUrl.replace('popup.html','worker.js')) workerVersion = record;
+        if (record.scriptURL === workerUrl) workerVersion = record;
       }
     };
     popup.listeners.add(track);
@@ -258,14 +259,31 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
       case 'worker': {
         const info = (await targets()).find(t => t.type === 'service_worker' &&
-          t.url === popupUrl.replace('popup.html', 'worker.js'));
+          t.url.startsWith('chrome-extension://' + id + '/'));
         if (!info) return null;
         const worker = await cdp(info.webSocketDebuggerUrl);
         try {
-          return await worker.evaluate(`(async () => ({epoch: performance.timeOrigin,
+          return await worker.evaluate(`(async () => ({epoch: performance.timeOrigin, script: self.location.pathname,
             manifest: chrome.runtime.getManifest().version_name, idleAPI: typeof chrome.idle?.queryState,
             startup: await chrome.storage.session.get(['activated','startupAttempts'])}))()`);
         } finally { worker.close(); }
+      }
+      case 'registration': {
+        // A stale worker may never answer a message. Read Chrome's manifest, the
+        // registration and the saved exact grant independently of worker startup.
+        const page = await target(popupUrl);
+        try {
+          await waitFor(() => page.evaluate("document.readyState === 'complete'"), 'extension page');
+          return await page.evaluate(`(async () => {
+            const manifest = chrome.runtime.getManifest();
+            const registration = await navigator.serviceWorker.getRegistration();
+            return {version: manifest.version, build: manifest.version_name,
+              declared: manifest.background.service_worker, active: registration?.active?.scriptURL,
+              waiting: registration?.waiting?.scriptURL,
+              origins: (await chrome.storage.local.get('origins')).origins,
+              permissions: (await chrome.permissions.getAll()).permissions};
+          })()`);
+        } finally { await closeTarget(page); }
       }
       case 'build': {
         // An extension reload invalidates every old popup context. Observe from a new one.

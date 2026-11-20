@@ -124,10 +124,11 @@ def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], st
     assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
     # Include every shipped byte, including the manifest and imported worker modules.
     build = _digest(json.dumps(sorted((p.name, _digest(b)) for p, b in assets.items())).encode())
-    worker = extension / "worker.js"
-    assets[worker] = assets[worker].replace(b"'HEARTH_STAGED_BUILD'", repr(build).encode())
     manifest = extension / "manifest.json"
-    assets[manifest] = json.dumps(json.loads(assets[manifest]) | {"version_name": build}).encode()
+    metadata = json.loads(assets[manifest])
+    worker = extension / metadata["background"]["service_worker"]
+    assets[worker] = assets[worker].replace(b"'HEARTH_STAGED_BUILD'", repr(build).encode())
+    assets[manifest] = json.dumps(metadata | {"version_name": build}).encode()
     return assets, build
 
 
@@ -193,24 +194,47 @@ def _stage(paths: DaemonPaths, stage: Path, chrome_user_data_dir: Path | None) -
             "allowed_origins": [f"chrome-extension://{EXTENSION_ID}/"],
         }
     ).encode()
-    # Publish the build last. An interrupted copy cannot announce a partial new build.
-    assets[stage / "build"] = build.encode()
-    for path, body in assets.items():
+    _publish(assets, extension, launcher, record_path, previous, build)
+    return extension
+
+
+def _publish(
+    assets: dict[Path, bytes],
+    extension: Path,
+    launcher: Path,
+    record: Path,
+    previous: dict[str, list[str]],
+    build: str,
+) -> None:
+    marker = extension.parent / "build"
+    intended = {str(p): [_digest(body)] for p, body in assets.items()}
+    intended[str(marker)] = [_digest(build.encode())]
+    # Retire only files in the old inventory under this extension directory. Keep
+    # them in the journal until deletion so a retry can finish an interrupted rename.
+    retired = {
+        p: hashes
+        for p, hashes in previous.items()
+        if Path(p).parent == extension and p not in intended
+    }
+    pending = retired | {
+        p: list(dict.fromkeys([*previous.get(p, []), *hashes])) for p, hashes in intended.items()
+    }
+    for name, hashes in pending.items():
+        path = Path(name)
         if path.exists() or path.is_symlink():
             _safe(path)
-            if _digest(path.read_bytes()) not in [*previous.get(str(path), []), _digest(body)]:
-                raise ValueError("An installation file was modified; refusing to overwrite it")
-    # Record intended files first, so interrupted installs can be upgraded or uninstalled.
-    pending = {
-        str(path): list(dict.fromkeys([*previous.get(str(path), []), _digest(body)]))
-        for path, body in assets.items()
-    }
-    _write(record_path, json.dumps(pending).encode())
-    (stage / "build").unlink(missing_ok=True)
+            if _digest(path.read_bytes()) not in hashes:
+                raise ValueError(
+                    "An installation file was modified; refusing to replace or remove it"
+                )
+    _write(record, json.dumps(pending).encode())
+    marker.unlink(missing_ok=True)
     for path, body in assets.items():
         _write(path, body, 0o700 if path == launcher else 0o600)
-    _write(record_path, json.dumps({str(p): [_digest(b)] for p, b in assets.items()}).encode())
-    return extension
+    for name in retired:
+        Path(name).unlink(missing_ok=True)
+    _write(marker, build.encode())
+    _write(record, json.dumps(intended).encode())
 
 
 def uninstall(paths: DaemonPaths) -> None:

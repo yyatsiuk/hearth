@@ -3,6 +3,17 @@ import * as reconnect from './reconnect.js';
 import {permissionFor, webOrigin} from './origins.js';
 import {closeJournaledTab, OwnedTab} from './owned-tab.js';
 
+// On the first restart after the entry-point rename, Chrome can leave the new
+// worker waiting behind the old registration even after native messaging connects.
+function takeOverLegacyRegistration() {
+  const previous = self.registration.active;
+  if (!previous || previous.scriptURL === self.location.href) return Promise.resolve();
+  self.addEventListener('install', event => event.waitUntil(self.skipWaiting()), {once: true});
+  // A waiting worker can open a native port before Chrome routes debugger events
+  // to it. Advertise the connection only after this worker becomes active.
+  return new Promise(resolve => self.addEventListener('activate', resolve, {once: true}));
+}
+
 const runningBuild = 'HEARTH_STAGED_BUILD';
 const manifestBuild = chrome.runtime.getManifest().version_name;
 const loaded = build => build === runningBuild && build === manifestBuild;
@@ -18,6 +29,7 @@ let connectOnStartup = false;
 let connectionError = '';
 let cleanupFailed = false;
 const startup = (async () => {
+  await takeOverLegacyRegistration();
   await closeJournaledTab();
   const {origins: saved = [], connectOnStartup: preference} =
     await chrome.storage.local.get(['origins', 'connectOnStartup']);

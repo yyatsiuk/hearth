@@ -42,7 +42,7 @@ function siteButton(origin, label, command) {
 }
 
 // Chrome's prompt can close this popup before the request resolves. The worker is told the
-// exact site first and finishes the grant when Chrome reports the permission (worker.js).
+// exact site first and finishes the grant when Chrome reports the permission (background.js).
 async function allow(origin) {
   const journaled = message('pending', origin);
   let approved;
