@@ -19,6 +19,7 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from hearth.config_tuning import TuningSection, log_once
 from hearth.connected_browser.limits import ConnectedReadLimit
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings
@@ -124,7 +125,7 @@ class EvidenceSettings(_Section):
     prefer_render_s: float = Field(default=1.0, ge=0, le=30)
 
 
-class EvidenceSparesSettings(_Section):
+class EvidenceSparesSettings(TuningSection):
     """The results below an `evidence` call's first `pages` (docs/DESIGN.md section 10).
 
     A read that ends without a usable reading gives its place to the next result, and a page
@@ -155,7 +156,7 @@ class EvidenceSparesSettings(_Section):
     keep_first: int = Field(default=2, ge=0, le=5)
 
 
-class EvidenceEnoughSettings(_Section):
+class EvidenceEnoughSettings(TuningSection):
     """When an `evidence` call has read enough (docs/DESIGN.md section 10, Enough readings).
 
     The call returns once it holds `readings` usable readings and its first results
@@ -173,7 +174,7 @@ class EvidenceEnoughSettings(_Section):
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
 
 
-class EvidenceEarlySettings(_Section):
+class EvidenceEarlySettings(TuningSection):
     """Reading while the search runs (`/v1/evidence`; docs/DESIGN.md section 10).
 
     Once a page is within the first `top` results of `engines` of the engines that have
@@ -252,7 +253,7 @@ class ConnectedCheckFallbackSettings(_Section):
         return _exact_origins(values)
 
 
-class SettleSettings(_Section):
+class SettleSettings(TuningSection):
     max_s: float = 8.0
     challenge_max_s: float = 15.0
     sample_ms: int = 250
@@ -469,6 +470,16 @@ class Settings(BaseSettings):
         self._machine, self._home = machine, home
         self._policy_paths = (machine_path, home_path)
         self._init_values = dict(values)
+        for warning in self.tuning_warnings():
+            log_once(warning)
+
+    def tuning_warnings(self) -> tuple[str, ...]:
+        return tuple(
+            warning
+            for name in type(self).model_fields
+            if isinstance(section := getattr(self, name), TuningSection)
+            for warning in section.warnings(name)
+        )
 
     @property
     def policy_identity(self) -> tuple[PolicyIdentity, ...]:

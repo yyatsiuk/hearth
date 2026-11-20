@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from hearth.config import Settings, paths
 
@@ -41,3 +42,27 @@ def test_all_runtime_paths_live_under_home(tmp_path: Path, monkeypatch: pytest.M
     layout = paths()
     for path in (layout.cache_db, layout.log_file, layout.out_dir, layout.evals):
         assert tmp_path in path.parents
+
+
+def test_unknown_tuning_option_warns_once_and_keeps_values_private(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    expected_hash = Settings().policy_hash
+    (tmp_path / "config.toml").write_text('[settle]\nsampel_ms = "value-must-stay-private"\n')
+    for _ in range(2):
+        settings = Settings()
+        assert settings.tuning_warnings() == ("Ignored unknown key 'sampel_ms' in [settle]",)
+        assert settings.settle.sample_ms == 250
+        assert settings.policy_hash == expected_hash
+    assert caplog.text.count("sampel_ms") == 1
+    assert "value-must-stay-private" not in caplog.text
+
+
+def test_misspelled_path_restriction_still_fails_closed() -> None:
+    with pytest.raises(ValidationError, match="path_prefxies"):
+        Settings(
+            connected_read_limits=[
+                {"origin": "https://example-forum.com", "path_prefxies": ["/items"]}
+            ]
+        )

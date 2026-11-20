@@ -581,3 +581,17 @@ also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See
 [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for setup, scope and known limitations.
+
+
+## Unknown configuration keys
+
+`[settle]`, `[evidence_spares]`, `[evidence_enough]` and `[evidence_early]` ignore an
+unrecognized tuning option. Hearth logs its table and key once per process and
+`hearth doctor` lists it as a warning. For example, `sampel_ms` in `[settle]` produces
+`WARN Configuration: Ignored unknown key 'sampel_ms' in [settle]`. The normal
+`sample_ms` value still applies. Known keys continue to validate their values.
+
+Site grants, path rules, policy and other strict tables reject unknown options.
+Ignoring a misspelled path limit could expose every page of a granted site.
+Processes started on older releases keep their original validators. Use new
+daemon-only top-level tables for options that those processes must load.

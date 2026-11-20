@@ -30,6 +30,7 @@ class Check(Frozen):
     name: str
     passed: bool
     detail: str
+    warning: bool = False
 
 
 class DoctorReport(Frozen):
@@ -125,6 +126,10 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
         checks.append(
             Check(name="Cache", passed=False, detail=f"{exc}; check HEARTH_HOME permissions")
         )
+    checks.extend(
+        Check(name="Configuration", passed=True, warning=True, detail=note)
+        for note in settings.tuning_warnings()
+    )
     checks.append(await _credit_check(settings))
     checks.append(await asyncio.to_thread(_ocr_check))
     checks.append(await asyncio.to_thread(_http_first_check, settings))
@@ -279,6 +284,7 @@ async def diagnose(settings: Settings | None = None) -> DoctorReport:
 
 def render_doctor(report: DoctorReport) -> str:
     return "\n".join(
-        f"{'PASS' if check.passed else 'FAIL'} {check.name}: {check.detail}"
+        f"{'WARN' if check.warning else 'PASS' if check.passed else 'FAIL'} "
+        f"{check.name}: {check.detail}"
         for check in report.checks
     )
