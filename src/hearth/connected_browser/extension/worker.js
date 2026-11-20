@@ -1,7 +1,9 @@
+import * as reconnect from './reconnect.js';
 import {permissionFor, webOrigin} from './origins.js';
 import {closeJournaledTab, OwnedTab} from './owned-tab.js';
 
 let port = null;
+let resuming = false;
 let read = null;
 let origins = [];
 let suggestedSites = [];
@@ -12,12 +14,13 @@ const startup = (async () => {
   await closeJournaledTab();
   const {origins: saved = [], connectOnStartup: preference} =
     await chrome.storage.local.get(['origins', 'connectOnStartup']);
+  resuming = Boolean(await reconnect.pending());
   connectOnStartup = preference === true;
   origins = saved.filter(exactOrigin);
   await reconcileGrants();
 })();
 const state = () => ({
-  connected: port !== null, origins, suggestedSites: port ? suggestedSites : [],
+  connected: port !== null && !resuming, resuming, origins, suggestedSites: port ? suggestedSites : [],
   connectOnStartup, connectionError,
 });
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
@@ -87,31 +90,66 @@ async function updateOrigins(values) {
   announce();
 }
 
-function disconnect(report) {
-  if (!port) return;
+async function disconnect(report) {
   const previous = port;
   port = null;
+  resuming = false;
   read?.cancel('disconnected');
-  if (report) previous.postMessage({type: 'hello', version: 1, connected: false, origins});
-  previous.disconnect();
+  try {
+    if (report) previous?.postMessage({type: 'hello', version: 1, connected: false, origins});
+  } finally {
+    previous?.disconnect();
+    await reconnect.ended();
+    refreshPopup();
+  }
+}
+
+function retry() {
+  void serial(async () => {
+    if (port) return;
+    const lease = await reconnect.pending();
+    if (lease) await connect(lease.resume);
+    else { resuming = false; refreshPopup(); }
+  });
+}
+
+async function lost(source) {
+  if (port !== source) return;
+  port = null;
+  read?.cancel('disconnected');
+  await reconnect.interrupted(retry);
+  resuming = Boolean(await reconnect.pending());
+  connectionError = resuming ? '' : 'Hearth is unavailable. Start the daemon and reconnect.';
   refreshPopup();
 }
 
-function receive(source, message) {
+async function receive(source, message) {
   if (source !== port) return;
+  if (message?.type === 'session' && /^[0-9a-f]{32}$/.test(message.resume)
+      && Number.isSafeInteger(message.expires)) {
+    resuming = false;
+    await reconnect.accepted(message);
+    refreshPopup();
+    return;
+  }
   if (message?.type === 'configured_sites' && Array.isArray(message.origins)) {
     suggestedSites = message.origins.filter(exactOrigin);
     refreshPopup();
     return;
   }
   if (message?.type === 'disconnect') {
+    if (message.reason === 'transport') {
+      source.disconnect();
+      await lost(source);
+      return;
+    }
     connectionError = message.reason === 'idle' ? 'Disconnected after the idle limit without a read.' : '';
-    disconnect(false);
+    await disconnect(false);
     return;
   }
   if (message?.type === 'update_required') {
     connectionError = 'Browser protocol mismatch. Run hearth browser install and reload the extension.';
-    disconnect(false);
+    await disconnect(false);
     return;
   }
   if (typeof message?.id !== 'string') return;
@@ -147,7 +185,7 @@ function receive(source, message) {
   })();
 }
 
-async function connect() {
+async function connect(resume) {
   if (port) return;
   const {host} = await (await fetch(chrome.runtime.getURL('binding.json'))).json();
   if (typeof host !== 'string' || !/^[a-z0-9_]+(?:\.[a-z0-9_]+)*$/.test(host)) {
@@ -157,17 +195,15 @@ async function connect() {
   port = source;
   suggestedSites = [];
   connectionError = '';
-  source.onMessage.addListener(message => receive(source, message));
+  source.onMessage.addListener(message => { void serial(() => receive(source, message)); });
   source.onDisconnect.addListener(() => {
     // Chrome exposes the native messaging error as lastError only inside this callback.
-    const failed = chrome.runtime.lastError;
-    if (port !== source) return;
-    port = null;
-    connectionError = failed ? 'Hearth is unavailable. Start the daemon and reconnect.' : '';
-    read?.cancel('disconnected');
-    refreshPopup();
+    void chrome.runtime.lastError;
+    void serial(() => lost(source));
   });
-  announce();
+  resuming = Boolean(resume);
+  source.postMessage({type: 'hello', version: 1, connected: true, origins, ...(resume && {resume})});
+  refreshPopup();
 }
 
 let changes = startup;
@@ -179,8 +215,10 @@ function serial(action) {
 
 async function fromPopup({type, origin, enabled}) {
   await startup;
-  if (type === 'connect') await connect();
-  else if (type === 'disconnect') disconnect(true);
+  if (type === 'connect') {
+    await reconnect.ended();
+    await connect();
+  } else if (type === 'disconnect') await disconnect(true);
   else if (type === 'startupPreference' && typeof enabled === 'boolean') {
     await chrome.storage.local.set({connectOnStartup: enabled});
     connectOnStartup = enabled;
@@ -206,8 +244,9 @@ async function fromPopup({type, origin, enabled}) {
   return state();
 }
 
-// Only a profile startup starts an opted-in session. Worker wakes, popup opens and
-// native disconnects (including idle expiry) must never reconnect by themselves.
+reconnect.onRetry(retry);
+void startup.then(() => { if (resuming) retry(); });
+// Only profile startup starts a fresh opted-in session without a click.
 chrome.runtime.onStartup.addListener(() => {
   void serial(async () => {
     if (connectOnStartup) await connect();

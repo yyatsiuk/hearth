@@ -76,7 +76,7 @@ class Service:
         self.active_requests = 0
 
     async def close(self) -> None:
-        await self.connected.close()
+        await self.connected.close(transport_lost=True)
         await self.jobs.close()
         await self.search.close()
         await self.reader.close()
@@ -277,7 +277,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             return JSONResponse(
                 status_code=409, content={"detail": REFUSAL}, headers={REFUSED_HEADER: "1"}
             )
-        await service.connected.close()
+        await service.connected.close(transport_lost=True)
         shutdown()
         return JSONResponse({"stopping": True})
 

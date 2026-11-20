@@ -21,6 +21,7 @@ class Hello(Message):
     type: Literal["hello"] = "hello"
     version: Literal[1]
     connected: bool
+    resume: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     origins: tuple[str, ...] = Field(default=(), max_length=100)
 
     @field_validator("origins")

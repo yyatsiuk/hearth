@@ -4,9 +4,33 @@ import {webOrigin} from './origins.js';
 
 const STYLES = ['display', 'visibility', 'opacity', 'position', 'font-size', 'font-weight',
   'white-space', 'content-visibility']; // hearth.engine.snapshot.STYLES, in column order
+const QUIET_MS = 500;
+const SETTLE_CAP_MS = 4500;
 const RULE_ID = 1;
 const CSP = "sandbox allow-scripts allow-same-origin; frame-src 'none'; object-src 'none'";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// A returned heading or navigation can be the entire first paint of a loading page.
+// A short paragraph is real content even when it contains fewer words than the heading.
+function renderedText(doc, strings) {
+  const runs = [];
+  let hasBodyText = false;
+  const {nodeName, parentIndex} = doc.nodes;
+  for (const [i, index] of doc.layout.text.entries()) {
+    if (index < 0) continue;
+    const run = strings[index].trim();
+    if (!run) continue;
+    runs.push(run);
+    if (!hasBodyText && !/^loading(?:[. …]*|\s+.{0,60})$/i.test(run)) {
+      let node = doc.layout.nodeIndex[i];
+      while (node >= 0 && !/^(?:H[1-6]|NAV|HEADER)$/i.test(strings[nodeName[node]])) {
+        node = parentIndex[node];
+      }
+      hasBodyText = node < 0;
+    }
+  }
+  return {text: runs.join('\n'), shell: !hasBodyText};
+}
 
 async function removeTab(id) {
   try {
@@ -33,9 +57,8 @@ export class OwnedTab {
     this.granted = granted;
     this.used = new Set();
     this.pending = new Map();
-    this.lastActivity = 0;
     this.navigation = 0;
-    this.inflight = new Set();
+    this.contentRequests = new Map();
   }
 
   command(method, params = {}) {
@@ -78,7 +101,6 @@ export class OwnedTab {
     }]});
     await this.command('Page.enable');
     await this.command('Network.enable');
-    await this.command('Performance.enable');
     // Service-worker synthesized navigations can bypass response-header rules.
     await this.command('Network.setBypassServiceWorker', {bypass: true});
     // An inactive tab normally suspends rAF. This affects the owned DOM, not Chrome focus.
@@ -123,9 +145,7 @@ export class OwnedTab {
     this.navigation++;
     this.loadedAt = 0;
     this.domAt = 0;
-    this.stableAt = 0;
-    this.metrics = null;
-    this.inflight.clear();
+    this.contentRequests.clear();
     this.response = null;
     const token = crypto.randomUUID();
     this.pending.set(token, {requestId, origin});
@@ -148,35 +168,61 @@ export class OwnedTab {
     if (method === 'Network.responseReceived' && event.type === 'Document' &&
         event.frameId === this.mainFrame) this.response = event.response;
     if (method === 'Page.domContentEventFired' && this.response) this.domAt = Date.now();
-    if (method === 'Network.requestWillBeSent') this.inflight.add(event.requestId);
+    if (method === 'Network.requestWillBeSent' && event.frameId === this.mainFrame &&
+        ['Script', 'Stylesheet', 'XHR', 'Fetch'].includes(event.type)) {
+      const accept = Object.entries(event.request.headers)
+        .find(([key]) => key.toLowerCase() === 'accept')?.[1] ?? '';
+      // Chrome's load event can precede a product-data fetch. An explicit data request
+      // gets the same bounded chance to finish as a response already carrying text.
+      this.contentRequests.set(event.requestId, /json|xml|text\//i.test(accept));
+    }
+    if (method === 'Network.responseReceived' && this.contentRequests.has(event.requestId)) {
+      const mime = event.response.mimeType;
+      if (/^(text\/event-stream|(?:image|video|audio|font)\/)/i.test(mime)) {
+        this.contentRequests.delete(event.requestId);
+      } else if (/json|xml|javascript|^text\//i.test(mime)) {
+        this.contentRequests.set(event.requestId, true);
+      }
+    }
     if (['Network.loadingFinished', 'Network.loadingFailed'].includes(method)) {
-      this.inflight.delete(event.requestId);
+      this.contentRequests.delete(event.requestId);
     }
     if (method === 'Page.loadEventFired' && this.response) this.loadedAt = Date.now();
-    if (['Network.requestWillBeSent', 'Network.loadingFinished', 'Network.loadingFailed']
-      .includes(method)) this.lastActivity = Date.now();
   }
 
   async capture() {
     const navigation = await this.command('Page.navigate', {url: this.url});
     if (navigation.errorText || navigation.isDownload) return this.cancel('navigation_failed');
+    let previous;
+    let sampledNavigation;
+    let sampleTime;
     while (!this.reason) {
-      // DOM readiness avoids waiting forever on an image or analytics request.
-      // Reserve up to three seconds for capture and cleanup inside the caller's budget.
-      const now = Date.now();
-      const forced = now >= Math.min(this.captureDeadline, (this.domAt || now) + 8000);
       if (!this.domAt) { await sleep(50); continue; }
-      const measured = await this.command('Performance.getMetrics');
-      const metrics = measured.metrics.filter(m => ['Nodes', 'LayoutCount'].includes(m.name))
-        .map(m => m.name + ':' + m.value).sort().join(',');
-      if (metrics !== this.metrics) { this.metrics = metrics; this.stableAt = now; }
-      const settled = this.inflight.size === 0 && now - this.stableAt >= 500 &&
-        now - Math.max(this.domAt, this.lastActivity) >= 500;
-      if (!settled && !forced) { await sleep(100); continue; }
       const version = this.navigation;
       const snapshot = await this.command('DOMSnapshot.captureSnapshot', {computedStyles: STYLES});
-      if (version !== this.navigation) continue;
+      if (version !== this.navigation || !this.domAt) continue;
       const doc = snapshot.documents[0];
+      // Layout.text contains rendered text runs. Moving a carousel or loading a pixel
+      // need not change a single word. Reuse the last sample as the actual capture.
+      const {text, shell} = renderedText(doc, snapshot.strings);
+      const now = Date.now();
+      const age = now - this.domAt;
+      // A title-only shell can look stable until hydration starts (1.5 s fixture).
+      const waitingForData = Array.from(this.contentRequests.values()).includes(true);
+      const loadReady = this.loadedAt || !this.contentRequests.size || age >= 1000;
+      const ready = loadReady && ((!waitingForData && !shell) || age >= 2000);
+      const settled = ready && version === sampledNavigation && previous === text
+        && now - sampleTime >= QUIET_MS;
+      // The growth fixture changes for 3 s. Leave time for another matching sample,
+      // and preserve the caller's shorter capture/cleanup deadline.
+      const deadline = Math.min(this.captureDeadline, this.domAt + SETTLE_CAP_MS);
+      if (!settled && now < deadline) {
+        sampledNavigation = version;
+        previous = text;
+        sampleTime = now;
+        await sleep(Math.min(QUIET_MS, deadline - now));
+        continue;
+      }
       const finalUrl = snapshot.strings[doc.documentURL];
       const origin = webOrigin(finalUrl);
       if (!origin || finalUrl.length > 8192 || !this.used.has(origin) || !await this.granted(origin)) {
@@ -188,6 +234,10 @@ export class OwnedTab {
       if (extra.some(frame => !['about:blank', 'about:srcdoc', 'chrome-error://chromewebdata/']
         .includes(snapshot.strings[frame.documentURL]))) return this.cancel('unsupported_document');
       doc.nodes.contentDocumentIndex = {index: [], value: []};
+      // The shared decoder uses node bounds and styles, not inline glyph offsets or
+      // the layout text column used above. Keep them out of both JSON serializations.
+      delete doc.textBoxes;
+      delete doc.layout.text;
       snapshot.documents = [doc];
       if (version !== this.navigation || !this.response) continue;
       const headers = {};
@@ -200,7 +250,7 @@ export class OwnedTab {
         }
       }
       const result = {type: 'result', id: this.id, url: this.url, final_url: finalUrl,
-        title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status, headers, snapshot, incomplete: !settled || !this.loadedAt, frames_omitted: extra.length > 0};
+        title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status, headers, snapshot, incomplete: !settled || waitingForData, frames_omitted: extra.length > 0};
       if (new TextEncoder().encode(JSON.stringify(result)).length > 16 * 1024 * 1024) {
         return this.cancel('too_large');
       }

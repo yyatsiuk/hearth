@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from hearth.config import HostPolicy, Settings
+from hearth.connected_browser.lease import Ended
 from hearth.connected_browser.origins import normalize_connected_url
 from hearth.connected_browser.protocol import Authorize, Capture, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
@@ -366,3 +368,41 @@ async def test_disconnect_during_admission_does_not_send_to_dead_queue(
     result = await asyncio.wait_for(task, 1)
     assert result.status == "error" and "unavailable" in (result.error or "")
     assert browser._read is None
+
+
+async def test_transport_resume_keeps_idle_deadline_and_new_grants_only() -> None:
+    owner = Hello(version=1, connected=True, origins=("https://example-forum.com",))
+    browser = ConnectedBrowser(PolicyGate(Settings()))
+    first = browser.connect(owner, resumable=True)
+    lease = await browser.next_command(first)
+    assert lease["type"] == "session" and isinstance(lease["resume"], str)
+    await browser.close(transport_lost=True)
+
+    restarted = ConnectedBrowser(PolicyGate(Settings()))
+    resume = Hello(version=1, connected=True, origins=(), resume=lease["resume"])
+    session = restarted.connect(resume, resumable=True)
+    assert await restarted.next_command(session) == lease
+    assert restarted.status()["origins"] == ()
+    with pytest.raises(ValueError, match="ended"):
+        restarted.check_session(first)
+    await restarted.close(transport_lost=True)
+    # A CLI disconnect can reach the replacement before the extension's first retry.
+    replacement = ConnectedBrowser(PolicyGate(Settings()))
+    await replacement.close()
+    with pytest.raises(Ended):
+        replacement.connect(resume, resumable=True)
+
+
+async def test_resume_refuses_expired_and_unknown_leases(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_session={"idle_minutes": 1})))
+    owner = Hello(version=1, connected=True)
+    first = browser.connect(owner, resumable=True)
+    announced = await browser.next_command(first)
+    await browser.close(transport_lost=True)
+    with pytest.raises(Ended):
+        browser.connect(owner.model_copy(update={"resume": "0" * 32}), resumable=True)
+    expiry = announced["expires"]
+    assert isinstance(expiry, int)
+    monkeypatch.setattr(time, "time", lambda: expiry / 1000 + 1)
+    with pytest.raises(Ended):
+        browser.connect(owner.model_copy(update={"resume": announced["resume"]}), resumable=True)

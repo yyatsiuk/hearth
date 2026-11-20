@@ -5,6 +5,7 @@ import asyncio
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import ValidationError
 
+from hearth.connected_browser.lease import Ended
 from hearth.connected_browser.protocol import EVENT, MAX_WIRE_BYTES, Event, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details
@@ -38,7 +39,12 @@ def register(app: FastAPI, browser: ConnectedBrowser) -> None:
         if not isinstance(event, Hello):
             raise HTTPException(400, "Expected browser hello")
         try:
-            return {"session": browser.connect(event)}
+            session = browser.connect(
+                event, resumable=request.headers.get("X-Hearth-Resumable") == "1"
+            )
+            return {"session": session}
+        except Ended:
+            raise HTTPException(410, "Browser connection ended") from None
         except ValueError:
             raise HTTPException(409, "One browser profile is already connected") from None
 
@@ -74,5 +80,5 @@ def register(app: FastAPI, browser: ConnectedBrowser) -> None:
     @app.post("/v1/browser/gone")
     async def gone(request: Request) -> dict[str, bool]:
         _session(request, browser)
-        await browser.close()
+        await browser.close(transport_lost=True)
         return {"disconnected": True}

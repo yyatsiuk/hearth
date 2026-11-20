@@ -334,7 +334,9 @@ or `[[connected_read_limits]]` entry. With the site granted in the
 and your profile connected, an ordinary scrape can then read the page once more through
 your own Chrome. That read
 comes right after the public read, before browser recovery, an archived copy or paid
-recovery, loads the page as you, and opens one background tab. A listed shop without either entry stays
+recovery, loads the page as you, and opens one background tab. Real shop pages can hold
+the tab for seconds. If Hearth restarts, a connected profile resumes within its existing
+idle limit. A listed shop without either entry stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 

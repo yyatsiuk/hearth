@@ -11,7 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from hearth.config import hearth_home
-from hearth.connected_browser import quota
+from hearth.connected_browser import lease, quota
 from hearth.connected_browser.limits import ConnectedProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
@@ -54,6 +54,9 @@ class ConnectedBrowser:
     def __init__(self, gate: PolicyGate) -> None:
         self.gate = gate
         self._session: str | None = None
+        self._resume: str | None = None
+        self._activity_epoch = 0.0
+        self._announced_expiry = 0
         self._connected = False
         self._origins: tuple[str, ...] = ()
         self._suggested_sites: tuple[str, ...] | None = None
@@ -90,16 +93,38 @@ class ConnectedBrowser:
         # a profile is connected, and the gate reloads config.toml when the file changes.
         return self.gate.settings.connected_session.idle_minutes * 60
 
-    def connect(self, hello: Hello) -> str:
+    def connect(self, hello: Hello, *, resumable: bool = False) -> str:
         if self._session and time.monotonic() - self._last_poll < 30:
             raise ValueError("One browser profile is already connected")
+        # A new native port has a new IPC session, even when it resumes the same lease.
+        # A delayed event or /gone from its predecessor must fail check_session.
+        if hello.resume:
+            last = lease.recover(hello.resume, self._idle_s())
+            if not resumable or last is None or not hello.connected:
+                raise lease.Ended("Connection ended or idle limit expired")
+            self._resume, self._activity_epoch = hello.resume, last
+        elif resumable and hello.connected:
+            token = uuid4().hex
+            self._activity_epoch = lease.remember(token)
+            self._resume = token
+        else:
+            lease.forget()
+            self._resume = None
         self._finish(Failure(id=self._read.id, reason="disconnected") if self._read else None)
         self._session = uuid4().hex
         self._suggested_sites = None
         self._connected, self._origins = hello.connected, hello.origins
         self._commands = asyncio.Queue(maxsize=8)
+        self._announced_expiry = 0
         self._last_poll = self._last_read = time.monotonic()
+        if hello.resume:
+            self._last_read -= max(0.0, time.time() - self._activity_epoch)
         return self._session
+
+    def _explicit_activity(self) -> None:
+        self._last_read = time.monotonic()
+        if self._resume:
+            self._activity_epoch = lease.renew()
 
     def check_session(self, session: str) -> None:
         if session != self._session:
@@ -111,6 +136,11 @@ class ConnectedBrowser:
             await self.close()
             return {"type": "disconnect", "reason": "idle"}
         self._last_poll = time.monotonic()
+        if self._resume:
+            expiry = int((self._activity_epoch + self._idle_s()) * 1000)
+            if expiry != self._announced_expiry:
+                self._announced_expiry = expiry
+                return {"type": "session", "resume": self._resume, "expires": expiry}
         if suggest_sites and self._commands.empty():
             sites = configured_origins(self.gate.settings)
             if sites != self._suggested_sites:
@@ -182,6 +212,9 @@ class ConnectedBrowser:
     async def event(self, session: str, event: Event) -> None:
         self.check_session(session)
         if isinstance(event, Hello):
+            if not event.connected:
+                self._resume = None
+                lease.forget()
             self._connected, self._origins = event.connected, event.origins
             if self._read and not all(self._granted(url) for url in self._read.used):
                 self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
@@ -308,9 +341,10 @@ class ConnectedBrowser:
         )
         read.used.add(url)
         self._read = read
-        if not automatic:
-            self._last_read = time.monotonic()
+        session = self._session
         try:
+            if not automatic:
+                self._explicit_activity()
             async with asyncio.timeout(options.budget_s + 2):
                 return await self._dispatch(read, options)
         except TimeoutError:
@@ -323,8 +357,8 @@ class ConnectedBrowser:
             finally:
                 if self._read is read:
                     self._read = None
-                if not automatic:
-                    self._last_read = time.monotonic()
+                if not automatic and self._session == session:
+                    self._explicit_activity()
 
     async def _dispatch(self, read: _Read, options: ScrapeOptions) -> Document:
         if read.automatic and (warning := await self._limit_warning(read.url)):
@@ -396,11 +430,21 @@ class ConnectedBrowser:
             return _failure(read.url, "Connected permission changed during extraction", "blocked")
         return document
 
-    async def close(self) -> None:
+    async def close(self, *, transport_lost: bool = False) -> None:
+        if not transport_lost:
+            lease.forget()
+        self._resume = None
         self._connected = False
         self._origins = ()
         self._session = None
-        if self._read:
-            self._finish(Failure(id=self._read.id, reason="disconnected"))
-            await _finish_cleanup(self._read.lease.aclose())
-        self._send({"type": "disconnect"})
+        read = self._read
+        if read:
+            self._finish(Failure(id=read.id, reason="disconnected"))
+        # Wake the old poll before cleanup yields and another profile can connect.
+        self._send(
+            {"type": "disconnect", "reason": "transport"}
+            if transport_lost
+            else {"type": "disconnect"}
+        )
+        if read:
+            await _finish_cleanup(read.lease.aclose())

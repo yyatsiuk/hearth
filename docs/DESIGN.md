@@ -997,7 +997,13 @@ the operator to choose one. The worker records the exact origin selected in the 
 and owns the Chrome permission request. It reconciles that choice with Chrome's host
 permissions on permission changes, worker startup and popup open. The daemon can suggest
 configured sites over native messaging. Only a person can grant one. A profile-local
-checkbox (off by default) can connect once on Chrome startup. Connections expire after `connected_session.idle_minutes` (15 by default) without an explicit connected read. The extension creates
+checkbox (off by default) can connect once on Chrome startup. Connections expire after
+`connected_session.idle_minutes` (15 by default) without an explicit connected read.
+A live profile can resume after daemon or native-port loss with the same deadline. The
+daemon stores an install-scoped digest of the resume token and the last explicit activity
+time. The extension keeps the token in Chrome session storage during an interruption.
+Disconnect and idle expiry revoke it. Each resumed port gets a new IPC session and sends
+its current grants. An interrupted read fails and its tab closes. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.
@@ -1008,8 +1014,12 @@ are refused. Browser DNS/VPN applies, so corporate/private documents can be expl
 read. Page dependencies use normal browser access; grants do not constrain every
 subresource. A restrictive appended CSP blocks form submission, popups, downloads and
 frames. Service-worker interception is bypassed. Form values and editable drafts are
-omitted before extraction; static form labels remain. Incomplete loads and omitted
-frames produce warnings; settling has an eight-second cap. HTTP 429 or Retry-After stops
+omitted before extraction; static form labels remain. The extension compares rendered
+text in successive CDP snapshots 500 ms apart and sends the final sample through the
+native host. A heading-only shell or pending data gets a two-second grace. Layout-only
+changes and background media or beacon traffic do not extend it. A 4.5-second cap
+covers the three-second text-growth fixture plus a matching sample. A forced capture,
+outstanding recognized data, and omitted frames produce warnings. HTTP 429 or Retry-After stops
 document redirects. No click, form fill or arbitrary
 CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
 read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`

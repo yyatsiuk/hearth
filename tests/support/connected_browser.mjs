@@ -221,7 +221,10 @@ async function start({relaunch = false} = {}) {
       case 'disconnect': {
         const expected = request.cmd === 'connect';
         await popup.evaluate(`document.getElementById(${JSON.stringify(request.cmd)}).click()`);
-        await waitFor(async () => (await status()).connected === expected, request.cmd);
+        await waitFor(async () => {
+          const state = await status();
+          return !state.resuming && state.connected === expected;
+        }, request.cmd);
         return status();
       }
       case 'revoke': return popup.evaluate(`chrome.runtime.sendMessage({type:'revoke',origin:${JSON.stringify(request.origin ?? origin.origin)}})`);

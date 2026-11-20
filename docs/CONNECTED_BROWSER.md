@@ -66,15 +66,26 @@ for a quarter of an hour after connecting. A longer limit, for example
 runs, agents can read the listed sites as you, within the path rule and the hourly
 allowance. Grants survive restarts. To connect automatically at the next Chrome startup,
 turn on **Connect when Chrome starts** in the popup. It is off by default and requires
-the Hearth daemon to be running. Worker wakes and idle expiry still require **Connect**.
+the Hearth daemon to be running. An already connected profile resumes after a Hearth
+restart while its idle deadline is still in the future. Resuming keeps that deadline.
+After idle expiry, click **Connect** again.
 
 ## What you will see
 
-Hearth adds one background tab to your Chrome window and closes it when the read
-finishes. In ten reads of the same local JavaScript article on macOS, Chrome for Testing
-159.0.8154.6 held the tab for a median of **600 ms** (594–641 ms). All ten tabs opened
-inactive. Chrome reported zero window focus changes, and the fixture app stayed
-in the background in all 245 samples. A slow site can keep the tab open longer.
+Real shop pages can hold the background tab for seconds. The owner's explicit Amazon
+product read on November 20, 2026 took **11.0 seconds** from request to result and
+returned 8,745 words. That measurement includes extraction after the tab closed.
+
+In a disposable Chrome for Testing 148.0.7778.96 profile on macOS, a synthetic shop
+with about 20,000 DOM nodes, a hanging image, a beacon every 300 ms and layout changes every 400 ms held
+the tab for **8.2 seconds before this change and 1.2 seconds afterward** (medians).
+The full read took **8.8 and 1.7 seconds**, respectively. All 10,000 detail paragraphs
+arrived. For the owner's Amazon page, **3.5–4.5 seconds is an estimate**. It assumes
+the text stabilizes early enough to save most of the old eight-second wait and the
+remaining work takes as long as before.
+
+Hearth opens its tab inactive. In an earlier ten-read focus check, Chrome reported zero
+window focus changes and the fixture app stayed in the background in all 245 samples.
 
 Chrome can show **“Hearth connected reader” started debugging this browser**, with a
 Cancel button. We measured two disposable windows against the same local fixture.
@@ -84,8 +95,8 @@ Cancel button. We measured two disposable windows against the same local fixture
   page kept its height, and Chrome removed the banner 4.95–5.03 seconds after tab closure.
 - In a Chrome for Testing 148.0.7778.96 window that was already frontmost before the
   read, the banner became visible within 72 ms. It reduced the page height by 56 pixels
-  and disappeared 5.10–5.17 seconds after tab closure. The median tab lifetime over ten
-  reads was 603 ms. The selected tab, window focus and app activation stayed the same.
+  and disappeared 5.10–5.17 seconds after tab closure. The selected tab, window focus
+  and app activation stayed the same.
 
 The site receives each visit as you. A shop can record it in your account's browsing
 history, update recommendations, or mark something as read. Hearth allows one connected
@@ -200,11 +211,10 @@ when the bridge is missing, **Connect** when disconnected, and the exact grant w
 connected to a profile without that site. A failed read or less than three seconds left adds the same
 warning without that line. Nothing on the page is clicked or submitted.
 
-Each read is an ordinary visit to the shop as you, signed in, as described in
-[What you will see](#what-you-will-see): one inactive background tab, about 600 ms in our
-local measurement and longer on a slow site, and Chrome's debugger banner. The shop can
-record the visit in your account's browsing history and recommendations. With a limits
-entry, each attempt counts against the origin's `automatic_reads_per_hour`, the same
+Each read visits the shop as you, signed in, and can hold an inactive tab for seconds.
+Chrome can display its debugger banner. See [What you will see](#what-you-will-see).
+The shop can record the visit in your account's browsing history and recommendations.
+With a limits entry, each attempt counts against the origin's `automatic_reads_per_hour`, the same
 count the login fallback uses, so one ceiling covers both. At the ceiling the public
 result carries the hourly limit warning and a next-step line. Automatic reads do not
 renew the connection's idle timer.
@@ -278,9 +288,12 @@ idle deadline, current grants, both automatic fallback lists, the path rule and 
 reads remaining in the rolling hour. While disconnected, the extension popup is the
 source for its saved grants. Staged files alone cannot establish whether Chrome has
 loaded the extension. Polling does not extend the connection.
-After idle expiry or a daemon restart, click **Connect** again. If Hearth is stopped,
-run `hearth browser status` to start it. **Connect when Chrome starts** attempts one
-connection on profile startup, using the same idle limit as a manual connection.
+If Hearth restarts, the extension reconnects automatically within the existing idle
+limit. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
+caller can request the page again. During an outage, **Disconnect** in the popup cancels
+the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
+idle expiry, click **Connect**. **Connect when Chrome starts** separately controls whether
+a new profile startup starts a fresh connection.
 
 **Upgrade an existing installation.** Run `hearth browser install` again, click **Reload**
 on the Hearth card in `chrome://extensions`, open the popup and click **Connect**. Loading
@@ -374,8 +387,13 @@ editable regions and token metadata are removed before extraction, with an omiss
 warning. Static text inside forms remains readable. Ordinary article text may still
 be sensitive. Links and image URLs may contain access tokens. Editors without
 `contenteditable` (including some Monaco/CodeMirror views) are not recognized as drafts.
-Reads start settling at DOM readiness, bounded by the caller's budget and an eight-second
-cap; a still-loading page carries `connected_browser_incomplete`. Blocked and inline frame
+After DOM readiness, the extension compares rendered text in debugger snapshots taken at
+least half a second apart. A loading shell or a pending data request gets two seconds
+to produce content. Images, fonts, media, pings, event streams and layout-only changes
+can continue during capture. Changing text gets up to 4.5 seconds, subject to the caller's
+deadline. Text that still changes at the cutoff or a recognized data request still in
+progress carries `connected_browser_incomplete`. A later timer can still add text after
+a populated page has appeared stable. Blocked and inline frame
 nodes are excluded and marked `connected_browser_frames_omitted`; any actual foreign
 frame document refuses the entire capture.
 
