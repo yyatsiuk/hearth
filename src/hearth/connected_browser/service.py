@@ -1,18 +1,26 @@
 """One connected profile, one explicit read, no automatic retries or content cache."""
 
 import asyncio
+import logging
+import sqlite3
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from hearth.config import hearth_home
+from hearth.connected_browser import quota
+from hearth.connected_browser.limits import limit_for
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
 from hearth.engine.browser import _finish_cleanup
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
+
+logger = logging.getLogger(__name__)
+_IDLE_S = 15 * 60
 
 
 @dataclass
@@ -57,7 +65,13 @@ class ConnectedBrowser:
         }
 
     def _available(self) -> bool:
-        return bool(self._session and self._connected and time.monotonic() - self._last_poll < 30)
+        now = time.monotonic()
+        return bool(
+            self._session
+            and self._connected
+            and now - self._last_poll < 30
+            and (self._read is not None or now - self._last_read < _IDLE_S)
+        )
 
     def connect(self, hello: Hello) -> str:
         if self._session and time.monotonic() - self._last_poll < 30:
@@ -75,7 +89,7 @@ class ConnectedBrowser:
 
     async def next_command(self, session: str) -> dict[str, object]:
         self.check_session(session)
-        if not self._read and time.monotonic() - self._last_read >= 15 * 60:
+        if not self._read and time.monotonic() - self._last_read >= _IDLE_S:
             await self.close()
             return {"type": "disconnect", "reason": "idle"}
         self._last_poll = time.monotonic()
@@ -105,13 +119,28 @@ class ConnectedBrowser:
         except ValueError:
             return False
 
+    def _path_allowed(self, start: str, url: str) -> bool:
+        limits = self.gate.settings.connected_read_limits
+        if not limits:
+            return True
+        origin = normalize_origin(url)
+        source = limit_for(limits, normalize_origin(start))
+        if source and source.path_prefixes and origin != source.origin:
+            return False
+        entry = limit_for(limits, origin)
+        return entry is None or entry.permits(url)
+
     def _permitted_origin(self, read: _Read, url: str) -> bool:
-        return self._granted(url) and (
-            not read.automatic
-            or (
-                normalize_origin(url) == normalize_origin(read.url)
-                and normalize_origin(url)
-                in self.gate.settings.connected_browser.login_fallback_origins
+        return (
+            self._granted(url)
+            and self._path_allowed(read.url, url)
+            and (
+                not read.automatic
+                or (
+                    normalize_origin(url) == normalize_origin(read.url)
+                    and normalize_origin(url)
+                    in self.gate.settings.connected_browser.login_fallback_origins
+                )
             )
         )
 
@@ -197,7 +226,27 @@ class ConnectedBrowser:
             return _failure(
                 url, "Connected browser became unavailable or busy; retry when connected"
             )
-        return None
+        return (
+            None
+            if self._path_allowed(url, url)
+            else _failure(url, "URL is outside the configured connected path limit", "blocked")
+        )
+
+    async def _limit_warning(self, url: str) -> str | None:
+        entry = limit_for(self.gate.settings.connected_read_limits, normalize_origin(url))
+        if entry is None:
+            return None
+        try:
+            reserved = await asyncio.to_thread(
+                quota.reserve,
+                hearth_home() / "connected-reads.sqlite3",
+                entry.origin,
+                entry.automatic_reads_per_hour,
+            )
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("Connected read accounting unavailable: %s", type(exc).__name__)
+            return quota.UNAVAILABLE
+        return None if reserved else quota.CEILING
 
     async def scrape(
         self, url: str, options: ScrapeOptions, *, automatic: bool = False
@@ -208,7 +257,6 @@ class ConnectedBrowser:
             return _failure(url, "Connected browser requires an absolute HTTP(S) URL")
         if refused := await self._preflight(url, options, automatic):
             return refused
-        budget = options.budget_s
         read = _Read(
             uuid4().hex, url, asyncio.get_running_loop().create_future(), url, automatic=automatic
         )
@@ -217,20 +265,13 @@ class ConnectedBrowser:
         if not automatic:
             self._last_read = time.monotonic()
         try:
-            self._send(
-                {"type": "read", "id": read.id, "url": url, "timeout_ms": int(budget * 1000)}
-            )
-            async with asyncio.timeout(budget + 2):
-                result = await read.result
-                if isinstance(result, Failure):
-                    return self._failure_document(read, result)
-                return await self._document(read, result, options)
+            async with asyncio.timeout(options.budget_s + 2):
+                return await self._dispatch(read, options)
         except TimeoutError:
             return _failure(url, "Connected browser timed out; the page was not retried")
         except (ValueError, TypeError, KeyError, IndexError, RecursionError):
             return _failure(url, "Connected browser returned an invalid or unsupported capture")
         finally:
-            self._send({"type": "cancel", "id": read.id})
             try:
                 await _finish_cleanup(read.lease.aclose())
             finally:
@@ -238,6 +279,27 @@ class ConnectedBrowser:
                     self._read = None
                 if not automatic:
                     self._last_read = time.monotonic()
+
+    async def _dispatch(self, read: _Read, options: ScrapeOptions) -> Document:
+        if read.automatic and (warning := await self._limit_warning(read.url)):
+            return _failure(read.url, warning, "blocked")
+        if read.invalidated or not self._permitted_origin(read, read.url):
+            return _failure(read.url, "Connected permission changed before dispatch", "blocked")
+        self._send(
+            {
+                "type": "read",
+                "id": read.id,
+                "url": read.url,
+                "timeout_ms": int(options.budget_s * 1000),
+            }
+        )
+        try:
+            result = await read.result
+            if isinstance(result, Failure):
+                return self._failure_document(read, result)
+            return await self._document(read, result, options)
+        finally:
+            self._send({"type": "cancel", "id": read.id})
 
     def _failure_document(self, read: _Read, result: Failure) -> Document:
         url = read.url
@@ -284,8 +346,8 @@ class ConnectedBrowser:
                 return _failure(
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )
-        if read.invalidated or not self._available():
-            return _failure(read.url, "Browser disconnected during extraction", "blocked")
+        if read.invalidated or not self._permitted_origin(read, capture.final_url):
+            return _failure(read.url, "Connected permission changed during extraction", "blocked")
         return document
 
     async def close(self) -> None:

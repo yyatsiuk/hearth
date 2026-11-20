@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from mcp.types import CallToolResult
+from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
 from hearth.connected_browser.install import install
@@ -99,6 +100,13 @@ class Handler(BaseHTTPRequestHandler):
                     b"<p>You must log in to read this page.</p></main>"
                 )
             )
+        elif path == "/visitor-prompt":
+            self.send_response(200)
+            body = ("<title>Fixture shop</title><main>" + PROMPT + FORM + "</main>").encode()
+        elif path == "/header-check":
+            self.send_response(200)
+            self.send_header("cf-mitigated", "challenge")
+            body = b"<title>Fixture shop</title><main>Please wait.</main>"
         elif path == "/email-login":
             self.send_response(200)
             body = (
@@ -128,6 +136,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/hang":
             time.sleep(9)
             self.send_response(200)
+            body = b""
+        elif path == "/items/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/orders")
             body = b""
         elif path == "/limited-redirect":
             self.send_response(302)
@@ -319,6 +331,13 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                     if item.type == "text"
                 )
                 assert Handler.protected_sessions == [False, True, False, True]
+                wall = await cli_read(signed_in_site + "/visitor-prompt", connected=True)
+                assert wall.block and wall.block.kind == "waf_generic", wall.model_dump()
+                assert wall.status == "blocked" and not wall.markdown
+                assert "/visitor/challenge" not in Handler.hits
+                header_wall = await cli_read(signed_in_site + "/header-check", connected=True)
+                assert header_wall.block and header_wall.block.kind == "cloudflare_challenge"
+                assert header_wall.status == "blocked" and not header_wall.markdown
                 email_url = signed_in_site + "/email-login"
                 email_read = await cli_read(email_url, connected=False)
                 assert (
@@ -369,6 +388,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 expired_auto = await cli_read(signed_in_site + "/protected", connected=False)
                 assert expired_auto.status == "login_wall" and expired_auto.tier == "browser"
                 assert Handler.protected_sessions == [False, False]
+                await _limited_reads(driver, signed_in_site, root / "hearth" / "config.toml")
                 await _failure_paths(driver, signed_in_site, tabs)
                 for file in (root / "hearth").rglob("*"):
                     if file.is_file():
@@ -385,6 +405,29 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 assert (await driver.command("restart"))["tabs"] == tabs
         finally:
             await stop_daemon()
+
+
+async def _limited_reads(driver: Driver, origin: str, config: Path) -> None:
+    original = await asyncio.to_thread(config.read_text)
+    limits = (
+        f'\n[[connected_read_limits]]\norigin = "{origin}"\n'
+        'path_prefixes = ["/items", "/protected"]\nautomatic_reads_per_hour = 1\n'
+    )
+    await asyncio.to_thread(config.write_text, original + limits)
+    try:
+        await driver.command("seed", url=origin + "/seed")
+        direct = await cli_read(origin + "/orders", connected=True)
+        redirect = await cli_read(origin + "/items/redirect", connected=True)
+        assert direct.status == redirect.status == "blocked"
+        assert "/items/redirect" in Handler.hits and "/orders" not in Handler.hits
+        Handler.protected_sessions.clear()
+        allowed = await cli_read(origin + "/protected", connected=False)
+        assert allowed.tier == "connected_browser" and "Session-only sentence" in allowed.markdown
+        limited = await cli_read(origin + "/protected", connected=False)
+        assert limited.status == "login_wall" and "hourly" in " ".join(limited.diagnostics.warnings)
+        assert Handler.protected_sessions == [False, True, False]
+    finally:
+        await asyncio.to_thread(config.write_text, original)
 
 
 async def _failure_paths(driver: Driver, origin: str, tabs: object) -> None:

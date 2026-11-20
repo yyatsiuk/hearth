@@ -1,0 +1,34 @@
+"""A rolling hour of automatic attempts shared by daemons using this Hearth home."""
+
+import hashlib
+import os
+import sqlite3
+import time
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+
+CEILING = "connected_browser_hourly_limit: automatic read ceiling reached for this origin"
+UNAVAILABLE = "connected_browser_limit_unavailable: cannot verify the automatic read ceiling"
+
+
+def reserve(path: Path, origin: str, limit: int, clock: Callable[[], float] = time.time) -> bool:
+    if limit == 0:
+        return False
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    key = hashlib.sha256(origin.encode()).digest()
+    with closing(sqlite3.connect(path, timeout=1)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS attempts (origin BLOB NOT NULL, started REAL NOT NULL)"
+        )
+        now = clock()
+        db.execute("DELETE FROM attempts WHERE started <= ?", (now - 3600,))
+        if (
+            db.execute("SELECT COUNT(*) FROM attempts WHERE origin = ?", (key,)).fetchone()[0]
+            >= limit
+        ):
+            return False
+        db.execute("INSERT INTO attempts VALUES (?, ?)", (key, now))
+        return True
