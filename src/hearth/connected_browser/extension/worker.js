@@ -46,7 +46,7 @@ function disconnect(report) {
 function receive(source, message) {
   if (source !== port) return;
   if (message?.type === 'disconnect') {
-    connectionError = message.reason === 'idle' ? 'Disconnected after 15 minutes without a read.' : '';
+    connectionError = message.reason === 'idle' ? 'Disconnected after the idle limit without a read.' : '';
     disconnect(false);
     return;
   }
