@@ -357,12 +357,22 @@ def _prune_chrome(
     return _with_children(node, tuple(children)), removed
 
 
+def _separate(nodes: list[Node]) -> list[Node]:
+    """The nodes that are not inside another of them."""
+    inner = {id(item) for node in nodes for item in walk(node) if item is not node}
+    return [node for node in nodes if id(node) not in inner]
+
+
 def _select_main(root: Node) -> tuple[Node, float]:
     total = len(text_content(root).strip())
     if not total:
         return root, 0
     nodes = tuple(walk(root))
     candidates = [n for n in nodes if n.tag == "main" or n.attrs.get("role") == "main"]
+    # Several separate main regions: none alone is the page's main content. digg.com marked
+    # its story and the feed after it; the feed held 72% of the text and was read alone.
+    if len(_separate([n for n in candidates if text_content(n).strip()])) > 1:
+        candidates = []
     articles = [n for n in nodes if n.tag == "article"]
     if not candidates and len(articles) == 1:
         candidates = articles
