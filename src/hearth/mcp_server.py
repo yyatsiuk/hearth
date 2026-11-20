@@ -400,11 +400,10 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "max_chars. Use it when you want the answer rather than a list of links, also for "
         "facts newer than your training (versions, releases, recent events): a site's own "
         "API or page comes before pages that quote it, so check the dates when sources "
-        "disagree. Reads can start during search. The shared wait_s budget starts after the search "
-        "or, for a separate page read, when the daemon receives the page-read request (queue time "
-        "included). Both reserve 0.25 s for the reply. Duplicate pages are read once. Pass urls "
-        "(up to five, the most authoritative first) to ask the question of pages you already have "
-        "instead of searching. Use search to list URLs and scrape "
+        "disagree. It reads the pages for at most wait_s seconds after the search (with urls: "
+        "after the request arrives), reads a page listed twice once, and says which results it "
+        "could not read. Pass urls (up to five, the most authoritative first) to ask the question "
+        "of pages you already have instead of searching. Use search to list URLs and scrape "
         "to read one page in full."
     ),
     structured_output=False,

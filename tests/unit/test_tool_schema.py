@@ -79,4 +79,4 @@ async def test_evidence_help_names_both_read_clocks() -> None:
     tools = await mcp_server.server.list_tools()
     help_text = next(tool.description for tool in tools if tool.name == "evidence")
     assert help_text and "after the search" in help_text
-    assert "urls" in help_text and "receives the page-read request" in help_text
+    assert "with urls: after the request arrives" in help_text
