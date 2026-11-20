@@ -45,6 +45,8 @@ async def test_button_check_reaches_only_the_enabled_paid_reader(
 
         settings = Settings(
             policy_defaults={"allow_private_hosts": True},
+            # The paid reader alone: the recovery browser, on by default, has its own tests.
+            browser_recovery={"enabled": False},
             fallback={
                 "firecrawl": {
                     "enabled": True,

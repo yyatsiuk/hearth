@@ -116,7 +116,8 @@ async def test_cache_does_not_replace_repository_page_with_readme_view(
         monkeypatch.setattr(engine, "_browser_scrape", browser)
         readme = await engine.scrape(url + "#readme")
         assert readme.status == "ok" and "fixture readme" in readme.markdown
-        stored = await cache.get(url + "#readme", ScrapeOptions())
+        # The key of an ordinary read: browser recovery is on by default.
+        stored = await cache.get(url + "#readme", ScrapeOptions(browser_recovery=True))
         assert stored is not None and stored.url.endswith("#readme")
         repository = await engine.scrape(url)
         assert repository.markdown == "Repository files and commits"
