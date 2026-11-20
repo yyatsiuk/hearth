@@ -85,6 +85,9 @@ origins = []                 # exact origins read through the profile after a vi
 # layout = "amazon"             # amazon | walmart
 # automatic_reads_per_hour = 30
 
+[connected_startup]
+enabled = false              # connect a loaded extension on Chrome startup or extension reload
+
 [connected_session]
 idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
 
@@ -592,7 +595,11 @@ MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by d
 When connected, the extension offers an **Allow** button for each distinct origin in
 `login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
 and `[[connected_product_pages]]`. The person chooses which origins to grant. The
-optional **Connect when Chrome starts** setting belongs to the Chrome profile. Its
+profile checkbox **Connect when Chrome starts** and the install-wide
+`[connected_startup] enabled = true` each opt in to automatic connection on Chrome
+start or extension reload. Both default to off. For a pre-self-update extension, run
+`hearth browser install` and restart Chrome once to apply the setting. The native host reads the configuration
+from the home that staged it. An opted-in profile can wait for the daemon to start. Its
 session uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
 a connected profile resumes automatically until its existing idle deadline, with either
 checkbox setting. Only an explicit connected read renews the deadline.
@@ -602,11 +609,11 @@ For a visitor check, list the origin in `[connected_check_fallback] origins` and
 a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
 signed-in read before browser recovery, an archived copy and paid recovery.
-`[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
-`[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
-does not disturb a session that is already open; the daemon applies the change to the next
-read. Set them in `config.toml`: an environment variable of one agent does not reach the
-daemon. For shops,
+`[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
+`[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
+Older processes ignore these tables. Set them in `config.toml` so the daemon and native
+host see them. The startup setting applies on the next Chrome startup or extension reload.
+For shops,
 use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
 `[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's

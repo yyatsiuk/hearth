@@ -1,5 +1,6 @@
 """Explicit local setup; reading through the browser is always opt-in per scrape."""
 
+import asyncio
 from pathlib import Path
 from typing import Annotated
 
@@ -8,11 +9,22 @@ import typer
 from hearth.connected_browser.install import install, uninstall
 from hearth.connected_browser.status import render
 from hearth.daemon.client import request_sync
+from hearth.daemon.lifecycle import DaemonBusy, ensure_running, probe_health
 from hearth.daemon.paths import paths
 
 app = typer.Typer(
     no_args_is_help=True, help="Connect a Chrome profile for explicit signed-in reads."
 )
+
+
+async def _start_if_absent() -> None:
+    # Replacing an older daemon closes its native port, including a read in flight.
+    # Staging needs only a listener. Normal clients negotiate daemon versions on use.
+    try:
+        if await probe_health() is None:
+            await ensure_running()
+    except DaemonBusy:
+        return
 
 
 @app.command("install")
@@ -27,17 +39,20 @@ def install_browser(
     """Stage the extension and register its native host; then load it in Chrome."""
     try:
         extension = install(paths(), chrome_user_data_dir)
-        request_sync("GET", "/v1/health")
+        asyncio.run(_start_if_absent())
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from None
     typer.echo(
-        "1. Open chrome://extensions in the Chrome profile you want to connect.\n"
-        "2. Turn on Developer mode. Click Load unpacked and choose this folder:\n"
-        f"   {extension}\n"
-        "   If Hearth is already loaded from this folder, click Reload on its card.\n"
-        "3. Open Chrome's Extensions menu, click Hearth connected reader, then Connect.\n"
-        "4. Click Allow beside your site, or enter its origin and click Add site. "
-        "Approve Chrome's request if prompted."
+        f"Staged Hearth extension in {extension}\n"
+        "First load: open chrome://extensions in the intended profile, enable Developer mode, "
+        "click Load unpacked and choose the folder above.\n"
+        "Upgrading from before self-update: restart Chrome, or click the reload arrow on the "
+        "Hearth card in chrome://extensions. Do this once.\n"
+        "With [connected_startup] enabled = true or Connect when Chrome starts selected, "
+        "the profile connects automatically. Otherwise click Connect in the popup. "
+        "Click Allow for each new site and approve Chrome's request if prompted.\n"
+        "Later installs: a connected profile finishes its read, reloads a changed build "
+        "and reconnects automatically with its existing grants and idle deadline."
     )
 
 

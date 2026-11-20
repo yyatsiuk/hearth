@@ -14,9 +14,10 @@ from hearth.config import hearth_home
 from hearth.connected_browser import lease, quota
 from hearth.connected_browser.limits import ConnectedProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
-from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
+from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
+from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser import _finish_cleanup
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
@@ -57,6 +58,7 @@ class ConnectedBrowser:
         self._resume: str | None = None
         self._activity_epoch = 0.0
         self._announced_expiry = 0
+        self.update = ExtensionUpdate()
         self._connected = False
         self._origins: tuple[str, ...] = ()
         self._suggested_sites: tuple[str, ...] | None = None
@@ -68,8 +70,11 @@ class ConnectedBrowser:
     def status(self) -> dict[str, object]:
         connected = self._available()
         remaining = max(0, self._last_read + self._idle_s() - time.monotonic())
+        report = self.update.report if connected else None
         return {
             "connected": connected,
+            "worker_build": report.running if report else None,
+            "manifest_build": report.manifest if report else None,
             "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
                 timespec="seconds"
             )
@@ -111,6 +116,7 @@ class ConnectedBrowser:
             lease.forget()
             self._resume = None
         self._finish(Failure(id=self._read.id, reason="disconnected") if self._read else None)
+        self.update = ExtensionUpdate()
         self._session = uuid4().hex
         self._suggested_sites = None
         self._connected, self._origins = hello.connected, hello.origins
@@ -140,7 +146,15 @@ class ConnectedBrowser:
             expiry = int((self._activity_epoch + self._idle_s()) * 1000)
             if expiry != self._announced_expiry:
                 self._announced_expiry = expiry
-                return {"type": "session", "resume": self._resume, "expires": expiry}
+                return {
+                    "type": "session",
+                    "resume": self._resume,
+                    "expires": expiry,
+                    "updates": True,
+                    "staged": staged_build(),
+                }
+            if not self._read and (build := self.update.next_build()):
+                return {"type": "reload", "build": build}
         if suggest_sites and self._commands.empty():
             sites = configured_origins(self.gate.settings)
             if sites != self._suggested_sites:
@@ -218,6 +232,8 @@ class ConnectedBrowser:
             self._connected, self._origins = event.connected, event.origins
             if self._read and not all(self._granted(url) for url in self._read.used):
                 self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+        elif isinstance(event, BuildReport):
+            self.update.observe(event)
         elif self._read and self._read.id == event.id:
             if isinstance(event, Authorize):
                 await self._authorize(event, self._read)
@@ -284,7 +300,7 @@ class ConnectedBrowser:
             and (not admission.retry_on_block or not self._listed(normalize_origin(url), after))
         ):
             return _failure(url, admission.reason or "Host policy refused this read", "blocked")
-        if self._read or not self._granted(url):
+        if self.update.reloading or self._read or not self._granted(url):
             return _failure(
                 url, "Connected browser became unavailable or busy; retry when connected"
             )

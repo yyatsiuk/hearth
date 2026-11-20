@@ -18,6 +18,7 @@ async function draw() {
       : 'Disconnected. Click Connect to see configured sites, or add a site below.';
   }
   element('status').textContent = status;
+  element('update-notice').textContent = state.updateNotice;
   element('auto-connect').checked = state.connectOnStartup;
   element('auto-connect').disabled = false;
   if (state.connectionError) element('notice').textContent = state.connectionError;
@@ -41,7 +42,7 @@ function siteButton(origin, label, command) {
 }
 
 // Chrome's prompt can close this popup before the request resolves. The worker is told the
-// exact site first and finishes the grant when Chrome reports the permission (worker.js).
+// exact site first and finishes the grant when Chrome reports the permission (background.js).
 async function allow(origin) {
   const journaled = message('pending', origin);
   let approved;
