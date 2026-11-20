@@ -56,33 +56,49 @@ TRUNCATED at 29,975 of 59,304 characters. Call scrape again with offset=29975, o
 
 ## Quick start
 
-You need macOS, [uv](https://docs.astral.sh/uv/), Google Chrome, Git and Docker Desktop
-(running). Docker runs the search container and the setup script needs it; reading pages
-does not.
-
 ```bash
-git clone https://github.com/yyatsiuk/hearth.git
-cd hearth
-./scripts/setup-mac.sh
+uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup
 ```
 
-The script installs the locked Python environment, makes a private secret for the search
-container in `.env`, starts SearXNG on `127.0.0.1:8081` and ends with `hearth doctor`,
-which checks Chrome, the daemon, the cache, a test read, PDF OCR and each search engine.
-Running it again is safe. If port 8081 is taken, the script stops and says so; change
-`HEARTH_SEARXNG_PORT` in `.env` to a free port and run it again.
+Setup checks Chrome and starts a local SearXNG search service when Docker is running.
+It runs `hearth doctor` and prints the Claude Code and Codex commands for you to run.
+To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged search settings.
 
-Then connect your agent. For Claude Code, from the same folder:
+## Requirements
 
-```bash
-claude mcp add --scope user hearth -- "$PWD/.venv/bin/hearth" mcp
-```
+- Git and [uv](https://docs.astral.sh/uv/), with uv's tool bin directory on your `PATH`. The repository is private today. The command needs GitHub read access until the repository is public.
+- **macOS** is the supported platform. Install Google Chrome. Docker with Compose (for example, Docker Desktop) is optional and provides web search.
+- **Linux** is experimental and has not been tested end to end. The reader uses headless Chromium. If it is missing, setup prints the Playwright install command for hearth's own Python environment. Docker Engine with Compose provides the same search service. Hidden Chrome and scanned-PDF OCR require macOS. Windows is unsupported.
 
-To use `hearth` in a terminal as well:
+## Troubleshooting
 
-```bash
-mkdir -p ~/.local/bin && ln -s "$PWD/.venv/bin/hearth" ~/.local/bin/hearth
-```
+- **GitHub denies access.** Authenticate Git over HTTPS with an account that can read this repository, then repeat the install.
+- **Your shell cannot find hearth.** Run `uv tool update-shell`, open a new shell, then run `hearth setup`.
+- **Docker is missing or stopped.** Scrape, map, crawl and library work without local search. Start Docker with Compose and rerun `hearth setup` to add search.
+- **Port 8081 is taken.** On a fresh home, run `HEARTH_SEARXNG_PORT=8888 hearth setup` with a free port. If setup already created `~/.hearth/search/.env`, change its port and set `searxng_url = "http://127.0.0.1:8888"` under `[search]` in `~/.hearth/config.toml`.
+- **A diagnostic fails.** Run `hearth doctor` for per-engine canaries, or `hearth doctor --quick` to check the engine list without sending search queries.
+- **Search is degraded.** Some engines block some networks, and `hearth doctor` shows which.
+  General search needs at least two working engines; hearth enables five.
+- **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
+  it to pass the check for the live page. A bare 403 can also mean the site refused access.
+  After a detected bot check hearth has already retried once in its recovery browser,
+  which can add up to about 40 seconds before a blocked reply; `--no-browser-recovery`
+  or `[browser_recovery] enabled = false` turns that retry off.
+- **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
+  Internet Archive's copy or an open-access copy of the paper; the note gives the capture
+  date for an archive. Archived product prices and availability carry that date. When
+  the live page has a passable check, the reply gives its unlock command. To look the
+  copy up, hearth sends the page's URL to the archive;
+  [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
+  and how to turn that off.
+- **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
+- **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
+  daemon.
+- **Logs.** `hearth daemon logs --lines 50`, or `~/.hearth/logs/`.
+
+## Connect an agent
+
+Run the registration line printed by `hearth setup` for your client. To preview the commands and the files setup manages, use `hearth setup --dry-run`.
 
 <details>
 <summary>Codex, Cursor and Claude Desktop</summary>
@@ -94,7 +110,7 @@ project as its working directory, which is where `save_to` may write.
 
 ```toml
 [mcp_servers.hearth]
-command = "/absolute/path/to/hearth/.venv/bin/hearth"
+command = "/absolute/path/to/bin/hearth"
 args = ["mcp"]
 startup_timeout_sec = 15
 tool_timeout_sec = 150
@@ -107,7 +123,7 @@ tool_timeout_sec = 150
 {
   "mcpServers": {
     "hearth": {
-      "command": "/absolute/path/to/hearth/.venv/bin/hearth",
+      "command": "/absolute/path/to/bin/hearth",
       "args": ["mcp"]
     }
   }
@@ -357,37 +373,18 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
 paths, caching, crawl pacing, search behaviour, proxies, Firecrawl accounting, the daemon
 and its logs.
 
-## Other platforms
-
-macOS is the supported platform, and the setup script is macOS-only. On Linux hearth falls
-back to Playwright's headless Chromium (`uv sync`, then `uv run playwright install
-chromium`, then `docker compose up -d` with a `.env` made from `.env.example`). That path
-reads ordinary pages, is refused by most protected sites, has no OCR for scanned PDFs, and
-has not been tested end to end. Windows is not supported: the daemon uses Unix sockets.
-
-## Troubleshooting
-
-- **Something fails.** Run `hearth doctor`; each line says what is wrong.
-- **Search is degraded.** Some engines block some networks, and `hearth doctor` shows which.
-  General search needs at least two working engines; hearth enables five.
-- **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
-  it to pass the check for the live page. A bare 403 can also mean the site refused access.
-  After a detected bot check hearth has already retried once in its recovery browser,
-  which can add up to about 40 seconds before a blocked reply; `--no-browser-recovery`
-  or `[browser_recovery] enabled = false` turns that retry off.
-- **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
-  Internet Archive's copy or an open-access copy of the paper; the note gives the capture
-  date for an archive. Archived product prices and availability carry that date. When
-  the live page has a passable check, the reply gives its unlock command. To look the
-  copy up, hearth sends the page's URL to the archive;
-  [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
-  and how to turn that off.
-- **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
-- **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
-  daemon.
-- **Logs.** `hearth daemon logs --lines 50`, or `~/.hearth/logs/`.
-
 ## Development
+
+For development, clone the repository and use its locked environment on macOS:
+
+```bash
+git clone https://github.com/yyatsiuk/hearth.git
+cd hearth
+./scripts/setup-mac.sh
+uv run hearth --help
+```
+
+The script uses the checkout’s `.env` and Compose project. Each checkout’s `.venv/bin/hearth` connects to its own daemon.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the test suites, the eval loop and the rules every
 change follows. [AGENTS.md](AGENTS.md) has the code map and the traps already hit, for
