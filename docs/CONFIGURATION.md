@@ -593,7 +593,9 @@ When connected, the extension offers an **Allow** button for each distinct origi
 `login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
 and `[[connected_product_pages]]`. The person chooses which origins to grant. The
 optional **Connect when Chrome starts** setting belongs to the Chrome profile. Its
-session uses the same `[connected_session] idle_minutes` limit.
+session uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
+a connected profile resumes automatically until its existing idle deadline, with either
+checkbox setting. Only an explicit connected read renews the deadline.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
