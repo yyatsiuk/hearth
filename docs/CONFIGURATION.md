@@ -74,7 +74,7 @@ login_fallback_origins = []  # exact origins eligible for automatic sign-in fall
 # [[connected_read_limits]]
 # origin = "https://shop.example.com"
 # path_prefixes = ["/products"]
-# automatic_reads_per_hour = 4
+# automatic_reads_per_hour = 30
 
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
@@ -564,7 +564,7 @@ Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 A visitor check does not trigger a signed-in retry. For shops, add a
 `[[connected_read_limits]]` table with product path prefixes. Omitting `path_prefixes`
-allows the whole origin. The cap defaults to four automatic attempts per listed origin
+allows the whole origin. The cap defaults to 30 automatic attempts per listed origin
 per rolling hour. Path limits also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See

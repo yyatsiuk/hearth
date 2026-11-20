@@ -5,7 +5,7 @@ from dataclasses import replace
 from hearth.connected_browser.protocol import Capture
 from hearth.engine.detect import detect
 from hearth.engine.documents import from_snapshot
-from hearth.engine.form_checks import button_check_prompt
+from hearth.engine.form_checks import visitor_check_prompt
 from hearth.engine.snapshot import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
 
@@ -53,7 +53,7 @@ def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
     # Redaction removes form actions, input types and script elements. Use those
     # structural signals locally; report only the detector's verdict and public text.
     visible = " ".join(n.text for n in walk(redacted) if n.rect is not None)
-    prompt = button_check_prompt(snapshot, visible)
+    prompt = visitor_check_prompt(snapshot, visible)
     markers = " ".join(
         value
         for n in walk(snapshot.root)

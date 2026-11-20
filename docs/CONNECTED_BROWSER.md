@@ -83,7 +83,7 @@ grant to product paths. Add one entry per exact origin to `config.toml`.
 [[connected_read_limits]]
 origin = "https://shop.example.com"
 path_prefixes = ["/products"]
-automatic_reads_per_hour = 4
+automatic_reads_per_hour = 30
 ```
 
 The entry limits an existing grant. The extension still needs that exact site grant
@@ -103,7 +103,7 @@ percent escapes, repeated slashes, query strings or fragments are refused. Omitt
 The limit covers top-level documents. Product-page JavaScript can still fetch and
 display account-specific data as part of that product page.
 
-Each listed origin gets four automatic attempts per rolling hour by default. An attempt
+Each listed origin gets 30 automatic attempts per rolling hour by default. An attempt
 counts even if the page fails. At the ceiling the public login result carries an hourly
 limit warning. Zero disables automatic attempts for that origin. Explicit reads remain
 subject to the path limit and host pacing and do not consume this allowance. A local

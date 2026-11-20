@@ -119,7 +119,7 @@ def test_limits_are_separate_from_login_permission() -> None:
         '[[connected_read_limits]]\norigin="https://example-forum.com"\n'
     )
     config = Settings()
-    assert config.connected_read_limits[0].automatic_reads_per_hour == 4
+    assert config.connected_read_limits[0].automatic_reads_per_hour == 30
     assert not config.connected_browser.login_fallback_origins
 
 

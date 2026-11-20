@@ -18,7 +18,7 @@ class ConnectedReadLimit(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     origin: str
     path_prefixes: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=100)
-    automatic_reads_per_hour: int = Field(default=4, ge=0, le=1000, strict=True)
+    automatic_reads_per_hour: int = Field(default=30, ge=0, le=1000, strict=True)
 
     @field_validator("origin")
     @classmethod
