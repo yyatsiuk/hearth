@@ -157,7 +157,28 @@ async def test_the_connected_read_answers_before_any_copy(
     assert cache.puts[0].tier == "browser" and READ not in cache.puts[0].diagnostics.warnings
 
 
-async def test_browser_recovery_first_then_connected_then_paid(
+async def test_a_listed_site_goes_to_the_connected_browser_before_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The person listed the site for his own browser because the public readers fail there.
+    # Recovery first cost about 7 s of every Amazon read before the connected read began
+    # (2026-11-20), and had failed on each of them.
+    order: list[str] = []
+    spy = Spy()
+    spy.order = order
+    recovered = _doc(PAGE, markdown=BODY).model_copy(update={"tier": "browser_recovery"})
+    result = await scrape(
+        monkeypatch,
+        FakeBrowser({PAGE: blocked()}),
+        connected_browser(monkeypatch, spy),
+        order=order,
+        recovered=recovered,
+    )
+    assert result.ok and result.tier == "connected_browser"
+    assert order == ["connected", "paid:ok"]  # recovery never ran
+
+
+async def test_recovery_then_paid_follow_a_connected_tab_that_met_the_check(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     order: list[str] = []
@@ -178,26 +199,28 @@ async def test_browser_recovery_first_then_connected_then_paid(
         connected_browser(monkeypatch, spy),
         order=order,
     )
-    # Recovery needs no person; his session is used only once it failed, before paid.
-    assert order == ["browser_recovery", "connected", "paid:blocked"]
+    assert order == ["connected", "browser_recovery", "paid:blocked"]
     assert result.status == "blocked" and MET_CHECK in result.diagnostics.warnings
 
 
-async def test_a_recovered_page_never_reaches_the_connected_browser(
+async def test_recovery_still_answers_when_no_profile_is_connected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     order: list[str] = []
     spy = Spy()
+    spy.order = order
     recovered = _doc(PAGE, markdown=BODY).model_copy(update={"tier": "browser_recovery"})
     result = await scrape(
         monkeypatch,
         FakeBrowser({PAGE: blocked()}),
-        connected_browser(monkeypatch, spy),
+        connected_browser(monkeypatch, spy, connect=False),
         order=order,
         recovered=recovered,
     )
     assert result.ok and result.tier == "browser_recovery"
     assert spy.calls == [] and order == ["browser_recovery", "paid:ok"]
+    # A recovered page needs no hint about connecting.
+    assert UNAVAILABLE not in result.diagnostics.warnings
 
 
 async def test_without_a_connection_the_ladder_is_main_plus_one_line(

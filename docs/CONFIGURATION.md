@@ -589,7 +589,7 @@ Signed-in reads bypass the page cache. Add an exact origin to
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
 a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
-signed-in read after browser recovery and before an archived copy and paid recovery.
+signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
 `[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next

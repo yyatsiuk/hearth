@@ -1005,8 +1005,11 @@ on an origin in `connected_check_fallback.origins`, a separate list in its own t
 public reader is a hidden Chrome with an empty profile; the person's Chrome carries the
 site's cookies and is often not shown the check. The step sits in the ladder
 (`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`, which only
-the daemon's ordinary scrape sets): after browser recovery, which needs no person and
-leaves the session untouched, and before an open or archived copy and paid recovery. A
+the daemon's ordinary scrape sets): right after the public read and before browser
+recovery, an open or archived copy and paid recovery. The person listed the site because
+the public readers fail on it; with recovery first, each Amazon read spent about 7 s in an
+attempt that never got through (2026-11-20). A profile that does not answer leaves the
+ladder as it is for an unlisted site. A
 connected reading is never cached; the public block is cached as before, so a repeat
 within its lifetime can use the profile. This step requires a matching
 `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one, the
