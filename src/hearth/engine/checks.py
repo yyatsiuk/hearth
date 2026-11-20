@@ -6,8 +6,8 @@ from hearth.engine.detect import GENERIC_ADVICE
 from hearth.models import BlockInfo, Document
 
 # Interactive checks a person passes in a moment (detect.py). waf_generic is detected only
-# from a human-verification prompt ("prove your humanity", "verify you are human" with a
-# captcha), which is something to pass. Not offered for a bare 403 (a refusal), a rate limit
+# from a human-verification prompt or a single-button visitor-check form, which a person
+# can pass. Not offered for a bare 403 (a refusal), a rate limit
 # (waiting is the answer), a login wall (an account, not a check) or an Akamai reference
 # page (a firewall refusal with nothing to pass).
 PASSABLE_KINDS = frozenset({"cloudflare_challenge", "datadome", "perimeterx", "waf_generic"})

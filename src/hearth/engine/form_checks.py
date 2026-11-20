@@ -1,10 +1,11 @@
-"""Recognize a rendered email-code sign-in form on an application's own origin."""
+"""Read the controls a page presents as a sign-in or visitor check."""
 
 import re
 from collections.abc import Iterator
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from hearth.connected_browser.origins import normalize_origin
+from hearth.engine.content import content_units
 from hearth.engine.snapshot import Node, PageSnapshot
 
 _SIGN_IN = re.compile(r"(?:sign in|log in|login)(?:\s*[-|\u2013\u2014].*)?", re.IGNORECASE)
@@ -79,3 +80,55 @@ def has_email_code_form(snapshot: PageSnapshot) -> bool:
     except ValueError:
         return False
     return False
+
+
+# The Amazon interstitial uses a captcha form, yet never says "captcha" or "human".
+# A redirect, consent or landing page can also say to press Continue. Its form has
+# to identify a visitor check in its own action, not in a return URL or a hidden value.
+_CHECK_PATH = re.compile(
+    r"captcha|(?:^|[/_.-])(?:challenge|human[-_]check|verify[-_]human)(?:$|[/_.-])", re.I
+)
+_PRESS = re.compile(
+    r"\b(?:click|press|tap|activate|select)\s+(?:(?:the|this)\s+)?"
+    r"(?:(?:button(?:\s+below)?|here|below)\s+)?to\s+(?:continue|proceed)\b",
+    re.I,
+)
+
+
+def button_check_prompt(snapshot: PageSnapshot, visible: str) -> str | None:
+    if snapshot.http_status not in {200, 403} or len(visible) > 2000:
+        return None
+    instruction = _PRESS.search(" ".join(visible.split()))
+    if not instruction or content_units(visible) > 60:
+        return None
+    nodes = tuple(_elements(snapshot.root))
+    if any(n.tag == "article" for n in nodes):
+        return None
+    forms = [n for n in nodes if n.tag == "form"]
+    if len(forms) != 1:
+        return None
+    return instruction.group() if _check_submit(forms[0], snapshot.title) else None
+
+
+def _check_submit(form: Node, title: str) -> bool:
+    controls = [
+        n
+        for n in _elements(form)
+        if n.tag in {"input", "button", "select", "textarea"}
+        and n.rect
+        and min(n.rect.width, n.rect.height) > 0
+    ]
+    if len(controls) != 1:
+        return False
+    button = controls[0]
+    if button.attrs.get("type", "submit" if button.tag == "button" else "").lower() != "submit":
+        return False
+    action = button.attrs.get("formaction", form.attrs.get("action", ""))
+    try:
+        path = urlsplit(action).path
+    except ValueError:
+        return False
+    return bool(_CHECK_PATH.search(path)) or title.casefold() in {
+        "security check",
+        "human verification",
+    }

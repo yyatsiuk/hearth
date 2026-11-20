@@ -5,7 +5,7 @@ import re
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
-from hearth.engine.email_login import has_email_code_form
+from hearth.engine.form_checks import button_check_prompt, has_email_code_form
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
@@ -91,6 +91,7 @@ def from_snapshot(
     result = distill(snapshot, options.mode)
     readable = readable_text(result.tree.root)
     read = content_units(readable)
+    prompt = button_check_prompt(snapshot, visible)
     verdict = detect(
         snapshot.http_status,
         snapshot.headers,
@@ -101,6 +102,7 @@ def from_snapshot(
         read,
         rendered=True,
         content=readable,
+        button_prompt=prompt,
     )
     markdown = to_markdown(result.tree, options)
     words = read if verdict.status == "ok" else 0
@@ -112,6 +114,8 @@ def from_snapshot(
         )
     )
     meta = metadata(snapshot)
+    if prompt and verdict.block and verdict.block.kind == "waf_generic":
+        meta["check_prompt"] = prompt
     title = snapshot.title
     if result.appended_pages and (own := _own_title(snapshot)):
         # The appended pages moved the title to the last of them; the page's own stays in
