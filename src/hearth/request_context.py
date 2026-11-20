@@ -99,3 +99,7 @@ class StandIn(Protocol):
 
 # Set for each page read of one `evidence` call (read_set.py); None for every other read.
 standing_in: ContextVar[StandIn | None] = ContextVar("hearth_standing_in", default=None)
+
+
+# Only a SiteReader request for robots.txt or a sitemap may claim this pacing.
+discovery_file: ContextVar[bool] = ContextVar("hearth_discovery_file", default=False)

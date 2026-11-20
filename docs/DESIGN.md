@@ -222,7 +222,7 @@ progress for a page waits for the pages numbered before it.
 
 ### Map and sitemaps
 
-`map` reads the start page (its links), then the site's sitemaps (`sitemaps.py`), and lists
+`map` reads the start page for its links alongside the site's sitemaps (`sitemaps.py`), and lists
 the URLs under the asked directory first (`/3/index.html` asks for `/3/`; when the start
 page redirects inside it, as prometheus.io's `/docs/` does, the asked directory stays; when
 it redirects elsewhere, the rule in Crawl scope above picks the folder where it landed).
@@ -258,7 +258,7 @@ compressed; every other encoding is still refused, and robots.txt and pages stil
 | Time, one sitemap | 30 s | A slow sitemap must not take the others' time |
 | Sitemap files a map reads, 404s included | 50 | redis.io's index names 26, Kubernetes' 17 |
 | Time, all discovery | 45 s | The client gives a map call 130 s; the start page read takes up to 30 |
-| Sitemaps read at once | 2 | Host admission still decides; with the 1 s default spacing this helps when one sitemap is slow (Django's English sitemap took 11 s) |
+| Sitemaps read at once | 2 | Host admission still decides. Overlap helps when one sitemap is slow (Django's English sitemap took 11 s) |
 | Directories probed (steps 2 and 3) | 3 | The asked path's own and two parents |
 | Sphinx inventory, decompressed | 16 MB | docs.python.org's is 1.4 MB |
 
@@ -2302,6 +2302,13 @@ Host concurrency caps and pacing apply to page navigations and direct fetches. B
 sub-resources (scripts, styles and images) do not acquire scheduler slots: they load
 as part of the page, as in a person's browser. Every sub-resource still passes
 `gate.allows()`, including host deny rules; being unpaced never exempts it from policy.
+
+Sites publish robots.txt and sitemaps for machines. During a map, these files can start
+without the built-in interval or jitter, with at most two in flight per unruled host.
+A matching host rule retains its full pacing. An explicitly configured default interval
+or jitter still applies, including a value equal to the built-in default. Cooldowns and
+service floors apply to every start. Pages, redirect destinations, inventories and bulk
+jobs keep their ordinary pacing.
 
 Every process also loads `~/.config/hearth/policy.toml`, independent of `HEARTH_HOME`.
 `HEARTH_POLICY_FILE` can select another machine policy file. It contains only `[[policy]]`

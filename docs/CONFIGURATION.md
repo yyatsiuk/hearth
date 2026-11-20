@@ -401,6 +401,11 @@ every hop. A robots 4xx response permits crawling; 5xx or a transport failure pr
 and appears as an error entry. Wildcards, `$` anchors, longest match and allow-on-tie are
 supported. `Crawl-delay` sets a pacing floor for crawl and batch jobs.
 
+During a map, robots.txt and sitemap requests to hosts without a rule skip the built-in
+interval and jitter. They share at most two slots. Setting `default_min_interval_s` or
+`default_jitter_s` explicitly under `[policy_defaults]` applies that value to discovery
+files too. Host rules, page requests and redirects retain their usual pacing.
+
 Crawl and batch share an adaptive throttle in the daemon: two concurrent requests and
 0.5 s between starts per host at first, rising after stable ten-response windows to four
 requests and 0.25 s. HTTP 429 or 503, blocked responses, timeouts or a median latency rise
