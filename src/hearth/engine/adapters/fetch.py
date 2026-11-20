@@ -273,6 +273,11 @@ async def _github(ctx: FetchContext, match: tuple[str, str]) -> str:
     return "github_thread"
 
 
+# PyPI's project JSON lists every file of every release: aiohttp's was 9,472,099 bytes on
+# 2026-11-20, over the direct reader's 5 MB cap for JSON, so its page fell to the browser.
+PYPI_MAX_BYTES = 32 * 1024 * 1024
+
+
 async def _npm(ctx: FetchContext, endpoint: str) -> None:
     raw = await ctx.fetch(endpoint + "/latest")
     source = await asyncio.to_thread(registries.npm_version_source, raw.body)
@@ -352,7 +357,7 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
         if name == "npm":
             await _npm(ctx, endpoint)
         else:
-            await ctx.fetch(endpoint)
+            await ctx.fetch(endpoint, max_bytes=PYPI_MAX_BYTES)
     else:
         return None
     return AdapterCapture(name, ctx.url, tuple(ctx.resources))
