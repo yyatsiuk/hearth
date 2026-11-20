@@ -5,7 +5,7 @@ import re
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
-from hearth.engine.form_checks import button_check_prompt, has_email_code_form
+from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
@@ -92,7 +92,7 @@ def from_snapshot(
     result = distill(snapshot, options.mode)
     readable = readable_text(result.tree.root)
     read = content_units(readable)
-    prompt = button_check_prompt(snapshot, visible)
+    prompt = visitor_check_prompt(snapshot, visible)
     verdict = detect(
         snapshot.http_status,
         snapshot.headers,

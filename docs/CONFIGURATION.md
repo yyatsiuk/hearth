@@ -23,7 +23,7 @@ viewport_width = 1280
 viewport_height = 900
 
 [browser_recovery]
-enabled = false              # retry bot challenges in an owned background Chrome
+enabled = false              # separate Chrome retry on a detected bot check; --no-browser-recovery disables it per read
 timeout_s = 40               # attempt budget; cleanup uses the outer request reserve
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 

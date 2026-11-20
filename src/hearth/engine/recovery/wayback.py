@@ -84,7 +84,21 @@ def same_page(a: str, b: str) -> bool:
 
 def snapshot_of(url: str) -> Snapshot | None:
     match = _ARCHIVE_URL.match(url)
-    return Snapshot(match[1], match[2]) if match else None
+    if (
+        not match
+        or not _STAMP.fullmatch(match[1])
+        or not match[2].startswith(("http://", "https://"))
+    ):
+        return None
+    snapshot = Snapshot(match[1], match[2])
+    try:
+        # Partial selectors and malformed timestamps cannot date an archived offer.
+        _ = snapshot.captured
+        if not urlsplit(snapshot.original).hostname:
+            return None
+    except ValueError:
+        return None
+    return snapshot
 
 
 def parse_availability(body: bytes, url: str) -> Snapshot | None:

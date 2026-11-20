@@ -162,6 +162,8 @@ def _head(doc: Document) -> list[str]:
             for warning, note in _WARNING_NOTES.items()
             if warning in doc.diagnostics.warnings
         )
+    if "archived_copy" in doc.diagnostics.warnings and (command := doc.meta.get("live_unlock")):
+        lines.append(f"To read the live page, ask the user to run `{_line(command)}`.")
     return lines
 
 

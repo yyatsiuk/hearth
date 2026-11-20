@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from playwright.async_api import Page
@@ -181,9 +182,9 @@ async def _quiesce(
     settings: SettleSettings,
     deadline: float,
     *,
-    wait_for_code: bool = False,
     activity: ScrollActivity | None = None,
     before_scroll: bool = False,
+    stop_on_check: Callable[[], bool] | None = None,
     origin: float | None = None,
 ) -> None:
     start = time.monotonic()
@@ -203,7 +204,7 @@ async def _quiesce(
         )
         pending = (
             data.get("pending", False)
-            or (wait_for_code and data.get("pendingCode", False))
+            or (activity is not None and data.get("pendingCode", False))
             or scroll_pending
         )
         now = time.monotonic()
@@ -216,6 +217,8 @@ async def _quiesce(
             settling=now - origin,
         )
         state = advance(state, sample, settings)
+        if sample.is_interstitial and state.stable >= 2 and stop_on_check and stop_on_check():
+            raise TimeoutError("Repeated check still present")
         # Empty shells get a brief grace; explicit loading indicators use the full bounded wait.
         if not data["length"] and time.monotonic() - start < min(2.5, settings.max_s):
             state = SettleState(state.length, state.stable, False)
@@ -290,6 +293,7 @@ async def settle(
     wait_for: str | None = None,
     mode: Mode = "main",
     glance: bool = False,
+    stop_on_check: Callable[[], bool] | None = None,
 ) -> SettleResult:
     start = time.monotonic()
     if wait_for:
@@ -301,7 +305,9 @@ async def settle(
         await _quiesce(page, glance_settings(settings), deadline, before_scroll=True)
         return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
     origin = time.monotonic()
-    await _quiesce(page, settings, deadline, before_scroll=True, origin=origin)
+    await _quiesce(
+        page, settings, deadline, before_scroll=True, origin=origin, stop_on_check=stop_on_check
+    )
     taller = await page.evaluate("() => document.documentElement.scrollHeight > innerHeight")
     if not taller:
         return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
@@ -361,7 +367,6 @@ async def _scroll(
             page,
             settings,
             scroll_deadline,
-            wait_for_code=True,
             activity=activity,
             origin=origin,
         )
