@@ -7,8 +7,8 @@ from hearth.daemon.documents import scrape_page
 from hearth.models import MapReport
 from hearth.policy import normalize_url
 from hearth.ports import ScrapeEngine
-from hearth.site_reader import SiteReader, normal_links, same_site
-from hearth.sitemaps import discover, scope_of, under
+from hearth.site_reader import SiteReader, normal_links
+from hearth.sitemaps import discover, start_scope, under
 
 __all__ = ["map_report", "map_site"]
 
@@ -29,7 +29,7 @@ async def map_report(
     try:
         document = await scrape_page(engine, asked)
         root = normalize_url(document.final_url)
-        scope = _scope(asked, root)
+        scope = start_scope(asked, root)
         found = await discover(reader, root, scope)
         links = await asyncio.to_thread(normal_links, root, document.links)
     finally:
@@ -48,15 +48,6 @@ async def map_report(
         in_scope=len(inside),
         notes=found.notes,
     )
-
-
-def _scope(asked: str, final: str) -> str:
-    """The asked directory, unless a redirect left it (another host, another version).
-
-    prometheus.io/docs/ redirects to /docs/introduction/overview/; the question is /docs/.
-    """
-    scope = scope_of(asked)
-    return scope if same_site(asked, final) and under(final, scope) else scope_of(final)
 
 
 def _partition(urls: Iterable[str], scope: str) -> tuple[list[str], list[str]]:

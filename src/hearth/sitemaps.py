@@ -18,11 +18,11 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
-from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, site_url
+from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, same_site, site_url
 from hearth.sitemap_parse import SitemapRead
 from hearth.sphinx_inventory import inventory_pages
 
-__all__ = ["Discovery", "discover", "scope_of", "under"]
+__all__ = ["Discovery", "discover", "scope_of", "start_scope", "under"]
 
 logger = logging.getLogger(__name__)
 # Measured 2026-11-19: Kubernetes reads 17 sitemaps, redis.io's index names 26.
@@ -50,6 +50,29 @@ def scope_of(url: str) -> str:
 def under(url: str, scope: str) -> bool:
     path = urlsplit(url).path or "/"
     return path.startswith(scope) and (scope.endswith("/") or path[len(scope) :][:1] in ("", "/"))
+
+
+def start_scope(asked: str, final: str) -> str:
+    """The directory a map or crawl was asked about, once the start page's redirects are known.
+
+    The asked directory while the redirect stays inside it (prometheus.io `/docs/` lands on
+    `/docs/introduction/overview/`: `/docs/`); the site root stays the whole site. A redirect
+    that leaves it keeps the final URL's folder that ends like the asked one
+    (docs.pydantic.dev `/latest/` lands on pydantic.dev
+    `/docs/validation/latest/get-started/`: `/docs/validation/latest/`), else the final
+    URL's own directory.
+    """
+    scope = scope_of(asked)
+    if scope == "/" or (same_site(asked, final) and under(final, scope)):
+        return scope
+    tail = scope.rstrip("/") + "/"
+    landed = scope_of(final).rstrip("/") + "/"
+    parts = [part for part in landed.split("/") if part]
+    for end in range(1, len(parts) + 1):  # shallowest first: the widest matching folder
+        folder = "/" + "/".join(parts[:end]) + "/"
+        if folder.endswith(tail):
+            return folder
+    return scope_of(final)
 
 
 def _words(text: str) -> set[str]:

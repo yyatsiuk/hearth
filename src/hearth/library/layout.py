@@ -63,15 +63,17 @@ def include_for(url: str) -> tuple[str, ...]:
 
     `/3/library/asyncio.html` mirrors `/3/library/asyncio*` (asyncio-task, asyncio-stream...)
     rather than the whole standard library; a folder URL or an index page mirrors the folder.
+    A site root mirrors the whole site, said explicitly (`/*`) rather than left to the
+    crawl's default, which is the start URL's folder.
     """
     path = urlsplit(url).path or "/"
     if path.endswith("/"):
-        return () if path == "/" else (path + "*",)
+        return (path + "*",)
     page = PurePosixPath(path)
     folder = str(page.parent).rstrip("/") + "/"
     stem = page.stem.lower()
     if stem in _FOLDER_PAGES:
-        return () if folder == "/" else (folder + "*",)
+        return (folder + "*",)
     return (f"{folder}{page.stem}*",)
 
 

@@ -22,7 +22,7 @@ from hearth.document_output import (
     render_header,
     render_outline_document,
 )
-from hearth.models import CrawlResult, Document, MapReport
+from hearth.models import CrawlReport, CrawlResult, Document, MapReport
 from hearth.paging import _slice
 from hearth.search_output import render_batch_search, render_search
 from hearth.sections import section_document
@@ -40,6 +40,7 @@ __all__ = [
     "render_batch",
     "render_batch_search",
     "render_crawl",
+    "render_crawl_report",
     "render_document",
     "render_header",
     "render_map",
@@ -128,11 +129,24 @@ def render_map(
 CRAWL_INLINE = 30
 
 
+def render_crawl_report(report: CrawlReport, *, inline: int | None = None) -> str:
+    """The crawl's index, saying when links outside the folder it kept to were not followed."""
+    note = None
+    if report.outside and report.scope:
+        links = "1 same-site link" if report.outside == 1 else f"{report.outside:,} same-site links"
+        note = (
+            f"Scope: {_line(report.scope)}, the start URL's folder. {links} outside it "
+            'were not followed; include widens it ("/*" is the whole site).'
+        )
+    return render_crawl(report.result, inline=inline, note=note)
+
+
 def render_crawl(
     result: CrawlResult,
     *,
     kind: Literal["crawl", "batch"] = "crawl",
     inline: int | None = None,
+    note: str | None = None,
 ) -> str:
     """The run's index. `inline` caps the page lines; pages that failed are kept first."""
     opening, closing = _delimiters(f"{kind} index")
@@ -143,7 +157,7 @@ def render_crawl(
         if kind == "batch"
         else f"Job: {result.job_id} · {status} · {len(pages)} visited · {result.queued} queued"
     )
-    lines = [head, f"Output: {result.out_dir}"]
+    lines = [head, f"Output: {result.out_dir}", *((note,) if note else ())]
     shown = pages
     if inline is not None and len(pages) > inline:
         counts = Counter(p.status for p in pages)
