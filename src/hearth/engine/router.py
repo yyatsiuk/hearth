@@ -119,8 +119,6 @@ class Engine:
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
-        # Ad and tracker hosts the reader's own Chrome does not load ([ad_blocking]).
-        self.ad_hosts = listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
         self.direct = DirectClient(self.gate)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
@@ -133,6 +131,11 @@ class Engine:
         self.http_first = HTTPFirst(
             self.settings, self.gate, self._browser_http, self.passes, self._background_browser
         )
+
+    @property
+    def ad_hosts(self) -> frozenset[str]:
+        """Each page gets the current list and keeps it for that navigation."""
+        return listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
 
     async def __aenter__(self) -> Engine:
         return self

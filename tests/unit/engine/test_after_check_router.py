@@ -80,7 +80,12 @@ class Spy:
 def connected_browser(
     monkeypatch: pytest.MonkeyPatch, spy: Spy, *, connect: bool = True
 ) -> ConnectedBrowser:
-    config = Settings(connected_check_fallback={"origins": [ORIGIN]})
+    # The read after a visitor check needs a limits entry for the origin; one without
+    # `path_prefixes` allows every path under the hourly ceiling.
+    config = Settings(
+        connected_check_fallback={"origins": [ORIGIN]},
+        connected_read_limits=[{"origin": ORIGIN}],
+    )
     browser = ConnectedBrowser(PolicyGate(config))
     if connect:
         browser.connect(Hello(version=1, connected=True, origins=(ORIGIN,)))

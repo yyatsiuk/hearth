@@ -67,3 +67,23 @@ def test_status_rolling_hour_matches_reservation_cutoff(tmp_path: Path) -> None:
         assert quota.reserve(ledger, SITE, 2, lambda when=when: when)
     assert quota.counts(ledger, lambda: 3699)[quota.origin_key(SITE)] == 2
     assert quota.counts(ledger, lambda: 3700)[quota.origin_key(SITE)] == 1
+
+
+@pytest.mark.parametrize("login", [False, True])
+def test_status_names_the_missing_check_limit_and_counts_only_enabled_fallbacks(
+    login: bool,
+) -> None:
+    settings = Settings(
+        connected_browser={"login_fallback_origins": [SITE] if login else []},
+        connected_check_fallback={"origins": [SITE]},
+    )
+    line = next(
+        line
+        for line in render(
+            details(settings, ConnectedBrowser(PolicyGate(settings)).status())
+        ).splitlines()
+        if SITE in line
+    )
+    assert "visitor check disabled" in line
+    assert "[[connected_read_limits]]" in line and "[[connected_product_pages]]" in line
+    assert f"this hour: {'unlimited' if login else 0}" in line

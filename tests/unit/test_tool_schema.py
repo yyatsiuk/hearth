@@ -73,3 +73,10 @@ def test_the_signed_in_browser_is_described_only_where_it_is_switched_on() -> No
     # Default settings: connected_browser.allow_mcp is off.
     assert "switched off in this install" in mcp_server._CONNECTED_BROWSER
     assert len(mcp_server._CONNECTED_BROWSER) < 100
+
+
+async def test_evidence_help_names_both_read_clocks() -> None:
+    tools = await mcp_server.server.list_tools()
+    help_text = next(tool.description for tool in tools if tool.name == "evidence")
+    assert help_text and "after the search" in help_text
+    assert "with urls: after the request arrives" in help_text

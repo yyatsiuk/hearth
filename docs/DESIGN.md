@@ -1008,9 +1008,10 @@ site's cookies and is often not shown the check. The step sits in the ladder
 the daemon's ordinary scrape sets): after browser recovery, which needs no person and
 leaves the session untouched, and before an open or archived copy and paid recovery. A
 connected reading is never cached; the public block is cached as before, so a repeat
-within its lifetime goes straight to the profile. A `[[connected_read_limits]]` path limit
-excludes other pages from the step, and attempts share the origin's hourly ceiling with
-the login fallback. A check shown in the profile too, a missing connection and the
+within its lifetime can use the profile. This step requires a matching
+`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one, the
+public result and browser status name the tables to configure. The entry's path rule
+applies and attempts share its hourly ceiling with the login fallback. A check shown in the profile too, a missing connection and the
 ceiling each keep the public result with a warning and a next step.
 `connected_browser/after_check.py`; [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check).
 
@@ -2439,9 +2440,9 @@ note = "Use the dedicated tool for this site."
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The pages are read for at most `wait_s` in all, and a result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
-| `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to `save_to` |
+| `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
 | `crawl_status` | `job_id` | Progress or the final index, with the same scope line |
 | `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
@@ -2715,6 +2716,11 @@ GitHub releases, never from third-party changelog sites.
 - A client that cannot connect takes a lock file, starts the daemon detached, and waits
   for `/v1/health`. The health response carries the code version, build and loaded policy
   identity; a client that sees a mismatch asks the daemon to exit and starts a new one.
+- The build ID covers Python files. A data-only update takes effect in the running daemon:
+  new browser reads load the current ad-host list, and search, batch search and evidence
+  check the ranker file version before ranking new results. Cached results keep their TTL.
+  Compose and SearXNG templates are read by `hearth setup`. Extension assets are staged by
+  `hearth browser install` and loaded by Chrome when the extension is reloaded.
 - Exits after 30 idle minutes. Nothing runs when nothing is used.
 - Health answers outside the browser lease. Every other request holds the lease for its
   whole run, so Chrome stays up between its pages; the lease's lock is also held through
@@ -2727,8 +2733,9 @@ GitHub releases, never from third-party changelog sites.
   each, load average 40-53), probes over a second fell from 13 of 150 per run (longest
   2.5 and 3.4 s) to none (longest 0.68 and 0.48 s).
 - `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
-  from when the request arrived, and `/v1/evidence` runs the call's search and those reads in
-  one request. They are the requests that watch their connection: when the caller goes away,
+  from receipt of the page-read request, including queue time. On `/v1/evidence`, reads can
+  start during search and the budget starts at search completion. Both reserve 0.25 s for
+  the reply. They are the requests that watch their connection: when the caller goes away,
   the search and the reads are cancelled (section 10, Evidence for a question). Other
   requests run to the end after their caller leaves; a finished read is cached and answers
   the caller's retry.
@@ -3197,7 +3204,7 @@ past 6.5 s), and the next question queued behind them. Five pages of one host we
 at a time behind each other's renders. And 11 of 240 first-five slots there went to copies
 of another result.
 
-Now the reads are one daemon operation with one wall-clock deadline: `wait_s` from when the
+On `/v1/evidence-read`, the pages share one wall-clock deadline: `wait_s` from when the
 daemon received the call (noted before the browser lease), queue time included, less 0.25 s
 for the reply. The client leaves out results that are copies of an earlier one
 (`result_copies.py`: the same address but for a referral or campaign parameter named by an
@@ -3597,7 +3604,7 @@ search's own time):
   `pages` distinct results keeps its read in that place (matched by `result_copies.page_key`,
   so another address of the same page counts); any other is stopped at once. The rest of
   the first `pages` start then, and the call goes on as before: spares, enough readings, one
-  deadline, `wait_s` after the search ended.
+  deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
 - The preference window opens when the first read begins, so a plain reading of a page begun
   early can stand in as soon as the search ends.
 - A search served from the cache, or one whose engines never agree, begins nothing early. A
