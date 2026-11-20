@@ -147,7 +147,12 @@ async function start({relaunch = false} = {}) {
         s => s.pendingOrigin === ${JSON.stringify(origin.origin)})`), 'worker to note the requested site');
     } finally { await closeTarget(transient); }
     assert.deepEqual((await popup.evaluate(`chrome.storage.local.get('origins')`)).origins ?? [], []);
-    await allowChromeHost(origin);  // Chrome reports the approval; no popup is open to hear it.
+    // The approval arrives with that popup gone. The native button cannot be driven, so the
+    // host is allowed in Chrome's settings and activated by a request that Hearth's own
+    // grant code does not see; only the worker's permission listener can save the site.
+    await allowChromeHost(origin);
+    const permission = JSON.stringify({origins: [origin.protocol + '//' + origin.hostname + '/*']});
+    assert(await popup.evaluate(`chrome.permissions.request(${permission})`));
     await waitFor(() => popup.evaluate(`chrome.storage.local.get('origins').then(
       s => s.origins?.includes(${JSON.stringify(origin.origin)}))`), 'worker to save the exact grant after popup closure');
     const current = await status();
