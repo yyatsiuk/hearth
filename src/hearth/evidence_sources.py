@@ -171,6 +171,7 @@ class Source:
     words: int
     read: bool
     adapter: bool
+    url: str = ""
 
 
 def _date(value: str) -> str:
@@ -212,6 +213,7 @@ def sources(response: SearchResponse, docs: Sequence[Document], limit: int) -> l
                 len(markdown.split()),
                 bool(doc and doc.ok),
                 bool(doc and doc.ok and doc.tier == "adapter"),
+                item.url,
             )
         )
     return result

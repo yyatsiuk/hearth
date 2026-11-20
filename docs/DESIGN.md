@@ -2091,8 +2091,8 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
 | GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages and folder pages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
 | Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
-| npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
-| PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
+| npm packages (`npmjs.com/package/<name>`, and the registry's own `registry.npmjs.org/<name>` and `/<name>/latest`) | registry API `registry.npmjs.org/<name>/latest`, the README through jsDelivr | README, latest version, links |
+| PyPI projects (`pypi.org/project/<name>/`, and the JSON API's own `pypi.org/pypi/<name>/json`) | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
 
@@ -2156,6 +2156,25 @@ original's visible words (markdown-it's rendering of the source, alt text exclud
 at least 0.999 on every reading before and after; no word was lost. A PyPI description
 typed `text/markdown` with parameters (`; charset=UTF-8; variant=GFM`) is Markdown, not
 reStructuredText. reStructuredText descriptions keep their `.. raw:: html` blocks.
+
+**A registry's API address reads as its page.** An agent asked "the latest version of torch
+on PyPI" scraped `https://pypi.org/pypi/torch/json` itself. Read as a file, that document
+is 895,757 characters of raw JSON whose `version` key sits after the project description:
+the first 30,000 characters held no version, so the agent asked `changes` next. On the
+answers eval of 2026-11-19 a `scrape` followed by `changes` answered 7 of 30 version
+questions, and the eval daemon's log shows those scrapes of `pypi.org` and
+`registry.npmjs.org` going through the browser tier. The package's latest-metadata address
+(`pypi.org/pypi/<name>/json`, `registry.npmjs.org/<name>` and `/<name>/latest`, scoped names
+too) is now the adapter's reading of that package, with `Latest version:` on its first
+lines. One version's metadata (`/pypi/<name>/<version>/json`,
+`registry.npmjs.org/<name>/<version>`, which library sync reads directly) is unchanged.
+PyPI's project document lists every file of every release, and aiohttp's was 9,472,099
+bytes (2026-11-20), over the direct reader's 5 MB cap for JSON: the adapter failed on it,
+the project page fell to the browser with `site_api_unavailable` and the API address
+failed outright. The PyPI endpoint is now read under a 32 MB cap (botocore 3.9 MB, numpy
+3.8 MB, torch 0.9 MB the same day).
+Measured with the eval's agent, system prompt and model on ten such questions (section 10,
+Version questions in one call).
 
 The `changes` tool (section 8, Package changes) reads PyPI, npm and GitHub releases through
 the same `FetchContext`, so it shares this cool-down and the admission and pacing above.
@@ -2800,6 +2819,53 @@ A chosen paragraph that opens by referring back ("As a result", "However", "This
 a few more connectives) is offered with the paragraph before it in the same section; without
 room for both it is shown alone (Small replies, below).
 
+**A version question is about one package** (`evidence_names.py`). On the answers eval of
+2026-11-19, "latest stable version of pydantic" at 1,200 characters quoted the PyPI page of
+`stable_pydantic` ("Latest version: 0.1.0"): its name holds the question's word "stable",
+the rarest word in the result set, as well as "pydantic", the commonest. In a question
+naming a version or release, a result that is a PyPI project, an npm package or a GitHub
+repository (its URL as `changes` parses it) whose name the question spells out, separators
+aside, is the package asked about; a PyPI or npm result whose name contains that name and
+more (`stable_pydantic`, `pydantic-core`, `@types/react`) weighs 0.1 of its standing in
+every offer. A name that does not contain the asked one (`pytorch` for `torch`) is left
+alone, and so is every GitHub repository: a project's own repository often extends the
+package name (`redis/redis-py`, `openai/openai-python`, `microsoft/playwright-python`,
+whose releases pages a first version of the rule demoted on stored captures). Of 132
+stored version and release questions, 56 have a lookalike among their results. Replayed on
+that question's stored reading (search and pages captured 2026-11-20), `stable_pydantic`
+was in the reply at 1,200 / 2,000 / 4,000 characters before; at 0.3 it left the 1,200
+reply only, and with the changelog unread (as in a live run after the change) it still
+came last at 2,000 and 4,000; at 0.1 it is in none. The stored scorer inputs below
+(general, site and fresh sets at 1,200 / 2,000 / 4,000 / 8,000 characters) gave the same
+counts before, at 0.3 and at 0.1.
+
+**A question that asks for a place** ("where", or "which place / town / city / village /
+district / country ..." and similar) counts a capitalised name after `in`, `at`, `near` or
+`outside` that the question does not already hold as a matched term, and scores the
+passage, lead or snippet holding one x1.5, as a date question does for a date. On the
+answers eval, "In which place in Nepal did a bus veer off a mountain road ...?" at 1,000
+and 1,200 characters quoted the lead "veered off a mountain road in Nepal" and left out
+the same words "... in Bhimphedi" in a photo caption of the same page. Measured on stored
+readings (search and first pages captured 2026-11-20) with the gold place in the reply at
+1,000 / 1,200 / 2,000 / 4,000 characters: the three news questions it was developed on
+1 / 1 / 3 / 3 before, 2 / 2 / 3 / 3 after; ten held-out place questions written from
+Wikipedia's current-events page for November 2026 (a town, district or city each, one of
+them not in any page read) 7 / 8 / 9 / 9 before, 8 / 9 / 9 / 9 after, no question lost. The
+general, site and fresh scorer sets gave the same counts before and after; their few place
+questions ("Place" in the general scorer) already held the answer.
+
+**Version questions in one call** (2026-11-20). On the answers eval of 2026-11-19 the agent
+answered 7 of 30 "latest version" questions with a `scrape` and then `changes`. Run again
+with the eval's model, system prompt and flags on ten such questions (seven PyPI, three npm;
+every tool call and result kept), main's code: the seven PyPI questions each scraped
+`https://pypi.org/pypi/<name>/json` with a `query` such as `"version"` and 500 characters,
+got passages from the project description (the JSON read through the browser), and asked
+`changes`; the npm questions went straight to `changes`. 17 calls for 10 answers, a median
+of 7.8 s. With the registry API address read as the package page (section 6), 11 calls and
+then 10 for 10 answers in two runs, 5.4 s and 4.8 s at the median, every answer right; the
+one extra call in the first run was aiohttp, whose 9.5 MB document then exceeded the
+adapter's cap (fixed before the second run). The tool descriptions were not changed.
+
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
 attributes repeated text to the source that displayed it. The receipt counts omitted
@@ -2877,6 +2943,28 @@ below) five hosts were trusted at the end against three in the second row's run,
 more replies held the answer, every one from a page the engines had listed. With reading
 fast, 10 replies lacked the answer: 7 had read the gold page but the passages at 4,000
 characters missed it, and 3 did not have the page among the five.
+
+*Search alone, the five misses* (2026-11-20). A search-only comparison of 2026-11-19 put the
+gold page in hearth's first ten results for 15 of 20 of these questions asked without
+`--site`. The other five were asked again, each engine's own list kept (`on_answer`), and
+placed in the formula's order and in the model's:
+
+| Question | Engines that listed the gold page (rank) | Formula | Model | With `--site` |
+|---|---|---|---|---|
+| docker-d2 (`sbx skills ls`) | none of five | - | - | none of three; the parent page `/reference/cli/sbx/skills/` is first |
+| docker-d3 (`from-as-casing`) | yandex 2, swisscows 1 | 4 | 1 | 1 |
+| docker-s1 (`offload/core-concepts`) | yahoo 10 | 35 | 21 | 4 |
+| fastapi-d3 (`sub-dependencies`) | swisscows 1 | 7 | 2 | 2 |
+| pydantic-d2 (`2.1/.../pydantic_core`) | none of five; the latest version's page is first | - | - | the page in another version 4 |
+
+In the run of 2026-11-19 the first result for docker-d3 was the page's `.md` twin
+(`from-as-casing.md`), the same page in Markdown, which `evidence` treats as a copy of it.
+Engines vary from run to run; where an engine listed the page the model lifted it (4 to 1,
+7 to 2, 35 to 21), so neither fusion nor the learned order pushed a returned page down.
+Two pages no engine returned (docker-d2, the 2.1 edition for pydantic-d2), and one an
+engine returned only tenth. The site's sitemap, ranked by the question's words in its URL
+paths (the measurement below), puts them 4th, 5th, 32nd, 44th and 4th, as it did for the
+earlier misses: no general change was made for these.
 
 A fallback through the site's own index was measured and not adopted. It ranked the site's
 sitemap URLs by the question's words in their paths (a word few of the site's URLs share

@@ -83,10 +83,18 @@ def target(url: str) -> tuple[str, str] | None:
         match = re.match(r"^/package/((?:@[\w.-]+/)?[\w.-]+)/?$", parts.path)
         if match:
             return "npm", "https://registry.npmjs.org/" + quote(match[1], safe="")
+    # The registries' own API address of a package (its latest metadata, not one version's)
+    # reads as its page does, version first: rendered as raw JSON, PyPI's torch document
+    # held no version in its first 30,000 of 895,757 characters (answers eval 2026-11-19).
+    if parts.hostname == "registry.npmjs.org":
+        match = re.match(r"^/((?:@[\w.-]+(?:/|%2[fF]))?[\w.-]+)(?:/latest)?/?$", parts.path)
+        if match and not match[1].startswith(("-", ".")):
+            name = re.sub(r"%2[fF]", "/", match[1])
+            return "npm", "https://registry.npmjs.org/" + quote(name, safe="")
     if parts.hostname == "pypi.org":
-        match = re.match(r"^/project/([\w.-]+)/?$", parts.path)
+        match = re.match(r"^/(?:project/([\w.-]+)|pypi/([\w.-]+)/json)/?$", parts.path)
         if match:
-            return "pypi", f"https://pypi.org/pypi/{match[1]}/json"
+            return "pypi", f"https://pypi.org/pypi/{match[1] or match[2]}/json"
     return None
 
 

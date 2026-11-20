@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched
 
+from hearth.evidence_names import standings
 from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, flags, parse, words
 from hearth.evidence_sources import Source
 from hearth.passage_blocks import Block
@@ -82,10 +83,12 @@ class Page:
     subject: Terms
     question: Question
     weights: dict[str, float]
+    standing: float = 1.0
 
     @property
     def prior(self) -> float:
-        return (1 + 1.8 / (1 + self.number)) * (1.65 if self.source.adapter else 1)
+        adapter = 1.65 if self.source.adapter else 1
+        return (1 + 1.8 / (1 + self.number)) * adapter * self.standing
 
     def offer(self, unit: Unit, terms: tuple[str, ...], score: float) -> Offer:
         block = self.source.page[unit.indices[0]]
@@ -130,7 +133,9 @@ def _openings(page: Page) -> list[Offer]:
                 score = 3 * _coverage(terms, page.weights)
                 if any(VERSION.fullmatch(h.title.strip()) for h in b.path):
                     score *= 2
-            signal = answer_signal(page.question.asked, page.question.date, b.text)
+            signal = answer_signal(
+                page.question.asked, page.question.date, b.text, page.question.place
+            )
             choices.append(page.offer(Unit((index,)), terms, page.prior * score * signal))
     return choices
 
@@ -167,7 +172,9 @@ def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
         value = _coverage(c.terms, page.weights)
         # Title supplies context without charging each block for restating the subject.
         context = _coverage(sorted(page.subject.difference(c.terms)), page.weights)
-        score = (value + 0.35 * context + 0.38 * c.score) * answer_signal(q.asked, q.date, text)
+        score = (value + 0.35 * context + 0.38 * c.score) * answer_signal(
+            q.asked, q.date, text, q.place
+        )
         score *= 1 + min(0.35, len(quote & _shingles(text)) / 15)
         score *= 1 + 0.6 * math.exp(-c.start / 1800)
         # Prose about a platform is weaker evidence for "--platform" than its literal use.
@@ -220,8 +227,8 @@ def _listing(page: Page, snippet: Ranking, title: Ranking) -> list[Offer]:
     q = page.question
     value = _coverage(c.terms, page.weights)
     value += 0.75 * _coverage(sorted(page.subject.difference(c.terms)), page.weights)
-    score = (value + 0.38 * c.score) * (1 + 1.1 / (1 + page.number))
-    score *= answer_signal(q.asked, q.date, page.source.snippet)
+    score = (value + 0.38 * c.score) * (1 + 1.1 / (1 + page.number)) * page.standing
+    score *= answer_signal(q.asked, q.date, page.source.snippet, q.place)
     # An unread release listing can be newer than the readable release history.
     if q.release and VERSION.search(page.source.snippet) and _CURRENT.search(page.source.snippet):
         score *= 2
@@ -258,10 +265,12 @@ def offers(
     fields = [field for s in items for field in (s.page, _field(s.snippet), _field(s.title))]
     ranked = rank_collection(fields, q.query, limit, normalize=q.normalize)
     weights = _weights(ranked)
+    # A version question is about one package; its lookalikes answer a different one.
+    standing = standings([s.url for s in items], question) if q.release else (1.0,) * len(items)
     choices: list[Offer] = []
     for i, (body, snippet, title) in enumerate(batched(ranked, 3)):
         subject = title[1].body[0] if title[1].body else frozenset()
-        page = Page(i, items[i], body[1], subject, q, weights)
+        page = Page(i, items[i], body[1], subject, q, weights, standing[i])
         candidates = _passages(page, body[0]) + _openings(page) + _listing(page, snippet, title)
         choices.extend(_priority(c, items[i], len(items)) for c in candidates)
     return sorted(choices, key=lambda c: -c.score), weights
