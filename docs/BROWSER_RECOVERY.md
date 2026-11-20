@@ -105,4 +105,4 @@ The separate [driver comparison](evals/recovery-drivers-2026-11-17.md) found no 
 Patchright gain on two hosts with complete comparisons. Delaying stock inspection
 recovered one page once, on that host's first call; this has not been replicated.
 A third host was stopped after a login wall. Both drivers passed the same local guard
-tests, but the production driver and inspection timing remain unchanged.
+tests. Hearth retained stock Playwright and its immediate inspection start.

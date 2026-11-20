@@ -58,7 +58,7 @@ calls; one host was stopped after a login wall. On the two complete host triples
 stock immediate inspection and Patchright each recovered 0/2 pages; delayed stock
 inspection recovered 1/2 (1/3 across all its calls). Both drivers passed the same 20
 local guard tests. The delayed gain occurred on that host's first call and is
-unreplicated; stock Playwright and existing production timing remain unchanged.
+unreplicated. Hearth retained stock Playwright and its immediate inspection start.
 
 The offline extraction set has 129 captures. Two accepted-record failures (Blind's
 saved timeout and TechCrunch missing passages) reproduced on main before these changes;
@@ -79,5 +79,5 @@ a Gutenberg capture is rate-limited. The accepted record was not rewritten.
   real-world cost per recovery for the remaining blocked pages requires
   paired reads with recorded charges. Declared-agent registration and paid-access
   enrollment remain open.
-- No default-on promotion or held-out confirmation followed the missed development
-  gain threshold.
+- The November 20 study obtained held-out confirmation. Recovery remains opt-in.
+  The failed-read latency after the new stop condition has only been measured locally.
