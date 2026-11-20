@@ -33,6 +33,7 @@ from hearth.policy_files import (
     policy_document,
     policy_token,
 )
+from hearth.tool_sets import ToolSet
 
 __all__ = ["HostPolicy", "PolicySettings", "PolicySource"]
 
@@ -195,6 +196,18 @@ class AdBlockingSettings(_Section):
     """
 
     enabled: bool = True
+
+
+class MCPSettings(_Section):
+    """What `hearth mcp` lists (tool_sets.py; docs/DESIGN.md section 8, Tool sets).
+
+    Its own section: a process started before it existed ignores it (AGENTS.md traps). Not
+    part of the policy fingerprint: it changes which tools a session sees, not what may be
+    asked. `hearth mcp --tools` and `HEARTH_MCP__TOOLS` override it per agent configuration.
+    """
+
+    # "all": every tool, as before. "small": evidence, scrape, changes and search only.
+    tools: ToolSet = "all"
 
 
 class ConnectedBrowserSettings(_Section):
@@ -361,6 +374,7 @@ class Settings(BaseSettings):
     evidence_enough: EvidenceEnoughSettings = EvidenceEnoughSettings()
     evidence_early: EvidenceEarlySettings = EvidenceEarlySettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
+    mcp: MCPSettings = MCPSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
