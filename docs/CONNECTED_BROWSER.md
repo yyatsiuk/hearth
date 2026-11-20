@@ -85,8 +85,10 @@ Hearth then reads the same page once through your connected profile. List the sh
 together with a path limit, so only its product pages can be opened with your session:
 
 ```toml
+[connected_check_fallback]
+origins = ["https://shop.example.com"]
+
 [connected_browser]
-visitor_check_fallback_origins = ["https://shop.example.com"]
 allow_mcp = true  # needed only for MCP
 
 [[connected_read_limits]]
@@ -146,7 +148,7 @@ count the login fallback uses, so one ceiling covers both. At the ceiling the pu
 result carries the hourly limit warning and a next-step line. Automatic reads do not
 renew the connection's idle timer.
 
-To switch it off, remove the origin from `visitor_check_fallback_origins`. Setting
+To switch it off, remove the origin from `[connected_check_fallback] origins`. Setting
 `automatic_reads_per_hour = 0` stops every automatic read of that origin, after a login
 wall too. `hearth browser disconnect` or Disconnect in the extension stops all reads
 until you connect again; `--browser public` or MCP `browser="public"` keeps one call
@@ -166,7 +168,7 @@ automatic_reads_per_hour = 30
 
 The entry limits an existing grant. The extension still needs that exact site grant
 and a connected profile. Automatic reads also require the origin in
-`login_fallback_origins` (after a login wall) or `visitor_check_fallback_origins`
+`login_fallback_origins` (after a login wall) or `[connected_check_fallback] origins`
 (after a visitor check). Without either, a public visitor check continues through the
 ordinary recovery ladder. If a connected read itself sees a recognized visitor check,
 Hearth returns `blocked` with empty Markdown.

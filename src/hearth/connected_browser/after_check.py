@@ -2,7 +2,7 @@
 
 The public reader is a separate Chrome with an empty profile. A check a person can pass
 there is often not shown to the person's own Chrome, which carries the site's cookies.
-For an origin in `[connected_browser] visitor_check_fallback_origins`, with a profile
+For an origin in `[connected_check_fallback] origins`, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
 """
@@ -38,7 +38,7 @@ _MARGIN_S = 0.5
 
 def listed_origin(url: str, options: ScrapeOptions, public: Document, settings: Settings) -> str:
     """The origin this result may be read again at, or "" when it does not qualify."""
-    listed = settings.connected_browser.visitor_check_fallback_origins
+    listed = settings.connected_check_fallback.origins
     if (
         not listed
         or public.status != "blocked"

@@ -135,11 +135,11 @@ class ConnectedBrowser:
         return entry is None or entry.permits(url)
 
     def _listed(self, after: After) -> tuple[str, ...]:
-        config = self.gate.settings.connected_browser
+        config = self.gate.settings
         return (
-            config.visitor_check_fallback_origins
+            config.connected_check_fallback.origins
             if after == "check"
-            else config.login_fallback_origins
+            else config.connected_browser.login_fallback_origins
         )
 
     def _permitted_origin(self, read: _Read, url: str) -> bool:

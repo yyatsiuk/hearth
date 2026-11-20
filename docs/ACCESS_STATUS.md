@@ -31,7 +31,7 @@ is enabled or proven to improve every site.
   For automatic login fallback on ordinary single-page scrapes, also add the application
   origin to `connected_browser.login_fallback_origins`. For a read through the profile
   after a visitor check, add a shop origin to
-  `connected_browser.visitor_check_fallback_origins` with a `[[connected_read_limits]]`
+  `connected_check_fallback.origins` with a `[[connected_read_limits]]`
   path limit. Both default lists are empty.
 
 ## Evaluation

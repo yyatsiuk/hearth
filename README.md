@@ -310,7 +310,7 @@ way; later reads of that site carry the pass while the site honours it. `hearth 
 lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
 the details.
 
-For a shop you list in `[connected_browser] visitor_check_fallback_origins`, with the
+For a shop you list in `[connected_check_fallback] origins`, with the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
 connected and the site granted, an ordinary scrape that meets such a check reads the
 page once more through your own Chrome, which carries the shop's cookies. That read

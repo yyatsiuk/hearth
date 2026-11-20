@@ -1001,7 +1001,7 @@ The reader uses an already granted session for the original URL and leaves the f
 
 The same single-page scrape can also read the original URL once through the profile when
 its public result is `blocked` by a check a person can pass (`engine/checks.PASSABLE_KINDS`)
-on an origin in `connected_browser.visitor_check_fallback_origins`, a separate list. The
+on an origin in `connected_check_fallback.origins`, a separate list in its own table. The
 public reader is a hidden Chrome with an empty profile; the person's Chrome carries the
 site's cookies and is often not shown the check. The step sits in the ladder
 (`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`, which only

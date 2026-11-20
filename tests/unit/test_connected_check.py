@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from hearth.config import ConnectedBrowserSettings, Settings, hearth_home
+from hearth.config import ConnectedCheckFallbackSettings, Settings, hearth_home
 from hearth.connected_browser import quota
 from hearth.connected_browser.after_check import (
     MET_CHECK,
@@ -43,7 +43,7 @@ def checked(kind: str = "waf_generic", url: str = URL, **update: object) -> Docu
 
 def settings(*origins: str, **extra: object) -> Settings:
     return Settings(
-        connected_browser={"visitor_check_fallback_origins": list(origins or (ORIGIN,))},
+        connected_check_fallback={"origins": list(origins or (ORIGIN,))},
         **extra,  # type: ignore[arg-type]
     )
 
@@ -89,7 +89,7 @@ def test_other_results_do_not_qualify(public: Document) -> None:
 def test_only_an_exactly_listed_origin_qualifies(
     configured: tuple[str, ...], url: str, final: str | None
 ) -> None:
-    config = Settings(connected_browser={"visitor_check_fallback_origins": list(configured)})
+    config = Settings(connected_check_fallback={"origins": list(configured)})
     public = checked(url=url, final_url=final or url)
     assert listed_origin(url, ScrapeOptions(), public, config) == ""
 
@@ -125,25 +125,26 @@ def test_options_the_connected_reader_lacks_keep_the_public_result(options: Scra
 @pytest.mark.parametrize("value", [ORIGIN + "/products", "*.example-forum.com", ORIGIN + "/"])
 def test_the_list_takes_exact_origins_only(value: str) -> None:
     with pytest.raises(ValidationError):
-        ConnectedBrowserSettings(visitor_check_fallback_origins=(value,))
+        ConnectedCheckFallbackSettings(origins=(value,))
 
 
-def test_an_unset_list_leaves_the_fingerprint_as_main_computes_it() -> None:
-    # An MCP server started on main computes this hash for the same configuration; any
-    # other value takes the daemon for a foreign one on every call (AGENTS.md traps).
+def test_the_list_and_the_limits_leave_the_fingerprint_as_older_code_computes_it() -> None:
+    # An MCP server started before these tables existed ignores them and computes this hash
+    # whether or not they are set; any other value from the daemon makes it take the daemon
+    # for a foreign one and stop it on every call (AGENTS.md traps).
     assert Settings().policy_hash == MAIN_POLICY_HASH
-    assert "visitor_check_fallback_origins" not in Settings().policy_inputs()["connected_browser"]
-    listed = settings()
-    assert listed.policy_inputs()["connected_browser"]["visitor_check_fallback_origins"] == [ORIGIN]
-    assert listed.policy_hash != MAIN_POLICY_HASH
+    listed = settings(connected_read_limits=[{"origin": ORIGIN, "path_prefixes": ["/products"]}])
+    assert listed.connected_check_fallback.origins == (ORIGIN,)
+    assert listed.policy_hash == MAIN_POLICY_HASH
+    assert not {"connected_check_fallback", "connected_read_limits"} & set(listed.policy_inputs())
 
 
 def test_the_list_loads_from_config_toml() -> None:
     (hearth_home() / "config.toml").write_text(
-        f'[connected_browser]\nvisitor_check_fallback_origins = ["{ORIGIN}"]\n'
+        f'[connected_check_fallback]\norigins = ["{ORIGIN}"]\n'
     )
     config = Settings()
-    assert config.connected_browser.visitor_check_fallback_origins == (ORIGIN,)
+    assert config.connected_check_fallback.origins == (ORIGIN,)
     assert not config.connected_browser.login_fallback_origins
 
 
@@ -240,10 +241,8 @@ async def test_one_hourly_ceiling_covers_login_and_check_reads() -> None:
     # One login-fallback attempt already used the only slot of this origin's hour.
     config = Settings(
         connected_read_limits=[{"origin": ORIGIN, "automatic_reads_per_hour": 1}],
-        connected_browser={
-            "visitor_check_fallback_origins": [ORIGIN],
-            "login_fallback_origins": [ORIGIN],
-        },
+        connected_check_fallback={"origins": [ORIGIN]},
+        connected_browser={"login_fallback_origins": [ORIGIN]},
     )
     assert quota.reserve(hearth_home() / "connected-reads.sqlite3", ORIGIN, 1)
     browser = connected(config)
@@ -263,14 +262,14 @@ async def test_a_zero_ceiling_disables_the_fallback() -> None:
 @pytest.mark.parametrize(
     ("lists", "after"),
     [
-        ({"login_fallback_origins": [ORIGIN]}, "check"),
-        ({"visitor_check_fallback_origins": [ORIGIN]}, "login"),
+        ({"connected_browser": {"login_fallback_origins": [ORIGIN]}}, "check"),
+        ({"connected_check_fallback": {"origins": [ORIGIN]}}, "login"),
     ],
 )
 async def test_each_automatic_read_keeps_to_its_own_list(
-    lists: dict[str, list[str]], after: str
+    lists: dict[str, dict[str, list[str]]], after: str
 ) -> None:
-    browser = connected(Settings(connected_browser=lists))
+    browser = connected(Settings(**lists))  # type: ignore[arg-type]
     result = await browser.scrape(URL, ScrapeOptions(), automatic=True, after=after)  # type: ignore[arg-type]
     assert result.status == "blocked" and browser._commands.empty()
 

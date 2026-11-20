@@ -80,7 +80,7 @@ class Spy:
 def connected_browser(
     monkeypatch: pytest.MonkeyPatch, spy: Spy, *, connect: bool = True
 ) -> ConnectedBrowser:
-    config = Settings(connected_browser={"visitor_check_fallback_origins": [ORIGIN]})
+    config = Settings(connected_check_fallback={"origins": [ORIGIN]})
     browser = ConnectedBrowser(PolicyGate(config))
     if connect:
         browser.connect(Hello(version=1, connected=True, origins=(ORIGIN,)))

@@ -106,8 +106,8 @@ async def test_visitor_check_is_read_through_the_connected_browser(
         # Four automatic attempts an hour: (a) CLI and MCP, the retry after connecting, and
         # (b); (d) meets the ceiling.
         (root / "hearth" / "config.toml").write_text(
-            "[connected_browser]\nallow_mcp = true\n"
-            f'visitor_check_fallback_origins = ["{shop}"]\n\n'
+            "[connected_browser]\nallow_mcp = true\n\n"
+            f'[connected_check_fallback]\norigins = ["{shop}"]\n\n'
             f'[[connected_read_limits]]\norigin = "{shop}"\n'
             'path_prefixes = ["/products"]\nautomatic_reads_per_hour = 4\n'
         )

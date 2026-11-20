@@ -147,7 +147,8 @@ async def test_visitor_check_fallback_only_for_an_ordinary_single_scrape(
     origin = "http://127.0.0.1:17080"
     url = origin + "/products/blue"
     settings = Settings(
-        connected_browser={"allow_mcp": allow_mcp, "visitor_check_fallback_origins": [origin]},
+        connected_browser={"allow_mcp": allow_mcp},
+        connected_check_fallback={"origins": [origin]},
         connected_read_limits=[{"origin": origin, "path_prefixes": ["/products"]}],
         policy_defaults={"allow_private_hosts": True},
     )

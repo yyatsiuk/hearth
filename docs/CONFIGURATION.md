@@ -69,7 +69,9 @@ tools = "all"                # all | small (evidence, scrape, changes, search); 
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
-visitor_check_fallback_origins = []  # exact origins read through the profile after a visitor check
+
+[connected_check_fallback]
+origins = []                 # exact origins read through the profile after a visitor check
 
 # Optional limits on an existing connected site grant, one table per exact origin.
 # [[connected_read_limits]]
@@ -563,9 +565,14 @@ MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by d
 The extension must be installed and granted each exact origin by the browser's user.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
-Add it to `visitor_check_fallback_origins` to allow one signed-in read after the public
-reader meets a visitor check a person can pass; it runs after browser recovery and
-before an archived copy and paid recovery. The two lists are separate grants. For shops,
+Add it to `[connected_check_fallback] origins` to allow one signed-in read after the
+public reader meets a visitor check a person can pass; it runs after browser recovery and
+before an archived copy and paid recovery. The two lists are separate grants.
+`[connected_check_fallback]` and `[[connected_read_limits]]` are outside the policy
+fingerprint, and a process started before they existed ignores them, so setting either
+does not disturb a session that is already open; the daemon applies the change to the next
+read. Set them in `config.toml`: an environment variable of one agent does not reach the
+daemon. For shops,
 add a `[[connected_read_limits]]` table with product path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour
