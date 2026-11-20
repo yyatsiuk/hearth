@@ -118,9 +118,9 @@ After a qualifying check the routes run in this order, each only if the one befo
 not answer:
 
 1. The public reader's own read.
-2. Browser recovery, when `[browser_recovery] enabled = true` (off by default). It needs
-   no person and leaves your session untouched, so it goes first; your session is used
-   only after it fails.
+2. Browser recovery, on by default (`[browser_recovery] enabled = false` turns it off).
+   It needs no person and leaves your session untouched, so it goes first; your session
+   is used only after it fails.
 3. The read through your connected profile.
 4. An open or archived copy (`[recovery]`).
 5. Paid recovery (`[fallback.firecrawl]`, off by default).
