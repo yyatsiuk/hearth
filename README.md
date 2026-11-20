@@ -36,7 +36,8 @@ runs on your own Mac and needs no API keys.
 - **It says when it failed.** A bot check, login wall, rate limit or empty search comes back
   as that, with the evidence and what to try next. A wall is never returned as content.
 - **One daemon serves every session.** Agents working at once share one Chrome, one cache
-  and one pace per site.
+  and one pace per site. Two searches can start together after an idle period. Under
+  sustained demand the default pace is one new search every two seconds.
 
 ```text
 $ hearth scrape https://docs.python.org/3/library/asyncio-task.html
@@ -162,7 +163,7 @@ delimiters that mark it as untrusted.
 | `search` | Searches the web through the local SearXNG and reports the health of every engine. `deep` reads the first results and moves unreadable pages down; `scrape_top` adds passages from the first results. |
 | `batch_search` | Runs one to ten searches at once, each with its own engine health. |
 | `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
-| `map` | Lists a site's URLs from its sitemaps and start page, the asked folder first. |
+| `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |
 | `crawl` | Crawls a site into numbered Markdown files and respects `robots.txt`. Without `include` it stays in the start URL's folder and says how many links outside it were left. |
 | `crawl_status` | Shows the progress or the final index of a crawl that outlived its call. |
 | `library_add` | Mirrors a documentation folder as local Markdown files. |
@@ -332,8 +333,8 @@ or `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
 and your profile connected, an ordinary scrape can then read the page once more through
 your own Chrome. That read
-comes after browser recovery and before an archived copy or paid recovery, loads the
-page as you, and opens one background tab. A listed shop without either entry stays
+comes right after the public read, before browser recovery, an archived copy or paid
+recovery, loads the page as you, and opens one background tab. A listed shop without either entry stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 

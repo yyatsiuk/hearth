@@ -4,18 +4,26 @@ import subprocess
 import sys
 
 
-def loaded(module: str) -> set[str]:
+def loaded(module: str, *unneeded: str) -> set[str]:
+    watch = ("playwright", "hearth.engine.router", *unneeded)
     code = (
-        f"import {module}, sys; "
-        "print(','.join(sorted(m for m in ('playwright', 'hearth.engine.router') "
-        "if m in sys.modules)))"
+        f"import {module}, sys; print(','.join(sorted(m for m in {watch!r} if m in sys.modules)))"
     )
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     return set(filter(None, done.stdout.strip().split(",")))
 
 
 def test_the_command_line_starts_without_the_engine_or_playwright() -> None:
-    assert loaded("hearth.cli") == set()
+    assert (
+        loaded(
+            "hearth.cli",
+            "hearth.library.sync",
+            "hearth.changes.render",
+            "hearth.evidence_client",
+            "hearth.stats",
+        )
+        == set()
+    )
 
 
 def test_the_mcp_server_starts_without_the_engine_or_playwright() -> None:

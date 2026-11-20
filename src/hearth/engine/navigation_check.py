@@ -11,6 +11,7 @@ from hearth.engine.checks import passable
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.models import Document, ScrapeOptions
+from hearth.request_context import map_landing
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +79,10 @@ async def navigate(
             await asyncio.wait((loading, probe), return_when=asyncio.FIRST_COMPLETED)
             if not loading.done() and (found := probe.result()) and reader.failure is None:
                 return found
-        return await loading
+        response = await loading
+        if response is not None and reader.raw is None and (report := map_landing.get()):
+            report(url, response.url)
+        return response
     finally:
         loading.cancel()
         if probe is not None:

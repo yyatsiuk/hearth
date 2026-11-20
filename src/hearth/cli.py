@@ -16,7 +16,6 @@ from pydantic import TypeAdapter, ValidationError
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport
-from hearth.changes.render import render_changes
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -40,13 +39,9 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.document_output import validate_offset
-from hearth.evidence_client import answer, answer_pages
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
-from hearth.library.sync import plan as plan_sync
-from hearth.library.sync import record as record_sync
-from hearth.library.sync import render_plan
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
@@ -76,7 +71,6 @@ from hearth.output import (
     save_section,
 )
 from hearth.policy_files import PolicyError
-from hearth.stats import collect_stats, render_stats
 from hearth.tool_sets import ToolSet
 
 app = typer.Typer(
@@ -342,6 +336,8 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
     ] = None,
 ) -> None:
     """Answer a question from the web: the passages that bear on it, with their sources."""
+    from hearth.evidence_client import answer, answer_pages  # noqa: PLC0415
+
     if url and len(url) > 5:
         raise typer.BadParameter("At most five --url values", param_hint="--url")
 
@@ -453,6 +449,8 @@ def changes(
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Releases since a date with their release notes, from the registry and GitHub."""
+    from hearth.changes.render import render_changes  # noqa: PLC0415
+
     request = _guard(
         lambda: ChangesRequest(
             cwd=str(Path.cwd()),
@@ -575,9 +573,11 @@ def library_sync(
     dry_run: bool = False,
 ) -> None:
     """Mirror docs for the project's direct dependencies at their locked versions."""
+    from hearth.library import sync  # noqa: PLC0415 - registry client only for library sync
+
     settings = _guard(Settings)
-    plans = _guard(lambda: asyncio.run(plan_sync(project, settings)))
-    typer.echo(render_plan(plans, project))
+    plans = _guard(lambda: asyncio.run(sync.plan(project, settings)))
+    typer.echo(sync.render_plan(plans, project))
     if dry_run:
         return
     chosen = []
@@ -590,7 +590,7 @@ def library_sync(
                 break
             # A missing version slug leaves an empty generation; drop it and try the next root.
             remove_mirror(paths().library, url)
-    record_sync(paths().library, project, chosen)
+    sync.record(paths().library, project, chosen)
     live = _guard(lambda: maintain(paths().library, settings.library))
     typer.echo(render_mirrors(live, paths().library, settings.library.max_bytes))
 
@@ -742,6 +742,8 @@ def doctor(
 @app.command()
 def stats(days: Annotated[int, typer.Option(min=1)] = 7) -> None:
     """Summarise recent requests from the rotated daemon logs."""
+    from hearth.stats import collect_stats, render_stats  # noqa: PLC0415
+
     typer.echo(_guard(lambda: render_stats(asyncio.run(collect_stats(days=days)))))
 
 

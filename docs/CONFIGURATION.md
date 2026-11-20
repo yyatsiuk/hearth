@@ -126,7 +126,7 @@ monthly_credit_cap = 200
 [search]
 searxng_url = "http://127.0.0.1:8081"
 timeout_s = 15.0
-min_interval_s = 2.0
+min_interval_s = 2.0         # seconds to replenish one of two search starts
 straggler_wait_s = 2.5        # an engine silent this long is given up once most have answered
 cjk_engines = ""              # empty: CJK queries use the default engines
 
@@ -406,6 +406,11 @@ every hop. A robots 4xx response permits crawling; 5xx or a transport failure pr
 and appears as an error entry. Wildcards, `$` anchors, longest match and allow-on-tie are
 supported. `Crawl-delay` sets a pacing floor for crawl and batch jobs.
 
+During a map, robots.txt and sitemap requests to hosts without a rule skip the built-in
+interval and jitter. They share at most two slots. Setting `default_min_interval_s` or
+`default_jitter_s` explicitly under `[policy_defaults]` applies that value to discovery
+files too. Host rules, page requests and redirects retain their usual pacing.
+
 Crawl and batch share an adaptive throttle in the daemon: two concurrent requests and
 0.5 s between starts per host at first, rising after stable ten-response windows to four
 requests and 0.25 s. HTTP 429 or 503, blocked responses, timeouts or a median latency rise
@@ -436,9 +441,10 @@ Japanese or Korean script to a different set (for example the Chinese engines `q
 `360search`, which are configured but off).
 
 `batch_search` accepts 1–10 queries with shared options and returns results in input order.
-Single and batch calls share at most two backend requests in flight and `min_interval_s`
-between query starts. A batch has a 110-second deadline: finished results are kept and
-unfinished queries report a timeout. Rendered batch output is capped at 60,000 characters.
+Single and batch calls share two search slots. After an idle period two searches can start
+together. One more start becomes available every `min_interval_s` seconds, up to two.
+A batch has a 110-second deadline. Finished results are kept and unfinished queries
+report a timeout. Rendered batch output is capped at 60,000 characters.
 `scrape_top` (`--scrape` in the CLI) reads the first results with the normal reader.
 
 Which engines answer depends on the network: an engine that serves one connection can
@@ -593,7 +599,7 @@ Signed-in reads bypass the page cache. Add an exact origin to
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
 a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
-signed-in read after browser recovery and before an archived copy and paid recovery.
+signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
 `[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next

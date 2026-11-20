@@ -175,10 +175,13 @@ After a qualifying check the routes run in this order, each only if the one befo
 not answer:
 
 1. The public reader's own read.
-2. Browser recovery, on by default (`[browser_recovery] enabled = false` turns it off).
-   It needs no person and leaves your session untouched, so it goes first; your session
-   is used only after it fails.
-3. The read through your connected profile.
+2. The read through your connected profile, when the site is listed, the profile is
+   connected and the site is granted. You listed the site because the public readers fail
+   on it, and on the first real shop measured (Amazon, 2026-11-20) trying browser recovery
+   first cost about seven seconds of every read and never got through.
+3. Browser recovery, on by default (`[browser_recovery] enabled = false` turns it off),
+   when your profile did not answer: not connected, not granted, the hourly ceiling, or a
+   check shown to your Chrome too.
 4. An open or archived copy (`[recovery]`).
 5. Paid recovery (`[fallback.firecrawl]`, off by default).
 

@@ -222,7 +222,7 @@ progress for a page waits for the pages numbered before it.
 
 ### Map and sitemaps
 
-`map` reads the start page (its links), then the site's sitemaps (`sitemaps.py`), and lists
+`map` reads the start page for its links alongside the site's sitemaps (`sitemaps.py`), and lists
 the URLs under the asked directory first (`/3/index.html` asks for `/3/`; when the start
 page redirects inside it, as prometheus.io's `/docs/` does, the asked directory stays; when
 it redirects elsewhere, the rule in Crawl scope above picks the folder where it landed).
@@ -258,7 +258,7 @@ compressed; every other encoding is still refused, and robots.txt and pages stil
 | Time, one sitemap | 30 s | A slow sitemap must not take the others' time |
 | Sitemap files a map reads, 404s included | 50 | redis.io's index names 26, Kubernetes' 17 |
 | Time, all discovery | 45 s | The client gives a map call 130 s; the start page read takes up to 30 |
-| Sitemaps read at once | 2 | Host admission still decides; with the 1 s default spacing this helps when one sitemap is slow (Django's English sitemap took 11 s) |
+| Sitemaps read at once | 2 | Host admission still decides. Overlap helps when one sitemap is slow (Django's English sitemap took 11 s) |
 | Directories probed (steps 2 and 3) | 3 | The asked path's own and two parents |
 | Sphinx inventory, decompressed | 16 MB | docs.python.org's is 1.4 MB |
 
@@ -326,9 +326,8 @@ After a browser read, the HTTP-first background comparison (section 5) asks the 
 over plain HTTP, and while a host is untrusted that takes one more slot per page hop. A
 fresh `HEARTH_HOME` adds the daemon's and Chrome's start (about 2.5 s).
 
-Discovery's first step (robots.txt and the site's own sitemaps) needs only the site and the
-asked directory, so it now starts beside the page read instead of after it, once the gate
-has let the page's own first request to the host start (`PolicyGate.starts`). A page
+The November 19 implementation started robots.txt and the root sitemaps once the gate
+admitted the first request for the page. A page
 answered with no request to the host (from the cache or a site API) is read first, as
 before. When the page lands on another site or outside the asked directory, that work is
 dropped and discovery starts again from where it landed. The early step does not follow
@@ -358,6 +357,21 @@ page, and following it to pydantic.dev took a slot there too. Not waiting more t
 for the page's first request was slower again on pydantic in a fresh home (7.45 → 8.49 s).
 A map's wait between requests is the host pacing policy. It was not changed here, so warm
 maps are not faster.
+
+**Map scheduling, November 20.** Once Chrome has followed the start page's redirects and
+reached DOMContentLoaded, discovery starts on the landed host. Directory sitemaps and the
+Sphinx inventory can finish during the page's usual settling, scroll and extraction.
+A redirect on the page's path therefore keeps its ordinary pacing without queuing behind
+the map's robots.txt. If the final document URL changes again, the provisional discovery
+is discarded. A cache, adapter or other read without a browser landing starts discovery
+when its document returns. The complete page still contributes links. Even a documentation
+page listed in a substantial sitemap can add an unlisted link on scroll.
+
+On November 20 the full start page added 212 URLs across 17 of 21 readable sites.
+Starting discovery at landing saved a median 0.23 s per readable pair against the same
+pacing with the old scheduling (one fresh-cache CLI call per arm and site). All 21 URL
+lists matched main in order. A local page with twelve sitemap-listed siblings added a
+link only on scroll. Skipping the pass would have lost it.
 
 ### Commercial fallback
 
@@ -1011,8 +1025,11 @@ on an origin in `connected_check_fallback.origins`, a separate list in its own t
 public reader is a hidden Chrome with an empty profile; the person's Chrome carries the
 site's cookies and is often not shown the check. The step sits in the ladder
 (`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`, which only
-the daemon's ordinary scrape sets): after browser recovery, which needs no person and
-leaves the session untouched, and before an open or archived copy and paid recovery. A
+the daemon's ordinary scrape sets): right after the public read and before browser
+recovery, an open or archived copy and paid recovery. The person listed the site because
+the public readers fail on it; with recovery first, each Amazon read spent about 7 s in an
+attempt that never got through (2026-11-20). A profile that does not answer leaves the
+ladder as it is for an unlisted site. A
 connected reading is never cached; the public block is cached as before, so a repeat
 within its lifetime can use the profile. This step requires a matching
 `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one, the
@@ -2310,6 +2327,13 @@ sub-resources (scripts, styles and images) do not acquire scheduler slots: they 
 as part of the page, as in a person's browser. Every sub-resource still passes
 `gate.allows()`, including host deny rules; being unpaced never exempts it from policy.
 
+Sites publish robots.txt and sitemaps for machines. During a map, these files can start
+without the built-in interval or jitter, with at most two in flight per unruled host.
+A matching host rule retains its full pacing. An explicitly configured default interval
+or jitter still applies, including a value equal to the built-in default. Cooldowns and
+service floors apply to every start. Pages, redirect destinations, inventories and bulk
+jobs keep their ordinary pacing.
+
 Every process also loads `~/.config/hearth/policy.toml`, independent of `HEARTH_HOME`.
 `HEARTH_POLICY_FILE` can select another machine policy file. It contains only `[[policy]]`
 tables in the same format below. An absent default file means no machine rules; an explicit
@@ -2430,6 +2454,12 @@ note = "Use the dedicated tool for this site."
 - Crawl respects `robots.txt`. A single `scrape` is a user-directed fetch and does not.
 
 ## 8. Interfaces
+
+A forwarding CLI command opens a Unix-socket client and checks the daemon once on a
+successful request. Each retry checks again and presents the client policy fingerprint.
+Evidence, changes, statistics and library sync load their command-specific implementations
+on demand. A running MCP server pays its Python imports once across calls and checks policy
+when it sends a request.
 
 ### MCP tools
 
@@ -2939,10 +2969,21 @@ GitHub releases, never from third-party changelog sites.
   character budget.
 - One daemon-owned client limits searches (and inventory reads) to two in flight; a
   search holds its slot while its per-engine requests run together, so SearXNG sees at
-  most two requests per engine at once. Search starts remain at least
-  `search.min_interval_s` apart (default two seconds), taken once per search, not per
-  engine. The pacing lock is released before waiting for the HTTP responses, and queue
-  time is outside the individual HTTP timeout.
+  most two requests per engine at once. All callers share a bucket holding two search
+  starts. It starts full and refills by one start every `search.min_interval_s` (default
+  two seconds). With both slots available, a burst can start two searches immediately.
+  Sustained demand then admits one more search every interval. A cache hit spends no
+  start. The pacing lock is released before waiting for engine replies, and queue time
+  is outside the individual HTTP timeout.
+- In a paired live run on 40 public questions (20 SimpleQA, 20 news, seed 20261120),
+  each daemon received 12 questions singly, 16 in pairs half a second apart and 12 in
+  triples. Each scene also ran through the search-only endpoint. Evidence median / p90
+  in seconds went from 2.06 / 3.57 to 2.55 / 3.79 singly, 3.95 / 5.43 to 3.08 / 4.93
+  in pairs and 4.45 / 7.07 to 3.67 / 5.49 in triples. Search-only p90 in triples went
+  from 4.83 to 2.84. The default five engines returned 400 answers per arm without a
+  reported failure. At 4,000 characters the gold string appeared for 33 questions on
+  the previous pace and 35 with two starts, with no losses. A later experiment on the
+  same connection stopped on a Swisscows rate limit under the previous pace.
 - Batch search preserves input order and each query's failure/health information.
   Its 110-second deadline retains completed results, marks unfinished queries timed out,
   and cancels their work. Optional scraping shares the engine's browser and host limits.
