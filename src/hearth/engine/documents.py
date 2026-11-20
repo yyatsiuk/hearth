@@ -10,6 +10,7 @@ from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
+from hearth.engine.products import product_reading
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
@@ -133,7 +134,7 @@ def from_snapshot(
         meta |= repository.meta
     if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, nodes)):
         meta["login_evidence"] = evidence
-    return Document(
+    document = Document(
         url=snapshot.url,
         final_url=snapshot.final_url,
         status=verdict.status,
@@ -151,4 +152,26 @@ def from_snapshot(
             removed_blocks=result.removed_blocks,
             warnings=warnings,
         ),
+    )
+    return with_product_facts(document, snapshot) if document.ok else document
+
+
+def with_product_facts(document: Document, snapshot: PageSnapshot) -> Document:
+    if (product := product_reading(snapshot)) is None:
+        return document
+    markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
+    return document.model_copy(
+        update={
+            "markdown": markdown,
+            "stats": document.stats.model_copy(
+                update={
+                    "words": document.stats.words + content_units(product.prefix),
+                    "chars": len(markdown),
+                }
+            ),
+            "meta": {**document.meta, "product_source": product.source},
+            "diagnostics": document.diagnostics.model_copy(
+                update={"warnings": (*document.diagnostics.warnings, *product.warnings)}
+            ),
+        }
     )

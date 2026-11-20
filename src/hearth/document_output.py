@@ -27,6 +27,10 @@ def _delimiters(label: str, token: str | None = None) -> tuple[str, str]:
 
 # A bare token is easy to read past; these two change how the content should be used.
 _WARNING_NOTES = {
+    "product_price_missing": "This product page supplied no identifiable price for the item.",
+    "product_price_mismatch": (
+        "The displayed price and the declared offer differ. Both appear in the product facts."
+    ),
     "possible_paywall": (
         "Paywall likely: only {words:,} words were readable and the page asks for a "
         "subscription or carries paywall markup. Treat this as a teaser, not the full article."

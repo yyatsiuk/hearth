@@ -1438,6 +1438,15 @@ later carries the pass is unchanged: real Chrome that says it is automated.
 
 ### Settle
 
+Chrome normally waits for `DOMContentLoaded` before settling. A deferred script can hold
+that event while a visitor check is already on screen. After 2.5 s of pending navigation,
+the reader can inspect a short page asking for a button interaction. It returns early only
+when an HTTP response and a snapshot confirm a visitor-check form or an interactive
+PerimeterX check. Other pages keep their original navigation deadline. On a local fixture
+with a held deferred script, the original reader returned `error/timeout` in 30.03 s.
+With 0.80 s remaining the HTTP 200 document was interactive and already showed the form.
+The same fixture returned `blocked/waf_generic` in 3.48 s with the observation enabled.
+
 Sample `document.body.innerText.length` immediately after `domcontentloaded`, then every
 250 ms while loading or 100 ms once complete.
 
@@ -1901,6 +1910,36 @@ the browser's (uv `crates`: identical README; flask `src/flask`: 47 words, which
 counts as thin and hands to the browser, which reads the same). The eval cases
 `code-github-folder-flask` and `code-github-folder-uv-crates` pin folders at tags.
 
+### Product pages
+
+A readable product page starts with the facts the shop supplies, a short source line,
+then its ordinary Markdown. The HTML readers use the same extraction. A schema.org
+`Product` or `ProductGroup` must describe the page's main item. Evidence includes a
+`WebPage.mainEntity` reference, the item's URL or a name matching the page heading or
+title. The reader also recognises scoped product microdata and product Open Graph tags.
+Article, review and collection declarations take precedence. A recommended item, an
+embedded review box or a price tag alone does not establish a product page.
+
+The reading includes name, price with any declared currency, availability, seller, brand,
+rating, written reviews, ratings count and description when supplied. A declared offer
+range keeps its bounds. Separate seller or variant offers keep their own prices and
+labels, up to five with an omission count. A displayed current price can supply a missing
+offer price. If it conflicts with a single comparable declared price, the reading shows
+both and warns `product_price_mismatch`. A declared product with no attributable price
+warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
+seller. A shop's structured availability belongs to its offer.
+
+On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
+returned full product pages as well as visitor checks. The Walmart milk's visible price
+was $3.62. Its original Markdown omitted that price while retaining prices for other
+items. The page's own Walmart state identified the canonical item, USD 3.62, its seller
+and separate rating and written-review counts. The Echo Dot's page paired its item ID
+with USD 44.99 and displayed $44.99 alongside a $79.99 list price. Both readings use
+only data already in the document. WooCommerce's Bulbasaur declared GBP 63.00 and
+Adafruit's METRO 328 declared USD 17.5000, matching their displayed £63.00 and $17.50.
+Peak Design's Everyday Backpack declared USD 299.95 in JSON-LD while displaying $223.89
+on sale and $279.95 regular. The reading labels the disagreement.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -2017,6 +2056,24 @@ and Markdown are identical to main's on all 129 cases.
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
 
+Amazon returned HTTP 200 and a generic title with an instruction to continue shopping,
+one visible submit button and a footer. Its 18 words previously counted as an ordinary
+page. On HTTP 200 or 403 a short instruction to press, tap or click to continue, one
+form with a single visible submit control, and a challenge-specific action path or
+verification title establish an interactive `waf_generic` block. A normal redirect,
+consent or landing form needs more than a Continue button to meet this rule. The body of
+a confirmed wall is empty and the reply names `hearth unlock <url>` where available.
+All 105 pre-existing stored browser snapshots kept their status and block kind when
+replayed. The seven protected and four wall evals also kept their original verdicts.
+
+A blocked read enters the existing recovery ladder. In the fake-provider CLI test an
+eligible button check reached Firecrawl, returned labelled Markdown and accounted for
+one simulated credit. An opt-out read returned the block. A provider echo of the same
+short challenge remains blocked. Unlock runs its two verification reads with browser
+recovery, browser HTTP recovery and paid fallback disabled. A real-Chrome loopback
+fixture verified that a person's simulated click stored a pass and a later ordinary
+read returned the protected content.
+
 | Status | Kinds | What the caller is told |
 |---|---|---|
 | `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
@@ -2086,6 +2143,9 @@ reads that stopped at the time limit (`pdf_time_limit`), since a later read may 
 ## 6. Adapters
 
 An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
+
+Shop pages use the HTML reader in section 5. Its Amazon and Walmart fields come from
+the product document already served to the ordinary reader.
 
 | Site | Endpoint | Output |
 |---|---|---|

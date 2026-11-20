@@ -8,7 +8,7 @@ from hearth.engine.adapters.common import _Fragment
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
 from hearth.engine.detect import Verdict, detect, standalone_verification
 from hearth.engine.direct import PUBLIC_HTML_CAP, RawResource
-from hearth.engine.documents import stats
+from hearth.engine.documents import stats, with_product_facts
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
@@ -294,17 +294,6 @@ def read_html(raw: RawResource, options: ScrapeOptions) -> Document | None:  # n
     return _document(raw, options, nodes, body, title)
 
 
-def _dates(raw: RawResource) -> dict[str, str]:
-    """The page's dates as the other HTML readers find them; this parser drops <script>,
-    and JSON-LD is the most trusted source (a Medium page's meta tag names its last edit
-    as the publication date)."""
-    try:
-        snapshot = layout_free_snapshot(raw)
-    except ValueError:  # unparsable or too large for the layout-free reader
-        return {}
-    return page_dates(snapshot.root, raw.headers, raw.fetched_at, (raw.url, raw.final_url)).meta()
-
-
 def _document(
     raw: RawResource,
     options: ScrapeOptions,
@@ -324,13 +313,22 @@ def _document(
             and url.startswith(("http://", "https://"))
         )
     )
-    meta = {"html_source": "http", **_dates(raw)}
+    # The fragment parser drops scripts; the layout-free snapshot retains JSON-LD.
+    meta = {"html_source": "http"}
+    try:
+        snapshot = layout_free_snapshot(raw)
+    except ValueError:  # Too large or unparsable for the layout-free reader.
+        snapshot = None
+    if snapshot:
+        meta.update(
+            page_dates(snapshot.root, raw.headers, raw.fetched_at, (raw.url, raw.final_url)).meta()
+        )
     for n in nodes:
         if n.tag == "meta" and n.attrs.get("name", "").lower() in {"author", "description"}:
             meta.setdefault(n.attrs["name"].lower(), n.attrs.get("content", ""))
         if n.tag == "html" and n.attrs.get("lang"):
             meta["lang"] = n.attrs["lang"]
-    return Document(
+    document = Document(
         url=raw.url,
         final_url=raw.final_url,
         status="ok",
@@ -343,3 +341,4 @@ def _document(
         stats=stats(markdown, links),
         fetched_at=raw.fetched_at,
     )
+    return with_product_facts(document, snapshot) if snapshot else document
