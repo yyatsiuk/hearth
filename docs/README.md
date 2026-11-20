@@ -1,6 +1,6 @@
 # hearth documentation
 
-Start with the [README](../README.md): install, connect an agent, what hearth reads, the
+Start with the [one-command install](../README.md#quick-start) and the [agent connection instructions](../README.md#connect-an-agent). The README also covers what hearth reads, the
 tools and how well it works. The pages here go further.
 
 | Page | What it covers |

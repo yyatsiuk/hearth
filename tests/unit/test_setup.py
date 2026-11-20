@@ -1,0 +1,134 @@
+"""The installed and editable CLI use the same plan, without invoking Docker in tests."""
+
+from pathlib import Path
+
+import pytest
+
+from hearth import doctor, setup
+from hearth.doctor import Check
+from hearth.setup_files import apply_plan, plan_search
+
+
+def test_plan_and_upgrade_preserve_port_config_and_secret(tmp_path: Path) -> None:
+    home = tmp_path / "hearth"
+    first = plan_search(home, "19321", None)
+    assert not home.exists()
+    assert first.port == 19321
+    assert first.project != plan_search(tmp_path / "other", "19321", None).project
+    assert first.directory == home / "search"
+    apply_plan(first)
+    config = home / "config.toml"
+    assert config.read_text() == '[search]\nsearxng_url = "http://127.0.0.1:19321"\n'
+    env = first.directory / ".env"
+    assert env.stat().st_mode & 0o777 == 0o600
+    settings = first.directory / "searxng/settings.yml"
+    compose = first.directory / "compose.yaml"
+    watched = (env, config, settings, compose)
+    before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in watched]
+    again = plan_search(home, None, None)
+    assert again.port == first.port
+    assert not again.changes
+    apply_plan(again)
+    assert before == [(f.read_bytes(), f.stat().st_mtime_ns) for f in watched]
+
+    settings.write_text("# earlier release\n")
+    upgrade = plan_search(home, None, None)
+    assert upgrade.changes == (f"Refresh {settings}",)
+    apply_plan(upgrade)
+    assert settings.read_bytes() == before[2][0]
+    for i in (0, 1, 3):
+        assert (watched[i].read_bytes(), watched[i].stat().st_mtime_ns) == before[i]
+
+
+def test_mismatches_do_not_overwrite_existing_settings(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text('[browser]\nmode = "headless"\n')
+    with pytest.raises(ValueError, match=r"search\.searxng_url"):
+        plan_search(tmp_path, "19321", "http://127.0.0.1:19321")
+    assert config.read_text() == '[browser]\nmode = "headless"\n'
+    apply_plan(plan_search(tmp_path, None, None))
+    with pytest.raises(ValueError, match=r"\.env"):
+        plan_search(tmp_path, "19321", None)
+    with pytest.raises(ValueError, match="HEARTH_SEARCH__SEARXNG_URL"):
+        plan_search(tmp_path, None, "http://127.0.0.1:19321")
+
+
+@pytest.mark.parametrize("port", ["0", "-1", "65536", "abc"])
+def test_bad_port_has_a_remedy(tmp_path: Path, port: str) -> None:
+    home = tmp_path / "hearth"
+    with pytest.raises(ValueError, match="1 to 65535"):
+        plan_search(home, port, None)
+    assert not home.exists()
+
+
+def test_dry_run_describes_files_and_side_effects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "uncreated"
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    monkeypatch.setenv("HEARTH_SEARXNG_PORT", "19321")
+    monkeypatch.setattr(setup, "docker_problem", lambda: pytest.fail("ran a subprocess"))
+    lines: list[str] = []
+    assert setup.run_setup(dry_run=True, quick=False, emit=lines.append) == 0
+    output = "\n".join(lines)
+    for detail in (
+        "Chrome",
+        "Docker",
+        str(home / "config.toml"),
+        str(home / "search/.env"),
+        str(home / "search/compose.yaml"),
+        str(home / "search/searxng/settings.yml"),
+        "docker compose",
+        "hearth doctor",
+        "claude mcp add",
+        "codex mcp add",
+    ):
+        assert detail in output
+    assert not home.exists()
+
+
+def test_without_docker_only_search_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "reader"))
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None)
+    monkeypatch.setattr(setup, "check_chrome", lambda: None)
+
+    class NoBackend:
+        async def __aenter__(self) -> "NoBackend":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            pass
+
+        async def search_engines(self) -> tuple[str, ...]:
+            raise OSError("connection refused")
+
+    async def local_checks(settings: object) -> tuple[list[Check], bool]:
+        return [], True
+
+    async def read() -> Check:
+        return Check(name="Scrape canary", passed=True, detail="ok")
+
+    monkeypatch.setattr(doctor, "ServiceClient", NoBackend)
+    monkeypatch.setattr(doctor, "_local_checks", local_checks)
+    monkeypatch.setattr(doctor, "_scrape_canary", read)
+    lines: list[str] = []
+    assert setup.run_setup(dry_run=False, quick=False, emit=lines.append) == 0
+    assert not (tmp_path / "reader/search").exists()
+    output = "\n".join(lines)
+    assert "Search unavailable" in output and "Install Docker with Compose" in output
+    assert "PASS Scrape canary" in output
+    assert "codex mcp add" in lines[-1]
+    assert "claude mcp add" in lines[-2]
+
+
+def test_search_assets_stay_under_home(tmp_path: Path) -> None:
+    directory = tmp_path / "search"
+    other = tmp_path / "other"
+    directory.mkdir()
+    other.mkdir()
+    (directory / "searxng").symlink_to(other, target_is_directory=True)
+    with pytest.raises(ValueError, match="regular file under HEARTH_HOME"):
+        plan_search(tmp_path, None, None)
+    assert not list(other.iterdir())

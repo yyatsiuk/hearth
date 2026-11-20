@@ -2429,6 +2429,8 @@ note = "Use the dedicated tool for this site."
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
+| `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
@@ -3700,7 +3702,22 @@ The measured live p90 rose by 0.970 s. All 438 daemon checks found zero tracked
 tasks still ending one second after the reply. The experiment did not establish a tail
 improvement. The first result keeps its existing wait to the deadline.
 
-### Mac installation
+### Installation
+
+`uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.
+The wheel contains both Compose inputs. The CLI copies them to `$HEARTH_HOME/search`, writes
+a private secret once, and uses a Compose project derived from that directory. The digest
+of the engine settings is a service label: Compose recreates the container when its
+bind-mounted settings change, including on a retry after an interrupted upgrade.
+Setup checks Chrome before provisioning search, waits for container health and runs doctor.
+Without Docker or Compose it checks the reader and reports the missing local search service.
+Agent registration is a command printed for the person to run. Linux setup is experimental:
+the browser is headless. Scanned-PDF OCR and the interactive `hearth unlock` window require
+macOS. macOS is the tested installation path.
+The daemon socket remains scoped to the package directory, and the running build is checked
+against the installed Python files before a client reuses it.
+
+#### Development checkout
 
 `scripts/setup-mac.sh` checks uv, Docker and Chrome, installs the locked Python 3.12
 environment, creates a private ignored `.env` secret when absent, and starts a

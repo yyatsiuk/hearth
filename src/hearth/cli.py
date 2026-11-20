@@ -706,12 +706,35 @@ def daemon_logs(lines: Annotated[int, typer.Option(min=1)] = 20) -> None:
 
 
 @app.command()
-def doctor() -> None:
+def setup(
+    dry_run: Annotated[bool, typer.Option(help="Print the plan without making changes.")] = False,
+    quick: Annotated[bool, typer.Option(help="Skip live per-engine doctor queries.")] = False,
+) -> None:
+    """Prepare the reader and optional local search, then print agent registration commands."""
+    from hearth.setup import run_setup  # noqa: PLC0415
+
+    def run() -> int:
+        try:
+            return run_setup(dry_run=dry_run, quick=quick, emit=typer.echo)
+        except OSError as exc:
+            raise ValueError(
+                f"{exc}. Check HEARTH_HOME paths and write permissions, then retry."
+            ) from exc
+
+    raise typer.Exit(_guard(run))
+
+
+@app.command()
+def doctor(
+    quick: Annotated[
+        bool, typer.Option(help="Check the engine list without sending queries.")
+    ] = False,
+) -> None:
     """Check Chrome, daemon, cache, PDF OCR, and individually paced search canaries."""
     # Imported here: the doctor loads Playwright, which no other command needs at start.
     from hearth.doctor import diagnose, render_doctor  # noqa: PLC0415
 
-    report = _guard(lambda: asyncio.run(diagnose()))
+    report = _guard(lambda: asyncio.run(diagnose(quick=quick)))
     typer.echo(render_doctor(report))
     raise typer.Exit(report.exit_code)
 

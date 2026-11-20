@@ -5,6 +5,19 @@ what the tool of the same name does for an agent. `hearth --help` and
 `hearth <command> --help` list every option. Quote a URL that holds `?` or `&`, since the
 shell treats those characters itself.
 
+## Install and update
+
+```bash
+uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup
+uv tool upgrade hearth && hearth setup   # later, to apply an update
+```
+
+The Git install needs read access while the repository is private. Setup checks the reader,
+starts search if Docker is available, and prints the registration commands for your agent.
+Use `hearth setup --dry-run` to see the files and commands. Use `hearth setup --quick` to
+check the search service without querying upstream engines. See the
+[requirements and troubleshooting](../README.md#requirements).
+
 ## Read
 
 ```bash

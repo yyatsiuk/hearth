@@ -414,8 +414,15 @@ and end if the daemon stops.
 
 ## Search
 
-Search goes to a local SearXNG container (`compose.yaml`, settings in
-`searxng/settings.yml`). Every response lists the engines asked and the reasons any
+`hearth setup` copies the packaged `compose.yaml` and `searxng/settings.yml` into
+`$HEARTH_HOME/search/` (by default `~/.hearth/search/`). Setup owns these two copies and
+refreshes them from the installed version. Its private `.env` stores the service secret and
+`HEARTH_SEARXNG_PORT`, initially 8081 unless selected in the environment. Only loopback
+is published. Setup creates a new `config.toml` for an alternate port and preserves existing
+configurations. Use `hearth setup --dry-run` to see the project name and paths.
+The development script uses the checkout’s files instead.
+
+Search goes to this local SearXNG container. Every response lists the engines asked and the reasons any
 failed; a search with at least half its engines failing carries a visible warning. Results
 are canonicalised, deduplicated and sorted by score. `site` restrictions are enforced by
 hearth as well as passed to the engines, because some engines ignore them. Queries use the
@@ -445,7 +452,7 @@ still be found. `searxng/settings.yml` records the measurement behind the list.
 
 Brave is configured but off. It has its own index, but from the connection the list was
 measured on its public site answered one query and refused the next, so it spent nearly all
-its time suspended. Enable it in `searxng/settings.yml` if `hearth doctor` shows it answering
+its time suspended. In a development checkout you can enable it in `searxng/settings.yml` if `hearth doctor` shows it answering
 on your network. Brave's paid Search API (SearXNG's `braveapi` engine, with a key) is the
 dependable way to add its index.
 

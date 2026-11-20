@@ -1,0 +1,163 @@
+"""Plan and materialise the private Compose project from installed package data."""
+
+import fcntl
+import hashlib
+import os
+import re
+import secrets
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from importlib.resources import files
+from pathlib import Path
+
+from hearth.config import SearchSettings
+from hearth.policy_files import policy_document
+
+_DEFAULT_PORT = 8081
+
+
+@dataclass(frozen=True)
+class Asset:
+    path: Path
+    content: bytes
+    action: str
+
+
+@dataclass(frozen=True)
+class SearchPlan:
+    directory: Path
+    project: str
+    port: int
+    assets: tuple[Asset, ...]
+    create_env: bool
+    create_config: bool
+
+    @property
+    def config(self) -> Path:
+        return self.directory.parent / "config.toml"
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    @property
+    def changes(self) -> tuple[str, ...]:
+        lines = []
+        if self.create_config:
+            lines.append(f"Create {self.config}")
+        if self.create_env:
+            lines.append(f"Create {self.directory / '.env'} (private secret and port)")
+        lines.extend(f"{a.action} {a.path}" for a in self.assets if a.action != "Keep")
+        return tuple(lines)
+
+
+def _port(value: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+        raise ValueError("Set HEARTH_SEARXNG_PORT to an integer from 1 to 65535.")
+    return int(value)
+
+
+def _managed_file(path: Path) -> None:
+    if path.resolve() != path or (path.exists() and not path.is_file()):
+        raise ValueError(f"Move {path} aside so setup can create a regular file under HEARTH_HOME.")
+
+
+def _saved_port(path: Path) -> int | None:
+    _managed_file(path)
+    if not path.exists():
+        return None
+    if path.stat().st_mode & 0o077:
+        raise ValueError(f"Run chmod 600 on {path} to keep the search secret private, then rerun.")
+    lines = path.read_bytes().splitlines()
+    ports = [
+        line.removeprefix(b"HEARTH_SEARXNG_PORT=")
+        for line in lines
+        if line.startswith(b"HEARTH_SEARXNG_PORT=")
+    ]
+    keys = [line for line in lines if line.startswith(b"SEARXNG_SECRET=")]
+    if len(keys) != 1 or not re.fullmatch(rb"SEARXNG_SECRET=[0-9a-fA-F]{64}", keys[0]):
+        raise ValueError(f"Restore the private 64-hex-digit SEARXNG_SECRET in {path} and rerun.")
+    if len(ports) != 1:
+        raise ValueError(f"Set HEARTH_SEARXNG_PORT once in {path} and rerun.")
+    return _port(ports[0].decode("ascii", errors="replace"))
+
+
+def _asset(directory: Path, name: str) -> Asset:
+    content = files("hearth").joinpath("setup_data", *name.split("/")).read_bytes()
+    path = directory / name
+    _managed_file(path)
+    if not path.exists():
+        return Asset(path, content, "Create")
+    return Asset(path, content, "Keep" if path.read_bytes() == content else "Refresh")
+
+
+def plan_search(home: Path, requested_port: str | None, env_url: str | None) -> SearchPlan:
+    """Read only. Check the on-disk endpoint even when the caller's env masks it."""
+    directory = home.resolve() / "search"
+    env = directory / ".env"
+    saved = _saved_port(env)
+    port = _port(requested_port) if requested_port is not None else saved or _DEFAULT_PORT
+    if saved is not None and saved != port:
+        raise ValueError(f"HEARTH_SEARXNG_PORT differs from {env}. Unset it or update that file.")
+    expected = f"http://127.0.0.1:{port}"
+    if env_url is not None and env_url.rstrip("/") != expected:
+        raise ValueError(f"Unset HEARTH_SEARCH__SEARXNG_URL or set it to {expected}.")
+    config = home / "config.toml"
+    if config.exists():
+        data, _, _ = policy_document(config, "home", required=True)
+        current = SearchSettings.model_validate(data.get("search", {})).searxng_url
+        if current.rstrip("/") != expected:
+            raise ValueError(f"Set search.searxng_url to {expected} in {config} and rerun setup.")
+    assets = tuple(_asset(directory, name) for name in ("compose.yaml", "searxng/settings.yml"))
+    project = "hearth-" + hashlib.sha256(os.fsencode(directory)).hexdigest()[:12]
+    return SearchPlan(
+        directory,
+        project,
+        port,
+        assets,
+        saved is None,
+        not config.exists() and port != _DEFAULT_PORT,
+    )
+
+
+@contextmanager
+def setup_lock(directory: Path) -> Iterator[None]:
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    # Serialise plan, writes and Compose under this home; closing releases the lock.
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _write(path: Path, data: bytes, *, replace: bool = False) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # The secret is never briefly world-readable; partial files do not survive a retry.
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            output.write(data)
+            if path.suffix in {".yaml", ".yml"}:
+                # The container reads this bind mount as its own unprivileged user.
+                os.fchmod(output.fileno(), 0o644)
+        if replace:
+            Path(temporary).replace(path)
+        else:
+            os.link(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def apply_plan(plan: SearchPlan) -> None:
+    if plan.create_env:
+        private = f"SEARXNG_SECRET={secrets.token_hex(32)}\nHEARTH_SEARXNG_PORT={plan.port}\n"
+        _write(plan.directory / ".env", private.encode())
+    if plan.create_config:
+        _write(plan.config, f'[search]\nsearxng_url = "{plan.url}"\n'.encode())
+    for asset in plan.assets:
+        if asset.action != "Keep":
+            _write(asset.path, asset.content, replace=asset.action == "Refresh")
