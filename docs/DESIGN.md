@@ -1567,6 +1567,21 @@ skips steps 3 to 6.
    2026-11-17, one per site: 22 still served the article, and on those precision went
    from 63.3% to 69.6% with recall unchanged at 98.5%. On hearth's own 129 cases no
    score changed and 11 pages lost only such lists.
+   On any page, a side list goes too (`engine/side_lists.py`): a block outside the text
+   column (the deepest element holding 55% of the page's text) whose box lies wholly to
+   its left or right, whose text is more than 60% link text, and whose links go to three or
+   more other pages of the same site with four or more words each on average (titles, not
+   labels). A Blind thread (`forum-blind-sd-tips`, 2026-11-19) kept "Most Read" and "Hot
+   in Software Engineering", six cards each, every card one link to another thread: their
+   column (600 of 2,540 pixels at x=1,892) carries no landmark, hint or fixed position and
+   is a little too wide and too far left for step 3's narrow edge column, and the page is
+   a forum, which step 4 leaves alone. After: 1,111 words to 998, every needle kept, both
+   lists gone. Kept on purpose: anything inside the text column, short labels beside it
+   (crates.io's category tags, which a first version without the word rule removed), links
+   to other sites. On the 129 eval captures no Markdown changed; on 328 stored snapshots
+   (the eval captures and the article-comparison sets) three changed, each losing only a
+   list of other stories beside the article: IGN's "Recommends", CBS News's "CBS News
+   24/7", IndieWire's "Must Read".
 5. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
