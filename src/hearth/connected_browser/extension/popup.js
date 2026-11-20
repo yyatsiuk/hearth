@@ -8,7 +8,9 @@ async function draw() {
   const state = await message('status');
   const count = state.origins.length;
   let status;
-  if (state.connected) {
+  if (state.resuming) {
+    status = 'Waiting for Hearth to reconnect. Click Disconnect to stop.';
+  } else if (state.connected) {
     status = count ? `Connected. ${count} ${count === 1 ? 'site' : 'sites'} allowed.`
       : 'Connected. No site allowed yet. Allow or add a site below.';
   } else {
@@ -19,8 +21,8 @@ async function draw() {
   element('auto-connect').checked = state.connectOnStartup;
   element('auto-connect').disabled = false;
   if (state.connectionError) element('notice').textContent = state.connectionError;
-  element('connect').hidden = state.connected;
-  element('disconnect').hidden = !state.connected;
+  element('connect').hidden = state.connected || state.resuming;
+  element('disconnect').hidden = !state.connected && !state.resuming;
   element('sites').replaceChildren(...state.origins.map(origin => siteButton(origin, 'Remove', 'revoke')));
   const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
   element('configured').hidden = !suggestions.length;

@@ -60,7 +60,7 @@ async def relay(socket: Path) -> None:
     try:
         hello = await read_frame(reader)
         try:
-            Hello.model_validate_json(hello)
+            greeting = Hello.model_validate_json(hello)
         except ValidationError:
             await asyncio.to_thread(_write_frame, json.dumps({"type": "update_required"}).encode())
             raise ValueError("Browser protocol mismatch; update the extension") from None
@@ -70,7 +70,12 @@ async def relay(socket: Path) -> None:
             trust_env=False,
             timeout=125,
         ) as client:
-            response = await client.post("/v1/browser/connect", content=hello)
+            response = await client.post(
+                "/v1/browser/connect", content=hello, headers={"X-Hearth-Resumable": "1"}
+            )
+            if greeting.resume and response.status_code in {400, 410}:
+                await asyncio.to_thread(_write_frame, b'{"type":"disconnect","reason":"ended"}')
+                return
             response.raise_for_status()
             client.headers["X-Hearth-Browser"] = response.json()["session"]
             tasks = [

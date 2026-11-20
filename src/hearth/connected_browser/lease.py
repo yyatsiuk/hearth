@@ -1,0 +1,51 @@
+"""Install-scoped proof of an unexpired connection. No origins or page data on disk."""
+
+import hashlib
+import hmac
+import os
+import tempfile
+import time
+from pathlib import Path
+
+from hearth.daemon.paths import paths
+
+
+class Ended(ValueError):
+    """The previous connection is no longer eligible to resume."""
+
+
+def _file() -> Path:
+    return paths().lock.with_suffix(".browser-lease")
+
+
+def remember(token: str) -> float:
+    path = _file()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            output.write(hashlib.sha256(token.encode()).digest())
+        Path(name).replace(path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+    return path.stat().st_mtime
+
+
+def renew() -> float:
+    path = _file()
+    os.utime(path, follow_symlinks=False)
+    return path.stat().st_mtime
+
+
+def recover(token: str, idle_s: float) -> float | None:
+    try:
+        with os.fdopen(os.open(_file(), os.O_RDONLY | os.O_NOFOLLOW), "rb") as record:
+            last = os.fstat(record.fileno()).st_mtime
+            matches = hmac.compare_digest(record.read(33), hashlib.sha256(token.encode()).digest())
+    except FileNotFoundError:
+        return None
+    return last if matches and 0 <= time.time() - last < idle_s else None
+
+
+def forget() -> None:
+    _file().unlink(missing_ok=True)

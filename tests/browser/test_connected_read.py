@@ -10,7 +10,7 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from typing import ClassVar
 from urllib.parse import urlsplit
 
@@ -59,6 +59,9 @@ mistaking a login page, loading shell or navigation menu for useful content.</p>
 class Handler(BaseHTTPRequestHandler):
     hits: ClassVar[list[str]] = []
     protected_sessions: ClassVar[list[bool]] = []
+
+    holding: ClassVar[Event] = Event()
+    release: ClassVar[Event] = Event()
 
     def do_POST(self) -> None:
         if self.path == "/pulse":
@@ -163,6 +166,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/settle":
             self.send_response(200)
             body = connected_settle.page(urlsplit(self.path).query)
+        elif path == "/restart-hold":
+            self.holding.set()
+            self.release.wait(15)
+            self.send_response(200)
+            body = DATA
         elif path == "/hang":
             time.sleep(9)
             self.send_response(200)
@@ -198,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def signed_in_site() -> Iterator[str]:
+    Handler.holding.clear()
+    Handler.release.clear()
     Handler.hits = []
     Handler.protected_sessions = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -424,6 +434,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 assert Handler.protected_sessions == [False, False]
                 await _limited_reads(driver, signed_in_site, root / "hearth" / "config.toml")
                 await _product_links(signed_in_site, root / "hearth" / "config.toml")
+                await _restart_during_read(driver, signed_in_site, tabs)
                 await _failure_paths(driver, signed_in_site, tabs)
                 for file in (root / "hearth").rglob("*"):
                     if file.is_file():
@@ -433,8 +444,10 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 started = time.monotonic()
                 await stop_daemon()
                 assert time.monotonic() - started < 4
-                assert not (await driver.command("state"))["connected"]
+                await driver.command("setupLine", text="Waiting for Hearth")
+                await driver.command("disconnect")  # Cancel a pending resume while Hearth is down.
                 await ensure_running()
+                await wait_connected(False)
                 await driver.command("connect")
                 await wait_connected()
                 await driver.command("allowSuggested")
@@ -478,6 +491,36 @@ async def _settling(client: ServiceClient, origin: str) -> None:
         )
     )
     assert partial.ok and "connected_browser_incomplete" in partial.diagnostics.warnings
+
+
+async def _restart_during_read(driver: Driver, origin: str, tabs: object) -> None:
+    # Restart with the startup checkbox OFF while an owned tab is waiting for headers.
+    assert not (await driver.command("state"))["connectOnStartup"]
+    async with ServiceClient() as client:
+        read = asyncio.create_task(
+            client.scrape(
+                ScrapeRequest(
+                    cwd=str(Path.cwd()),
+                    url=origin + "/restart-hold",
+                    browser="connected",
+                )
+            )
+        )
+        try:
+            assert await asyncio.to_thread(Handler.holding.wait, 5)
+            before = await client.request("GET", "/v1/browser/status")
+            await stop_daemon()
+            result = await read
+            assert not result.ok and "disconnected" in (result.error or "")
+        finally:
+            Handler.release.set()
+    await ensure_running()
+    await wait_connected()
+    async with ServiceClient() as client:
+        after = await client.request("GET", "/v1/browser/status")
+    assert before["idle_expires_at"] == after["idle_expires_at"]
+    assert await driver.command("tabs") == tabs
+    assert Handler.hits.count("/restart-hold") == 1
 
 
 async def _product_links(origin: str, config: Path) -> None:
