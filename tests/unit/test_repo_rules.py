@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # Rule 6 (permissive dependencies): packages under GPL, AGPL or LGPL that once looked
 # useful. Licences as GitHub reported them on 2026-11-17. The ban on packages that hide
-# automation (rule 1 before that date) was lifted by the owner; the permissive ones among
+# automation (rule 1 before that date) was lifted by the project; the permissive ones among
 # them (patchright, curl_cffi and the like) are no longer listed.
 FORBIDDEN_PACKAGES = {
     "undetected-chromedriver": "GPL-3.0",
