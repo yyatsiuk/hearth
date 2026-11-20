@@ -13,7 +13,8 @@ without a usable reading gives its place to the next result, and a page with nei
 reading nor a passing plain reading `after_s` after its read began gets the next result read
 beside it, once its plain request has ended without one or when it is not asked over plain
 HTTP; a page whose plain request is still on its way gets one at `pending_after_s`. The
-call returns once it holds `pages` readings, or when nothing is left
+call returns once it holds `pages` readings (`[evidence_enough] readings` for a client that
+asks for an earlier reply) and its first results have ended, or when nothing is left
 running; a page still being read then is given up and reads as not read in time. It never
 waits past its deadline, counted on the wall clock from when the call began, queue time
 included. Then, or when the caller goes away, every read still running is cancelled.
