@@ -498,6 +498,8 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    reader. With `[http_first]` enabled (the default), a host whose pages have read the
    same over plain HTTP as in the browser is asked over HTTP first, and a page Chrome
    cannot finish in time is answered with its plain HTTP reading (see HTTP first below).
+   A page whose scripts drew an error screen over a 2xx response that holds the page is
+   answered with that response, read without a browser (Block detection, below).
 7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
    is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
    recovery cannot replace the original wall; rate limits stop escalation.
@@ -1608,7 +1610,7 @@ another: Stripe's 13 deferred roots and ~120 hidden nodes took ~360 ms sequentia
 ### Distill
 
 Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode="full"`
-skips steps 3 to 6.
+skips steps 3 to 7.
 
 1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
    controls, embeds. Kept: a disclosure button (`aria-expanded`) whose label is a heading's
@@ -1661,10 +1663,50 @@ skips steps 3 to 6.
    2026-11-17, one per site: 22 still served the article, and on those precision went
    from 63.3% to 69.6% with recall unchanged at 98.5%. On hearth's own 129 cases no
    score changed and 11 pages lost only such lists.
+   On any page, a side list goes too (`engine/side_lists.py`): a block outside the text
+   column (the deepest element holding 55% of the page's text) whose box lies wholly to
+   its left or right, whose text is more than 60% link text, and whose links go to three or
+   more other pages of the same site with four or more words each on average (titles, not
+   labels). A Blind thread (`forum-blind-sd-tips`, 2026-11-19) kept "Most Read" and "Hot
+   in Software Engineering", six cards each, every card one link to another thread: their
+   column (600 of 2,540 pixels at x=1,892) carries no landmark, hint or fixed position and
+   is a little too wide and too far left for step 3's narrow edge column, and the page is
+   a forum, which step 4 leaves alone. After: 1,112 words to 995, every needle kept, both
+   lists gone. Kept on purpose: anything inside the text column, short labels beside it
+   (crates.io's category tags, which a first version without the word rule removed), links
+   to other sites. On the 129 eval captures no Markdown changed; on 328 stored snapshots
+   (the eval captures and the article-comparison sets) three changed, each losing only a
+   list of other stories beside the article: IGN's "Recommends", CBS News's "CBS News
+   24/7", IndieWire's "Must Read".
 5. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
    losing a comment thread is worse than keeping a stray link.
+   Before the chrome rules, pages a site appended while the reader scrolled are removed
+   (`engine/appended_pages.py`). TechCrunch scrolls on from a story into the next ones,
+   each a wrapper holding its own `<h1>` and `<main>`, and moves the address and title to
+   the last (`news-techcrunch-k8s`). In the capture of 2026-11-16 the appended story held
+   58.5% of the text and was taken as the main container: the story asked for was lost
+   (0 of 10 needles, 1,968 words of another story); on 2026-11-19 the three stories split
+   the text, none reached 55%, and all came back (5,041 words) under the last one's title.
+   A document has one main region, so when a page has several, the first that holds a
+   tenth of the page's text is the page's, and a later one goes with the wrapper it came in
+   (its outermost ancestor that does not hold the first) when that wrapper has its own
+   `<h1>`. Regions inside embedded frames are other documents (Medium's embeds carry a
+   challenge page's `role=main`), and AP News's empty `role=main` header strip is under a
+   tenth. When pages were removed, the document's title is the Open Graph title, which the
+   appended pages did not change. After: 1,206 and 1,207 words, all ten needles, title
+   "Four years after its release, Kubernetes has come a long way | TechCrunch". Its `<h1>`
+   sits above its `<main>`, so the reading starts at the body and the headline is in the
+   title line. No other eval capture changed; of 328 stored snapshots one other changed,
+   digg.com's Stadia story, which lost the feed of other stories set as a second
+   `role=main` section below it (1,982 words to 1,302).
+   What is left can still hold two separate main regions (neither inside the other,
+   both with text, the later one without a headline of its own): then none is the main
+   container and the ordinary choice reads both (`distill._select_main`). This rule came
+   first (2026-11-19, digg.com's story and feed, and the stored `news-techcrunch-k8s`
+   capture); the removal of appended pages above now handles both of those pages before
+   it, and it remains for a later region that is not another page.
 6. In the selected container, match the page’s Open Graph title to a single visible
    headline and locate its enclosing prose. Outside that story, remove identifiable
    publisher controls such as news tickers, archive directories, link-heavy sidebar
@@ -1673,7 +1715,23 @@ skips steps 3 to 6.
    In a photo gallery, slides and their shared controls can repeat the caption in full
    and shortened forms. Drop marked copies when the rendered image description already
    carries their text. Keep the photo, distinct captions, linked credits and rights notices.
-7. Report `main_confidence` and warn when distillation removed most of the visible text.
+7. On a page that declares itself an article and names the container of its text
+   (`itemprop="articleBody"`, or a class or id such as `post-content`, `article-body`,
+   `entry-content`), remove what follows that container in the selected content
+   (`engine/article_tail.py`): related stories, author boxes, tags, share rows, sign-up
+   and subscription prompts, site footers. Kept: reader comments, notes and references
+   (`doc-*` roles, `footnotes`, `references`, `bibliography`), code, frames, the page's
+   title, and a paywall prompt, which says the text stops short (Substack's
+   `div.paywall` after the post, `article-bytebytego-caching`). The named containers
+   must hold two thirds of the page's running text: snopes.com names an empty ad slot
+   `post-body` between its paragraphs, which says nothing about where the story ends.
+   Measured on Scrapinghub's articles split by hash into 121 development and 60 held-out
+   pages (`evals/reader-comparison/independent-articles.md`): on the development pages
+   none of the reference text lay after the named container; precision rose from 80.1%
+   to 82.3% there and from 80.0% to 80.6% on the held-out pages, with no page losing
+   recall. On hearth's own 129 cases eight pages changed, all articles and news, and no
+   score changed.
+8. Report `main_confidence` and warn when distillation removed most of the visible text.
 
 ### Markdown
 
@@ -1732,7 +1790,16 @@ Rules the emitter must satisfy (each has unit tests):
   images with descriptive alt text (three or more words) appear as `[Image: alt]`, and so
   does a figure-sized image (200×100 px or more) that is not a link, whatever its alt:
   a section whose whole body is one chart must not read as empty. Linked images of that
-  size with a short alt are ad banners and logos and stay out.
+  size with a short alt are ad banners and logos and stay out. An `[Image: alt]` line is
+  left out when its words (three or more) are already within 150 words of the image in
+  the text, or an earlier image said them (`engine/image_alts.py`): a caption that repeats
+  the alt, a lead photo whose alt is the headline, the same photo five times. Only nearby
+  words count, so a picture keeps its line when its alt merely appears somewhere else on
+  a long page; a linked image keeps its line, since the link leads to the picture
+  (`math-wiki-fourier` links each figure to its File: page, `long-wiki-ww2` each flag to
+  its country). On Scrapinghub's 121 development articles 34 of 169 image lines were left
+  out; precision rose from 82.3% to 82.8%, and from 80.6% to 81.0% on the 60 held-out
+  pages. On hearth's own cases nine pages changed, each losing only repeated image lines.
 - Images off by default; when on, only images with alt text and a real size.
 
 ### Repository homepages
@@ -1783,6 +1850,54 @@ eleven with a README; About facts the API states were present 49 of 104 times be
 100 of 104 after. The four still missing are the API's `pushed_at` on four old
 repositories, which is not on the page: their last commit on the default branch is older
 than their last push (atom: last commit 2022-11-22, pushed 2023-01-03).
+
+**The top level at a ref** (`/tree/<branch-or-tag>`) carries the same page data under the
+folder route's name (`codeViewTreeRoute`, path `/`, with the homepage's overview), so it
+reads as the homepage does, with the names under `# Files at the top level of <ref>` and the
+browse link at that ref. Its commit count and last commit are the ref's (flask's tag 3.0.0
+counts 5,173 commits, main 5,566), so when the ref is not the default branch they move from
+the default-branch line to their own: `- Showing tag 3.0.0: 5,173 commits · last commit
+2023-09-30`.
+
+**Folder pages** (`/<owner>/<repo>/tree/<ref>/<path>`, `engine/github_tree.py`). Read as
+any other page, a folder was furniture around a table: `pallets/flask/tree/main/src/flask`
+was 204 words in the browser, its 21 names inside rows that repeat a commit message and an
+age under "Repository navigation", "Directory actions" and "Latest commit", and 83 words
+over plain HTTP, each name three times. A folder of more than 1,000 entries
+(DefinitelyTyped's `types`, 8,582) came back as 1,000 table rows (112,307 characters) and
+did not say the rest were left out. The folder route of the page data holds the path, the
+ref (name, branch or tag, commit), the entries in the page's order with their kind, how
+many there are in all (`totalCount`; the page lists at most 1,000) and the folder's README
+(`readme.richText`). Where a ref ends in the URL is the page data's to say, since a ref may
+hold slashes. The reading is: `# owner/repo/path`, the folder and repository and the ref
+with its short commit, `# Files in <path>` with the names on one line (folders marked `/`,
+at most 200 as on the homepage, then `and N more`), a line saying how many entries the page
+itself left out when GitHub truncated the folder, the URL pattern for opening an entry, and
+the README (the page's own `markdown-body` element, else the page data's copy) or "This
+folder has no README.". `Document.meta` gains `repository`, `folder` and `ref`. The page is
+read as before when the data is missing or does not validate, when it names a README the
+page neither shows nor carries, and with `mode="full"`. A file page (`/blob/`) is the GitHub
+adapter's (section 6): the file's own text from `raw.githubusercontent.com`.
+
+Measured on 2026-11-19, live captures replayed through main and this design (words as
+hearth counts them, characters of Markdown):
+
+| Page | Before | After |
+|---|---|---|
+| flask `src/flask` (21 entries, no README) | 204 words, 5,236 chars | 47 words, 612 chars |
+| uv `crates` (92 entries, README) | 1,258 words, 38,970 chars | 428 words, 6,988 chars |
+| cpython `Lib` (191 entries) | 2,334 words, 77,531 chars | 217 words, 2,994 chars |
+| DefinitelyTyped `types` (8,582 entries, 1,000 on the page) | 1,064 words, 112,307 chars, no notice | 245 words, 4,532 chars, 200 listed and the rest counted |
+| flask `/tree/main` | 318 words, 5,682 chars | 253 words, 2,262 chars (homepage reading) |
+| flask `/tree/3.0.0` | 414 words, 6,897 chars | 284 words, 2,994 chars (homepage reading) |
+
+On the three folders under 200 entries the names line is exactly the page data's names, in
+order (21, 92 and 191); the README Markdown is the page's own element, identical line for
+line with the before reading on uv's `crates`. Over plain
+HTTP the page data and the README element are in the markup, so the plain reading equals
+the browser's (uv `crates`: identical README; flask `src/flask`: 47 words, which HTTP first
+counts as thin and hands to the browser, which reads the same). The eval cases
+`code-github-folder-flask` and `code-github-folder-uv-crates` pin folders at tags.
 
 ### Dates
 
@@ -1910,6 +2025,37 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
+**An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
+`article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
+wrong on our end", 32 words, title "Medium") in that day's live run of all cases. Read on
+2026-11-19 with a cold hearth home each time, three seconds apart: three reads of the
+article, one of another Airbnb post on `medium.com` and one of the Netflix post on
+Medium's custom domain (`netflixtechblog.com`) were all whole in the browser, and each
+plain HTTP answer (hearth's own client, HTTP 200, 197-263 KB) held the article (the
+browser-free reading of the Airbnb article: 3,320 words). Read in one warm home, the same
+article showed the error screen once in six reads, and twice in eight in a second run. In
+each such capture the document had answered HTTP 200 (a Cloudflare cache hit) and its
+inline `window.__APOLLO_STATE__` script, sent with the HTML, still held the whole article
+(73,398 characters), while the visible page was the screen alone: the page's own scripts
+replaced the article after the response arrived. What made them do so is not visible to
+the reader (no request of the page is logged). So when a rendered read is an error page by
+its own words (`error`, `error_page`) although the document answered 2xx, the main
+document's response, which Chrome already holds (`Response.body()`, within 3 s and the
+4 MiB HTML cap), is read without a browser as HTTP first reads a plain answer (lxml, then
+`from_snapshot`) and under its checks: an HTML 200 answer with no refresh, rate limit or
+challenge, and an `ok` reading of 50 words or more. It is then the reply, still tier
+`browser`, with `meta.html_source = "served_html"`, `meta.error_screen` (the evidence), the
+warning `script_error_screen` and the header line "Chrome showed an error screen once the
+page's scripts ran (...). This is the page as the server sent it, read without running its
+scripts: content they draw may be missing." No second request is made. A site that is
+really down sends the error in the response too, and the error stands; a page judged
+missing (`not_found`) is left alone. Such a reading never counts as a browser reading in
+HTTP first's comparisons. An eval capture keeps both the screen (the snapshot) and the
+response, and the manifest marks it, so the offline replay reads the same response. In the
+second warm run both error screens were answered this way: 3,320 words, all ten of the
+case's needles, no anti-needle, its heading and link checks passed. The page's title in
+that reading is the served HTML's `<title>`, which Medium sets to "Medium".
+
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
 that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
@@ -1943,7 +2089,7 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 |---|---|---|
 | Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
-| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages and folder pages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
 | Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
 | npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
 | PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
@@ -2414,8 +2560,9 @@ GitHub releases, never from third-party changelog sites.
   each, load average 40-53), probes over a second fell from 13 of 150 per run (longest
   2.5 and 3.4 s) to none (longest 0.68 and 0.48 s).
 - `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
-  from when the request arrived, and is the one request that watches its connection: when
-  the caller goes away, its reads are cancelled (section 10, Evidence for a question). Other
+  from when the request arrived, and `/v1/evidence` runs the call's search and those reads in
+  one request. They are the requests that watch their connection: when the caller goes away,
+  the search and the reads are cancelled (section 10, Evidence for a question). Other
   requests run to the end after their caller leaves; a finished read is cached and answers
   the caller's retry.
 - Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl`, rotated at 10 MB,
@@ -2626,8 +2773,9 @@ GitHub releases, never from third-party changelog sites.
 ### Evidence for a question
 
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
-one, and has the daemon read the first `pages` of the rest in one call with one deadline
-(`/v1/evidence-read`, `read_set.py`; Reading the pages, below). A page not read in time is
+one, and has the daemon read the first `pages` of the rest with one deadline, in the same
+daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
+and Reading while the search runs, below). A page not read in time is
 an unread source with the reason `timeout`. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
@@ -3092,6 +3240,173 @@ other arm's pages all stood in without one. Every warm-up began a launch and ans
 under 2 ms. At the 3 s window the plain readings standing in at 3 s hide the launch; at 1 s a
 call renders 0.17 pages and a cold Chrome rarely holds it. The help was not shown, so the
 warm-up is not in this change.
+
+**Enough readings** (`[evidence_enough]`, `read_set.py`; 2026-11-20). With spare reads the
+read phase took 2.5 s at the median and sat on the 5.8 s deadline at the 90th percentile, and
+a whole call (search plus reads) was the slowest of the web tools an agent was tried with
+that day: in the daemon log of the 208-question agent run, an uncached search took a median
+of 1.58 s once the straggler wait was in (147 searches; p75 2.51, p90 2.57: a quarter wait
+out one engine) and the reads 3.09 s (all 266 reads that day; p90 5.75). Most of the read
+phase went to the fourth and fifth readings: plain readings arrive in under a second, and
+the call waited for five (below, five readings against three: 2.27 against 1.20 s).
+
+- The call returns once it holds `readings` (3) usable readings and its first `keep_first`
+  results have ended (read, or failed), rather than `pages`. As before, the plain readings in
+  hand then stand in, and a page still being read is stopped and reads as not read in time;
+  its listing still supplies the engine snippet.
+- With that many in hand, a kept result after the first is waited for at most `later_kept_s`
+  (2.5 s) into its read. The first result is waited for until the deadline, as before.
+- Only a client that sends `X-Hearth-Evidence-Enough: 1` gets this: this release's `evidence`
+  when it searches the whole web. A search restricted to one site (`site`) and pages named
+  with `urls` wait for `pages` readings, and a session started before this release, which
+  does not send the header, reads as before.
+
+*Measured* (2026-11-20), as for spare reads above: stored search responses replayed (no
+search), each arm its own cold home and daemon, every call a fresh client process, the arm
+order rotating, the reply rendered by the arm's own client and tested with `present`, 6 s
+wait. Read phase: the client's `read_results`. The arms on the branch name the readings
+needed (`e5` is the branch asking for five, as before); `w4` is a 4 s wait, `k2.5` the first
+two results kept 2.5 s once three readings are in hand (an earlier form of `later_kept_s`
+that applied to the first result too).
+
+| Set | Arm | Read phase median (mean, p90) | Pages read a call | First result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|---|---|
+| `dev` (50) | old (main) | 2.01 s (2.60, 5.44) | 5.08 | 50 | 44 / 46 |
+| `dev` | e5 | 2.27 s (2.58, 4.75) | 5.02 | 50 | 44 / 46 |
+| `dev` | e4 | 1.66 s (2.32, 5.78) | 4.30 | 48 | 43 / 45 |
+| `dev` | e3 | 1.20 s (2.10, 4.78) | 4.26 | 50 | 45 / 46 |
+| `dev` | e3, w4 | 1.10 s (1.64, 3.19) | 4.04 | 49 | 44 / 45 |
+| `accept` (50) | old (main) | 2.49 s (2.84, 5.78) | 4.96 | 45 | 45 / 47 |
+| `accept` | e3 | 1.17 s (1.99, 5.59) | 4.20 | 45 | 47 / 48 |
+| `accept` | e3, w4 | 1.15 s (1.70, 3.78) | 4.10 | 46 | 46 / 48 |
+| `accept` | e3, k2.5 | 1.26 s (1.55, 2.54) | 3.90 | 45 | 47 / 48 |
+
+`e4` lost two first results and two answers to two calls in which every page of that arm's
+daemon timed out while the other arms read the same pages over plain HTTP in half a second;
+the cause was not found, and `e4` was no better than `e3` on the other calls. Three readings
+cut the median by 0.8 to 1.3 s and lost no answer: at 2,000 characters one and two more
+replies held it (the same characters spent on fewer pages).
+
+The tail is set by the first two results: a call waits for them, and in 9 and 12 of the 50
+calls of the two `e3` arms one of them was read 2.4 to 5.6 s into the call, mostly a render.
+A 4 s wait and `k2.5` both cut the 90th percentile; the 4 s wait lost a first result that the
+other arms read 2.9 to 4.1 s into the call (`dev`), and `k2.5` gave up five second results.
+The default wait stays 6 s. Replayed on the stored readings of the `e3`
+arms (each variant returns no later than the stored call, so every reading it keeps was
+seen), keeping the first result to the deadline and the second for a time:
+
+| Rule, `dev` / `accept` | Read phase median (p90, max) | First / second result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|
+| both to the deadline (`e3`) | 1.03 / 1.00 s (4.76 / 5.56, 5.75 / 5.75) | 50 / 46, 45 / 48 | 45 / 46, 47 / 48 |
+| both 2.5 s | 1.03 / 1.00 s (2.50 / 2.50, 3.91 / 3.36) | 46 / 37, 42 / 42 | 45 / 46, 46 / 47 |
+| both 3 s | 1.03 / 1.00 s (3.00 / 3.00, 3.91 / 3.36) | 49 / 37, 45 / 43 | 45 / 46, 46 / 47 |
+| a 4 s wait | 1.14 / 1.14 s (3.75 / 3.75, 3.75 / 3.75) | 49 / 43, 45 / 45 | 45 / 46, 46 / 47 |
+| first to the deadline, second 2.5 s (shipped) | 1.03 / 1.00 s (2.57 / 2.67, 4.76 / 5.75) | 50 / 37, 45 / 42 | 45 / 46, 47 / 48 |
+| first to the deadline, second 3.5 s | 1.03 / 1.00 s (3.50 / 3.50, 4.76 / 5.75) | 50 / 42, 45 / 44 | 45 / 46, 47 / 48 |
+
+`later_kept_s` is 2.5 s: it reads the first result as often as waiting for both, no reply
+changed on either set (question by question), and the 90th percentile falls to the 2.5 s
+mark. The cost is the second result in 9 and 6 of the 50 calls: pages read 2.9 to 5.6 s into
+the call (13 renders, 2 plain readings), 12 of which held the answer, which the reply had from
+other pages in every case.
+
+*Held out* (the 59 `accept2` questions, not used to choose either rule; the same method):
+
+| Arm | Read phase median (mean, p90, max) | Pages read a call | First result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|---|
+| old (main) | 2.83 s (3.15, 5.78, 5.92) | 4.85 | 55 | 50 / 55 |
+| three readings, both first results kept to the deadline | 1.41 s (2.30, 5.78, 5.91) | 4.10 | 55 | 48 / 54 |
+| shipped (three readings, `later_kept_s` 2.5 s) | 1.41 s (1.96, 3.82, 5.79) | 4.02 | 56 | 48 / 54 |
+
+Both new arms lost the same three answers at 2,000 characters and gained one, and lost one at
+4,000. In two of the three a render back 2.8 and 4.1 s into the old call gave the old reply
+the passage it quoted, although the pages the new call read held the answer elsewhere in
+their text; in the third the new call read the same four pages and the old reply differed
+through a sixth page without the answer, since a passage's weight depends on every page
+read. The rule alone, replayed on the old arms' own readings (the same pages, returned at
+the third reading): 49 / 55 against 50 / 55 here, 45 / 46 against 44 / 46 on `dev` and
+45 / 48 against 45 / 47 on `accept`; 139 / 149 against 139 / 148 over the 159 questions.
+
+*Questions about one site* (the 48 above, replayed as for spare reads, the six of a site back
+to back, arm order rotating by site; run once, after the rule was chosen on general
+questions):
+
+| Arm | Gold page read | Answer in the reply | Median s (mean, p90) | Pages read, of pages started |
+|---|---|---|---|---|
+| old (main) | 43 | 41 | 2.14 (2.38, 3.78) | 239 of 248 |
+| three readings, both first results kept to the deadline | 37 | 41 | 1.75 (2.26, 4.44) | 187 of 246 |
+| three readings, `later_kept_s` 2.5 s | 40 | 39 | 1.84 (1.94, 2.57) | 200 of 243 |
+
+One host is read two pages at a time, so a site's readings come in pairs, and the gold page
+is often a later result (the second to eighth for 11 of the 44 the engines listed).
+Returning at the third reading gave up four gold pages ranked third to sixth; keeping the
+second result 2.5 s gave up two gold pages read second (gitlab-d3, hashicorp-d2: the two
+answers lost). In the first new arm one site also stopped answering for a question
+(hashicorp-d1, every page unread). The gain was 0.3 to 0.4 s at the median. A search restricted to one site therefore waits for `pages` readings, as before
+(`evidence_client.enough`); this rule was set after the run above, on its numbers, so the
+site set is no longer independent evidence for it, and what it ships is main's behaviour
+measured in the first row.
+
+**Reading while the search runs** (`/v1/evidence`, `[evidence_early]`, `early_reads.py`,
+`search/agreement.py`; 2026-11-20). A search waits for its slowest engine (up to the 2.5 s
+straggler wait), and the reads began only after it. The client now asks for the search and
+the reads in one request, `/v1/evidence` (new models `EvidenceRequest` and `EvidenceAnswer`;
+the reply carries the search response, the reads of its first ten distinct results and the
+search's own time):
+
+- Each time an engine answers, the lists so far are fused (`fusion.py`); a page within the
+  first `top` (3) results of `engines` (2) lists begins to be read at once, as any page of
+  the call is read, at most `most` (5) such pages a call.
+- When the search ends, its final order decides. A page begun early that is among the first
+  `pages` distinct results keeps its read in that place (matched by `result_copies.page_key`,
+  so another address of the same page counts); any other is stopped at once. The rest of
+  the first `pages` start then, and the call goes on as before: spares, enough readings, one
+  deadline, `wait_s` after the search ended.
+- The preference window opens when the first read begins, so a plain reading of a page begun
+  early can stand in as soon as the search ends.
+- A search served from the cache, or one whose engines never agree, begins nothing early. A
+  failed search, a caller that goes away, or an order that leaves a page out ends its read at
+  once; nothing of the call runs on after the reply, as before.
+- A result left unstarted above one that was started (possible only when the deadline leaves
+  no time to start it) is returned as not read in time, so documents still pair with results
+  by position.
+- Old and new code together: a session from before this release never asks for
+  `/v1/evidence` and `/v1/search` and `/v1/evidence-read` are unchanged for it; this
+  release's client meeting a daemon without the endpoint gets 404 and searches, then reads,
+  as before (`evidence_client.search_and_read`).
+
+*Measured live* (2026-11-19 evening, after another job released the engines): 60 SimpleQA
+questions no hearth work had used (offset 800 in `rival_eval.py`'s hashed order), each asked
+once per arm with a real search, the arms alternating and rotating, three seconds apart,
+each arm its own cold home and daemon, every call a fresh client process rendering at 2,000
+and 4,000 characters (`present`), 6 s wait. Whole call: as each daemon logged it (`search`
+plus `evidence-read` for main, the one `evidence` line for the branch); as an agent sees it
+from a CLI call (process start to reply, including the client's own start) in the last
+column.
+
+| Arm | Whole call median (mean, p90, max) | Search median (p90) | Reads after the search median (p90) | Pages read a call | First result read | Answer at 2,000 / 4,000 | Process median |
+|---|---|---|---|---|---|---|---|
+| old (main) | 5.16 s (4.96, 6.85, 7.80) | 1.07 s (1.97) | 3.62 s (5.75) | 4.82 | 51 | 45 / 49 | 6.07 s |
+| enough readings, reads after the search (`enabled = false`) | 3.09 s (3.13, 4.28, 7.29) | 0.99 s (1.56) | 1.72 s (3.50) | 3.73 | 56 | 44 / 50 | 3.83 s |
+| shipped: enough readings and reads begun early | 2.86 s (2.99, 4.64, 7.43) | 1.18 s (1.67) | 1.61 s (3.38) | 3.80 | 57 | 45 / 50 | 3.65 s |
+
+The arms searched separately, so their results differ (the first result matched main's in 49
+and 50 of 60) and so do their first results read; no quoted passage sat under another
+source's number in any of the 180 replies, and no daemon had work of a call left a second
+after its reply. Of 140 pages begun early, 120 kept their place (in 57 of 60 calls at least
+one did). Paired by question, reads begun early took a median 0.21 s off the reads after the
+search (faster in 39 of 60) and 0.11 s off the whole call; the calls with three pages begun
+early and kept spent a median 1.04 s reading after the search, those with one 1.92 s. Only
+one engine was late in that run (the agent run earlier that day waited out the 2.5 s
+straggler wait in a quarter of its searches), so the overlap had little to work with.
+
+The goal was 2.5 s at the median and 4.5 s at the 90th percentile for a whole call on
+general questions. The median is 2.86 s, from 5.16 s. The tail is the first result: of the
+six calls over 4.5 s, the first result timed out in three and was read 4.9 and 6.5 s into
+the call in two (the sixth waited out a slow engine and then a video). By those calls'
+logged times (not measured as an arm), giving the first result up about 3 s into its read
+would have put the 90th percentile near 4.3 s and lost the first result in two calls of
+60; it is waited for until the deadline, as before.
 
 ### Mac installation
 

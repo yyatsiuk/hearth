@@ -107,7 +107,8 @@ def comparable(document: Document, url: str) -> bool:
         and document.tier == "browser"
         and document.content_type == "html"
         and document.stats.words >= MIN_WORDS
-        and not warnings & {"thin_content", "archived_copy", "open_copy"}
+        # A served reading in place of a rendered error screen is not a browser reading.
+        and not warnings & {"thin_content", "archived_copy", "open_copy", "script_error_screen"}
         and host_of(document.final_url) == host_of(url)
     )
 

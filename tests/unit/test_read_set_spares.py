@@ -7,7 +7,14 @@ import time
 from hearth import evidence_client
 from hearth.config import EvidenceSparesSettings
 from hearth.daemon import evidence as daemon_evidence
-from hearth.daemon.schemas import EvidenceRead, EvidenceReadRequest, SearchRequest
+from hearth.daemon.client import ServiceError
+from hearth.daemon.schemas import (
+    EvidenceAnswer,
+    EvidenceRead,
+    EvidenceReadRequest,
+    EvidenceRequest,
+    SearchRequest,
+)
 from hearth.evidence import render
 from hearth.models import SearchResponse, SearchResult
 from hearth.read_set import REPLACE_MIN_S, ReadSet
@@ -311,6 +318,10 @@ class _Client:
     def __init__(self, engine: Engine, response: SearchResponse | None = None) -> None:
         self.engine, self.response = engine, response
 
+    async def evidence(self, request: EvidenceRequest) -> EvidenceAnswer:
+        # A daemon from before `/v1/evidence`: the client searches, then asks for the reads.
+        raise ServiceError("Daemon request failed (404)", 404)
+
     async def search(self, request: SearchRequest) -> SearchResponse:
         assert self.response is not None
         return self.response
@@ -318,7 +329,10 @@ class _Client:
     async def warm(self) -> None:
         return None
 
-    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
+    async def evidence_read(
+        self, request: EvidenceReadRequest, *, enough: bool = False
+    ) -> EvidenceRead:
+        # Five readings end the call here whatever the client asks (test_read_set_enough.py).
         now = asyncio.get_running_loop().time()
         reads = ReadSet(
             self.engine,

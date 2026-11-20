@@ -15,6 +15,12 @@ _DOTS_STYLE = (
     "background:#999;animation:pulse 1s infinite}</style>"
 )
 
+_LEDGER = (
+    "<title>Ledger retries</title><main><h1>Ledger retries</h1>"
+    + "<p>Every retry of a payment carries the key of its first attempt, so the ledger "
+    "applies it exactly once.</p>" * 6 + "</main>"
+)
+
 
 class Handler(BaseHTTPRequestHandler):
     server: ThreadingHTTPServer
@@ -198,6 +204,17 @@ class Handler(BaseHTTPRequestHandler):
             ),
             "/api": '<title>API</title><h1>API</h1><p>Reference.</p><a href="/">Home</a>',
             "/guide/next": "<title>Next</title><h1>Next</h1><p>Further reading.</p>",
+            # Medium's shape (article-medium-airbnb): the server sends the article and the
+            # page's script then draws an error screen over it.
+            "/error-screen-after-scripts": _LEDGER
+            + "<script>setTimeout(() => {document.title = 'Blog'; document.body.innerHTML = "
+            "'<main><h1>500</h1><p>Sorry, something went wrong on our end. Reload the page "
+            "or read another post.</p></main>'}, 0);</script>",
+            # A site that is down sends the error screen itself.
+            "/error-screen-served": (
+                "<title>Blog</title><main><h1>500</h1><p>Sorry, something went wrong on our "
+                "end. Reload the page or read another post.</p></main>"
+            ),
             "/private": "<title>Private</title><p>Robots exclusion must prevent this fetch.</p>",
             "/robots.txt": f"User-agent: *\nDisallow: /private\nSitemap: {host}/sitemap.xml\n",
             "/sitemap.xml": (

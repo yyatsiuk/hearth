@@ -26,6 +26,7 @@ from hearth.daemon.build import build_id
 from hearth.daemon.documents import AdmittedEngine
 from hearth.daemon.engine_factory import create_engine
 from hearth.daemon.evidence import register as register_evidence
+from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
 from hearth.daemon.logging import configure_logging, log_request
 from hearth.daemon.schemas import (
@@ -285,6 +286,7 @@ def _register_reads(app: FastAPI, service: Service) -> None:
     settings = service.settings
     register_browser(app, service.connected)
     register_evidence(app, service.engine, service.gate)
+    register_evidence_answer(app, service.engine, service.gate, service.search)
 
     @app.post("/v1/scrape")
     async def scrape(body: ScrapeRequest, request: Request) -> Document:

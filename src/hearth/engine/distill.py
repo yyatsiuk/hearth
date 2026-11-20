@@ -5,10 +5,13 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from urllib.parse import urlsplit
 
+from hearth.engine.appended_pages import prune_appended_pages
 from hearth.engine.article_chrome import prune_article_chrome
+from hearth.engine.article_tail import prune_article_tail
 from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.gallery_captions import prune_gallery_captions
+from hearth.engine.side_lists import prune_side_lists
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
 from hearth.engine.story_lists import prune_story_lists
 from hearth.engine.urls import clean_url
@@ -73,6 +76,8 @@ class DistillResult:
     removed_blocks: int
     warnings: tuple[str, ...]
     links: tuple[str, ...]
+    # Other pages the site appended below this one, removed (appended_pages.py).
+    appended_pages: int = 0
 
 
 def _revealable(node: Node) -> bool:
@@ -356,12 +361,22 @@ def _prune_chrome(
     return _with_children(node, tuple(children)), removed
 
 
+def _separate(nodes: list[Node]) -> list[Node]:
+    """The nodes that are not inside another of them."""
+    inner = {id(item) for node in nodes for item in walk(node) if item is not node}
+    return [node for node in nodes if id(node) not in inner]
+
+
 def _select_main(root: Node) -> tuple[Node, float]:
     total = len(text_content(root).strip())
     if not total:
         return root, 0
     nodes = tuple(walk(root))
     candidates = [n for n in nodes if n.tag == "main" or n.attrs.get("role") == "main"]
+    # Several separate main regions: none alone is the page's main content. digg.com marked
+    # its story and the feed after it; the feed held 72% of the text and was read alone.
+    if len(_separate([n for n in candidates if text_content(n).strip()])) > 1:
+        candidates = []
     articles = [n for n in nodes if n.tag == "article"]
     if not candidates and len(articles) == 1:
         candidates = articles
@@ -468,18 +483,26 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
     # Choose content only after hidden and noncontent subtrees have been removed.
     root, removed = _visible_tree(snapshot.root)
     root = root or Node("body")
+    appended = 0
     if mode == "main":
+        # Stories an infinite scroll appended below the page asked for (news-techcrunch-k8s).
+        root, appended = prune_appended_pages(root)
+        removed += appended
         pruned, count = _prune_chrome(root, snapshot)
         root, removed = pruned or Node("body"), removed + count
         unique, count, _ = _deduplicate_details(root, base)
         root, removed = unique or Node("body"), removed + count
         root, count = prune_story_lists(root, snapshot, base)
         removed += count
+        root, count = prune_side_lists(root, snapshot, base)
+        removed += count
     selected, confidence = _select_main(root) if mode == "main" else (root, 1.0)
     if mode == "main":
         selected, count = prune_article_chrome(selected, snapshot, base)
         removed += count
         selected, count = prune_gallery_captions(selected)
+        removed += count
+        selected, count = prune_article_tail(selected, snapshot)
         removed += count
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
@@ -490,4 +513,5 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
         removed,
         warnings,
         links,
+        appended,
     )

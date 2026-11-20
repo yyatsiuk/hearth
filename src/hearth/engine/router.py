@@ -49,6 +49,7 @@ from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
 from hearth.engine.resources import from_raw
+from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.snapshot import PageSnapshot, capture
@@ -758,6 +759,17 @@ class Engine:
                 ),
             }
         )
+        # The page's scripts drew an error screen over a response that held the page
+        # (article-medium-airbnb): read that response (served_html.py).
+        # Chrome already holds the body; 3 s bounds a renderer that does not answer.
+        seconds = min(3.0, request_deadline(deadline) - time.monotonic() - 0.5)
+        served = (
+            await read_served(response, snapshot, document, options, seconds)
+            if response is not None
+            else None
+        )
+        if served is not None:
+            document = served[0]
         if options.screenshots:
             budget_s = (request_deadline(deadline) - time.monotonic()) / 2
             shots = await capture_shots(page, url, paths().home, budget_s)
@@ -765,7 +777,7 @@ class Engine:
                 update={"markdown": document.markdown + render_shots(shots)}
             )
         reader.observe(document)
-        return ScrapeResult(document, snapshot)
+        return ScrapeResult(document, snapshot, raw=served[1] if served else None)
 
     async def _background_browser(self, url: str, options: ScrapeOptions) -> Document:
         """A browser read outside any request: an HTTP-first spot check."""
