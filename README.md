@@ -335,6 +335,10 @@ page as you, and opens one background tab. List the shop with a product path lim
 without one, any page of the site can be read with your session. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
+For explicit Amazon and Walmart product links, a shop rule opens the bare product ID
+URL. `hearth browser status` shows the setup, live grants, path rules and remaining
+automatic reads. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
+
 ## What hearth will not do
 
 - Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay

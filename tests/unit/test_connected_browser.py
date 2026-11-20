@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Event as ThreadEvent
 
 import pytest
+from pydantic import ValidationError
 
 from hearth.config import HostPolicy, Settings
 from hearth.connected_browser.origins import normalize_connected_url
@@ -249,6 +250,22 @@ async def test_zero_retry_after_retains_no_content() -> None:
     assert result.http_status == 302 and result.meta["retry_after"] == "0"
     assert not result.markdown
     await browser.close()
+
+
+async def test_the_owner_can_lengthen_the_idle_limit() -> None:
+    # `[connected_session] idle_minutes`: the default lapses after 15 minutes, which leaves
+    # an automatic fallback usable for a quarter of an hour after each Connect click.
+    hello = Hello(version=1, connected=True, origins=("https://example-forum.com",))
+    longer = ConnectedBrowser(PolicyGate(Settings(connected_session={"idle_minutes": 480})))
+    session = longer.connect(hello)
+    longer._last_read -= 479 * 60
+    assert longer.status()["connected"]
+    longer._last_read -= 2 * 60
+    assert not longer.status()["connected"]
+    assert await longer.next_command(session) == {"type": "disconnect", "reason": "idle"}
+    for minutes in (0, 1441, 15.5):
+        with pytest.raises(ValidationError):
+            Settings(connected_session={"idle_minutes": minutes})
 
 
 async def test_idle_connection_expires_but_an_active_read_keeps_it() -> None:

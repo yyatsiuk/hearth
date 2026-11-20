@@ -80,6 +80,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Set-Cookie", "hearth_fixture=; Max-Age=0; Path=/")
             body = b"<title>Signed out</title>Done"
+        elif path == "/dp/B0D1XD1ZV3":
+            self.hits.append("product " + self.path)
+            self.send_response(200)
+            body = b"<title>Lamp</title><main>" + DATA + b"</main>"
+        elif path == "/dp/B000000001":
+            self.send_response(302)
+            self.send_header("Location", "/orders")
+            body = b""
+        elif path == "/dp/B000000002":
+            self.send_response(200)
+            body = (
+                b"<script>history.replaceState({}, '', '#/orders')</script><main>"
+                + DATA
+                + b"</main>"
+            )
         elif path in {"/protected", "/login-with-limit", "/data"}:
             signed_in = "hearth_fixture=synthetic" in self.headers.get("Cookie", "")
             if path != "/data":
@@ -234,14 +249,14 @@ async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIt
             assert await cleanup._terminate_owned(), "Fixture Chrome cleanup failed"
 
 
-async def wait_connected() -> None:
+async def wait_connected(connected: bool = True) -> None:
     async with ServiceClient() as client:
         for _ in range(100):
             state = await client.request("GET", "/v1/browser/status")
-            if isinstance(state, dict) and state.get("connected"):
+            if isinstance(state, dict) and state.get("connected") is connected:
                 return
             await asyncio.sleep(0.05)
-    raise AssertionError("Real native host did not connect to the real daemon")
+    raise AssertionError(f"Expected native connection state {connected}")
 
 
 async def cli_read(url: str, *, connected: bool) -> Document:
@@ -389,6 +404,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 assert expired_auto.status == "login_wall" and expired_auto.tier == "browser"
                 assert Handler.protected_sessions == [False, False]
                 await _limited_reads(driver, signed_in_site, root / "hearth" / "config.toml")
+                await _product_links(signed_in_site, root / "hearth" / "config.toml")
                 await _failure_paths(driver, signed_in_site, tabs)
                 for file in (root / "hearth").rglob("*"):
                     if file.is_file():
@@ -402,9 +418,38 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await ensure_running()
                 await driver.command("connect")
                 await wait_connected()
+                await driver.command("grant")
                 assert (await driver.command("restart"))["tabs"] == tabs
+                state = await driver.command("state")
+                assert state["connected"] is False and state["origins"] == [signed_in_site]
+                await wait_connected(False)
+                await driver.command("connect")
+                await wait_connected()
+                state = await driver.command("restartBrowser")
+                assert state["connected"] is False and state["origins"] == [signed_in_site]
         finally:
             await stop_daemon()
+
+
+async def _product_links(origin: str, config: Path) -> None:
+    original = await asyncio.to_thread(config.read_text)
+    await asyncio.to_thread(
+        config.write_text,
+        original + f'\n[[connected_product_pages]]\norigin = "{origin}"\nlayout = "amazon"\n',
+    )
+    try:
+        url = origin + "/dp/B0D1XD1ZV3"
+        result = await cli_read(origin + "/Lamp/dp/B0D1XD1ZV3/ref=sr_1?th=1", connected=True)
+        assert result.ok and result.url == result.final_url == url, result.model_dump()
+        assert [hit for hit in Handler.hits if hit.startswith("product ")] == [
+            "product /dp/B0D1XD1ZV3"
+        ]
+        redirect = await cli_read(origin + "/dp/B000000001", connected=True)
+        assert redirect.status == "blocked" and "/orders" not in Handler.hits
+        spa = await cli_read(origin + "/dp/B000000002", connected=True)
+        assert spa.status == "blocked" and not spa.markdown
+    finally:
+        await asyncio.to_thread(config.write_text, original)
 
 
 async def _limited_reads(driver: Driver, origin: str, config: Path) -> None:

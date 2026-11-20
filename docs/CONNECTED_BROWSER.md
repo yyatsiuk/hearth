@@ -12,6 +12,70 @@ opt-in lists, empty by default, let an ordinary scrape use the profile on its ow
 a login wall and after a visitor check. A site may still present a login or
 human-verification challenge. Hearth does not click it.
 
+## Set up a shop
+
+1. In the intended profile, open `chrome://version` and copy the parent directory of
+   **Profile Path**. Run `hearth browser install --chrome-user-data-dir '/that/directory'`.
+2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and
+   select the directory Hearth printed. When upgrading, click **Reload** on the extension.
+3. Add this entry to `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
+   Use one rule per origin. Choose `walmart` for Walmart item links.
+
+   ```toml
+   [[connected_product_pages]]
+   origin = "https://www.amazon.com"
+   layout = "amazon"
+   automatic_reads_per_hour = 30
+   ```
+
+   For the [automatic read after a visitor check](#automatic-read-after-a-visitor-check),
+   so that an ordinary scrape by an agent uses your Chrome when the public reader is shown
+   a check, also add:
+
+   ```toml
+   [connected_check_fallback]
+   origins = ["https://www.amazon.com"]
+
+   [connected_browser]
+   allow_mcp = true      # needed only for MCP
+
+   [connected_session]
+   idle_minutes = 480    # optional; 15 by default, see below
+   ```
+
+4. Run `hearth browser status` and verify the exact origin and **amazon product pages**
+   appear before granting the site. An older daemon ignores the new table. In the
+   extension popup, add the exact origin, approve Chrome's permission, and click **Connect**.
+5. Run `hearth browser status` again. Check the grant and idle deadline.
+   `hearth scrape 'https://www.amazon.com/Apple-AirPods-Pro/dp/B0D1XD1ZV3' --browser connected`
+   requests `https://www.amazon.com/dp/B0D1XD1ZV3`. The reply's URL is the address
+   Chrome opened. Dropping variant selectors can change the version or offer displayed.
+6. To switch the site off, **Remove** its grant in the popup. Remove it from both automatic
+   fallback lists if listed. Disconnect stops every connected read immediately. Keep the
+   path rule in place until the site grant has been removed.
+
+The Amazon rule accepts a ten-character uppercase letter/digit ID after `/dp/` or
+`/gp/product/`, an optional name before `/dp/`, and an optional trailing `/ref=...`.
+It discards the name, reference, and the variant selectors `th` and `psc` (0 or 1).
+The Walmart rule accepts `/ip/[name/]digits` and the optional `classType=VARIANT`
+selector. An explicit and an automatic read alike send only `/dp/ID` or `/ip/ID`,
+whatever the link carried. Other queries, fragments, escapes, dot segments, and extra path
+components fail admission. A redirect or the final document must itself be a product link
+of the shop under the same rule: Amazon lands a read of `/dp/ID` on `/dp/ID?th=1`, which
+is accepted, while a move to `/dp/ID?view=orders` or `/orders` ends the read blocked.
+All rules apply to top-level documents. As with a literal prefix, a product page can
+load other resources with your session.
+
+A product rule grants no automatic reads by itself. The existing fallback lists and
+hourly allowance apply independently. The connection lapses after
+`[connected_session] idle_minutes` without an explicit connected read: 15 by default, up
+to 1440. Automatic attempts do not renew it. With the default an automatic fallback works
+for a quarter of an hour after each **Connect** click. A longer limit, for example
+`idle_minutes = 480`, means that for that long after you click **Connect**, while Chrome
+runs, agents can read the listed sites as you, within the path rule and the hourly
+allowance. After Chrome or the extension worker restarts, your grants remain saved in
+Chrome and the popup requires another **Connect**.
+
 ## What you will see
 
 Hearth adds one background tab to your Chrome window and closes it when the read
@@ -33,8 +97,8 @@ Cancel button. We measured two disposable windows against the same local fixture
 
 The site receives each visit as you. A shop can record it in your account's browsing
 history, update recommendations, or mark something as read. Hearth allows one connected
-read at a time. The connection lapses after 15 idle minutes. Only an explicit connected
-read renews that timer. To stop now, click **Disconnect** in the extension or run
+read at a time. The connection lapses after the idle limit (15 minutes by default,
+`[connected_session] idle_minutes`). Only an explicit connected read renews that timer. To stop now, click **Disconnect** in the extension or run
 `hearth browser disconnect`. To remove the connection permanently, run
 `hearth browser uninstall` and remove the extension from Chrome.
 
@@ -99,9 +163,9 @@ automatic_reads_per_hour = 30
 
 Grant the same origin in the extension and click **Connect**. The list is separate from
 `login_fallback_origins`: an origin listed there does not qualify here, and the reverse.
-The default list is empty. Without a `[[connected_read_limits]]` entry, a caller that
+The default list is empty. Without a literal or product path rule, a caller that
 reaches a check anywhere on the listed site gets that page read with your session:
-any path, including account, order and settings pages, with no hourly ceiling. An entry
+any path, including account, order and settings pages, with no hourly ceiling. A `[[connected_read_limits]]` entry
 without `path_prefixes` adds the ceiling but still allows every path.
 
 The read qualifies when an ordinary `hearth scrape URL` or MCP `scrape(url=...)` (MCP
@@ -135,8 +199,9 @@ Chrome is shown the check or a sign-in page too, the public result is returned w
 step: pass the check, or sign in, in your Chrome and retry once. A rate limit met in your
 Chrome is returned to the caller. If no profile is connected, the connection lapsed or
 the site is not granted, the public result carries `connected_check_fallback_unavailable`
-and its next step, after the `hearth unlock` hint where one is offered, asks you to click
-**Connect** and retry once. A failed read or less than three seconds left adds the same
+and its next step, after the `hearth unlock` hint where one is offered, gives the setup step for this installation. It names install and **Load unpacked**
+when the bridge is missing, **Connect** when disconnected, and the exact grant when
+connected to a profile without that site. A failed read or less than three seconds left adds the same
 warning without that line. Nothing on the page is clicked or submitted.
 
 Each read is an ordinary visit to the shop as you, signed in, as described in
@@ -209,7 +274,11 @@ preserves the count. An empty limits list is the installation default.
 
 Only one profile and one read can be connected to a daemon at a time. Use
 `hearth browser status` to inspect the connection, or `hearth browser disconnect` to stop
-it. Polling does not extend the connection.
+it. Status shows the local bridge installation, whether the extension is connected, its
+idle deadline, current grants, both automatic fallback lists, the path rule and the
+reads remaining in the rolling hour. While disconnected, the extension popup is the
+source for its saved grants. Staged files alone cannot establish whether Chrome has
+loaded the extension. Polling does not extend the connection.
 After expiry or a daemon/browser restart, start Hearth and click Connect again. Running
 the install command again upgrades Hearth-owned files and preserves the extension ID.
 Reload the unpacked extension after an upgrade. `hearth browser uninstall` removes the

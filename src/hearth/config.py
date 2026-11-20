@@ -9,9 +9,17 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     InitSettingsSource,
@@ -19,7 +27,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
-from hearth.connected_browser.limits import ConnectedReadLimit
+from hearth.config_tuning import TuningSection, log_once
+from hearth.connected_browser.limits import ConnectedProductPages, ConnectedReadLimit, SiteLimit
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings
 from hearth.policy_files import (
@@ -124,7 +133,7 @@ class EvidenceSettings(_Section):
     prefer_render_s: float = Field(default=1.0, ge=0, le=30)
 
 
-class EvidenceSparesSettings(_Section):
+class EvidenceSparesSettings(TuningSection):
     """The results below an `evidence` call's first `pages` (docs/DESIGN.md section 10).
 
     A read that ends without a usable reading gives its place to the next result, and a page
@@ -155,7 +164,7 @@ class EvidenceSparesSettings(_Section):
     keep_first: int = Field(default=2, ge=0, le=5)
 
 
-class EvidenceEnoughSettings(_Section):
+class EvidenceEnoughSettings(TuningSection):
     """When an `evidence` call has read enough (docs/DESIGN.md section 10, Enough readings).
 
     The call returns once it holds `readings` usable readings and its first results
@@ -173,7 +182,7 @@ class EvidenceEnoughSettings(_Section):
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
 
 
-class EvidenceEarlySettings(_Section):
+class EvidenceEarlySettings(TuningSection):
     """Reading while the search runs (`/v1/evidence`; docs/DESIGN.md section 10).
 
     Once a page is within the first `top` results of `engines` of the engines that have
@@ -252,7 +261,20 @@ class ConnectedCheckFallbackSettings(_Section):
         return _exact_origins(values)
 
 
-class SettleSettings(_Section):
+class ConnectedSessionSettings(_Section):
+    """How long a connected profile stays connected without an explicit connected read.
+
+    The default suits a person who connects for one task. An automatic fallback
+    (`login_fallback_origins`, `[connected_check_fallback]`) is only available while the
+    profile is connected, so an owner who wants agents to use it through a working day
+    lengthens the limit. Its own table, outside the policy fingerprint: a process from
+    before it ignores a table it does not know (`policy_inputs`).
+    """
+
+    idle_minutes: int = Field(default=15, ge=1, le=1440, strict=True)
+
+
+class SettleSettings(TuningSection):
     max_s: float = 8.0
     challenge_max_s: float = 15.0
     sample_ms: int = 250
@@ -418,6 +440,8 @@ class Settings(BaseSettings):
     # Separate top-level tables keep older clients able to load the file.
     connected_check_fallback: ConnectedCheckFallbackSettings = ConnectedCheckFallbackSettings()
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
+    connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
+    connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()
@@ -434,14 +458,16 @@ class Settings(BaseSettings):
     adapters: AdapterSettings = AdapterSettings()
     recovery: RecoverySettings = RecoverySettings()
 
-    @field_validator("connected_read_limits")
-    @classmethod
-    def unique_connected_limits(
-        cls, limits: tuple[ConnectedReadLimit, ...]
-    ) -> tuple[ConnectedReadLimit, ...]:
+    @model_validator(mode="after")
+    def unique_connected_limits(self) -> Self:
+        limits = (*self.connected_read_limits, *self.connected_product_pages)
         if len({entry.origin for entry in limits}) != len(limits):
-            raise ValueError("List each origin only once in connected_read_limits")
-        return limits
+            raise ValueError("Use one connected path rule per origin")
+        return self
+
+    def connected_limit(self, origin: str) -> SiteLimit | None:
+        limits: tuple[SiteLimit, ...] = (*self.connected_read_limits, *self.connected_product_pages)
+        return next((entry for entry in limits if entry.origin == origin), None)
 
     @field_validator("egress")
     @classmethod
@@ -469,6 +495,16 @@ class Settings(BaseSettings):
         self._machine, self._home = machine, home
         self._policy_paths = (machine_path, home_path)
         self._init_values = dict(values)
+        for warning in self.tuning_warnings():
+            log_once(warning)
+
+    def tuning_warnings(self) -> tuple[str, ...]:
+        return tuple(
+            warning
+            for name in type(self).model_fields
+            if isinstance(section := getattr(self, name), TuningSection)
+            for warning in section.warnings(name)
+        )
 
     @property
     def policy_identity(self) -> tuple[PolicyIdentity, ...]:
@@ -501,7 +537,8 @@ class Settings(BaseSettings):
             "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
             "routing": _fingerprinted("routing", self.routing),
         }
-        # `connected_check_fallback` and `connected_read_limits` stay out. Both tables arrived
+        # The daemon-only connected fallback, read limits, product rules and idle limit
+        # (`connected_session`) stay out. They arrived
         # after clients began comparing fingerprints, and a process from before them ignores
         # a table it does not know. Fingerprinted, either would make such a process take the
         # daemon for a foreign one and stop it on every call from the moment the table is

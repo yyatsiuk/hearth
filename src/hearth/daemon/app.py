@@ -312,7 +312,7 @@ def _register_reads(app: FastAPI, service: Service) -> None:
         automatic = body.browser == "auto" and (
             body.source == "cli" or service.gate.settings.connected_browser.allow_mcp
         )
-        with signed_in_scope(AfterCheck(service.connected) if automatic else None):
+        with signed_in_scope(AfterCheck(service.connected, body.url) if automatic else None):
             document = await (
                 service.connected.scrape(body.url, body.options)
                 if body.browser == "connected"

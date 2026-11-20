@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from hearth.connected_browser.install import install, uninstall
+from hearth.connected_browser.status import render
 from hearth.daemon.client import request_sync
 from hearth.daemon.paths import paths
 
@@ -39,7 +40,7 @@ def install_browser(
 @app.command()
 def status() -> None:
     """Show connection state and exact site grants, without opening a page."""
-    typer.echo(request_sync("GET", "/v1/browser/status"))
+    typer.echo(render(request_sync("GET", "/v1/browser/status")))
 
 
 @app.command()

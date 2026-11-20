@@ -14,8 +14,11 @@ from pydantic import ValidationError
 from hearth.cache import SQLiteCache
 from hearth.chrome import discover_chrome
 from hearth.config import Settings
+from hearth.connected_browser.install import installation_state
+from hearth.connected_browser.status import setup_step
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
+from hearth.daemon.paths import paths
 from hearth.daemon.schemas import Health, ScrapeRequest, SearchRequest
 from hearth.engine import pdf_ocr
 from hearth.engine.http_first.record import HostRecords
@@ -31,6 +34,7 @@ class Check(Frozen):
     name: str
     passed: bool
     detail: str
+    warning: bool = False
 
 
 class DoctorReport(Frozen):
@@ -99,6 +103,29 @@ def _loaded_policy_checks(health: Health | None) -> list[Check]:
     ]
 
 
+async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | None:
+    sites = set(settings.connected_check_fallback.origins)
+    sites.update(settings.connected_browser.login_fallback_origins)
+    if not sites:
+        return None
+    stage = await asyncio.to_thread(installation_state, paths())
+    if daemon_ok and stage == "staged":
+        try:
+            async with ServiceClient() as client:
+                state = await client.request("GET", "/v1/browser/status")
+            if isinstance(state, dict) and state.get("connected"):
+                return None
+        except (DaemonUnavailable, ServiceError, OSError, ValueError):
+            pass  # The daemon check above has the failure; show the offline setup step.
+    return Check(
+        name="Connected browser",
+        passed=True,
+        warning=True,
+        detail=f"{len(sites)} listed automatic fallback site(s) need browser setup. "
+        + setup_step(stage),
+    )
+
+
 async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
     checks = [await _chrome_check(settings)]
     daemon_ok = False
@@ -124,6 +151,12 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
         checks.append(
             Check(name="Cache", passed=False, detail=f"{exc}; check HEARTH_HOME permissions")
         )
+    if warning := await _connected_warning(settings, daemon_ok):
+        checks.append(warning)
+    checks.extend(
+        Check(name="Configuration", passed=True, warning=True, detail=note)
+        for note in settings.tuning_warnings()
+    )
     checks.append(await _credit_check(settings))
     checks.append(await asyncio.to_thread(_ocr_check))
     checks.append(await asyncio.to_thread(_http_first_check, settings))
@@ -302,6 +335,7 @@ async def diagnose(
 
 def render_doctor(report: DoctorReport) -> str:
     return "\n".join(
-        f"{'PASS' if check.passed else 'FAIL'} {check.name}: {check.detail}"
+        f"{'WARN' if check.warning else 'PASS' if check.passed else 'FAIL'} "
+        f"{check.name}: {check.detail}"
         for check in report.checks
     )

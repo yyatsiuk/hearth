@@ -129,7 +129,7 @@ export class OwnedTab {
     this.response = null;
     const token = crypto.randomUUID();
     this.pending.set(token, {requestId, origin});
-    this.port.postMessage({type: 'authorize', id: this.id, request: token, url: request.url,
+    this.port.postMessage({type: 'authorize', id: this.id, request: token, url: request.url + (request.url.includes('#') ? '' : (request.urlFragment ?? '')),
       method: 'GET'});
   }
 

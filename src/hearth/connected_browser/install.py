@@ -37,19 +37,43 @@ def _write(path: Path, body: bytes, mode: int = 0o600) -> None:
     temporary.replace(path)
 
 
+def stage_path(paths: DaemonPaths) -> Path:
+    return paths.home / "browser" / _digest(str(paths.socket).encode())[:12]
+
+
+def installation_state(paths: DaemonPaths) -> str:
+    """Report the staged bridge. Only a live native connection proves Chrome loaded it."""
+    stage = stage_path(paths)
+    record = stage / "installation.json"
+    if not record.exists():
+        return "missing"
+    try:
+        files = json.loads(record.read_text())
+        if (
+            isinstance(files, dict)
+            and str(stage / "extension" / "manifest.json") in files
+            and str(stage / "native-host") in files
+            and any(Path(p).name == f"com.hearth.reader_{stage.name}.json" for p in files)
+            and all(Path(p).is_file() for p in files)
+        ):
+            return "staged"
+    except (OSError, ValueError, TypeError):
+        pass  # A partial or unreadable installation needs the install step again.
+    return "incomplete"
+
+
 def install(paths: DaemonPaths, chrome_user_data_dir: Path) -> Path:
     if sys.platform not in {"darwin", "linux"}:
         raise ValueError("Connected browser installation currently supports macOS and Linux")
     chrome_user_data_dir = chrome_user_data_dir.expanduser().absolute()
     _safe(chrome_user_data_dir, directory=True)
-    identity = _digest(str(paths.socket).encode())[:12]
-    stage = paths.home / "browser" / identity
+    stage = stage_path(paths)
     extension = stage / "extension"
     native_dir = chrome_user_data_dir / "NativeMessagingHosts"
     for directory in (stage, extension, native_dir):
         directory.mkdir(parents=True, mode=0o700, exist_ok=True)
         _safe(directory, directory=True)
-    host = f"com.hearth.reader_{identity}"
+    host = f"com.hearth.reader_{stage.name}"
     launcher = stage / "native-host"
     manifest_path = native_dir / f"{host}.json"
     record_path = stage / "installation.json"
@@ -99,8 +123,7 @@ def install(paths: DaemonPaths, chrome_user_data_dir: Path) -> Path:
 
 
 def uninstall(paths: DaemonPaths) -> None:
-    identity = _digest(str(paths.socket).encode())[:12]
-    stage = paths.home / "browser" / identity
+    stage = stage_path(paths)
     record_path = stage / "installation.json"
     if not record_path.exists():
         return

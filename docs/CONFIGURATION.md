@@ -79,6 +79,15 @@ origins = []                 # exact origins read through the profile after a vi
 # path_prefixes = ["/products"]
 # automatic_reads_per_hour = 30
 
+# Alternatively, recognize product links for an exact shop origin.
+# [[connected_product_pages]]
+# origin = "https://www.amazon.com"
+# layout = "amazon"             # amazon | walmart
+# automatic_reads_per_hour = 30
+
+[connected_session]
+idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
+
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
 
@@ -575,12 +584,13 @@ Signed-in reads bypass the page cache. Add an exact origin to
 Add it to `[connected_check_fallback] origins` to allow one signed-in read after the
 public reader meets a visitor check a person can pass; it runs after browser recovery and
 before an archived copy and paid recovery. The two lists are separate grants.
-`[connected_check_fallback]` and `[[connected_read_limits]]` are outside the policy
-fingerprint, and a process started before they existed ignores them, so setting either
+`[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
+`[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next
 read. Set them in `config.toml`: an environment variable of one agent does not reach the
 daemon. For shops,
-add a `[[connected_read_limits]]` table with product path prefixes. Omitting
+use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
+`[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour
 by default, shared by both fallbacks; an origin without an entry has no cap. Path limits
@@ -588,3 +598,17 @@ also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See
 [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for setup, scope and known limitations.
+
+
+## Unknown configuration keys
+
+`[settle]`, `[evidence_spares]`, `[evidence_enough]` and `[evidence_early]` ignore an
+unrecognized tuning option. Hearth logs its table and key once per process and
+`hearth doctor` lists it as a warning. For example, `sampel_ms` in `[settle]` produces
+`WARN Configuration: Ignored unknown key 'sampel_ms' in [settle]`. The normal
+`sample_ms` value still applies. Known keys continue to validate their values.
+
+Site grants, path rules, policy and other strict tables reject unknown options.
+Ignoring a misspelled path limit could expose every page of a granted site.
+Processes started on older releases keep their original validators. Use new
+daemon-only top-level tables for options that those processes must load.

@@ -1,6 +1,7 @@
 """Optional document restrictions on an existing grant in the connected profile."""
 
 import re
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -14,10 +15,9 @@ def _literal_path(path: str) -> bool:
     return bool(_PATH.fullmatch(path)) and not {".", ".."}.intersection(path.split("/"))
 
 
-class ConnectedReadLimit(BaseModel):
+class _OriginLimit(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     origin: str
-    path_prefixes: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=100)
     automatic_reads_per_hour: int = Field(default=30, ge=0, le=1000, strict=True)
 
     @field_validator("origin")
@@ -29,6 +29,10 @@ class ConnectedReadLimit(BaseModel):
         if normalize_origin(value) != value:
             raise ValueError("Use an exact canonical HTTP(S) origin without a path")
         return value
+
+
+class ConnectedReadLimit(_OriginLimit):
+    path_prefixes: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=100)
 
     @field_validator("path_prefixes")
     @classmethod
@@ -51,5 +55,41 @@ class ConnectedReadLimit(BaseModel):
         )
 
 
-def limit_for(limits: tuple[ConnectedReadLimit, ...], origin: str) -> ConnectedReadLimit | None:
-    return next((entry for entry in limits if entry.origin == origin), None)
+# Match raw links before URL normalization can collapse dot segments. Only the ID
+# becomes part of a document request. Catalog slugs and variant selectors are disposable.
+_SLUG = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+_AMAZON = re.compile(rf"/(?:(?:{_SLUG}/)?dp|gp/product)/([A-Z0-9]{{10}})(?:/ref=[A-Za-z0-9_-]+)?/?")
+_WALMART = re.compile(rf"/ip/(?:{_SLUG}/)?([0-9]{{1,20}})/?")
+
+
+class ConnectedProductPages(_OriginLimit):
+    layout: Literal["amazon", "walmart"]
+
+    def target(self, url: str) -> str | None:
+        """Map a requested product link to the only URL sent to Chrome."""
+        if len(url) > 8192 or not url.startswith(self.origin + "/") or "#" in url:
+            return None
+        path, sep, query = url[len(self.origin) :].partition("?")
+        amazon = self.layout == "amazon"
+        if sep:
+            selectors = query.split("&")
+            if amazon:
+                if not all(re.fullmatch(r"(?:th|psc)=[01]", item) for item in selectors):
+                    return None
+                if len({item.split("=")[0] for item in selectors}) != len(selectors):
+                    return None
+            elif query != "classType=VARIANT":
+                return None
+        match = (_AMAZON if amazon else _WALMART).fullmatch(path)
+        return self.origin + ("/dp/" if amazon else "/ip/") + match[1] if match else None
+
+    def permits(self, url: str) -> bool:
+        """A redirect or a final document must itself be a product link of the shop.
+
+        Not the bare link only: Amazon lands a read of `/dp/ID` on `/dp/ID?th=1` (hearth's
+        public read of 2026-11-20), and a bare-only rule would refuse every such read.
+        """
+        return self.target(url) is not None
+
+
+type SiteLimit = ConnectedReadLimit | ConnectedProductPages

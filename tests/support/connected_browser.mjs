@@ -65,14 +65,19 @@ async function cdp(address) {
   return {send, evaluate, listeners, close: () => socket.close()};
 }
 
-async function start() {
+async function start({relaunch = false} = {}) {
   await fs.mkdir(profile, {recursive: true});
   // An existing Chrome profile has Local State. Permit only the fixture's pre-staged
   // native host and optional download preferences, before Chrome's first-ever launch.
   assert.equal(await fs.realpath(profile), profile);
-  assert((await fs.readdir(profile)).every(f => ['Default', 'NativeMessagingHosts'].includes(f)));
-  const defaults = await fs.readdir(path.join(profile, 'Default')).catch(() => []);
-  assert(defaults.every(f => f === 'Preferences'));
+  if (!relaunch) {
+    assert((await fs.readdir(profile)).every(f => ['Default', 'NativeMessagingHosts'].includes(f)));
+    const defaults = await fs.readdir(path.join(profile, 'Default')).catch(() => []);
+    assert(defaults.every(f => f === 'Preferences'));
+  } else {
+    // Only the profile this process created and just finished closing can be relaunched.
+    await fs.rm(path.join(profile, 'DevToolsActivePort'), {force:true});
+  }
   execFileSync('/usr/bin/open', ['-g', '-n', '-a', await chromeApp(), '--args',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
@@ -195,14 +200,20 @@ async function start() {
 }
 
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
-const driver = await start();
+let driver = await start();
 const input = createInterface({input: process.stdin});
 try {
   emit({ready: true, version: driver.version});
   for await (const line of input) {
     try {
       const request = JSON.parse(line);
-      emit({ok: true, value: await driver.handle(request)});
+      if (request.cmd === 'restartBrowser') {
+        await driver.close();
+        driver = await start({relaunch:true});
+        emit({ok:true, value: await driver.handle({cmd:'state'})});
+      } else {
+        emit({ok: true, value: await driver.handle(request)});
+      }
       if (request.cmd === 'close') break;
     } catch (error) { emit({ok: false, error: error.message}); }
   }

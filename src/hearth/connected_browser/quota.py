@@ -17,7 +17,7 @@ def reserve(path: Path, origin: str, limit: int, clock: Callable[[], float] = ti
         return False
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600))
-    key = hashlib.sha256(origin.encode()).digest()
+    key = origin_key(origin)
     with closing(sqlite3.connect(path, timeout=1)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
@@ -32,3 +32,22 @@ def reserve(path: Path, origin: str, limit: int, clock: Callable[[], float] = ti
             return False
         db.execute("INSERT INTO attempts VALUES (?, ?)", (key, now))
         return True
+
+
+def counts(path: Path, clock: Callable[[], float] = time.time) -> dict[bytes, int]:
+    """Read one snapshot for status. Looking at an unused allowance creates no ledger."""
+    if not path.exists():
+        return {}
+    if path.is_symlink():
+        raise OSError("Refusing linked quota ledger")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+        return dict(
+            db.execute(
+                "SELECT origin, COUNT(*) FROM attempts WHERE started > ? GROUP BY origin",
+                (clock() - 3600,),
+            )
+        )
+
+
+def origin_key(origin: str) -> bytes:
+    return hashlib.sha256(origin.encode()).digest()
