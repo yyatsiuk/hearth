@@ -143,7 +143,9 @@ Each row is a decision with the alternative it beat and the evidence.
 `crawl.workers` defaults to 8. Workers fetch a breadth-first frontier concurrently;
 the next frontier is discovered in parent order after the current one completes.
 Each page reserves its discovery number before fetching. `index.json` and progress
-are written as pages finish, with completed entries ordered by those numbers. Failed
+are written as pages finish, each page once the pages numbered before it in its level
+have finished (see Crawl scope: which of two equal pages is written must not depend on
+timing). Failed
 pages retain their place, and cancelling a job cancels and joins all its workers.
 Never more than the requested page limit is fetched.
 
@@ -166,11 +168,62 @@ Font/media blocking was tested across all 129 eval cases and did not meet the
 no-category-loss condition (one forum timeout in the filtered run). It remains a
 benchmark-only experiment; production downloads fonts, media and images normally.
 
+### Crawl scope
+
+With no `include`, a crawl follows only links under the start URL's folder as it lands
+after redirects; the start page always counts. The folder is `sitemaps.start_scope`, the
+one rule `map` uses for "the asked directory":
+
+| Start URL | Lands on | Scope |
+|---|---|---|
+| `/docs/intro.html` | itself | `/docs/` |
+| `/` | anything (another host included) | the whole site |
+| `/docs` (a directory without the slash) | itself | `/docs` and below, not `/docs-old` |
+| prometheus.io `/docs/` | `/docs/introduction/overview/` | `/docs/` (inside the asked folder: kept) |
+| docs.pydantic.dev `/latest/` | pydantic.dev `/docs/validation/latest/get-started/` | `/docs/validation/latest/` (the folder there that ends like the asked one) |
+| `/docs/` | `/manual/start/` | `/manual/start/` (no folder ends like `/docs/`) |
+
+Any `include` replaces the default; `["/*"]` is the whole site, and the tool description
+and `hearth crawl --help` say so. The reply says when same-site links outside the folder
+were seen and not followed (`Scope: /docs/, the start URL's folder. 6 same-site links
+outside it were not followed; include widens it ("/*" is the whole site).`), so an agent is
+never silently short. The count and folder travel in a new model, `CrawlReport`, from new
+endpoints `/v1/crawl/report` and `/v1/jobs/{id}/report`; `CrawlOptions` and `CrawlResult`
+are unchanged, so a session started before the update keeps working against a new
+daemon: it gets the new default scope (the daemon decides it from an empty `include`) but
+not the line about skipped links. Library mirrors always pass an `include` (a site root now
+says `/*`), so the default never changes what a mirror holds.
+
+Before and after, `hearth crawl <url> --limit 40` (default depth 2), pages scored by the
+2026-11-19 comparison's own script (a real page has at least 100 words; "outside" means
+not under the start path, pydantic's redirect target counted as under it):
+
+| Site | Pages outside the start path, before → after | Real pages, before → after |
+|---|---|---|
+| docs.astral.sh `/uv/` | 0 → 0 | 33 → 33 |
+| fastapi.tiangolo.com `/` | 0 → 0 | 35 → 35 |
+| docs.pydantic.dev `/latest/` | 6 → 0 (7 links not followed) | 40 → 40 |
+| prometheus.io `/docs/` | 5 → 0 (6 links not followed) | 40 → 39 |
+
+prometheus.io's 40th page is now `/docs/visualization/browser/`, a 48-word docs page; before,
+the 40 included the site root, `/download/`, `/community/`, `/support-training/` and the
+blog, so real pages under `/docs/` went from 35 to 39.
+
+**One text at two URLs.** Versioned docs serve the same page under an alias and a number
+(prometheus.io's `/docs/prometheus/latest/` and `/3.16/`). A page whose words, link
+targets removed, repeat a page already written in this crawl is listed with a warning
+(`same text as 012-....md; not written again`) and no file, and its links are not followed:
+they lead into the same copy. Pages under 50 words (the thin threshold) are never compared.
+Pages of one BFS level are now written in discovery order rather than as they finish, so
+which copy is written never depends on network timing; fetching stays concurrent, and
+progress for a page waits for the pages numbered before it.
+
 ### Map and sitemaps
 
 `map` reads the start page (its links), then the site's sitemaps (`sitemaps.py`), and lists
 the URLs under the asked directory first (`/3/index.html` asks for `/3/`; when the start
-page redirects inside it, as prometheus.io's `/docs/` does, the asked directory stays).
+page redirects inside it, as prometheus.io's `/docs/` does, the asked directory stays; when
+it redirects elsewhere, the rule in Crawl scope above picks the folder where it landed).
 Steps 2 and 3 run only when the steps before found no page under the asked directory other
 than the start page itself:
 
@@ -2081,8 +2134,8 @@ note = "Use the dedicated tool for this site."
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The pages are read for at most `wait_s` in all, and a result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to `save_to` |
-| `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s |
-| `crawl_status` | `job_id` | Progress or the final index |
+| `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
+| `crawl_status` | `job_id` | Progress or the final index, with the same scope line |
 | `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
 
 **Tool definitions are kept lean.** A session pays for every tool definition on every
@@ -2193,8 +2246,9 @@ library/
 
 - **Scope.** A folder URL (`/tutorial/`) or an index page mirrors the folder and below. A
   page URL mirrors its named siblings: `/3/library/asyncio.html` mirrors
-  `/3/library/asyncio*` (20 pages), not the whole standard library. The crawl is the normal
-  robots-aware, paced crawl.
+  `/3/library/asyncio*` (20 pages), not the whole standard library; a site root passes
+  `/*`, the whole site. Every mirror passes its own `include`, so the crawl's default
+  folder scope never applies to one. The crawl is the normal robots-aware, paced crawl.
 - **Generations.** A mirror is its root URL. Every add or refresh writes a new timestamped
   generation, so MCP needs no overwrite permission and a failed or running refresh never
   removes live docs. The newest complete generation is live; older ones are pruned only
