@@ -5,9 +5,25 @@ import asyncio
 import httpx
 
 from hearth.models import Document, ScrapeOptions
+from hearth.policy import PolicyGate
 from hearth.site_map import map_report
+from hearth.site_reader import SiteReader
 from tests.support.fake_engine import FakeEngine, page
 from tests.unit.test_sitemaps import ROOT, reader_for, urlset
+
+
+class GatedPage(FakeEngine):
+    """A page read whose main document goes through the reader's gate, as Chrome's does."""
+
+    def __init__(self, pages: dict[str, Document], io: SiteReader) -> None:
+        super().__init__(pages)
+        self.io = io
+
+    async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+        assert isinstance(self.io.gate, PolicyGate)
+        async with self.io.gate.slot(url):
+            pass
+        return await super().scrape(url, options)
 
 
 async def test_sitemaps_are_read_while_the_start_page_loads() -> None:
@@ -19,16 +35,17 @@ async def test_sitemaps_are_read_while_the_start_page_loads() -> None:
             return httpx.Response(200, content=urlset("docs/a", "docs/b"))
         return httpx.Response(404)
 
-    class SlowPage(FakeEngine):
+    class SlowPage(GatedPage):
         async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            document = await super().scrape(url, options)
             # Before, discovery waited for the page: this wait would never end.
             await asyncio.wait_for(sitemap_read.wait(), 2)
-            return await super().scrape(url, options)
+            return document
 
     asked = ROOT + "docs/"
     io = reader_for(handle)
     try:
-        engine = SlowPage({asked: page(asked, links=(ROOT + "docs/linked",))})
+        engine = SlowPage({asked: page(asked, links=(ROOT + "docs/linked",))}, io)
         report = await map_report(engine, asked, reader=io)
     finally:
         await io.close()
@@ -82,3 +99,60 @@ async def test_a_start_page_outside_the_asked_folder_rediscovers_for_where_it_la
     assert report.scope == "/manual/start/"
     assert report.urls == (ROOT + "manual/start/a",)
     assert "/docs/sitemap.xml" not in seen  # the asked folder's probes were never made
+
+
+async def test_early_discovery_waits_for_the_page_and_never_follows_robots_away() -> None:
+    asked = "https://old.example/latest/"
+    final = "https://new.example/docs/v/latest/start/"
+    seen: list[str] = []
+    page_done = asyncio.Event()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{'after' if page_done.is_set() else 'during'} {request.url}")
+        if request.url.host == "old.example":
+            return httpx.Response(
+                301, headers={"Location": f"https://new.example{request.url.path}"}
+            )
+        return httpx.Response(404)
+
+    class Moved(GatedPage):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            document = await super().scrape(url, options)
+            await asyncio.sleep(0.3)  # the page loads while early discovery runs
+            page_done.set()
+            return document
+
+    io = reader_for(handle)
+    try:
+        start = page(asked).model_copy(update={"final_url": final})
+        await map_report(Moved({asked: start}, io), asked, reader=io)
+    finally:
+        await io.close()
+    # Early: robots.txt on the asked host only, its redirect not followed, then given up.
+    assert seen[0] == "during https://old.example/robots.txt"
+    assert not any(line.startswith("during https://new.example") for line in seen)
+    assert "after https://new.example/robots.txt" in seen
+
+
+async def test_a_page_answered_without_a_request_is_read_first() -> None:
+    seen: list[str] = []
+    page_done = asyncio.Event()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(f"{'after' if page_done.is_set() else 'during'} {request.url.path}")
+        return httpx.Response(404)
+
+    class Cached(FakeEngine):  # no request reaches the gate, as for a cached page
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            document = await super().scrape(url, options)
+            await asyncio.sleep(0.2)  # time in which an early robots.txt request would start
+            page_done.set()
+            return document
+
+    asked = ROOT + "docs/"
+    io = reader_for(handle)
+    try:
+        await map_report(Cached({asked: page(asked)}), asked, reader=io)
+    finally:
+        await io.close()
+    assert seen and all(line.startswith("after") for line in seen)

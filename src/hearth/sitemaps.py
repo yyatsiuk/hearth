@@ -111,6 +111,7 @@ class _Run:
     sitemaps: int = 0
     seq: int = 0
     named_s: float = 0.0
+    abandoned: bool = False
 
     def push(self, url: str, rank: int) -> None:
         if url not in self.queued:
@@ -142,14 +143,22 @@ def begin(reader: SiteReader, root: str, scope: str) -> "_Run":
     return _Run(reader, root, scope, time.monotonic() + DISCOVERY_SECONDS)
 
 
-async def read_named(run: "_Run") -> None:
+async def read_named(run: "_Run", *, early: bool = False) -> None:
     """Step 1: robots.txt's sitemaps, `/sitemap.xml`, then `/sitemap_index.xml` only when no
-    sitemap answered. It needs the site and the asked directory, not the start page."""
+    sitemap answered. It needs the site and the asked directory, not the start page.
+
+    `early` (before the start page has landed) does not follow robots.txt to another host and
+    gives up when it gets no answer: a site whose robots.txt redirects away has usually moved,
+    and its new host's paced requests belong to the page read and the discovery after it.
+    """
     started = time.monotonic()
     origin = urljoin(run.root, "/")
     robots = await run.reader.fetch(
-        urljoin(origin, "robots.txt"), run.root, cross_host_redirects=True
+        urljoin(origin, "robots.txt"), run.root, cross_host_redirects=not early
     )
+    if early and robots.status == 0:
+        run.abandoned = True
+        return
     seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()
     named = await asyncio.to_thread(normal_links, run.root, seeds)
     guesses = (urljoin(origin, "sitemap.xml"), urljoin(origin, "sitemap_index.xml"))

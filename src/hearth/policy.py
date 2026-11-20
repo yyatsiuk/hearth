@@ -106,6 +106,7 @@ class PolicyGate:
         self.policy_error: str | None = None
         self._reload_lock = asyncio.Lock()
         self._last_start: dict[str, float] = {}
+        self._starts: dict[str, int] = {}  # requests admitted to start, by host
         self._crawl_delays: dict[str, float] = {}
         self._service_delays: dict[str, float] = {}
         self._throttle = AdaptiveThrottle(
@@ -394,6 +395,7 @@ class PolicyGate:
                             await condition.acquire()
                         continue
                     self._last_start[host] = self._clock()
+                    self._starts[host] = self._starts.get(host, 0) + 1
                     self._active[host] = self._active.get(host, 0) + 1
                     if (token := _dispatch_token.get()) is not None:
                         self._pending_dispatch[host] = token
@@ -402,6 +404,10 @@ class PolicyGate:
                 self._urgent[host] -= first
                 if first:
                     condition.notify_all()
+
+    def starts(self, host: str) -> int:
+        """How many requests to `host` this gate has let start; `map` waits for one."""
+        return self._starts.get(host, 0)
 
     def _limits(self, host: str) -> tuple[int, float]:
         defaults, rule = self.settings.policy_defaults, self._rule(host)

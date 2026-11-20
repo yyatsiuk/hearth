@@ -2,10 +2,12 @@
 
 import asyncio
 from collections.abc import Iterable
+from typing import Any
+from urllib.parse import urlsplit
 
 from hearth.daemon.documents import scrape_page
 from hearth.models import Document, MapReport
-from hearth.policy import normalize_url
+from hearth.policy import PolicyGate, normalize_url
 from hearth.ports import ScrapeEngine
 from hearth.site_reader import SiteReader, normal_links, same_site
 from hearth.sitemaps import (
@@ -20,6 +22,9 @@ from hearth.sitemaps import (
 )
 
 __all__ = ["map_report", "map_site"]
+
+# How often the page read is checked for its first request; a page takes seconds.
+STARTED_POLL_S = 0.05
 
 
 async def map_report(
@@ -64,26 +69,47 @@ async def _read_beside(
     """The start page and the site's sitemaps, read at the same time.
 
     Discovery's first step (robots.txt and the site's own sitemaps) needs only the site and
-    the asked directory, so it starts beside the page read; host admission still spaces and
-    caps every request. When the page lands on another site or outside the asked directory,
-    that work is dropped and discovery starts again from where it landed.
+    the asked directory, so it starts beside the page read, once the page's own first
+    request to the host has started: host admission spaces requests to a host about a
+    second apart, and the page must not wait behind robots.txt. A page answered without a
+    request to the host (from the cache, or a site API) is simply read first. When the page
+    lands on another site or outside the asked directory, the early work is dropped and
+    discovery starts again from where it landed.
     """
-    run = begin(reader, asked, scope_of(asked))
-    early = asyncio.create_task(read_named(run))
+    page = asyncio.create_task(scrape_page(engine, asked))
+    early: asyncio.Task[None] | None = None
     try:
-        document = await scrape_page(engine, asked)
+        run = begin(reader, asked, scope_of(asked))
+        if await _page_started(page, reader, asked):
+            early = asyncio.create_task(read_named(run, early=True))
+        document = await page
         root = normalize_url(document.final_url)
         scope = start_scope(asked, root)
-        if same_site(asked, root) and scope == run.scope:
+        if early and same_site(asked, root) and scope == run.scope:
             await early
-            return document, await finish(run, root)
-        await _drop(early)
+            if not run.abandoned:
+                return document, await finish(run, root)
         return document, await discover(reader, root, scope)
     finally:
-        await _drop(early)
+        for task in (page, early):
+            if task is not None:
+                await _drop(task)
 
 
-async def _drop(task: "asyncio.Task[None]") -> None:
+async def _page_started(page: "asyncio.Task[Document]", reader: SiteReader, asked: str) -> bool:
+    """True once a request to the asked host has started; False if the page ended first."""
+    gate, host = reader.gate, urlsplit(asked).hostname or ""
+    if not isinstance(gate, PolicyGate):
+        return not page.done()
+    before = gate.starts(host)
+    while not page.done():
+        if gate.starts(host) > before:
+            return True
+        await asyncio.sleep(STARTED_POLL_S)
+    return False
+
+
+async def _drop(task: "asyncio.Task[Any]") -> None:
     if not task.done():
         task.cancel()
     # gather, unlike awaiting the task, still raises when this caller is the one cancelled.
