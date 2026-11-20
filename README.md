@@ -162,7 +162,7 @@ delimiters that mark it as untrusted.
 | `search` | Searches the web through the local SearXNG and reports the health of every engine. `deep` reads the first results and moves unreadable pages down; `scrape_top` adds passages from the first results. |
 | `batch_search` | Runs one to ten searches at once, each with its own engine health. |
 | `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
-| `map` | Lists a site's URLs from its sitemaps and start page, the asked folder first. |
+| `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |
 | `crawl` | Crawls a site into numbered Markdown files and respects `robots.txt`. Without `include` it stays in the start URL's folder and says how many links outside it were left. |
 | `crawl_status` | Shows the progress or the final index of a crawl that outlived its call. |
 | `library_add` | Mirrors a documentation folder as local Markdown files. |

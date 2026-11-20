@@ -18,6 +18,7 @@ from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.policy import PolicyGate, normalize_url
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import dispatch_trace, network_slot
+from hearth.request_context import discovery_file
 from hearth.sitemap_parse import SitemapRead, SitemapStream
 
 __all__ = ["Fetch", "SiteReader", "normal_links", "same_site", "site_url"]
@@ -94,7 +95,13 @@ class SiteReader:
 
         # The outer limit only ends a read that never produced headers; the body stops itself.
         result = await self._request(
-            url, root, consume, BodyRules(SITEMAP_MAX_BYTES, gzip=True), seconds + 2, False
+            url,
+            root,
+            consume,
+            BodyRules(SITEMAP_MAX_BYTES, gzip=True),
+            seconds + 2,
+            False,
+            sitemap=True,
         )
         if result.status == 200 and result.sitemap is not None:
             return result.sitemap
@@ -114,13 +121,22 @@ class SiteReader:
         rules: BodyRules,
         seconds: float,
         cross_host_redirects: bool,
+        *,
+        sitemap: bool = False,
     ) -> Fetch:
         current = await asyncio.to_thread(site_url, root, url)
-        for _ in range(6):
+        for hop in range(6):
             if current is None:
                 logger.warning({"operation": "diagnostic", "event": "discovery_off_site"})
                 return Fetch(0)
-            result = await self._admitted(current, consume, rules, seconds)
+            # Redirect destinations use ordinary pacing until identified as discovery files.
+            token = discovery_file.set(
+                hop == 0 and (sitemap or urlsplit(current).path == "/robots.txt")
+            )
+            try:
+                result = await self._admitted(current, consume, rules, seconds)
+            finally:
+                discovery_file.reset(token)
             if result.status not in (301, 302, 303, 307, 308):
                 return result
             redirected = urljoin(current, result.location or "")

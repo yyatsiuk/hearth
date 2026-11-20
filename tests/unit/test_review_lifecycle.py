@@ -267,3 +267,26 @@ async def test_failed_start_kills_reaps_and_cleans_socket_without_masking_error(
     ):
         await lifecycle._await_started(Process(), "expected", Binding(listener, (1, 2)))
     assert events == ["terminate", "wait", "kill", "wait", "unlink"]
+
+
+async def test_one_shot_request_checks_the_daemon_once_and_presents_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checks = []
+
+    async def ensure() -> None:
+        checks.append("health")
+
+    async def policy() -> str:
+        return "expected-policy"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/stats"
+        assert request.headers["X-Hearth-Policy"] == "expected-policy"
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr(client_module, "ensure_running", ensure)
+    monkeypatch.setattr(client_module, "presented_policy_hash", policy)
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **kwargs: httpx.MockTransport(handle))
+    assert await client_module._request_once("GET", "/v1/stats", None) == {"ok": True}
+    assert checks == ["health"]
