@@ -163,10 +163,11 @@ automatic_reads_per_hour = 30
 
 Grant the same origin in the extension and click **Connect**. The list is separate from
 `login_fallback_origins`: an origin listed there does not qualify here, and the reverse.
-The default list is empty. Without a literal or product path rule, a caller that
-reaches a check anywhere on the listed site gets that page read with your session:
-any path, including account, order and settings pages, with no hourly ceiling. A `[[connected_read_limits]]` entry
-without `path_prefixes` adds the ceiling but still allows every path.
+The default list is empty. Each listed origin also needs a matching
+`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one,
+the visitor check stays public. The reply and `hearth browser status` name the missing
+configuration. To allow every path, including account and order pages, add a
+`[[connected_read_limits]]` entry without `path_prefixes`. Its hourly ceiling applies.
 
 The read qualifies when an ordinary `hearth scrape URL` or MCP `scrape(url=...)` (MCP
 also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds
@@ -182,10 +183,13 @@ After a qualifying check the routes run in this order, each only if the one befo
 not answer:
 
 1. The public reader's own read.
-2. Browser recovery, on by default (`[browser_recovery] enabled = false` turns it off).
-   It needs no person and leaves your session untouched, so it goes first; your session
-   is used only after it fails.
-3. The read through your connected profile.
+2. The read through your connected profile, when the site is listed, the profile is
+   connected and the site is granted. You listed the site because the public readers fail
+   on it, and on the first real shop measured (Amazon, 2026-11-20) trying browser recovery
+   first cost about seven seconds of every read and never got through.
+3. Browser recovery, on by default (`[browser_recovery] enabled = false` turns it off),
+   when your profile did not answer: not connected, not granted, the hourly ceiling, or a
+   check shown to your Chrome too.
 4. An open or archived copy (`[recovery]`).
 5. Paid recovery (`[fallback.firecrawl]`, off by default).
 

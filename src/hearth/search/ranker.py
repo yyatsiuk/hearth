@@ -10,6 +10,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from importlib import resources
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -23,17 +24,34 @@ MODEL_FILE = "ranker.json"
 _MIN_ENGINES = 2
 
 
-@lru_cache(maxsize=1)
-def packaged_model() -> TreeModel | None:
-    """The model shipped with hearth, or None when it is absent or unreadable."""
+def _stamp(path: Path) -> tuple[int, int, int, int] | None:
     try:
-        text = resources.files("hearth.search").joinpath(MODEL_FILE).read_text("utf-8")
-        return TreeModel(ModelPayload.model_validate_json(text))
+        info = path.stat()
+    except OSError:
+        return None  # The loader below reports the unreadable file once.
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@lru_cache(maxsize=1)
+def _load(path: Path, stamp: tuple[int, int, int, int] | None) -> TreeModel | None:
+    try:
+        return TreeModel(ModelPayload.model_validate_json(path.read_text("utf-8")))
     except (OSError, ValidationError) as exc:
         logger.warning(
             {"operation": "diagnostic", "event": "ranker_unavailable", "reason": type(exc).__name__}
         )
         return None
+
+
+def packaged_model() -> TreeModel | None:
+    """The model shipped with hearth, or None when it is absent or unreadable.
+
+    Read again when the file changes. An update that replaces only this file does not
+    restart the daemon, which identifies its build by the Python files (daemon/build.py),
+    so a running daemon would otherwise keep ranking with the old model.
+    """
+    path = Path(str(resources.files("hearth.search").joinpath(MODEL_FILE)))
+    return _load(path, _stamp(path))
 
 
 def model_applies(

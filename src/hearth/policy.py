@@ -14,7 +14,7 @@ from urllib.parse import unquote_plus, urlsplit, urlunsplit
 from hearth.config import HostPolicy, Settings
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
-from hearth.request_context import copy_excluded_hosts, current_job, urgent
+from hearth.request_context import copy_excluded_hosts, current_job, discovery_file, urgent
 from hearth.throttle import AdaptiveThrottle
 
 logger = logging.getLogger(__name__)
@@ -106,7 +106,6 @@ class PolicyGate:
         self.policy_error: str | None = None
         self._reload_lock = asyncio.Lock()
         self._last_start: dict[str, float] = {}
-        self._starts: dict[str, int] = {}  # requests admitted to start, by host
         self._crawl_delays: dict[str, float] = {}
         self._service_delays: dict[str, float] = {}
         self._throttle = AdaptiveThrottle(
@@ -367,9 +366,7 @@ class PolicyGate:
                     )
                     if not admission.allowed:
                         return admission
-                    limit, spacing = self._limits(host)
-                    if current_job.get() not in {"crawl", "batch"}:
-                        spacing += jitter
+                    limit, spacing = self._limits(host, jitter=jitter)
                     if (
                         host in self._pending_dispatch
                         or self._active.get(host, 0) >= limit
@@ -395,7 +392,6 @@ class PolicyGate:
                             await condition.acquire()
                         continue
                     self._last_start[host] = self._clock()
-                    self._starts[host] = self._starts.get(host, 0) + 1
                     self._active[host] = self._active.get(host, 0) + 1
                     if (token := _dispatch_token.get()) is not None:
                         self._pending_dispatch[host] = token
@@ -405,13 +401,10 @@ class PolicyGate:
                 if first:
                     condition.notify_all()
 
-    def starts(self, host: str) -> int:
-        """How many requests to `host` this gate has let start; `map` waits for one."""
-        return self._starts.get(host, 0)
-
-    def _limits(self, host: str) -> tuple[int, float]:
+    def _limits(self, host: str, *, jitter: float = 0.0) -> tuple[int, float]:
         defaults, rule = self.settings.policy_defaults, self._rule(host)
-        if current_job.get() in {"crawl", "batch"}:
+        bulk = current_job.get() in {"crawl", "batch"}
+        if bulk:
             limit, spacing = self._throttle.limits(host)
             # Built-in single-scrape defaults are not bulk caps. Explicit defaults and
             # effective home/machine host rules remain hard restrictions.
@@ -427,9 +420,17 @@ class PolicyGate:
         if rule:
             limit = min(limit, rule.max_concurrency) if rule.max_concurrency is not None else limit
             spacing = max(spacing, rule.min_interval_s or 0)
-        if current_job.get() in {"crawl", "batch"}:
+        if bulk:
             spacing = max(spacing, self._crawl_delays.get(host, 0))
-        return limit, max(spacing, self._service_delays.get(host, 0))
+        elif discovery_file.get() and rule is None:
+            # Sites publish these files for machines. Share two slots and keep every explicit floor.
+            limit = min(limit, 2)
+            if "default_min_interval_s" not in defaults.model_fields_set:
+                spacing = 0.0
+            if "default_jitter_s" not in defaults.model_fields_set:
+                jitter = 0.0
+        spacing = max(spacing, self._service_delays.get(host, 0))
+        return limit, spacing if bulk else spacing + jitter
 
     def set_service_floor(self, url: str, delay: float) -> None:
         """Provider request limits apply to single scrapes as well as bulk jobs."""

@@ -36,6 +36,8 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
     @app.post("/v1/evidence-read")
     async def evidence_read(body: EvidenceReadRequest, request: Request) -> EvidenceRead:
         loop = asyncio.get_running_loop()
+        # This page-only call includes the queue wait. /v1/evidence starts its read budget
+        # when its search completes (evidence_answer.py).
         received: float = getattr(request.state, "received", None) or loop.time()
         reads = ReadSet(
             engine,

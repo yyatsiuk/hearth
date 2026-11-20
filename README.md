@@ -163,7 +163,7 @@ delimiters that mark it as untrusted.
 | `search` | Searches the web through the local SearXNG and reports the health of every engine. `deep` reads the first results and moves unreadable pages down; `scrape_top` adds passages from the first results. |
 | `batch_search` | Runs one to ten searches at once, each with its own engine health. |
 | `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
-| `map` | Lists a site's URLs from its sitemaps and start page, the asked folder first. |
+| `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |
 | `crawl` | Crawls a site into numbered Markdown files and respects `robots.txt`. Without `include` it stays in the start URL's folder and says how many links outside it were left. |
 | `crawl_status` | Shows the progress or the final index of a crawl that outlived its call. |
 | `library_add` | Mirrors a documentation folder as local Markdown files. |
@@ -327,13 +327,15 @@ way; later reads of that site carry the pass while the site honours it. `hearth 
 lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
 the details.
 
-For a shop you list in `[connected_check_fallback] origins`, with the
+To enable a signed-in read after a visitor check, list the shop in
+`[connected_check_fallback] origins` and give it a matching `[[connected_product_pages]]`
+or `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
-connected and the site granted, an ordinary scrape that meets such a check reads the
-page once more through your own Chrome, which carries the shop's cookies. That read
-comes after browser recovery and before an archived copy or paid recovery, loads the
-page as you, and opens one background tab. List the shop with a product path limit;
-without one, any page of the site can be read with your session. If your Chrome is
+and your profile connected, an ordinary scrape can then read the page once more through
+your own Chrome. That read
+comes right after the public read, before browser recovery, an archived copy or paid
+recovery, loads the page as you, and opens one background tab. A listed shop without either entry stays
+on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
 For explicit Amazon and Walmart product links, a shop rule opens the bare product ID

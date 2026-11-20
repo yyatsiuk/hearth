@@ -16,7 +16,7 @@ from hearth.connected_browser.after_check import (
     AfterCheck,
     listed_origin,
 )
-from hearth.connected_browser.protocol import Hello
+from hearth.connected_browser.protocol import Authorize, Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.checks import PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions
@@ -42,6 +42,10 @@ def checked(kind: str = "waf_generic", url: str = URL, **update: object) -> Docu
 
 
 def settings(*origins: str, **extra: object) -> Settings:
+    if "connected_product_pages" not in extra:
+        extra.setdefault(
+            "connected_read_limits", [{"origin": origin} for origin in origins or (ORIGIN,)]
+        )
     return Settings(
         connected_check_fallback={"origins": list(origins or (ORIGIN,))},
         **extra,  # type: ignore[arg-type]
@@ -174,6 +178,49 @@ def connected(config: Settings, *granted: str) -> ConnectedBrowser:
 
 def deadline(seconds: float = 20) -> float:
     return asyncio.get_running_loop().time() + seconds
+
+
+async def test_missing_limit_keeps_public_check_and_names_both_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = settings(connected_read_limits=[{"origin": OTHER}])
+    browser = connected(config)
+    calls = []
+
+    async def read(*args: object, **kwargs: object) -> Document:
+        calls.append(args)
+        return page(URL)
+
+    monkeypatch.setattr(browser, "scrape", read)
+    note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
+    assert not calls
+    assert note is not None and note.document is None and note.warning == UNAVAILABLE
+    assert ORIGIN in note.step
+    assert "[[connected_read_limits]]" in note.step and "[[connected_product_pages]]" in note.step
+
+
+async def test_only_visitor_check_preflight_requires_a_limits_entry() -> None:
+    config = settings(
+        connected_read_limits=[], connected_browser={"login_fallback_origins": [ORIGIN]}
+    )
+    browser = connected(config)
+    assert await browser._preflight(URL, ScrapeOptions(), False, "login") is None
+    assert await browser._preflight(URL, ScrapeOptions(), True, "login") is None
+    refused = await browser._preflight(URL, ScrapeOptions(), True, "check")
+    assert refused is not None and refused.status == "blocked"
+
+
+async def test_removing_the_limit_stops_an_in_flight_check_read() -> None:
+    browser = ConnectedBrowser(PolicyGate(settings()))
+    session = browser.connect(Hello(version=1, connected=True, origins=(ORIGIN,)))
+    read = asyncio.create_task(browser.scrape(URL, ScrapeOptions(), automatic=True, after="check"))
+    command = await browser.next_command(session)
+    browser.gate.settings = settings(connected_read_limits=[])
+    await browser.event(session, Authorize(id=command["id"], request="nav", url=URL, method="GET"))
+    decision = await browser.next_command(session)
+    await browser.event(session, Capture(id=command["id"], url=URL, final_url=URL, snapshot={}))
+    result = await read
+    assert decision["allowed"] is False and result.status == "blocked"
 
 
 async def test_no_connected_profile_names_how_to_connect() -> None:

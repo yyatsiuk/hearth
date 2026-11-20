@@ -1,10 +1,23 @@
 """Tests never inherit the user's home configuration or machine policy."""
 
+import atexit
+import os
+import shutil
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+# Some modules read Settings() when they are imported (hearth.mcp_server builds its tool
+# descriptions from it), and pytest imports them during collection, before any fixture runs.
+# Point that import at an empty home and an empty machine policy: with the machine's own
+# config.toml in reach, a description test failed the day `allow_mcp` was set there.
+_IMPORT_ROOT = Path(tempfile.mkdtemp(prefix="ht-import-", dir="/tmp"))
+atexit.register(shutil.rmtree, _IMPORT_ROOT, ignore_errors=True)
+(_IMPORT_ROOT / "machine-policy.toml").write_text("")
+os.environ["HEARTH_HOME"] = str(_IMPORT_ROOT / "home")
+os.environ["HEARTH_POLICY_FILE"] = str(_IMPORT_ROOT / "machine-policy.toml")
 
 
 @pytest.fixture(autouse=True)

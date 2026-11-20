@@ -7,7 +7,7 @@ Chrome. The page's own main document never is. The list is a plain data file wri
 
 from __future__ import annotations
 
-from functools import cache
+from functools import lru_cache
 from importlib.resources import files
 from types import MappingProxyType
 from urllib.parse import urlsplit
@@ -302,6 +302,7 @@ NEVER_LISTED: MappingProxyType[str, frozenset[str]] = MappingProxyType(
 )
 
 
+@lru_cache(maxsize=1)
 def parse_hosts(text: str) -> frozenset[str]:
     """One host per line; `#` starts a comment; blank lines are ignored."""
     hosts = set()
@@ -312,9 +313,8 @@ def parse_hosts(text: str) -> frozenset[str]:
     return frozenset(hosts)
 
 
-@cache
 def listed_hosts() -> frozenset[str]:
-    """The shipped list, read once per process."""
+    """Read the small packaged list per page. Unchanged text reuses the parsed set."""
     return parse_hosts(files("hearth.engine").joinpath("ad_hosts.txt").read_text("utf-8"))
 
 

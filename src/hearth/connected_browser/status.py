@@ -6,7 +6,7 @@ import sqlite3
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.limits import ConnectedProductPages
+from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPages
 from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     for origin in origins:
         entry = settings.connected_limit(origin)
         rule = "any path"
-        remaining: str | int = "unlimited" if origin in login or origin in check else 0
+        remaining: str | int = "unlimited" if origin in login else 0
         if entry is not None:
             if isinstance(entry, ConnectedProductPages):
                 rule = f"{entry.layout} product pages"
@@ -61,15 +61,16 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
                 if used is None
                 else max(0, entry.automatic_reads_per_hour - used.get(quota.origin_key(origin), 0))
             )
+        modes = ["login"] if origin in login else []
+        if origin in check:
+            modes.append(
+                "visitor check" if entry else f"visitor check disabled. {CHECK_LIMIT_STEP}"
+            )
         sites.append(
             {
                 "origin": origin,
                 "path_rule": rule,
-                "fallbacks": [
-                    name
-                    for name, group in (("login", login), ("visitor check", check))
-                    if origin in group
-                ],
+                "fallbacks": modes,
                 "automatic_reads_left": remaining if origin in check or origin in login else 0,
             }
         )
