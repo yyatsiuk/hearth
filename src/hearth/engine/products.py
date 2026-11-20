@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from hearth.engine.content import plain
 from hearth.engine.product_data import Item, ProductData, objects, product_data, scalar
 from hearth.engine.product_price import different, money, visible_price
+from hearth.engine.recovery import wayback
 from hearth.engine.snapshot import PageSnapshot, text_content
 from hearth.engine.structured_data import schema_types
 
@@ -193,6 +194,8 @@ def product_reading(snapshot: PageSnapshot) -> Reading | None:
     data = product_data(snapshot)
     if data is None:
         return None
+    capture = wayback.snapshot_of(snapshot.final_url)
+    as_of = f" (as of {capture.captured.date().isoformat()})" if capture else ""
     fields, offers, sources = _facts(data)
     lines = [f"**Product** {_literal(fields.pop('Product', ''))}".rstrip()]
     visible = next(
@@ -202,7 +205,7 @@ def product_reading(snapshot: PageSnapshot) -> Reading | None:
     prices = tuple(o.price for o in offers if o.price)
     warnings: tuple[str, ...] = ()
     if visible and not prices:
-        lines.append(f"- **Price** {_literal(visible.text)}")
+        lines.append(f"- **Price** {_literal(visible.text)}{as_of}")
         sources.append("visible price")
     elif (
         visible
@@ -210,7 +213,7 @@ def product_reading(snapshot: PageSnapshot) -> Reading | None:
         and (stated := money(offers[0].price))
         and different(visible, stated)
     ):
-        lines.append(f"- **Displayed price** {_literal(visible.text)}")
+        lines.append(f"- **Displayed price** {_literal(visible.text)}{as_of}")
         sources.append("visible price")
         warnings = ("product_price_mismatch",)
     elif not prices:
@@ -221,7 +224,8 @@ def product_reading(snapshot: PageSnapshot) -> Reading | None:
             label = (
                 "Declared price" if key == "Price" and "product_price_mismatch" in warnings else key
             )
-            parts.append(f"**{label}** {_literal(value)}")
+            date = as_of if key in {"Price", "Availability"} else ""
+            parts.append(f"**{label}** {_literal(value)}{date}")
         if len(offers) == 1:
             lines.extend(f"- {part}" for part in parts)
         else:

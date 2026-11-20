@@ -24,6 +24,7 @@ from hearth.output import render_document
 from hearth.ports import Admission
 from hearth.request_context import Job, glance, live_only, request_scope
 from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.shop_page import reading
 
 PAGE = "https://docs.example.org/en/latest/quickstart/"
 PAPER = "https://dl.acm.org/doi/10.1145/1294261.1294281"
@@ -174,6 +175,7 @@ async def _scrape(
     cache: StoreCache | NullCache | None = None,
     gate: SchemeGate | None = None,
     timeout_s: float | None = None,
+    unlock_available: bool = False,
 ) -> Document:
     settings = Settings(recovery=recovery or RecoverySettings())
     async with Engine(
@@ -181,7 +183,7 @@ async def _scrape(
     ) as engine:
         # These tests are about copies. Without this, a blocked result would also carry the
         # unlock step on macOS and not on Linux; that step has its own tests (test_pass_use).
-        engine.unlock_available = False
+        engine.unlock_available = unlock_available
         await engine.direct.close()
         engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(services))
         monkeypatch.setattr(engine, "_browser_scrape", browser)
@@ -217,6 +219,7 @@ async def test_a_blocked_page_is_answered_from_a_labelled_archived_copy(
     assert result.meta["read_instead"] == result.final_url
     assert result.meta["archived_at"] == "2026-11-16"
     assert result.meta["original_state"] == "is blocked (cloudflare_challenge)"
+    assert "hearth unlock" not in render_document(result)  # unavailable on this fixture
     # The archive's rewritten links point back at the page's own URLs.
     assert "[Next](https://docs.example.org/b/)" in result.markdown
     assert "web.archive.org" not in result.markdown
@@ -233,9 +236,12 @@ async def test_a_gone_page_takes_an_old_copy_and_a_blocked_page_does_not(
     gone = FakeBrowser(
         {PAGE: _doc(PAGE, "not_found", GONE), _snapshot(OLD): _doc(_snapshot(OLD), markdown=BODY)}
     )
-    result = await _scrape(monkeypatch, PAGE, Services(captures={PAGE: OLD}), gone)
+    result = await _scrape(
+        monkeypatch, PAGE, Services(captures={PAGE: OLD}), gone, unlock_available=True
+    )
     assert result.status == "ok" and result.meta["archived_at"] == "2019-03-01"
     assert result.meta["original_state"] == "is gone (HTTP 404)"
+    assert "hearth unlock" not in render_document(result)
 
     blocked = FakeBrowser({PAGE: _doc(PAGE, "blocked", CHALLENGE)})
     services = Services(captures={PAGE: OLD})
@@ -553,3 +559,26 @@ async def test_a_glance_is_not_written_to_the_page_cache(monkeypatch: pytest.Mon
     assert glanced.ok and cache.puts == []
     read = await _scrape(monkeypatch, PAGE, Services(), browser, cache=cache)
     assert read.ok and len(cache.puts) == 1
+
+
+@pytest.mark.parametrize("has_price", [False, True])
+async def test_archive_shows_product_facts_at_capture_and_live_unlock(monkeypatch, has_price):
+    url = "https://www.amazon.com/dp/B000000001"
+    capture = _snapshot(original=url)
+    body = '<main><h1 id="productTitle">Desk lamp</h1><div id="availability">In stock</div>'
+    if has_price:
+        body += '<div id="corePrice_feature_div"><span class="a-offscreen">$24.00</span></div>'
+    else:
+        body += "<p>To see product details, add this item to your cart.</p>"
+    archived = reading(body + f"<p>{BODY}</p></main>", url=capture)
+    browser = FakeBrowser({url: _doc(url, "blocked", CHALLENGE), capture: archived})
+    services = Services(captures={url: RECENT})
+    doc = await _scrape(monkeypatch, url, services, browser, unlock_available=True)
+    assert services.requests == [_availability(url)] and browser.calls == [url, capture]
+    assert "archived_copy" in doc.diagnostics.warnings
+    assert f"hearth unlock {url}" in render_document(doc)
+    assert "Amazon product page" in doc.meta["product_source"]
+    assert "**Availability** In stock (as of 2026-11-16)" in doc.markdown
+    assert ("product_price_missing" in doc.diagnostics.warnings) is not has_price
+    if has_price:
+        assert "**Price** $24.00 (as of 2026-11-16)" in doc.markdown

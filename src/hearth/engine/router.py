@@ -37,7 +37,7 @@ from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_recovery.controller import BrowserRecovery
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
-from hearth.engine.checks import passable, with_unlock_hint
+from hearth.engine.checks import archived_check, passable, with_unlock_hint
 from hearth.engine.detect import network_kind
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
@@ -226,7 +226,11 @@ class Engine:
         reuse = not options.fresh and not options.screenshots
         cache_options = self._browser_http.options(self._recovery.options(options), url)
         cached = await self.cache.get(url, cache_options) if reuse else None
-        if cached and passable(cached) and await self.passes.newer_than(url, cached.fetched_at):
+        if (
+            cached
+            and (passable(cached) or archived_check(cached))
+            and await self.passes.newer_than(url, cached.fetched_at)
+        ):
             cached = None  # the cached block predates a pass for this site; read with it
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
