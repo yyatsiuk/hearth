@@ -46,8 +46,9 @@ def listed_origin(url: str, options: ScrapeOptions, public: Document, settings: 
         # Checks a person passes in a moment; not a rate limit, a bare 403 or a gone page.
         or public.block.kind not in PASSABLE_KINDS
         or public.http_status == 429
-        or "retry_after" in public.meta
-        or "read_instead" in public.meta
+        # By value: a failed recovery attempt leaves an empty `retry_after` on the result.
+        or public.meta.get("retry_after")
+        or public.meta.get("read_instead")
         or public.content_type != "html"
         or options.screenshots
         or options.wait_for

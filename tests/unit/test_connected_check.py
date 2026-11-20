@@ -58,6 +58,14 @@ def test_a_check_a_person_can_pass_qualifies(kind: str) -> None:
     assert listed_origin(URL, ScrapeOptions(), checked(kind), settings()) == ORIGIN
 
 
+def test_a_failed_recovery_attempt_leaves_the_check_qualifying() -> None:
+    # A failed browser recovery merges its diagnostics into the public result, with an empty
+    # `retry_after` when the site asked for no wait (browser_recovery/controller.py). With
+    # recovery on, every check reaches this step that way.
+    public = checked(meta={"retry_after": "", "recovery_profile": "fresh"})
+    assert listed_origin(URL, ScrapeOptions(), public, settings()) == ORIGIN
+
+
 @pytest.mark.parametrize(
     "public",
     [
