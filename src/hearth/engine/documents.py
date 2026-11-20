@@ -5,11 +5,12 @@ import re
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
-from hearth.engine.email_login import has_email_code_form
+from hearth.engine.form_checks import button_check_prompt, has_email_code_form
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
+from hearth.engine.products import product_reading
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
@@ -91,6 +92,7 @@ def from_snapshot(
     result = distill(snapshot, options.mode)
     readable = readable_text(result.tree.root)
     read = content_units(readable)
+    prompt = button_check_prompt(snapshot, visible)
     verdict = detect(
         snapshot.http_status,
         snapshot.headers,
@@ -101,6 +103,7 @@ def from_snapshot(
         read,
         rendered=True,
         content=readable,
+        button_prompt=prompt,
     )
     markdown = to_markdown(result.tree, options)
     words = read if verdict.status == "ok" else 0
@@ -112,6 +115,8 @@ def from_snapshot(
         )
     )
     meta = metadata(snapshot)
+    if prompt and verdict.block and verdict.block.kind == "waf_generic":
+        meta["check_prompt"] = prompt
     title = snapshot.title
     if result.appended_pages and (own := _own_title(snapshot)):
         # The appended pages moved the title to the last of them; the page's own stays in
@@ -129,7 +134,7 @@ def from_snapshot(
         meta |= repository.meta
     if verdict.status == "login_wall" and (evidence := _login_evidence(snapshot, nodes)):
         meta["login_evidence"] = evidence
-    return Document(
+    document = Document(
         url=snapshot.url,
         final_url=snapshot.final_url,
         status=verdict.status,
@@ -147,4 +152,26 @@ def from_snapshot(
             removed_blocks=result.removed_blocks,
             warnings=warnings,
         ),
+    )
+    return with_product_facts(document, snapshot) if document.ok else document
+
+
+def with_product_facts(document: Document, snapshot: PageSnapshot) -> Document:
+    if (product := product_reading(snapshot)) is None:
+        return document
+    markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
+    return document.model_copy(
+        update={
+            "markdown": markdown,
+            "stats": document.stats.model_copy(
+                update={
+                    "words": document.stats.words + content_units(product.prefix),
+                    "chars": len(markdown),
+                }
+            ),
+            "meta": {**document.meta, "product_source": product.source},
+            "diagnostics": document.diagnostics.model_copy(
+                update={"warnings": (*document.diagnostics.warnings, *product.warnings)}
+            ),
+        }
     )

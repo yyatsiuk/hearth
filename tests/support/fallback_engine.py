@@ -1,15 +1,15 @@
 """Synthetic blocked ladder; the production engine still owns fallback and caching."""
 
 import ipaddress
-from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from hearth.config import Settings
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
-from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.models import ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import DocumentCache, Gatekeeper
+from tests.support.shop_page import FORM, PROMPT, reading
 
 URL = "https://example-forum.com/blocked"
 
@@ -36,17 +36,4 @@ class FallbackEngine(Engine):
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         assert url == URL, "Synthetic engine only accepts its authored blocked target"
-        return ScrapeResult(
-            Document(
-                url=url,
-                final_url=url,
-                status="blocked",
-                http_status=403,
-                block=BlockInfo(
-                    kind="http_403",
-                    evidence="Synthetic target returned HTTP 403",
-                    suggestion="Use your own browser.",
-                ),
-                fetched_at=datetime.now(UTC),
-            )
-        )
+        return ScrapeResult(reading(PROMPT + FORM, url=url))

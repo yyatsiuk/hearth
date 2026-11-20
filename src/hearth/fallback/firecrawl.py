@@ -120,10 +120,22 @@ def _recovered(
     assert data is not None and data.markdown is not None and data.metadata is not None
     metadata = data.metadata
     # Engine's package initializer imports this client; defer its shared content helpers.
+    from hearth.engine.content import content_units  # noqa: PLC0415
     from hearth.engine.detect import detect  # noqa: PLC0415
     from hearth.engine.documents import stats  # noqa: PLC0415
 
     # Provider success describes its request, not whether it reached the requested content.
+    # Provider Markdown has no form. If it opens with the same verified button prompt
+    # and still has only a few lines, the handoff returned the original wall.
+    prompt = original.meta.get("check_prompt", "")
+    echoed = False
+    if prompt and content_units(data.markdown) <= 60:
+        lines = iter(line.strip().casefold() for line in data.markdown.splitlines() if line.strip())
+        first = next(lines)
+        titles = {(name or "").casefold() for name in (original.title, metadata.title)}
+        if first.strip("# ") in titles:
+            first = next(lines, "")
+        echoed = prompt.casefold() in first
     verdict = detect(
         metadata.statusCode,
         {},
@@ -132,6 +144,7 @@ def _recovered(
         data.markdown,
         "",
         rendered=True,
+        button_prompt=prompt if echoed else None,
     )
     markdown = data.markdown if verdict.status == "ok" else ""
     warnings = (*original.diagnostics.warnings, *verdict.warnings)
