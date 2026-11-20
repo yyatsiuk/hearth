@@ -9,6 +9,26 @@ from hearth.engine.form_checks import visitor_check_prompt
 from hearth.engine.snapshot import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
 
+_SAFE_ATTRS = frozenset(
+    [
+        "id",
+        "class",
+        "role",
+        "href",
+        "src",
+        "alt",
+        "title",
+        "lang",
+        "colspan",
+        "rowspan",
+        "scope",
+        "name",
+        "property",
+        "content",
+        "rel",
+    ]
+)
+
 
 def _redact(node: Node) -> tuple[Node, int]:
     # Form fields and editable regions can contain drafts/passwords, not article content.
@@ -21,32 +41,18 @@ def _redact(node: Node) -> tuple[Node, int]:
         )
     ):
         return Node(tag="span"), int(node.tag not in {"script", "style"})
-    attrs = {
-        key: value
-        for key, value in node.attrs.items()
-        if key
-        in {
-            "id",
-            "class",
-            "role",
-            "href",
-            "src",
-            "alt",
-            "title",
-            "lang",
-            "colspan",
-            "rowspan",
-            "scope",
-            "name",
-            "property",
-            "content",
-            "rel",
-        }
-    }
-    children = tuple(_redact(child) for child in node.children)
-    return replace(node, attrs=attrs, children=tuple(child for child, _ in children)), sum(
-        count for _, count in children
-    )
+    children = []
+    omitted = 0
+    changed = False
+    for child in node.children:
+        safe, count = _redact(child)
+        children.append(safe)
+        changed |= safe is not child
+        omitted += count
+    if _SAFE_ATTRS.issuperset(node.attrs):
+        return (replace(node, children=tuple(children)) if changed else node), omitted
+    attrs = {k: v for k, v in node.attrs.items() if k in _SAFE_ATTRS}
+    return replace(node, attrs=attrs, children=tuple(children)), omitted
 
 
 def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:

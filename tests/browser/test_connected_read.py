@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from mcp.types import CallToolResult
+from tests.support import connected_settle
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
@@ -60,6 +61,10 @@ class Handler(BaseHTTPRequestHandler):
     protected_sessions: ClassVar[list[bool]] = []
 
     def do_POST(self) -> None:
+        if self.path == "/pulse":
+            self.send_response(204)
+            self.end_headers()
+            return
         self.hits.append("POST:" + self.path)
         self.send_error(405)
 
@@ -148,6 +153,16 @@ class Handler(BaseHTTPRequestHandler):
                 else b'<img src="/hang">'
             )
             body = b"<title>Fixture article</title><main>" + DATA + b"</main>" + extra
+        elif path == "/specs":
+            time.sleep(1.5)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(connected_settle.LATE.encode())
+            return
+        elif path == "/settle":
+            self.send_response(200)
+            body = connected_settle.page(urlsplit(self.path).query)
         elif path == "/hang":
             time.sleep(9)
             self.send_response(200)
@@ -396,9 +411,10 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                             options=ScrapeOptions(timeout_s=20),
                         )
                     )
-                    assert time.monotonic() - started < 12
+                    assert time.monotonic() - started < 3
                     assert hung.ok, hung.model_dump()
-                    assert "connected_browser_incomplete" in hung.diagnostics.warnings
+                    assert "connected_browser_incomplete" not in hung.diagnostics.warnings
+                    await _settling(client, signed_in_site)
                 await driver.command("seed", url=signed_in_site + "/expire")
                 expired = await cli_read(signed_in_site + "/protected", connected=True)
                 assert not expired.ok and "Session-only sentence" not in expired.markdown
@@ -439,6 +455,29 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await wait_connected()
         finally:
             await stop_daemon()
+
+
+async def _settling(client: ServiceClient, origin: str) -> None:
+    for activity in ("late", "data", "hang,beacon,carousel,late,grow"):
+        url = f"{origin}/settle?activity={activity}"
+        started = time.monotonic()
+        doc = await client.scrape(ScrapeRequest(cwd=str(Path.cwd()), url=url, browser="connected"))
+        assert doc.ok and connected_settle.LATE in doc.markdown
+        assert connected_settle.DESCRIPTION in doc.markdown
+        if "grow" in activity:
+            assert all(f"Detail number {i}." in doc.markdown for i in range(1, 11))
+        assert "connected_browser_incomplete" not in doc.diagnostics.warnings
+        assert time.monotonic() - started < 6  # Both the old 8 s cap and early capture fail.
+
+    partial = await client.scrape(
+        ScrapeRequest(
+            cwd=str(Path.cwd()),
+            url=f"{origin}/settle?activity=grow",
+            browser="connected",
+            options=ScrapeOptions(timeout_s=3),
+        )
+    )
+    assert partial.ok and "connected_browser_incomplete" in partial.diagnostics.warnings
 
 
 async def _product_links(origin: str, config: Path) -> None:
