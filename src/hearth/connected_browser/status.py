@@ -10,7 +10,7 @@ from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPa
 from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
-INSTALL = "Run hearth browser install --chrome-user-data-dir PATH (see chrome://version)."
+INSTALL = "Run hearth browser install."
 LOAD = "In chrome://extensions, enable Developer mode and Load unpacked from the printed directory."
 
 

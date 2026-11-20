@@ -14,8 +14,7 @@ human-verification challenge. Hearth does not click it.
 
 ## Set up a shop
 
-1. In the intended profile, open `chrome://version` and copy the parent directory of
-   **Profile Path**. Run `hearth browser install --chrome-user-data-dir '/that/directory'`.
+1. Run `hearth browser install`.
 2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and
    select the directory Hearth printed. When upgrading, click **Reload** on the extension.
 3. Add this entry to `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
@@ -260,18 +259,20 @@ preserves the count. An empty limits list is the installation default.
 
 ## Setup
 
-1. In the Chrome profile you want to use, open `chrome://version`. Find **Profile Path**;
-   the parent of the final profile directory is the Chrome user data directory.
-2. Run `hearth browser install --chrome-user-data-dir '/path/to/chrome/user/data'`.
+1. Run `hearth browser install`. On macOS and Linux it finds standard Google Chrome,
+   Chrome for Testing and Chromium data directories. If it finds several or none,
+   it stops before installing. Open `chrome://version` in the intended browser and pass
+   the parent of **Profile Path** with `--chrome-user-data-dir`. A repeat install
+   reuses the previously registered browser.
    This stages the extension under Hearth's home, registers its native host, and starts
    this installation's daemon. It does not load an extension or select a browser profile.
-3. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
+2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
    the extension directory printed by the command. Managed installations may prohibit
    unpacked extensions or debugger access; Hearth does not override those settings.
-4. Open the Hearth extension popup. Add an origin such as `https://docs.example.com`,
+3. Open the Hearth extension popup. Add an origin such as `https://docs.example.com`,
    approve Chrome's site permission, and click **Connect**. Grants include the scheme and
    port; granting one site does not grant its subdomains or another port.
-5. Run `hearth scrape 'https://docs.example.com/page' --browser connected`.
+4. Run `hearth scrape 'https://docs.example.com/page' --browser connected`.
 
 Only one profile and one read can be connected to a daemon at a time. Use
 `hearth browser status` to inspect the connection, or `hearth browser disconnect` to stop

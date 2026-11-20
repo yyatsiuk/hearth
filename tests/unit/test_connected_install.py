@@ -52,3 +52,39 @@ def test_install_refuses_symlink_and_modified_owned_asset(tmp_path: Path) -> Non
     with pytest.raises(ValueError, match="modified"):
         uninstall(layout)
     assert changed.read_text() == "User modification, preserve it."
+
+
+@pytest.mark.parametrize(
+    ("platform", "stable", "second"),
+    [
+        (
+            "darwin",
+            "Library/Application Support/Google/Chrome",
+            "Library/Application Support/Chromium",
+        ),
+        ("linux", ".config/google-chrome", ".config/chromium"),
+    ],
+)
+def test_install_discovers_one_data_root_and_requires_a_choice_for_two(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, stable: str, second: str
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("CHROME_CONFIG_HOME", raising=False)
+    monkeypatch.setattr("hearth.connected_browser.install.sys.platform", platform)
+    layout = DaemonPaths(home=tmp_path / "hearth", install_id="test")
+    with pytest.raises(ValueError, match="--chrome-user-data-dir"):
+        install(layout)
+    first, other = tmp_path / stable, tmp_path / second
+    for root in (first, other):
+        root.mkdir(parents=True, mode=0o700)
+    with pytest.raises(ValueError, match="--chrome-user-data-dir") as error:
+        install(layout)
+    assert str(first) in str(error.value) and str(other) in str(error.value)
+    assert not list(tmp_path.rglob("NativeMessagingHosts"))
+    other.rmdir()
+    extension = install(layout)
+    assert list((first / "NativeMessagingHosts").glob("*.json"))
+    other.mkdir(mode=0o700)
+    assert install(layout) == extension  # Update the same recorded browser.
+    assert not (other / "NativeMessagingHosts").exists()

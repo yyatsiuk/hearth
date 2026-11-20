@@ -62,12 +62,62 @@ def installation_state(paths: DaemonPaths) -> str:
     return "incomplete"
 
 
-def install(paths: DaemonPaths, chrome_user_data_dir: Path) -> Path:
+def _chrome_directory(stage: Path) -> Path:
+    # Reinstall into the previously selected browser, including custom data roots.
+    record = stage / "installation.json"
+    if record.exists():
+        _safe(record)
+        for name in json.loads(record.read_text()):
+            path = Path(name)
+            if (
+                path.name == f"com.hearth.reader_{stage.name}.json"
+                and path.parent.name == "NativeMessagingHosts"
+            ):
+                return path.parent.parent
+
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+        names = (
+            "Google/Chrome",
+            "Google/Chrome Beta",
+            "Google/Chrome Dev",
+            "Google/Chrome Canary",
+            "Google/ChromeForTesting",
+            "Chromium",
+        )
+    else:
+        base = Path(
+            os.getenv("CHROME_CONFIG_HOME")
+            or os.getenv("XDG_CONFIG_HOME")
+            or Path.home() / ".config"
+        )
+        names = (
+            "google-chrome",
+            "google-chrome-beta",
+            "google-chrome-unstable",
+            "google-chrome-for-testing",
+            "chromium",
+        )
+    found = [base / name for name in names if (base / name).is_dir()]
+    if len(found) == 1:
+        return found[0]
+    reason = "No standard Chrome data directory found."
+    if found:
+        reason = "Several Chrome data directories found:\n" + "\n".join(str(path) for path in found)
+    raise ValueError(
+        f"{reason}\nIn the intended browser, open chrome://version. "
+        "Pass the parent of Profile Path with --chrome-user-data-dir."
+    )
+
+
+def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Path:
     if sys.platform not in {"darwin", "linux"}:
         raise ValueError("Connected browser installation currently supports macOS and Linux")
+    stage = stage_path(paths)
+    if chrome_user_data_dir is None:
+        chrome_user_data_dir = _chrome_directory(stage)
     chrome_user_data_dir = chrome_user_data_dir.expanduser().absolute()
     _safe(chrome_user_data_dir, directory=True)
-    stage = stage_path(paths)
     extension = stage / "extension"
     native_dir = chrome_user_data_dir / "NativeMessagingHosts"
     for directory in (stage, extension, native_dir):
