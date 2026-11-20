@@ -1,0 +1,140 @@
+"""An evidence call that holds enough readings returns (docs/DESIGN.md section 10)."""
+
+import asyncio
+import time
+
+import pytest
+
+from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
+from hearth.daemon import evidence as daemon_evidence
+from hearth.daemon.schemas import ENOUGH_HEADER, SPARES_HEADER
+from hearth.read_set import ReadSet
+from tests.unit.test_read_set import Engine, Script, urls
+from tests.unit.test_read_set_spares import words
+
+# No spares beside slow pages: these tests are about when the call returns.
+KEEP_TWO = EvidenceSparesSettings(after_s=0, pending_after_s=0, keep_first=2)
+
+
+def call(
+    engine: Engine, names: list[str], enough: int | None, wait_s: float = 2.0, later_s: float = 0
+) -> ReadSet:
+    now = asyncio.get_running_loop().time()
+    return ReadSet(
+        engine,
+        names,
+        pages=5,
+        deadline=now + wait_s,
+        prefer_until=now + 0.01,
+        spares=KEEP_TWO,
+        enough=EvidenceEnoughSettings(readings=enough, later_kept_s=later_s) if enough else None,
+    )
+
+
+async def test_the_call_returns_with_three_readings_once_the_first_two_have_ended() -> None:
+    names = urls(5)
+    slow = Script(render_s=1.5)  # back long after the others, before the deadline
+    engine = Engine(
+        {**{name: Script(render_s=0.05) for name in names[:3]}, **dict.fromkeys(names[3:], slow)}
+    )
+    began = time.monotonic()
+    pages = await call(engine, names, enough=3).read()
+    took = time.monotonic() - began
+    # Three readings at 0.05 s: the call does not wait for the two slow pages.
+    assert took < 0.4, took
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "timeout", "timeout"]
+
+
+async def test_without_enough_the_call_waits_for_five_readings() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names[:3]}
+    engine = Engine({**scripts, **dict.fromkeys(names[3:], Script(render_s=0.3))})
+    began = time.monotonic()
+    pages = await call(engine, names, enough=None).read()
+    assert time.monotonic() - began >= 0.3
+    assert words(pages) == ["Rendered"] * 5
+
+
+async def test_enough_readings_still_wait_for_the_first_two_results() -> None:
+    names = urls(5)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=0.4),  # the first result is slow but comes
+            names[1]: Script(render_s=0.05),
+            names[2]: Script(render_s=0.05),
+            names[3]: Script(render_s=0.05),
+            names[4]: Script(render_s=None),
+        }
+    )
+    began = time.monotonic()
+    pages = await call(engine, names, enough=3).read()
+    took = time.monotonic() - began
+    assert 0.4 <= took < 0.8, took
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "Rendered", "timeout"]
+
+
+async def test_plain_readings_in_hand_after_the_window_count_toward_enough() -> None:
+    names = urls(5)
+    plain = Script(render_s=None, plain_s=0.05)  # never renders; its plain reading stands in
+    engine = Engine(
+        {**dict.fromkeys(names[:3], plain), **dict.fromkeys(names[3:], Script(render_s=None))}
+    )
+    began = time.monotonic()
+    pages = await call(engine, names, enough=3).read()
+    assert time.monotonic() - began < 0.4
+    assert words(pages) == ["Plain", "Plain", "Plain", "timeout", "timeout"]
+
+
+async def test_the_second_result_is_kept_only_for_later_kept_s_once_enough_are_read() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names[2:]}
+    engine = Engine({names[0]: Script(render_s=0.05), names[1]: Script(render_s=1.0), **scripts})
+    began = time.monotonic()
+    pages = await call(engine, names, enough=3, later_s=0.3).read()
+    took = time.monotonic() - began
+    # Four readings at 0.05 s; the second result is given up 0.3 s into its read, not
+    # waited for to 1 s.
+    assert 0.3 <= took < 0.6, took
+    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "Rendered"]
+
+
+async def test_the_first_result_is_waited_for_until_the_deadline() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05) for name in names[1:]}
+    engine = Engine({names[0]: Script(render_s=0.7), **scripts})
+    began = time.monotonic()
+    pages = await call(engine, names, enough=3, later_s=0.1).read()
+    assert time.monotonic() - began >= 0.7
+    assert words(pages)[0] == "Rendered"
+
+
+async def test_a_later_kept_result_is_not_given_up_without_enough_readings() -> None:
+    names = urls(5)
+    scripts = {name: Script(render_s=0.05, status="blocked") for name in names[2:]}
+    engine = Engine({names[0]: Script(render_s=0.05), names[1]: Script(render_s=0.5), **scripts})
+    pages = await call(engine, names, enough=3, later_s=0.1).read()
+    # Two readings only: the slow second result is waited for past later_kept_s.
+    assert words(pages)[:2] == ["Rendered", "Rendered"]
+
+
+class _Request:
+    def __init__(self, headers: dict[str, str]) -> None:
+        self.headers = headers
+
+
+class _Gate:
+    settings = Settings()
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({SPARES_HEADER: "1", ENOUGH_HEADER: "1"}, Settings().evidence_enough),
+        ({SPARES_HEADER: "1"}, None),  # a client of 2026-11-19 waits for five, as before
+        ({}, None),
+    ],
+)
+def test_only_a_client_that_asks_gets_the_early_reply(
+    headers: dict[str, str], expected: EvidenceEnoughSettings | None
+) -> None:
+    assert daemon_evidence._enough(_Request(headers), _Gate()) == expected  # type: ignore[arg-type]

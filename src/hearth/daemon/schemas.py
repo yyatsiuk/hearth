@@ -18,6 +18,7 @@ from hearth.models import (
     Frozen,
     ScrapeOptions,
     SearchOptions,
+    SearchResponse,
 )
 from hearth.output import OutputPathError, allowed_roots, preflight_output
 from hearth.policy_files import PolicyIdentity
@@ -166,6 +167,10 @@ class EvidenceReadRequest(ClientRequest):
 # (2026-11-19). A call without it reads the first `pages` only, as before: a client from
 # before spare reads renders five readings and would lose a page given up for a spare.
 SPARES_HEADER = "X-Hearth-Evidence-Spares"
+# Sent by a client that accepts a reply once the call holds `[evidence_enough] readings`
+# readings and its first results have ended (2026-11-20). A call without it returns at
+# `pages` readings, as before.
+ENOUGH_HEADER = "X-Hearth-Evidence-Enough"
 
 
 class EvidencePage(Frozen):
@@ -179,6 +184,30 @@ class EvidencePage(Frozen):
 
 class EvidenceRead(Frozen):
     pages: tuple[EvidencePage, ...]
+    elapsed_ms: int
+
+
+class EvidenceRequest(ClientRequest):
+    """`/v1/evidence`: an `evidence` call's search and its page reads in one request.
+
+    A new endpoint with its own models (2026-11-20): reads may begin before the search is
+    complete. A client meeting a daemon without it composes the call from `/v1/search` and
+    `/v1/evidence-read`, which are unchanged.
+    """
+
+    query: str = Field(min_length=1, max_length=4096)
+    options: SearchOptions = SearchOptions()
+    pages: int = Field(default=5, ge=1, le=5)
+    # The reads end this long after the search ended, as for `/v1/evidence-read`.
+    wait_s: float = Field(default=6, ge=1, le=30)
+
+
+class EvidenceAnswer(Frozen):
+    # The search as `/v1/search` answers it.
+    search: SearchResponse
+    # Its first ten distinct results (result_copies.collapse), in order, and their reads.
+    pages: tuple[EvidencePage, ...]
+    search_ms: int
     elapsed_ms: int
 
 

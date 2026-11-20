@@ -12,13 +12,16 @@ from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import (
+    ENOUGH_HEADER,
     SPARES_HEADER,
     BatchRequest,
     BatchSearchRequest,
     ChangesRequest,
     CrawlRequest,
+    EvidenceAnswer,
     EvidenceRead,
     EvidenceReadRequest,
+    EvidenceRequest,
     MapRequest,
     ScrapeRequest,
     SearchRequest,
@@ -28,7 +31,10 @@ from hearth.policy_files import PolicyError
 
 
 class ServiceError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        # The daemon's HTTP status; 404 from a daemon that has no such endpoint.
+        self.status = status
 
 
 class ServiceClient:
@@ -68,7 +74,8 @@ class ServiceClient:
             response = await self._request_with_retry(method, endpoint, body, headers or {})
             if response.is_error:
                 raise ServiceError(
-                    f"Daemon request failed ({response.status_code}): {response.text[:1000]}"
+                    f"Daemon request failed ({response.status_code}): {response.text[:1000]}",
+                    response.status_code,
                 )
             data: object = response.json()
             return data
@@ -110,12 +117,18 @@ class ServiceClient:
             await self.request("POST", "/v1/batch", request)
         )
 
-    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
-        # This client quotes every reading it receives, past the first `pages` too.
-        reply = await self.request(
-            "POST", "/v1/evidence-read", request, headers={SPARES_HEADER: "1"}
-        )
+    async def evidence_read(
+        self, request: EvidenceReadRequest, *, enough: bool = False
+    ) -> EvidenceRead:
+        # This client quotes every reading it receives, past the first `pages` too, and with
+        # `enough` takes the reply once the call holds the readings the daemon deems enough.
+        headers = {SPARES_HEADER: "1", **({ENOUGH_HEADER: "1"} if enough else {})}
+        reply = await self.request("POST", "/v1/evidence-read", request, headers=headers)
         return EvidenceRead.model_validate(reply)
+
+    async def evidence(self, request: EvidenceRequest) -> EvidenceAnswer:
+        """Search and read in one call; a daemon from before it answers 404 (ServiceError)."""
+        return EvidenceAnswer.model_validate(await self.request("POST", "/v1/evidence", request))
 
     async def search(self, request: SearchRequest) -> SearchResponse:
         return SearchResponse.model_validate(await self.request("POST", "/v1/search", request))
