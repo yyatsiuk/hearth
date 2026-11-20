@@ -24,6 +24,7 @@ from hearth.engine.browser_recovery.browser import (
     persistent_key,
 )
 from hearth.engine.browser_recovery.guard import NetworkGuard
+from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import SettleResult, settle
@@ -245,7 +246,7 @@ async def read_with_artifact(
             bridge.check()
             if guard.failure:
                 raise guard.failure
-            if result.document.ok and "thin_content" not in result.document.diagnostics.warnings:
+            if has_reading(result.document):
                 browser.retain_profile()
         retry = guard.retry_after if guard else ""
         document = result.document

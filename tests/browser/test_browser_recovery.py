@@ -50,6 +50,18 @@ async def test_normal_engine_automatically_recovers_and_returns_its_snapshot():
             assert "requested engineering example" in cached.markdown
 
 
+async def test_page_numbers_after_check_retain_the_original_snapshot():
+    numbers = "<main>" + "".join(f"<p>{i}</p>" for i in range(90)) + "</main>"
+    with serve() as origin:
+        origin.html["/index"] = CHALLENGE.replace(repr(ARTICLE), repr(numbers))
+        url = origin.url("/index", host="127.0.0.1")
+        async with Engine(Settings(browser_recovery={"enabled": True})) as engine:
+            read = await engine.scrape_with_artifact(url, ScrapeOptions(fresh=True))
+            assert read.document.status == "blocked" and not read.document.markdown
+            assert "browser_recovery_failed" in read.document.diagnostics.warnings
+            assert read.snapshot and read.snapshot.title == "Just a moment..."
+
+
 async def test_cli_and_mcp_use_automatic_recovery(monkeypatch):
 
     # The real subprocess daemon needs a short, isolated Unix-socket path as well.

@@ -156,7 +156,9 @@ async def test_recovery_result_and_shared_slot_are_preserved(monkeypatch, candid
             update={
                 "status": "ok" if candidate_status == "ok" else "error",
                 "tier": "browser_recovery",
-                "markdown": "Recovered content" if candidate_status == "ok" else "",
+                "markdown": ("This fixture has enough readable text to represent an article. " * 6)
+                if candidate_status == "ok"
+                else "",
                 "http_status": 429 if candidate_status == "rate_limit" else 200,
                 "meta": {"retry_after": "120"} if candidate_status == "rate_limit" else {},
                 "block": None,
@@ -173,7 +175,8 @@ async def test_recovery_result_and_shared_slot_are_preserved(monkeypatch, candid
     assert result is not None and not slots.locked()
     if candidate_status == "ok":
         assert (
-            result.document.markdown == "Recovered content"
+            result.document.markdown
+            == ("This fixture has enough readable text to represent an article. " * 6)
             and result.document.tier == "browser_recovery"
         )
     elif candidate_status == "rate_limit":
