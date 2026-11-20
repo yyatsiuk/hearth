@@ -69,6 +69,7 @@ tools = "all"                # all | small (evidence, scrape, changes, search); 
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
+visitor_check_fallback_origins = []  # exact origins read through the profile after a visitor check
 
 # Optional limits on an existing connected site grant, one table per exact origin.
 # [[connected_read_limits]]
@@ -562,10 +563,14 @@ MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by d
 The extension must be installed and granted each exact origin by the browser's user.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
-A visitor check does not trigger a signed-in retry. For shops, add a
-`[[connected_read_limits]]` table with product path prefixes. Omitting `path_prefixes`
-allows the whole origin. The cap defaults to 30 automatic attempts per listed origin
-per rolling hour. Path limits also apply to explicitly requested connected reads. Host `deny` and
+Add it to `visitor_check_fallback_origins` to allow one signed-in read after the public
+reader meets a visitor check a person can pass; it runs after browser recovery and
+before an archived copy and paid recovery. The two lists are separate grants. For shops,
+add a `[[connected_read_limits]]` table with product path prefixes. Omitting
+`path_prefixes` lets either fallback open any page of the origin with the person's
+session, account pages included. An entry caps automatic attempts at 30 per rolling hour
+by default, shared by both fallbacks; an origin without an entry has no cap. Path limits
+also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See
 [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for setup, scope and known limitations.
