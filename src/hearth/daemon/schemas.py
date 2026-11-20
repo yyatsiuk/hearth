@@ -20,7 +20,7 @@ from hearth.models import (
     SearchOptions,
     SearchResponse,
 )
-from hearth.output import OutputPathError, allowed_roots, preflight_output
+from hearth.output import OutputPathError, allowed_roots, preflight_mcp_output
 from hearth.policy_files import PolicyIdentity
 
 _validation_settings: ContextVar[Settings | None] = ContextVar("validation_settings", default=None)
@@ -50,35 +50,9 @@ class ClientRequest(Frozen):
             value = getattr(self, field, None)
             if value is None:
                 continue
-            path = Path(self.cwd) / Path(value).expanduser()
             settings = _validation_settings.get()
             allowed = allowed_roots(self.cwd, settings if settings is not None else Settings())
-            for candidate in (path, path.resolve()):
-                roots = tuple(
-                    variant
-                    for root in allowed
-                    for variant in (root.expanduser().absolute(), root.expanduser().resolve())
-                    if candidate.is_relative_to(variant)
-                )
-                if not roots:
-                    raise OutputPathError("Output path is outside every allowed root")
-                # A project may itself live below .worktrees; only its output is inspected.
-                root = max(roots, key=lambda matched: len(matched.parts))
-                if any(
-                    part.startswith(".") and part not in (".", "..")
-                    for part in candidate.relative_to(root).parts
-                ):
-                    raise OutputPathError("MCP output paths cannot contain hidden components")
-                if field == "save_to" and candidate.suffix.lower() not in {
-                    ".md",
-                    ".markdown",
-                    ".txt",
-                    ".json",
-                }:
-                    raise OutputPathError(
-                        "MCP output requires a document extension: .md, .markdown, .txt, .json"
-                    )
-            preflight_output(path, allowed, directory=field == "out_dir")
+            preflight_mcp_output(self.cwd, value, allowed, directory=field == "out_dir")
         return self
 
     @field_validator("cwd")
