@@ -12,6 +12,7 @@ from tests.support.probe_site import serve
 from hearth import mcp_server
 from hearth.config import Settings
 from hearth.daemon.lifecycle import stop_daemon
+from hearth.engine.browser_recovery import reader
 from hearth.engine.router import Engine
 from hearth.models import ScrapeOptions
 
@@ -50,6 +51,18 @@ async def test_normal_engine_automatically_recovers_and_returns_its_snapshot():
             assert "requested engineering example" in cached.markdown
 
 
+async def test_page_numbers_after_check_retain_the_original_snapshot():
+    numbers = "<main>" + "".join(f"<p>{i}</p>" for i in range(90)) + "</main>"
+    with serve() as origin:
+        origin.html["/index"] = CHALLENGE.replace(repr(ARTICLE), repr(numbers))
+        url = origin.url("/index", host="127.0.0.1")
+        async with Engine(Settings(browser_recovery={"enabled": True})) as engine:
+            read = await engine.scrape_with_artifact(url, ScrapeOptions(fresh=True))
+            assert read.document.status == "blocked" and not read.document.markdown
+            assert "browser_recovery_failed" in read.document.diagnostics.warnings
+            assert read.snapshot and read.snapshot.title == "Just a moment..."
+
+
 async def test_cli_and_mcp_use_automatic_recovery(monkeypatch):
 
     # The real subprocess daemon needs a short, isolated Unix-socket path as well.
@@ -82,3 +95,17 @@ async def test_cli_and_mcp_use_automatic_recovery(monkeypatch):
             assert "result = 42" in text
         finally:
             await stop_daemon()
+
+
+async def test_repeated_403_check_releases_browser_before_second_full_wait(monkeypatch):
+    monkeypatch.setattr(reader, "REPEATED_CHECK_LIMIT_S", 0.1)
+    with serve() as origin:
+        origin.html["/stays"] = "<title>Just a moment...</title><p>Checking your browser</p>"
+        origin.statuses["/stays"] = 403
+        url = origin.url("/stays", host="127.0.0.1")
+        settings = Settings(browser_recovery={"enabled": True}, settle={"challenge_max_s": 1})
+        async with Engine(settings) as engine:
+            result = await engine.scrape(url, ScrapeOptions(fresh=True))
+        assert result.status == "blocked" and not result.markdown
+        assert result.meta.get("recovery_error_message_untrusted") == "Repeated check still present"
+        assert len(origin.timestamps("/stays")) == 2

@@ -101,6 +101,14 @@ while the text above was in the response all along.</p></main>
 GATE_CHECK = """<!doctype html><title>Just a moment...</title><main><p>Checking your browser.</p>
 <button id="pass" onclick="document.cookie='fixture_clearance=ok; path=/; max-age=1800';
 location.reload()">I am a person</button></main>"""
+BUTTON_CHECK = """<!doctype html><title>Fixture store</title>
+<main><h2>Press the button below to proceed.</h2><form action="/visitor/challenge">
+<button id="pass" type="submit">Continue</button></form></main>
+<script>document.querySelector('form').onsubmit = event => {
+  event.preventDefault();
+  document.cookie = 'fixture_clearance=ok; path=/; max-age=1800';
+  location.reload();
+}</script>"""
 GATE_CONTENT = """<!doctype html><title>Gated article</title><main><h1>Gated article {path}</h1>
 <p>The content behind the check is a plain article. It has enough words to read as real
 content rather than a thin page: a person passed the check once in hearth's own window, and
@@ -249,8 +257,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
     def _gate(self, path: str) -> None:
         """A check like Cloudflare's: a button stands in for the person passing it."""
         passed = "fixture_clearance=ok" in self.headers.get("Cookie", "")
-        check = GATE_CHECK
-        if path.startswith("/gate/auto"):
+        button = path.startswith("/gate/button")
+        check = BUTTON_CHECK if button else GATE_CHECK
+        if path.endswith("/auto"):
             # Presses its own button after a moment, as a person would, but not in a browser
             # under automation: like a real check, it lets the ordinary window through and
             # keeps the reader out. No test can press it: that window is not driven.
@@ -259,8 +268,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 "document.querySelector('#pass').click(); }, 400)</script>"
             )
         body = (GATE_CONTENT.format(path=path) if passed else check).encode()
-        self.send_response(200 if passed else 403)
-        if not passed:
+        self.send_response(200 if passed or button else 403)
+        if not (passed or button):
             self.send_header("cf-mitigated", "challenge")
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

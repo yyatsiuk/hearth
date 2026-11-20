@@ -49,6 +49,10 @@ _FAILED_TITLE = re.compile(
 LOADING_TEXT = r"^(?:loading|please wait)(?:\s*[.\u2026])*$"
 _LOADING = re.compile(LOADING_TEXT, re.IGNORECASE)
 _TITLE_PARTS = re.compile(r"\s+[-|\u00b7\u2022\u2013\u2014]\s+|\s*[|\u00b7\u2022\u2013\u2014]\s*")
+_VERIFICATION_TEXT = re.compile(
+    r"\bhuman(?:ity)?\b|captcha|security\s+(?:check|verification)"
+    r"|(?:checking|verifying)\s+your\s+browser"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +146,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     *,
     rendered: bool = False,
     content: str = "",
+    button_prompt: str | None = None,
 ) -> Verdict:
     headers = {k.lower(): v.lower() for k, v in headers.items()}
     rate_headers = {
@@ -174,7 +179,15 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     )
     if headers.get("cf-mitigated") == "challenge":
         return _blocked("cloudflare_challenge", "cf-mitigated: challenge")
-    if short and (heading.startswith("just a moment") or "cf-chl-" in dom):
+    # The DOI resolver's real 404 can also carry a Cloudflare marker (wall-180).
+    missing_doi = (
+        http_status == 404
+        and heading.strip() == "error: doi not found"
+        and urlsplit(final_url).hostname == "doi.org"
+        and "this doi cannot be found in the doi system" in " ".join(text.split())
+        and not _VERIFICATION_TEXT.search(text)
+    )
+    if short and (heading.startswith("just a moment") or ("cf-chl-" in dom and not missing_doi)):
         return _blocked("cloudflare_challenge", "Cloudflare interstitial did not clear")
     vendors = [
         ("datadome", ("captcha-delivery.com", "datadome-captcha")),
@@ -194,12 +207,18 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
             ),
         )
     if short and (
-        "prove your humanity" in text
+        (button_prompt and http_status in {200, 403})
+        or "prove your humanity" in text
         or (security_heading and "verify you are human" in text)
         or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
         or standalone_verification(heading, text)
     ):
-        return _blocked("waf_generic", "Human verification challenge with withheld content")
+        evidence = (
+            f'Visitor-check form: "{button_prompt}"'
+            if button_prompt
+            else "Human verification challenge with withheld content"
+        )
+        return _blocked("waf_generic", evidence)
     login = heading.startswith(("sign in", "log in", "login")) or any(
         p in urlsplit(final_url).path.lower()
         for p in ("/login", "/signin", "/authwall", "-signin", "/sign-in")

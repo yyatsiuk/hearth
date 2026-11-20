@@ -27,7 +27,10 @@ class Guard(Protocol):
 
 
 def _read(url: str) -> Document:
-    request = ScrapeRequest(cwd=str(Path.cwd()), url=url, options=ScrapeOptions(fresh=True))
+    # Unlock verifies the pass in the ordinary reader. A successful paid read of a
+    # check would otherwise say "nothing to unlock", or appear to validate a bad pass.
+    options = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
+    request = ScrapeRequest(cwd=str(Path.cwd()), url=url, options=options)
     return Document.model_validate(request_sync("POST", "/v1/scrape", request))
 
 

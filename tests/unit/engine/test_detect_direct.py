@@ -59,6 +59,41 @@ def test_classifies_evidence(
     assert verdict.block is not None and verdict.block.kind == kind
 
 
+@pytest.mark.parametrize(
+    ("status", "headers", "body", "kind"),
+    [
+        (404, {}, "This DOI cannot be found in the DOI System.", "http_404"),
+        (404, {}, "Verify you are human before continuing.", "cloudflare_challenge"),
+        (
+            404,
+            {},
+            "This DOI cannot be found in the DOI System. Verify you are human before continuing.",
+            "cloudflare_challenge",
+        ),
+        (
+            404,
+            {"cf-mitigated": "challenge"},
+            "This DOI cannot be found in the DOI System.",
+            "cloudflare_challenge",
+        ),
+        (200, {}, "This DOI cannot be found in the DOI System.", "cloudflare_challenge"),
+    ],
+)
+def test_missing_doi_with_challenge_marker(
+    status: int, headers: dict[str, str], body: str, kind: str
+) -> None:
+    verdict = detect(
+        status,
+        headers,
+        "https://doi.org/10.0000/example",
+        "Error: DOI Not Found",
+        body,
+        "cf-chl-id",
+    )
+    assert verdict.status == ("not_found" if kind == "http_404" else "blocked")
+    assert verdict.block is not None and verdict.block.kind == kind
+
+
 def test_article_about_challenges_is_not_a_challenge() -> None:
     verdict = detect(
         200,

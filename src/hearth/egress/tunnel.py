@@ -17,10 +17,12 @@ from hearth.ports import Gatekeeper
 async def open_tunnel(
     route: ResolvedRoute, target_ip: str, target_port: int, gate: Gatekeeper
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    phase = "connect"
     writer: asyncio.StreamWriter | None = None
     try:
         async with asyncio.timeout(10):
             reader, writer = await _connect(route, target_ip, target_port)
+            phase = "peer_check"
             peer = writer.get_extra_info("peername")
             address = str(ipaddress.ip_address(peer[0])) if peer else ""
             if route.proxy is None:
@@ -32,8 +34,10 @@ async def open_tunnel(
                 if address not in route.proxy_addresses:
                     raise ValueError("Connected proxy differs from configured endpoint")
                 if urlsplit(route.proxy).scheme == "socks5":
+                    phase = "socks_handshake"
                     await _socks(reader, writer, route, target_ip, target_port)
                 else:
+                    phase = "http_connect"
                     await _http(reader, writer, route, target_ip, target_port)
             return reader, writer
     except (
@@ -47,7 +51,9 @@ async def open_tunnel(
             writer.close()
             with suppress(OSError):
                 await writer.wait_closed()
-        raise EgressUnavailable(route.name) from exc
+        failure = EgressUnavailable(route.name)
+        failure.diagnostics.update(tunnel_phase=phase, cause=type(exc).__name__)
+        raise failure from exc
     except BaseException:
         if writer:
             writer.close()

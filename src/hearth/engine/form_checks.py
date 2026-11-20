@@ -1,10 +1,11 @@
-"""Recognize a rendered email-code sign-in form on an application's own origin."""
+"""Read the controls a page presents as a sign-in or visitor check."""
 
 import re
 from collections.abc import Iterator
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from hearth.connected_browser.origins import normalize_origin
+from hearth.engine.content import content_units
 from hearth.engine.snapshot import Node, PageSnapshot
 
 _SIGN_IN = re.compile(r"(?:sign in|log in|login)(?:\s*[-|\u2013\u2014].*)?", re.IGNORECASE)
@@ -79,3 +80,76 @@ def has_email_code_form(snapshot: PageSnapshot) -> bool:
     except ValueError:
         return False
     return False
+
+
+# The Amazon interstitial uses a captcha form, yet never says "captcha" or "human".
+# A redirect, consent or landing page can also say to press Continue. Its form has
+# to identify a visitor check in its own action, not in a return URL or a hidden value.
+_CHECK_PATH = re.compile(
+    r"captcha|(?:^|[/_.-])(?:challenge|human[-_]check|verify[-_]human)(?:$|[/_.-])", re.I
+)
+_PRESS = re.compile(
+    r"\b(?:click|press|tap|activate|select)\s+(?:(?:the|this)\s+)?"
+    r"(?:(?:button(?:\s+below)?|here|below)\s+)?to\s+(?:continue|proceed)\b",
+    re.I,
+)
+
+
+# wall-461 supplied only the robot question, a negative answer and a checkbox.
+_ROBOT_QUESTION = re.compile(r"(are you a robot\?)\s*(?:no|yes no|no yes)", re.I)
+
+
+def _controls(root: Node) -> list[Node]:
+    return [
+        n
+        for n in _elements(root)
+        if n.tag in {"input", "button", "select", "textarea"}
+        and n.rect
+        and min(n.rect.width, n.rect.height) > 0
+    ]
+
+
+def _robot_controls(root: Node) -> bool:
+    kinds = [
+        n.attrs.get("type", "submit" if n.tag == "button" else "text").lower()
+        for n in _controls(root)
+    ]
+    return kinds in (["checkbox"], ["radio", "radio"], ["submit", "submit"], ["button", "button"])
+
+
+def visitor_check_prompt(snapshot: PageSnapshot, visible: str) -> str | None:
+    if snapshot.http_status not in {200, 403} or len(visible) > 2000:
+        return None
+    text = " ".join(visible.split())
+    robot = _ROBOT_QUESTION.fullmatch(text)
+    instruction = _PRESS.search(text)
+    if not (robot or instruction) or content_units(text) > 60:
+        return None
+    nodes = tuple(_elements(snapshot.root))
+    if any(n.tag == "article" for n in nodes):
+        return None
+    if robot:
+        return robot[1] if _robot_controls(snapshot.root) else None
+    assert instruction is not None
+    forms = [n for n in nodes if n.tag == "form"]
+    if len(forms) != 1:
+        return None
+    return instruction.group() if _check_submit(forms[0], snapshot.title) else None
+
+
+def _check_submit(form: Node, title: str) -> bool:
+    controls = _controls(form)
+    if len(controls) != 1:
+        return False
+    button = controls[0]
+    if button.attrs.get("type", "submit" if button.tag == "button" else "").lower() != "submit":
+        return False
+    action = button.attrs.get("formaction", form.attrs.get("action", ""))
+    try:
+        path = urlsplit(action).path
+    except ValueError:
+        return False
+    return bool(_CHECK_PATH.search(path)) or title.casefold() in {
+        "security check",
+        "human verification",
+    }

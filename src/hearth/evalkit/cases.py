@@ -20,6 +20,7 @@ Category = Literal[
     "text",
     "spa",
     "table",
+    "product",
     "math",
     "news",
     "i18n",

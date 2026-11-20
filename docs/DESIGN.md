@@ -9,9 +9,11 @@ design or out of it, with the reason.
 
 ## 1. Why build it
 
-The stack it replaces was a forked MCP server in front of three Docker containers
-(SearXNG, Redis, a 2.8 GB Crawl4AI image). Seven months of its logs and six weeks of
-agent transcripts were measured before this design was written.
+hearth replaced the maintainer's earlier setup: a forked MCP server in front of three Docker
+containers (SearXNG, Redis, a 2.8 GB Crawl4AI image). Before this design was written, seven
+months of that setup's logs and six weeks of agent transcripts were measured. Those logs and
+transcripts are private and not part of the repository; the numbers below are what they
+showed.
 
 | Finding | Number |
 |---|---|
@@ -103,7 +105,7 @@ extraction offline in seconds.
 
 | Feature | Reason |
 |---|---|
-| CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The owner lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
+| CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The project lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
 | Automatic login or unrestricted use of a personal session | The operator connects an existing profile and grants exact origins. Ordinary single-page scrapes may retry an application login wall only for origins separately configured for login fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
@@ -685,7 +687,7 @@ when that tier or the host's retry permission is disabled. See
 
 `[http_first] enabled = true` (the default) reads a page over plain HTTP, without Chrome,
 when its host has earned it, and in the browser otherwise. `engine/http_first/`. It shipped
-switched off and was made the default on 2026-11-18 by the owner's decision, after the
+switched off and was made the default on 2026-11-18 by a maintainer decision, after the
 replay on stored reads below; `enabled = false` renders every page in Chrome.
 
 **Why.** Measured 2026-11-18 (a separate measurement, not part of this repository's eval): a
@@ -946,8 +948,10 @@ full time: there is no early cut-off.
 After a detected bot challenge, an explicitly enabled recovery tier retries the original
 URL in a separate owned Chrome process with automation markers disabled. Both CLI
 (`--browser-recovery`) and MCP (`browser_recovery=true`) use this same engine path.
-Configuration defaults off pending broader evaluation. A thin result cannot replace the
-original wall; a rate limit stops escalation. Successful content retains its recovery
+Configuration defaults off. A thin result or a page-number index retains the original
+wall.
+A stable HTTP 403 interstitial still showing after 31 active seconds ends an optional retry
+on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
 
 An omitted scrape timeout starts with 30 seconds and permits bounded extension for
@@ -1164,8 +1168,8 @@ Those two with three Wikipedia pages took 29.5 s together; each Wikipedia page t
 process ran at about 190% CPU and the renderer processes grew past 80 (ad frames).
 With about 80 common ad and tracker hosts made unresolvable for that Chrome (a throwaway
 launch flag), the two read in 1.3 s and 2.2 s with the same words and the five together in
-7.2 s. In one day of the owner's use, 26 of 321 browser reads timed out, 28.5% of all read
-time. On 80 of the public pages that had timed out or taken over 10 s, hearth recorded
+7.2 s. In one day of the maintainer's own use (a private log that is not part of the
+repository), 26 of 321 browser reads timed out, 28.5% of all read time. On 80 of the public pages that had timed out or taken over 10 s, hearth recorded
 56,093 requests, 52,761 of them to other sites than the page's own; 46,400 (83% of all)
 went to hosts this list now names.
 
@@ -1274,8 +1278,8 @@ such a site is refused its ads again and pays the second read again).
 **Measured** (2026-11-19, in-process engine with the default settings, real hidden Chrome,
 a fresh hearth home per arm, `timeout_s=30`, `fresh=true`; load average 6-13 from other
 work). 60 pages drawn at random (fixed seed) from 217 public pages, one per host, that had
-timed out or taken over 10 s in the owner's use, none of them among the 80 the list was
-built from. Each page was read with blocking off and on, the arms alternating every ten
+timed out or taken over 10 s in the maintainer's own use (the same private log), none of
+them among the 80 the list was built from. Each page was read with blocking off and on, the arms alternating every ten
 pages; first one page at a time, then five at once.
 
 | 60 pages | One at a time, off | One at a time, on | Five at once, off | Five at once, on |
@@ -1435,6 +1439,15 @@ later carries the pass is unchanged: real Chrome that says it is automated.
   `--forget-all` remove passes.
 
 ### Settle
+
+Chrome normally waits for `DOMContentLoaded` before settling. A deferred script can hold
+that event while a visitor check is already on screen. After 2.5 s of pending navigation,
+the reader can inspect a short page asking for a button interaction. It returns early only
+when an HTTP response and a snapshot confirm a visitor-check form or an interactive
+PerimeterX check. Other pages keep their original navigation deadline. On a local fixture
+with a held deferred script, the original reader returned `error/timeout` in 30.03 s.
+With 0.80 s remaining the HTTP 200 document was interactive and already showed the form.
+The same fixture returned `blocked/waf_generic` in 3.48 s with the observation enabled.
 
 Sample `document.body.innerText.length` immediately after `domcontentloaded`, then every
 250 ms while loading or 100 ms once complete.
@@ -1899,6 +1912,37 @@ the browser's (uv `crates`: identical README; flask `src/flask`: 47 words, which
 counts as thin and hands to the browser, which reads the same). The eval cases
 `code-github-folder-flask` and `code-github-folder-uv-crates` pin folders at tags.
 
+### Product pages
+
+A readable product page starts with the facts the shop supplies, a short source line,
+then its ordinary Markdown. The HTML readers use the same extraction. A schema.org
+`Product` or `ProductGroup` must describe the page's main item. Evidence includes a
+`WebPage.mainEntity` reference, the item's URL or a name matching the page heading or
+title. The reader also recognises scoped product microdata and product Open Graph tags.
+Article, review and collection declarations take precedence. A recommended item, an
+embedded review box or a price tag alone does not establish a product page.
+
+The reading includes name, price with any declared currency, availability, seller, brand,
+rating, written reviews, ratings count and description when supplied. A declared offer
+range keeps its bounds. Separate seller or variant offers keep their own prices and
+labels, including offers nested under an aggregate with no price of its own. The reading
+shows up to five offers with an omission count. A displayed current price can supply a missing
+offer price. If it conflicts with a single comparable declared price, the reading shows
+both and warns `product_price_mismatch`. A declared product with no attributable price
+warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
+seller. A shop's structured availability belongs to its offer.
+
+On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
+returned full product pages as well as visitor checks. The Walmart milk's visible price
+was $3.62. Its original Markdown omitted that price while retaining prices for other
+items. The page's own Walmart state identified the canonical item, USD 3.62, its seller
+and separate rating and written-review counts. The Echo Dot's page paired its item ID
+with USD 44.99 and displayed $44.99 alongside a $79.99 list price. Both readings use
+only data already in the document. WooCommerce's Bulbasaur declared GBP 63.00 and
+Adafruit's METRO 328 declared USD 17.5000, matching their displayed £63.00 and $17.50.
+Peak Design's Everyday Backpack declared USD 299.95 in JSON-LD while displaying $223.89
+on sale and $279.95 regular. The reading labels the disagreement.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -2015,6 +2059,24 @@ and Markdown are identical to main's on all 129 cases.
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
 
+Amazon returned HTTP 200 and a generic title with an instruction to continue shopping,
+one visible submit button and a footer. Its 18 words previously counted as an ordinary
+page. On HTTP 200 or 403 a short instruction to press, tap or click to continue, one
+form with a single visible submit control, and a challenge-specific action path or
+verification title establish an interactive `waf_generic` block. A normal redirect,
+consent or landing form needs more than a Continue button to meet this rule. The body of
+a confirmed wall is empty and the reply names `hearth unlock <url>` where available.
+All 105 pre-existing stored browser snapshots kept their status and block kind when
+replayed. The seven protected and four wall evals also kept their original verdicts.
+
+A blocked read enters the existing recovery ladder. In the fake-provider CLI test an
+eligible button check reached Firecrawl, returned labelled Markdown and accounted for
+one simulated credit. An opt-out read returned the block. A provider echo of the same
+short challenge remains blocked. Unlock runs its two verification reads with browser
+recovery, browser HTTP recovery and paid fallback disabled. A real-Chrome loopback
+fixture verified that a person's simulated click stored a pass and a later ordinary
+read returned the protected content.
+
 | Status | Kinds | What the caller is told |
 |---|---|---|
 | `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
@@ -2084,6 +2146,9 @@ reads that stopped at the time limit (`pdf_time_limit`), since a later read may 
 ## 6. Adapters
 
 An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
+
+Shop pages use the HTML reader in section 5. Its Amazon and Walmart fields come from
+the product document already served to the ordinary reader.
 
 | Site | Endpoint | Output |
 |---|---|---|
@@ -2256,7 +2321,7 @@ lives as long as its session) computes the hash with the code it was started wit
 settings field added to a hashed section later is left out of the hash while it holds its
 default (`_LATER_FIELDS` in `config.py`, guarded by a test). Without that, an update makes
 every running client take the daemon for a foreign one and stop it on each call, which took
-the maintainer's install down on 2026-11-18. Health also retains loaded file paths,
+a working install down on 2026-11-18. Health also retains loaded file paths,
 absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
 so it watches the client's files for later edits, even when their current rules are equal.
 A daemon that takes longer than a second to answer health is busy, not gone: the client
@@ -2436,7 +2501,8 @@ File output and raw CLI JSON keep their existing contents.
 
 Measured 2026-11-18 on pairs the selector was not developed on: a query, a stored page
 longer than the budget, and the text a search engine quoted from that page for that query
-(749 pairs from public queries, 960 from the maintainer's own). Passages against the
+(749 pairs from public queries, 960 from a private query log that is not part of the
+repository). Passages against the
 page's first characters, which is what hearth returned before, at the same budget:
 
 | Measure | First characters | Passages |
@@ -2444,14 +2510,14 @@ page's first characters, which is what hearth returned before, at the same budge
 | A judge model, blind, 160 public pairs at 3,000 characters: which reply lets it answer the query better | 36 | 104 (20 the same) |
 | Same pairs: the answer is mostly or fully there | 43.8% | 79.4% |
 | The reply holds the engine's quote at 1,500 / 3,000 / 6,000 characters, public pairs | 45.7% / 59.9% / 73.0% | 47.7% / 60.6% / 70.6% |
-| Same, the maintainer's pairs | 44.1% / 59.0% / 74.4% | 46.9% / 60.0% / 70.4% |
+| Same, the private pairs | 44.1% / 59.0% / 74.4% | 46.9% / 60.0% / 70.4% |
 
 No reply exceeded its budget on 1,709 pairs at three budgets, and the slowest page took
 14 ms. The quote measure is weak evidence: engines often quote a page's generic opening,
 which says nothing about the query. An earlier build that multiplied a block's score by up
 to five for being near the top held the quote more often (67.8% at 3,000 characters) and
 the judge preferred it to this one slightly more often (71 to 54 on public pairs, 37 to 34
-on the maintainer's; the answer mostly or fully there on 73.1% for both). It showed page
+on the private pairs; the answer mostly or fully there on 73.1% for both). It showed page
 furniture and returned little but the page start on some pages, so this build was kept for
 its rules. That small gap is open.
 
@@ -2724,8 +2790,8 @@ GitHub releases, never from third-party changelog sites.
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
 - Measured 2026-11-18 on the ranking eval (`evals/ranking`: the candidate pages of a
   query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable
-  page counts 0), on 223 of the maintainer's own queries that the model was never trained
-  or tuned on. The formula scores 0.583 there. The model, with 95% intervals:
+  page counts 0), on 223 queries from a private query log that is not part of the
+  repository, which the model was never trained or tuned on. The formula scores 0.583 there. The model, with 95% intervals:
 
   | Search | nDCG@10 over the formula | Unreadable page in the first five |
   |---|---|---|
@@ -2788,12 +2854,12 @@ GitHub releases, never from third-party changelog sites.
   the pages scored +0.007 alone and added +0.006 to plain text matching, at 55 s a
   query. No model is run at search time.
 - The weights are trained by `evals/ranking/train.py` on the public queries
-  (`evals/ranking/queries.jsonl`) and on two in three of the maintainer's private
-  queries, which are closer to real use: on the held-out queries a model trained on both
-  was better by +0.014 [+0.007, +0.021] with nothing read in a five-fold test. The third
+  (`evals/ranking/queries.jsonl`) and on two in three of the queries in a private query
+  log that is not part of the repository, which are closer to real use: on the held-out
+  queries a model trained on both was better by +0.014 [+0.007, +0.021] with nothing read in a five-fold test. The third
   private query is the test set, drawn by a hash of the query's ID and never trained or
   tuned on (`pool.held_out`). Only the weights are in the repository: the private queries
-  and the pages read for them stay on the maintainer's machine, and the model file holds
+  and the pages read for them stay outside the repository, and the model file holds
   thresholds and leaf values over the features above, no query text or URL. The
   trainer builds its rows through this same fusion and feature code, and refuses to write
   a model unless hearth's evaluator reproduces the trained scores and `rank` reproduces

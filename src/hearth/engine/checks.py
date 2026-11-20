@@ -6,8 +6,8 @@ from hearth.engine.detect import GENERIC_ADVICE
 from hearth.models import BlockInfo, Document
 
 # Interactive checks a person passes in a moment (detect.py). waf_generic is detected only
-# from a human-verification prompt ("prove your humanity", "verify you are human" with a
-# captcha), which is something to pass. Not offered for a bare 403 (a refusal), a rate limit
+# from a human-verification prompt or a single-button visitor-check form, which a person
+# can pass. Not offered for a bare 403 (a refusal), a rate limit
 # (waiting is the answer), a login wall (an account, not a check) or an Akamai reference
 # page (a firewall refusal with nothing to pass).
 PASSABLE_KINDS = frozenset({"cloudflare_challenge", "datadome", "perimeterx", "waf_generic"})
@@ -21,6 +21,13 @@ def passable(document: Document) -> bool:
     return document.status == "blocked" and document.block.kind in PASSABLE_KINDS
 
 
+def archived_check(document: Document) -> bool:
+    # The stored original_state also exists on copies cached before unlock hints.
+    return "archived_copy" in document.diagnostics.warnings and any(
+        document.meta.get("original_state") == f"is blocked ({kind})" for kind in PASSABLE_KINDS
+    )
+
+
 def unlock_command(url: str) -> str:
     # Quoted, so a URL with & or ? can be pasted into a shell as it is.
     return f"hearth unlock {shlex.quote(url)}"
@@ -28,6 +35,10 @@ def unlock_command(url: str) -> str:
 
 def with_unlock_hint(document: Document, url: str) -> Document:
     """Name the unlock command in a passable result's next step."""
+    if archived_check(document):
+        return document.model_copy(
+            update={"meta": {**document.meta, "live_unlock": unlock_command(url)}}
+        )
     if not passable(document) or document.block is None:
         return document
     current = document.block.suggestion

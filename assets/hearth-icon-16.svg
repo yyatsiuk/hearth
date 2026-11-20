@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-labelledby="t">
+  <title id="t">hearth</title>
+  <!-- The 16 px drawing of hearth-icon.svg, on whole pixels: the h with a plain warm opening. -->
+  <path fill="#FBBF24" d="M5 15V10a3 3 0 0 1 6 0v5z"/>
+  <path fill="#EA580C" fill-rule="evenodd" d="M2 15V1h3v4.5A6 6 0 0 1 14 10v5zM5 15V10a3 3 0 0 1 6 0v5z"/>
+</svg>

@@ -40,6 +40,11 @@ class RequestBudget:
         return now - self._started - queued
 
     @property
+    def whole_read_active_s(self) -> float:
+        """Include time in the ordinary reader when an optional attempt has a nested budget."""
+        return self._parent.whole_read_active_s if self._parent is not None else self.active_s
+
+    @property
     def expired(self) -> bool:
         return self._timeout.expired() or bool(self._parent and self._parent.expired)
 

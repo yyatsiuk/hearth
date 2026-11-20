@@ -215,3 +215,17 @@ def test_dates_come_from_the_same_sources_as_the_other_readers() -> None:
     doc = read_html(raw(f"<head>{head}</head><body>{_MAIN}</body>"), ScrapeOptions())
     assert doc is not None and doc.ok
     assert doc.meta["published_time"] == "2019-04-16T22:01:01+00:00"
+
+
+def test_static_product_read_uses_the_same_offer_as_the_browser() -> None:
+    head = (
+        '<meta property="og:type" content="product"><meta property="og:title" content="Desk lamp">'
+        '<meta property="product:price:amount" content="12.75">'
+        '<meta property="product:price:currency" content="CAD">'
+    )
+    page = f"<head>{head}</head><body><main><h1>Desk lamp</h1><p>{_PROSE}</p></main></body>"
+    document = read_html(raw(page), ScrapeOptions())
+    assert document and document.ok and document.tier == "direct"
+    assert (
+        "CAD 12.75" in document.markdown and "*Product facts from Open Graph.*" in document.markdown
+    )

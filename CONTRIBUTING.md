@@ -4,12 +4,12 @@ Read [docs/DESIGN.md](docs/DESIGN.md) before changing behaviour: it says what is
 what is out, and the evidence for each choice. [AGENTS.md](AGENTS.md) holds the rules every
 change follows, whether a person or a coding agent writes it. The most important ones:
 
-- Bot protection: no standing ban since 2026-11-17 (AGENTS.md rule 1). Today's reader
-  identifies itself as automated, and a blocked page is classified and reported, never
-  returned as content.
-- The engine never clicks, types or accepts dialogs.
-- Never fetch a page that needs a login, and never send more than two concurrent requests
-  to one host while testing.
+- Bot protection (AGENTS.md rule 1): hearth reads pages behind bot protection the way
+  other open-source readers do. A blocked page is classified and reported, never returned
+  as content.
+- Tests and evals never fetch a page that needs a login, and never send more than two
+  concurrent requests to one host. hearth's own signed-in features (`hearth unlock`, the
+  connected browser) are tested against local fixtures.
 - No keys, tokens, cookies or personal data in code, tests, fixtures or commits.
 
 ## Set up
@@ -21,7 +21,9 @@ uv sync --frozen
 ## Checks
 
 One script runs the gates a pull request must pass (ruff check, ruff format, mypy and the
-unit tests, which need no browser and no network). CI runs the same script on every push:
+unit tests, which need no browser and no network). Run it before you push; the local run is
+the gate. The workflow in `.github/workflows/ci.yml` runs the same script, and it is
+disabled for now.
 
 ```bash
 ./scripts/check.sh            # one line per gate; the failing gate's output on failure

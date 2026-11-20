@@ -1,0 +1,21 @@
+- id: product-scrapeme-bulbasaur
+  url: https://scrapeme.live/shop/Bulbasaur/
+  category: product
+  expect: ok
+  needles:
+    - "Bulbasaur can be seen napping in bright sunlight."
+    - "63.00"
+    - "InStock"
+    - "45 in stock"
+  notes: The practice store declares the offer and seller in WooCommerce JSON-LD.
+
+- id: product-adafruit-metro
+  url: https://www.adafruit.com/product/50
+  category: product
+  expect: ok
+  needles:
+    - "Adafruit METRO 328 Fully Assembled"
+    - "ATmega328"
+    - "17.5000"
+    - "The processor has plenty of GPIO"
+  notes: The board's JSON-LD price is 17.5000 and the price beside its product ID is $17.50.

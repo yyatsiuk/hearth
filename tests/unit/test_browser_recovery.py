@@ -13,6 +13,7 @@ from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.snapshot import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
+from tests.support.shop_page import reading
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
@@ -156,7 +157,9 @@ async def test_recovery_result_and_shared_slot_are_preserved(monkeypatch, candid
             update={
                 "status": "ok" if candidate_status == "ok" else "error",
                 "tier": "browser_recovery",
-                "markdown": "Recovered content" if candidate_status == "ok" else "",
+                "markdown": ("This fixture has enough readable text to represent an article. " * 6)
+                if candidate_status == "ok"
+                else "",
                 "http_status": 429 if candidate_status == "rate_limit" else 200,
                 "meta": {"retry_after": "120"} if candidate_status == "rate_limit" else {},
                 "block": None,
@@ -173,7 +176,8 @@ async def test_recovery_result_and_shared_slot_are_preserved(monkeypatch, candid
     assert result is not None and not slots.locked()
     if candidate_status == "ok":
         assert (
-            result.document.markdown == "Recovered content"
+            result.document.markdown
+            == ("This fixture has enough readable text to represent an article. " * 6)
             and result.document.tier == "browser_recovery"
         )
     elif candidate_status == "rate_limit":
@@ -202,3 +206,27 @@ async def test_skipped_recovery_keeps_original_snapshot():
         )
     assert result.snapshot is snapshot
     assert "browser_recovery_skipped_deadline" in result.document.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [
+        ("<main>Forbidden</main>", "http_403"),
+    ],
+)
+async def test_terminal_refusal_never_enters_the_optional_queue(monkeypatch, body, kind):
+    blocked = reading(body, status=403)
+    assert blocked.block and blocked.block.kind == kind
+    settings = Settings()
+    recovery = controller.BrowserRecovery(
+        settings, PolicyGate(settings, resolver=public_dns), asyncio.Semaphore(1)
+    )
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("A terminal refusal must finish before the optional browser stage")
+
+    monkeypatch.setattr(controller, "read_with_artifact", unexpected)
+    assert (
+        await recovery.recover(blocked, ScrapeOptions(browser_recovery=True), time.monotonic() + 75)
+        is None
+    )

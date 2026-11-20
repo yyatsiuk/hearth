@@ -3362,37 +3362,6 @@
       "structure_defined": false
     },
     {
-      "id": "[private text removed]",
-      "category": "spa",
-      "fingerprint": "d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21",
-      "expect": "ok",
-      "status": "ok",
-      "block_kind": null,
-      "status_ok": true,
-      "recall": 1.0,
-      "spacing": 1.0,
-      "noise": 0.0,
-      "structure": 1.0,
-      "words": 2734,
-      "ms": 60,
-      "ms_defined": true,
-      "timings": {
-        "navigation_ms": null,
-        "settle_ms": null,
-        "scroll_ms": null,
-        "snapshot_ms": null,
-        "extraction_ms": null
-      },
-      "missing_needles": [],
-      "present_anti_needles": [],
-      "failed_structure": [],
-      "error": null,
-      "recall_defined": true,
-      "spacing_defined": true,
-      "noise_defined": true,
-      "structure_defined": true
-    },
-    {
       "id": "spa-githubnext-workspace",
       "category": "spa",
       "fingerprint": "9630bedfd8e18dd1fab1f2bfb67cce7de240083bb462e8700f2198532b88fdc7",

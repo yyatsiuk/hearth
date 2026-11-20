@@ -5,6 +5,7 @@ import time
 from contextlib import AsyncExitStack, nullcontext
 
 from hearth.config import Settings
+from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
@@ -55,7 +56,7 @@ class BrowserRecovery:
             and "browser_recovery" not in document.diagnostics.warnings
         ):
             return True
-        return await self.allowed(document) and self.enabled(options)
+        return has_reading(document) and await self.allowed(document) and self.enabled(options)
 
     async def recover(  # noqa: PLR0911 - admission and failure verdicts
         self, document: Document, options: ScrapeOptions, deadline: float
@@ -128,7 +129,7 @@ class BrowserRecovery:
                     }
                 )
             )
-        if candidate.ok and "thin_content" not in candidate.diagnostics.warnings:
+        if has_reading(candidate):
             return recovered
         # Retain the original, meaningful wall verdict; retain only bounded diagnostics.
         return RecoveryRead(

@@ -95,7 +95,6 @@ Hearth's offline suite of 129 cases kept every passage and structure check. The 
 | `news-guardian-alphago` | 624 → 588 | "Explore more on these topics", the empty "Most viewed" list, an image line repeating its caption |
 | `news-npr-alphago` | 642 → 602 | NPR's notice about payments for coverage, topic tags |
 | `news-techcrunch-k8s` | 1,988 → 3,120 | Now reads the Kubernetes story; lost topics, the affiliate notice, an author bio and an ad image line |
-| `[private text removed]` | 2,191 → 2,185 | One image line repeating the heading beside it |
 
 Tried and not kept: leaving out an image line whose words appear anywhere on the page caught 0.1 points more on the development pages, but it also dropped linked images with their links (Wikipedia's figure links to their File: pages in `math-wiki-fourier`, flag links to countries in `long-wiki-ww2`). The first version of the body rule removed Substack's "Continue reading this post for free" paywall prompt after the post (`article-bytebytego-caching`), which tells a reader the text stops short; paywall blocks are now kept. Treating a single `<article>` element as the body was measured and not built: on the development pages with one `<article>`, 1,429 of the 1,857 extra words after it were reader comments.
 
@@ -178,6 +177,8 @@ The export for `380b9b5` contained 181 nonempty predictions and had SHA-256 `405
 The paired exports for `5dd0579` and `2a60dc2` each contained 181 nonempty predictions. Their SHA-256 digests were `93e213f1356dc55d3d502d0d84304cb0cecb83dece54c7c5f3dd61796739734c` and `6c58abc0521c3fffc1e75454622d4f9cb3b267c8132a22f67c694701f34efaec`, respectively.
 
 Chrome for Testing 156 was no longer installed for the `9b6aa34` round, so both of its exports used Playwright's headless shell, Chromium 151.0.7922.34. The `4b5833d` export on that browser matched the `2a60dc2` predictions on all 181 articles. The `9b6aa34` export contained 181 nonempty predictions and had SHA-256 `f5d7b89744a8843e9d8c79e4ae1011cda86e24e36044db4602bd1a3ea3ec2dd9`. The publisher's scorer gave 0.899 ± 0.007 F1, 0.824 ± 0.011 precision and 0.991 ± 0.001 recall with 100 bootstrap samples.
+
+Re-run on 2026-11-19 at `2a2208f` with the commands above, passing Google Chrome 158.0.8127.36 with `--chrome` (Playwright's headless shell was not installed for that checkout): 181 nonempty predictions, export SHA-256 `2bc4efd5a65b08063baa6e252697b74ae89b69a44a0d1cd54f4e6ec047752f49`. The publisher's scorer gave 90.18% F1, 82.75% precision, 99.07% recall and 1.66% exact article match (0.902 ± 0.007, 0.828 ± 0.011, 0.991 ± 0.002 with 100 bootstrap samples). Readability.js 0.6.0 and Trafilatura 2.0.0 scored as in the table above.
 
 ## SVG change in isolation
 

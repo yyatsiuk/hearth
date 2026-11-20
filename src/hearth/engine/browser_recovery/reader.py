@@ -24,6 +24,7 @@ from hearth.engine.browser_recovery.browser import (
     persistent_key,
 )
 from hearth.engine.browser_recovery.guard import NetworkGuard
+from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import SettleResult, settle
@@ -35,6 +36,10 @@ from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 
 log = logging.getLogger(__name__)
+
+# All readable recovery rows in the November 20 study finished within 30.532 s, including
+# the ordinary attempt and cleanup. Stop only on a still-visible, stable HTTP 403 check.
+REPEATED_CHECK_LIMIT_S = 31.0
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,17 @@ async def settle_after_navigation(
     page: Page, guard: NetworkGuard, settings: Settings, deadline: float, options: ScrapeOptions
 ) -> SettleResult:
     started = time.monotonic()
+    budget = current_budget.get()
+
+    def stop_on_check() -> bool:
+        return (
+            options.timeout_s is None
+            and guard.response is not None
+            and guard.response[0] == 403
+            and budget is not None
+            and budget.whole_read_active_s >= REPEATED_CHECK_LIMIT_S
+        )
+
     while True:
         response = guard.response
         try:
@@ -70,6 +86,7 @@ async def settle_after_navigation(
                 deadline=request_deadline(deadline),
                 wait_for=options.wait_for,
                 mode=options.mode,
+                stop_on_check=stop_on_check,
             )
             return replace(result, elapsed_ms=int((time.monotonic() - started) * 1000))
         except Error as error:
@@ -245,7 +262,7 @@ async def read_with_artifact(
             bridge.check()
             if guard.failure:
                 raise guard.failure
-            if result.document.ok and "thin_content" not in result.document.diagnostics.warnings:
+            if has_reading(result.document):
                 browser.retain_profile()
         retry = guard.retry_after if guard else ""
         document = result.document
@@ -277,6 +294,10 @@ async def read_with_artifact(
     except (OSError, ValueError, TimeoutError, RuntimeError, Error, WebSocketException) as error:
         failure = bridge.failure or (guard.failure if guard else None) or error
         if isinstance(failure, EgressUnavailable):
+            failure.diagnostics.update(
+                inspection_phase=guard.phase if guard else phase,
+                attempt_ms=int((time.monotonic() - started) * 1000),
+            )
             raise failure from None
         log.debug("Browser recovery failed (%s)", type(failure).__name__)
         message = str(failure)

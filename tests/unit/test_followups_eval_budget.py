@@ -165,7 +165,7 @@ async def test_seven_calls_exhaust_attempt_allowance_even_when_provider_reports_
 def test_every_nonprotected_case_explicitly_disables_paid_fallback() -> None:
     allowed = protected_urls()
     cases = load_cases()
-    assert len(cases) == 137 and len(allowed) == 7
+    assert len(cases) == 138 and len(allowed) == 7
     for case in cases:
         assert options_for(case, "direct").fallback is False
         assert options_for(case, "fallback").fallback is (case.url in allowed)

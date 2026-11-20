@@ -16,17 +16,14 @@ page's update time, because a site rebuild sets it on every page.
 
 from __future__ import annotations
 
-import json
-import logging
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from hearth.engine.dates import When, parse_when, plausible
-
-log = logging.getLogger(__name__)
+from hearth.engine.structured_data import ld_documents, ld_items, schema_types
 
 # schema.org types whose dates are the page's own. An article-like item beats the page.
 _ARTICLES = frozenset(
@@ -88,9 +85,6 @@ MODIFIED_META = (
 _WANTED_META = frozenset(PUBLISHED_META + MODIFIED_META)
 _MICRODATA_PUBLISHED = (frozenset({"datePublished", "pubdate"}), frozenset({"dateCreated"}))
 _MICRODATA_MODIFIED = (frozenset({"dateModified"}),)
-# Bound the JSON parse; real JSON-LD blocks are a few kilobytes.
-_LD_CAP = 1_000_000
-_LD_DEPTH = 8
 # Servers that build a page on request send the time of the request as Last-Modified.
 LAST_MODIFIED_AGE = timedelta(days=1)
 
@@ -137,14 +131,8 @@ class _Found:
     microdata: list[tuple[str, str]] = field(default_factory=list)
 
 
-def _schema_types(value: object) -> set[str]:
-    values = value if isinstance(value, list) else [value]
-    # "Article", "schema:Article" and "https://schema.org/Article" all name one type.
-    return {v.rsplit("/", 1)[-1].rsplit(":", 1)[-1] for v in values if isinstance(v, str)}
-
-
 def _page_scope(itemtype: str) -> bool:
-    return bool(_schema_types(itemtype.split()) & (_ARTICLES | _PAGES))
+    return bool(schema_types(itemtype.split()) & (_ARTICLES | _PAGES))
 
 
 def _text(node: Element) -> str:
@@ -185,34 +173,6 @@ def _collect(root: Element) -> _Found:
             scope = _page_scope(attrs.get("itemtype", ""))
         pending.extend((child, scope) for child in reversed(node.children))
     return found
-
-
-def _ld_items(data: object, depth: int = 0) -> Iterator[Mapping[str, Any]]:
-    if depth > _LD_DEPTH:
-        return
-    if isinstance(data, list):
-        for value in data:
-            yield from _ld_items(value, depth + 1)
-    elif isinstance(data, dict):
-        yield data
-        for key in ("@graph", "mainEntity"):
-            if key in data:
-                yield from _ld_items(data[key], depth + 1)
-
-
-def _ld_documents(texts: Iterable[str]) -> Iterator[object]:
-    for script in texts:
-        text = script.strip()
-        # Some sites still wrap the block for browsers that did not know <script>.
-        for opening, closing in (("<!--", "-->"), ("//<![CDATA[", "//]]>"), ("<![CDATA[", "]]>")):
-            if text.startswith(opening) and text.endswith(closing):
-                text = text[len(opening) : -len(closing)].strip()
-        if not text or len(text) > _LD_CAP:
-            continue
-        try:
-            yield json.loads(text, strict=False)  # raw newlines inside strings are common
-        except (ValueError, RecursionError) as exc:
-            log.debug("Ignoring malformed JSON-LD: %s", exc)
 
 
 def _same_page(url: str) -> str:
@@ -272,15 +232,15 @@ def _from_ld(
 ) -> tuple[When | None, When | None]:
     items = [
         item
-        for document in _ld_documents(texts)
-        for item in _ld_items(document)
-        if _schema_types(item.get("@type")) & (_ARTICLES | _PAGES)
+        for document in ld_documents(texts)
+        for item in ld_items(document)
+        if schema_types(item.get("@type")) & (_ARTICLES | _PAGES)
     ]
     # An item that names this page is the page's item; others may be related stories.
     pool = [item for item in items if _identifiers(item) & page] or items
     groups = (
-        [item for item in pool if _schema_types(item.get("@type")) & _ARTICLES],
-        [item for item in pool if not _schema_types(item.get("@type")) & _ARTICLES],
+        [item for item in pool if schema_types(item.get("@type")) & _ARTICLES],
+        [item for item in pool if not schema_types(item.get("@type")) & _ARTICLES],
     )
     stated, published = _ld_field(groups, ("datePublished",), read_at)
     if not stated:

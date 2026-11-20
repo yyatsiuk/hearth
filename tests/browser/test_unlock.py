@@ -74,8 +74,10 @@ async def test_a_stored_pass_reads_the_page_and_a_stale_one_is_removed(
 
 
 @visible
+@pytest.mark.parametrize("gate", ["/gate/auto", "/gate/button/auto"])
 async def test_unlock_in_an_ordinary_window_stores_a_pass_the_reader_uses(
     fixture_server: str,
+    gate: str,
 ) -> None:
     said: list[str] = []
     async with Engine() as engine:
@@ -87,14 +89,20 @@ async def test_unlock_in_an_ordinary_window_stores_a_pass_the_reader_uses(
             say=said.append,
         )
         # The fixture's cookie is no check vendor's, so the window ends by the time limit.
-        code = await unlock(f"{fixture_server}/gate/auto", 6, deps)
+        url = fixture_server + gate
+        first = await deps.read(url)
+        assert first.status == "blocked" and first.block
+        assert f"hearth unlock {url}" in first.block.suggestion
+        code = await unlock(url, 6, deps)
         assert code == 0, said
         assert "hearth does not control it" in said[0]
         assert "The window left 1 cookie(s) for 127.0.0.1: fixture_clearance." in said
         assert any("Status: ok" in line and "Gated article" in line for line in said)
         assert len(PassStore().list()) == 1
 
-        document, states = await _read_hidden(engine, f"{fixture_server}/gate/two")
+        # A second URL proves the subsequent ordinary read really sent the cookie.
+        next_url = url.removesuffix("auto") + "next"
+        document, states = await _read_hidden(engine, next_url)
     assert document.status == "ok"
-    assert "Gated article /gate/two" in document.markdown
+    assert f"Gated article {gate.removesuffix('auto')}next" in document.markdown
     assert all(state == HIDDEN for state in states), states
