@@ -11,7 +11,9 @@ from typing import Any
 
 import pytest
 
+from hearth import cli_unlock
 from hearth.config import PolicySettings, Settings, paths
+from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import BlockInfo, Diagnostics, Document, Status
 from hearth.passes import Pass, PassStore, StoredCookie
 from hearth.policy import PolicyGate
@@ -255,3 +257,20 @@ def test_a_cookie_dated_a_year_ahead_is_not_reported_as_the_pass_lifetime() -> N
 
 def test_the_pass_file_is_under_hearth_home(tmp_path: Path) -> None:
     assert PassStore().path == paths().home / "passes.json"
+
+
+def test_the_pass_is_verified_by_the_ordinary_reader_alone(monkeypatch) -> None:
+    # Browser recovery is on by default; a recovered page would hide whether the pass works.
+    sent: list[ScrapeRequest] = []
+
+    def request(method: str, endpoint: str, body: ScrapeRequest) -> dict[str, Any]:
+        sent.append(body)
+        return Document(
+            url=body.url, final_url=body.url, status="ok", fetched_at=datetime.now(UTC)
+        ).model_dump(mode="json")
+
+    monkeypatch.setattr(cli_unlock, "request_sync", request)
+    cli_unlock._read("https://www.example-forum.com/article")
+    (body,) = sent
+    assert body.options.browser_recovery is False
+    assert body.options.fallback is False and body.options.browser_http is False

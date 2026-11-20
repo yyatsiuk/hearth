@@ -62,8 +62,10 @@ class BrowserSettings(_Section):
 
 
 class BrowserRecoverySettings(_Section):
-    # Opt-in until the larger public development and holdout comparison is accepted.
-    enabled: bool = False
+    # On by default after the 2026-11-20 comparison met its rule on both halves
+    # (docs/evals/browser-recovery-2026-11-20.md). Fingerprinted as its old default while
+    # unset (`_LEGACY_DEFAULTS`); `enabled = false` turns it off for the install.
+    enabled: bool = True
     timeout_s: float = Field(default=40.0, ge=5, le=90)
     profile: Literal["fresh", "persistent"] = "fresh"
 
@@ -352,12 +354,25 @@ _LATER_FIELDS: dict[str, frozenset[str]] = {
     "connected_browser": frozenset({"visitor_check_fallback_origins"}),
 }
 
+# Fields of a fingerprinted section whose default changed after clients began comparing
+# fingerprints, with the default they had before. A process started before the change
+# computes the fingerprint with the old default, so a field nobody set (in config.toml, the
+# environment or the constructor) is fingerprinted as that old value; a value someone set
+# is fingerprinted as it is, as the old code does. An unset field and one set to its old
+# default therefore share a fingerprint: the daemon reloads config.toml when it changes.
+_LEGACY_DEFAULTS: dict[str, dict[str, Any]] = {"browser_recovery": {"enabled": False}}
+
 
 def _fingerprinted(name: str, section: BaseModel) -> dict[str, Any]:
     later = _LATER_FIELDS.get(name, frozenset())
+    legacy = {
+        key: value
+        for key, value in _LEGACY_DEFAULTS.get(name, {}).items()
+        if key not in section.model_fields_set
+    }
     fields = type(section).model_fields
     return {
-        key: value
+        key: legacy.get(key, value)
         for key, value in section.model_dump(mode="json").items()
         if key not in later or getattr(section, key) != fields[key].default
     }

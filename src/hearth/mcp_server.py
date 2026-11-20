@@ -233,7 +233,7 @@ async def _call[T](
         "the Internet Archive's dated copy; the header then says 'Read instead' and why. "
         "fallback=false refuses a paid Firecrawl read of a blocked page; by default the "
         "user's config decides. browser_recovery=true automatically retries a bot challenge "
-        "in an owned background browser; false disables it; omitted uses config (default off). "
+        "in an owned background browser; false disables it; omitted uses config (default on). "
         "browser_http=true requests HTML as Hearth first and renders complex pages in Chrome. "
         "For blocked files it enables the optional native transport. Default off. "
         "browser_http=false always renders the page in Chrome, also on a site that "

@@ -41,11 +41,22 @@ class BlockedReader(Engine):
         )
 
 
+@pytest.mark.parametrize(
+    "before",
+    # From the shipped default, writing `enabled = false` leaves the policy fingerprint as
+    # it was (config._LEGACY_DEFAULTS), so only the reload of config.toml turns it off.
+    ["", "[browser_recovery]\nenabled = true\n"],
+    ids=["default", "enabled-true"],
+)
 @pytest.mark.parametrize("override, expected_calls", [(None, 0), (True, 1)])
-async def test_disabling_default_while_waiting_for_capacity(monkeypatch, override, expected_calls):
+async def test_disabling_default_while_waiting_for_capacity(
+    monkeypatch, before, override, expected_calls
+):
+    monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
     config = paths().home / "config.toml"
-    config.write_text("[browser_recovery]\nenabled = true\n")
+    config.write_text(before)
     settings = Settings()
+    assert settings.browser_recovery.enabled
     slots = WaitingCapacity()
     calls = []
 

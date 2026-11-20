@@ -63,36 +63,54 @@ async def test_page_numbers_after_check_retain_the_original_snapshot():
             assert read.snapshot and read.snapshot.title == "Just a moment..."
 
 
-async def test_cli_and_mcp_use_automatic_recovery(monkeypatch):
+async def _cli_scrape(url: str, *flags: str) -> tuple[int | None, dict[str, object], str]:
+    cli = await asyncio.create_subprocess_exec(
+        "uv",
+        "run",
+        "hearth",
+        "scrape",
+        url,
+        "--fresh",
+        "--json",
+        *flags,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await cli.communicate()
+    return cli.returncode, json.loads(stdout), stderr.decode() + stdout.decode()
 
+
+async def _mcp_text(arguments: dict[str, object]) -> str:
+    reply = await mcp_server.server.call_tool("scrape", arguments)
+    assert isinstance(reply, CallToolResult) and not reply.is_error
+    return "\n".join(item.text for item in reply.content if item.type == "text")
+
+
+@pytest.mark.parametrize(
+    "config", ["", "[browser_recovery]\nenabled = true\n"], ids=["default", "enabled-true"]
+)
+async def test_cli_and_mcp_use_automatic_recovery(monkeypatch, config):
     # The real subprocess daemon needs a short, isolated Unix-socket path as well.
     with tempfile.TemporaryDirectory(prefix="hr-", dir="/tmp") as home, serve() as origin:
         monkeypatch.setenv("HEARTH_HOME", home)
-        (Path(home) / "config.toml").write_text("[browser_recovery]\nenabled = true\n")
+        monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
+        (Path(home) / "config.toml").write_text(config)
         origin.html["/article"] = CHALLENGE
         url = origin.url("/article", host="127.0.0.1")
         try:
-            cli = await asyncio.create_subprocess_exec(
-                "uv",
-                "run",
-                "hearth",
-                "scrape",
-                url,
-                "--fresh",
-                "--json",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            stdout, stderr = await cli.communicate()
-            assert cli.returncode == 0, stderr.decode() + stdout.decode()
-            document = json.loads(stdout)
+            code, document, output = await _cli_scrape(url)
+            assert code == 0, output
             assert document["tier"] == "browser_recovery"
-            assert "requested engineering example" in document["markdown"]
-            reply = await mcp_server.server.call_tool("scrape", {"url": url, "fresh": True})
-            assert isinstance(reply, CallToolResult) and not reply.is_error
-            text = "\n".join(item.text for item in reply.content if item.type == "text")
+            assert "requested engineering example" in str(document["markdown"])
+            text = await _mcp_text({"url": url, "fresh": True})
             assert "requested engineering example" in text
             assert "result = 42" in text
+            # Off for one call: the ordinary reader's wall comes back.
+            code, document, output = await _cli_scrape(url, "--no-browser-recovery")
+            assert code == 1 and document["status"] == "blocked", output
+            assert document["tier"] != "browser_recovery"
+            text = await _mcp_text({"url": url, "fresh": True, "browser_recovery": False})
+            assert "requested engineering example" not in text
         finally:
             await stop_daemon()
 

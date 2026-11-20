@@ -1,10 +1,14 @@
 """A live eval measures hearth itself: it never asks the paid fallback for a page."""
 
+import asyncio
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
+from tests.support.engine_defaults import SchemeGate
 
+from hearth.config import Settings
+from hearth.engine.browser_recovery.controller import BrowserRecovery
 from hearth.evalkit import runner
 from hearth.evalkit.cases import Case
 from hearth.models import ScrapeOptions
@@ -74,3 +78,26 @@ async def test_public_html_eval_is_explicit_and_restricted_to_regular_pages(
     assert html_read.browser_http is True and html_read.browser == "public"
     assert file_read.browser_http is False
     assert all(o.fallback is False and o.browser_recovery is False for o in _Engine.seen)
+
+
+async def test_live_reads_never_use_browser_recovery_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An eval measures the ordinary reader. Recovery is on by default for a normal scrape;
+    # the eval job keeps it off unless a case asks for it explicitly.
+    monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
+    settings = Settings()
+    recovery = BrowserRecovery(settings, SchemeGate(), asyncio.Semaphore(1))
+    decided: list[bool] = []
+
+    class _Deciding(_Engine):
+        async def scrape_with_artifact(self, url: str, options: ScrapeOptions) -> None:
+            decided.append(recovery.enabled(options))
+            raise _Stop
+
+    monkeypatch.setattr(runner, "Engine", _Deciding)
+    with pytest.raises(_Stop):
+        await runner.capture_cases((_case(),), tmp_path)
+    with pytest.raises(_Stop):
+        await runner.run_cases((_case(),), offline=False, label="t", root=tmp_path)
+    assert settings.browser_recovery.enabled and decided == [False, False]
