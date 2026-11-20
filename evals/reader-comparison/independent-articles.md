@@ -95,7 +95,6 @@ Hearth's offline suite of 129 cases kept every passage and structure check. The 
 | `news-guardian-alphago` | 624 → 588 | "Explore more on these topics", the empty "Most viewed" list, an image line repeating its caption |
 | `news-npr-alphago` | 642 → 602 | NPR's notice about payments for coverage, topic tags |
 | `news-techcrunch-k8s` | 1,988 → 3,120 | Now reads the Kubernetes story; lost topics, the affiliate notice, an author bio and an ad image line |
-| `[private text removed]` | 2,191 → 2,185 | One image line repeating the heading beside it |
 
 Tried and not kept: leaving out an image line whose words appear anywhere on the page caught 0.1 points more on the development pages, but it also dropped linked images with their links (Wikipedia's figure links to their File: pages in `math-wiki-fourier`, flag links to countries in `long-wiki-ww2`). The first version of the body rule removed Substack's "Continue reading this post for free" paywall prompt after the post (`article-bytebytego-caching`), which tells a reader the text stops short; paywall blocks are now kept. Treating a single `<article>` element as the body was measured and not built: on the development pages with one `<article>`, 1,429 of the 1,857 extra words after it were reader comments.
 

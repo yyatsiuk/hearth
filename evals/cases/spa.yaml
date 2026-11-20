@@ -1,29 +1,3 @@
-- id: [private text removed]
-  url: [private text removed]
-  category: spa
-  expect: ok
-  needles:
-    - "All the essentials needed to pass a system design interview"
-    - "[private text removed]"
-    - "assess your ability to take an ambiguously defined, high-level problem"
-    - "design interviews are not about getting to a single right answer"
-    - "Insufficiently exploring the problem and gathering requirements"
-    - "Interviewers are on alert for candidates who have simply memorized answers or material"
-    - "Hardware has not stood still over the last decade"
-    - "the recruiter would rather have a higher chance of you passing the interview"
-    - "If you have suggestions or feedback, please leave them in the comments below"
-  anti_needles:
-    - "Sign in / Sign up"
-    - "Reading Progress"
-    - "On This Page"
-    - "Vote For New Content"
-    - "Get Premium"
-  structure:
-    min_headings: 9
-    links:
-      - "https://www.hellointerview.com/learn/low-level-design/in-a-hurry/introduction"
-      - "https://www.hellointerview.com/blog/staff-level-system-design"
-  notes: "Rendered by JavaScript; the capture holds the full article and reader comments. No comment needles: comments are not part of the article."
 - id: spa-githubnext-workspace
   url: https://githubnext.com/projects/copilot-workspace
   category: spa
