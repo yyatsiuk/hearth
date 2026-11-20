@@ -60,7 +60,7 @@ async def test_shared_search_limit_spacing_and_cancellation_release(
     try:
         await asyncio.wait_for(two_started.wait(), 1)
         assert maximum == 2
-        assert starts[1] - starts[0] >= 0.03
+        assert starts[:2] == [0, 0]
         assert len(starts) == 2
         tasks[0].cancel()
         with pytest.raises(asyncio.CancelledError):

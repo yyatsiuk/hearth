@@ -2926,10 +2926,21 @@ GitHub releases, never from third-party changelog sites.
   character budget.
 - One daemon-owned client limits searches (and inventory reads) to two in flight; a
   search holds its slot while its per-engine requests run together, so SearXNG sees at
-  most two requests per engine at once. Search starts remain at least
-  `search.min_interval_s` apart (default two seconds), taken once per search, not per
-  engine. The pacing lock is released before waiting for the HTTP responses, and queue
-  time is outside the individual HTTP timeout.
+  most two requests per engine at once. All callers share a bucket holding two search
+  starts. It starts full and refills by one start every `search.min_interval_s` (default
+  two seconds). With both slots available, a burst can start two searches immediately.
+  Sustained demand then admits one more search every interval. A cache hit spends no
+  start. The pacing lock is released before waiting for engine replies, and queue time
+  is outside the individual HTTP timeout.
+- In a paired live run on 40 public questions (20 SimpleQA, 20 news, seed 20261120),
+  each daemon received 12 questions singly, 16 in pairs half a second apart and 12 in
+  triples. Each scene also ran through the search-only endpoint. Evidence median / p90
+  in seconds went from 2.06 / 3.57 to 2.55 / 3.79 singly, 3.95 / 5.43 to 3.08 / 4.93
+  in pairs and 4.45 / 7.07 to 3.67 / 5.49 in triples. Search-only p90 in triples went
+  from 4.83 to 2.84. The default five engines returned 400 answers per arm without a
+  reported failure. At 4,000 characters the gold string appeared for 33 questions on
+  the previous pace and 35 with two starts, with no losses. A later experiment on the
+  same connection stopped on a Swisscows rate limit under the previous pace.
 - Batch search preserves input order and each query's failure/health information.
   Its 110-second deadline retains completed results, marks unfinished queries timed out,
   and cancels their work. Optional scraping shares the engine's browser and host limits.

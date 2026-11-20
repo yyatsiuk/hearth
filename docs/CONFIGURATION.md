@@ -126,7 +126,7 @@ monthly_credit_cap = 200
 [search]
 searxng_url = "http://127.0.0.1:8081"
 timeout_s = 15.0
-min_interval_s = 2.0
+min_interval_s = 2.0         # seconds to replenish one of two search starts
 straggler_wait_s = 2.5        # an engine silent this long is given up once most have answered
 cjk_engines = ""              # empty: CJK queries use the default engines
 
@@ -431,9 +431,10 @@ Japanese or Korean script to a different set (for example the Chinese engines `q
 `360search`, which are configured but off).
 
 `batch_search` accepts 1–10 queries with shared options and returns results in input order.
-Single and batch calls share at most two backend requests in flight and `min_interval_s`
-between query starts. A batch has a 110-second deadline: finished results are kept and
-unfinished queries report a timeout. Rendered batch output is capped at 60,000 characters.
+Single and batch calls share two search slots. After an idle period two searches can start
+together. One more start becomes available every `min_interval_s` seconds, up to two.
+A batch has a 110-second deadline. Finished results are kept and unfinished queries
+report a timeout. Rendered batch output is capped at 60,000 characters.
 `scrape_top` (`--scrape` in the CLI) reads the first results with the normal reader.
 
 Which engines answer depends on the network: an engine that serves one connection can

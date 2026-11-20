@@ -36,7 +36,8 @@ runs on your own Mac and needs no API keys.
 - **It says when it failed.** A bot check, login wall, rate limit or empty search comes back
   as that, with the evidence and what to try next. A wall is never returned as content.
 - **One daemon serves every session.** Agents working at once share one Chrome, one cache
-  and one pace per site.
+  and one pace per site. Two searches can start together after an idle period. Under
+  sustained demand the default pace is one new search every two seconds.
 
 ```text
 $ hearth scrape https://docs.python.org/3/library/asyncio-task.html

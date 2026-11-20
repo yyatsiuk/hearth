@@ -82,7 +82,7 @@ class SearxngClient:
         # Two deep searches read at a time, so a batch does not queue a hundred pages at
         # once and lose them all to the deadline.
         self._deep_slots = asyncio.Semaphore(2)
-        self._last_query = float("-inf")
+        self._next_start: float | None = None
 
     async def close(self) -> None:
         await self._http.aclose()
@@ -290,11 +290,7 @@ class SearxngClient:
         queries = engine_queries(query, engines)
         # Slots and start spacing are shared by all callers of the daemon-owned client.
         async with self._query_slots:
-            async with self._query_lock:
-                delay = self.settings.min_interval_s - (self._clock() - self._last_query)
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                self._last_query = self._clock()
+            await self._pace()
             tasks = [
                 asyncio.create_task(self._ask_engine(queries[engine], options, engine))
                 for engine in engines
@@ -313,6 +309,20 @@ class SearxngClient:
             _late(engine, self.settings.straggler_wait_s) if task.cancelled() else task.result()
             for engine, task in zip(engines, tasks, strict=True)
         )
+
+    async def _pace(self) -> None:
+        """A full bucket holds two starts and earns one per interval."""
+        async with self._query_lock:
+            now = self._clock()
+            if self._next_start is None:
+                self._next_start = now  # The first start leaves one available.
+                return
+            delay = self._next_start - now
+            if delay > 0:
+                await asyncio.sleep(delay)
+            # Advance the refill schedule once per admitted search. After a long idle
+            # period, keep at most one more start available immediately.
+            self._next_start = max(self._clock(), self._next_start + self.settings.min_interval_s)
 
     async def _enough(self, tasks: list[asyncio.Task[EngineOutcome]]) -> None:
         """Returns when every engine has answered, or the rest are not worth the wait."""
