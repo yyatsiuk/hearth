@@ -280,3 +280,14 @@ async def test_retry_on_block_false_refuses_the_automatic_read(tmp_path: Path) -
     browser = connected(config)
     result = await browser.scrape(URL, ScrapeOptions(), automatic=True, after="check")
     assert result.status == "blocked" and browser._commands.empty()
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [{"connected_browser": False}, {"retry_on_block": False}, {"deny": True}],
+)
+async def test_a_host_rule_keeps_the_page_public_without_a_connect_line(
+    rule: dict[str, bool],
+) -> None:
+    browser = ConnectedBrowser(PolicyGate(settings(policy=[{"host": "example-forum.com", **rule}])))
+    assert await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline()) is None

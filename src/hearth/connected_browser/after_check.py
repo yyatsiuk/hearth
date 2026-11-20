@@ -67,9 +67,9 @@ def listed_origin(url: str, options: ScrapeOptions, public: Document, settings: 
 
 def _connect_step(origin: str) -> str:
     return (
-        f"Or, since {origin} is listed for a read through the user's own Chrome after a "
-        "visitor check: ask the user to click Connect in the Hearth extension with this site "
-        "granted (`hearth browser status` shows the connection), then retry once."
+        "Or, as this site is listed for reads through the user's own Chrome after a visitor "
+        f"check: ask the user to click Connect in the Hearth extension with {origin} granted, "
+        "then retry once."
     )
 
 
@@ -84,6 +84,11 @@ class AfterCheck:
     ) -> SignedIn | None:
         origin = listed_origin(url, options, public, self.browser.gate.settings)
         if not origin:
+            return None
+        admission = await self.browser.gate.allows_connected(url)
+        if not admission.allowed or not admission.retry_on_block:
+            # A host rule (deny, connected_browser = false, retry_on_block = false, an egress
+            # pin) keeps this page on the public reader; connecting would not change that.
             return None
         state = self.browser.status()
         origins = state.get("origins")

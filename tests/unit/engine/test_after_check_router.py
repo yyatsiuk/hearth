@@ -229,7 +229,7 @@ async def test_without_a_connection_the_ladder_is_main_plus_one_line(
     assert UNAVAILABLE not in caches[1].puts[0].diagnostics.warnings
     assert listed.diagnostics.warnings == (*main.diagnostics.warnings, UNAVAILABLE)
     assert main.block and listed.block and "hearth unlock" in main.block.suggestion
-    assert listed.block.suggestion.startswith(main.block.suggestion + " Or, since " + ORIGIN)
+    assert listed.block.suggestion.startswith(main.block.suggestion + " Or, as this site is listed")
     assert "Connect in the Hearth extension" in render_document(listed)
     assert listed.model_dump(exclude={"fetched_at", "diagnostics", "block"}) == main.model_dump(
         exclude={"fetched_at", "diagnostics", "block"}
