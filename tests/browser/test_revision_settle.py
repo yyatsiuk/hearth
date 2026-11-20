@@ -232,7 +232,7 @@ async def test_continue_form_on_a_loading_page_waits_for_its_real_content(
     monkeypatch.setitem(
         PAGES,
         "/slow-notice",
-        '<title>Fixture store</title><main><h2>Press here to continue.</h2>'
+        "<title>Fixture store</title><main><h2>Press here to continue.</h2>"
         '<form action="/next"><button>Continue</button></form></main>'
         '<script defer src="/lazy-data?delay=3500"></script>'
         '<script>document.addEventListener("DOMContentLoaded", () => {'

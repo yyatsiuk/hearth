@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 _INTERACTIVE = r"""() => {
     if (!document.querySelector('form,button,[role="button"],iframe')) return false;
     const text = document.body?.innerText || '';
-    const action = /\b(?:press|click|activate|tap|select)\b.{0,60}\b(?:button|hold|human|continue|proceed)\b/i;
+    const action =
+        /\b(?:press|click|activate|tap|select)\b.{0,60}\b(?:button|hold|human|continue|proceed)\b/i;
     return text.length < 1800 && action.test(text);
 }"""
 
