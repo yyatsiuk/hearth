@@ -107,7 +107,7 @@ Hearth,protected-reuters-tech,0d0c448f6cf406501c2427655926828a0c05da2f665d9f8b8f
 Hearth,protected-zhihu-question,f67a2f0ae6880f3f129aa6ca5fc524a2ac6fde8c270603d30f6e9260eb87afa0,14ccd35db9ef1d161ca526a49f1c574899b5435000752cb2a830f0765943e1ac,ok,False,,False,True,,,,,17879
 Hearth,protected-yelp-search,4b3f281e25825acfb6accc5c650a9cc686718a3350b5d9ace9c21119cc79f41c,bfcb0fe36a7b2efb723773e5d534c59911867031af77e576d0c7e66187172dc4,blocked,False,,True,False,,,,,13447
 Hearth,protected-reddit-thread,c8df854cae852e12472934fa49a8d2105e2981ea68ee6d73e4ad1439e6758816,04c6a0510e151e77f2af9ad1e8a5f67ea21e16a2800741134c71d90050ab7931,blocked,False,,True,False,,,,,15453
-Hearth,[private text removed],d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,56e03527737a2dd110c7bfd5c20dfc5365d39480dc967d4fd1a019c61a6aa557,ok,False,,True,True,True,1.0,1.0,0.0,1377
+Hearth,spa-withdrawn-2026-11-19,d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,56e03527737a2dd110c7bfd5c20dfc5365d39480dc967d4fd1a019c61a6aa557,ok,False,,True,True,True,1.0,1.0,0.0,1377
 Hearth,spa-githubnext-workspace,9630bedfd8e18dd1fab1f2bfb67cce7de240083bb462e8700f2198532b88fdc7,b7d5b1ffca65f6ef073c600f17fb3f7017d90b185801bcc38783cfe20c4faba7,ok,False,,True,True,True,1.0,1.0,,3356
 Hearth,spa-wandb-layernorm,3ccb0b8e5a3a14af9fdc3a6237d59b9bd9c8c72541ed812a7420a64a79ad19fe,7a768a91154d902767b3599715e69564023bd849d5b02aa354121db4e364f694,ok,False,,True,True,True,1.0,1.0,0.0,5553
 Hearth,spa-huggingface-bert,e494f97d9e945267dad9dafd855979e8df385641b1f1e0f06f96c9721b6ea8ad,aa638b97b5d4ec51f1bba6f0b7d1ef3c352b5e6c0d1a7abb81ff8ae85c594a99,ok,False,,True,True,True,1.0,1.0,0.0,3640
@@ -236,7 +236,7 @@ wigolo,protected-reuters-tech,0d0c448f6cf406501c2427655926828a0c05da2f665d9f8b8f
 wigolo,protected-zhihu-question,f67a2f0ae6880f3f129aa6ca5fc524a2ac6fde8c270603d30f6e9260eb87afa0,35f5c3fdb8b7e894d096041ee1308f454d967d588ca173520472873ea753d2a9,blocked,False,,True,False,,,,,612
 wigolo,protected-yelp-search,4b3f281e25825acfb6accc5c650a9cc686718a3350b5d9ace9c21119cc79f41c,0b6cb1a627d1cf262183bfbd651418d34f6c53c16fc7f2c231f0b3101afe255d,blocked,False,,True,False,,,,,6379
 wigolo,protected-reddit-thread,c8df854cae852e12472934fa49a8d2105e2981ea68ee6d73e4ad1439e6758816,a426da17286371efa39a4bbfbfba420d6f1478e0734e194100abd2fcbf2f2f46,ok,False,,False,True,,,,,6998
-wigolo,[private text removed],d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,d487fa34527e620e47265a0c03ef26ee43f4da6be8b4e44cfa7bf874560995e7,ok,False,,True,True,True,1.0,1.0,0.0,842
+wigolo,spa-withdrawn-2026-11-19,d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,d487fa34527e620e47265a0c03ef26ee43f4da6be8b4e44cfa7bf874560995e7,ok,False,,True,True,True,1.0,1.0,0.0,842
 wigolo,spa-githubnext-workspace,9630bedfd8e18dd1fab1f2bfb67cce7de240083bb462e8700f2198532b88fdc7,236595c1414c02a4e1fff3dc944b950ce00ff43d0e5ded6b795277bcedf82cd2,ok,False,,True,True,True,1.0,1.0,,1927
 wigolo,spa-wandb-layernorm,3ccb0b8e5a3a14af9fdc3a6237d59b9bd9c8c72541ed812a7420a64a79ad19fe,20e1f1582263faceb9e9146355e9b5e9d88066011580c7b020b2010cdc4aeb3a,ok,False,0|1|2,True,True,False,0.0,0.0,0.0,3012
 wigolo,spa-huggingface-bert,e494f97d9e945267dad9dafd855979e8df385641b1f1e0f06f96c9721b6ea8ad,3ef5777a50316e935f35415de0bdca87da0c4bb41aa52e2ca756a3a5fd99a076,ok,False,,True,True,True,1.0,1.0,0.0,805
@@ -365,7 +365,7 @@ PageSift,protected-reuters-tech,0d0c448f6cf406501c2427655926828a0c05da2f665d9f8b
 PageSift,protected-zhihu-question,f67a2f0ae6880f3f129aa6ca5fc524a2ac6fde8c270603d30f6e9260eb87afa0,0e182a85e73505793f703b8ab4ebe8238f5d6e726a18fe7e2058e07f158127a0,error,False,,False,False,,,,,293
 PageSift,protected-yelp-search,4b3f281e25825acfb6accc5c650a9cc686718a3350b5d9ace9c21119cc79f41c,1a02d7007c21c8e1b846fab75b38b7929a40f6685867cb363e3ba03532150e91,error,False,,False,False,,,,,302
 PageSift,protected-reddit-thread,c8df854cae852e12472934fa49a8d2105e2981ea68ee6d73e4ad1439e6758816,7009149ec67bcc994a0d735b1a9eba89d9b2a1518e6113039cda04c9d452b393,error,False,,False,False,,,,,103
-PageSift,[private text removed],d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,367cdd2cb728e08ffb6bb403bef0c5bfa04ba037cd63828bbe1e56846a72b0b4,ok,False,,True,True,True,1.0,1.0,0.0,210
+PageSift,spa-withdrawn-2026-11-19,d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,367cdd2cb728e08ffb6bb403bef0c5bfa04ba037cd63828bbe1e56846a72b0b4,ok,False,,True,True,True,1.0,1.0,0.0,210
 PageSift,spa-githubnext-workspace,9630bedfd8e18dd1fab1f2bfb67cce7de240083bb462e8700f2198532b88fdc7,c5eca476d733d732b50f5fa453bed5c6c5c8a42972c174c5f96d281580ef80c0,ok,False,,True,True,True,1.0,1.0,,2219
 PageSift,spa-wandb-layernorm,3ccb0b8e5a3a14af9fdc3a6237d59b9bd9c8c72541ed812a7420a64a79ad19fe,62d32230ea1b503e622e19868c3e6e98fcca9db299b03ead21ed59170edc3ef6,ok,False,1|2,True,True,False,0.0,0.3333333333333333,0.0,7287
 PageSift,spa-huggingface-bert,e494f97d9e945267dad9dafd855979e8df385641b1f1e0f06f96c9721b6ea8ad,fbb373a6ec75e7af39954c5e865fcd7237a8345af977b5f37fb201a9b2157bc5,ok,False,,True,True,True,1.0,1.0,0.0,336
@@ -494,7 +494,7 @@ Firecrawl,protected-reuters-tech,0d0c448f6cf406501c2427655926828a0c05da2f665d9f8
 Firecrawl,protected-zhihu-question,f67a2f0ae6880f3f129aa6ca5fc524a2ac6fde8c270603d30f6e9260eb87afa0,9cd093b3070ecb5f26cbf63e08593aee2f5156ab6b2e5f78d6dee2b6f8f4962e,ok,True,,False,True,,,,,492
 Firecrawl,protected-yelp-search,4b3f281e25825acfb6accc5c650a9cc686718a3350b5d9ace9c21119cc79f41c,5d9e3db79a26504b8eefb5add495e28767cf9b8a7d898721372b763119ff3ed5,error,True,,False,False,,,,,487
 Firecrawl,protected-reddit-thread,c8df854cae852e12472934fa49a8d2105e2981ea68ee6d73e4ad1439e6758816,a56d784c5de93a455ccf8b49e1d68d3a4e611ff2ecb25f4ade668b0aa5ca7bfc,error,True,,False,False,,,,,390
-Firecrawl,[private text removed],d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,5aeff0db1486510d9bf0798a992f9c8cab2527b1a466b6ae9b06e8a05dd52cd4,ok,True,,True,True,False,1.0,1.0,0.6,551
+Firecrawl,spa-withdrawn-2026-11-19,d6053f12a86e1cfd1d03bd3eaadb0d289ff5c4258741110c244a30da27a90e21,5aeff0db1486510d9bf0798a992f9c8cab2527b1a466b6ae9b06e8a05dd52cd4,ok,True,,True,True,False,1.0,1.0,0.6,551
 Firecrawl,spa-githubnext-workspace,9630bedfd8e18dd1fab1f2bfb67cce7de240083bb462e8700f2198532b88fdc7,35631d2395767f29fd18a3fb538ca3fc41bb75f3194cf4ea8f82f445648964d6,ok,True,,True,True,True,1.0,1.0,,1061
 Firecrawl,spa-wandb-layernorm,3ccb0b8e5a3a14af9fdc3a6237d59b9bd9c8c72541ed812a7420a64a79ad19fe,2c05521d1858e58cbf331197e2e8f9b789f02e2cbd84fe525e627ed91f3e59e7,ok,True,,True,True,True,1.0,1.0,0.0,8061
 Firecrawl,spa-huggingface-bert,e494f97d9e945267dad9dafd855979e8df385641b1f1e0f06f96c9721b6ea8ad,e4c79cc7fc028f0534a8d703c88fdeb48e1aed402695d6af815fdcf7ace7c9b0,ok,True,,True,True,True,1.0,1.0,0.0,2173

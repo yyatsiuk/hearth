@@ -14,6 +14,8 @@ From the repository root, this rebuilds the published tables from the shareable 
 uv run python evals/tools/compare_readers.py report evals/reader-comparison/2026-11-17.csv
 ```
 
+The table was generated on 2026-11-17 from the case definitions at commit `77c3924`. Several cases have changed since, and one `spa` page was withdrawn from the suite on 2026-11-19; its scores stay in the CSV as `spa-withdrawn-2026-11-19`, so every count here is as measured. The command reproduces the table only against that commit's case definitions.
+
 To rescore the original reader outputs, use the following command on the benchmark machine. Elsewhere, point each argument at a reader export. Any two or more readers can be compared. Use `--cases-dir` before the subcommand to select another directory of Hearth case YAMLs.
 
 ```sh
