@@ -36,7 +36,8 @@ def test_page_urls_mirror_their_named_siblings_and_folders_mirror_everything() -
     assert include_for("https://docs.python.org/3/library/asyncio.html") == ("/3/library/asyncio*",)
     assert include_for("https://docs.python.org/3/library/index.html") == ("/3/library/*",)
     assert include_for("https://fastapi.tiangolo.com/tutorial/") == ("/tutorial/*",)
-    assert include_for("https://example.com/") == ()
+    assert include_for("https://example.com/") == ("/*",)
+    assert include_for("https://example.com/index.html") == ("/*",)
 
 
 def test_refresh_keeps_old_docs_until_the_new_generation_completes(tmp_path: Path) -> None:

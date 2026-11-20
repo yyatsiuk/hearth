@@ -49,7 +49,7 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
-from hearth.models import CrawlResult, Document, MapReport, SearchResponse
+from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, preflight_output, save_section
 from hearth.policy import PolicyGate
 from hearth.search import SearxngClient
@@ -223,10 +223,25 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         }
         return result
 
+    @app.post("/v1/crawl/report")
+    async def crawl_report(body: CrawlRequest, request: Request) -> CrawlReport:
+        """`/v1/crawl` with the folder the crawl kept to; a new endpoint for new clients."""
+        result = await crawl(body, request)
+        return service.jobs.report(result.job_id)
+
     @app.get("/v1/jobs/{job_id}")
     async def job_status(job_id: str) -> CrawlResult:
         try:
             return service.jobs.get(job_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown or expired crawl job") from exc
+        except JobFailed as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/v1/jobs/{job_id}/report")
+    async def job_report(job_id: str) -> CrawlReport:
+        try:
+            return service.jobs.report(job_id)
         except KeyError as exc:
             raise HTTPException(404, "Unknown or expired crawl job") from exc
         except JobFailed as exc:

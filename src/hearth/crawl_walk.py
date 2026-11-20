@@ -1,8 +1,9 @@
 """Bounded page workers and deterministic crawl output."""
 
 import asyncio
+import hashlib
 import re
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import aclosing
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,6 +16,12 @@ from hearth.ports import ScrapeEngine
 
 if TYPE_CHECKING:
     from hearth.crawl import CrawlContext
+
+# Pages below this are warned thin (engine/documents.py); short bodies such as a bare
+# "Redirecting" page may legitimately repeat, and repeating them costs little.
+SAME_TEXT_MIN_WORDS = 50
+_LINK_TARGET = re.compile(r"\]\([^)]*\)")
+_BARE_URL = re.compile(r"https?://\S+")
 
 
 def page_filename(index: int, url: str) -> str:
@@ -75,6 +82,46 @@ async def store_page(
     )
 
 
+def text_key(document: Document) -> str | None:
+    """The page's words without link targets: one page served at two URLs, such as
+    prometheus.io's `/docs/prometheus/latest/` and `/docs/prometheus/3.16/`, whose links
+    point into their own version."""
+    if not document.ok or not document.markdown:
+        return None
+    words = _BARE_URL.sub(" ", _LINK_TARGET.sub("]", document.markdown)).split()
+    if len(words) < SAME_TEXT_MIN_WORDS:
+        return None
+    return hashlib.sha256(" ".join(words).encode()).hexdigest()
+
+
+async def store_unique(
+    document: Document,
+    url: str,
+    index: int,
+    result: CrawlResult,
+    roots: Sequence[Path],
+    written: Mapping[str, str],
+    *,
+    overwrite: bool,
+) -> tuple[CrawlPage, dict[str, str], bool]:
+    """Write the page unless a page already written has the same text. Returns the page,
+    the new text-to-file map and whether the page repeated one already written."""
+    key = text_key(document)
+    if key is not None and key in written:
+        page = CrawlPage(
+            url=url,
+            status=document.status,
+            title=document.title,
+            words=document.stats.words,
+            warnings=(f"same text as {written[key]}; not written again",),
+        )
+        return page, dict(written), True
+    page = await store_page(document, url, index, result, roots, overwrite=overwrite)
+    if key is not None and page.file:
+        return page, {**written, key: page.file}, False
+    return page, dict(written), False
+
+
 async def publish_index(
     result: CrawlResult,
     roots: Sequence[Path],
@@ -91,24 +138,35 @@ async def walk_level(
     frontier: Sequence[str],
     context: "CrawlContext",
     roots: Sequence[Path],
-) -> tuple[CrawlResult, tuple[Document, ...]]:
-    pages: dict[int, CrawlPage] = {}
+    written: Mapping[str, str],
+) -> tuple[CrawlResult, tuple[Document, ...], dict[str, str]]:
+    """Fetch one BFS level. Pages are written in discovery order, so which of two pages with
+    the same text is written never depends on network timing; a repeat's links are not
+    followed (they lead into the same copy)."""
+    pages: list[CrawlPage] = []
     documents: dict[int, Document] = {}
+    expand: list[Document] = []
+    texts = dict(written)
     result = initial
     async with aclosing(fetch_frontier(engine, frontier, context.workers)) as completions:
         async for index, document in completions:
             documents[index] = document
-            pages[index] = await store_page(
-                document,
-                frontier[index],
-                len(initial.pages) + index + 1,
-                initial,
-                roots,
-                overwrite=context.overwrite,
-            )
+            while len(pages) in documents:
+                current = documents[len(pages)]
+                page, texts, repeated = await store_unique(
+                    current,
+                    frontier[len(pages)],
+                    len(initial.pages) + len(pages) + 1,
+                    initial,
+                    roots,
+                    texts,
+                    overwrite=context.overwrite,
+                )
+                pages.append(page)
+                expand.append(_leaf(current) if repeated else current)
             result = initial.model_copy(
                 update={
-                    "pages": (*initial.pages, *(pages[key] for key in sorted(pages))),
+                    "pages": (*initial.pages, *pages),
                     "queued": len(frontier) - len(pages),
                     "failure": initial.failure
                     or route_failure(tuple(documents[key] for key in sorted(documents))),
@@ -116,4 +174,8 @@ async def walk_level(
             )
             await publish_index(result, roots, context.progress)
     # Expand in discovery order only; network timing must not choose the next BFS level.
-    return result, tuple(documents[index] for index in sorted(documents))
+    return result, tuple(expand), texts
+
+
+def _leaf(document: Document) -> Document:
+    return document.model_copy(update={"links": ()})

@@ -18,11 +18,20 @@ from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
-from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, site_url
+from hearth.site_reader import SITEMAP_MAX_URLS, SiteReader, normal_links, same_site, site_url
 from hearth.sitemap_parse import SitemapRead
 from hearth.sphinx_inventory import inventory_pages
 
-__all__ = ["Discovery", "discover", "scope_of", "under"]
+__all__ = [
+    "Discovery",
+    "begin",
+    "discover",
+    "finish",
+    "read_named",
+    "scope_of",
+    "start_scope",
+    "under",
+]
 
 logger = logging.getLogger(__name__)
 # Measured 2026-11-19: Kubernetes reads 17 sitemaps, redis.io's index names 26.
@@ -52,6 +61,29 @@ def under(url: str, scope: str) -> bool:
     return path.startswith(scope) and (scope.endswith("/") or path[len(scope) :][:1] in ("", "/"))
 
 
+def start_scope(asked: str, final: str) -> str:
+    """The directory a map or crawl was asked about, once the start page's redirects are known.
+
+    The asked directory while the redirect stays inside it (prometheus.io `/docs/` lands on
+    `/docs/introduction/overview/`: `/docs/`); the site root stays the whole site. A redirect
+    that leaves it keeps the final URL's folder that ends like the asked one
+    (docs.pydantic.dev `/latest/` lands on pydantic.dev
+    `/docs/validation/latest/get-started/`: `/docs/validation/latest/`), else the final
+    URL's own directory.
+    """
+    scope = scope_of(asked)
+    if scope == "/" or (same_site(asked, final) and under(final, scope)):
+        return scope
+    tail = scope.rstrip("/") + "/"
+    landed = scope_of(final).rstrip("/") + "/"
+    parts = [part for part in landed.split("/") if part]
+    for end in range(1, len(parts) + 1):  # shallowest first: the widest matching folder
+        folder = "/" + "/".join(parts[:end]) + "/"
+        if folder.endswith(tail):
+            return folder
+    return scope_of(final)
+
+
 def _words(text: str) -> set[str]:
     return {word for word in re.split(r"[^a-z0-9]+", text.casefold()) if word}
 
@@ -78,6 +110,8 @@ class _Run:
     files: int = 0
     sitemaps: int = 0
     seq: int = 0
+    named_s: float = 0.0
+    abandoned: bool = False
 
     def push(self, url: str, rank: int) -> None:
         if url not in self.queued:
@@ -99,12 +133,34 @@ class _Run:
 
 async def discover(reader: SiteReader, root: str, scope: str | None = None) -> Discovery:
     """`scope` is the asked directory; by default the root URL's own."""
-    scope = scope_of(root) if scope is None else scope
-    run = _Run(reader, root, scope, time.monotonic() + DISCOVERY_SECONDS)
-    origin = urljoin(root, "/")
-    robots = await reader.fetch(urljoin(origin, "robots.txt"), root, cross_host_redirects=True)
+    run = begin(reader, root, scope_of(root) if scope is None else scope)
+    await read_named(run)
+    return await finish(run, root)
+
+
+def begin(reader: SiteReader, root: str, scope: str) -> "_Run":
+    """A discovery that `read_named` can start before the start page's final URL is known."""
+    return _Run(reader, root, scope, time.monotonic() + DISCOVERY_SECONDS)
+
+
+async def read_named(run: "_Run", *, early: bool = False) -> None:
+    """Step 1: robots.txt's sitemaps, `/sitemap.xml`, then `/sitemap_index.xml` only when no
+    sitemap answered. It needs the site and the asked directory, not the start page.
+
+    `early` (before the start page has landed) does not follow robots.txt to another host and
+    gives up when it gets no answer: a site whose robots.txt redirects away has usually moved,
+    and its new host's paced requests belong to the page read and the discovery after it.
+    """
+    started = time.monotonic()
+    origin = urljoin(run.root, "/")
+    robots = await run.reader.fetch(
+        urljoin(origin, "robots.txt"), run.root, cross_host_redirects=not early
+    )
+    if early and robots.status == 0:
+        run.abandoned = True
+        return
     seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()
-    named = await asyncio.to_thread(normal_links, root, seeds)
+    named = await asyncio.to_thread(normal_links, run.root, seeds)
     guesses = (urljoin(origin, "sitemap.xml"), urljoin(origin, "sitemap_index.xml"))
     run.probes.update(set(guesses) - set(named))
     for url in (*named, guesses[0]):
@@ -113,6 +169,16 @@ async def discover(reader: SiteReader, root: str, scope: str | None = None) -> D
     if not run.sitemaps:  # a common second name, asked only when nothing else answered
         run.push(guesses[1], 0)
         await _drain(run)
+    run.named_s = time.monotonic() - started
+
+
+async def finish(run: "_Run", landed: str) -> Discovery:
+    """Steps 2 and 3, which ask whether anything but the start page (`landed`, the start
+    URL after redirects, on the run's site) is under the asked directory. Time spent waiting
+    for the start page between the steps does not count against the discovery's limit."""
+    run.root = landed
+    run.deadline = max(run.deadline, time.monotonic() + DISCOVERY_SECONDS - run.named_s)
+    origin = urljoin(run.root, "/")
     if run.scope != "/" and not run.found_under_scope():
         for depth, folder in enumerate(_folders(run.scope)):
             probe = urljoin(origin, folder + "sitemap.xml")

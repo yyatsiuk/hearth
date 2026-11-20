@@ -26,7 +26,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     SearchRequest,
 )
-from hearth.models import CrawlResult, Document, Frozen, MapReport, SearchResponse
+from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.policy_files import PolicyError
 
 
@@ -158,10 +158,20 @@ class ServiceClient:
         return CrawlResult.model_validate(await self.request("POST", "/v1/crawl", request))
 
     async def crawl_status(self, job_id: str) -> CrawlResult:
-        # IDs are generated as UUID hex; refuse path/query injection at this boundary.
-        if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
-            raise ValueError("Invalid crawl job id")
-        return CrawlResult.model_validate(await self.request("GET", f"/v1/jobs/{job_id}"))
+        return CrawlResult.model_validate(await self.request("GET", _job_path(job_id)))
+
+    async def crawl_report(self, request: CrawlRequest) -> CrawlReport:
+        return CrawlReport.model_validate(await self.request("POST", "/v1/crawl/report", request))
+
+    async def crawl_status_report(self, job_id: str) -> CrawlReport:
+        return CrawlReport.model_validate(await self.request("GET", _job_path(job_id) + "/report"))
+
+
+def _job_path(job_id: str) -> str:
+    # IDs are generated as UUID hex; refuse path/query injection at this boundary.
+    if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
+        raise ValueError("Invalid crawl job id")
+    return f"/v1/jobs/{job_id}"
 
 
 async def _request_once(method: str, endpoint: str, body: Frozen | None) -> object:

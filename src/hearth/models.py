@@ -213,6 +213,15 @@ class CrawlResult(Frozen):
     failure: Document | None = None
 
 
+class CrawlReport(Frozen):
+    """`crawl` with the folder it kept to: a new model for `/v1/crawl/report` and
+    `/v1/jobs/{id}/report`; `/v1/crawl` and `/v1/jobs/{id}` still return `CrawlResult`."""
+
+    result: CrawlResult
+    scope: str = ""  # the folder the crawl kept to; "" while unknown or when include chose
+    outside: int = 0  # distinct same-site links seen and not followed for being outside it
+
+
 class MapReport(Frozen):
     """`map` with what discovery read: a new model for `/v1/map/report`; `/v1/map` is unchanged."""
 
