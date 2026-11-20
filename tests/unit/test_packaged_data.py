@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hearth.config import Settings
-from hearth.daemon import __main__ as daemon
+from hearth.daemon.app import create_app
 from hearth.engine import Engine, ad_hosts
 from hearth.search import SearxngClient, ranker
 from tests.support.engine_defaults import NullCache, SchemeGate
@@ -56,18 +56,12 @@ def test_a_running_daemon_reranks_with_the_replaced_model(
         "options": {"engines": "yahoo,yandex,naver"},
     }
     settings = Settings(search={"min_interval_s": 0})
-    ranker.packaged_model.cache_clear()
-    try:
-        with TestClient(daemon.create_app(settings, lambda: None)) as client:
-            for first, score in (("orbit", 1.0), ("moss", 0.0)):
-                tree = stump(0, 0.5, left=1.0 - score, right=score, missing_left=True)
-                replacement = path.with_suffix(".new")
-                replacement.write_text(
-                    model(tree, features=("lex:title",)).payload.model_dump_json()
-                )
-                replacement.replace(path)
-                reply = client.post("/v1/search", json=body)
-                assert reply.status_code == 200, reply.text
-                assert reply.json()["results"][0]["title"] == first
-    finally:
-        ranker.packaged_model.cache_clear()
+    with TestClient(create_app(settings, lambda: None)) as client:
+        for first, score in (("orbit", 1.0), ("moss", 0.0)):
+            tree = stump(0, 0.5, left=1.0 - score, right=score, missing_left=True)
+            replacement = path.with_suffix(".new")
+            replacement.write_text(model(tree, features=("lex:title",)).payload.model_dump_json())
+            replacement.replace(path)
+            reply = client.post("/v1/search", json=body)
+            assert reply.status_code == 200, reply.text
+            assert reply.json()["results"][0]["title"] == first
