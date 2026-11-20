@@ -25,9 +25,9 @@ only the page. Neither sees the other's input.
 
 - `queries.jsonl` (committed): 299 written coding and research queries in ten categories.
   110 of them use search syntax (a quoted phrase, `site:`), as real agent queries do:
-  45% of the maintainer's 10,931 did.
-- A private set drawn from the maintainer's own agent search history. It lives under
-  `~/.hearth/ranking/queries/` and is never committed; nor are the pages read for it.
+  45% of 10,931 in a private agent search log did.
+- A private set drawn from an agent search log that is not part of the repository. It
+  lives under `~/.hearth/ranking/queries/` and is never committed; nor are the pages read for it.
   Two private queries in three are training data beside the public ones. The third,
   drawn by a hash of the query's ID (`pool.held_out`), is the test set: nothing is trained
   or tuned on it. Private training queries numbered from 301 were collected for volume and

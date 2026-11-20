@@ -22,5 +22,13 @@ hearth fetches untrusted pages on behalf of an agent, so these boundaries matter
   Firecrawl CLI file), never stored values, and never reach output, cache or logs. Logs
   hold no page content or URL query strings.
 
-Out of scope: pages behind a login (hearth has no login support and reports such pages as
-`login_wall`), and the security of the sites you choose to read.
+hearth never signs in to a site on its own: the public reader reports a page behind a login
+as `login_wall`. Two features use a person's own session, and only when that person sets
+them up. `hearth unlock` opens an ordinary Chrome window where you pass a site's check
+yourself; hearth keeps the cookies the site sets as a pass in `$HEARTH_HOME/passes.json`
+(mode 0600) and never shows them. The [connected browser](docs/CONNECTED_BROWSER.md) reads
+the exact sites you grant through your own signed-in Chrome profile, after you install its
+extension; MCP use needs a separate opt-in.
+
+Out of scope: the security of the sites you choose to read, and what a site does with a
+session you connect.
