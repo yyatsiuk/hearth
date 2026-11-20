@@ -2,7 +2,7 @@
 
 On the 106 expected-readable pages with an archived attempt by all four readers, Hearth passed every check on 102, Firecrawl on 72, wigolo on 59 and PageSift on 48. Firecrawl returned text on all 106 and had the highest required-passage recall at 98.6%. Hearth returned text on 104 and had 97.2% recall. Firecrawl missed a full pass on 17 pages solely because it retained text the case marked for removal. No reader had the best result on every page type.
 
-**Independent result.** On Scrapinghub’s 181 archived articles, Hearth scored 82.9% F1, below Readability.js at 94.7% and Trafilatura at 95.8%. Whole-article precision exposes extra text the project’s short boilerplate lists miss. [Independent benchmark, measurements and reproduction](independent-articles.md)
+**Independent result.** On Scrapinghub’s 181 archived articles, Hearth scored 89.9% F1 (82.4% precision, 99.1% recall), below Readability.js at 94.7% and Trafilatura at 95.8%, with the highest recall of the three. Whole-article precision counts the comments, captions and headlines Hearth keeps on purpose as extra text, along with site boilerplate it still misses. [Independent benchmark, measurements and reproduction](independent-articles.md)
 
 [Full results by page type, per-reader coverage and recorded duration](2026-11-17.md) · [Download the per-case scores](2026-11-17.csv)
 
