@@ -3,6 +3,7 @@
 import asyncio
 import logging
 
+from hearth.connected_browser import quota
 from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.models import Document, ScrapeOptions
@@ -12,9 +13,11 @@ logger = logging.getLogger(__name__)
 _MIN_READ_S = 3.0
 
 
-def _unavailable(public: Document) -> Document:
+def _unavailable(
+    public: Document, warning: str = "connected_login_fallback_unavailable"
+) -> Document:
     diagnostics = public.diagnostics.model_copy(
-        update={"warnings": (*public.diagnostics.warnings, "connected_login_fallback_unavailable")}
+        update={"warnings": (*public.diagnostics.warnings, warning)}
     )
     return public.model_copy(update={"diagnostics": diagnostics})
 
@@ -65,6 +68,8 @@ async def after_login(
     if not (candidate.ok and candidate.markdown.strip()) and not (
         candidate.block and candidate.block.kind == "rate_limited"
     ):
+        if candidate.error in (quota.CEILING, quota.UNAVAILABLE):
+            return _unavailable(public, candidate.error)
         return _unavailable(public)
     diagnostics = candidate.diagnostics.model_copy(
         update={

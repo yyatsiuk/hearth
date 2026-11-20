@@ -65,11 +65,14 @@ class Capture(Message):
     @field_validator("headers")
     @classmethod
     def safe_headers(cls, values: dict[str, str]) -> dict[str, str]:
-        return {
+        headers = {
             k.lower(): v[:1024]
             for k, v in values.items()
             if k.lower() in {"content-type", "retry-after"}
         }
+        if any(k.lower() == "cf-mitigated" and v.lower() == "challenge" for k, v in values.items()):
+            headers["cf-mitigated"] = "challenge"
+        return headers
 
 
 class Failure(Message):
