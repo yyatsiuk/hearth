@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+CHECK_LIMIT_STEP = "Add [[connected_read_limits]] or [[connected_product_pages]] for this origin."
+
 # Literal segments only. Browsers, proxies, SPAs and servers can interpret escaped
 # separators, matrix parameters, queries and fragments as a different route.
 _PATH = re.compile(r"(?:/[A-Za-z0-9_~.-]+)+/?")

@@ -581,9 +581,10 @@ MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by d
 The extension must be installed and granted each exact origin by the browser's user.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
-Add it to `[connected_check_fallback] origins` to allow one signed-in read after the
-public reader meets a visitor check a person can pass; it runs after browser recovery and
-before an archived copy and paid recovery. The two lists are separate grants.
+For a visitor check, list the origin in `[connected_check_fallback] origins` and add
+a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
+that entry the visitor check stays public. With it, a qualifying check can trigger one
+signed-in read after browser recovery and before an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
 `[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next
@@ -593,7 +594,7 @@ use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
 `[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour
-by default, shared by both fallbacks; an origin without an entry has no cap. Path limits
+by default, shared by both fallbacks. A login fallback without an entry has no hourly cap. Path limits
 also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See

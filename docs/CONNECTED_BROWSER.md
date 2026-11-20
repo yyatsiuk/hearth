@@ -163,10 +163,11 @@ automatic_reads_per_hour = 30
 
 Grant the same origin in the extension and click **Connect**. The list is separate from
 `login_fallback_origins`: an origin listed there does not qualify here, and the reverse.
-The default list is empty. Without a literal or product path rule, a caller that
-reaches a check anywhere on the listed site gets that page read with your session:
-any path, including account, order and settings pages, with no hourly ceiling. A `[[connected_read_limits]]` entry
-without `path_prefixes` adds the ceiling but still allows every path.
+The default list is empty. Each listed origin also needs a matching
+`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one,
+the visitor check stays public. The reply and `hearth browser status` name the missing
+configuration. To allow every path, including account and order pages, add a
+`[[connected_read_limits]]` entry without `path_prefixes`. Its hourly ceiling applies.
 
 The read qualifies when an ordinary `hearth scrape URL` or MCP `scrape(url=...)` (MCP
 also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds

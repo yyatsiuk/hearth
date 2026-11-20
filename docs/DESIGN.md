@@ -1008,9 +1008,10 @@ site's cookies and is often not shown the check. The step sits in the ladder
 the daemon's ordinary scrape sets): after browser recovery, which needs no person and
 leaves the session untouched, and before an open or archived copy and paid recovery. A
 connected reading is never cached; the public block is cached as before, so a repeat
-within its lifetime goes straight to the profile. A `[[connected_read_limits]]` path limit
-excludes other pages from the step, and attempts share the origin's hourly ceiling with
-the login fallback. A check shown in the profile too, a missing connection and the
+within its lifetime can use the profile. This step requires a matching
+`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one, the
+public result and browser status name the tables to configure. The entry's path rule
+applies and attempts share its hourly ceiling with the login fallback. A check shown in the profile too, a missing connection and the
 ceiling each keep the public result with a warning and a next step.
 `connected_browser/after_check.py`; [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check).
 
