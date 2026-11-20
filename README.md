@@ -281,7 +281,7 @@ uv run python evals/tools/search_eval.py --backend hearth
   403 check. `--no-browser-recovery` (MCP `browser_recovery=false`) turns the retry off
   for one read, and `[browser_recovery] enabled = false` turns it off for the install.
   [Study results](docs/evals/browser-recovery-2026-11-20.md)
-- **macOS only.** See [other platforms](#other-platforms).
+- **Platform support.** macOS is supported and Linux is experimental. See the [requirements](#requirements).
 
 ## How it works
 
@@ -290,7 +290,7 @@ uv run python evals/tools/search_eval.py --backend hearth
 </p>
 
 - **One daemon for every agent session.** The MCP server and the CLI are thin clients. One
-  daemon per machine owns the browser, the cache and per-host pacing. It listens on a Unix
+  daemon per installation and hearth home manages the browser, cache access and per-host pacing. It listens on a Unix
   socket with mode 0600, so neither the network nor a web page can reach it, and it exits
   after 30 idle minutes.
 - **Real Chrome.** Pages render in Google Chrome running hidden in the background, and the
