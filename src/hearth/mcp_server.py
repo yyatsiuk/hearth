@@ -40,6 +40,7 @@ from hearth.library.sync import render_plan
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
+    CrawlReport,
     CrawlResult,
     MapReport,
     Mode,
@@ -55,6 +56,7 @@ from hearth.output import (
     render_batch,
     render_batch_search,
     render_crawl,
+    render_crawl_report,
     render_document,
     render_map,
     render_outline_document,
@@ -189,6 +191,10 @@ def _output_errors[**P](tool: Callable[P, Awaitable[str]]) -> Callable[P, Awaita
 
 def _crawl_reply(result: CrawlResult) -> str:
     return render_crawl(result, inline=CRAWL_INLINE)
+
+
+def _crawl_report_reply(report: CrawlReport) -> str:
+    return render_crawl_report(report, inline=CRAWL_INLINE)
 
 
 def _project_folder(project: str | None) -> Path:
@@ -507,7 +513,9 @@ async def site_map(
 
 @server.tool(
     description=(
-        "Crawl a public site into Markdown files, respecting robots.txt. Long runs return a job id."
+        "Crawl a public site into Markdown files, respecting robots.txt. Without include it "
+        "stays in the start URL's folder (after redirects); include globs match paths, "
+        '["/*"] is the whole site. Long runs return a job id.'
     ),
     structured_output=False,
 )
@@ -533,7 +541,7 @@ async def crawl(
             exclude=tuple(exclude or ()),
         ),
     )
-    return await _call(lambda client: client.crawl(request), _crawl_reply)
+    return await _call(lambda client: client.crawl_report(request), _crawl_report_reply)
 
 
 @server.tool(
@@ -541,7 +549,7 @@ async def crawl(
     structured_output=False,
 )
 async def crawl_status(job_id: str) -> str:
-    return await _call(lambda client: client.crawl_status(job_id), _crawl_reply)
+    return await _call(lambda client: client.crawl_status_report(job_id), _crawl_report_reply)
 
 
 @server.tool(

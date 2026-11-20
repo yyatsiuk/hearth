@@ -11,10 +11,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from hearth.config import Settings
-from hearth.crawl import CrawlContext, SiteReader, crawl_site
+from hearth.crawl import CrawlContext, CrawlScope, SiteReader, crawl_site
 from hearth.daemon.schemas import CrawlRequest
 from hearth.egress.errors import EgressUnavailable
-from hearth.models import BlockInfo, CrawlResult, Diagnostics, Document
+from hearth.models import BlockInfo, CrawlReport, CrawlResult, Diagnostics, Document
 from hearth.output import allowed_roots, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 
@@ -44,6 +44,7 @@ class Jobs:
         self._engine, self._reader, self._settings = engine, reader, settings
         self._operation = operation
         self._jobs: dict[str, Job] = {}
+        self._scopes: dict[str, CrawlScope] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
     @property
@@ -59,6 +60,7 @@ class Jobs:
         for key in expired:
             del self._jobs[key]
             self._tasks.pop(key, None)
+            self._scopes.pop(key, None)
 
     def start(self, request: CrawlRequest) -> str:
         self.prune()
@@ -76,6 +78,7 @@ class Jobs:
             job_id=job_id,
             workers=self._settings.crawl.workers,
             progress=lambda result: self._update(job_id, result),
+            scope_seen=lambda scope: self._scopes.__setitem__(job_id, scope),
         )
         self._tasks[job_id] = asyncio.create_task(self._run(request, context, destination))
         return job_id
@@ -146,6 +149,11 @@ class Jobs:
         if job.error:
             raise JobFailed(job.error)
         return job.result
+
+    def report(self, job_id: str) -> CrawlReport:
+        result = self.get(job_id)
+        scope = self._scopes.get(job_id, CrawlScope(""))
+        return CrawlReport(result=result, scope=scope.folder, outside=scope.outside)
 
     async def wait(self, job_id: str, wait_s: float = 100) -> CrawlResult:
         # Still-running jobs return progress; shield prevents cancellation on timeout.

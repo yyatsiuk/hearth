@@ -50,6 +50,7 @@ from hearth.library.sync import render_plan
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
+    CrawlReport,
     CrawlResult,
     DocStats,
     Document,
@@ -66,6 +67,7 @@ from hearth.output import (
     render_batch,
     render_batch_search,
     render_crawl,
+    render_crawl_report,
     render_document,
     render_map,
     render_outline_document,
@@ -490,11 +492,14 @@ def crawl(
     output: Annotated[Path, typer.Option("-o", "--output")],
     limit: Annotated[int, typer.Option(min=1, max=500)] = 25,
     depth: Annotated[int, typer.Option(min=0, max=10)] = 2,
-    include: Annotated[list[str] | None, typer.Option()] = None,
-    exclude: Annotated[list[str] | None, typer.Option()] = None,
+    include: Annotated[
+        list[str] | None,
+        typer.Option(help="Path glob to follow (default: the start URL's folder; '/*': the site)"),
+    ] = None,
+    exclude: Annotated[list[str] | None, typer.Option(help="Path glob not to follow")] = None,
     overwrite: bool = False,
 ) -> None:
-    """Write a robots-aware site crawl and its index to a directory."""
+    """Write a robots-aware crawl of the start URL's folder and its index to a directory."""
     request = CrawlRequest(
         cwd=str(Path.cwd()),
         url=url,
@@ -504,9 +509,11 @@ def crawl(
             limit=limit, max_depth=depth, include=tuple(include or ()), exclude=tuple(exclude or ())
         ),
     )
-    result = _guard(lambda: CrawlResult.model_validate(request_sync("POST", "/v1/crawl", request)))
-    typer.echo(render_crawl(result, inline=CRAWL_INLINE))
-    if result.failure:
+    report = _guard(
+        lambda: CrawlReport.model_validate(request_sync("POST", "/v1/crawl/report", request))
+    )
+    typer.echo(render_crawl_report(report, inline=CRAWL_INLINE))
+    if report.result.failure:
         raise typer.Exit(1)
 
 
@@ -634,13 +641,13 @@ def crawl_status(job_id: str) -> None:
     """Show a crawl job that outlived the initial command."""
     from hearth.daemon.client import ServiceClient  # noqa: PLC0415 - command-specific client
 
-    async def status() -> CrawlResult:
+    async def status() -> CrawlReport:
         async with ServiceClient() as client:
-            return await client.crawl_status(job_id)
+            return await client.crawl_status_report(job_id)
 
-    result = _guard(lambda: asyncio.run(status()))
-    typer.echo(render_crawl(result, inline=CRAWL_INLINE))
-    if result.failure:
+    report = _guard(lambda: asyncio.run(status()))
+    typer.echo(render_crawl_report(report, inline=CRAWL_INLINE))
+    if report.result.failure:
         raise typer.Exit(1)
 
 
