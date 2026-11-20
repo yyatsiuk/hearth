@@ -16,7 +16,7 @@ from hearth.connected_browser.limits import ConnectedProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
-from hearth.connected_browser.status import configured_origins
+from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.engine.browser import _finish_cleanup
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
@@ -242,11 +242,9 @@ class ConnectedBrowser:
                 "unsupported",
             )
         if not self._available():
-            return _failure(
-                url, "Connect the Hearth extension in your browser, then retry this read"
-            )
+            return _failure(url, CONNECT)
         if not self._granted(url):
-            return _failure(url, "Grant this exact site in the Hearth extension first", "blocked")
+            return _failure(url, f"{normalize_origin(url)} is not allowed. {ALLOW}", "blocked")
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic

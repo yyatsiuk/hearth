@@ -117,6 +117,7 @@ async def test_visitor_check_is_read_through_the_connected_browser(
             async with browser_driver(extension, profile, shop) as driver:
                 await driver.command("seed", url=shop + "/seed")
                 await driver.command("grant")
+                await driver.command("setupLine", text="Click Connect to read your allowed sites")
                 await _not_connected(shop)
                 await driver.command("connect")
                 await wait_connected()

@@ -236,7 +236,7 @@ async def test_a_connected_profile_without_this_site_granted_names_it_too() -> N
     browser = connected(settings(), OTHER)
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
     assert (
-        note is not None and note.warning == UNAVAILABLE and "Grant the exact origin" in note.step
+        note is not None and note.warning == UNAVAILABLE and "click Allow" in note.step
     )
     assert browser._commands.empty()
 

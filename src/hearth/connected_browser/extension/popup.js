@@ -6,7 +6,16 @@ let updating = false;
 
 async function draw() {
   const state = await message('status');
-  element('status').textContent = state.connected ? 'Connected' : 'Disconnected';
+  const count = state.origins.length;
+  let status;
+  if (state.connected) {
+    status = count ? `Connected. ${count} ${count === 1 ? 'site' : 'sites'} allowed.`
+      : 'Connected. No site allowed yet. Allow or add a site below.';
+  } else {
+    status = count ? 'Disconnected. Click Connect to read your allowed sites.'
+      : 'Disconnected. Click Connect to see configured sites, or add a site below.';
+  }
+  element('status').textContent = status;
   if (state.connectionError) element('notice').textContent = state.connectionError;
   element('connect').hidden = state.connected;
   element('disconnect').hidden = !state.connected;

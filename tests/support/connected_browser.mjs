@@ -215,6 +215,7 @@ async function start({relaunch = false} = {}) {
         } finally { await closeTarget(seed); }
         return true;
       }
+      case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
       case 'state': return status();
       case 'restart': return restart();
       case 'close': return true;
