@@ -99,7 +99,8 @@ Grant the same origin in the extension and click **Connect**. The list is separa
 `login_fallback_origins`: an origin listed there does not qualify here, and the reverse.
 The default list is empty. Without a `[[connected_read_limits]]` entry, a caller that
 reaches a check anywhere on the listed site gets that page read with your session:
-any path, including account, order and settings pages, with no hourly ceiling.
+any path, including account, order and settings pages, with no hourly ceiling. An entry
+without `path_prefixes` adds the ceiling but still allows every path.
 
 The read qualifies when an ordinary `hearth scrape URL` or MCP `scrape(url=...)` (MCP
 also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds

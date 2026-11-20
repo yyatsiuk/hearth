@@ -6,8 +6,7 @@ connected step here is the production `AfterCheck` over a `ConnectedBrowser` who
 a spy, so nothing reaches Chrome or the network.
 """
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import nullcontext
 from datetime import UTC, datetime
 
 import httpx
@@ -87,11 +86,6 @@ def connected_browser(
         browser.connect(Hello(version=1, connected=True, origins=(ORIGIN,)))
     monkeypatch.setattr(browser, "scrape", spy)
     return browser
-
-
-@contextmanager
-def engine_scope() -> Iterator[None]:
-    yield
 
 
 async def scrape(
@@ -284,7 +278,7 @@ async def test_other_reads_stay_public_even_inside_the_scope(
         "crawl": lambda: request_scope("crawl"),
         "glance": glance,
         "live_only": live_only,
-        "retry_on_block": engine_scope,
+        "retry_on_block": nullcontext,
     }
     gate = RestrictedGate() if scope == "retry_on_block" else None
     with contexts[scope]():
