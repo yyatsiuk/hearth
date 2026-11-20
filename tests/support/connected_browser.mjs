@@ -107,7 +107,7 @@ async function start({relaunch = false} = {}) {
       .find(t => t.url === popupUrl && t.id !== bootstrap.targetId), 'regular fixture window');
     popup = {targetId: info.id, ...await cdp(info.webSocketDebuggerUrl)};
     await closeTarget(bootstrap);
-    await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden])")'), 'disconnected popup');
+    await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'initialized popup');
   } catch (error) {
     await browser.send('Browser.close');
     throw error;
@@ -215,6 +215,15 @@ async function start({relaunch = false} = {}) {
         } finally { await closeTarget(seed); }
         return true;
       }
+      case 'startupPreference': {
+        const enabled = Boolean(request.enabled);
+        await popup.evaluate(`{
+          const box = document.querySelector('#auto-connect');
+          if (!box) throw Error('Startup preference missing');
+          if (box.checked !== ${enabled}) box.click();
+        }`);
+        return waitFor(async () => (await status()).connectOnStartup === enabled, 'saved startup preference');
+      }
       case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
       case 'state': return status();
       case 'restart': return restart();
@@ -247,6 +256,9 @@ try {
       if (request.cmd === 'restartBrowser') {
         await driver.close();
         driver = await start({relaunch:true});
+        if (request.expectConnected) {
+          await waitFor(async () => (await driver.handle({cmd:'state'})).connected, 'startup connection');
+        }
         emit({ok:true, value: await driver.handle({cmd:'state'})});
       } else {
         emit({ok: true, value: await driver.handle(request)});

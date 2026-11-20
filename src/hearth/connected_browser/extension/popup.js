@@ -16,6 +16,8 @@ async function draw() {
       : 'Disconnected. Click Connect to see configured sites, or add a site below.';
   }
   element('status').textContent = status;
+  element('auto-connect').checked = state.connectOnStartup;
+  element('auto-connect').disabled = false;
   if (state.connectionError) element('notice').textContent = state.connectionError;
   element('connect').hidden = state.connected;
   element('disconnect').hidden = !state.connected;
@@ -51,6 +53,10 @@ async function act(action) {
   }
 }
 
+element('auto-connect').onchange = event => {
+  const enabled = event.target.checked;
+  void act(() => chrome.runtime.sendMessage({type: 'startupPreference', enabled}));
+};
 element('connect').onclick = () => act(() => message('connect'));
 element('disconnect').onclick = () => act(() => message('disconnect'));
 element('site-form').onsubmit = event => {

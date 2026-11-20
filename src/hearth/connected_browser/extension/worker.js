@@ -5,16 +5,19 @@ let port = null;
 let read = null;
 let origins = [];
 let suggestedSites = [];
+let connectOnStartup = false;
 let connectionError = '';
 let cleanupFailed = false;
 let requestingSite = false;
 const startup = (async () => {
   await closeJournaledTab();
-  const {origins: saved = []} = await chrome.storage.local.get('origins');
+  const {origins: saved = [], connectOnStartup: preference} =
+    await chrome.storage.local.get(['origins', 'connectOnStartup']);
+  connectOnStartup = preference === true;
   origins = saved.filter(exactOrigin);
   await reconcileGrants();
 })();
-const state = () => ({connected: port !== null, origins, suggestedSites: port ? suggestedSites : [], connectionError});
+const state = () => ({connected: port !== null, origins, suggestedSites: port ? suggestedSites : [], connectOnStartup, connectionError});
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 const refreshPopup = () => {
   // Normal while the popup is closed.
@@ -173,11 +176,14 @@ function serial(action) {
   return next;
 }
 
-async function fromPopup({type, origin}) {
+async function fromPopup({type, origin, enabled}) {
   await startup;
   if (type === 'connect') await connect();
   else if (type === 'disconnect') disconnect(true);
-  else if (type === 'status') await reconcileGrants();
+  else if (type === 'startupPreference' && typeof enabled === 'boolean') {
+    await chrome.storage.local.set({connectOnStartup: enabled});
+    connectOnStartup = enabled;
+  } else if (type === 'status') await reconcileGrants();
   else if (type === 'revoke' && origins.includes(origin)) {
     const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
     if (pendingOrigin === origin) await chrome.storage.local.remove('pendingOrigin');
@@ -190,6 +196,17 @@ async function fromPopup({type, origin}) {
   } else throw Error('Unknown popup command.');
   return state();
 }
+
+// Only a profile startup starts an opted-in session. Worker wakes, popup opens and
+// native disconnects (including idle expiry) must never reconnect by themselves.
+chrome.runtime.onStartup.addListener(() => {
+  void serial(async () => {
+    if (connectOnStartup) await connect();
+  }).catch(error => {
+    connectionError = error.message;
+    refreshPopup();
+  });
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;

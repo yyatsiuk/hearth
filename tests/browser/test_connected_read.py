@@ -429,6 +429,13 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await wait_connected()
                 state = await driver.command("restartBrowser")
                 assert state["connected"] is False and state["origins"] == [signed_in_site]
+                assert state["connectOnStartup"] is False
+                await driver.command("startupPreference", enabled=True)
+                await driver.command("restart")  # A worker wake must not start a session.
+                await wait_connected(False)
+                state = await driver.command("restartBrowser", expectConnected=True)
+                assert state["connected"] and state["origins"] == [signed_in_site]
+                await wait_connected()
         finally:
             await stop_daemon()
 
