@@ -297,6 +297,42 @@ granted session. The two reads sent zero form submissions or emails. [Stock logi
 Setup currently supports macOS and Linux. The real-browser integration fixture has been
 run on macOS with Chrome for Testing 156; Linux has not been live-verified.
 
+## Chrome Web Store distribution
+
+A Store listing would replace Developer mode and **Load unpacked** with **Add to Chrome**.
+It would still require a local Hearth installation, a running daemon and the user's
+exact site grants. Chrome looks for a native-host executable and manifest on the
+computer. The manifest must name each allowed extension ID explicitly.
+[Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
+
+Hearth currently generates a different host name for each installation and writes it
+to the extension's `binding.json`. One downloadable ZIP cannot carry that per-machine
+file. Before submission, Hearth would need a common native-host name and a way for the
+local installer to bind that name to the intended Hearth installation. The host manifest
+and relay currently accept only extension ID `lohdnmdblhefccmhplgieblkhpcegohe`.
+Compare the dashboard's item ID with it and align the manifest, relay check and
+development key before release. A different ID is a separate extension with its own
+grants. [Chrome extension identity](https://developer.chrome.com/docs/extensions/reference/manifest/key)
+
+Publishing requires a registered developer account, the one-time fee, a ZIP, a listing,
+privacy disclosures and submission for review. Give reviewers a disposable local test
+case and explain why the worker needs `debugger` for document navigation and DOM
+capture in its own tab. Chrome warns that the permission can read and change data on
+all websites. The popup's per-site restriction is enforced by Hearth. Broad permissions
+can lengthen review, and approval is the Store's decision.
+[Registration](https://developer.chrome.com/docs/webstore/register) ·
+[Submission](https://developer.chrome.com/docs/webstore/publish) ·
+[Privacy and permission justifications](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) ·
+[Permission warnings](https://developer.chrome.com/docs/extensions/reference/permissions-list) ·
+[Review process](https://developer.chrome.com/docs/webstore/review-process)
+
+Each extension update would require a higher manifest version, a new ZIP and review.
+Chrome checks for updates at startup and periodically, and installs them when the
+extension is idle. The local native host would still update with Hearth, so releases
+would need to work with extension and host versions arriving in either order.
+[Store updates](https://developer.chrome.com/docs/webstore/update) ·
+[Chrome update lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)
+
 ## What the read can do
 
 - Uses the browser's existing session; Hearth neither reads cookies nor copies them to
