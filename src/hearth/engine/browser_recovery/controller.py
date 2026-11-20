@@ -66,8 +66,6 @@ class BrowserRecovery:
             or document.status != "blocked"
             or not document.block
             or document.block.kind not in BOT_CHALLENGES
-            # Generic prompts ask a human for input; Akamai reference pages are refusals.
-            or document.block.kind in {"waf_generic", "akamai"}
             or document.http_status == 429
             or document.meta.get("retry_after")
         ):

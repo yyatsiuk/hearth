@@ -114,9 +114,8 @@ candidate, or how it spent the time. The new diagnostics include the failed stag
 route, elapsed time and, where available, original block and relay cause class. A
 route failure still ends the read.
 
-The revised reader skips a second browser for explicit human-verification prompts
-and Akamai reference refusals. Bare 403s already skipped it. With no explicit request
-timeout, the retry also stops when it still observes a stable interstitial at HTTP 403
+A bare 403 never starts the second browser. With no explicit request
+timeout, the retry stops when it still observes a stable interstitial at HTTP 403
 after 31 active seconds across the read. The longest of the 23 wins took 28.674 s end
 to end. The longest accepted marked reading took 30.532 s. Neither threshold comparison
 requires an estimate of when an individual page settled. Future checks can take longer.

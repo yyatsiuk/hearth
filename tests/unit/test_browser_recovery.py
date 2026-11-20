@@ -211,11 +211,6 @@ async def test_skipped_recovery_keeps_original_snapshot():
 @pytest.mark.parametrize(
     ("body", "kind"),
     [
-        (
-            "<title>Security check</title><p>Complete the security check to continue.</p>",
-            "waf_generic",
-        ),
-        ('<main class="akamai-reference">Access denied. Reference 712.</main>', "akamai"),
         ("<main>Forbidden</main>", "http_403"),
     ],
 )
