@@ -41,3 +41,18 @@ export async function pending() {
 export function onRetry(retry) {
   chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === ALARM) retry(); });
 }
+
+// storage.session is cleared by runtime.reload(). Carry the already issued lease across
+// that one boundary without extending its original deadline or making it a startup opt-in.
+export function reloadTicket() {
+  if (!lease) return null;
+  return {...lease, validUntil: Date.now() + 60000};
+}
+
+export async function restore(ticket) {
+  if (!/^[0-9a-f]{32}$/.test(ticket?.resume) || !Number.isSafeInteger(ticket.expires)
+      || Date.now() >= ticket.expires) return false;
+  lease = {resume: ticket.resume, expires: ticket.expires};
+  await chrome.storage.session.set({interrupted: lease});
+  return true;
+}

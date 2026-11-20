@@ -149,14 +149,17 @@ def test_the_list_and_the_limits_leave_the_fingerprint_as_older_code_computes_it
         connected_read_limits=[{"origin": ORIGIN, "path_prefixes": ["/products"]}],
         connected_product_pages=[{"origin": OTHER, "layout": "amazon"}],
         connected_session={"idle_minutes": 480},
+        connected_startup={"enabled": True},
     )
     assert listed.connected_check_fallback.origins == (ORIGIN,)
+    assert listed.connected_startup.enabled
     assert listed.policy_hash == MAIN_POLICY_HASH
     later = {
         "connected_check_fallback",
         "connected_read_limits",
         "connected_product_pages",
         "connected_session",
+        "connected_startup",
     }
     assert not later & set(listed.policy_inputs())
 

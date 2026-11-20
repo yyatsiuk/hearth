@@ -18,6 +18,7 @@ async function draw() {
       : 'Disconnected. Click Connect to see configured sites, or add a site below.';
   }
   element('status').textContent = status;
+  element('update-notice').textContent = state.updateNotice;
   element('auto-connect').checked = state.connectOnStartup;
   element('auto-connect').disabled = false;
   if (state.connectionError) element('notice').textContent = state.connectionError;

@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from mcp.types import CallToolResult
-from tests.support import connected_settle
+from tests.support import connected_settle, connected_update
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
@@ -166,9 +166,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/settle":
             self.send_response(200)
             body = connected_settle.page(urlsplit(self.path).query)
-        elif path == "/restart-hold":
+        elif path in {"/restart-hold", "/update-hold"}:
             self.holding.set()
-            self.release.wait(15)
+            self.release.wait(40 if path == "/update-hold" else 15)
             self.send_response(200)
             body = DATA
         elif path == "/hang":
@@ -607,3 +607,24 @@ async def _failure_paths(driver: Driver, origin: str, tabs: object) -> None:
         )
         assert not denied.ok and Handler.hits.count("/protected") == before
         assert await driver.command("tabs") == tabs
+
+
+async def test_staged_update_and_configured_startup(
+    signed_in_site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform != "darwin" or not shutil.which("node"):
+        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    with tempfile.TemporaryDirectory(prefix="hcu-", dir="/tmp") as directory:
+        root = await asyncio.to_thread(Path(directory).resolve)
+        monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
+        profile = root / f"chrome-{root.name}"
+        profile.mkdir(mode=0o700)
+        extension = install(paths(), profile)
+        await ensure_running()
+        try:
+            async with browser_driver(extension, profile, signed_in_site) as driver:
+                await connected_update.exercise(
+                    driver, extension, signed_in_site, Handler, wait_connected
+                )
+        finally:
+            await stop_daemon()

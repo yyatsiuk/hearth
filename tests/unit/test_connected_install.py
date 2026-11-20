@@ -1,9 +1,12 @@
 import asyncio
+import json
+import shutil
 import struct
 from pathlib import Path
 
 import pytest
 
+from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install, uninstall
 from hearth.connected_browser.native import read_frame
 from hearth.daemon.paths import DaemonPaths
@@ -88,3 +91,39 @@ def test_install_discovers_one_data_root_and_requires_a_choice_for_two(
     other.mkdir(mode=0o700)
     assert install(layout) == extension  # Update the same recorded browser.
     assert not (other / "NativeMessagingHosts").exists()
+
+
+def test_only_a_complete_changed_stage_publishes_a_new_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = DaemonPaths(home=tmp_path / "hearth", install_id="test")
+    chrome = tmp_path / "chrome"
+    chrome.mkdir(mode=0o700)
+    extension = install(layout, chrome)
+    marker = extension.parent / "build"
+    first = marker.read_text()
+    assert json.loads((extension / "manifest.json").read_bytes())["version_name"] == first
+    assert first in (extension / "worker.js").read_text()
+    install(layout)
+    assert marker.read_text() == first
+
+    source = tmp_path / "package-assets"
+    shutil.copytree(staging.EXTENSION_ASSETS, source)
+    (source / "popup.html").write_text("<title>Second build</title>")
+    monkeypatch.setattr(staging, "EXTENSION_ASSETS", source)
+    write = staging._write
+
+    def interrupted(path: Path, body: bytes, mode: int = 0o600) -> None:
+        if path.name == "native-host":
+            raise OSError("fixture interrupted stage")
+        write(path, body, mode)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(staging, "_write", interrupted)
+        with pytest.raises(OSError, match="interrupted"):
+            install(layout)
+    assert not marker.exists()
+    install(layout)
+    assert (
+        marker.read_text() != first and marker.read_text() in (extension / "worker.js").read_text()
+    )

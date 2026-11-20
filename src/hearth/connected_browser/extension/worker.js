@@ -1,7 +1,14 @@
+import * as activation from './activation.js';
 import * as reconnect from './reconnect.js';
 import {permissionFor, webOrigin} from './origins.js';
 import {closeJournaledTab, OwnedTab} from './owned-tab.js';
 
+const runningBuild = 'HEARTH_STAGED_BUILD';
+const manifestBuild = chrome.runtime.getManifest().version_name;
+const loaded = build => build === runningBuild && build === manifestBuild;
+let attemptedBuild;
+let reportedPort;
+let updateNotice = '';
 let port = null;
 let resuming = false;
 let read = null;
@@ -20,8 +27,9 @@ const startup = (async () => {
   await reconcileGrants();
 })();
 const state = () => ({
-  connected: port !== null && !resuming, resuming, origins, suggestedSites: port ? suggestedSites : [],
-  connectOnStartup, connectionError,
+  connected: port !== null && !resuming && !activation.isWaiting(),
+  resuming: resuming || activation.isWaiting(), origins, suggestedSites: port ? suggestedSites : [],
+  connectOnStartup, connectionError, runningBuild, updateNotice,
 });
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 const refreshPopup = () => {
@@ -100,6 +108,7 @@ async function disconnect(report) {
   } finally {
     previous?.disconnect();
     await reconnect.ended();
+    await activation.end();
     refreshPopup();
   }
 }
@@ -117,6 +126,7 @@ async function lost(source) {
   if (port !== source) return;
   port = null;
   read?.cancel('disconnected');
+  if (await activation.retry(startupRetry)) { refreshPopup(); return; }
   await reconnect.interrupted(retry);
   resuming = Boolean(await reconnect.pending());
   connectionError = resuming ? '' : 'Hearth is unavailable. Start the daemon and reconnect.';
@@ -128,8 +138,26 @@ async function receive(source, message) {
   if (message?.type === 'session' && /^[0-9a-f]{32}$/.test(message.resume)
       && Number.isSafeInteger(message.expires)) {
     resuming = false;
+    await activation.end();
     await reconnect.accepted(message);
+    if (message.updates === true) setUpdateNotice(message.staged);
+    if (message.updates === true && reportedPort !== source && /^[0-9a-f]{64}$/.test(runningBuild)) {
+      reportedPort = source;
+      source.postMessage({type: 'build', running: runningBuild, attempted: attemptedBuild ?? null,
+        manifest: /^[0-9a-f]{64}$/.test(manifestBuild) ? manifestBuild : null});
+    }
     refreshPopup();
+    return;
+  }
+  if (message?.type === 'reload' && /^[0-9a-f]{64}$/.test(message.build)) {
+    const ticket = reconnect.reloadTicket();
+    if (!read && ticket && !loaded(message.build) && message.build !== attemptedBuild) {
+      attemptedBuild = message.build;
+      await chrome.storage.local.set({attemptedBuild, reloadTicket: ticket});
+      setUpdateNotice();
+      refreshPopup();
+      chrome.runtime.reload();
+    }
     return;
   }
   if (message?.type === 'configured_sites' && Array.isArray(message.origins)) {
@@ -187,11 +215,7 @@ async function receive(source, message) {
 
 async function connect(resume) {
   if (port) return;
-  const {host} = await (await fetch(chrome.runtime.getURL('binding.json'))).json();
-  if (typeof host !== 'string' || !/^[a-z0-9_]+(?:\.[a-z0-9_]+)*$/.test(host)) {
-    throw Error('Install the extension with hearth browser install.');
-  }
-  const source = chrome.runtime.connectNative(host);
+  const source = await activation.nativePort();
   port = source;
   suggestedSites = [];
   connectionError = '';
@@ -216,6 +240,7 @@ function serial(action) {
 async function fromPopup({type, origin, enabled}) {
   await startup;
   if (type === 'connect') {
+    await activation.end();
     await reconnect.ended();
     await connect();
   } else if (type === 'disconnect') await disconnect(true);
@@ -245,15 +270,49 @@ async function fromPopup({type, origin, enabled}) {
 }
 
 reconnect.onRetry(retry);
-void startup.then(() => { if (resuming) retry(); });
-// Only profile startup starts a fresh opted-in session without a click.
-chrome.runtime.onStartup.addListener(() => {
-  void serial(async () => {
-    if (connectOnStartup) await connect();
-  }).catch(error => {
-    connectionError = error.message;
-    refreshPopup();
+function setUpdateNotice(staged = attemptedBuild) {
+  updateNotice = attemptedBuild && attemptedBuild === staged && !loaded(attemptedBuild)
+    ? 'Chrome has not confirmed the staged extension build. Check the loaded folder and errors on the Hearth card in chrome://extensions.'
+    : '';
+}
+
+function checkStartup() {
+  if (!port) return activation.check({
+    preference: () => connectOnStartup, serial, connect, changed: refreshPopup,
   });
+}
+function startupRetry() { void serial(checkStartup); }
+activation.onRetry(startupRetry);
+
+async function activate() {
+  const saved = await chrome.storage.local.get(['attemptedBuild', 'reloadTicket']);
+  attemptedBuild = saved.attemptedBuild;
+  setUpdateNotice();
+  const {activated} = await chrome.storage.session.get('activated');
+  if (!activated) {
+    await chrome.storage.session.set({activated: true});
+    if (saved.reloadTicket) {
+      await chrome.storage.local.remove('reloadTicket');
+      // While this handoff is fresh, even an expired lease cannot become a new
+      // connection. A stale marker from a failed reload has no say on a later launch.
+      if (Number.isSafeInteger(saved.reloadTicket.validUntil) && saved.reloadTicket.validUntil > Date.now()) {
+        if (await reconnect.restore(saved.reloadTicket)) { resuming = true; retry(); }
+        return;
+      }
+    }
+    await chrome.storage.session.set({startupAttempts: 0});
+  }
+  if (resuming) retry();
+  else await checkStartup();
+}
+
+// These events wake MV3 without a popup. activate() runs on worker initialization;
+// the session flag distinguishes a new load from an ordinary worker wake.
+chrome.runtime.onStartup.addListener(() => {});
+chrome.runtime.onInstalled.addListener(() => {});
+void serial(activate).catch(error => {
+  connectionError = error.message;
+  refreshPopup();
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

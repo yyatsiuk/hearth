@@ -66,7 +66,7 @@ async function cdp(address) {
   return {send, evaluate, listeners, close: () => socket.close()};
 }
 
-async function start({relaunch = false} = {}) {
+async function start({relaunch = false, withoutPopup = false} = {}) {
   const app = await chromeApp();
   await fs.mkdir(profile, {recursive: true});
   // An existing Chrome profile has Local State. Permit only the fixture's pre-staged
@@ -104,7 +104,7 @@ async function start({relaunch = false} = {}) {
   };
   const closeTarget = async t => {t.close(); await browser.send('Target.closeTarget', {targetId: t.targetId});};
   let popup;
-  try {
+  async function openPopup() {
     const bootstrap = await target(popupUrl, true);
     // A background CDP target alone may have no macOS window. Open a regular, unfocused
     // fixture window before testing, so Chrome can display its actual debugger infobar.
@@ -115,6 +115,13 @@ async function start({relaunch = false} = {}) {
     popup = {targetId: info.id, ...await cdp(info.webSocketDebuggerUrl)};
     await closeTarget(bootstrap);
     await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'initialized popup');
+  }
+  try {
+    // Keep an ordinary window across extension reloads. For startup tests nothing
+    // opens or sends an extension message until the daemon has confirmed connection.
+    const userTab = await target('about:blank', true);
+    userTab.close();
+    if (!withoutPopup) await openPopup();
   } catch (error) {
     await browser.send('Browser.close');
     throw error;
@@ -238,6 +245,7 @@ async function start({relaunch = false} = {}) {
         } finally { await closeTarget(seed); }
         return true;
       }
+      case 'openPopup': await openPopup(); return true;
       case 'startupPreference': {
         const enabled = Boolean(request.enabled);
         await popup.evaluate(`{
@@ -248,6 +256,40 @@ async function start({relaunch = false} = {}) {
         return waitFor(async () => (await status()).connectOnStartup === enabled, 'saved startup preference');
       }
       case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
+      case 'worker': {
+        const info = (await targets()).find(t => t.type === 'service_worker' &&
+          t.url === popupUrl.replace('popup.html', 'worker.js'));
+        if (!info) return null;
+        const worker = await cdp(info.webSocketDebuggerUrl);
+        try {
+          return await worker.evaluate(`(async () => ({epoch: performance.timeOrigin,
+            manifest: chrome.runtime.getManifest().version_name, idleAPI: typeof chrome.idle?.queryState,
+            startup: await chrome.storage.session.get(['activated','startupAttempts'])}))()`);
+        } finally { worker.close(); }
+      }
+      case 'build': {
+        // An extension reload invalidates every old popup context. Observe from a new one.
+        const fresh = await target(popupUrl);
+        try {
+          await waitFor(() => fresh.evaluate("document.readyState === 'complete'"), 'fresh popup');
+          return await fresh.evaluate(`(async () => ({
+            state: await chrome.runtime.sendMessage({type:'status'}),
+            manifest: chrome.runtime.getManifest().version_name,
+            permissions: (await chrome.permissions.getAll()).permissions,
+            idleAPI: typeof chrome.idle?.queryState,
+            notice: document.querySelector('#update-notice')?.textContent,
+            probing: (await chrome.storage.session.get('startupAttempts')).startupAttempts !== undefined,
+          }))()`);
+        } finally { await closeTarget(fresh); }
+      }
+      case 'reloadCard': {
+        const settings = await target('chrome://extensions/');
+        try {
+          await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.reload(
+            ${JSON.stringify(id)}, {}, ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
+        } finally { await closeTarget(settings); }
+        return true;
+      }
       case 'state': return status();
       case 'restart': return restart(request.interruptedGrant);
       case 'close': return true;
@@ -257,7 +299,7 @@ async function start({relaunch = false} = {}) {
   const {processInfo} = await browser.send('SystemInfo.getProcessInfo');
   const pid = processInfo.find(p => p.type === 'browser').id;
   return {handle, version: version.Browser, close: async () => {
-    popup.close();
+    popup?.close();
     try { await browser.send('Browser.close'); } finally { browser.close(); }
     // Browser.close acknowledges before the profile database finishes flushing to disk.
     await waitFor(() => {
@@ -278,11 +320,11 @@ try {
       const request = JSON.parse(line);
       if (request.cmd === 'restartBrowser') {
         await driver.close();
-        driver = await start({relaunch:true});
+        driver = await start({relaunch:true, withoutPopup:request.withoutPopup});
         if (request.expectConnected) {
           await waitFor(async () => (await driver.handle({cmd:'state'})).connected, 'startup connection');
         }
-        emit({ok:true, value: await driver.handle({cmd:'state'})});
+        emit({ok:true, value: request.withoutPopup ? true : await driver.handle({cmd:'state'})});
       } else {
         emit({ok: true, value: await driver.handle(request)});
       }

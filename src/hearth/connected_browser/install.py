@@ -1,15 +1,20 @@
 """Stage owned extension assets and register a native host for a chosen Chrome install."""
 
+import fcntl
 import hashlib
 import json
 import os
 import shlex
 import stat
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from hearth.connected_browser.protocol import EXTENSION_ID
 from hearth.daemon.paths import DaemonPaths
+
+EXTENSION_ASSETS = Path(__file__).with_name("extension")
 
 
 def _digest(body: bytes) -> str:
@@ -110,17 +115,50 @@ def _chrome_directory(stage: Path) -> Path:
     )
 
 
+def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], str]:
+    assets = {
+        extension / item.name: item.read_bytes()
+        for item in EXTENSION_ASSETS.iterdir()
+        if item.is_file()
+    }
+    assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
+    # Include every shipped byte, including the manifest and imported worker modules.
+    build = _digest(json.dumps(sorted((p.name, _digest(b)) for p, b in assets.items())).encode())
+    worker = extension / "worker.js"
+    assets[worker] = assets[worker].replace(b"'HEARTH_STAGED_BUILD'", repr(build).encode())
+    manifest = extension / "manifest.json"
+    assets[manifest] = json.dumps(json.loads(assets[manifest]) | {"version_name": build}).encode()
+    return assets, build
+
+
+@contextmanager
+def _locked_stage(stage: Path) -> Iterator[None]:
+    _safe(stage, directory=True)
+    fd = os.open(stage, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Path:
     if sys.platform not in {"darwin", "linux"}:
         raise ValueError("Connected browser installation currently supports macOS and Linux")
     stage = stage_path(paths)
+    stage.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with _locked_stage(stage):
+        return _stage(paths, stage, chrome_user_data_dir)
+
+
+def _stage(paths: DaemonPaths, stage: Path, chrome_user_data_dir: Path | None) -> Path:
     if chrome_user_data_dir is None:
         chrome_user_data_dir = _chrome_directory(stage)
     chrome_user_data_dir = chrome_user_data_dir.expanduser().absolute()
     _safe(chrome_user_data_dir, directory=True)
     extension = stage / "extension"
     native_dir = chrome_user_data_dir / "NativeMessagingHosts"
-    for directory in (stage, extension, native_dir):
+    for directory in (extension, native_dir):
         directory.mkdir(parents=True, mode=0o700, exist_ok=True)
         _safe(directory, directory=True)
     host = f"com.hearth.reader_{stage.name}"
@@ -131,12 +169,7 @@ def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Pat
     if record_path.exists():
         _safe(record_path)
         previous = json.loads(record_path.read_text())
-    assets = {
-        extension / item.name: item.read_bytes()
-        for item in Path(__file__).with_name("extension").iterdir()
-        if item.is_file()
-    }
-    assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
+    assets, build = _extension_assets(extension, host)
     command = [
         sys.executable,
         "-P",  # Chrome may have been started in an untrusted working directory.
@@ -145,7 +178,12 @@ def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Pat
         "--socket",
         str(paths.socket),
     ]
-    assets[launcher] = ("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n').encode()
+    assets[launcher] = (
+        f"#!/bin/sh\nexport HEARTH_HOME={shlex.quote(str(paths.home))}\n"
+        + "exec "
+        + shlex.join(command)
+        + ' "$@"\n'
+    ).encode()
     assets[manifest_path] = json.dumps(
         {
             "name": host,
@@ -155,6 +193,8 @@ def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Pat
             "allowed_origins": [f"chrome-extension://{EXTENSION_ID}/"],
         }
     ).encode()
+    # Publish the build last. An interrupted copy cannot announce a partial new build.
+    assets[stage / "build"] = build.encode()
     for path, body in assets.items():
         if path.exists() or path.is_symlink():
             _safe(path)
@@ -166,6 +206,7 @@ def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Pat
         for path, body in assets.items()
     }
     _write(record_path, json.dumps(pending).encode())
+    (stage / "build").unlink(missing_ok=True)
     for path, body in assets.items():
         _write(path, body, 0o700 if path == launcher else 0o600)
     _write(record_path, json.dumps({str(p): [_digest(b)] for p, b in assets.items()}).encode())
@@ -174,6 +215,12 @@ def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Pat
 
 def uninstall(paths: DaemonPaths) -> None:
     stage = stage_path(paths)
+    if stage.exists():
+        with _locked_stage(stage):
+            _uninstall(stage)
+
+
+def _uninstall(stage: Path) -> None:
     record_path = stage / "installation.json"
     if not record_path.exists():
         return
@@ -187,4 +234,5 @@ def uninstall(paths: DaemonPaths) -> None:
                 raise ValueError("An installation file was modified; refusing to remove it")
     for name in record:
         Path(name).unlink(missing_ok=True)
+    (stage / "reload-requested").unlink(missing_ok=True)
     record_path.unlink()

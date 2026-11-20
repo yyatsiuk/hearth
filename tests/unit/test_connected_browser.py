@@ -10,11 +10,13 @@ import pytest
 from pydantic import ValidationError
 
 from hearth.config import HostPolicy, Settings
+from hearth.connected_browser.install import stage_path
 from hearth.connected_browser.lease import Ended
 from hearth.connected_browser.origins import normalize_connected_url
-from hearth.connected_browser.protocol import Authorize, Capture, Failure, Hello
+from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.service import ConnectedBrowser
+from hearth.daemon.paths import paths
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
@@ -346,8 +348,10 @@ async def test_redirect_rate_limit_cools_only_the_admitted_destination() -> None
     await browser.close()
 
 
-async def test_disconnect_during_admission_does_not_send_to_dead_queue(
+@pytest.mark.parametrize("handoff", ["disconnect", "reload"])
+async def test_handoff_during_admission_does_not_dispatch_a_read(
     monkeypatch: pytest.MonkeyPatch,
+    handoff: str,
 ) -> None:
     browser = ConnectedBrowser(PolicyGate(Settings()))
     admitted, resume = asyncio.Event(), asyncio.Event()
@@ -360,10 +364,20 @@ async def test_disconnect_during_admission_does_not_send_to_dead_queue(
         return decision
 
     monkeypatch.setattr(browser.gate, "allows_connected", delayed)
-    browser.connect(Hello(version=1, connected=True, origins=("https://example-forum.com",)))
+    session = browser.connect(
+        Hello(version=1, connected=True, origins=("https://example-forum.com",)), resumable=True
+    )
     task = asyncio.create_task(browser.scrape("https://example-forum.com/a", ScrapeOptions()))
     await admitted.wait()
-    await browser.close()
+    if handoff == "disconnect":
+        await browser.close()
+    else:
+        stage = stage_path(paths())
+        stage.mkdir(parents=True)
+        (stage / "build").write_text("b" * 64)
+        assert (await browser.next_command(session))["type"] == "session"
+        await browser.event(session, BuildReport(type="build", running="a" * 64, manifest="a" * 64))
+        assert (await browser.next_command(session))["type"] == "reload"
     resume.set()
     result = await asyncio.wait_for(task, 1)
     assert result.status == "error" and "unavailable" in (result.error or "")

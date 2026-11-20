@@ -38,6 +38,22 @@ class Hello(Message):
         return tuple(dict.fromkeys(origins))
 
 
+class StartupProbe(Message):
+    type: Literal["startup"]
+    profile: bool = Field(strict=True)
+
+
+BUILD_PATTERN = r"^[0-9a-f]{64}$"
+BuildId = Annotated[str, Field(pattern=BUILD_PATTERN)]
+
+
+class BuildReport(Message):
+    type: Literal["build"]
+    running: BuildId
+    manifest: BuildId | None = None
+    attempted: BuildId | None = None
+
+
 class Authorize(Message):
     type: Literal["authorize"] = "authorize"
     id: str = Field(min_length=1, max_length=64)
@@ -97,5 +113,5 @@ class Failure(Message):
     ]
 
 
-Event = Annotated[Hello | Authorize | Capture | Failure, Field(discriminator="type")]
+Event = Annotated[Hello | BuildReport | Authorize | Capture | Failure, Field(discriminator="type")]
 EVENT = TypeAdapter(Event)

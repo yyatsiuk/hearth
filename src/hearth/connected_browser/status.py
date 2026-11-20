@@ -5,8 +5,9 @@ import sqlite3
 
 from hearth.config import Settings
 from hearth.connected_browser import quota
-from hearth.connected_browser.install import installation_state
+from hearth.connected_browser.install import installation_state, stage_path
 from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPages
+from hearth.connected_browser.updates import UNCONFIRMED, unconfirmed
 from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,7 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
         next_step = INSTALL
     return state | {
         "installation": stage,
+        "update_notice": UNCONFIRMED if unconfirmed(stage_path(layout)) else "",
         "extension_loaded": True if connected else None,
         "sites": sites,
         "next_step": next_step,
@@ -123,6 +125,8 @@ def render(state: object) -> str:
             f"{site['origin']} | automatic fallback: {modes} | {site['path_rule']} | "
             f"automatic reads left this hour: {site['automatic_reads_left']}"
         )
+    if state.get("update_notice"):
+        lines.append(state["update_notice"])
     if state["next_step"]:
         lines.append(state["next_step"])
     return "\n".join(lines)

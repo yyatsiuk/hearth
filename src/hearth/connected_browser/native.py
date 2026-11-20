@@ -10,11 +10,13 @@ import sys
 from pathlib import Path
 
 import httpx
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
-from hearth.connected_browser.protocol import EXTENSION_ID, MAX_WIRE_BYTES, Hello
+from hearth.config import Settings
+from hearth.connected_browser.protocol import EXTENSION_ID, MAX_WIRE_BYTES, Hello, StartupProbe
 
 logger = logging.getLogger(__name__)
+_GREETING = TypeAdapter(Hello | StartupProbe)
 
 
 async def read_frame(reader: asyncio.StreamReader) -> bytes:
@@ -52,6 +54,29 @@ async def _outgoing(client: httpx.AsyncClient) -> None:
             await asyncio.to_thread(_write_frame, response.content)
 
 
+async def _startup(reader: asyncio.StreamReader, socket: Path, profile: bool) -> None:
+    # Wait for next use of Hearth without starting it, opening a read session, or
+    # launching a stream of native processes while the daemon is absent.
+    enabled = Settings().connected_startup.enabled
+    if (enabled or profile) and not await asyncio.to_thread(socket.is_socket):
+        await asyncio.to_thread(_write_frame, b'{"type":"startup_waiting"}')
+        closed = asyncio.create_task(reader.read(1))
+        delay = 0.5
+        try:
+            while not await asyncio.to_thread(socket.is_socket):
+                done, _ = await asyncio.wait({closed}, timeout=delay)
+                if done:
+                    return
+                delay = min(delay * 2, 15)
+        finally:
+            closed.cancel()
+            await asyncio.gather(closed, return_exceptions=True)
+        enabled = Settings().connected_startup.enabled
+    await asyncio.to_thread(
+        _write_frame, json.dumps({"type": "startup_ready", "enabled": enabled}).encode()
+    )
+
+
 async def relay(socket: Path) -> None:
     reader = asyncio.StreamReader(limit=MAX_WIRE_BYTES)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
@@ -59,11 +84,16 @@ async def relay(socket: Path) -> None:
     )
     try:
         hello = await read_frame(reader)
+        # A one-shot settings query opens no daemon session, even when Chrome starts
+        # before Hearth. The launcher binds HEARTH_HOME to the install that staged it.
         try:
-            greeting = Hello.model_validate_json(hello)
+            greeting = _GREETING.validate_json(hello)
         except ValidationError:
-            await asyncio.to_thread(_write_frame, json.dumps({"type": "update_required"}).encode())
+            await asyncio.to_thread(_write_frame, b'{"type":"update_required"}')
             raise ValueError("Browser protocol mismatch; update the extension") from None
+        if isinstance(greeting, StartupProbe):
+            await _startup(reader, socket, greeting.profile)
+            return
         async with httpx.AsyncClient(
             transport=httpx.AsyncHTTPTransport(uds=str(socket)),
             base_url="http://hearth",
@@ -104,7 +134,7 @@ def main() -> None:
     if args.origin != f"chrome-extension://{EXTENSION_ID}/" or not args.socket.is_absolute():
         parser.error("Unexpected extension or socket")
     try:
-        # Deliberately no Settings/ensure_running: Chrome's GUI environment is not the CLI's.
+        # Chrome never starts a daemon. Normal connections use only the bound socket.
         asyncio.run(relay(args.socket))
     except (OSError, ValueError, KeyError, httpx.HTTPError, asyncio.IncompleteReadError):
         logger.warning("Hearth native connection ended; start the daemon and reconnect")

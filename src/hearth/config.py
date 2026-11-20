@@ -261,6 +261,12 @@ class ConnectedCheckFallbackSettings(_Section):
         return _exact_origins(values)
 
 
+class ConnectedStartupSettings(_Section):
+    """Opt in this installation to connecting a loaded profile at startup or reload."""
+
+    enabled: bool = Field(default=False, strict=True)
+
+
 class ConnectedSessionSettings(_Section):
     """How long a connected profile stays connected without an explicit connected read.
 
@@ -441,6 +447,7 @@ class Settings(BaseSettings):
     connected_check_fallback: ConnectedCheckFallbackSettings = ConnectedCheckFallbackSettings()
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
     connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
+    connected_startup: ConnectedStartupSettings = ConnectedStartupSettings()
     connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
