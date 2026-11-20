@@ -29,7 +29,10 @@ is enabled or proven to improve every site.
   `hearth scrape URL --browser connected`. MCP additionally requires
   `[connected_browser] allow_mcp = true`. See [connected browser](CONNECTED_BROWSER.md).
   For automatic login fallback on ordinary single-page scrapes, also add the application
-  origin to `connected_browser.login_fallback_origins`. The default list is empty.
+  origin to `connected_browser.login_fallback_origins`. For a read through the profile
+  after a visitor check, add a shop origin to
+  `connected_check_fallback.origins` with a `[[connected_read_limits]]`
+  path limit. Both default lists are empty.
 
 ## Evaluation
 

@@ -1,0 +1,199 @@
+"""A visitor check in the public reader, read again through the connected browser.
+
+Real CLI/MCP → daemon → hidden public Chrome (empty profile) meets a one-button check →
+native host → extension → the fixture profile, which holds the site's cookie, reads the
+page. Every request reaches only the local fixture server, which logs whether it carried
+the cookie: cookie-less requests come from the public reader, cookie requests from the
+connected profile.
+"""
+
+import asyncio
+import contextlib
+import shutil
+import sys
+import tempfile
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from typing import ClassVar
+from urllib.parse import urlsplit
+
+import pytest
+from mcp.types import CallToolResult
+from tests.browser.test_connected_read import browser_driver, cli_read, wait_connected
+from tests.support.shop_page import FORM, PROMPT
+
+from hearth import mcp_server
+from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE
+from hearth.connected_browser.install import install
+from hearth.connected_browser.quota import CEILING
+from hearth.daemon.lifecycle import ensure_running, stop_daemon
+from hearth.daemon.paths import paths
+
+pytestmark = pytest.mark.browser
+
+COOKIE = "hearth_fixture=synthetic"
+PRODUCT = (
+    "<title>Brass desk lamp</title><main><h1>Brass desk lamp</h1>"
+    "<p>A synthetic product page: the brass desk lamp has a weighted base, a fabric cord "
+    "and a dimmer. This sentence is served only to a browser holding the site's cookie.</p>"
+    "<p>Price: 120 units. In stock.</p></main>"
+)
+CHECK = "<title>Fixture shop</title><main>" + PROMPT + FORM + "</main>"
+
+
+class Shop(BaseHTTPRequestHandler):
+    # (path, carried the cookie) for every request, in arrival order.
+    log: ClassVar[list[tuple[str, bool]]] = []
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        cookie = COOKIE in self.headers.get("Cookie", "")
+        self.log.append((path, cookie))
+        headers = {"Content-Type": "text/html"}
+        if path == "/seed":
+            headers["Set-Cookie"] = COOKIE + "; HttpOnly; SameSite=Lax; Path=/"
+            body = "<title>Fixture session</title>Ready"
+        elif path in {"/products/lamp", "/products/shade", "/orders/1"}:
+            # The site shows its check to a browser without its cookie, as shops do.
+            body = PRODUCT if cookie else CHECK
+        elif path == "/products/always-check":
+            body = CHECK
+        else:
+            body = "<title>Fixture</title><main>Fixture page</main>"
+        self.send_response(200)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            self.wfile.write(body.encode())
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def shop() -> Iterator[str]:
+    Shop.log = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def requests(path: str) -> list[bool]:
+    """Whether each request for `path` carried the cookie."""
+    return [cookie for seen, cookie in Shop.log if seen == path]
+
+
+async def test_visitor_check_is_read_through_the_connected_browser(
+    shop: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if sys.platform != "darwin" or not shutil.which("node"):
+        pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
+    with tempfile.TemporaryDirectory(prefix="hcc-", dir="/tmp") as directory:
+        root = await asyncio.to_thread(Path(directory).resolve)
+        monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
+        profile = root / f"chrome-{root.name}"
+        profile.mkdir(mode=0o700)
+        (root / "hearth").mkdir(mode=0o700)
+        # Four automatic attempts an hour: (a) CLI and MCP, the retry after connecting, and
+        # (b); (d) meets the ceiling.
+        (root / "hearth" / "config.toml").write_text(
+            "[connected_browser]\nallow_mcp = true\n\n"
+            f'[connected_check_fallback]\norigins = ["{shop}"]\n\n'
+            f'[[connected_read_limits]]\norigin = "{shop}"\n'
+            'path_prefixes = ["/products"]\nautomatic_reads_per_hour = 4\n'
+        )
+        extension = install(paths(), profile)
+        await ensure_running()
+        try:
+            async with browser_driver(extension, profile, shop) as driver:
+                await driver.command("seed", url=shop + "/seed")
+                await driver.command("grant")
+                await _not_connected(shop)
+                await driver.command("connect")
+                await wait_connected()
+                tabs = await driver.command("tabs")
+                await _reads_after_a_check(shop)
+                await _retry_after_connecting(shop)
+                await _connected_tab_meets_the_check(shop)
+                await _outside_the_path_limit(shop)
+                await _hourly_ceiling(shop)
+                assert await driver.command("tabs") == tabs  # every read closed its tab
+                for file in (root / "hearth").rglob("*"):
+                    if file.is_file():
+                        assert b"weighted base" not in file.read_bytes(), file
+        finally:
+            await stop_daemon()
+
+
+async def _not_connected(shop: str) -> None:
+    """A listed site with no connected profile: the public result, and how to connect."""
+    result = await cli_read(shop + "/products/shade", connected=False)
+    assert result.status == "blocked" and result.block, result.model_dump()
+    assert result.block.kind == "waf_generic" and UNAVAILABLE in result.diagnostics.warnings
+    assert "hearth unlock" in result.block.suggestion
+    assert "click Connect in the Hearth extension" in result.block.suggestion
+    assert requests("/products/shade") and not any(requests("/products/shade"))
+
+
+async def _retry_after_connecting(shop: str) -> None:
+    """The retry the line asks for: the remembered block goes to the profile alone."""
+    before = len(requests("/products/shade"))
+    result = await cli_read(shop + "/products/shade", connected=False)
+    assert result.ok and READ in result.diagnostics.warnings, result.model_dump()
+    assert requests("/products/shade")[before:] == [True]
+
+
+async def _reads_after_a_check(shop: str) -> None:
+    """(a) The public reader meets the check; the connected profile reads the product."""
+    url = shop + "/products/lamp"
+    result = await cli_read(url, connected=False)
+    assert result.ok and result.tier == "connected_browser", result.model_dump()
+    assert READ in result.diagnostics.warnings and not result.cached
+    assert "weighted base" in result.markdown
+    assert result.diagnostics.egress == "connected_browser"
+    seen = requests("/products/lamp")
+    # The public reader asked first, without the cookie; then exactly one signed-in read.
+    assert seen.count(True) == 1 and seen[-1] is True and not any(seen[:-1]), seen
+    # MCP, a minute later: the public block is remembered, so only the profile is asked.
+    answer = await mcp_server.server.call_tool("scrape", {"url": url})
+    assert isinstance(answer, CallToolResult) and not answer.is_error
+    text = "\n".join(item.text for item in answer.content if item.type == "text")
+    assert "weighted base" in text and READ in text, text
+    assert requests("/products/lamp")[len(seen) :] == [True]
+
+
+async def _connected_tab_meets_the_check(shop: str) -> None:
+    """(b) The profile is shown the check too: the public result, saying so."""
+    result = await cli_read(shop + "/products/always-check", connected=False)
+    assert result.status == "blocked" and result.block, result.model_dump()
+    assert result.block.kind == "waf_generic" and result.tier == "browser"
+    assert MET_CHECK in result.diagnostics.warnings and not result.markdown
+    assert "met a check on this page too" in result.block.suggestion
+    assert requests("/products/always-check").count(True) == 1
+    assert "/visitor/challenge" not in {path for path, _ in Shop.log}  # nothing was pressed
+
+
+async def _outside_the_path_limit(shop: str) -> None:
+    """(c) A page of a listed site outside its path limit is never read with the session."""
+    result = await cli_read(shop + "/orders/1", connected=False)
+    assert result.status == "blocked" and result.block and result.block.kind == "waf_generic"
+    assert not {READ, MET_CHECK, CEILING} & set(result.diagnostics.warnings)
+    assert requests("/orders/1") and not any(requests("/orders/1")), Shop.log
+
+
+async def _hourly_ceiling(shop: str) -> None:
+    """(d) The hour's attempts are used up: the public block, with the ceiling warning."""
+    before = list(Shop.log)
+    result = await cli_read(shop + "/products/lamp", connected=False)
+    assert result.status == "blocked" and result.block, result.model_dump()
+    assert CEILING in result.diagnostics.warnings and "hourly ceiling" in result.block.suggestion
+    assert Shop.log == before  # remembered block, and no tab was opened

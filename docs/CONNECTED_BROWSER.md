@@ -7,8 +7,10 @@ The MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
 
 Installations start disconnected. By default, reads through a profile require an explicit request;
-the person using the browser chooses each exact site origin and clicks Connect. A site
-may still present a login or human-verification challenge. Hearth does not click it.
+the person using the browser chooses each exact site origin and clicks Connect. Two
+opt-in lists, empty by default, let an ordinary scrape use the profile on its own: after
+a login wall and after a visitor check. A site may still present a login or
+human-verification challenge. Hearth does not click it.
 
 ## What you will see
 
@@ -74,6 +76,84 @@ Use `--browser public` or MCP `browser="public"` to force a public-only read. Us
 reader cannot reach its address, or when a login uses an external identity provider.
 Bulk operations, outline and search use the public reader.
 
+## Automatic read after a visitor check
+
+The public reader is a separate hidden Chrome with an empty profile. A shop can show it
+a check ("Press the button to proceed", a Cloudflare or DataDome challenge) that your
+own Chrome, which carries the shop's cookies, is often not shown. For a site you list,
+Hearth then reads the same page once through your connected profile. List the shop
+together with a path limit, so only its product pages can be opened with your session:
+
+```toml
+[connected_check_fallback]
+origins = ["https://shop.example.com"]
+
+[connected_browser]
+allow_mcp = true  # needed only for MCP
+
+[[connected_read_limits]]
+origin = "https://shop.example.com"
+path_prefixes = ["/products"]
+automatic_reads_per_hour = 30
+```
+
+Grant the same origin in the extension and click **Connect**. The list is separate from
+`login_fallback_origins`: an origin listed there does not qualify here, and the reverse.
+The default list is empty. Without a `[[connected_read_limits]]` entry, a caller that
+reaches a check anywhere on the listed site gets that page read with your session:
+any path, including account, order and settings pages, with no hourly ceiling. An entry
+without `path_prefixes` adds the ceiling but still allows every path.
+
+The read qualifies when an ordinary `hearth scrape URL` or MCP `scrape(url=...)` (MCP
+also needs `allow_mcp`) ends `blocked` by a check a person can pass: the kinds
+`cloudflare_challenge`, `datadome`, `perimeterx` and `waf_generic` that
+`hearth unlock` offers. A rate limit, a bare HTTP 403, an Akamai refusal, a consent
+dialog, a login page and a missing page do not qualify. The requested URL and the check
+page must be on the listed origin, and the URL must pass the entry's path limit (no
+query string or fragment on a path-limited site). Screenshots, `wait_for` and
+`first_page` keep the public result. A host rule with `deny`, `connected_browser = false`,
+`retry_on_block = false` or an egress pin keeps the page on the public reader.
+
+After a qualifying check the routes run in this order, each only if the one before did
+not answer:
+
+1. The public reader's own read.
+2. Browser recovery, on by default (`[browser_recovery] enabled = false` turns it off).
+   It needs no person and leaves your session untouched, so it goes first; your session
+   is used only after it fails.
+3. The read through your connected profile.
+4. An open or archived copy (`[recovery]`).
+5. Paid recovery (`[fallback.firecrawl]`, off by default).
+
+A successful read carries the `connected_browser` tier and the `connected_check_fallback`
+warning, and is never cached. The public block is cached as before (`ttl_blocked_s`, ten
+minutes by default), so another scrape of the same URL within that time skips the public
+reader and goes straight to your profile. The read gets at least 12 seconds even when
+the public read used up the deadline; an explicit `timeout_s` still caps it. If your
+Chrome is shown the check or a sign-in page too, the public result is returned with
+`connected_check_fallback_met_check` or `connected_check_fallback_met_login` and a next
+step: pass the check, or sign in, in your Chrome and retry once. A rate limit met in your
+Chrome is returned to the caller. If no profile is connected, the connection lapsed or
+the site is not granted, the public result carries `connected_check_fallback_unavailable`
+and its next step, after the `hearth unlock` hint where one is offered, asks you to click
+**Connect** and retry once. A failed read or less than three seconds left adds the same
+warning without that line. Nothing on the page is clicked or submitted.
+
+Each read is an ordinary visit to the shop as you, signed in, as described in
+[What you will see](#what-you-will-see): one inactive background tab, about 600 ms in our
+local measurement and longer on a slow site, and Chrome's debugger banner. The shop can
+record the visit in your account's browsing history and recommendations. With a limits
+entry, each attempt counts against the origin's `automatic_reads_per_hour`, the same
+count the login fallback uses, so one ceiling covers both. At the ceiling the public
+result carries the hourly limit warning and a next-step line. Automatic reads do not
+renew the connection's idle timer.
+
+To switch it off, remove the origin from `[connected_check_fallback] origins`. Setting
+`automatic_reads_per_hour = 0` stops every automatic read of that origin, after a login
+wall too. `hearth browser disconnect` or Disconnect in the extension stops all reads
+until you connect again; `--browser public` or MCP `browser="public"` keeps one call
+public.
+
 ## Limit a connected site to product pages
 
 For a shop that also hosts your orders and account settings, restrict the connected
@@ -87,10 +167,11 @@ automatic_reads_per_hour = 30
 ```
 
 The entry limits an existing grant. The extension still needs that exact site grant
-and a connected profile. Automatic login reads also require a separate entry in
-`login_fallback_origins`. A public visitor check continues through the ordinary
-recovery ladder. If a connected read itself sees a recognized visitor check, Hearth
-returns `blocked` with empty Markdown.
+and a connected profile. Automatic reads also require the origin in
+`login_fallback_origins` (after a login wall) or `[connected_check_fallback] origins`
+(after a visitor check). Without either, a public visitor check continues through the
+ordinary recovery ladder. If a connected read itself sees a recognized visitor check,
+Hearth returns `blocked` with empty Markdown.
 
 With this entry, both explicit and automatic connected reads may open `/products` and
 `/products/123`. Hearth refuses `/products-old`, `/orders` and `/account`. It checks
@@ -103,9 +184,10 @@ percent escapes, repeated slashes, query strings or fragments are refused. Omitt
 The limit covers top-level documents. Product-page JavaScript can still fetch and
 display account-specific data as part of that product page.
 
-Each listed origin gets 30 automatic attempts per rolling hour by default. An attempt
-counts even if the page fails. At the ceiling the public login result carries an hourly
-limit warning. Zero disables automatic attempts for that origin. Explicit reads remain
+Each listed origin gets 30 automatic attempts per rolling hour by default, shared by
+reads after a login wall and after a visitor check. An attempt counts even if the page
+fails. At the ceiling the public login or check result carries an hourly limit warning.
+Zero disables automatic attempts for that origin. Explicit reads remain
 subject to the path limit and host pacing and do not consume this allowance. A local
 database stores an origin digest and attempt time, so reconnecting or restarting Hearth
 preserves the count. An empty limits list is the installation default.
@@ -165,7 +247,7 @@ Grants and Hearth policy govern **documents opened and captured**, not every res
 page loads. Dependencies execute with normal browser access, including requests to other
 origins. Browser DNS, VPN and network settings apply; this path does not use the public
 reader's DNS/private-address guard. Grant only sites you want to run in this profile.
-`retry_on_block=false` also vetoes automatic login fallback. Explicit connected reads
+`retry_on_block=false` also vetoes both automatic fallbacks. Explicit connected reads
 remain available under a separate host permission. The paid provider uses `fallback=false`. Set
 `connected_browser=false` or `deny=true` to prohibit this reader for a host.
 
@@ -204,6 +286,15 @@ blocked automatic form submission and popups, omitted frames, unfinished image l
 and uncached repeat reads. The native protocol rejects stale extensions with an update
 message before opening a daemon connection. Unit tests also prove MCP is disabled by
 default and that connected reads do not call the public engine or cache.
+
+`uv run pytest -q -m browser tests/browser/test_connected_check.py` covers the read after
+a visitor check with the same real pieces. The public reader meets a one-button check on
+a local shop page; the fixture profile holds the shop's cookie and receives the product.
+It checks the CLI and MCP reads, the listed site before connecting and the retry after,
+a page where the profile also gets the check, a path outside the limit (the fixture
+server receives no request carrying the cookie) and the hourly ceiling. No signed-in
+profile on a real shop has been read; whether a given shop shows your own Chrome its
+check is not verified.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
 run the CLI. The CLI can read already-granted origins. Even a top-level GET may change

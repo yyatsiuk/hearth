@@ -106,7 +106,7 @@ extraction offline in seconds.
 | Feature | Reason |
 |---|---|
 | CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The project lifted the former policy ban on 2026-11-17. A browser-recovery tier, on by default, retries a detected bot challenge once with Chrome automation markers disabled; it does not click or solve interactive challenges. |
-| Automatic login or unrestricted use of a personal session | The operator connects an existing profile and grants exact origins. Ordinary single-page scrapes may retry an application login wall only for origins separately configured for login fallback. |
+| Automatic login or unrestricted use of a personal session | The operator connects an existing profile and grants exact origins. Ordinary single-page scrapes may retry an application login wall, or read a page again after a visitor check, only for origins separately configured for each fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
 | OCR off macOS | The engine is Apple's Vision framework, which only macOS has. The permissive alternatives measured on 2026-11-18 each failed a rule: Tesseract (Apache-2.0) is a system package (`brew`, `apt`), and RapidOCR (Apache-2.0) needs `opencv-python`, whose wheels redistribute FFmpeg under the LGPL. On Linux scanned pages come back without text, as before, and `hearth doctor` says so. |
@@ -999,10 +999,26 @@ and the CLI/MCP acceptance tests. A visible same-origin email-code form on a ren
 HTTP 200 sign-in page can supply login evidence alongside password forms and HTTP 401.
 The reader uses an already granted session for the original URL and leaves the form untouched.
 
+The same single-page scrape can also read the original URL once through the profile when
+its public result is `blocked` by a check a person can pass (`engine/checks.PASSABLE_KINDS`)
+on an origin in `connected_check_fallback.origins`, a separate list in its own table. The
+public reader is a hidden Chrome with an empty profile; the person's Chrome carries the
+site's cookies and is often not shown the check. The step sits in the ladder
+(`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`, which only
+the daemon's ordinary scrape sets): after browser recovery, which needs no person and
+leaves the session untouched, and before an open or archived copy and paid recovery. A
+connected reading is never cached; the public block is cached as before, so a repeat
+within its lifetime goes straight to the profile. A `[[connected_read_limits]]` path limit
+excludes other pages from the step, and attempts share the origin's hourly ceiling with
+the login fallback. A check shown in the profile too, a missing connection and the
+ceiling each keep the public result with a warning and a next step.
+`connected_browser/after_check.py`; [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check).
+
 ### Copies
 
-A page the ladder could not read may still exist elsewhere. After the ladder (and before
-the paid fallback, so a free copy is tried first), two routes run, each only after the
+A page the ladder could not read may still exist elsewhere. After the ladder (after the
+connected read of a site listed for it, and before the paid fallback, so a free copy is
+tried first), two routes run, each only after the
 original read failed in a way they can help with. `engine/recovery/`.
 
 | Route | Runs when | Identity | Source |
@@ -2404,7 +2420,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |

@@ -7,6 +7,7 @@ import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import uuid4
 
 from hearth.config import hearth_home
@@ -21,6 +22,8 @@ from hearth.policy import PolicyGate
 
 logger = logging.getLogger(__name__)
 _IDLE_S = 15 * 60
+# What an automatic read follows: a login wall or a visitor check. Each has its own list.
+After = Literal["login", "check"]
 
 
 @dataclass
@@ -33,6 +36,7 @@ class _Read:
     used: set[str] = field(default_factory=set)
     invalidated: bool = False
     automatic: bool = False
+    after: After = "login"
 
 
 def _failure(url: str, reason: str, status: Status = "error") -> Document:
@@ -130,6 +134,14 @@ class ConnectedBrowser:
         entry = limit_for(limits, origin)
         return entry is None or entry.permits(url)
 
+    def _listed(self, after: After) -> tuple[str, ...]:
+        config = self.gate.settings
+        return (
+            config.connected_check_fallback.origins
+            if after == "check"
+            else config.connected_browser.login_fallback_origins
+        )
+
     def _permitted_origin(self, read: _Read, url: str) -> bool:
         return (
             self._granted(url)
@@ -138,8 +150,7 @@ class ConnectedBrowser:
                 not read.automatic
                 or (
                     normalize_origin(url) == normalize_origin(read.url)
-                    and normalize_origin(url)
-                    in self.gate.settings.connected_browser.login_fallback_origins
+                    and normalize_origin(url) in self._listed(read.after)
                 )
             )
         )
@@ -198,7 +209,7 @@ class ConnectedBrowser:
         )
 
     async def _preflight(
-        self, url: str, options: ScrapeOptions, automatic: bool
+        self, url: str, options: ScrapeOptions, automatic: bool, after: After
     ) -> Document | None:
         if options.screenshots or options.wait_for or options.first_page != 1:
             return _failure(
@@ -215,11 +226,7 @@ class ConnectedBrowser:
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic
-            and (
-                not admission.retry_on_block
-                or normalize_origin(url)
-                not in self.gate.settings.connected_browser.login_fallback_origins
-            )
+            and (not admission.retry_on_block or normalize_origin(url) not in self._listed(after))
         ):
             return _failure(url, admission.reason or "Host policy refused this read", "blocked")
         if self._read or not self._granted(url):
@@ -249,16 +256,23 @@ class ConnectedBrowser:
         return None if reserved else quota.CEILING
 
     async def scrape(
-        self, url: str, options: ScrapeOptions, *, automatic: bool = False
+        self, url: str, options: ScrapeOptions, *, automatic: bool = False, after: After = "login"
     ) -> Document:
+        """One read; an automatic one (`after` a login wall or a visitor check) stays on an
+        origin of that list and counts against the origin's hourly ceiling."""
         try:
             url = normalize_connected_url(url)
         except ValueError:
             return _failure(url, "Connected browser requires an absolute HTTP(S) URL")
-        if refused := await self._preflight(url, options, automatic):
+        if refused := await self._preflight(url, options, automatic, after):
             return refused
         read = _Read(
-            uuid4().hex, url, asyncio.get_running_loop().create_future(), url, automatic=automatic
+            uuid4().hex,
+            url,
+            asyncio.get_running_loop().create_future(),
+            url,
+            automatic=automatic,
+            after=after,
         )
         read.used.add(url)
         self._read = read

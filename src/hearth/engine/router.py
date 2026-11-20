@@ -53,6 +53,7 @@ from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
+from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
@@ -83,6 +84,10 @@ class ScrapeResult:
     snapshot: PageSnapshot | None = None
     raw: RawResource | None = None
     adapter: AdapterCapture | None = None
+    # The connected browser's note on a public result that stands (engine/signed_in.py).
+    note: SignedIn | None = None
+    # The public result a connected reading answered in place of; cached as on main.
+    replaced: Document | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,15 +267,20 @@ class Engine:
                 else "cache"
             )
             reused = ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
-            # A remembered block keeps the site from being asked again; a copy asks others.
+            # A remembered block keeps the site from being asked again; the person's own
+            # browser (a site he listed) and a copy ask elsewhere.
             recovered = (
                 reused
                 if cached.tier == "fallback"
-                else await self._recover(url, options, budget.deadline, reused)
+                else await self._signed_in_or_copy(
+                    url, options, budget.deadline, reused, retry_on_block
+                )
             )
-            if recovered is reused:
-                # No copy: the remembered result stands, with the unlock step where one applies.
-                return replace(reused, document=self._hint(reused.document, url, retry_on_block))
+            if recovered.document is reused.document:
+                # Neither answered: the remembered result stands, with the unlock step where
+                # one applies.
+                document = self._hint(reused.document, url, retry_on_block)
+                return replace(reused, document=noted(document, recovered.note))
             result = recovered
         else:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
@@ -279,22 +289,27 @@ class Engine:
             document = await self._fallback.recover(
                 document, options, budget.deadline, requested=requested_fallback
             )
-        document = trace.stamp(document)
-        document = document.model_copy(
-            update={
-                "diagnostics": document.diagnostics.model_copy(
-                    update={"total_ms": int((time.monotonic() - started) * 1000)}
-                )
-            }
-        )
+        document = self._stamped(trace, document, started)
         # A glance can hold less than the page; the next scrape must read the page itself.
         # An evidence call's reads are glances too, and what they read whole is cached.
         partial = glancing.get() and (standing_in.get() is None or holds_less(document))
-        if not options.screenshots and not partial:
+        # A signed-in reading is never cached; the public result it answered for is, as it
+        # would have been without it, so a repeat within the block's lifetime skips the check.
+        remembered = (
+            self._stamped(trace, reddit.explain_block(result.replaced), started)
+            if result.replaced is not None
+            else document
+        )
+        if (
+            not options.screenshots
+            and not partial
+            and not remembered.cached
+            and remembered.tier != "connected_browser"
+        ):
             await self.cache.put(
-                url, self._browser_http.options(self._recovery.options(options), url), document
+                url, self._browser_http.options(self._recovery.options(options), url), remembered
             )
-        document = self._hint(document, url, retry_on_block)
+        document = noted(self._hint(document, url, retry_on_block), result.note)
         # The original blocked snapshot/raw input cannot replay provider Markdown.
         return (
             ScrapeResult(document)
@@ -321,12 +336,66 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
-        # A public HTTP refusal ends reads of the origin. An independent copy can still answer.
+        # A public HTTP refusal ends the public reader's reads of the origin. The person's own
+        # browser and an independent copy can still answer.
         if not refused_public_http(result.document):
             block = result.document.block
             with reader_phase("browser_recovery", block.kind if block else None):
                 result = await self._recover_browser(result, options, deadline)
-        return await self._recover(url, options, deadline, result)
+        return await self._signed_in_or_copy(url, options, deadline, result, retry_on_block)
+
+    async def _signed_in_or_copy(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        failed: ScrapeResult,
+        retry_on_block: bool,
+    ) -> ScrapeResult:
+        """After a visitor check, the person's own browser for a site he listed; then (or
+        when it does not answer) an open or archived copy. Browser recovery came first: it
+        needs no person and leaves his session untouched."""
+        checked = await self._signed_in(url, options, deadline, failed, retry_on_block)
+        if checked.replaced is not None:
+            return checked
+        copied = await self._recover(url, options, deadline, failed)
+        return checked if copied is failed else replace(copied, note=checked.note)
+
+    async def _signed_in(
+        self,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        failed: ScrapeResult,
+        retry_on_block: bool,
+    ) -> ScrapeResult:
+        read = after_check.get()
+        # Only an ordinary single scrape carries `after_check` (daemon/app.py); these
+        # conditions keep any other read public even if it inherited the context.
+        if (
+            read is None
+            or not retry_on_block
+            or current_job.get() != "scrape"
+            or glancing.get()
+            or standing_in.get() is not None
+            or not copies_allowed.get()
+        ):
+            return failed
+        outcome = await read(url, options, failed.document, deadline)
+        if outcome is None:
+            return failed
+        if outcome.document is None:
+            return replace(failed, note=outcome)
+        attempts = failed.document.diagnostics.attempts + outcome.document.diagnostics.attempts
+        answered = outcome.document.model_copy(
+            update={
+                "diagnostics": outcome.document.diagnostics.model_copy(
+                    update={"attempts": attempts}
+                )
+            }
+        )
+        # Its snapshot is the person's page and is not replayed or cached.
+        return ScrapeResult(answered, replaced=failed.document)
 
     async def _recover_browser(
         self, result: ScrapeResult, options: ScrapeOptions, deadline: float
@@ -826,6 +895,24 @@ class Engine:
         else:
             async with self.browser.page() as page:
                 yield page, None, self.browser
+
+    @staticmethod
+    def _stamped(trace: RouteTrace, document: Document, started: float) -> Document:
+        stamped = trace.stamp(document)
+        # A connected reading went through the person's Chrome; the public reader's routes
+        # stay listed beside it.
+        egress = (
+            "connected_browser"
+            if document.tier == "connected_browser"
+            else stamped.diagnostics.egress
+        )
+        return stamped.model_copy(
+            update={
+                "diagnostics": stamped.diagnostics.model_copy(
+                    update={"egress": egress, "total_ms": int((time.monotonic() - started) * 1000)}
+                )
+            }
+        )
 
     def _hint(self, document: Document, url: str, retry_on_block: bool) -> Document:
         # Added at read time, never cached: host policy can forbid unlock after a block.

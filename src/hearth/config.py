@@ -213,6 +213,16 @@ class MCPSettings(_Section):
     tools: ToolSet = "all"
 
 
+def _exact_origins(values: tuple[str, ...]) -> tuple[str, ...]:
+    # The URL normalizer also uses policy, which imports these settings.
+    from hearth.connected_browser.origins import normalize_origin  # noqa: PLC0415
+
+    for value in values:
+        if normalize_origin(value) != value:
+            raise ValueError("Use a canonical HTTP(S) origin with no trailing slash or path")
+    return tuple(dict.fromkeys(values))
+
+
 class ConnectedBrowserSettings(_Section):
     allow_mcp: bool = False
     login_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
@@ -220,13 +230,26 @@ class ConnectedBrowserSettings(_Section):
     @field_validator("login_fallback_origins")
     @classmethod
     def exact_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        # The URL normalizer also uses policy, which imports these settings.
-        from hearth.connected_browser.origins import normalize_origin  # noqa: PLC0415
+        return _exact_origins(values)
 
-        for value in values:
-            if normalize_origin(value) != value:
-                raise ValueError("Use a canonical HTTP(S) origin with no trailing slash or path")
-        return tuple(dict.fromkeys(values))
+
+class ConnectedCheckFallbackSettings(_Section):
+    """Sites read once through the connected profile after a visitor check a person can pass
+    (connected_browser/after_check.py).
+
+    Its own list: letting a login wall use the session and letting a shop's check use it are
+    different grants. Its own table rather than a field of `[connected_browser]`: a section
+    refuses a key it does not know, so a process started before the key existed (an MCP
+    server lives as long as its session) could no longer load config.toml once the list was
+    set. It ignores a table it does not know.
+    """
+
+    origins: tuple[str, ...] = Field(default=(), max_length=100)
+
+    @field_validator("origins")
+    @classmethod
+    def exact_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return _exact_origins(values)
 
 
 class SettleSettings(_Section):
@@ -392,7 +415,8 @@ class Settings(BaseSettings):
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     mcp: MCPSettings = MCPSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
-    # A separate top-level table keeps older clients able to load the file.
+    # Separate top-level tables keep older clients able to load the file.
+    connected_check_fallback: ConnectedCheckFallbackSettings = ConnectedCheckFallbackSettings()
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
@@ -477,10 +501,12 @@ class Settings(BaseSettings):
             "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
             "routing": _fingerprinted("routing", self.routing),
         }
-        if self.connected_read_limits:
-            inputs["connected_read_limits"] = [
-                entry.model_dump(mode="json") for entry in self.connected_read_limits
-            ]
+        # `connected_check_fallback` and `connected_read_limits` stay out. Both tables arrived
+        # after clients began comparing fingerprints, and a process from before them ignores
+        # a table it does not know. Fingerprinted, either would make such a process take the
+        # daemon for a foreign one and stop it on every call from the moment the table is
+        # set (the 2026-11-18 failure). No client decision depends on them: the daemon alone
+        # applies them, and it reloads config.toml when the file changes.
         return inputs
 
     def policy_files_changed(self) -> bool:

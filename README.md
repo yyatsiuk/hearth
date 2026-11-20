@@ -310,21 +310,29 @@ way; later reads of that site carry the pass while the site honours it. `hearth 
 lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
 the details.
 
-A visitor check does not automatically open your signed-in profile. A connected read
-that encounters a recognized check also reports it as blocked.
+For a shop you list in `[connected_check_fallback] origins`, with the
+[connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
+connected and the site granted, an ordinary scrape that meets such a check reads the
+page once more through your own Chrome, which carries the shop's cookies. That read
+comes after browser recovery and before an archived copy or paid recovery, loads the
+page as you, and opens one background tab. List the shop with a product path limit;
+without one, any page of the site can be read with your session. If your Chrome is
+shown a check too, the result stays blocked and says so.
 
 ## What hearth will not do
 
 - Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay
-  blocked unless another source supplies a labelled copy. For a check a person can pass,
-  the reply names `hearth unlock` for the live page.
+  blocked unless your connected Chrome reads a site you listed for it or another source
+  supplies a labelled copy. For a check a person can pass, the reply names
+  `hearth unlock` for the live page.
 - Click, type or accept dialogs on a page.
 - Use a signed-in browser profile unless you install the
   [connected-browser extension](docs/CONNECTED_BROWSER.md) and grant exact sites. An
-  ordinary scrape retries a login wall there only for origins you list in config, and MCP
-  use needs a separate opt-in. A shop grant can be limited to product paths and its
-  automatic reads capped per hour. These visits use the profile's DNS, VPN and sign-in
-  and can appear in the site's account history. [What you will see](docs/CONNECTED_BROWSER.md#what-you-will-see)
+  ordinary scrape reads a login wall or a visitor check there again only for origins you
+  list in config (one list for each), and MCP use needs a separate opt-in. A shop grant
+  can be limited to product paths and its automatic reads capped per hour. These visits
+  use the profile's DNS, VPN and sign-in and can appear in the site's account history.
+  [What you will see](docs/CONNECTED_BROWSER.md#what-you-will-see)
 - Reach private network addresses through the public reader, unless config allows it.
 
 Video is the one exception to the browser rules: platforms withhold captions from automated
