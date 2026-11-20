@@ -170,6 +170,7 @@ async def test_no_connected_profile_names_how_to_connect() -> None:
     browser = ConnectedBrowser(PolicyGate(settings()))
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
     assert note is not None and note.document is None and note.warning == UNAVAILABLE
+    assert "hearth browser install" in note.step and "Load unpacked" in note.step
     assert "Connect in the Hearth extension" in note.step and ORIGIN in note.step
     assert browser._commands.empty()
 
@@ -177,7 +178,9 @@ async def test_no_connected_profile_names_how_to_connect() -> None:
 async def test_a_connected_profile_without_this_site_granted_names_it_too() -> None:
     browser = connected(settings(), OTHER)
     note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
-    assert note is not None and note.warning == UNAVAILABLE and "Connect" in note.step
+    assert (
+        note is not None and note.warning == UNAVAILABLE and "Grant the exact origin" in note.step
+    )
     assert browser._commands.empty()
 
 
@@ -298,3 +301,11 @@ async def test_a_host_rule_keeps_the_page_public_without_a_connect_line(
 ) -> None:
     browser = ConnectedBrowser(PolicyGate(settings(policy=[{"host": "example-forum.com", **rule}])))
     assert await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline()) is None
+
+
+def test_public_url_cleanup_cannot_qualify_a_product_route() -> None:
+    config = settings(connected_product_pages=[{"origin": ORIGIN, "layout": "amazon"}])
+    clean = ORIGIN + "/dp/B0D1XD1ZV3"
+    assert listed_origin(clean, ScrapeOptions(), checked(url=clean), config, clean) == ORIGIN
+    assert not listed_origin(clean, ScrapeOptions(), checked(url=clean), config, clean + "?utm_x=1")
+    assert not listed_origin(clean, ScrapeOptions(), checked(url=ORIGIN + "/orders"), config)

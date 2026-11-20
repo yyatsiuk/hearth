@@ -12,9 +12,12 @@ import logging
 
 from hearth.config import Settings
 from hearth.connected_browser import quota
-from hearth.connected_browser.limits import limit_for
+from hearth.connected_browser.install import installation_state
+from hearth.connected_browser.limits import ConnectedProductPages
 from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.service import ConnectedBrowser
+from hearth.connected_browser.status import setup_step
+from hearth.daemon.paths import paths
 from hearth.engine.checks import PASSABLE_KINDS
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
@@ -36,7 +39,13 @@ _READ_S = 12.0
 _MARGIN_S = 0.5
 
 
-def listed_origin(url: str, options: ScrapeOptions, public: Document, settings: Settings) -> str:
+def listed_origin(
+    url: str,
+    options: ScrapeOptions,
+    public: Document,
+    settings: Settings,
+    requested_url: str | None = None,
+) -> str:
     """The origin this result may be read again at, or "" when it does not qualify."""
     listed = settings.connected_check_fallback.origins
     if (
@@ -61,29 +70,28 @@ def listed_origin(url: str, options: ScrapeOptions, public: Document, settings: 
             return ""
     except ValueError:
         return ""
-    entry = limit_for(settings.connected_read_limits, origin)
+    entry = settings.connected_limit(origin)
+    # Public URL cleanup can strip tracking fields. Check the bytes the caller supplied
+    # before treating a remembered public block as a canonical product request.
+    if isinstance(entry, ConnectedProductPages) and not (
+        entry.permits(requested_url or url) and entry.permits(public.final_url)
+    ):
+        return ""
     # A path limit narrows the grant: a page outside it is not read with the session at all.
     return origin if entry is None or entry.permits(url) else ""
-
-
-def _connect_step(origin: str) -> str:
-    return (
-        "Or, as this site is listed for reads through the user's own Chrome after a visitor "
-        f"check: ask the user to click Connect in the Hearth extension with {origin} granted, "
-        "then retry once."
-    )
 
 
 class AfterCheck:
     """`engine.signed_in.AfterCheck` for one daemon's connected browser."""
 
-    def __init__(self, browser: ConnectedBrowser) -> None:
+    def __init__(self, browser: ConnectedBrowser, requested_url: str | None = None) -> None:
         self.browser = browser
+        self.requested_url = requested_url
 
     async def __call__(
         self, url: str, options: ScrapeOptions, public: Document, deadline: float
     ) -> SignedIn | None:
-        origin = listed_origin(url, options, public, self.browser.gate.settings)
+        origin = listed_origin(url, options, public, self.browser.gate.settings, self.requested_url)
         if not origin:
             return None
         admission = await self.browser.gate.allows_connected(url)
@@ -94,7 +102,9 @@ class AfterCheck:
         state = self.browser.status()
         origins = state.get("origins")
         if not state.get("connected") or not isinstance(origins, tuple) or origin not in origins:
-            return SignedIn(warning=UNAVAILABLE, step=_connect_step(origin))
+            stage = await asyncio.to_thread(installation_state, paths())
+            step = setup_step(stage, connected=bool(state.get("connected")))
+            return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step} Then retry once.")
         if (budget := current_budget.get()) is not None:
             budget.extend_to(_READ_S + _MARGIN_S)
         ends = request_deadline(deadline) - _MARGIN_S
@@ -136,7 +146,7 @@ _REFUSED = {
         warning=quota.CEILING,
         step=(
             "Automatic reads through the user's Chrome for this site reached their hourly "
-            "ceiling ([[connected_read_limits]] automatic_reads_per_hour)."
+            "ceiling (automatic_reads_per_hour)."
         ),
     ),
     quota.UNAVAILABLE: SignedIn(warning=quota.UNAVAILABLE),

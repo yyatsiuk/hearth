@@ -9,9 +9,17 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     InitSettingsSource,
@@ -20,7 +28,7 @@ from pydantic_settings import (
 )
 
 from hearth.config_tuning import TuningSection, log_once
-from hearth.connected_browser.limits import ConnectedReadLimit
+from hearth.connected_browser.limits import ConnectedProductPages, ConnectedReadLimit, SiteLimit
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings
 from hearth.policy_files import (
@@ -419,6 +427,7 @@ class Settings(BaseSettings):
     # Separate top-level tables keep older clients able to load the file.
     connected_check_fallback: ConnectedCheckFallbackSettings = ConnectedCheckFallbackSettings()
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
+    connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()
@@ -435,14 +444,16 @@ class Settings(BaseSettings):
     adapters: AdapterSettings = AdapterSettings()
     recovery: RecoverySettings = RecoverySettings()
 
-    @field_validator("connected_read_limits")
-    @classmethod
-    def unique_connected_limits(
-        cls, limits: tuple[ConnectedReadLimit, ...]
-    ) -> tuple[ConnectedReadLimit, ...]:
+    @model_validator(mode="after")
+    def unique_connected_limits(self) -> Self:
+        limits = (*self.connected_read_limits, *self.connected_product_pages)
         if len({entry.origin for entry in limits}) != len(limits):
-            raise ValueError("List each origin only once in connected_read_limits")
-        return limits
+            raise ValueError("Use one connected path rule per origin")
+        return self
+
+    def connected_limit(self, origin: str) -> SiteLimit | None:
+        limits: tuple[SiteLimit, ...] = (*self.connected_read_limits, *self.connected_product_pages)
+        return next((entry for entry in limits if entry.origin == origin), None)
 
     @field_validator("egress")
     @classmethod
@@ -512,7 +523,7 @@ class Settings(BaseSettings):
             "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
             "routing": _fingerprinted("routing", self.routing),
         }
-        # `connected_check_fallback` and `connected_read_limits` stay out. Both tables arrived
+        # The daemon-only connected fallback, read limits and product rules stay out. They arrived
         # after clients began comparing fingerprints, and a process from before them ignores
         # a table it does not know. Fingerprinted, either would make such a process take the
         # daemon for a foreign one and stop it on every call from the moment the table is

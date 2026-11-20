@@ -1,0 +1,69 @@
+from pathlib import Path
+
+import pytest
+
+from hearth import doctor
+from hearth.config import Settings
+from hearth.connected_browser import quota
+from hearth.connected_browser.install import install, installation_state
+from hearth.connected_browser.protocol import Hello
+from hearth.connected_browser.service import ConnectedBrowser
+from hearth.connected_browser.status import details, render
+from hearth.daemon.paths import paths
+from hearth.policy import PolicyGate
+
+SITE = "https://example-forum.com"
+
+
+def test_status_tracks_native_installation_without_assuming_chrome_loaded_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
+    settings = Settings(
+        connected_check_fallback={"origins": [SITE]},
+        connected_product_pages=[
+            {"origin": SITE, "layout": "amazon", "automatic_reads_per_hour": 3}
+        ],
+    )
+    browser = ConnectedBrowser(PolicyGate(settings))
+    layout = paths()
+    ledger = layout.home / "connected-reads.sqlite3"
+    offline = details(settings, browser.status())
+    assert "not installed" in render(offline) and "hearth browser install" in render(offline)
+    assert "visitor check" in render(offline) and "amazon product pages" in render(offline)
+    assert "this hour: 3" in render(offline) and not ledger.exists()
+    chrome = tmp_path / "fixture"
+    chrome.mkdir(mode=0o700)
+    extension = install(layout, chrome)
+    staged = details(settings, browser.status())
+    assert staged["installation"] == "staged" and staged["extension_loaded"] is None
+    assert "Load unpacked" in render(staged)
+    assert quota.reserve(ledger, SITE, 3)
+    browser.connect(Hello(version=1, connected=True, origins=(SITE,)))
+    online = details(settings, browser.status())
+    assert online["idle_expires_at"] and online["extension_loaded"] is True
+    assert f"Granted origins: {SITE}" in render(online) and "this hour: 2" in render(online)
+    (extension / "worker.js").unlink()
+    assert installation_state(layout) == "incomplete"
+
+
+async def test_doctor_only_warns_for_listed_sites_without_a_profile() -> None:
+    assert await doctor._connected_warning(Settings(), False) is None
+    settings = Settings(
+        connected_browser={"login_fallback_origins": [SITE]},
+        connected_check_fallback={"origins": [SITE]},
+    )
+    note = await doctor._connected_warning(settings, False)
+    assert note and note.passed and note.warning
+    report = doctor.DoctorReport(checks=(note,), exit_code=0)
+    line = doctor.render_doctor(report)
+    assert line.startswith("WARN Connected browser: 1 listed") and "hearth browser install" in line
+
+
+def test_status_rolling_hour_matches_reservation_cutoff(tmp_path: Path) -> None:
+    ledger = tmp_path / "quota.db"
+    for when in (100, 200):
+        assert quota.reserve(ledger, SITE, 2, lambda when=when: when)
+    assert quota.counts(ledger, lambda: 3699)[quota.origin_key(SITE)] == 2
+    assert quota.counts(ledger, lambda: 3700)[quota.origin_key(SITE)] == 1

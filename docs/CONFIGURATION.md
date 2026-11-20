@@ -79,6 +79,12 @@ origins = []                 # exact origins read through the profile after a vi
 # path_prefixes = ["/products"]
 # automatic_reads_per_hour = 30
 
+# Alternatively, recognize product links for an exact shop origin.
+# [[connected_product_pages]]
+# origin = "https://www.amazon.com"
+# layout = "amazon"             # amazon | walmart
+# automatic_reads_per_hour = 30
+
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
 
@@ -568,12 +574,13 @@ Signed-in reads bypass the page cache. Add an exact origin to
 Add it to `[connected_check_fallback] origins` to allow one signed-in read after the
 public reader meets a visitor check a person can pass; it runs after browser recovery and
 before an archived copy and paid recovery. The two lists are separate grants.
-`[connected_check_fallback]` and `[[connected_read_limits]]` are outside the policy
-fingerprint, and a process started before they existed ignores them, so setting either
+`[connected_check_fallback]`, `[[connected_read_limits]]` and `[[connected_product_pages]]` are outside the policy
+fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next
 read. Set them in `config.toml`: an environment variable of one agent does not reach the
 daemon. For shops,
-add a `[[connected_read_limits]]` table with product path prefixes. Omitting
+use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
+`[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour
 by default, shared by both fallbacks; an origin without an entry has no cap. Path limits

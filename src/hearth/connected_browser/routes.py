@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from hearth.connected_browser.protocol import EVENT, MAX_WIRE_BYTES, Event, Hello
 from hearth.connected_browser.service import ConnectedBrowser
+from hearth.connected_browser.status import details
 
 
 async def _event(request: Request) -> Event:
@@ -60,7 +61,7 @@ def register(app: FastAPI, browser: ConnectedBrowser) -> None:
 
     @app.get("/v1/browser/status")
     async def status() -> dict[str, object]:
-        return browser.status()
+        return await asyncio.to_thread(details, browser.gate.settings, browser.status())
 
     @app.post("/v1/browser/disconnect")
     async def disconnect() -> dict[str, bool]:

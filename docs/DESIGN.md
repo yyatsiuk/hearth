@@ -977,7 +977,7 @@ default. `hearth recovery reset` removes idle kept profiles; active readers are 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
 HTML reader outside the public fetch ladder. MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
-one profile. Connections expire after 15 minutes without a read. The extension creates
+one profile. Connections expire after 15 minutes without an explicit connected read. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.
@@ -1013,6 +1013,14 @@ excludes other pages from the step, and attempts share the origin's hourly ceili
 the login fallback. A check shown in the profile too, a missing connection and the
 ceiling each keep the public result with a warning and a next step.
 `connected_browser/after_check.py`; [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check).
+
+`[[connected_product_pages]]` binds one catalog URL layout and hourly allowance to an
+exact origin. The daemon recognizes the raw explicit link before URL normalization and
+opens a bare product ID path. It accepts only canonical product URLs on redirects, at
+capture, and on automatic retries. The table stays outside the client fingerprint.
+`hearth browser status` reports the staged bridge, live connection and grants,
+idle deadline, configured rules and remaining rolling-hour allowance. Status reads the
+quota ledger without reserving an attempt. The doctor reports missing setup as a warning.
 
 ### Copies
 

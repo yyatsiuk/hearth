@@ -6,13 +6,13 @@ import sqlite3
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
 from hearth.config import hearth_home
 from hearth.connected_browser import quota
-from hearth.connected_browser.limits import limit_for
+from hearth.connected_browser.limits import ConnectedProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
@@ -62,8 +62,15 @@ class ConnectedBrowser:
         self._read: _Read | None = None
 
     def status(self) -> dict[str, object]:
+        connected = self._available()
+        remaining = max(0, self._last_read + _IDLE_S - time.monotonic())
         return {
-            "connected": self._available(),
+            "connected": connected,
+            "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
+                timespec="seconds"
+            )
+            if connected
+            else None,
             "origins": self._origins,
             "busy": self._read is not None,
         }
@@ -124,14 +131,18 @@ class ConnectedBrowser:
             return False
 
     def _path_allowed(self, start: str, url: str) -> bool:
-        limits = self.gate.settings.connected_read_limits
-        if not limits:
+        settings = self.gate.settings
+        if not (settings.connected_read_limits or settings.connected_product_pages):
             return True
         origin = normalize_origin(url)
-        source = limit_for(limits, normalize_origin(start))
-        if source and source.path_prefixes and origin != source.origin:
+        source = settings.connected_limit(normalize_origin(start))
+        if (
+            source
+            and origin != source.origin
+            and (isinstance(source, ConnectedProductPages) or source.path_prefixes)
+        ):
             return False
-        entry = limit_for(limits, origin)
+        entry = settings.connected_limit(origin)
         return entry is None or entry.permits(url)
 
     def _listed(self, after: After) -> tuple[str, ...]:
@@ -240,7 +251,7 @@ class ConnectedBrowser:
         )
 
     async def _limit_warning(self, url: str) -> str | None:
-        entry = limit_for(self.gate.settings.connected_read_limits, normalize_origin(url))
+        entry = self.gate.settings.connected_limit(normalize_origin(url))
         if entry is None:
             return None
         try:
@@ -261,7 +272,16 @@ class ConnectedBrowser:
         """One read; an automatic one (`after` a login wall or a visitor check) stays on an
         origin of that list and counts against the origin's hourly ceiling."""
         try:
-            url = normalize_connected_url(url)
+            normalized = normalize_connected_url(url)
+            entry = self.gate.settings.connected_limit(normalize_origin(normalized))
+            if isinstance(entry, ConnectedProductPages):
+                # Only explicit requests rewrite a link. Redirects and automatic reads
+                # must qualify exactly as presented, before opening a tab.
+                target = entry.target(url)
+                if target is None or (automatic and target != url):
+                    return _failure(url, "URL is outside the connected product rule", "blocked")
+                normalized = target
+            url = normalized
         except ValueError:
             return _failure(url, "Connected browser requires an absolute HTTP(S) URL")
         if refused := await self._preflight(url, options, automatic, after):
