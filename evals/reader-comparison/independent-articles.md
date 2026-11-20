@@ -1,10 +1,11 @@
 # Independent article extraction benchmark
 
-Removing repeated gallery captions and reprinted suggestions raised precision from **79.20% to 80.06%** and F1 from **87.79% to 88.31%** across the 181 archived articles. Eight pages gained precision. Every page kept its previous recall, and the complete GiveWell and MacRumors discussions were byte-identical.
+Removing what follows an article's named body, leaving out image lines that repeat nearby text, and reading both of two separate main regions raised precision from **80.06% to 82.36%**, recall from 98.46% to 99.07% and F1 from **88.31% to 89.95%** across the 181 archived articles. Eighty pages gained precision; no page lost precision or recall. MacRumors' article and reader thread matched the previous Markdown byte for byte. GiveWell's two pages lost only their "Previous Post" and "Next Post" links; both discussions were byte-identical.
 
 | Extractor | F1 | Precision | Recall | Exact article match |
 | --- | ---: | ---: | ---: | ---: |
-| Hearth, gallery captions and suggested posts (`2a60dc2`) | **88.31%** | **80.06%** | **98.46%** | 1.66% |
+| Hearth, article tail, repeated image lines, separate main regions (`9b6aa34`) | **89.95%** | **82.36%** | **99.07%** | 1.66% |
+| Hearth, gallery captions and suggested posts (`2a60dc2`) | 88.31% | 80.06% | 98.46% | 1.66% |
 | Hearth, page title protection (`5dd0579`) | 87.79% | 79.20% | 98.46% | 1.66% |
 | Hearth, publisher controls (`380b9b5`) | 87.78% | 79.19% | 98.46% | 1.66% |
 | Hearth, story-list and SVG fixes (`a6b1274`) | 87.03% | 77.98% | 98.46% | 1.66% |
@@ -20,6 +21,83 @@ Hearth's separate offline regression suite gave the same scores on all 129 cases
 The benchmark publisher supplied the saved HTML, reference article bodies, rival predictions and scoring code. We generated Hearth's predictions from all 181 HTML files with Chrome for Testing 156.0.8078.4. The browser had JavaScript and networking disabled. Each page had its own context with a 1280×900 viewport. The archive supplied inline styles only. Hearth's production snapshot and extraction functions generated Markdown. We kept link labels and removed their destinations for comparison with plain article text. All 181 outputs were nonempty. The publisher's original scorer re-scored every system, including Hearth. No live site, login, search, or acquisition latency is measured here. [Pinned dataset and published outputs](https://github.com/scrapinghub/article-extraction-benchmark/tree/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010)
 
 The scorer matches ordered four-word sequences and averages precision and recall across documents, then computes their harmonic mean for F1. Precision measures how much of the returned text belongs to the reference. Recall measures how much of the reference survives. Exact match requires the whole token sequence to agree. This makes extra sentences count even when nobody chose them as boilerplate markers in Hearth's own regression suite. The independent corpus evaluates article bodies only. Engineering docs, forum comments, code blocks and PDF layout have separate requirements. [Scorer](https://github.com/scrapinghub/article-extraction-benchmark/blob/4a3bc979f76c0df73cb95fe272e2fc1b96f9f010/evaluate.py)
+
+## Where the extra text was, and what `9b6aa34` removed
+
+Before this round the 181 pages were split once, by SHA-256 of the item ID: the first 121 in that order are the development pages, the last 60 are held out. Only development pages were read and debugged. The held-out pages were scored once, for the table below. The comparison is with `4b5833d` on `main`, whose 181 predictions are byte-identical to the `2a60dc2` export.
+
+| Pages | Precision before → after | Recall before → after | F1 before → after |
+| --- | ---: | ---: | ---: |
+| Development, 121 | 80.08% → 83.05% | 98.13% → 99.04% | 88.19% → 90.35% |
+| Held out, 60 | 80.02% → 80.97% | 99.13% → 99.13% | 88.55% → 89.13% |
+| All 181 | 80.06% → 82.36% | 98.46% → 99.07% | 88.31% → 89.95% |
+
+The held-out pages gained a third of what the development pages gained. The changes are cumulative in this table:
+
+| Change | Development precision | Held-out precision | Pages changed, development / held out |
+| --- | ---: | ---: | ---: |
+| Before | 80.08% | 80.02% | |
+| Remove what follows the named article body | 82.30% | 80.61% | 43 / 16 |
+| Leave out image lines that repeat nearby text | 82.79% | 80.97% | 22 / 9 |
+| Read both of two separate main regions | 83.05% | 80.97% | 1 / 0 |
+
+The body rule applies on 71 of the 121 development pages and 30 of the 60 held-out pages. It removed 2,789 words from the development pages and 438 from the held-out pages: the held-out pages carry less text after their bodies. The separate-regions fix concerns one development page, digg.com, which had returned a story feed and none of the article (0% precision and recall, now 32% and 100%). No held-out page has two main regions.
+
+### What the extra text was
+
+For each development page, the words Hearth returned outside the matched four-word sequences were traced to the element they came from and grouped by kind. The grouping uses each element's tag, class, ID, role and `itemprop`, and its position before, inside or after the matched text. Then 191 groups on 74 pages were corrected by hand after reading every group of eight or more words on the first 43 pages and ten or more on the rest. Shorter groups keep their automatic label. Shares are of all 18,273 extra words and 19,234 unmatched four-word sequences. "Precision if removed" re-scores each development page without that kind's words.
+
+| Kind | Pages | Extra words | Unmatched sequences | Precision if removed | Removed by `9b6aa34` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wrong region read (digg.com returned its feed, not the story) | 1 | 14.8% | 14.0% | 80.08% | 0 words, story now read |
+| Related and recommended stories, next and previous links | 56 | 13.6% | 12.9% | 82.26% | 997 of 2,479 |
+| Reader comments and comment forms, kept | 27 | 12.5% | 11.8% | 81.26% | 0 of 2,285 |
+| Image captions and credits, kept | 64 | 9.7% | 10.0% | 81.68% | 44 of 1,770 |
+| Image descriptions (`[Image: alt]`) | 69 | 8.5% | 8.7% | 81.52% | 485 of 1,555 |
+| Unlabelled (short fragments, sidebar widgets, polls) | 87 | 7.6% | 8.0% | 81.60% | 310 of 1,393 |
+| Dates, bylines, credit lines, kept | 86 | 4.8% | 4.6% | 81.15% | 78 of 869 |
+| Newsletter, subscription, app and tip prompts | 35 | 4.7% | 4.5% | 80.86% | 259 of 856 |
+| Author boxes (with some bylines labelled by class) | 62 | 4.7% | 4.4% | 80.76% | 268 of 850 |
+| Headline, kept | 91 | 4.5% | 4.3% | 81.22% | 19 of 825 |
+| Site footer | 17 | 3.5% | 3.2% | 80.73% | 504 of 634 |
+| Seams of one to three words inside the article | 45 | 1.3% | 2.8% | 80.39% | 0 of 242 |
+| Publisher "about" text and staff lists | 3 | 2.1% | 2.0% | 80.50% | 0 of 388 |
+| Tags, topics and categories | 51 | 1.8% | 1.8% | 80.52% | 114 of 329 |
+| Share, follow and print controls | 32 | 1.8% | 1.7% | 80.38% | 70 of 322 |
+| Standfirst or summary, kept | 15 | 1.4% | 1.3% | 80.41% | 0 of 247 |
+| Article text the reference omits (quoted statements) | 6 | 1.0% | 1.1% | 80.24% | 0 of 187 |
+| Menus, breadcrumbs, language lists | 19 | 1.0% | 1.0% | 80.24% | 1 of 184 |
+| Cookie, copyright and legal notices | 4 | 0.5% | 0.5% | 80.14% | 9 of 91 |
+| Ads and sponsored links | 5 | 0.4% | 0.4% | 80.14% | 15 of 68 |
+
+Removing every kind perfectly would reach 98.28% precision on the development pages. Keeping reader comments, the ceiling is 96.58%. Keeping everything Hearth keeps on purpose — comments, headline, captions, image descriptions, dates and bylines, standfirsts and other article text — the ceiling is 88.25%. Of the 19.9 missing points, then, about 8.2 are boilerplate, about 10 are text Hearth returns on purpose (1.7 of them comments), and 1.7 remain even with all extra text removed, mostly the digg.com page whose story was missing. This round gained 2.2 points from the text after named bodies, 0.5 from repeated image lines (counted as kept in the ceiling above) and 0.3 from the digg.com fix. The rest of the boilerplate is spread thinly: related-link lists inside the named body (kept on purpose by the story-list rule), story cards above the headline, promotions inside the text, author bios on pages that name no body, and press-release "about" paragraphs. About 300 extra words on 17 development pages sit in elements that a site's stylesheet hides (`d-none`, print-only headers, closed popovers). The archive serves no external stylesheets, so a live read would not return them.
+
+### The three changes
+
+- **After the named body.** A page that declares itself an article and names the container of its text (`itemprop="articleBody"`, `post-content`, `article-body`) has said where the article ends. On the development pages no reference text lay after that container. Hearth now removes what follows it: related stories, author boxes, tags, share rows, sign-up prompts and site footers. It keeps comments, notes and references, code, frames, the page's title and a paywall prompt. The named containers must hold two thirds of the page's running text. Snopes names an empty ad slot `post-body` between its paragraphs, and that slot says nothing about where the story ends.
+- **Repeated image lines.** Without `images=true` an image becomes one `[Image: alt]` line. When the same words are within 150 words of the image, or an earlier image said them, the line is left out: a caption that repeats the alt, a lead photo whose alt is the headline, a car photo repeated five times. A linked image keeps its line, because the link leads to the picture.
+- **Two separate main regions.** digg.com set `role=main` on its story and on the feed below it. The feed held 72% of the text and was read alone. When two main regions sit side by side, neither is taken as the main content, and both are read.
+
+Hearth's offline suite of 129 cases kept every passage and structure check. The two cases that fail on `main`, a timeout on Blind and missing passages on TechCrunch, became one: the TechCrunch capture holds the Kubernetes story and the next infinite-scroll story, each in its own main region, and both are now read. Fourteen Markdown outputs changed; the list is below. GiveWell's pages lost their "Previous Post" and "Next Post" links, and their discussions and MacRumors' whole page were byte-identical.
+
+| Case | Words before → after | What left |
+| --- | ---: | --- |
+| `article-cloudflare-pingora` | 2,314 → 2,275 | Tag row, social links and the subscription form after the post; an image line repeating the title |
+| `article-devto-eventloop` | 1,204 → 1,147 | An advertisement after the post |
+| `article-joel-test` | 3,666 → 3,606 | "About the author" bio after the article |
+| `article-medium-airbnb` | 3,495 → 3,457 | Medium's banner, publication header, footer tags and site links (two separate main regions) |
+| `article-uber-schemaless` | 3,048 → 3,005 | Four image lines repeating the author's name and figure captions |
+| `i18n-ru-habr-gc` | 2,686 → 2,523 | Habr's salary promotion after the post; image lines repeating their captions |
+| `math-ar5iv-attention` | 6,229 → 6,221 | Two repeats of the image line "Refer to caption" |
+| `news-apnews-webb` | 2,618 → 2,020 | Nine image lines whose descriptions repeat the photo captions below them |
+| `news-ars-buffer-overflow` | 8,420 → 8,410 | Listing-image credit and previous/next story links |
+| `news-bbc-alphago` | 976 → 974 | One image line repeating its caption |
+| `news-guardian-alphago` | 624 → 588 | "Explore more on these topics", the empty "Most viewed" list, an image line repeating its caption |
+| `news-npr-alphago` | 642 → 602 | NPR's notice about payments for coverage, topic tags |
+| `news-techcrunch-k8s` | 1,988 → 3,120 | Now reads the Kubernetes story; lost topics, the affiliate notice, an author bio and an ad image line |
+| `[private text removed]` | 2,191 → 2,185 | One image line repeating the heading beside it |
+
+Tried and not kept: leaving out an image line whose words appear anywhere on the page caught 0.1 points more on the development pages, but it also dropped linked images with their links (Wikipedia's figure links to their File: pages in `math-wiki-fourier`, flag links to countries in `long-wiki-ww2`). The first version of the body rule removed Substack's "Continue reading this post for free" paywall prompt after the post (`article-bytebytego-caching`), which tells a reader the text stops short; paywall blocks are now kept. Treating a single `<article>` element as the body was measured and not built: on the development pages with one `<article>`, 1,429 of the 1,857 extra words after it were reader comments.
 
 ## Gallery captions, suggested posts and comments
 
@@ -73,7 +151,7 @@ The new pass matches the publisher’s Open Graph title to a visible headline an
 
 ## Reproduce
 
-Run the commands below from a Hearth checkout at `2a60dc2` with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
+Run the commands below from a Hearth checkout at `9b6aa34` with its development dependencies installed. For the recorded browser version, pass its executable path to the exporter with `--chrome`. The default uses Playwright's installed Chromium. The final command runs the publisher's scorer. Keep the predictions outside Hearth's repository because they contain third-party article text.
 
 ```sh
 dataset="$HOME/.hearth/evals/reader-comparison/scrapinghub-articles-4a3bc97"
@@ -85,6 +163,12 @@ uv run python evals/tools/article_benchmark.py "$dataset" \
 (cd "$dataset" && python3 evaluate.py --n-bootstrap 100)
 ```
 
+The development and held-out pages of the `9b6aa34` round are the first 121 and the last 60 item IDs when sorted by the SHA-256 of the ID:
+
+```sh
+python3 -c 'import hashlib, json, sys; ids = sorted(json.load(open(sys.argv[1])), key=lambda i: hashlib.sha256(i.encode()).hexdigest()); print(json.dumps({"dev": ids[:121], "held": ids[121:]}))' "$dataset/ground-truth.json"
+```
+
 The original Hearth baseline used engine commit `50087cd`. Two complete offline runs produced byte-identical predictions on all 181 articles. The baseline export with version label `50087cd` had SHA-256 `4c1744b96a87c35b61ba0379bf46d480912043e3974d012fdc9952b366a259f9`.
 
 The export for merged Hearth commit `a6b1274` contained 181 nonempty predictions and had SHA-256 `64762662114a95300cb38115dcad94edcff2810d84714a4cb6f8b2afa5a3cb3f`.
@@ -92,6 +176,8 @@ The export for merged Hearth commit `a6b1274` contained 181 nonempty predictions
 The export for `380b9b5` contained 181 nonempty predictions and had SHA-256 `40539b95e7e54c41874ae5c7f85577efe6e5ca11cddfc5cfba7794fe140cbf24`.
 
 The paired exports for `5dd0579` and `2a60dc2` each contained 181 nonempty predictions. Their SHA-256 digests were `93e213f1356dc55d3d502d0d84304cb0cecb83dece54c7c5f3dd61796739734c` and `6c58abc0521c3fffc1e75454622d4f9cb3b267c8132a22f67c694701f34efaec`, respectively.
+
+Chrome for Testing 156 was no longer installed for the `9b6aa34` round, so both of its exports used Playwright's headless shell, Chromium 151.0.7922.34. The `4b5833d` export on that browser matched the `2a60dc2` predictions on all 181 articles. The `9b6aa34` export contained 181 nonempty predictions and had SHA-256 `f5d7b89744a8843e9d8c79e4ae1011cda86e24e36044db4602bd1a3ea3ec2dd9`. The publisher's scorer gave 0.899 ± 0.007 F1, 0.824 ± 0.011 precision and 0.991 ± 0.001 recall with 100 bootstrap samples.
 
 ## SVG change in isolation
 
