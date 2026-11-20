@@ -175,7 +175,9 @@ def _job_path(job_id: str) -> str:
 
 
 async def _request_once(method: str, endpoint: str, body: Frozen | None) -> object:
-    async with ServiceClient() as client:
+    client = ServiceClient()
+    # request() verifies the daemon on every attempt. A one-shot CLI needs no earlier probe.
+    async with client._http:
         return await client.request(method, endpoint, body)
 
 

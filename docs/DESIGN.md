@@ -2445,6 +2445,12 @@ note = "Use the dedicated tool for this site."
 
 ## 8. Interfaces
 
+A forwarding CLI command opens a Unix-socket client and checks the daemon once on a
+successful request. Each retry checks again and presents the client policy fingerprint.
+Evidence, changes, statistics and library sync load their command-specific implementations
+on demand. A running MCP server pays its Python imports once across calls and checks policy
+when it sends a request.
+
 ### MCP tools
 
 | Tool | Arguments | Returns |
