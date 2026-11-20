@@ -223,6 +223,7 @@ async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIt
         str(extension),
         str(profile),
         origin,
+        sys.executable,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
     )

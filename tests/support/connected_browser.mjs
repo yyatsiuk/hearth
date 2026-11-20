@@ -7,8 +7,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 
-const [extensionDir, profileDir, initialOrigin] = process.argv.slice(2);
+const [extensionDir, profileDir, initialOrigin, python = 'python3'] = process.argv.slice(2);
 const extension = path.resolve(extensionDir);
 const profile = path.resolve(profileDir);
 const origin = new URL(initialOrigin);
@@ -66,6 +67,7 @@ async function cdp(address) {
 }
 
 async function start({relaunch = false} = {}) {
+  const app = await chromeApp();
   await fs.mkdir(profile, {recursive: true});
   // An existing Chrome profile has Local State. Permit only the fixture's pre-staged
   // native host and optional download preferences, before Chrome's first-ever launch.
@@ -74,14 +76,19 @@ async function start({relaunch = false} = {}) {
     assert((await fs.readdir(profile)).every(f => ['Default', 'NativeMessagingHosts'].includes(f)));
     const defaults = await fs.readdir(path.join(profile, 'Default')).catch(() => []);
     assert(defaults.every(f => f === 'Preferences'));
+    // --load-extension registers a fresh command-line install on each launch. Use a
+    // persistent unpacked install so an actual profile restart delivers runtime.onStartup.
+    const setup = fileURLToPath(new URL('./install_fixture_extension.py', import.meta.url));
+    execFileSync(python, [setup, path.join(app, 'Contents/MacOS/Google Chrome for Testing'),
+      profile, extension, id], {timeout: 25000});
   } else {
     // Only the profile this process created and just finished closing can be relaunched.
     await fs.rm(path.join(profile, 'DevToolsActivePort'), {force:true});
   }
-  execFileSync('/usr/bin/open', ['-g', '-n', '-a', await chromeApp(), '--args',
+  execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain', '--load-extension=' + extension]);
+    '--disable-component-update', '--use-mock-keychain']);
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
