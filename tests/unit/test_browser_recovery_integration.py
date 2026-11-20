@@ -2,17 +2,19 @@
 
 import asyncio
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import pytest
 
-from hearth.config import Settings
+from hearth.config import Settings, paths
 from hearth.engine.browser_recovery import controller
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.request_budget import RequestBudget
-from hearth.request_context import request_scope
+from hearth.request_context import glance, live_only, request_scope
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
@@ -85,14 +87,94 @@ async def test_page_index_keeps_wall_and_is_never_reused(monkeypatch, markdown):
     assert not await recovery.can_reuse(junk, options)
 
 
-@pytest.mark.parametrize("job", ["crawl", "batch", "eval"])
-def test_config_does_not_enable_automatic_bulk_retries(job: str) -> None:
-    settings = Settings(browser_recovery={"enabled": True})
+@contextmanager
+def _scope(name: str) -> Iterator[None]:
+    """The request scopes that must never pick recovery up from config."""
+    if name == "glance":  # deep search and evidence reads
+        with glance():
+            yield
+    elif name == "live_only":  # deep search
+        with live_only():
+            yield
+    else:
+        with request_scope(name):
+            yield
+
+
+@pytest.mark.parametrize("stated", [True, None], ids=["enabled-true", "default"])
+@pytest.mark.parametrize("scope", ["crawl", "batch", "eval", "glance", "live_only"])
+def test_config_does_not_enable_automatic_bulk_retries(
+    monkeypatch: pytest.MonkeyPatch, scope: str, stated: bool | None
+) -> None:
+    monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
+    settings = Settings(browser_recovery={} if stated is None else {"enabled": stated})
+    assert settings.browser_recovery.enabled
     recovery = controller.BrowserRecovery(
         settings, PolicyGate(settings, resolver=public_dns), asyncio.Semaphore(2)
     )
-    with request_scope(job):
+    with _scope(scope):
         assert not recovery.enabled(ScrapeOptions())
+        assert recovery.options(ScrapeOptions()).browser_recovery is False
+
+
+class _Walled(Engine):
+    async def _ladder(self, *args, **kwargs):
+        return ScrapeResult(wall())
+
+
+def _reading(*args, **kwargs) -> controller.RecoveryRead:
+    text = "This fixture has enough readable text to represent an article. " * 6
+    return controller.RecoveryRead(
+        wall().model_copy(
+            update={"status": "ok", "block": None, "markdown": text, "tier": "browser_recovery"}
+        )
+    )
+
+
+async def _scrape_wall(
+    monkeypatch: pytest.MonkeyPatch, options: ScrapeOptions
+) -> tuple[Document, list[str]]:
+    calls: list[str] = []
+
+    async def read(url, **kwargs):
+        calls.append(url)
+        return _reading()
+
+    monkeypatch.setattr(controller, "read_with_artifact", read)
+    settings = Settings()
+    async with _Walled(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
+        return await engine.scrape(URL, options), calls
+
+
+async def test_a_normal_scrape_retries_a_bot_check_by_default(monkeypatch):
+    monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
+    document, calls = await _scrape_wall(monkeypatch, ScrapeOptions(fresh=True))
+    assert calls == [URL]
+    assert document.ok and document.tier == "browser_recovery"
+
+
+@pytest.mark.parametrize(
+    ("config", "environment", "option"),
+    [
+        ("", None, False),
+        ("[browser_recovery]\nenabled = false\n", None, None),
+        ("", "false", None),
+    ],
+    ids=["off-for-the-call", "off-in-config", "off-in-environment"],
+)
+async def test_recovery_turned_off_keeps_the_wall(monkeypatch, config, environment, option):
+    (paths().home / "config.toml").write_text(config)
+    if environment is None:
+        monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("HEARTH_BROWSER_RECOVERY__ENABLED", environment)
+    document, calls = await _scrape_wall(
+        monkeypatch, ScrapeOptions(fresh=True, browser_recovery=option)
+    )
+    assert calls == []
+    assert document.status == "blocked" and document.block is not None
+    assert document.block.kind == "cloudflare_challenge"
+    assert "browser_recovery_failed" not in document.diagnostics.warnings
 
 
 async def test_browser_recovery_precedes_copy_and_thin_can_fall_through(
