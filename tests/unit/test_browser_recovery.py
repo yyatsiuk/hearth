@@ -13,6 +13,7 @@ from hearth.engine.router import Engine, ScrapeResult
 from hearth.engine.snapshot import Node, PageSnapshot
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
+from tests.support.shop_page import reading
 from tests.unit.test_fallback_policy import public_dns
 
 URL = "https://example-forum.com/article"
@@ -205,3 +206,32 @@ async def test_skipped_recovery_keeps_original_snapshot():
         )
     assert result.snapshot is snapshot
     assert "browser_recovery_skipped_deadline" in result.document.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [
+        (
+            "<title>Security check</title><p>Complete the security check to continue.</p>",
+            "waf_generic",
+        ),
+        ('<main class="akamai-reference">Access denied. Reference 712.</main>', "akamai"),
+        ("<main>Forbidden</main>", "http_403"),
+    ],
+)
+async def test_terminal_refusal_never_enters_the_optional_queue(monkeypatch, body, kind):
+    blocked = reading(body, status=403)
+    assert blocked.block and blocked.block.kind == kind
+    settings = Settings()
+    recovery = controller.BrowserRecovery(
+        settings, PolicyGate(settings, resolver=public_dns), asyncio.Semaphore(1)
+    )
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("A terminal refusal must finish before the optional browser stage")
+
+    monkeypatch.setattr(controller, "read_with_artifact", unexpected)
+    assert (
+        await recovery.recover(blocked, ScrapeOptions(browser_recovery=True), time.monotonic() + 75)
+        is None
+    )

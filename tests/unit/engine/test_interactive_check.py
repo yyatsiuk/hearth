@@ -45,7 +45,7 @@ def test_http_rate_limit_with_check_controls_still_means_wait() -> None:
     "body",
     [
         '<h2>Are you a robot?</h2><label>No <input type="checkbox"></label>',
-        '<form><p>Are you a robot?</p><button>Yes</button><button>No</button></form>',
+        "<form><p>Are you a robot?</p><button>Yes</button><button>No</button></form>",
         '<form><p>Are you a robot?</p><label>Yes<input type="radio" name="r"></label>'
         '<label>No<input type="radio" name="r"></label></form>',
     ],
@@ -59,11 +59,11 @@ def test_standalone_robot_question_offers_a_human_next_step(body: str) -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        '<form>Do you want a receipt? <button>Yes</button><button>No</button></form>',
-        '<form>Are you a robot? <label>Describe your project <textarea></textarea></label></form>',
-        '<main><h1>Robotics quiz</h1>Are you a robot? <label>No<input type="checkbox"></label></main>',
+        "<form>Do you want a receipt? <button>Yes</button><button>No</button></form>",
+        "<form>Are you a robot? <label>Describe your project <textarea></textarea></label></form>",
+        '<main><h1>Quiz</h1>Are you a robot? <label>No<input type="checkbox"></label></main>',
         '<article>Are you a robot? <label>No<input type="checkbox"></label></article>',
-        '<p>Are you a robot?</p><p>No</p>',
+        "<p>Are you a robot?</p><p>No</p>",
     ],
 )
 def test_robot_words_or_short_forms_alone_are_readable(body: str) -> None:

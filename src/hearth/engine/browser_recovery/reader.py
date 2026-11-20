@@ -37,6 +37,10 @@ from hearth.request_budget import RequestBudget, current_budget, request_deadlin
 
 log = logging.getLogger(__name__)
 
+# All readable recovery rows in the November 20 study finished within 30.532 s, including
+# the ordinary attempt and cleanup. Stop only on a still-visible, stable HTTP 403 check.
+REPEATED_CHECK_LIMIT_S = 31.0
+
 
 @dataclass(frozen=True)
 class RecoveryRead:
@@ -62,6 +66,17 @@ async def settle_after_navigation(
     page: Page, guard: NetworkGuard, settings: Settings, deadline: float, options: ScrapeOptions
 ) -> SettleResult:
     started = time.monotonic()
+    budget = current_budget.get()
+
+    def stop_on_check() -> bool:
+        return (
+            options.timeout_s is None
+            and guard.response is not None
+            and guard.response[0] == 403
+            and budget is not None
+            and budget.whole_read_active_s >= REPEATED_CHECK_LIMIT_S
+        )
+
     while True:
         response = guard.response
         try:
@@ -71,6 +86,7 @@ async def settle_after_navigation(
                 deadline=request_deadline(deadline),
                 wait_for=options.wait_for,
                 mode=options.mode,
+                stop_on_check=stop_on_check,
             )
             return replace(result, elapsed_ms=int((time.monotonic() - started) * 1000))
         except Error as error:
