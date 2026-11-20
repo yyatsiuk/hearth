@@ -6,7 +6,7 @@ is enabled or proven to improve every site.
 | Feature | Delivery | Evidence and limits |
 |---|---|---|
 | Stop after a rate limit | [PR12](https://github.com/yyatsiuk/hearth/pull/12) | Prevents later paid escalation, including Retry-After: 0. Native HTTP and connected redirects also stop at response headers. |
-| Automatic owned-browser recovery | [PR13](https://github.com/yyatsiuk/hearth/pull/13) | Normal CLI/MCP fallback when enabled. The November 20 study attributed 23 gains to recovery. The shipped setting is off. |
+| Automatic owned-browser recovery | [PR13](https://github.com/yyatsiuk/hearth/pull/13) | Normal CLI/MCP retry after a detected bot check, on by default. The November 20 study attributed 23 gains to recovery. |
 | Reproducible blocked-page benchmark | [PR14](https://github.com/yyatsiuk/hearth/pull/14) | Frozen readers, separate baselines, durable attempts, rate-limit stops and paired scoring. Larger run: 48 hosts, 143 calls. |
 | Recovery cookies retained between runs | [PR15](https://github.com/yyatsiuk/hearth/pull/15) | Dedicated bounded profiles, one writer, expiry/reset and crash recovery. Real-browser tests prove cookie reuse and fresh content; additional live clearance benefit is unmeasured. Fresh remains the default. |
 | Public HTML over identified HTTP | Available via CLI and MCP | [34 live URLs and 181 archived articles](evals/public-html-http.md). Zero verified new blocked-page recoveries. |
@@ -16,8 +16,10 @@ is enabled or proven to improve every site.
 
 ## Use the shipped features
 
-- Automatic fallback: `hearth scrape URL --browser-recovery`, or enable
-  `[browser_recovery] enabled = true`. See [browser recovery](BROWSER_RECOVERY.md).
+- Automatic retry after a bot check: on by default. `--no-browser-recovery` or MCP
+  `browser_recovery=false` turns it off for one read, and
+  `[browser_recovery] enabled = false` for the install. See
+  [browser recovery](BROWSER_RECOVERY.md).
 - Keep recovery cookies: `[browser_recovery] profile = "persistent"`.
   `hearth recovery reset` removes idle kept state.
 - Public HTML over identified HTTP is included in the core install. Use
@@ -79,5 +81,6 @@ a Gutenberg capture is rate-limited. The accepted record was not rewritten.
   real-world cost per recovery for the remaining blocked pages requires
   paired reads with recorded charges. Declared-agent registration and paid-access
   enrollment remain open.
-- The November 20 study obtained held-out confirmation. Recovery remains opt-in.
-  The failed-read latency after the new stop condition has only been measured locally.
+- The November 20 study obtained held-out confirmation, and recovery is now on by
+  default. The failed-read latency after the new stop condition has only been measured
+  locally.

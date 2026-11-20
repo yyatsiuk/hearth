@@ -125,11 +125,13 @@ Passes live in `~/.hearth/passes.json`, readable only by you, and are never show
 refuses logins, sites whose policy says not to retry, and pages with nothing to pass (a
 missing page, an error, a rate limit).
 
-Two more routes exist for blocked pages, both off by default. The
-[browser recovery tier](BROWSER_RECOVERY.md) (`hearth scrape <url> --browser-recovery`)
-retries a detected bot check in a separate owned Chrome with its automation markers turned
-off. The [browser-like HTTP transport](BROWSER_HTTP.md) can retry a typed file URL that met
-a bot wall using curl_cffi; it has no established live-site benefit yet. The
-[48-host recovery comparison](evals/browser-recovery-2026-11-17.md) records the browser
+Two more routes exist for blocked pages. The
+[browser recovery tier](BROWSER_RECOVERY.md), on by default, retries a detected bot check
+once in a separate owned Chrome with its automation markers turned off;
+`hearth scrape <url> --no-browser-recovery` skips it for one read. The
+[browser-like HTTP transport](BROWSER_HTTP.md), off by default, can retry a typed file URL
+that met a bot wall using curl_cffi; it has no established live-site benefit yet. The
+[48-host](evals/browser-recovery-2026-11-17.md) and
+[November 20](evals/browser-recovery-2026-11-20.md) recovery comparisons record the browser
 results and their quality limits, and [delivery status](ACCESS_STATUS.md) lists what has
 shipped and what remains.

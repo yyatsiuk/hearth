@@ -1,8 +1,9 @@
 # Automatic browser recovery
 
-When enabled, a normal scrape retries a detected bot challenge once in an owned
-background Chrome, then continues to open/archived copies and optional paid recovery
-if the page is still blocked. It uses the same CLI, MCP tool and extractor.
+By default, a normal scrape that meets a detected bot challenge retries the page once in
+a separate owned background Chrome that does not announce automation, then continues to
+open/archived copies and optional paid recovery if the page is still blocked. The
+ordinary first read is unchanged. The retry uses the same CLI, MCP tool and extractor.
 
 ```bash
 hearth scrape 'https://example.com/article' --browser-recovery
@@ -12,15 +13,25 @@ hearth scrape 'https://example.com/article' --browser-recovery --timeout 90
 
 MCP `scrape` accepts `browser_recovery=true|false` and `timeout_s`. Omitted recovery
 uses the daemon's `[browser_recovery] enabled` setting, including when an older client
-omits the field. The shipped setting is `false`. With the setting enabled, pass
-`--no-browser-recovery` or MCP `browser_recovery=false` to turn it off for one read.
+omits the field. The shipped setting is `true`. Pass `--no-browser-recovery` or MCP
+`browser_recovery=false` to turn it off for one read, or set `enabled = false` to turn
+it off for the install.
 
 ```toml
 [browser_recovery]
-enabled = false
+enabled = true # false turns the retry off
 timeout_s = 40
 profile = "fresh" # fresh | persistent
 ```
+
+The default was `false` until the November 20 comparison. A session opened before the
+change still runs its old code, and its policy fingerprint must match the updated
+daemon's, so the fingerprint counts an unset `enabled` as the old `false`. Such a session
+keeps working, and the updated daemon retries for it too. As a result the fingerprint
+cannot tell an unset `enabled` from `enabled = false`. The daemon rereads `config.toml`
+before each read, so a change there takes effect. It takes environment variables from
+the process that started it, so `HEARTH_BROWSER_RECOVERY__ENABLED=false` set for one
+agent alone may not reach it; set `enabled = false` in `config.toml`.
 
 The ordinary read starts with 30 seconds. With no explicit caller timeout, recovery
 can extend that budget, up to 120 seconds of active time across all tiers. An explicit
@@ -28,7 +39,10 @@ can extend that budget, up to 120 seconds of active time across all tiers. An ex
 skips when there is insufficient time for the attempt and cleanup. The default recovery
 attempt gets 40 seconds. With no caller timeout the controller asks for 43 remaining
 seconds on a fresh profile or 53 on a kept profile, within the 120-second ceiling. Queue time is
-excluded only for the existing bulk scheduling contract.
+excluded only for the existing bulk scheduling contract. A page that stays blocked can
+therefore take up to about 40 seconds longer to answer than with recovery off. In the
+November 20 comparison, on pages where all three reads failed, the median rose from
+3.1–3.4 s to 5.3–5.5 s and the 90th percentile from 18–19 s to 35–39 s.
 
 By default the new browser has a fresh disposable profile. It removes Chrome's automation flag
 and uses `AutomationControlled` disabling; the ordinary reader still announces
@@ -43,10 +57,14 @@ snapshot. Thin results, readings with fewer than 50 alphabetic text units after 
 targets, and failed attempts retain the original wall. The browser skips explicit
 human-verification forms and firewall reference pages. With the default request timeout,
 a retry still showing a stable HTTP 403 interstitial after 31 active seconds gives up. Cache identity separates
-enabled and disabled reads; cached blocks do not start another browser attempt.
+enabled and disabled reads; cached blocks do not start another browser attempt. An
+ordinary scrape therefore does not reuse a page cached with recovery off: pages cached
+before the default changed, and pages read by batch or `evidence` calls. It reads them
+again; the old entries expire with their usual lifetimes.
 
-Crawls and deep-search glances never use this tier. Config defaults do not enable it
-for batch or eval jobs; those require an explicit per-request selection. Recovery
+Crawls, deep-search glances and `evidence` page reads never use this tier. The default
+does not enable it for batch or eval jobs; those require an explicit per-request
+selection. The pages a search reads for `scrape_top` are ordinary scrapes and use it. Recovery
 shares ordinary browser capacity and starts at most two additional Chrome processes
 concurrently. Fresh profiles are removed when the attempt finishes.
 
@@ -93,7 +111,8 @@ ten-gain threshold was missed, so no held-out confirmation or default-on promoti
 followed. This supersedes the earlier 24-page exploratory panel.
 
 The [November 20 comparison](evals/browser-recovery-2026-11-20.md) met the frozen rule
-on both halves. The audit credited 23 gains on 11 hosts with one kind of check. Both
+on both halves, and the maintainer then made recovery the default. The audit credited
+23 gains on 11 hosts with one kind of check. Both
 ordinary reads of one paper returned an archived PDF. The candidate returned only
 page numbers, which the revised text gate rejects.
 

@@ -105,7 +105,7 @@ extraction offline in seconds.
 
 | Feature | Reason |
 |---|---|
-| CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The project lifted the former policy ban on 2026-11-17. A separately enabled browser-recovery tier now retries bot challenges with Chrome automation markers disabled; it does not click or solve interactive challenges. |
+| CAPTCHA solving, user-agent spoofing, proxy rotation | Not built today. The project lifted the former policy ban on 2026-11-17. A browser-recovery tier, on by default, retries a detected bot challenge once with Chrome automation markers disabled; it does not click or solve interactive challenges. |
 | Automatic login or unrestricted use of a personal session | The operator connects an existing profile and grants exact origins. Ordinary single-page scrapes may retry an application login wall only for origins separately configured for login fallback. |
 | LLM extraction, summaries, screenshots, click/type page actions | The calling agent already does these, with its own browser tools. |
 | Firecrawl-compatible REST API | The agent-facing surface (budgets, paging, file output) is the product; API compatibility would tie it to another product's schema. |
@@ -120,7 +120,7 @@ Each row is a decision with the alternative it beat and the evidence.
 |---|---|---|---|
 | 1 | Python 3.12, `uv`, `src/` layout | Node/TypeScript | Best libraries for the hard parts (Playwright, PDFium bindings). |
 | 2 | One daemon on a Unix socket, thin MCP and CLI clients | An engine inside every MCP process | Several agent sessions run at once. One process shares browser capacity, cache, and pacing across sessions. A Unix socket with mode 0600 cannot be reached from the LAN or from a web page, unlike a localhost port. |
-| 3 | **Real Google Chrome, headed and hidden in the background; ordinary reads announce automation** | Headless Chromium | Measured on 24 protected or JavaScript-heavy pages: headless Chrome was refused on 22; headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true. The separately enabled browser-recovery tier changes automation markers after a challenge; see Browser recovery below. |
+| 3 | **Real Google Chrome, headed and hidden in the background; ordinary reads announce automation** | Headless Chromium | Measured on 24 protected or JavaScript-heavy pages: headless Chrome was refused on 22; headed Chrome read 16. The ordinary reader keeps `navigator.webdriver` true. The browser-recovery tier, on by default, changes automation markers after a challenge; see Browser recovery below. |
 | 4 | Capture a `PageSnapshot` through CDP `DOMSnapshot.captureSnapshot` | Parsing `page.content()` HTML | The snapshot carries layout boxes and computed styles for every rendered node, covers shadow DOM and iframes, and took 42 ms (0.76 MB) on a long docs page. Layout is what separates content from chrome on sites with no semantic class names. |
 | 5 | Own distiller and Markdown emitter over the snapshot tree | trafilatura / readability + a generic HTML-to-Markdown library | Article extractors are precision-first and drop forum comments and reference lists; selector lists (Firecrawl's approach) miss utility-class sites. Owning both steps is what lets the eval drive quality. |
 | 6 | Wait for content quiescence, then one bounded scroll pass | Fixed delays or `networkidle` | A fixed 0.1 s returned 197 of 1,286 words on a forum thread; `networkidle` hung for 45 s on two of twelve pages. Text-length stability adapts: static pages finish in under half a second. Amended 2026-11-18: the 2.5 s allowed for the load event is spent once per read, not again after the scroll pass; a page that never finishes loading paid it twice. Skipping the scroll pass on pages that look static, and ending the load wait when nothing still loading can change the text, were measured and not adopted (section 5, Settle). |
@@ -502,9 +502,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    cannot finish in time is answered with its plain HTTP reading (see HTTP first below).
    A page whose scripts drew an error screen over a 2xx response that holds the page is
    answered with that response, read without a browser (Block detection, below).
-7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
-   is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
-   recovery cannot replace the original wall; rate limits stop escalation.
+7. **Classify and retry.** Thin or blocked results are labelled. A recognized bot
+   challenge gets one owned-browser attempt (browser recovery, on by default). Thin or
+   failed recovery cannot replace the original wall; rate limits stop escalation.
 8. **Copies.** A blocked or gone page is read from an open copy of the same paper or an
    archived copy of the same URL, labelled as such (see Copies). Otherwise the failure
    from step 6 stands.
@@ -945,11 +945,13 @@ full time: there is no early cut-off.
 
 ### Browser recovery
 
-After a detected bot challenge, an explicitly enabled recovery tier retries the original
-URL in a separate owned Chrome process with automation markers disabled. Both CLI
-(`--browser-recovery`) and MCP (`browser_recovery=true`) use this same engine path.
-Configuration defaults off. A thin result or a page-number index retains the original
-wall.
+After a detected bot challenge, the recovery tier retries the original URL once in a
+separate owned Chrome process with automation markers disabled; the ordinary first read
+is unchanged. CLI and MCP scrapes use this same engine path. The maintainer made it the
+default after the November 20 comparison met its rule on both halves
+([study](evals/browser-recovery-2026-11-20.md)). `--no-browser-recovery`, MCP
+`browser_recovery=false` and `[browser_recovery] enabled = false` turn it off. A thin
+result or a page-number index retains the original wall.
 A stable HTTP 403 interstitial still showing after 31 active seconds ends an optional retry
 on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
@@ -957,8 +959,10 @@ provenance in the cache and remains subject to current policy on reuse.
 An omitted scrape timeout starts with 30 seconds and permits bounded extension for
 recovery, up to 120 active seconds in total. An explicit timeout is a hard cap.
 The recovery attempt has its own timeout and reserves time for cleanup. Whole-process
-concurrency is capped at two and also consumes the ordinary browser capacity. Crawl and
-deep-read do not invoke it; batch and eval require an explicit per-request opt-in.
+concurrency is capped at two and also consumes the ordinary browser capacity. Crawls,
+deep-search glances and `evidence` page reads do not invoke it; batch and eval jobs use it
+only when a request selects it (`BrowserRecovery.enabled`). The pages a search reads for
+`scrape_top` are ordinary scrapes and get the retry.
 See [BROWSER_RECOVERY.md](BROWSER_RECOVERY.md) for the guards, configuration and measured
 limitations. Open and archived copies follow this tier, then optional paid fallback.
 
@@ -2321,8 +2325,13 @@ lives as long as its session) computes the hash with the code it was started wit
 settings field added to a hashed section later is left out of the hash while it holds its
 default (`_LATER_FIELDS` in `config.py`, guarded by a test). Without that, an update makes
 every running client take the daemon for a foreign one and stop it on each call, which took
-a working install down on 2026-11-18. Health also retains loaded file paths,
-absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
+a working install down on 2026-11-18. For the same reason a field whose default changed is
+hashed as its old default while nothing sets it (`_LEGACY_DEFAULTS`):
+`[browser_recovery] enabled` is true by default and hashes as the earlier `false` when
+unset. An unset `enabled` and `enabled = false` therefore share a hash; a changed config
+file reaches the daemon at its next admission, but a value set only in one process's
+environment does not reach a daemon another process started. Health also retains loaded
+file paths, absence, sizes, mtimes and content hashes. A source-identity change still replaces the daemon
 so it watches the client's files for later edits, even when their current rules are equal.
 A daemon that takes longer than a second to answer health is busy, not gone: the client
 keeps asking for up to 12 s (29 late answers in one hour of heavy use on 2026-11-18, the
@@ -2395,7 +2404,7 @@ note = "Use the dedicated tool for this site."
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` and `browser_http` override their off-by-default browser recovery and HTTP reading settings; `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits configured login fallback and `browser="public"` disables it; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |

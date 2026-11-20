@@ -256,11 +256,15 @@ uv run python evals/tools/search_eval.py --backend hearth
 - **No Google results.** Google refuses automated searches and its search API is closed to
   new customers, so search uses five other engines.
 - **Bot-protected sites.** The ordinary reader announces itself as automated, and some
-  sites refuse it. A [recovery browser](docs/BROWSER_RECOVERY.md) that does not announce
-  automation retries a detected bot check; it is off by default (`--browser-recovery` turns
-  it on for one read). The larger study attributed 23 gains to recovery on 11 hosts.
-  On failures, the 90th percentile rose from 18–19 s to 35–39 s. The reader now gives
-  up earlier on a repeated 403 check. [Study results](docs/evals/browser-recovery-2026-11-20.md)
+  sites refuse it. When it meets a detected bot check, hearth retries the page once in a
+  separate Chrome that does not announce automation, the
+  [recovery browser](docs/BROWSER_RECOVERY.md); the ordinary first read is unchanged. In
+  the larger study the retry recovered 23 pages on 11 hosts, all behind one kind of check
+  (Cloudflare's), and pages that stayed blocked failed more slowly: the 90th percentile
+  rose from 18–19 s to 35–39 s. The reader now gives up earlier on a repeated
+  403 check. `--no-browser-recovery` (MCP `browser_recovery=false`) turns the retry off
+  for one read, and `[browser_recovery] enabled = false` turns it off for the install.
+  [Study results](docs/evals/browser-recovery-2026-11-20.md)
 - **macOS only.** See [other platforms](#other-platforms).
 
 ## How it works
@@ -274,10 +278,10 @@ uv run python evals/tools/search_eval.py --backend hearth
   socket with mode 0600, so neither the network nor a web page can reach it, and it exits
   after 30 idle minutes.
 - **Real Chrome.** Pages render in Google Chrome running hidden in the background, and the
-  ordinary reader keeps Chrome's automation flag on. An opt-in
-  [recovery tier](docs/BROWSER_RECOVERY.md), off by default, retries a detected bot check
-  once in a separate browser with the automation markers turned off. Use
-  `--no-browser-recovery` to disable a configured retry for a single read.
+  ordinary reader keeps Chrome's automation flag on. After a detected bot check, the
+  [recovery tier](docs/BROWSER_RECOVERY.md) retries the page once in a separate browser
+  with the automation markers turned off. `--no-browser-recovery` skips it for a single
+  read.
 - **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
   applies: the cache, the video reader, a site's API, a direct read for files, then the
   browser tier, which asks a host over plain HTTP first once its pages have read the same
@@ -355,6 +359,9 @@ has not been tested end to end. Windows is not supported: the daemon uses Unix s
   General search needs at least two working engines; hearth enables five.
 - **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
   it to pass the check for the live page. A bare 403 can also mean the site refused access.
+  After a detected bot check hearth has already retried once in its recovery browser,
+  which can add up to about 40 seconds before a blocked reply; `--no-browser-recovery`
+  or `[browser_recovery] enabled = false` turns that retry off.
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper; the note gives the capture
   date for an archive. Archived product prices and availability carry that date. When

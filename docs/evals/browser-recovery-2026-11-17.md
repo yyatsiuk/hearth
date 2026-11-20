@@ -5,8 +5,10 @@ Measured 2026-11-17 (local date), using the normal CLI and daemon at commit
 not a result on the whole corpus or a held-out benchmark. **Five of the 13 wall pages
 blocked in both baselines returned quote-matched text through recovery.** This is an
 observed benefit on that subset, not proof of completeness or a robust statistical gain.
-Recovery remains **off by default**: the declared promotion criterion required ten gains;
-the frozen scorer found six against each baseline. No holdout was consumed after that miss.
+Recovery stayed **off by default** after this comparison: the declared promotion criterion
+required ten gains; the frozen scorer found six against each baseline. No holdout was
+consumed after that miss. The [November 20 comparison](browser-recovery-2026-11-20.md)
+later met the rule, and recovery became the default.
 
 ## Before and after
 
