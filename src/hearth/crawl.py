@@ -10,7 +10,13 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from hearth.config import Settings
-from hearth.crawl_walk import page_filename, publish_index, route_failure, store_page, walk_level
+from hearth.crawl_walk import (
+    page_filename,
+    publish_index,
+    route_failure,
+    store_unique,
+    walk_level,
+)
 from hearth.daemon.documents import scrape_page
 from hearth.daemon.robots import RobotsPolicy, parse_robots
 from hearth.engine.router import Engine
@@ -21,8 +27,17 @@ from hearth.ports import ScrapeEngine
 from hearth.request_context import request_scope
 from hearth.site_map import map_site
 from hearth.site_reader import SiteReader, normal_links, same_site
+from hearth.sitemaps import start_scope, under
 
-__all__ = ["CrawlContext", "SiteReader", "crawl_site", "map_site", "page_filename", "same_site"]
+__all__ = [
+    "CrawlContext",
+    "CrawlScope",
+    "SiteReader",
+    "crawl_site",
+    "map_site",
+    "page_filename",
+    "same_site",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +68,20 @@ async def _robots(reader: SiteReader, url: str) -> RobotsPolicy:
 
 
 @dataclass(frozen=True)
+class CrawlScope:
+    """The folder a crawl kept to ("" when include globs chose the pages) and how many
+    distinct same-site links it saw outside it and did not follow."""
+
+    folder: str
+    outside: int = 0
+
+
+@dataclass(frozen=True)
 class CrawlContext:
     reader: SiteReader | None = None
     roots: tuple[Path, ...] | None = None
     progress: Callable[[CrawlResult], None] | None = None
+    scope_seen: Callable[[CrawlScope], None] | None = None
     job_id: str = ""
     overwrite: bool = False
     workers: int = 8
@@ -66,13 +91,19 @@ class CrawlContext:
             raise ValueError("crawl workers must be positive")
 
 
-def _included(url: str, root: str, options: CrawlOptions) -> bool:
+def _excluded(url: str, options: CrawlOptions) -> bool:
     path = urlsplit(url).path
-    return not any(fnmatchcase(path, glob) for glob in options.exclude) and (
-        url == root
-        or not options.include
-        or any(fnmatchcase(path, glob) for glob in options.include)
-    )
+    return any(fnmatchcase(path, glob) for glob in options.exclude)
+
+
+def _in_scope(url: str, root: str, options: CrawlOptions, folder: str) -> bool:
+    """Include globs when given; else the start URL's folder (`sitemaps.start_scope`)."""
+    if url == root:
+        return True
+    if options.include:
+        path = urlsplit(url).path
+        return any(fnmatchcase(path, glob) for glob in options.include)
+    return under(url, folder)
 
 
 async def crawl_site(
@@ -119,7 +150,7 @@ async def _start_walk(
     robots: RobotsPolicy | None,
 ) -> tuple[CrawlResult, Document | None, RobotsPolicy | None]:
     if not robots or not robots.error:
-        if not _included(initial.root, initial.root, options) or (
+        if _excluded(initial.root, options) or (
             robots and not robots.can_fetch("hearth", initial.root)
         ):
             return initial.model_copy(update={"done": True}), None, robots
@@ -153,7 +184,12 @@ async def _walk(
     if document is None:
         return initial
     seen.add(initial.root)
-    page = await store_page(document, root_url, 1, initial, roots, overwrite=context.overwrite)
+    # An empty include keeps the crawl in the start URL's folder; "/*" asks for the site.
+    folder = "" if options.include else start_scope(root_url, initial.root)
+    outside = 0
+    page, written, _ = await store_unique(
+        document, root_url, 1, initial, roots, {}, overwrite=context.overwrite
+    )
     result = initial.model_copy(update={"pages": (page,), "failure": route_failure((document,))})
     documents: tuple[Document, ...] = (document,)
     for depth in range(options.max_depth + 1):
@@ -162,16 +198,23 @@ async def _walk(
             for parent in documents:
                 links = parent.links if parent.ok else ()
                 for link in await asyncio.to_thread(normal_links, initial.root, links):
-                    if link not in seen and len(seen) < 50_000:
-                        seen.add(link)
-                        if _included(link, initial.root, options) and (
-                            not robots or robots.can_fetch("hearth", link)
-                        ):
-                            frontier.append(link)
+                    if link in seen or len(seen) >= 50_000:
+                        continue
+                    seen.add(link)
+                    if _excluded(link, options):
+                        continue
+                    if not _in_scope(link, initial.root, options, folder):
+                        outside += 1
+                    elif not robots or robots.can_fetch("hearth", link):
+                        frontier.append(link)
         frontier = frontier[: options.limit - len(result.pages)]
         result = result.model_copy(update={"queued": len(frontier)})
+        if context.scope_seen:
+            context.scope_seen(CrawlScope(folder, outside))
         await publish_index(result, roots, context.progress)
         if not frontier:
             break
-        result, documents = await walk_level(engine, result, frontier, context, roots)
+        result, documents, written = await walk_level(
+            engine, result, frontier, context, roots, written
+        )
     return result.model_copy(update={"queued": 0, "done": True})
