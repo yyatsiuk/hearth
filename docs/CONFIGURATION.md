@@ -70,6 +70,12 @@ tools = "all"                # all | small (evidence, scrape, changes, search); 
 allow_mcp = false            # permit signed-in reads through MCP
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
 
+# Optional limits on an existing connected site grant, one table per exact origin.
+# [[connected_read_limits]]
+# origin = "https://shop.example.com"
+# path_prefixes = ["/products"]
+# automatic_reads_per_hour = 4
+
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
 
@@ -547,7 +553,11 @@ mode 0600. `hearth stats --days 7` summarises them.
 MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
 The extension must be installed and granted each exact origin by the browser's user.
 Signed-in reads bypass the page cache. Add an exact origin to
-`login_fallback_origins` to allow one signed-in retry after its public login wall. Host `deny` and
+`login_fallback_origins` to allow one signed-in retry after its public login wall.
+A visitor check does not trigger a signed-in retry. For shops, add a
+`[[connected_read_limits]]` table with product path prefixes. Omitting `path_prefixes`
+allows the whole origin. The cap defaults to four automatic attempts per listed origin
+per rolling hour. Path limits also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See
 [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md) for setup, scope and known limitations.

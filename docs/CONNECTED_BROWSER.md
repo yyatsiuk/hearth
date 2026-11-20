@@ -10,6 +10,32 @@ Installations start disconnected. By default, reads through a profile require an
 the person using the browser chooses each exact site origin and clicks Connect. A site
 may still present a login or human-verification challenge. Hearth does not click it.
 
+## What you will see
+
+Hearth adds one background tab to your Chrome window and closes it when the read
+finishes. In ten reads of the same local JavaScript article on macOS, Chrome for Testing
+159.0.8154.6 held the tab for a median of **600 ms** (594–641 ms). All ten tabs opened
+inactive. Chrome reported zero window focus changes, and the fixture app stayed
+in the background in all 245 samples. A slow site can keep the tab open longer.
+
+Chrome can show **“Hearth connected reader” started debugging this browser**, with a
+Cancel button. We measured two disposable windows against the same local fixture.
+
+- In the Chrome 159 background window, Chrome created the banner within 38 ms of the
+  tab opening. Its native UI marked the banner invisible in every sample, the active
+  page kept its height, and Chrome removed the banner 4.95–5.03 seconds after tab closure.
+- In a Chrome for Testing 148.0.7778.96 window that was already frontmost before the
+  read, the banner became visible within 72 ms. It reduced the page height by 56 pixels
+  and disappeared 5.10–5.17 seconds after tab closure. The median tab lifetime over ten
+  reads was 603 ms. The selected tab, window focus and app activation stayed the same.
+
+The site receives each visit as you. A shop can record it in your account's browsing
+history, update recommendations, or mark something as read. Hearth allows one connected
+read at a time. The connection lapses after 15 idle minutes. Only an explicit connected
+read renews that timer. To stop now, click **Disconnect** in the extension or run
+`hearth browser disconnect`. To remove the connection permanently, run
+`hearth browser uninstall` and remove the extension from Chrome.
+
 ## Automatic fallback for a signed-in application
 
 After installing the extension, add the application origin to your Hearth configuration
@@ -27,9 +53,10 @@ password field, or an HTTP 200 login page with a password field, permits one rea
 URL with the granted session. An HTTP 200 email-code login also qualifies when it has a
 recognized English sign-in title and a visible same-origin POST form containing an email
 field and a submit button such as “Request Code”. Hearth opens the requested page using the existing session.
-The form stays untouched. Only list applications where a caller may open any path
-using your session. Origin entries include scheme and non-default port, with no path,
-wildcard, or trailing slash. The default list is empty.
+The form stays untouched. By default a caller may open any path on a listed application
+using your session. To narrow this, configure a path limit below. Origin entries include
+the scheme and non-default port, with no path, wildcard, or trailing slash. The default
+list is empty.
 
 Fallback document navigations stay on the original origin, even if you granted another
 origin. Rate limits, host policy and `retry_on_block=false` stop automatic reads. The
@@ -37,14 +64,51 @@ connected attempt shares the ordinary scrape's deadline. Successful reads carry 
 `connected_browser` tier and `connected_login_fallback` warning. If the session is
 unavailable or expired the original login result is returned. A rate limit received
 during the connected read is returned to the caller. Automatic reads do not renew the
-profile's idle timer. A failed attempt or less than three seconds remaining adds the
-`connected_login_fallback_unavailable` warning to the public result. HTTP
+profile's idle timer. An unavailable connection, a failed page read or less than three
+seconds remaining adds the `connected_login_fallback_unavailable` warning to the public
+result. A configured hourly ceiling has its own warning. HTTP
 authentication prompts such as Basic or Negotiate are excluded.
 
 Use `--browser public` or MCP `browser="public"` to force a public-only read. Use
 `--browser connected` for an explicitly requested private intranet page when the public
 reader cannot reach its address, or when a login uses an external identity provider.
 Bulk operations, outline and search use the public reader.
+
+## Limit a connected site to product pages
+
+For a shop that also hosts your orders and account settings, restrict the connected
+grant to product paths. Add one entry per exact origin to `config.toml`.
+
+```toml
+[[connected_read_limits]]
+origin = "https://shop.example.com"
+path_prefixes = ["/products"]
+automatic_reads_per_hour = 4
+```
+
+The entry limits an existing grant. The extension still needs that exact site grant
+and a connected profile. Automatic login reads also require a separate entry in
+`login_fallback_origins`. A public visitor check continues through the ordinary
+recovery ladder. If a connected read itself sees a recognized visitor check, Hearth
+returns `blocked` with empty Markdown.
+
+With this entry, both explicit and automatic connected reads may open `/products` and
+`/products/123`. Hearth refuses `/products-old`, `/orders` and `/account`. It checks
+the requested URL before opening a tab, redirects before sending the next document
+request, and the final URL before releasing the capture. A read started on a
+path-limited site must stay on that origin. Path-limited URLs accept literal ASCII path
+segments (letters, digits, dots, hyphens, underscores and tildes). Routes containing
+percent escapes, repeated slashes, query strings or fragments are refused. Omitting
+`path_prefixes` allows every path on that origin, including account and orders pages.
+The limit covers top-level documents. Product-page JavaScript can still fetch and
+display account-specific data as part of that product page.
+
+Each listed origin gets four automatic attempts per rolling hour by default. An attempt
+counts even if the page fails. At the ceiling the public login result carries an hourly
+limit warning. Zero disables automatic attempts for that origin. Explicit reads remain
+subject to the path limit and host pacing and do not consume this allowance. A local
+database stores an origin digest and attempt time, so reconnecting or restarting Hearth
+preserves the count. An empty limits list is the installation default.
 
 ## Setup
 
@@ -63,7 +127,7 @@ Bulk operations, outline and search use the public reader.
 
 Only one profile and one read can be connected to a daemon at a time. Use
 `hearth browser status` to inspect the connection, or `hearth browser disconnect` to stop
-it. Connections expire after 15 minutes without a read; polling does not extend them.
+it. Polling does not extend the connection.
 After expiry or a daemon/browser restart, start Hearth and click Connect again. Running
 the install command again upgrades Hearth-owned files and preserves the extension ID.
 Reload the unpacked extension after an upgrade. `hearth browser uninstall` removes the
