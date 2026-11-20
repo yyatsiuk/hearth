@@ -77,6 +77,7 @@ from hearth.output import (
 )
 from hearth.policy_files import PolicyError
 from hearth.stats import collect_stats, render_stats
+from hearth.tool_sets import ToolSet
 
 app = typer.Typer(
     no_args_is_help=True, help="Read public pages, search, map and crawl through a local daemon."
@@ -651,11 +652,18 @@ def crawl_status(job_id: str) -> None:
 
 
 @app.command()
-def mcp() -> None:
+def mcp(
+    tools: Annotated[
+        ToolSet | None,
+        typer.Option(
+            help="all, or small (evidence, scrape, changes, search); default: the mcp.tools setting"
+        ),
+    ] = None,
+) -> None:
     """Run the stdio MCP server."""
     from hearth.mcp_server import main  # noqa: PLC0415 - keep ordinary CLI startup small
 
-    main()
+    main(tools)
 
 
 @daemon_app.command("start")

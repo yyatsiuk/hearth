@@ -63,6 +63,9 @@ most = 5                     # pages begun early in one call
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
 
+[mcp]
+tools = "all"                # all | small (evidence, scrape, changes, search); see MCP tool sets
+
 [connected_browser]
 allow_mcp = false            # permit signed-in reads through MCP
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
@@ -186,6 +189,25 @@ including IPv4-mapped IPv6. Private, loopback, CGNAT, link-local, unspecified, m
 and reserved addresses are refused unless `allow_private_hosts` is set. Connections are
 pinned to the admitted IPs while keeping the original Host header and TLS identity, so a
 second DNS lookup cannot bypass admission.
+
+## MCP tool sets
+
+`hearth mcp` lists every tool by default. With `[mcp] tools = "small"` it lists only
+`evidence`, `scrape`, `changes` and `search`, the tools agents called when answering
+questions, with their names, arguments, descriptions and behaviour unchanged, and server
+instructions without the lines about the other tools. A call to any other tool then fails as
+a call to an unknown tool does. A session re-reads every tool definition on every turn: with
+all tools the server costs about 5,700 input tokens a turn, with the small set about 3,200
+(measured 2026-11-19). On 107 questions answered by the same agent with each set, the small
+set lost no answer and read about 6,100 fewer input tokens a question (16,843 against
+10,751; [DESIGN.md](DESIGN.md) section 8, Tool sets). Use the small set for an
+agent that only answers questions; crawling, maps, outlines and the docs library need `all`.
+
+To choose per agent configuration instead of per home, pass `hearth mcp --tools small` (or
+`--tools all`) as the server's arguments, or set `HEARTH_MCP__TOOLS=small` in its
+environment; the argument wins over both. An MCP server reads the setting when its session
+starts, so a change applies to sessions started afterwards. The section is outside the policy
+fingerprint and new; a process started before it ignores it.
 
 ## Output files
 

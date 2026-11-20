@@ -1,0 +1,105 @@
+"""The small tool set: off by default and unchanged when off; when on, four tools as they are."""
+
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
+from pydantic import ValidationError
+
+from hearth import mcp_server
+from hearth.config import Settings
+from hearth.tool_schema import lean_schema
+from hearth.tool_sets import ALL_INSTRUCTIONS, SMALL_TOOLS
+
+server = mcp_server.server
+
+
+@pytest.fixture(autouse=True)
+def all_tools_afterwards() -> Iterator[None]:
+    yield
+    server.use_tools("all")
+
+
+async def _listing() -> list[dict[str, object]]:
+    return [tool.model_dump(by_alias=True) for tool in await server.list_tools()]
+
+
+async def _text(name: str, arguments: dict[str, object]) -> str:
+    reply = await server.call_tool(name, arguments)
+    assert isinstance(reply, CallToolResult)
+    return "\n".join(item.text for item in reply.content if item.type == "text")
+
+
+async def test_off_by_default_and_switching_back_lists_every_tool_exactly_as_before() -> None:
+    assert Settings().mcp.tools == "all"
+    before = await _listing()
+    every = [
+        tool.model_copy(update={"input_schema": lean_schema(tool.input_schema)})
+        for tool in await MCPServer.list_tools(server)
+    ]
+    assert before == [tool.model_dump(by_alias=True) for tool in every]
+    assert len(before) == 14
+    assert server.instructions == ALL_INSTRUCTIONS
+
+    server.use_tools("small")
+    server.use_tools("all")
+
+    assert await _listing() == before
+    assert server.instructions == ALL_INSTRUCTIONS
+
+
+async def test_the_small_set_lists_four_tools_with_their_full_set_definitions() -> None:
+    full = {tool["name"]: tool for tool in await _listing()}
+
+    server.use_tools("small")
+    small = await _listing()
+
+    assert {tool["name"] for tool in small} == set(SMALL_TOOLS)
+    assert all(tool == full[tool["name"]] for tool in small)
+    unlisted = set(full) - set(SMALL_TOOLS)
+    named = set(re.findall(r"\b[a-z_]+\b", server.instructions or ""))
+    assert not named & unlisted, named & unlisted
+    assert len(server.instructions or "") < len(ALL_INSTRUCTIONS)
+
+
+async def test_a_call_to_an_unlisted_tool_fails_as_an_unknown_tool_does() -> None:
+    assert "library_list" not in SMALL_TOOLS
+    assert "Library" in await _text("library_list", {})  # works with every tool listed
+
+    server.use_tools("small")
+
+    with pytest.raises(ToolError) as hidden:
+        await server.call_tool("library_list", {})
+    with pytest.raises(ToolError) as unknown:
+        await server.call_tool("no_such_tool", {})
+    assert type(hidden.value) is type(unknown.value)
+    assert str(hidden.value) == str(unknown.value).replace("no_such_tool", "library_list")
+    assert server._tool_input_schema("library_list") is None
+    assert server._tool_input_schema("changes") is not None
+
+
+async def test_a_listed_tool_answers_the_same_in_both_sets() -> None:
+    arguments: dict[str, object] = {"target": "not a target"}
+    full = await _text("changes", arguments)
+
+    server.use_tools("small")
+
+    assert await _text("changes", arguments) == full
+    assert full.startswith("Hearth could not complete this request")
+
+
+def test_the_setting_comes_from_the_environment_or_config_and_stays_out_of_the_fingerprint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('[mcp]\ntools = "small"\n', encoding="utf-8")
+    assert Settings().mcp.tools == "small"
+    monkeypatch.setenv("HEARTH_MCP__TOOLS", "all")
+    assert Settings().mcp.tools == "all"
+    assert Settings(mcp={"tools": "small"}).policy_hash == Settings().policy_hash
+    with pytest.raises(ValidationError):
+        Settings(mcp={"tools": "some"})

@@ -2357,6 +2357,53 @@ instructions for the signed-in browser are in `scrape`'s description only when
 `connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
 and schemas across the fourteen tools (21% less).
 
+**Tool sets.** `[mcp] tools = "small"` (`tool_sets.py`) lists four tools instead of
+fourteen: `evidence`, `scrape`, `changes` and `search`. Agents answering 208 public
+questions on 2026-11-19 called `evidence` 117 times, `scrape` 96, `changes` 29, `search` 6
+and `batch_scrape` once, and none of the other nine. `search` stays although it is rarely
+called: it is the only one of the four that returns URLs rather than passages, the step an
+agent takes when `evidence` misses. `batch_scrape` is left out; its definition costs as much
+as `changes`. The four keep their names, arguments, descriptions and behaviour, so a prompt
+written for the full set still works for them. The server instructions lose the lines about
+tools that are not listed (library, map, crawl, outline, `out_dir`) and the first line
+names only listed tools; nothing is added. A call to an unlisted tool fails exactly as a
+call to an unknown tool does (`Unknown tool: <name>`). The default is `all`, and with it the
+`initialize` and `tools/list` answers are byte for byte those of the build before the switch.
+The setting is a section of its own, outside the policy fingerprint, so a process started
+before it ignores it; `hearth mcp --tools small|all` and `HEARTH_MCP__TOOLS` choose per
+agent configuration, so one agent can have the small set while another keeps all.
+
+What one turn costs, measured 2026-11-19 with the answer harness: the input tokens of a
+question answered without a tool call (Sonnet, Claude Code print mode, the harness's system
+prompt; three runs each, identical) minus the same with no MCP server (919 tokens):
+
+| Server lists | `tools/list` characters | Instructions characters | Tokens a turn |
+|---|---|---|---|
+| All fourteen tools (default) | 11,697 | 920 | 5,731 |
+| The four, full instructions (measured only) | 6,263 | 920 | 3,273 |
+| The four, their own instructions (`small`) | 6,263 | 631 | 3,182 |
+
+Characters are the compact JSON of the `tools` array and the `instructions` string as the
+server sends them. The four descriptions were also searched for sentences that steer an
+agent towards a tool the small set does not list: there are none (the only hits are
+"library" meaning a software package in `changes`), so no description is shortened.
+
+Measured with agents the same day: one run, the same Sonnet agent and system prompt, each
+question asked of both arms in rotating order, each arm with its own fresh home; 107
+questions (20 SimpleQA, 18 latest-version, 24 documentation-site, 25 named-page, 20 news),
+graded with the SimpleQA rubric:
+
+| Arm | Correct | Wrong | None | Mean turns | Mean input tokens | Median / mean s | Cost |
+|---|---|---|---|---|---|---|---|
+| All tools | 105 | 2 | 0 | 2.23 | 16,843 | 7.5 / 9.8 | $1.64 |
+| `small` | 106 | 1 | 0 | 2.19 | 10,751 | 7.7 / 9.3 | $1.50 |
+
+Paired: 105 questions right in both, none right with all tools and lost with the small set,
+one (a SimpleQA question) right only with the small set, one wrong in both. The one-answer
+difference is noise. The small set read 6,092 fewer input tokens a question on average
+(median 5,098; 36% less) and cost 9% less; time did not change (paired median difference
+0.0 s). Neither arm called a tool outside the four.
+
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
 `A > B` breadcrumb, title prefix or fragment) returns one section with its subsections.
