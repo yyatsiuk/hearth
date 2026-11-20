@@ -133,7 +133,9 @@ def _openings(page: Page) -> list[Offer]:
                 score = 3 * _coverage(terms, page.weights)
                 if any(VERSION.fullmatch(h.title.strip()) for h in b.path):
                     score *= 2
-            signal = answer_signal(page.question.asked, page.question.date, b.text)
+            signal = answer_signal(
+                page.question.asked, page.question.date, b.text, page.question.place
+            )
             choices.append(page.offer(Unit((index,)), terms, page.prior * score * signal))
     return choices
 
@@ -170,7 +172,9 @@ def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
         value = _coverage(c.terms, page.weights)
         # Title supplies context without charging each block for restating the subject.
         context = _coverage(sorted(page.subject.difference(c.terms)), page.weights)
-        score = (value + 0.35 * context + 0.38 * c.score) * answer_signal(q.asked, q.date, text)
+        score = (value + 0.35 * context + 0.38 * c.score) * answer_signal(
+            q.asked, q.date, text, q.place
+        )
         score *= 1 + min(0.35, len(quote & _shingles(text)) / 15)
         score *= 1 + 0.6 * math.exp(-c.start / 1800)
         # Prose about a platform is weaker evidence for "--platform" than its literal use.
@@ -224,7 +228,7 @@ def _listing(page: Page, snippet: Ranking, title: Ranking) -> list[Offer]:
     value = _coverage(c.terms, page.weights)
     value += 0.75 * _coverage(sorted(page.subject.difference(c.terms)), page.weights)
     score = (value + 0.38 * c.score) * (1 + 1.1 / (1 + page.number)) * page.standing
-    score *= answer_signal(q.asked, q.date, page.source.snippet)
+    score *= answer_signal(q.asked, q.date, page.source.snippet, q.place)
     # An unread release listing can be newer than the readable release history.
     if q.release and VERSION.search(page.source.snippet) and _CURRENT.search(page.source.snippet):
         score *= 2

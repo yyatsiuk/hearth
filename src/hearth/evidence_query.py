@@ -21,7 +21,9 @@ _DATE_REQUEST = re.compile(
 )
 
 
-def answer_signal(asked: str, wants_date: bool, text: str) -> float:
+def answer_signal(
+    asked: str, wants_date: bool, text: str, place: Callable[[str], bool] | None = None
+) -> float:
     # An engine sometimes quotes the question verbatim with no answer after it.
     visible = words(text)
     _, echo, tail = visible.rpartition(asked) if asked else ("", "", "")
@@ -29,7 +31,42 @@ def answer_signal(asked: str, wants_date: bool, text: str) -> float:
         return 0.15
     if wants_date and _DATE.search(text):
         return 1.5
+    if place and place(text):
+        return PLACE_SIGNAL
     return 1.0
+
+
+# "In which place/town/village ...", "where did ...": the answer is a place name. Answers
+# eval 2026-11-19 (news): at 1,000-1,200 characters the reply quoted "a van veered off a
+# mountain road in Nepal" and left out the same words with "in Bhimphedi", the place asked.
+_PLACE_REQUEST = re.compile(
+    r"\bwhere\b|\b(?:which|what)\s+(?:[a-z]+\s+)?(?:place|town|city|village|country|district|"
+    r"region|province|state|county|municipality|neighbou?rhood|island|area|location)\b",
+    re.I,
+)
+# A capitalised name after a preposition of place, e.g. "veered off the road in Bhimphedi".
+_PLACE_NAME = re.compile(r"\b(?i:in|at|near|outside)\s+(?:the\s+)?((?:[A-Z][\w'\u2019-]+\s?)+)")
+_NOT_PLACES = re.compile(
+    rf"^(?:{_MONTH}|(?:mon|tues|wednes|thurs|fri|satur|sun)day|the|a|an|this|that|its|his|her)$",
+    re.I,
+)
+PLACE_TERM = "placevalue"
+PLACE_SIGNAL = 1.5
+
+
+def _place_pattern(question: str) -> Callable[[str], bool] | None:
+    if not _PLACE_REQUEST.search(question):
+        return None
+    known = set(words(question).split())
+
+    def names_a_place(text: str) -> bool:
+        for match in _PLACE_NAME.finditer(text):
+            name = [w for w in words(match[1]).split() if not _NOT_PLACES.match(w)]
+            if name and not set(name) <= known:
+                return True
+        return False
+
+    return names_a_place
 
 
 def words(text: str) -> str:
@@ -48,6 +85,7 @@ class Question:
     date: bool
     release: bool
     flags: frozenset[str]
+    place: Callable[[str], bool] | None = None
 
 
 def flags(text: str) -> frozenset[str]:
@@ -113,12 +151,15 @@ def parse(question: str) -> Question:
         query,
     )
     inflections = _inflections(query)
+    place = _place_pattern(question)
 
     def normalize(text: str) -> str:
         lexical = inflections.sub(_stem_match, text) if inflections else text
-        return lexical + (" " + DATE_TERM if date and date.search(text) else "")
+        lexical += " " + DATE_TERM if date and date.search(text) else ""
+        return lexical + (" " + PLACE_TERM if place and place(text) else "")
 
     query = normalize(query) + (" " + DATE_TERM if date else "")
+    query += " " + PLACE_TERM if place else ""
     return Question(
         query,
         normalize,
@@ -126,6 +167,7 @@ def parse(question: str) -> Question:
         bool(date),
         bool(_RELEASE.search(question)),
         flags(question),
+        place,
     )
 
 
