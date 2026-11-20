@@ -1,6 +1,7 @@
 import asyncio
 import json
 from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event as ThreadEvent
 
@@ -11,8 +12,11 @@ from hearth.connected_browser.origins import normalize_connected_url
 from hearth.connected_browser.protocol import Authorize, Capture, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.service import ConnectedBrowser
+from hearth.engine.direct import RawResource
+from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
 from hearth.policy import PolicyGate
+from tests.support.shop_page import FORM, PROMPT, URL
 
 
 def test_connected_navigation_keeps_spa_route_and_query() -> None:
@@ -83,6 +87,49 @@ def test_capture_reuses_shared_extraction_and_refuses_extra_documents() -> None:
     raw["documents"].append(raw["documents"][0])
     with pytest.raises(ValueError, match="one document"):
         document_from_capture(capture, ScrapeOptions())
+
+
+@pytest.mark.parametrize(
+    ("form", "status"),
+    [
+        (FORM, "blocked"),
+        (FORM.replace("/visitor/challenge", "/next"), "ok"),
+        (FORM.replace('type="hidden"', 'type="text"'), "ok"),
+    ],
+)
+def test_connected_check_uses_form_structure_without_disclosing_fields(
+    monkeypatch: pytest.MonkeyPatch, form: str, status: str
+) -> None:
+    form = form.replace('name="return"', 'name="return" value="PRIVATE_FIELD"')
+    body = ("<title>Shop</title>" + PROMPT + form).encode()
+    snapshot = layout_free_snapshot(RawResource(URL, URL, 200, {}, body, datetime.now(UTC)))
+    monkeypatch.setattr("hearth.connected_browser.reader.decode_snapshot", lambda *a, **k: snapshot)
+    capture = Capture(id="job", url=URL, final_url=URL, snapshot={"documents": [{"nodes": {}}]})
+    doc = document_from_capture(capture, ScrapeOptions())
+    assert doc.status == status
+    assert "PRIVATE_FIELD" not in doc.model_dump_json()
+    if status == "blocked":
+        assert doc.block and doc.block.kind == "waf_generic"
+        assert not doc.markdown and doc.stats.words == 0
+
+
+def test_connected_challenge_marker_survives_script_redaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = RawResource(
+        URL,
+        URL,
+        200,
+        {},
+        b'<title>Shop</title><script src="/px-captcha.js"></script><main>Access check</main>',
+        datetime.now(UTC),
+    )
+    snapshot = layout_free_snapshot(raw)
+    monkeypatch.setattr("hearth.connected_browser.reader.decode_snapshot", lambda *a, **k: snapshot)
+    capture = Capture(id="job", url=URL, final_url=URL, snapshot={"documents": [{"nodes": {}}]})
+    doc = document_from_capture(capture, ScrapeOptions())
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "perimeterx"
+    assert not doc.markdown and "px-captcha.js" not in doc.model_dump_json()
 
 
 def test_deep_capture_is_refused_before_private_ancestors_are_flattened() -> None:

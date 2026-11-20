@@ -306,6 +306,9 @@ way; later reads of that site carry the pass while the site honours it. `hearth 
 lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
 the details.
 
+A visitor check does not automatically open your signed-in profile. A connected read
+that encounters a recognized check also reports it as blocked.
+
 ## What hearth will not do
 
 - Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay
@@ -315,7 +318,9 @@ the details.
 - Use a signed-in browser profile unless you install the
   [connected-browser extension](docs/CONNECTED_BROWSER.md) and grant exact sites. An
   ordinary scrape retries a login wall there only for origins you list in config, and MCP
-  use needs a separate opt-in. Those reads use that browser's own DNS, VPN and network.
+  use needs a separate opt-in. A shop grant can be limited to product paths and its
+  automatic reads capped per hour. These visits use the profile's DNS, VPN and sign-in
+  and can appear in the site's account history. [What you will see](docs/CONNECTED_BROWSER.md#what-you-will-see)
 - Reach private network addresses through the public reader, unless config allows it.
 
 Video is the one exception to the browser rules: platforms withhold captions from automated
