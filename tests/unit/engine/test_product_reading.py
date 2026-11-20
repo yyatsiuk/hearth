@@ -240,3 +240,25 @@ def test_group_offers_keep_the_variant_name_and_an_accessory_price_stays_in_the_
     assert any("GBP 28" in line and "Tall lamp" in line for line in facts)
     related = '<div class="related-products"><p class="price">$9.99</p></div>'
     assert "product_price_missing" in reading(page(item(), body=related)).diagnostics.warnings
+
+
+def test_aggregate_offer_with_only_nested_sellers_keeps_their_prices() -> None:
+    group = {
+        "@type": "AggregateOffer",
+        "offers": [
+            {"@id": "#east"},
+            {"@type": "Offer", "price": "12", "priceCurrency": "EUR", "seller": "West"},
+        ],
+    }
+    east = {
+        "@id": "#east",
+        "@type": "Offer",
+        "price": "10",
+        "priceCurrency": "EUR",
+        "seller": "East",
+    }
+    doc = reading(page({"@graph": [item(offers=group), east]}))
+    lines = doc.markdown.split("*Product facts")[0].splitlines()
+    assert any("EUR 10" in line and "East" in line for line in lines)
+    assert any("EUR 12" in line and "West" in line for line in lines)
+    assert "product_price_missing" not in doc.diagnostics.warnings

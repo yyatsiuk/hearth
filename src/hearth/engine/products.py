@@ -2,12 +2,14 @@
 
 import html
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.engine.content import plain
 from hearth.engine.product_data import Item, ProductData, objects, product_data, scalar
 from hearth.engine.product_price import different, money, visible_price
 from hearth.engine.snapshot import PageSnapshot, text_content
+from hearth.engine.structured_data import schema_types
 
 _MAX_OFFERS = 5
 _AMOUNT = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
@@ -62,8 +64,7 @@ def _price(offer: Item) -> str:
     return " ".join(filter(None, (currency, amount)))
 
 
-def _offers(item: Item, data: ProductData) -> tuple[Offer, ...]:
-    result: dict[Offer, None] = {}
+def _offer_items(item: Item, data: ProductData) -> Iterator[tuple[Item, str]]:
     entries = [(entry, "") for entry in objects(item.get("offers"))]
     if not entries:
         for linked in objects(item.get("hasVariant")):
@@ -72,6 +73,16 @@ def _offers(item: Item, data: ProductData) -> tuple[Offer, ...]:
             entries.extend((offer, name) for offer in objects(variant.get("offers")))
     for entry, variant_name in entries:
         offer = data.resolve(entry)
+        yield offer, variant_name
+        if "AggregateOffer" in schema_types(offer.get("@type")):
+            # The aggregate may name individual sellers without publishing its own bounds.
+            for child in objects(offer.get("offers")):
+                yield data.resolve(child), variant_name
+
+
+def _offers(item: Item, data: ProductData) -> tuple[Offer, ...]:
+    result: dict[Offer, None] = {}
+    for offer, variant_name in _offer_items(item, data):
         price = _price(offer)
         if not price:
             specs = [data.resolve(s) for s in objects(offer.get("priceSpecification"))]

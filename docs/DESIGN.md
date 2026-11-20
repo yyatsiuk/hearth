@@ -1923,7 +1923,8 @@ embedded review box or a price tag alone does not establish a product page.
 The reading includes name, price with any declared currency, availability, seller, brand,
 rating, written reviews, ratings count and description when supplied. A declared offer
 range keeps its bounds. Separate seller or variant offers keep their own prices and
-labels, up to five with an omission count. A displayed current price can supply a missing
+labels, including offers nested under an aggregate with no price of its own. The reading
+shows up to five offers with an omission count. A displayed current price can supply a missing
 offer price. If it conflicts with a single comparable declared price, the reading shows
 both and warns `product_price_mismatch`. A declared product with no attributable price
 warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
