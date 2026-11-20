@@ -991,7 +991,13 @@ default. `hearth recovery reset` removes idle kept profiles; active readers are 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
 HTML reader outside the public fetch ladder. MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
-one profile. Connections expire after `connected_session.idle_minutes` (15 by default) without an explicit connected read. The extension creates
+one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
+or discovers a single standard Chrome data directory. With several candidates it asks
+the operator to choose one. The worker records the exact origin selected in the popup
+and owns the Chrome permission request. It reconciles that choice with Chrome's host
+permissions on permission changes, worker startup and popup open. The daemon can suggest
+configured sites over native messaging. Only a person can grant one. A profile-local
+checkbox (off by default) can connect once on Chrome startup. Connections expire after `connected_session.idle_minutes` (15 by default) without an explicit connected read. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.

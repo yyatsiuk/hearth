@@ -589,7 +589,11 @@ mode 0600. `hearth stats --days 7` summarises them.
 
 `hearth scrape URL --browser connected` uses an explicitly connected Chrome profile.
 MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
-The extension must be installed and granted each exact origin by the browser's user.
+When connected, the extension offers an **Allow** button for each distinct origin in
+`login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
+and `[[connected_product_pages]]`. The person chooses which origins to grant. The
+optional **Connect when Chrome starts** setting belongs to the Chrome profile. Its
+session uses the same `[connected_session] idle_minutes` limit.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add

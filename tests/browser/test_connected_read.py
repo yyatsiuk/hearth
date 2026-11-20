@@ -223,6 +223,7 @@ async def browser_driver(extension: Path, profile: Path, origin: str) -> AsyncIt
         str(extension),
         str(profile),
         origin,
+        sys.executable,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
     )
@@ -296,9 +297,11 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 before = await cli_read(signed_in_site + "/protected", connected=False)
                 assert not before.ok and "Session-only sentence" not in before.markdown
                 public_hits = Handler.hits.count("/protected")
-                await driver.command("grant")
                 await driver.command("connect")
                 await wait_connected()
+                await driver.command("setupLine", text="Connected. No site allowed")
+                await driver.command("lostPopup")
+                await driver.command("setupLine", text="1 site allowed")
                 tabs = await driver.command("tabs")
                 after = await cli_read(signed_in_site + "/protected", connected=True)
                 assert after.ok, after.model_dump()
@@ -418,8 +421,8 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await ensure_running()
                 await driver.command("connect")
                 await wait_connected()
-                await driver.command("grant")
-                assert (await driver.command("restart"))["tabs"] == tabs
+                await driver.command("allowSuggested")
+                assert (await driver.command("restart", interruptedGrant=True))["tabs"] == tabs
                 state = await driver.command("state")
                 assert state["connected"] is False and state["origins"] == [signed_in_site]
                 await wait_connected(False)
@@ -427,6 +430,13 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await wait_connected()
                 state = await driver.command("restartBrowser")
                 assert state["connected"] is False and state["origins"] == [signed_in_site]
+                assert state["connectOnStartup"] is False
+                await driver.command("startupPreference", enabled=True)
+                await driver.command("restart")  # A worker wake must not start a session.
+                await wait_connected(False)
+                state = await driver.command("restartBrowser", expectConnected=True)
+                assert state["connected"] and state["origins"] == [signed_in_site]
+                await wait_connected()
         finally:
             await stop_daemon()
 

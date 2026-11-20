@@ -16,6 +16,7 @@ from hearth.connected_browser.limits import ConnectedProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
+from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.engine.browser import _finish_cleanup
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
@@ -55,6 +56,7 @@ class ConnectedBrowser:
         self._session: str | None = None
         self._connected = False
         self._origins: tuple[str, ...] = ()
+        self._suggested_sites: tuple[str, ...] | None = None
         self._last_poll = 0.0
         self._last_read = 0.0
         self._commands: asyncio.Queue[dict[str, object]] = asyncio.Queue(maxsize=8)
@@ -93,6 +95,7 @@ class ConnectedBrowser:
             raise ValueError("One browser profile is already connected")
         self._finish(Failure(id=self._read.id, reason="disconnected") if self._read else None)
         self._session = uuid4().hex
+        self._suggested_sites = None
         self._connected, self._origins = hello.connected, hello.origins
         self._commands = asyncio.Queue(maxsize=8)
         self._last_poll = self._last_read = time.monotonic()
@@ -102,12 +105,17 @@ class ConnectedBrowser:
         if session != self._session:
             raise ValueError("Browser connection ended")
 
-    async def next_command(self, session: str) -> dict[str, object]:
+    async def next_command(self, session: str, *, suggest_sites: bool = False) -> dict[str, object]:
         self.check_session(session)
         if not self._read and time.monotonic() - self._last_read >= self._idle_s():
             await self.close()
             return {"type": "disconnect", "reason": "idle"}
         self._last_poll = time.monotonic()
+        if suggest_sites and self._commands.empty():
+            sites = configured_origins(self.gate.settings)
+            if sites != self._suggested_sites:
+                self._suggested_sites = sites
+                return {"type": "configured_sites", "origins": sites}
         try:
             return await asyncio.wait_for(self._commands.get(), timeout=15)
         except TimeoutError:
@@ -234,11 +242,9 @@ class ConnectedBrowser:
                 "unsupported",
             )
         if not self._available():
-            return _failure(
-                url, "Connect the Hearth extension in your browser, then retry this read"
-            )
+            return _failure(url, CONNECT)
         if not self._granted(url):
-            return _failure(url, "Grant this exact site in the Hearth extension first", "blocked")
+            return _failure(url, f"{normalize_origin(url)} is not allowed. {ALLOW}", "blocked")
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic

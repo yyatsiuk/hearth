@@ -14,45 +14,36 @@ human-verification challenge. Hearth does not click it.
 
 ## Set up a shop
 
-1. In the intended profile, open `chrome://version` and copy the parent directory of
-   **Profile Path**. Run `hearth browser install --chrome-user-data-dir '/that/directory'`.
-2. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and
-   select the directory Hearth printed. When upgrading, click **Reload** on the extension.
-3. Add this entry to `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
-   Use one rule per origin. Choose `walmart` for Walmart item links.
+1. If the shop is already configured, start at step 2. Otherwise add it to
+   `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
+   For explicit product reads, the first table is sufficient. Include the second table
+   for an ordinary scrape to retry after a visitor check, and the third for MCP access.
+   Use one product rule per origin and choose `walmart` for Walmart item links.
 
    ```toml
    [[connected_product_pages]]
    origin = "https://www.amazon.com"
    layout = "amazon"
    automatic_reads_per_hour = 30
-   ```
 
-   For the [automatic read after a visitor check](#automatic-read-after-a-visitor-check),
-   so that an ordinary scrape by an agent uses your Chrome when the public reader is shown
-   a check, also add:
-
-   ```toml
    [connected_check_fallback]
    origins = ["https://www.amazon.com"]
 
    [connected_browser]
-   allow_mcp = true      # needed only for MCP
-
-   [connected_session]
-   idle_minutes = 480    # optional; 15 by default, see below
+   allow_mcp = true
    ```
 
-4. Run `hearth browser status` and verify the exact origin and **amazon product pages**
-   appear before granting the site. An older daemon ignores the new table. In the
-   extension popup, add the exact origin, approve Chrome's permission, and click **Connect**.
-5. Run `hearth browser status` again. Check the grant and idle deadline.
-   `hearth scrape 'https://www.amazon.com/Apple-AirPods-Pro/dp/B0D1XD1ZV3' --browser connected`
-   requests `https://www.amazon.com/dp/B0D1XD1ZV3`. The reply's URL is the address
-   Chrome opened. Dropping variant selectors can change the version or offer displayed.
-6. To switch the site off, **Remove** its grant in the popup. Remove it from both automatic
-   fallback lists if listed. Disconnect stops every connected read immediately. Keep the
-   path rule in place until the site grant has been removed.
+2. Run `hearth browser install`. In the intended Chrome profile, open `chrome://extensions`,
+   enable **Developer mode**, click **Load unpacked**, and choose the printed folder.
+   On an existing installation, click **Reload** on the Hearth card.
+3. Open **Extensions → Hearth connected reader**. Click **Connect**, then **Allow** beside
+   your shop. Approve Chrome's request if prompted. You can close the popup. Hearth
+   finishes saving the grant and reports it under **Granted origins** in `hearth browser status`.
+
+For example, `hearth scrape 'https://www.amazon.com/Apple-AirPods-Pro/dp/B0D1XD1ZV3' --browser connected`
+requests `https://www.amazon.com/dp/B0D1XD1ZV3`. Dropping variant selectors can change
+the version or offer displayed. To switch the shop off, click **Remove** beside it in the
+popup, then remove its fallback entries. Keep its path rule in place until you remove the grant.
 
 The Amazon rule accepts a ten-character uppercase letter/digit ID after `/dp/` or
 `/gp/product/`, an optional name before `/dp/`, and an optional trailing `/ref=...`.
@@ -70,11 +61,12 @@ A product rule grants no automatic reads by itself. The existing fallback lists 
 hourly allowance apply independently. The connection lapses after
 `[connected_session] idle_minutes` without an explicit connected read: 15 by default, up
 to 1440. Automatic attempts do not renew it. With the default an automatic fallback works
-for a quarter of an hour after each **Connect** click. A longer limit, for example
+for a quarter of an hour after connecting. A longer limit, for example
 `idle_minutes = 480`, means that for that long after you click **Connect**, while Chrome
 runs, agents can read the listed sites as you, within the path rule and the hourly
-allowance. After Chrome or the extension worker restarts, your grants remain saved in
-Chrome and the popup requires another **Connect**.
+allowance. Grants survive restarts. To connect automatically at the next Chrome startup,
+turn on **Connect when Chrome starts** in the popup. It is off by default and requires
+the Hearth daemon to be running. Worker wakes and idle expiry still require **Connect**.
 
 ## What you will see
 
@@ -263,18 +255,21 @@ preserves the count. An empty limits list is the installation default.
 
 ## Setup
 
-1. In the Chrome profile you want to use, open `chrome://version`. Find **Profile Path**;
-   the parent of the final profile directory is the Chrome user data directory.
-2. Run `hearth browser install --chrome-user-data-dir '/path/to/chrome/user/data'`.
+1. Run `hearth browser install`. On macOS and Linux it finds standard Google Chrome,
+   Chrome for Testing and Chromium data directories. If it finds several or none,
+   it stops before installing. Open `chrome://version` in the intended browser and pass
+   the parent of **Profile Path** with `--chrome-user-data-dir`. A repeat install
+   reuses the previously registered browser.
    This stages the extension under Hearth's home, registers its native host, and starts
    this installation's daemon. It does not load an extension or select a browser profile.
-3. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
+2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
    the extension directory printed by the command. Managed installations may prohibit
    unpacked extensions or debugger access; Hearth does not override those settings.
-4. Open the Hearth extension popup. Add an origin such as `https://docs.example.com`,
-   approve Chrome's site permission, and click **Connect**. Grants include the scheme and
-   port; granting one site does not grant its subdomains or another port.
-5. Run `hearth scrape 'https://docs.example.com/page' --browser connected`.
+3. In **Extensions → Hearth connected reader**, click **Connect**, then **Allow** beside
+   a configured site. For another site, enter its origin and click **Add site**. You can
+   add a site before connecting. Approve Chrome's request if prompted. The grant covers
+   only that scheme, hostname and port.
+4. Run `hearth scrape 'https://docs.example.com/page' --browser connected`.
 
 Only one profile and one read can be connected to a daemon at a time. Use
 `hearth browser status` to inspect the connection, or `hearth browser disconnect` to stop
@@ -283,9 +278,18 @@ idle deadline, current grants, both automatic fallback lists, the path rule and 
 reads remaining in the rolling hour. While disconnected, the extension popup is the
 source for its saved grants. Staged files alone cannot establish whether Chrome has
 loaded the extension. Polling does not extend the connection.
-After expiry or a daemon/browser restart, start Hearth and click Connect again. Running
-the install command again upgrades Hearth-owned files and preserves the extension ID.
-Reload the unpacked extension after an upgrade. `hearth browser uninstall` removes the
+After idle expiry or a daemon restart, click **Connect** again. If Hearth is stopped,
+run `hearth browser status` to start it. **Connect when Chrome starts** attempts one
+connection on profile startup, using the same idle limit as a manual connection.
+
+**Upgrade an existing installation.** Run `hearth browser install` again, click **Reload**
+on the Hearth card in `chrome://extensions`, open the popup and click **Connect**. Loading
+the same extension ID retains saved Hearth grants and Chrome host permissions. If an
+older popup lost a grant, click **Allow** once beside that site (or enter its origin
+and click **Add site**). Chrome can reuse its existing permission. Only the person can
+confirm which exact origin that broader permission was intended for.
+
+`hearth browser uninstall` removes the
 native host and staged assets; remove the extension in Chrome too.
 
 In a local test with django-allauth 65.22.1 on Django 5.2.19, a signed-out read
@@ -295,6 +299,42 @@ granted session. The two reads sent zero form submissions or emails. [Stock logi
 
 Setup currently supports macOS and Linux. The real-browser integration fixture has been
 run on macOS with Chrome for Testing 156; Linux has not been live-verified.
+
+## Chrome Web Store distribution
+
+A Store listing would replace Developer mode and **Load unpacked** with **Add to Chrome**.
+It would still require a local Hearth installation, a running daemon and the user's
+exact site grants. Chrome looks for a native-host executable and manifest on the
+computer. The manifest must name each allowed extension ID explicitly.
+[Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
+
+Hearth currently generates a different host name for each installation and writes it
+to the extension's `binding.json`. One downloadable ZIP cannot carry that per-machine
+file. Before submission, Hearth would need a common native-host name and a way for the
+local installer to bind that name to the intended Hearth installation. The host manifest
+and relay currently accept only extension ID `lohdnmdblhefccmhplgieblkhpcegohe`.
+Compare the dashboard's item ID with it and align the manifest, relay check and
+development key before release. A different ID is a separate extension with its own
+grants. [Chrome extension identity](https://developer.chrome.com/docs/extensions/reference/manifest/key)
+
+Publishing requires a registered developer account, the one-time fee, a ZIP, a listing,
+privacy disclosures and submission for review. Give reviewers a disposable local test
+case and explain why the worker needs `debugger` for document navigation and DOM
+capture in its own tab. Chrome warns that the permission can read and change data on
+all websites. The popup's per-site restriction is enforced by Hearth. Broad permissions
+can lengthen review, and approval is the Store's decision.
+[Registration](https://developer.chrome.com/docs/webstore/register) ·
+[Submission](https://developer.chrome.com/docs/webstore/publish) ·
+[Privacy and permission justifications](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) ·
+[Permission warnings](https://developer.chrome.com/docs/extensions/reference/permissions-list) ·
+[Review process](https://developer.chrome.com/docs/webstore/review-process)
+
+Each extension update would require a higher manifest version, a new ZIP and review.
+Chrome checks for updates at startup and periodically, and installs them when the
+extension is idle. The local native host would still update with Hearth, so releases
+would need to work with extension and host versions arriving in either order.
+[Store updates](https://developer.chrome.com/docs/webstore/update) ·
+[Chrome update lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle)
 
 ## What the read can do
 

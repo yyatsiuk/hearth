@@ -44,7 +44,10 @@ def register(app: FastAPI, browser: ConnectedBrowser) -> None:
 
     @app.get("/v1/browser/next")
     async def next_command(request: Request) -> dict[str, object]:
-        return await browser.next_command(_session(request, browser))
+        return await browser.next_command(
+            _session(request, browser),
+            suggest_sites=request.headers.get("X-Hearth-Site-Suggestions") == "1",
+        )
 
     @app.post("/v1/browser/event")
     async def event(request: Request) -> dict[str, bool]:

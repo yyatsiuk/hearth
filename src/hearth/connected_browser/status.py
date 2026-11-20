@@ -10,18 +10,32 @@ from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPa
 from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
-INSTALL = "Run hearth browser install --chrome-user-data-dir PATH (see chrome://version)."
+INSTALL = "Run hearth browser install."
 LOAD = "In chrome://extensions, enable Developer mode and Load unpacked from the printed directory."
+CONNECT = "Click Connect in the Hearth extension."
+ALLOW = (
+    "In the Hearth extension, click Allow beside the site or enter its origin and click Add site."
+)
 
 
 def setup_step(stage: str, *, connected: bool = False) -> str:
     if connected:
-        return "Grant the exact origin in the Hearth extension."
+        return ALLOW
     if stage != "staged":
-        return f"{INSTALL} {LOAD} Grant the site and click Connect in the Hearth extension."
-    return (
-        f"Check that Hearth is loaded in chrome://extensions. If needed: {LOAD} "
-        "Grant the site and click Connect in the Hearth extension."
+        return f"{INSTALL} {LOAD} {CONNECT}"
+    return f"{CONNECT} Missing Hearth in the Extensions menu? {LOAD}"
+
+
+def configured_origins(settings: Settings) -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            {
+                *settings.connected_browser.login_fallback_origins,
+                *settings.connected_check_fallback.origins,
+                *(rule.origin for rule in settings.connected_read_limits),
+                *(rule.origin for rule in settings.connected_product_pages),
+            }
+        )
     )
 
 
@@ -34,12 +48,9 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     grants = state["origins"]
     limits = (*settings.connected_product_pages, *settings.connected_read_limits)
     origins = sorted(
-        {
-            *login,
-            *check,
-            *(entry.origin for entry in limits),
-            *(grants if isinstance(grants, tuple) and connected else ()),
-        }
+        set(configured_origins(settings)).union(
+            grants if isinstance(grants, tuple) and connected else ()
+        )
     )
     try:
         used = quota.counts(layout.home / "connected-reads.sqlite3") if limits else {}
@@ -74,11 +85,18 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
                 "automatic_reads_left": remaining if origin in check or origin in login else 0,
             }
         )
+    next_step = ""
+    if not connected:
+        next_step = setup_step(stage)
+    elif not grants or (isinstance(grants, tuple) and set(origins).difference(grants)):
+        next_step = ALLOW
+    elif stage != "staged":
+        next_step = INSTALL
     return state | {
         "installation": stage,
         "extension_loaded": True if connected else None,
         "sites": sites,
-        "next_step": "" if connected and stage == "staged" else setup_step(stage),
+        "next_step": next_step,
     }
 
 

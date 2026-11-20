@@ -25,8 +25,9 @@ async def read_frame(reader: asyncio.StreamReader) -> bytes:
 
 
 def _write_frame(body: bytes) -> None:
-    # Only daemon commands travel in this direction, well below Chrome's 1 MiB limit.
-    if len(body) > 64 * 1024:
+    # Four configured lists of up to 100 canonical origins fit in 128 KiB, below
+    # Chrome's 1 MiB limit. Older hosts never request the configured-sites command.
+    if len(body) > 128 * 1024:
         raise ValueError("Invalid daemon command size")
     sys.stdout.buffer.write(struct.pack("=I", len(body)) + body)
     sys.stdout.buffer.flush()
@@ -41,7 +42,7 @@ async def _incoming(reader: asyncio.StreamReader, client: httpx.AsyncClient) -> 
 
 async def _outgoing(client: httpx.AsyncClient) -> None:
     while True:
-        response = await client.get("/v1/browser/next")
+        response = await client.get("/v1/browser/next", headers={"X-Hearth-Site-Suggestions": "1"})
         response.raise_for_status()
         command = response.json()
         if command.get("type") == "disconnect":

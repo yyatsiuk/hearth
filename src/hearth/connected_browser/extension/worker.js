@@ -4,17 +4,22 @@ import {closeJournaledTab, OwnedTab} from './owned-tab.js';
 let port = null;
 let read = null;
 let origins = [];
+let suggestedSites = [];
+let connectOnStartup = false;
 let connectionError = '';
 let cleanupFailed = false;
 const startup = (async () => {
   await closeJournaledTab();
-  const values = await chrome.storage.local.get('origins');
-  for (const value of values.origins ?? []) {
-    if (typeof value === 'string' && webOrigin(value) === value &&
-        await chrome.permissions.contains(permissionFor(value))) origins.push(value);
-  }
+  const {origins: saved = [], connectOnStartup: preference} =
+    await chrome.storage.local.get(['origins', 'connectOnStartup']);
+  connectOnStartup = preference === true;
+  origins = saved.filter(exactOrigin);
+  await reconcileGrants();
 })();
-const state = () => ({connected: port !== null, origins, connectionError});
+const state = () => ({
+  connected: port !== null, origins, suggestedSites: port ? suggestedSites : [],
+  connectOnStartup, connectionError,
+});
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 const refreshPopup = () => {
   // Normal while the popup is closed.
@@ -25,11 +30,60 @@ function announce() {
   refreshPopup();
 }
 
+function exactOrigin(value) {
+  return typeof value === 'string' && webOrigin(value) === value;
+}
+
+// Chrome permissions cover a whole hostname. Only the exact sites chosen in Hearth's
+// popup (including the port) are candidates, even after a crash or extension update.
+async function reconcileGrants() {
+  const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+  const candidates = new Set(origins);
+  if (exactOrigin(pendingOrigin) && candidates.size < 100) candidates.add(pendingOrigin);
+  const valid = [];
+  for (const origin of candidates) {
+    if (await chrome.permissions.contains(permissionFor(origin))) valid.push(origin);
+  }
+  if (valid.length !== origins.length || valid.some((origin, i) => origin !== origins[i])) {
+    await updateOrigins(valid);
+  }
+  // The approval is saved. Retire its journal so removing the permission later cannot
+  // resurrect a previously completed choice.
+  if (valid.includes(pendingOrigin)) await chrome.storage.local.remove('pendingOrigin');
+}
+
+// The popup asks Chrome for the permission, inside the person's click, and tells the worker
+// first which exact site it is asking for. Chrome's prompt can close the popup before its
+// request resolves (the first grant on the owner's machine was lost that way, 2026-11-20);
+// the worker outlives it and saves the site when Chrome reports the permission.
+async function journalRequest(origin) {
+  if (!exactOrigin(origin)) throw Error('Enter an exact site origin.');
+  if (origins.length >= 100 && !origins.includes(origin)) {
+    throw Error('Remove a site before adding another (100 maximum).');
+  }
+  await chrome.storage.local.set({pendingOrigin: origin});
+  // Chrome may already hold the host permission; then no prompt and no event follow.
+  await reconcileGrants();
+}
+
+async function dropRequest(origin) {
+  const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+  if (pendingOrigin === origin) await chrome.storage.local.remove('pendingOrigin');
+}
+
+// A prompt dismissed while the popup was closed leaves a journal nobody answered.
+async function dropUnansweredRequest() {
+  const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+  if (exactOrigin(pendingOrigin) && !await chrome.permissions.contains(permissionFor(pendingOrigin))) {
+    await chrome.storage.local.remove('pendingOrigin');
+  }
+}
+
 async function updateOrigins(values) {
   const removed = origins.filter(origin => !values.includes(origin));
+  await chrome.storage.local.set({origins: values});
   origins = values;
   if (removed.some(origin => read?.used.has(origin))) read.cancel('origin_not_granted');
-  await chrome.storage.local.set({origins});
   announce();
 }
 
@@ -45,6 +99,11 @@ function disconnect(report) {
 
 function receive(source, message) {
   if (source !== port) return;
+  if (message?.type === 'configured_sites' && Array.isArray(message.origins)) {
+    suggestedSites = message.origins.filter(exactOrigin);
+    refreshPopup();
+    return;
+  }
   if (message?.type === 'disconnect') {
     connectionError = message.reason === 'idle' ? 'Disconnected after the idle limit without a read.' : '';
     disconnect(false);
@@ -96,6 +155,7 @@ async function connect() {
   }
   const source = chrome.runtime.connectNative(host);
   port = source;
+  suggestedSites = [];
   connectionError = '';
   source.onMessage.addListener(message => receive(source, message));
   source.onDisconnect.addListener(() => {
@@ -117,40 +177,53 @@ function serial(action) {
   return next;
 }
 
-async function fromPopup({type, origin}) {
+async function fromPopup({type, origin, enabled}) {
   await startup;
   if (type === 'connect') await connect();
   else if (type === 'disconnect') disconnect(true);
-  else if (type === 'grant' && typeof origin === 'string' && webOrigin(origin) === origin) {
-    if (!await chrome.permissions.contains(permissionFor(origin))) throw Error('Grant Chrome site access first.');
+  else if (type === 'startupPreference' && typeof enabled === 'boolean') {
+    await chrome.storage.local.set({connectOnStartup: enabled});
+    connectOnStartup = enabled;
+  } else if (type === 'status') {
+    await reconcileGrants();
+    await dropUnansweredRequest();
+  } else if (type === 'pending') await journalRequest(origin);
+  else if (type === 'declined') await dropRequest(origin);
+  else if (type === 'grant') {
+    await reconcileGrants();
     if (!origins.includes(origin)) {
-      if (origins.length >= 100) throw Error('Remove a site before adding another (100 maximum).');
-      await updateOrigins([...origins, origin]);
+      throw Error('Site access is unavailable. Check the site permission and the 100-site limit.');
     }
   } else if (type === 'revoke' && origins.includes(origin)) {
+    await dropRequest(origin);
     await updateOrigins(origins.filter(value => value !== origin));
     // Other explicitly granted ports may share Chrome's broader host permission.
     const pattern = permissionFor(origin).origins[0];
     if (!origins.some(value => permissionFor(value).origins[0] === pattern)) {
       await chrome.permissions.remove({origins: [pattern]});
     }
-  } else if (type !== 'status') throw Error('Unknown popup command.');
+  } else throw Error('Unknown popup command.');
   return state();
 }
+
+// Only a profile startup starts an opted-in session. Worker wakes, popup opens and
+// native disconnects (including idle expiry) must never reconnect by themselves.
+chrome.runtime.onStartup.addListener(() => {
+  void serial(async () => {
+    if (connectOnStartup) await connect();
+  }).catch(error => {
+    connectionError = error.message;
+    refreshPopup();
+  });
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
   serial(() => fromPopup(msg)).then(reply, error => reply({error: error.message}));
   return true;
 });
-chrome.permissions.onRemoved.addListener(() => {
-  void serial(async () => {
-    await startup;
-    const valid = [];
-    for (const origin of origins) if (await granted(origin)) valid.push(origin);
-    if (valid.length !== origins.length) await updateOrigins(valid);
-  });
-});
+chrome.permissions.onAdded.addListener(() => { void serial(reconcileGrants); });
+chrome.permissions.onRemoved.addListener(() => { void serial(reconcileGrants); });
 chrome.debugger.onEvent.addListener((source, method, event) => {
   const current = read;
   if (current && source.tabId === current.tabId && !source.sessionId) {

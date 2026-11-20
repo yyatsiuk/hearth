@@ -7,8 +7,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
 
-const [extensionDir, profileDir, initialOrigin] = process.argv.slice(2);
+const [extensionDir, profileDir, initialOrigin, python = 'python3'] = process.argv.slice(2);
 const extension = path.resolve(extensionDir);
 const profile = path.resolve(profileDir);
 const origin = new URL(initialOrigin);
@@ -66,6 +67,7 @@ async function cdp(address) {
 }
 
 async function start({relaunch = false} = {}) {
+  const app = await chromeApp();
   await fs.mkdir(profile, {recursive: true});
   // An existing Chrome profile has Local State. Permit only the fixture's pre-staged
   // native host and optional download preferences, before Chrome's first-ever launch.
@@ -74,14 +76,19 @@ async function start({relaunch = false} = {}) {
     assert((await fs.readdir(profile)).every(f => ['Default', 'NativeMessagingHosts'].includes(f)));
     const defaults = await fs.readdir(path.join(profile, 'Default')).catch(() => []);
     assert(defaults.every(f => f === 'Preferences'));
+    // --load-extension registers a fresh command-line install on each launch. Use a
+    // persistent unpacked install so an actual profile restart delivers runtime.onStartup.
+    const setup = fileURLToPath(new URL('./install_fixture_extension.py', import.meta.url));
+    execFileSync(python, [setup, path.join(app, 'Contents/MacOS/Google Chrome for Testing'),
+      profile, extension, id], {timeout: 25000});
   } else {
     // Only the profile this process created and just finished closing can be relaunched.
     await fs.rm(path.join(profile, 'DevToolsActivePort'), {force:true});
   }
-  execFileSync('/usr/bin/open', ['-g', '-n', '-a', await chromeApp(), '--args',
+  execFileSync('/usr/bin/open', ['-g', '-n', '-a', app, '--args',
     '--user-data-dir=' + profile, '--remote-debugging-port=0', '--no-startup-window',
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-component-update', '--use-mock-keychain', '--load-extension=' + extension]);
+    '--disable-component-update', '--use-mock-keychain']);
   const port = await waitFor(async () => {
     const contents = await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     return contents.split('\n')[0];
@@ -107,30 +114,61 @@ async function start({relaunch = false} = {}) {
       .find(t => t.url === popupUrl && t.id !== bootstrap.targetId), 'regular fixture window');
     popup = {targetId: info.id, ...await cdp(info.webSocketDebuggerUrl)};
     await closeTarget(bootstrap);
-    await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden])")'), 'disconnected popup');
+    await waitFor(() => popup.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'initialized popup');
   } catch (error) {
     await browser.send('Browser.close');
     throw error;
   }
   const status = () => popup.evaluate("chrome.runtime.sendMessage({type:'status'})");
   const tabs = () => popup.evaluate("chrome.tabs.query({}).then(tabs=>tabs.map(({id,active})=>({id,active})))");
-  async function grant(value) {
-    const site = new URL(value ?? origin.origin);
+  async function allowChromeHost(site) {
     assert.equal(site.hostname, '127.0.0.1');
-    // Preauthorize the fixture hostname through Chrome's extension settings. The genuine
-    // popup then requests the optional permission and saves *only* the exact test origin.
     const settings = await target('chrome://extensions/');
     try {
       await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.addHostPermission(
         ${JSON.stringify(id)}, ${JSON.stringify(site.protocol + '//' + site.hostname + '/*')},
         ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
     } finally { await closeTarget(settings); }
+  }
+
+  async function lostPopup() {
+    const transient = await target(popupUrl);
+    try {
+      await waitFor(() => transient.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'popup initialization');
+      // The order of the owner's first grant: the popup asks, Chrome's prompt takes focus,
+      // the popup's context is destroyed with its request unanswered, and only then does
+      // the person approve. The stub stands for the prompt that never answers this popup.
+      await transient.evaluate(`
+        chrome.permissions.request = () => new Promise(() => {});
+        document.querySelector('#origin').value = ${JSON.stringify(origin.origin)};
+        document.querySelector('#grant').click();
+      `);
+      await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigin').then(
+        s => s.pendingOrigin === ${JSON.stringify(origin.origin)})`), 'worker to note the requested site');
+    } finally { await closeTarget(transient); }
+    assert.deepEqual((await popup.evaluate(`chrome.storage.local.get('origins')`)).origins ?? [], []);
+    // The approval arrives with that popup gone. The native button cannot be driven, so the
+    // host is allowed in Chrome's settings and activated by a request that Hearth's own
+    // grant code does not see; only the worker's permission listener can save the site.
+    await allowChromeHost(origin);
+    const permission = JSON.stringify({origins: [origin.protocol + '//' + origin.hostname + '/*']});
+    assert(await popup.evaluate(`chrome.permissions.request(${permission})`));
+    await waitFor(() => popup.evaluate(`chrome.storage.local.get('origins').then(
+      s => s.origins?.includes(${JSON.stringify(origin.origin)}))`), 'worker to save the exact grant after popup closure');
+    const current = await status();
+    assert.deepEqual(current.origins, [origin.origin]); // No other port on the host.
+    return current;
+  }
+
+  async function grant(value) {
+    const site = new URL(value ?? origin.origin);
+    await allowChromeHost(site);
     await popup.evaluate(`document.getElementById('origin').value=${JSON.stringify(site.origin)};
       document.getElementById('grant').click()`);
     await waitFor(() => popup.evaluate(`Array.from(document.querySelectorAll('#sites li')).some(row => row.firstChild.textContent === ${JSON.stringify(site.origin)})`), 'exact grant');
     return status();
   }
-  async function restart() {
+  async function restart(interruptedGrant) {
     const before = await tabs();
     const leftover = await popup.evaluate(`(async()=>{
       const tab=await chrome.tabs.create({url:'about:blank',active:false});
@@ -147,6 +185,10 @@ async function start({relaunch = false} = {}) {
     try {
       await popup.send('ServiceWorker.enable');
       await waitFor(() => workerVersion?.runningStatus === 'running', 'running worker');
+      if (interruptedGrant) {
+        // The worker died after Chrome granted access and before the exact site was saved.
+        await popup.evaluate(`chrome.storage.local.set({origins: [], pendingOrigin: ${JSON.stringify(origin.origin)}})`);
+      }
       await popup.send('ServiceWorker.stopWorker', {versionId: workerVersion.versionId});
       await waitFor(() => workerVersion?.runningStatus === 'stopped', 'worker to stop');
       const afterRestart = await status(); // wakes a new worker that reads storage.session
@@ -161,6 +203,20 @@ async function start({relaunch = false} = {}) {
   const handle = async request => {
     switch (request.cmd) {
       case 'grant': return grant(request.origin);
+      case 'lostPopup': return lostPopup();
+      case 'allowSuggested': {
+        const button = `Array.from(document.querySelectorAll('#suggestions button')).find(b =>
+          b.getAttribute('aria-label') === ${JSON.stringify('Allow ' + origin.origin)})`;
+        await waitFor(() => popup.evaluate(`Boolean(${button})`), 'configured site button');
+        assert(!(await status()).origins.includes(origin.origin));
+        await allowChromeHost(origin);
+        // Old installs can already have Chrome's broad permission but no Hearth intent.
+        assert(await popup.evaluate("chrome.permissions.request({origins:['http://127.0.0.1/*']})"));
+        assert.deepEqual((await status()).origins, []);
+        await popup.evaluate(`(${button}).click()`);
+        await waitFor(async () => (await status()).origins.includes(origin.origin), 'suggested grant');
+        return status();
+      }
       case 'connect':
       case 'disconnect': {
         const expected = request.cmd === 'connect';
@@ -179,8 +235,18 @@ async function start({relaunch = false} = {}) {
         } finally { await closeTarget(seed); }
         return true;
       }
+      case 'startupPreference': {
+        const enabled = Boolean(request.enabled);
+        await popup.evaluate(`{
+          const box = document.querySelector('#auto-connect');
+          if (!box) throw Error('Startup preference missing');
+          if (box.checked !== ${enabled}) box.click();
+        }`);
+        return waitFor(async () => (await status()).connectOnStartup === enabled, 'saved startup preference');
+      }
+      case 'setupLine': return waitFor(() => popup.evaluate(`document.querySelector('#status').textContent.includes(${JSON.stringify(request.text)})`), 'setup instruction');
       case 'state': return status();
-      case 'restart': return restart();
+      case 'restart': return restart(request.interruptedGrant);
       case 'close': return true;
       default: throw Error('Unknown fixture command');
     }
@@ -210,6 +276,9 @@ try {
       if (request.cmd === 'restartBrowser') {
         await driver.close();
         driver = await start({relaunch:true});
+        if (request.expectConnected) {
+          await waitFor(async () => (await driver.handle({cmd:'state'})).connected, 'startup connection');
+        }
         emit({ok:true, value: await driver.handle({cmd:'state'})});
       } else {
         emit({ok: true, value: await driver.handle(request)});

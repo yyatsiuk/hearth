@@ -18,11 +18,11 @@ app = typer.Typer(
 @app.command("install")
 def install_browser(
     chrome_user_data_dir: Annotated[
-        Path,
+        Path | None,
         typer.Option(
-            help="Chrome user data directory: chrome://version shows its profile subdirectory."
+            help="Override automatic detection with the parent of Profile Path in chrome://version."
         ),
-    ],
+    ] = None,
 ) -> None:
     """Stage the extension and register its native host; then load it in Chrome."""
     try:
@@ -31,9 +31,13 @@ def install_browser(
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from None
     typer.echo(
-        f"Load unpacked extension in chrome://extensions from:\n{extension}\n"
-        "Open Hearth's popup, grant a site, and click Connect.\n"
-        "Read it with: hearth scrape URL --browser connected"
+        "1. Open chrome://extensions in the Chrome profile you want to connect.\n"
+        "2. Turn on Developer mode. Click Load unpacked and choose this folder:\n"
+        f"   {extension}\n"
+        "   If Hearth is already loaded from this folder, click Reload on its card.\n"
+        "3. Open Chrome's Extensions menu, click Hearth connected reader, then Connect.\n"
+        "4. Click Allow beside your site, or enter its origin and click Add site. "
+        "Approve Chrome's request if prompted."
     )
 
 

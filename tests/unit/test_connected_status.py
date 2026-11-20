@@ -10,6 +10,7 @@ from hearth.connected_browser.protocol import Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
 from hearth.daemon.paths import paths
+from hearth.models import ScrapeOptions
 from hearth.policy import PolicyGate
 
 SITE = "https://example-forum.com"
@@ -87,3 +88,45 @@ def test_status_names_the_missing_check_limit_and_counts_only_enabled_fallbacks(
     assert "visitor check disabled" in line
     assert "[[connected_read_limits]]" in line and "[[connected_product_pages]]" in line
     assert f"this hour: {'unlimited' if login else 0}" in line
+
+
+async def test_native_suggestions_combine_all_config_lists_without_granting_a_site() -> None:
+    settings = Settings(
+        connected_browser={"login_fallback_origins": [SITE, "https://login.example"]},
+        connected_check_fallback={"origins": [SITE]},
+        connected_product_pages=[{"origin": "https://products.example", "layout": "amazon"}],
+        connected_read_limits=[{"origin": "https://limited.example"}],
+    )
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True))
+    assert await browser.next_command(session, suggest_sites=True) == {
+        "type": "configured_sites",
+        "origins": tuple(
+            sorted(
+                [
+                    SITE,
+                    "https://login.example",
+                    "https://products.example",
+                    "https://limited.example",
+                ]
+            )
+        ),
+    }
+    assert not browser.status()["origins"]
+
+
+async def test_connected_without_a_grant_names_same_action_in_status_and_refused_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
+    settings = Settings()
+    browser = ConnectedBrowser(PolicyGate(settings))
+    chrome = tmp_path / "chrome"
+    chrome.mkdir(mode=0o700)
+    install(paths(), chrome)
+    browser.connect(Hello(version=1, connected=True))
+    state = details(settings, browser.status())
+    refused = await browser.scrape(SITE + "/page", ScrapeOptions())
+    assert "click Allow" in state["next_step"] and "Add site" in state["next_step"]
+    assert state["next_step"] in refused.error and SITE in refused.error

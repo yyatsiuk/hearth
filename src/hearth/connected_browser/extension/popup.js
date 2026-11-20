@@ -6,20 +6,57 @@ let updating = false;
 
 async function draw() {
   const state = await message('status');
-  element('status').textContent = state.connected ? 'Connected' : 'Disconnected';
+  const count = state.origins.length;
+  let status;
+  if (state.connected) {
+    status = count ? `Connected. ${count} ${count === 1 ? 'site' : 'sites'} allowed.`
+      : 'Connected. No site allowed yet. Allow or add a site below.';
+  } else {
+    status = count ? 'Disconnected. Click Connect to read your allowed sites.'
+      : 'Disconnected. Click Connect to see configured sites, or add a site below.';
+  }
+  element('status').textContent = status;
+  element('auto-connect').checked = state.connectOnStartup;
+  element('auto-connect').disabled = false;
   if (state.connectionError) element('notice').textContent = state.connectionError;
   element('connect').hidden = state.connected;
   element('disconnect').hidden = !state.connected;
-  const sites = state.origins.map(origin => {
-    const row = document.createElement('li');
-    row.textContent = origin;
-    const remove = document.createElement('button');
-    remove.textContent = 'Remove';
-    remove.onclick = () => act(() => message('revoke', origin));
-    row.append(remove);
-    return row;
-  });
-  element('sites').replaceChildren(...sites);
+  element('sites').replaceChildren(...state.origins.map(origin => siteButton(origin, 'Remove', 'revoke')));
+  const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
+  element('configured').hidden = !suggestions.length;
+  element('suggestions').replaceChildren(...suggestions.map(origin => siteButton(origin, 'Allow', 'grant')));
+}
+
+function siteButton(origin, label, command) {
+  const row = document.createElement('li');
+  row.textContent = origin;
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.setAttribute('aria-label', label + ' ' + origin);
+  button.onclick = () => act(() => command === 'grant' ? allow(origin) : message(command, origin));
+  row.append(button);
+  return row;
+}
+
+// Chrome's prompt can close this popup before the request resolves. The worker is told the
+// exact site first and finishes the grant when Chrome reports the permission (worker.js).
+async function allow(origin) {
+  const journaled = message('pending', origin);
+  let approved;
+  try {
+    // Not after an await: Chrome requires the request inside the click's user gesture.
+    approved = await chrome.permissions.request(permissionFor(origin));
+  } catch (error) {
+    await message('declined', origin);
+    throw error;
+  }
+  const noted = await journaled;
+  if (noted?.error) throw Error(noted.error);
+  if (!approved) {
+    await message('declined', origin);
+    throw Error('Site access declined.');
+  }
+  return message('grant', origin);
 }
 
 async function act(action) {
@@ -37,6 +74,10 @@ async function act(action) {
   }
 }
 
+element('auto-connect').onchange = event => {
+  const enabled = event.target.checked;
+  void act(() => chrome.runtime.sendMessage({type: 'startupPreference', enabled}));
+};
 element('connect').onclick = () => act(() => message('connect'));
 element('disconnect').onclick = () => act(() => message('disconnect'));
 element('site-form').onsubmit = event => {
@@ -47,8 +88,7 @@ element('site-form').onsubmit = event => {
     if (!origin || new URL(input.value).href !== origin + '/') {
       throw Error('Enter a site origin with its scheme and optional port.');
     }
-    if (!await chrome.permissions.request(permissionFor(origin))) throw Error('Site access declined.');
-    const result = await message('grant', origin);
+    const result = await allow(origin);
     if (!result.error) input.value = '';
     return result;
   });
