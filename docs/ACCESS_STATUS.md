@@ -6,7 +6,7 @@ is enabled or proven to improve every site.
 | Feature | Delivery | Evidence and limits |
 |---|---|---|
 | Stop after a rate limit | [PR12](https://github.com/yyatsiuk/hearth/pull/12) | Prevents later paid escalation, including Retry-After: 0. Native HTTP and connected redirects also stop at response headers. |
-| Automatic owned-browser recovery | [PR13](https://github.com/yyatsiuk/hearth/pull/13) | Normal CLI/MCP fallback when enabled. Five inspected wins where both baselines failed; off by default because the preset promotion bar was missed. |
+| Automatic owned-browser recovery | [PR13](https://github.com/yyatsiuk/hearth/pull/13) | Normal CLI/MCP fallback when enabled. The November 20 study attributed 23 gains to recovery. The shipped setting is off. |
 | Reproducible blocked-page benchmark | [PR14](https://github.com/yyatsiuk/hearth/pull/14) | Frozen readers, separate baselines, durable attempts, rate-limit stops and paired scoring. Larger run: 48 hosts, 143 calls. |
 | Recovery cookies retained between runs | [PR15](https://github.com/yyatsiuk/hearth/pull/15) | Dedicated bounded profiles, one writer, expiry/reset and crash recovery. Real-browser tests prove cookie reuse and fresh content; additional live clearance benefit is unmeasured. Fresh remains the default. |
 | Public HTML over identified HTTP | Available via CLI and MCP | [34 live URLs and 181 archived articles](evals/public-html-http.md). Zero verified new blocked-page recoveries. |
@@ -36,7 +36,7 @@ the protected page behind the stock email-code login. Both had returned the logi
 wall before this change. The reads used an existing session and sent no emails or
 forms. [Setup and verification](CONNECTED_BROWSER.md)
 
-[The larger comparison](evals/browser-recovery-2026-11-17.md) reports both baselines
+[The November 17 comparison](evals/browser-recovery-2026-11-17.md) reports both baselines
 separately: quote-matched wall pairs 6→12, six gains and zero losses among valid pairs; control passages
 59/60 and 57/60→60/60. Five gains are attributable recovery-tier wins after both
 baselines failed (five of 13 consistently blocked pages). One excluded candidate call
@@ -44,6 +44,11 @@ was daemon-busy on a page both baselines read; counting it as failure adds a los
 The statistical signal does not survive conservative sensitivity checks. Quote matching
 does not prove completeness; some returned pages
 include advertising or navigation noise.
+
+On November 20, the larger development and held-out halves both passed. The owner
+audited 23 recovery-tier gains on 11 hosts with one protection label. One recovery
+read returned only a numeric page index. The revised reader retains the original wall
+for that result. [Larger comparison and acceptance replay](evals/browser-recovery-2026-11-20.md)
 
 [The HTTP pilot](evals/browser-http-2026-11-17.md) has one valid pair, both Cloudflare
 walls, plus an ordinary timeout. It provides no reason to enable native HTTP by default.

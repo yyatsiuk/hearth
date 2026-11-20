@@ -11,9 +11,9 @@ hearth scrape 'https://example.com/article' --browser-recovery --timeout 90
 ```
 
 MCP `scrape` accepts `browser_recovery=true|false` and `timeout_s`. Omitted recovery
-uses `[browser_recovery] enabled` in config; the shipped default is `false` because
-the development evaluation missed its promotion threshold. Enabling it makes scrapes use the
-fallback automatically. No separate script or service is needed.
+uses the daemon's `[browser_recovery] enabled` setting, including when an older client
+omits the field. The shipped setting is `false`. With the setting enabled, pass
+`--no-browser-recovery` or MCP `browser_recovery=false` to turn it off for one read.
 
 ```toml
 [browser_recovery]
@@ -25,7 +25,9 @@ profile = "fresh" # fresh | persistent
 The ordinary read starts with 30 seconds. With no explicit caller timeout, recovery
 can extend that budget, up to 120 seconds of active time across all tiers. An explicit
 `--timeout` / `timeout_s` is a hard cap, including an explicit 30 seconds. Recovery
-skips when there is insufficient time for the attempt and cleanup. Queue time is
+skips when there is insufficient time for the attempt and cleanup. The default recovery
+attempt gets 40 seconds. With no caller timeout the controller asks for 43 remaining
+seconds on a fresh profile or 53 on a kept profile, within the 120-second ceiling. Queue time is
 excluded only for the existing bulk scheduling contract.
 
 By default the new browser has a fresh disposable profile. It removes Chrome's automation flag
@@ -37,7 +39,10 @@ profile copying or proxy rotation. A challenge that requires interaction remains
 Host admission, `retry_on_block`, pacing, private-address checks and selected egress
 routes apply to both attempts. Rate limits and retained `Retry-After` stop all further
 recovery. Successful documents report `tier=browser_recovery` and retain their actual
-snapshot. Thin results and failures retain the original wall. Cache identity separates
+snapshot. Thin results, readings with fewer than 50 alphabetic text units after stripping URL
+targets, and failed attempts retain the original wall. The browser skips explicit
+human-verification forms and firewall reference pages. With the default request timeout,
+a retry still showing a stable HTTP 403 interstitial after 31 active seconds gives up. Cache identity separates
 enabled and disabled reads; cached blocks do not start another browser attempt.
 
 Crawls and deep-search glances never use this tier. Config defaults do not enable it
@@ -86,6 +91,11 @@ gains and no losses against each of two baselines, with five recovery-tier wins 
 both baseline reads failed. All 60 candidate control passages survived. The preset
 ten-gain threshold was missed, so no held-out confirmation or default-on promotion
 followed. This supersedes the earlier 24-page exploratory panel.
+
+The [November 20 comparison](evals/browser-recovery-2026-11-20.md) met the frozen rule
+on both halves. The audit credited 23 gains on 11 hosts with one kind of check. Both
+ordinary reads of one paper returned an archived PDF. The candidate returned only
+page numbers, which the revised text gate rejects.
 
 Captchas, iframe-based challenges, login walls and incomplete JavaScript applications
 can remain unreadable. Persistence and browser-like HTTP were not mixed into that

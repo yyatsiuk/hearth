@@ -948,8 +948,10 @@ full time: there is no early cut-off.
 After a detected bot challenge, an explicitly enabled recovery tier retries the original
 URL in a separate owned Chrome process with automation markers disabled. Both CLI
 (`--browser-recovery`) and MCP (`browser_recovery=true`) use this same engine path.
-Configuration defaults off pending broader evaluation. A thin result cannot replace the
-original wall; a rate limit stops escalation. Successful content retains its recovery
+Configuration defaults off. A thin result or a page-number index retains the original
+wall. Scripted retries skip forms asking for human input and Akamai reference refusals.
+A stable HTTP 403 interstitial still showing after 31 active seconds ends an optional retry
+on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
 
 An omitted scrape timeout starts with 30 seconds and permits bounded extension for

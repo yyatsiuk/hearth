@@ -258,10 +258,9 @@ uv run python evals/tools/search_eval.py --backend hearth
 - **Bot-protected sites.** The ordinary reader announces itself as automated, and some
   sites refuse it. A [recovery browser](docs/BROWSER_RECOVERY.md) that does not announce
   automation retries a detected bot check; it is off by default (`--browser-recovery` turns
-  it on for one read, `[browser_recovery] enabled = true` for all). In its 2026-11-17 test
-  it read 5 of 13 pages that had been blocked on every earlier attempt
-  ([results](docs/evals/browser-recovery-2026-11-17.md)). Pages it cannot read come back
-  `blocked`; see [pages behind a check](#pages-behind-a-check).
+  it on for one read). The larger study attributed 23 gains to recovery on 11 hosts.
+  On failures, the 90th percentile rose from 18–19 s to 35–39 s. The reader now gives
+  up earlier on a repeated 403 check. [Study results](docs/evals/browser-recovery-2026-11-20.md)
 - **macOS only.** See [other platforms](#other-platforms).
 
 ## How it works
@@ -277,7 +276,8 @@ uv run python evals/tools/search_eval.py --backend hearth
 - **Real Chrome.** Pages render in Google Chrome running hidden in the background, and the
   ordinary reader keeps Chrome's automation flag on. An opt-in
   [recovery tier](docs/BROWSER_RECOVERY.md), off by default, retries a detected bot check
-  in a separate browser with the automation markers turned off.
+  once in a separate browser with the automation markers turned off. Use
+  `--no-browser-recovery` to disable a configured retry for a single read.
 - **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
   applies: the cache, the video reader, a site's API, a direct read for files, then the
   browser tier, which asks a host over plain HTTP first once its pages have read the same
@@ -309,7 +309,8 @@ the details.
 ## What hearth will not do
 
 - Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay
-  blocked; `hearth unlock` lets you pass a check yourself.
+  blocked unless another source supplies a labelled copy. For a check a person can pass,
+  the reply names `hearth unlock` for the live page.
 - Click, type or accept dialogs on a page.
 - Use a signed-in browser profile unless you install the
   [connected-browser extension](docs/CONNECTED_BROWSER.md) and grant exact sites. An
@@ -353,10 +354,12 @@ has not been tested end to end. Windows is not supported: the daemon uses Unix s
 - **Search is degraded.** Some engines block some networks, and `hearth doctor` shows which.
   General search needs at least two working engines; hearth enables five.
 - **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
-  it; otherwise open the page in your own browser, or turn on recovery.
+  it to pass the check for the live page. A bare 403 can also mean the site refused access.
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper; the note gives the capture
-  date. To look the copy up, hearth sends the page's URL to the archive;
+  date for an archive. Archived product prices and availability carry that date. When
+  the live page has a passable check, the reply gives its unlock command. To look the
+  copy up, hearth sends the page's URL to the archive;
   [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
   and how to turn that off.
 - **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
