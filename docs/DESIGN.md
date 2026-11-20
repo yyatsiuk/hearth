@@ -402,6 +402,8 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    reader. With `[http_first]` enabled (the default), a host whose pages have read the
    same over plain HTTP as in the browser is asked over HTTP first, and a page Chrome
    cannot finish in time is answered with its plain HTTP reading (see HTTP first below).
+   A page whose scripts drew an error screen over a 2xx response that holds the page is
+   answered with that response, read without a browser (Block detection, below).
 7. **Classify and retry.** Thin or blocked results are labelled. When browser recovery
    is enabled, a recognized bot challenge gets one owned-browser attempt. Thin or failed
    recovery cannot replace the original wall; rate limits stop escalation.
@@ -1565,15 +1567,50 @@ skips steps 3 to 7.
    2026-11-17, one per site: 22 still served the article, and on those precision went
    from 63.3% to 69.6% with recall unchanged at 98.5%. On hearth's own 129 cases no
    score changed and 11 pages lost only such lists.
+   On any page, a side list goes too (`engine/side_lists.py`): a block outside the text
+   column (the deepest element holding 55% of the page's text) whose box lies wholly to
+   its left or right, whose text is more than 60% link text, and whose links go to three or
+   more other pages of the same site with four or more words each on average (titles, not
+   labels). A Blind thread (`forum-blind-sd-tips`, 2026-11-19) kept "Most Read" and "Hot
+   in Software Engineering", six cards each, every card one link to another thread: their
+   column (600 of 2,540 pixels at x=1,892) carries no landmark, hint or fixed position and
+   is a little too wide and too far left for step 3's narrow edge column, and the page is
+   a forum, which step 4 leaves alone. After: 1,112 words to 995, every needle kept, both
+   lists gone. Kept on purpose: anything inside the text column, short labels beside it
+   (crates.io's category tags, which a first version without the word rule removed), links
+   to other sites. On the 129 eval captures no Markdown changed; on 328 stored snapshots
+   (the eval captures and the article-comparison sets) three changed, each losing only a
+   list of other stories beside the article: IGN's "Recommends", CBS News's "CBS News
+   24/7", IndieWire's "Must Read".
 5. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
-   losing a comment thread is worse than keeping a stray link. Two separate main regions
-   (neither inside the other, both with text) are no main container: digg.com set
-   `role=main` on its story and on the feed below it, the feed held 72% of the text and
-   was read alone, without the story. The ordinary choice then reads both. The same
-   reads `news-techcrunch-k8s` again: its capture holds the requested story and the next
-   infinite-scroll story, each in its own main region, and the later one had been read.
+   losing a comment thread is worse than keeping a stray link.
+   Before the chrome rules, pages a site appended while the reader scrolled are removed
+   (`engine/appended_pages.py`). TechCrunch scrolls on from a story into the next ones,
+   each a wrapper holding its own `<h1>` and `<main>`, and moves the address and title to
+   the last (`news-techcrunch-k8s`). In the capture of 2026-11-16 the appended story held
+   58.5% of the text and was taken as the main container: the story asked for was lost
+   (0 of 10 needles, 1,968 words of another story); on 2026-11-19 the three stories split
+   the text, none reached 55%, and all came back (5,041 words) under the last one's title.
+   A document has one main region, so when a page has several, the first that holds a
+   tenth of the page's text is the page's, and a later one goes with the wrapper it came in
+   (its outermost ancestor that does not hold the first) when that wrapper has its own
+   `<h1>`. Regions inside embedded frames are other documents (Medium's embeds carry a
+   challenge page's `role=main`), and AP News's empty `role=main` header strip is under a
+   tenth. When pages were removed, the document's title is the Open Graph title, which the
+   appended pages did not change. After: 1,206 and 1,207 words, all ten needles, title
+   "Four years after its release, Kubernetes has come a long way | TechCrunch". Its `<h1>`
+   sits above its `<main>`, so the reading starts at the body and the headline is in the
+   title line. No other eval capture changed; of 328 stored snapshots one other changed,
+   digg.com's Stadia story, which lost the feed of other stories set as a second
+   `role=main` section below it (1,982 words to 1,302).
+   What is left can still hold two separate main regions (neither inside the other,
+   both with text, the later one without a headline of its own): then none is the main
+   container and the ordinary choice reads both (`distill._select_main`). This rule came
+   first (2026-11-19, digg.com's story and feed, and the stored `news-techcrunch-k8s`
+   capture); the removal of appended pages above now handles both of those pages before
+   it, and it remains for a later region that is not another page.
 6. In the selected container, match the page’s Open Graph title to a single visible
    headline and locate its enclosing prose. Outside that story, remove identifiable
    publisher controls such as news tickers, archive directories, link-heavy sidebar
@@ -1718,6 +1755,54 @@ eleven with a README; About facts the API states were present 49 of 104 times be
 repositories, which is not on the page: their last commit on the default branch is older
 than their last push (atom: last commit 2022-11-22, pushed 2023-01-03).
 
+**The top level at a ref** (`/tree/<branch-or-tag>`) carries the same page data under the
+folder route's name (`codeViewTreeRoute`, path `/`, with the homepage's overview), so it
+reads as the homepage does, with the names under `# Files at the top level of <ref>` and the
+browse link at that ref. Its commit count and last commit are the ref's (flask's tag 3.0.0
+counts 5,173 commits, main 5,566), so when the ref is not the default branch they move from
+the default-branch line to their own: `- Showing tag 3.0.0: 5,173 commits · last commit
+2023-09-30`.
+
+**Folder pages** (`/<owner>/<repo>/tree/<ref>/<path>`, `engine/github_tree.py`). Read as
+any other page, a folder was furniture around a table: `pallets/flask/tree/main/src/flask`
+was 204 words in the browser, its 21 names inside rows that repeat a commit message and an
+age under "Repository navigation", "Directory actions" and "Latest commit", and 83 words
+over plain HTTP, each name three times. A folder of more than 1,000 entries
+(DefinitelyTyped's `types`, 8,582) came back as 1,000 table rows (112,307 characters) and
+did not say the rest were left out. The folder route of the page data holds the path, the
+ref (name, branch or tag, commit), the entries in the page's order with their kind, how
+many there are in all (`totalCount`; the page lists at most 1,000) and the folder's README
+(`readme.richText`). Where a ref ends in the URL is the page data's to say, since a ref may
+hold slashes. The reading is: `# owner/repo/path`, the folder and repository and the ref
+with its short commit, `# Files in <path>` with the names on one line (folders marked `/`,
+at most 200 as on the homepage, then `and N more`), a line saying how many entries the page
+itself left out when GitHub truncated the folder, the URL pattern for opening an entry, and
+the README (the page's own `markdown-body` element, else the page data's copy) or "This
+folder has no README.". `Document.meta` gains `repository`, `folder` and `ref`. The page is
+read as before when the data is missing or does not validate, when it names a README the
+page neither shows nor carries, and with `mode="full"`. A file page (`/blob/`) is the GitHub
+adapter's (section 6): the file's own text from `raw.githubusercontent.com`.
+
+Measured on 2026-11-19, live captures replayed through main and this design (words as
+hearth counts them, characters of Markdown):
+
+| Page | Before | After |
+|---|---|---|
+| flask `src/flask` (21 entries, no README) | 204 words, 5,236 chars | 47 words, 612 chars |
+| uv `crates` (92 entries, README) | 1,258 words, 38,970 chars | 428 words, 6,988 chars |
+| cpython `Lib` (191 entries) | 2,334 words, 77,531 chars | 217 words, 2,994 chars |
+| DefinitelyTyped `types` (8,582 entries, 1,000 on the page) | 1,064 words, 112,307 chars, no notice | 245 words, 4,532 chars, 200 listed and the rest counted |
+| flask `/tree/main` | 318 words, 5,682 chars | 253 words, 2,262 chars (homepage reading) |
+| flask `/tree/3.0.0` | 414 words, 6,897 chars | 284 words, 2,994 chars (homepage reading) |
+
+On the three folders under 200 entries the names line is exactly the page data's names, in
+order (21, 92 and 191); the README Markdown is the page's own element, identical line for
+line with the before reading on uv's `crates`. Over plain
+HTTP the page data and the README element are in the markup, so the plain reading equals
+the browser's (uv `crates`: identical README; flask `src/flask`: 47 words, which HTTP first
+counts as thin and hands to the browser, which reads the same). The eval cases
+`code-github-folder-flask` and `code-github-folder-uv-crates` pin folders at tags.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -1844,6 +1929,37 @@ Evidence: HTTP status, response headers, final URL, title, visible text, DOM mar
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
+**An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
+`article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
+wrong on our end", 32 words, title "Medium") in that day's live run of all cases. Read on
+2026-11-19 with a cold hearth home each time, three seconds apart: three reads of the
+article, one of another Airbnb post on `medium.com` and one of the Netflix post on
+Medium's custom domain (`netflixtechblog.com`) were all whole in the browser, and each
+plain HTTP answer (hearth's own client, HTTP 200, 197-263 KB) held the article (the
+browser-free reading of the Airbnb article: 3,320 words). Read in one warm home, the same
+article showed the error screen once in six reads, and twice in eight in a second run. In
+each such capture the document had answered HTTP 200 (a Cloudflare cache hit) and its
+inline `window.__APOLLO_STATE__` script, sent with the HTML, still held the whole article
+(73,398 characters), while the visible page was the screen alone: the page's own scripts
+replaced the article after the response arrived. What made them do so is not visible to
+the reader (no request of the page is logged). So when a rendered read is an error page by
+its own words (`error`, `error_page`) although the document answered 2xx, the main
+document's response, which Chrome already holds (`Response.body()`, within 3 s and the
+4 MiB HTML cap), is read without a browser as HTTP first reads a plain answer (lxml, then
+`from_snapshot`) and under its checks: an HTML 200 answer with no refresh, rate limit or
+challenge, and an `ok` reading of 50 words or more. It is then the reply, still tier
+`browser`, with `meta.html_source = "served_html"`, `meta.error_screen` (the evidence), the
+warning `script_error_screen` and the header line "Chrome showed an error screen once the
+page's scripts ran (...). This is the page as the server sent it, read without running its
+scripts: content they draw may be missing." No second request is made. A site that is
+really down sends the error in the response too, and the error stands; a page judged
+missing (`not_found`) is left alone. Such a reading never counts as a browser reading in
+HTTP first's comparisons. An eval capture keeps both the screen (the snapshot) and the
+response, and the manifest marks it, so the offline replay reads the same response. In the
+second warm run both error screens were answered this way: 3,320 words, all ten of the
+case's needles, no anti-needle, its heading and link checks passed. The page's title in
+that reading is the served HTML's `<title>`, which Medium sets to "Medium".
+
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
 that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
@@ -1877,7 +1993,7 @@ An adapter is `match(url) -> bool` plus `fetch(ctx, url, options) -> Document`.
 |---|---|---|
 | Hacker News items | Algolia `items/<id>` API | Story and full comment tree |
 | Stack Exchange questions | Stack Exchange API 2.3 with bodies (300 requests a day without a key) | Question, answers by score, accepted answer marked |
-| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
+| GitHub | raw content for blobs, REST API for READMEs, issues and pull requests (unauthenticated); repository homepages and folder pages are rendered pages (section 5, Repository homepages) | File as fenced code, a Markdown file as the document it is (front matter fenced as YAML); issue or PR as a thread |
 | Hugging Face model and dataset cards (`/<owner>/<name>`, `/datasets/<owner>/<name>`) | Hub API `api/models/<id>` or `api/datasets/<id>`, then the card's `raw/main/README.md` | Repository id; kind, task, library, last update, downloads and likes; licence, access gate, languages, base model, training datasets, tasks, size, formats, papers, parameter count and tags; the README without its front matter |
 | npm packages | registry API `registry.npmjs.org/<name>` | README, latest version, links |
 | PyPI projects | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |

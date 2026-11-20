@@ -40,7 +40,8 @@ Reddit token request goes straight to the token endpoint and is not covered.
   reviews. Explicit repository `#readme` URLs use the README endpoint. Repository
   homepages render in the browser and spend no API quota; their reading is built from
   the page itself (`engine/github_repo.py`): a header of the About facts, the README, the
-  top-level names. PR `/files` and `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
+  top-level names. Folder pages (`/tree/<ref>/<path>`) are read the same way
+  (`engine/github_tree.py`): the folder's names and its README. PR `/files` and `/commits` views also use the browser. Pagination stays on the HTTPS API origin.
   Optional `[adapters.github] token_env` names an environment variable containing a token;
   the token is sent only to the GitHub API and is never part of a capture or config file.
   [Contents](https://docs.github.com/en/rest/repos/contents) and

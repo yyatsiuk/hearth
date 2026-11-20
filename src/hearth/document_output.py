@@ -55,6 +55,12 @@ _WARNING_NOTES = {
         "Open copy: the page {original_state}, so this is an open-access copy of the same "
         "work ({identifier}{version}). Its text may differ from the publisher's version."
     ),
+    # The page as served, read because its scripts drew an error screen (served_html.py).
+    "script_error_screen": (
+        "Chrome showed an error screen once the page's scripts ran ({error_screen}). This is "
+        "the page as the server sent it, read without running its scripts: content they draw "
+        "may be missing."
+    ),
     # A rescue is the page's markup, not what Chrome would have shown (docs/DESIGN.md 5).
     "browser_timeout": (
         "Chrome did not finish this page in time. This is its HTML read over plain HTTP, "
@@ -90,6 +96,7 @@ def _note_fields(doc: Document) -> dict[str, object]:
     fields: dict[str, object] = {
         "words": doc.stats.words,
         "ocr_pages": _ocr_pages(meta),
+        "error_screen": _line(meta.get("error_screen", "an error message")),
         **_copy_fields(meta),
     }
     if "pdf_partial" not in doc.diagnostics.warnings or not all(

@@ -69,6 +69,45 @@
   structure:
     min_headings: 25
   notes: "Link list: the content is link text plus a description. The file needle is a top-level name: a repository homepage reads as facts, README and top-level names, without the file table's commit messages."
+- id: code-github-folder-flask
+  url: https://github.com/pallets/flask/tree/3.0.0/src/flask
+  category: code
+  expect: ok
+  needles:
+    - "blueprints.py"
+    - "debughelpers.py"
+    - "templating.py"
+    - "sessions.py"
+    - "wrappers.py"
+    - "sansio"
+  anti_needles:
+    - "Latest commit"
+    - "Directory actions"
+    - "Last commit message"
+    - "Repository navigation"
+  structure:
+    min_headings: 2
+  notes: "A folder without a README, pinned to a tag so its names cannot change. A folder page reads as its names and README (github_tree.py), without the file table's commit messages and the page's navigation; min_headings: the folder title and the file list."
+- id: code-github-folder-uv-crates
+  url: https://github.com/astral-sh/uv/tree/0.5.0/crates
+  category: code
+  expect: ok
+  needles:
+    - "Generic functionality for caching paths, URLs, and other resources across platforms"
+    - "Parse built distribution (wheel) and source distribution (sdist) filenames to extract structured metadata"
+    - "Install built distributions (wheels) into a virtual environment"
+    - "Utilities for interacting with Python version numbers and specifiers"
+    - "uv-performance-flate2-backend"
+    - "uv-trampoline-builder"
+    - "uv-requirements-txt"
+  anti_needles:
+    - "Latest commit"
+    - "Directory actions"
+    - "Last commit message"
+    - "Repository navigation"
+  structure:
+    min_headings: 3
+  notes: "A folder with a README, pinned to a tag. The needles are the README's crate descriptions and folder names; min_headings: the folder title, the file list and the README's own title."
 - id: code-pypi-requests
   url: https://pypi.org/project/requests/
   category: code
