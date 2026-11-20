@@ -314,6 +314,49 @@ no sitemap, so the path probes and `/en/stable/objects.inv` (680 pages) ran; red
 `/docs/latest/sitemap.xml` (6,868 URLs) was not read on main. Not asking `/sitemap_index.xml`
 when `/sitemap.xml` answered saves one request a site.
 
+**Where a map's time goes (measured 2026-11-19).** Each request was timed in one
+in-process service, as the daemon builds it, on uv, fastapi, pydantic and prometheus docs.
+A map is a chain of requests to one host: the page's own hops, robots.txt, two to four
+sitemaps. Single requests to a host start at least 1 s apart, plus up to 0.5 s of jitter
+(`default_min_interval_s`, `default_jitter_s`), and each request took 0.05-0.4 s on the
+network. A map with the page cached (1.1-4.0 s) is almost all waits for the next start.
+After a browser read, the HTTP-first background comparison (section 5) asks the same URL
+over plain HTTP, and while a host is untrusted that takes one more slot per page hop. A
+fresh `HEARTH_HOME` adds the daemon's and Chrome's start (about 2.5 s).
+
+Discovery's first step (robots.txt and the site's own sitemaps) needs only the site and the
+asked directory, so it now starts beside the page read instead of after it, once the gate
+has let the page's own first request to the host start (`PolicyGate.starts`). A page
+answered with no request to the host (from the cache or a site API) is read first, as
+before. When the page lands on another site or outside the asked directory, that work is
+dropped and discovery starts again from where it landed. The early step does not follow
+robots.txt to another host; it gives up instead.
+
+Before and after: `hearth map <url> --limit 50000 --json`, main (4b5833d) and this design,
+alternating. Five runs each; each run used a fresh home: a first call (daemon and Chrome
+start, page not cached), then a second call (warm daemon, page cached). Median seconds:
+
+| Site | Fresh home, main → this | Warm, main → this | URLs |
+|---|---|---|---|
+| docs.astral.sh `/uv/` | 9.38 → 9.27 | 4.69 → 4.47 | 84 → 84 |
+| fastapi.tiangolo.com `/` | 10.93 → 7.85 | 2.08 → 2.22 | 166 → 166 |
+| docs.pydantic.dev `/latest/` | 6.82 → 6.64 | 3.27 → 3.52 | 2,371 → 2,371 |
+| prometheus.io `/docs/` | 7.93 → 7.94 | 2.01 → 1.98 | 244 → 244 |
+
+The machine was shared with other jobs, and main's own medians moved by up to 1.4 s from
+one round to the next. The timeline is the firmer evidence. With Chrome running and the
+page not cached, discovery now finishes while a slow page is still loading (fastapi:
+8.57 → 5.56 s; prometheus 8.14 → 6.97 s; uv 7.88 → 6.89 s). The page waits for no
+discovery request.
+
+Tried and not kept: starting discovery at once was 1.6 s faster on uv and 1.4 s faster on
+prometheus in a fresh home, but 1.3 s slower on docs.pydantic.dev (7.19 → 8.47 s), whose
+start redirects to pydantic.dev. robots.txt took the asked host's first slot ahead of the
+page, and following it to pydantic.dev took a slot there too. Not waiting more than 0.5 s
+for the page's first request was slower again on pydantic in a fresh home (7.45 → 8.49 s).
+A map's wait between requests is the host pacing policy. It was not changed here, so warm
+maps are not faster.
+
 ### Commercial fallback
 
 `[fallback.firecrawl]` has `enabled=false`, `credentials="firecrawl-cli"` and
