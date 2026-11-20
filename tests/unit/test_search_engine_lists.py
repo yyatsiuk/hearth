@@ -202,11 +202,18 @@ async def test_pacing_is_taken_once_per_search_and_engines_are_asked_together(
         await client.search("first", options)
         all_three.clear()
         await client.search("second", options)
+        all_three.clear()
+        await client.search("third", options)
+        now = 100.0  # A long idle period saves exactly two more starts.
+        for query in ("fourth", "fifth", "sixth", "seventh"):
+            all_three.clear()
+            await client.search(query, options)
     finally:
         await client.close()
 
-    assert [time for time, _ in starts] == [0.0, 0.0, 0.0, 5.0, 5.0, 5.0]
-    assert sorted(engine for _, engine in starts) == ["a", "a", "b", "b", "c", "c"]
+    expected = [0, 0, 5, 100, 100, 105, 110]
+    assert [at for at, _ in starts] == [at for at in expected for _ in range(3)]
+    assert sorted(engine for _, engine in starts) == sorted(["a", "b", "c"] * len(expected))
 
 
 async def test_a_syntax_search_is_cached_with_its_health_note(tmp_path: Path) -> None:
@@ -245,3 +252,21 @@ async def test_an_engine_is_judged_only_by_its_own_response() -> None:
         ("typo", True, None),
         ("yandex", False, "rate-limited: Too Many Requests"),
     ]
+
+
+async def test_a_bucket_that_never_refills_stops_after_two_starts() -> None:
+    backend = EngineBackend({"yahoo": ["https://example.com/a"]})
+    client = SearxngClient(
+        SearchSettings(min_interval_s=float("inf")), transport=httpx.MockTransport(backend)
+    )
+    options = SearchOptions(engines="yahoo")
+    try:
+        for query in ("first", "second"):
+            await client.search(query, options)
+            backend.reset()
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.05):
+                await client.search("third", options)
+        assert backend.calls == 2
+    finally:
+        await client.close()
