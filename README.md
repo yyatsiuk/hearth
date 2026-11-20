@@ -255,7 +255,12 @@ uv run python evals/tools/search_eval.py --backend hearth
 - **No Google results.** Google refuses automated searches and its search API is closed to
   new customers, so search uses five other engines.
 - **Bot-protected sites.** The ordinary reader announces itself as automated, and some
-  sites refuse it. Those pages come back `blocked`; see [pages behind a check](#pages-behind-a-check).
+  sites refuse it. A [recovery browser](docs/BROWSER_RECOVERY.md) that does not announce
+  automation retries a detected bot check; it is off by default (`--browser-recovery` turns
+  it on for one read, `[browser_recovery] enabled = true` for all). In its 2026-11-17 test
+  it read 5 of 13 pages that had been blocked on every earlier attempt
+  ([results](docs/evals/browser-recovery-2026-11-17.md)). Pages it cannot read come back
+  `blocked`; see [pages behind a check](#pages-behind-a-check).
 - **macOS only.** See [other platforms](#other-platforms).
 
 ## How it works
