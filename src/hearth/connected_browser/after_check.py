@@ -1,0 +1,154 @@
+"""Read a site the person listed once through his own browser after a visitor check.
+
+The public reader is a separate Chrome with an empty profile. A check a person can pass
+there is often not shown to the person's own Chrome, which carries the site's cookies.
+For an origin in `[connected_browser] visitor_check_fallback_origins`, with a profile
+connected and the site granted, an ordinary single scrape whose public result is such a
+check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
+"""
+
+import asyncio
+import logging
+
+from hearth.config import Settings
+from hearth.connected_browser import quota
+from hearth.connected_browser.limits import limit_for
+from hearth.connected_browser.origins import normalize_origin
+from hearth.connected_browser.service import ConnectedBrowser
+from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.signed_in import SignedIn
+from hearth.models import Document, ScrapeOptions
+from hearth.request_budget import current_budget, request_deadline
+
+logger = logging.getLogger(__name__)
+
+READ = "connected_check_fallback"
+UNAVAILABLE = "connected_check_fallback_unavailable"
+MET_CHECK = "connected_check_fallback_met_check"
+MET_LOGIN = "connected_check_fallback_met_login"
+# Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
+_MIN_READ_S = 3.0
+# A public read that met a check can use up the deadline (a challenge is waited out for up
+# to 15 s). The read is given this much: the extension settles a page for at most 8 s,
+# plus the tab, the navigation and the capture. An explicit caller timeout still caps it.
+_READ_S = 12.0
+# Kept back so the public result can still be returned inside the request's deadline.
+_MARGIN_S = 0.5
+
+
+def listed_origin(url: str, options: ScrapeOptions, public: Document, settings: Settings) -> str:
+    """The origin this result may be read again at, or "" when it does not qualify."""
+    listed = settings.connected_browser.visitor_check_fallback_origins
+    if (
+        not listed
+        or public.status != "blocked"
+        or public.block is None
+        # Checks a person passes in a moment; not a rate limit, a bare 403 or a gone page.
+        or public.block.kind not in PASSABLE_KINDS
+        or public.http_status == 429
+        or "retry_after" in public.meta
+        or "read_instead" in public.meta
+        or public.content_type != "html"
+        or options.screenshots
+        or options.wait_for
+        or options.first_page != 1
+    ):
+        return ""
+    try:
+        origin = normalize_origin(url)
+        if origin not in listed or normalize_origin(public.final_url) != origin:
+            return ""
+    except ValueError:
+        return ""
+    entry = limit_for(settings.connected_read_limits, origin)
+    # A path limit narrows the grant: a page outside it is not read with the session at all.
+    return origin if entry is None or entry.permits(url) else ""
+
+
+def _connect_step(origin: str) -> str:
+    return (
+        f"Or, since {origin} is listed for a read through the user's own Chrome after a "
+        "visitor check: ask the user to click Connect in the Hearth extension with this site "
+        "granted (`hearth browser status` shows the connection), then retry once."
+    )
+
+
+class AfterCheck:
+    """`engine.signed_in.AfterCheck` for one daemon's connected browser."""
+
+    def __init__(self, browser: ConnectedBrowser) -> None:
+        self.browser = browser
+
+    async def __call__(
+        self, url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
+        origin = listed_origin(url, options, public, self.browser.gate.settings)
+        if not origin:
+            return None
+        state = self.browser.status()
+        origins = state.get("origins")
+        if not state.get("connected") or not isinstance(origins, tuple) or origin not in origins:
+            return SignedIn(warning=UNAVAILABLE, step=_connect_step(origin))
+        if (budget := current_budget.get()) is not None:
+            budget.extend_to(_READ_S + _MARGIN_S)
+        ends = request_deadline(deadline) - _MARGIN_S
+        remaining = ends - asyncio.get_running_loop().time()
+        if remaining < _MIN_READ_S:
+            return SignedIn(warning=UNAVAILABLE)
+        try:
+            async with asyncio.timeout_at(ends):
+                candidate = await self.browser.scrape(
+                    url,
+                    options.model_copy(update={"timeout_s": min(remaining, 120)}),
+                    automatic=True,
+                    after="check",
+                )
+        except Exception as exc:
+            # Keep the public result when the optional bridge fails. Never log request data.
+            logger.info("Connected check fallback failed: %s", type(exc).__name__)
+            return SignedIn(warning=UNAVAILABLE)
+        return _outcome(candidate)
+
+
+# Why the public result stands, by what the connected tab showed; each with the next step.
+_MET_CHECK = SignedIn(
+    warning=MET_CHECK,
+    step=(
+        "The user's own Chrome met a check on this page too: ask the user to open the page "
+        "in Chrome and pass it, then retry once."
+    ),
+)
+_MET_LOGIN = SignedIn(
+    warning=MET_LOGIN,
+    step=(
+        "The user's own Chrome met a sign-in page here: ask the user to sign in to this "
+        "site in Chrome, then retry once."
+    ),
+)
+_REFUSED = {
+    quota.CEILING: SignedIn(
+        warning=quota.CEILING,
+        step=(
+            "Automatic reads through the user's Chrome for this site reached their hourly "
+            "ceiling ([[connected_read_limits]] automatic_reads_per_hour)."
+        ),
+    ),
+    quota.UNAVAILABLE: SignedIn(warning=quota.UNAVAILABLE),
+}
+
+
+def _outcome(candidate: Document) -> SignedIn:
+    if candidate.block is not None and candidate.block.kind == "rate_limited":
+        return SignedIn(document=candidate)  # the site asked to wait; said, as after a login
+    if candidate.ok and candidate.markdown.strip():
+        diagnostics = candidate.diagnostics.model_copy(
+            update={"warnings": (*candidate.diagnostics.warnings, READ)}
+        )
+        return SignedIn(document=candidate.model_copy(update={"diagnostics": diagnostics}))
+    # The connected reader reports a recognized check as blocked with no error (reader.py);
+    # its own refusals (grant, policy, path, ceiling) carry an error and no block.
+    if candidate.status == "blocked" and candidate.block is not None and not candidate.error:
+        return _MET_CHECK
+    if candidate.status == "login_wall":
+        return _MET_LOGIN
+    return _REFUSED.get(candidate.error or "", SignedIn(warning=UNAVAILABLE))

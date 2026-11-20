@@ -124,8 +124,9 @@ _CONNECTED_BROWSER = (
     (
         "browser='connected' explicitly uses the granted signed-in browser session. This "
         "experimental HTML read is uncached. Default auto mode tries the public reader first. "
-        "A login page at a configured login_fallback_origins site can trigger one signed-in "
-        "read. Use browser='public' for public-only reads. Inputs, editable drafts and frames "
+        "A login page at a configured login_fallback_origins site, or a visitor check at a "
+        "visitor_check_fallback_origins site, can trigger one signed-in read. Use "
+        "browser='public' for public-only reads. Inputs, editable drafts and frames "
         "are omitted; files and screenshots are unsupported. Page scripts run normally. "
         "Each offset re-reads the live page; use save_to for a stable long-document copy."
     )

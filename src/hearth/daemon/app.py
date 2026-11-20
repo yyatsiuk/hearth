@@ -17,6 +17,7 @@ from hearth import __version__
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport
 from hearth.config import Settings, paths
+from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
@@ -49,6 +50,7 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
+from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, preflight_output, save_section
 from hearth.policy import PolicyGate
@@ -305,14 +307,18 @@ def _register_reads(app: FastAPI, service: Service) -> None:
             else None
         )
         started = asyncio.get_running_loop().time()
-        document = await (
-            service.connected.scrape(body.url, body.options)
-            if body.browser == "connected"
-            else service.engine.scrape(body.url, body.options)
-        )
-        if body.browser == "auto" and (
+        # An ordinary single scrape may use the person's granted session automatically: after a
+        # login wall (after_login) or a visitor check (after_check) on a site he listed.
+        automatic = body.browser == "auto" and (
             body.source == "cli" or service.gate.settings.connected_browser.allow_mcp
-        ):
+        )
+        with signed_in_scope(AfterCheck(service.connected) if automatic else None):
+            document = await (
+                service.connected.scrape(body.url, body.options)
+                if body.browser == "connected"
+                else service.engine.scrape(body.url, body.options)
+            )
+        if automatic:
             document = await after_login(
                 service.connected, body.url, body.options, document, started
             )

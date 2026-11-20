@@ -214,8 +214,12 @@ class MCPSettings(_Section):
 class ConnectedBrowserSettings(_Section):
     allow_mcp: bool = False
     login_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
+    # Sites read once through the connected profile when the public reader meets a visitor
+    # check a person can pass (connected_browser/after_check.py). Its own list: letting a
+    # login wall use the session and letting a shop's check use it are different grants.
+    visitor_check_fallback_origins: tuple[str, ...] = Field(default=(), max_length=100)
 
-    @field_validator("login_fallback_origins")
+    @field_validator("login_fallback_origins", "visitor_check_fallback_origins")
     @classmethod
     def exact_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
         # The URL normalizer also uses policy, which imports these settings.
@@ -343,7 +347,10 @@ class RecoverySettings(_Section):
 # as its session) computes the fingerprint without it, takes the daemon for a foreign one
 # and stops it on every call. So a later field is left out while it holds its default.
 # 2026-11-18: `public_html` took the live install down for every open session.
-_LATER_FIELDS: dict[str, frozenset[str]] = {"browser_http": frozenset({"public_html"})}
+_LATER_FIELDS: dict[str, frozenset[str]] = {
+    "browser_http": frozenset({"public_html"}),
+    "connected_browser": frozenset({"visitor_check_fallback_origins"}),
+}
 
 
 def _fingerprinted(name: str, section: BaseModel) -> dict[str, Any]:
