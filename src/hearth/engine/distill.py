@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from urllib.parse import urlsplit
 
+from hearth.engine.appended_pages import prune_appended_pages
 from hearth.engine.article_chrome import prune_article_chrome
 from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
@@ -74,6 +75,8 @@ class DistillResult:
     removed_blocks: int
     warnings: tuple[str, ...]
     links: tuple[str, ...]
+    # Other pages the site appended below this one, removed (appended_pages.py).
+    appended_pages: int = 0
 
 
 def _revealable(node: Node) -> bool:
@@ -469,7 +472,11 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
     # Choose content only after hidden and noncontent subtrees have been removed.
     root, removed = _visible_tree(snapshot.root)
     root = root or Node("body")
+    appended = 0
     if mode == "main":
+        # Stories an infinite scroll appended below the page asked for (news-techcrunch-k8s).
+        root, appended = prune_appended_pages(root)
+        removed += appended
         pruned, count = _prune_chrome(root, snapshot)
         root, removed = pruned or Node("body"), removed + count
         unique, count, _ = _deduplicate_details(root, base)
@@ -493,4 +500,5 @@ def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
         removed,
         warnings,
         links,
+        appended,
     )

@@ -51,6 +51,13 @@ def metadata(snapshot: PageSnapshot) -> dict[str, str]:
     return meta | dates.meta()
 
 
+def _own_title(snapshot: PageSnapshot) -> str:
+    for node in walk(snapshot.root):
+        if node.tag == "meta" and node.attrs.get("property", "").lower() == "og:title":
+            return " ".join(node.attrs.get("content", "").split())
+    return ""
+
+
 def _login_evidence(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> str | None:
     headers = snapshot.headers
     if snapshot.http_status not in {200, 401} or "www-authenticate" in headers:
@@ -105,6 +112,11 @@ def from_snapshot(
         )
     )
     meta = metadata(snapshot)
+    title = snapshot.title
+    if result.appended_pages and (own := _own_title(snapshot)):
+        # The appended pages moved the title to the last of them; the page's own stays in
+        # its Open Graph title (news-techcrunch-k8s).
+        title = own
     if verdict.status != "ok":
         markdown = ""
     elif options.mode == "main" and (
@@ -122,7 +134,7 @@ def from_snapshot(
         final_url=snapshot.final_url,
         status=verdict.status,
         block=verdict.block,
-        title=snapshot.title or None,
+        title=title or None,
         http_status=snapshot.http_status,
         markdown=markdown,
         links=result.links,

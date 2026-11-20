@@ -1575,7 +1575,7 @@ skips steps 3 to 6.
    in Software Engineering", six cards each, every card one link to another thread: their
    column (600 of 2,540 pixels at x=1,892) carries no landmark, hint or fixed position and
    is a little too wide and too far left for step 3's narrow edge column, and the page is
-   a forum, which step 4 leaves alone. After: 1,111 words to 998, every needle kept, both
+   a forum, which step 4 leaves alone. After: 1,112 words to 995, every needle kept, both
    lists gone. Kept on purpose: anything inside the text column, short labels beside it
    (crates.io's category tags, which a first version without the word rule removed), links
    to other sites. On the 129 eval captures no Markdown changed; on 328 stored snapshots
@@ -1586,6 +1586,25 @@ skips steps 3 to 6.
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
    losing a comment thread is worse than keeping a stray link.
+   Before the chrome rules, pages a site appended while the reader scrolled are removed
+   (`engine/appended_pages.py`). TechCrunch scrolls on from a story into the next ones,
+   each a wrapper holding its own `<h1>` and `<main>`, and moves the address and title to
+   the last (`news-techcrunch-k8s`). In the capture of 2026-11-16 the appended story held
+   58.5% of the text and was taken as the main container: the story asked for was lost
+   (0 of 10 needles, 1,968 words of another story); on 2026-11-19 the three stories split
+   the text, none reached 55%, and all came back (5,041 words) under the last one's title.
+   A document has one main region, so when a page has several, the first that holds a
+   tenth of the page's text is the page's, and a later one goes with the wrapper it came in
+   (its outermost ancestor that does not hold the first) when that wrapper has its own
+   `<h1>`. Regions inside embedded frames are other documents (Medium's embeds carry a
+   challenge page's `role=main`), and AP News's empty `role=main` header strip is under a
+   tenth. When pages were removed, the document's title is the Open Graph title, which the
+   appended pages did not change. After: 1,206 and 1,207 words, all ten needles, title
+   "Four years after its release, Kubernetes has come a long way | TechCrunch". Its `<h1>`
+   sits above its `<main>`, so the reading starts at the body and the headline is in the
+   title line. No other eval capture changed; of 328 stored snapshots one other changed,
+   digg.com's Stadia story, which lost the feed of other stories set as a second
+   `role=main` section below it (1,982 words to 1,302).
 6. In the selected container, match the page’s Open Graph title to a single visible
    headline and locate its enclosing prose. Outside that story, remove identifiable
    publisher controls such as news tickers, archive directories, link-heavy sidebar
