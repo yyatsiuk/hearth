@@ -11,7 +11,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The lock requires wheels for macOS, the supported platform for the full reader.
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1

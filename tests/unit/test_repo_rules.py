@@ -10,6 +10,9 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import yaml
+from packaging.markers import Marker
+
 ROOT = Path(__file__).resolve().parents[2]
 
 # Rule 6 (permissive dependencies): packages under GPL, AGPL or LGPL that once looked
@@ -81,3 +84,16 @@ def test_no_personal_paths_in_tracked_files() -> None:
         if match:
             offenders.append(f"{name}: {match.group(0).decode(errors='replace')}")
     assert not offenders, f"Personal paths in tracked files (AGENTS.md hard rule 5): {offenders}"
+
+
+def test_ci_runs_the_frozen_install_on_a_supported_platform() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    runner = workflow["jobs"]["check"]["runs-on"]
+    platform = {"macos": "darwin", "ubuntu": "linux", "windows": "win32"}[runner.split("-", 1)[0]]
+    required = project["tool"]["uv"]["required-environments"]
+    assert any(
+        Marker(marker).evaluate({"sys_platform": platform, "platform_machine": arch})
+        for marker in required
+        for arch in ("arm64", "x86_64")
+    ), f"{runner} is outside the platforms required by the lock"
