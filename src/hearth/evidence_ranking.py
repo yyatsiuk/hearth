@@ -7,6 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched
 
+from hearth.evidence_names import standings
 from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, flags, parse, words
 from hearth.evidence_sources import Source
 from hearth.passage_blocks import Block
@@ -82,10 +83,12 @@ class Page:
     subject: Terms
     question: Question
     weights: dict[str, float]
+    standing: float = 1.0
 
     @property
     def prior(self) -> float:
-        return (1 + 1.8 / (1 + self.number)) * (1.65 if self.source.adapter else 1)
+        adapter = 1.65 if self.source.adapter else 1
+        return (1 + 1.8 / (1 + self.number)) * adapter * self.standing
 
     def offer(self, unit: Unit, terms: tuple[str, ...], score: float) -> Offer:
         block = self.source.page[unit.indices[0]]
@@ -220,7 +223,7 @@ def _listing(page: Page, snippet: Ranking, title: Ranking) -> list[Offer]:
     q = page.question
     value = _coverage(c.terms, page.weights)
     value += 0.75 * _coverage(sorted(page.subject.difference(c.terms)), page.weights)
-    score = (value + 0.38 * c.score) * (1 + 1.1 / (1 + page.number))
+    score = (value + 0.38 * c.score) * (1 + 1.1 / (1 + page.number)) * page.standing
     score *= answer_signal(q.asked, q.date, page.source.snippet)
     # An unread release listing can be newer than the readable release history.
     if q.release and VERSION.search(page.source.snippet) and _CURRENT.search(page.source.snippet):
@@ -258,10 +261,12 @@ def offers(
     fields = [field for s in items for field in (s.page, _field(s.snippet), _field(s.title))]
     ranked = rank_collection(fields, q.query, limit, normalize=q.normalize)
     weights = _weights(ranked)
+    # A version question is about one package; its lookalikes answer a different one.
+    standing = standings([s.url for s in items], question) if q.release else (1.0,) * len(items)
     choices: list[Offer] = []
     for i, (body, snippet, title) in enumerate(batched(ranked, 3)):
         subject = title[1].body[0] if title[1].body else frozenset()
-        page = Page(i, items[i], body[1], subject, q, weights)
+        page = Page(i, items[i], body[1], subject, q, weights, standing[i])
         candidates = _passages(page, body[0]) + _openings(page) + _listing(page, snippet, title)
         choices.extend(_priority(c, items[i], len(items)) for c in candidates)
     return sorted(choices, key=lambda c: -c.score), weights
