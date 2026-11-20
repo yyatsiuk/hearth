@@ -1,6 +1,7 @@
 """Actionable local diagnostics, including individual search-engine canaries."""
 
 import asyncio
+import shlex
 import sqlite3
 import sys
 import time
@@ -38,6 +39,8 @@ class DoctorReport(Frozen):
 
 
 async def _chrome_check(settings: Settings) -> Check:
+    install = shlex.join([sys.executable, "-m", "playwright", "install", "chromium"])
+    remedy = f"Check browser.chrome_app, install Chrome on macOS or run {install}."
     try:
         async with async_playwright() as playwright:
             if (
@@ -63,15 +66,11 @@ async def _chrome_check(settings: Settings) -> Check:
                 platform=(sys.platform if settings.browser.mode != "headless" else "headless"),
             )
     except (ValueError, OSError, PlaywrightError) as exc:
-        return Check(name="Chrome", passed=False, detail=str(exc))
+        return Check(name="Chrome", passed=False, detail=f"{exc}. {remedy}")
     return Check(
         name="Chrome",
         passed=selected is not None,
-        detail=(
-            str(selected)
-            if selected
-            else "Install Google Chrome or run: uv run playwright install chromium"
-        ),
+        detail=str(selected) if selected else remedy,
     )
 
 
@@ -213,13 +212,46 @@ def _search_order(engines: tuple[str, ...]) -> Check:
     return Check(name="Search order", passed=True, detail=detail)
 
 
-async def diagnose(settings: Settings | None = None) -> DoctorReport:
+async def _engine_canaries(client: ServiceClient, engines: tuple[str, ...]) -> list[Check]:
+    checks: list[Check] = []
+    next_canary = time.monotonic()
+    for engine in engines:
+        # A doctor run is deliberately paced to three canary queries per minute.
+        await asyncio.sleep(max(0, next_canary - time.monotonic()))
+        next_canary = time.monotonic() + 20
+        response = await client.search(
+            SearchRequest(
+                cwd=str(Path.cwd()),
+                query="python asyncio documentation",
+                fresh=True,
+                options=SearchOptions(engines=engine, max_results=3),
+            )
+        )
+        passed = any(engine in result.engines for result in response.results)
+        reason = "; ".join(e.reason or "unresponsive" for e in response.engines if not e.ok)
+        checks.append(
+            Check(
+                name=f"Engine {engine}",
+                passed=passed,
+                detail="Canary returned results"
+                if passed
+                else (
+                    reason or "No canary results; check or disable this engine in SearXNG settings"
+                ),
+            )
+        )
+    return checks
+
+
+async def diagnose(
+    settings: Settings | None = None, *, quick: bool = False, optional_search: str | None = None
+) -> DoctorReport:
     if settings is None:
         settings = await asyncio.to_thread(Settings)
     checks, daemon_ok = await _local_checks(settings)
     canary = await _scrape_canary()
     checks.append(canary)
-    working = 0
+    reader_error = int(not daemon_ok or not canary.passed)
     try:
         async with ServiceClient() as client:
             engines = await client.search_engines()
@@ -229,42 +261,35 @@ async def diagnose(settings: Settings | None = None) -> DoctorReport:
                 )
             )
             checks.append(_search_order(engines))
-            next_canary = time.monotonic()
-            for engine in engines:
-                # A doctor run is deliberately paced to three canary queries per minute.
-                await asyncio.sleep(max(0, next_canary - time.monotonic()))
-                next_canary = time.monotonic() + 20
-                response = await client.search(
-                    SearchRequest(
-                        cwd=str(Path.cwd()),
-                        query="python asyncio documentation",
-                        fresh=True,
-                        options=SearchOptions(engines=engine, max_results=3),
-                    )
+            if quick:
+                enough = len(engines) >= 2
+                detail = (
+                    "Live engine queries skipped. Run hearth doctor to test them."
+                    if enough
+                    else "Enable at least two general engines in SearXNG and rerun hearth doctor."
                 )
-                passed = any(engine in result.engines for result in response.results)
-                working += passed
-                reason = "; ".join(e.reason or "unresponsive" for e in response.engines if not e.ok)
-                checks.append(
-                    Check(
-                        name=f"Engine {engine}",
-                        passed=passed,
-                        detail="Canary returned results"
-                        if passed
-                        else (
-                            reason
-                            or "No canary results; check or disable this engine in SearXNG settings"
-                        ),
-                    )
-                )
+                checks.append(Check(name="Search configuration", passed=enough, detail=detail))
+                return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or not enough))
+            canaries = await _engine_canaries(client, engines)
+            checks.extend(canaries)
+            working = sum(check.passed for check in canaries)
     except (DaemonUnavailable, ServiceError, OSError, ValidationError, ValueError) as exc:
         checks.append(
             Check(
                 name="SearXNG",
                 passed=False,
-                detail=f"{type(exc).__name__}; check the daemon and SearXNG service",
+                detail=(
+                    f"Search unavailable ({type(exc).__name__}). Check the daemon and "
+                    "search.searxng_url. "
+                    + (
+                        optional_search
+                        or "Start Docker and run hearth setup to enable local search."
+                    )
+                    + " Scrape, map, crawl and library work independently of SearXNG."
+                ),
             )
         )
+        return DoctorReport(checks=tuple(checks), exit_code=reader_error if optional_search else 1)
     checks.append(
         Check(
             name="General search",
@@ -272,9 +297,7 @@ async def diagnose(settings: Settings | None = None) -> DoctorReport:
             detail=f"{working} working engines; need at least 2",
         )
     )
-    return DoctorReport(
-        checks=tuple(checks), exit_code=int(not daemon_ok or not canary.passed or working < 2)
-    )
+    return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or working < 2))
 
 
 def render_doctor(report: DoctorReport) -> str:
