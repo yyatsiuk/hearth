@@ -172,7 +172,7 @@ class EvidenceRequest(ClientRequest):
     query: str = Field(min_length=1, max_length=4096)
     options: SearchOptions = SearchOptions()
     pages: int = Field(default=5, ge=1, le=5)
-    # The reads end this long after the search ended, as for `/v1/evidence-read`.
+    # Shared post-search budget, including time reserved for the reply.
     wait_s: float = Field(default=6, ge=1, le=30)
 
 

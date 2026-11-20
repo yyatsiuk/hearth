@@ -303,8 +303,13 @@ unknown field in `[http_first]`.
 
 ## Evidence reads
 
-`evidence` reads its pages in one daemon call with one deadline, `wait_s` on the wall clock
-from when the daemon received the call, time spent queued included. Each page is a glance
+When `evidence` searches, `/v1/evidence` can start reading pages during the search.
+Its shared `wait_s` budget starts when the search finishes. With explicit `urls`, or
+when an older daemon runs the search separately, `/v1/evidence-read` counts `wait_s`
+from receipt of the page-read request, including its time in the queue. Both endpoints
+stop unfinished reads 0.25 seconds before the end of their budget to prepare the reply.
+
+Each page is a glance
 (no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is also asked over
 plain HTTP at once. `[evidence] prefer_render_s` (default 1) is the preference window: a
 render back by then is the page's reading; after it, a plain reading that passed HTTP
@@ -359,8 +364,8 @@ That client asks for the search and the reads in one request, `/v1/evidence`. Wh
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
 engines that have answered begins to be read at once, at most `most` such pages a call. When
 the search ends, its final order decides: a page begun early that is among the first `pages`
-distinct results keeps its read in that place; any other is stopped at once. The reads end
-`wait_s` after the search ended, and the preference window opens when the first read begins.
+distinct results keeps its read in that place; any other is stopped at once. The preference
+window opens when the first read begins.
 `enabled = false` reads only after the search, still in one request. Against a daemon from
 before this release (no `/v1/evidence`) the client searches and then asks for the reads, as
 before. Both sections are new and outside the policy fingerprint; a process started before
