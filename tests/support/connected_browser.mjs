@@ -132,21 +132,22 @@ async function start({relaunch = false} = {}) {
   }
 
   async function lostPopup() {
-    await allowChromeHost(origin);
-    const permission = JSON.stringify({origins: [origin.protocol + '//' + origin.hostname + '/*']});
     const transient = await target(popupUrl);
     try {
       await waitFor(() => transient.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'popup initialization');
-      // Chrome's approval is real. Hold a popup-owned request's continuation until its
-      // context is destroyed, as when the action popup loses focus to the native prompt.
+      // The order of the owner's first grant: the popup asks, Chrome's prompt takes focus,
+      // the popup's context is destroyed with its request unanswered, and only then does
+      // the person approve. The stub stands for the prompt that never answers this popup.
       await transient.evaluate(`
-        const request = chrome.permissions.request.bind(chrome.permissions);
-        chrome.permissions.request = (...args) => request(...args).then(() => new Promise(() => {}));
+        chrome.permissions.request = () => new Promise(() => {});
         document.querySelector('#origin').value = ${JSON.stringify(origin.origin)};
         document.querySelector('#grant').click();
       `);
-      await waitFor(() => popup.evaluate(`chrome.permissions.contains(${permission})`), 'Chrome host permission');
+      await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigin').then(
+        s => s.pendingOrigin === ${JSON.stringify(origin.origin)})`), 'worker to note the requested site');
     } finally { await closeTarget(transient); }
+    assert.deepEqual((await popup.evaluate(`chrome.storage.local.get('origins')`)).origins ?? [], []);
+    await allowChromeHost(origin);  // Chrome reports the approval; no popup is open to hear it.
     await waitFor(() => popup.evaluate(`chrome.storage.local.get('origins').then(
       s => s.origins?.includes(${JSON.stringify(origin.origin)}))`), 'worker to save the exact grant after popup closure');
     const current = await status();

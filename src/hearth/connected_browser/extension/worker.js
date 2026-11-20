@@ -8,7 +8,6 @@ let suggestedSites = [];
 let connectOnStartup = false;
 let connectionError = '';
 let cleanupFailed = false;
-let requestingSite = false;
 const startup = (async () => {
   await closeJournaledTab();
   const {origins: saved = [], connectOnStartup: preference} =
@@ -48,41 +47,35 @@ async function reconcileGrants() {
   if (valid.length !== origins.length || valid.some((origin, i) => origin !== origins[i])) {
     await updateOrigins(valid);
   }
-  // A restarted worker can finish an interrupted approval. Retire its journal so
-  // removing the permission later cannot resurrect a previously completed choice.
-  if (!requestingSite && valid.includes(pendingOrigin)) {
-    await chrome.storage.local.remove('pendingOrigin');
-  }
+  // The approval is saved. Retire its journal so removing the permission later cannot
+  // resurrect a previously completed choice.
+  if (valid.includes(pendingOrigin)) await chrome.storage.local.remove('pendingOrigin');
 }
 
-async function requestSite(origin) {
+// The popup asks Chrome for the permission, inside the person's click, and tells the worker
+// first which exact site it is asking for. Chrome's prompt can close the popup before its
+// request resolves (the first grant on the owner's machine was lost that way, 2026-11-20);
+// the worker outlives it and saves the site when Chrome reports the permission.
+async function journalRequest(origin) {
   if (!exactOrigin(origin)) throw Error('Enter an exact site origin.');
-  if (requestingSite) throw Error('Finish the open site permission request first.');
   if (origins.length >= 100 && !origins.includes(origin)) {
     throw Error('Remove a site before adding another (100 maximum).');
   }
-  requestingSite = true;
-  try {
-    // Dispatch the journal write first. Both Chrome calls must start in this message
-    // handler: awaiting storage first loses Chrome's forwarded user gesture.
-    const [recorded, approval] = await Promise.allSettled([
-      chrome.storage.local.set({pendingOrigin: origin}),
-      chrome.permissions.request(permissionFor(origin)),
-    ]);
-    if (recorded.status === 'rejected') throw recorded.reason;
-    if (approval.status === 'rejected' || !approval.value) {
-      await serial(() => chrome.storage.local.remove('pendingOrigin'));
-      throw approval.reason ?? Error('Site access declined.');
-    }
-    await serial(async () => {
-      // Leave the journal recoverable if saving the approved grant fails.
-      await reconcileGrants();
-      await chrome.storage.local.remove('pendingOrigin');
-    });
-    if (!origins.includes(origin)) throw Error('Site access is unavailable. Check the site permission and the 100-site limit.');
-    return state();
-  } finally {
-    requestingSite = false;
+  await chrome.storage.local.set({pendingOrigin: origin});
+  // Chrome may already hold the host permission; then no prompt and no event follow.
+  await reconcileGrants();
+}
+
+async function dropRequest(origin) {
+  const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+  if (pendingOrigin === origin) await chrome.storage.local.remove('pendingOrigin');
+}
+
+// A prompt dismissed while the popup was closed leaves a journal nobody answered.
+async function dropUnansweredRequest() {
+  const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+  if (exactOrigin(pendingOrigin) && !await chrome.permissions.contains(permissionFor(pendingOrigin))) {
+    await chrome.storage.local.remove('pendingOrigin');
   }
 }
 
@@ -191,10 +184,18 @@ async function fromPopup({type, origin, enabled}) {
   else if (type === 'startupPreference' && typeof enabled === 'boolean') {
     await chrome.storage.local.set({connectOnStartup: enabled});
     connectOnStartup = enabled;
-  } else if (type === 'status') await reconcileGrants();
-  else if (type === 'revoke' && origins.includes(origin)) {
-    const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
-    if (pendingOrigin === origin) await chrome.storage.local.remove('pendingOrigin');
+  } else if (type === 'status') {
+    await reconcileGrants();
+    await dropUnansweredRequest();
+  } else if (type === 'pending') await journalRequest(origin);
+  else if (type === 'declined') await dropRequest(origin);
+  else if (type === 'grant') {
+    await reconcileGrants();
+    if (!origins.includes(origin)) {
+      throw Error('Site access is unavailable. Check the site permission and the 100-site limit.');
+    }
+  } else if (type === 'revoke' && origins.includes(origin)) {
+    await dropRequest(origin);
     await updateOrigins(origins.filter(value => value !== origin));
     // Other explicitly granted ports may share Chrome's broader host permission.
     const pattern = permissionFor(origin).origins[0];
@@ -218,8 +219,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
-  const action = msg.type === 'grant' ? requestSite(msg.origin) : serial(() => fromPopup(msg));
-  action.then(reply, error => reply({error: error.message}));
+  serial(() => fromPopup(msg)).then(reply, error => reply({error: error.message}));
   return true;
 });
 chrome.permissions.onAdded.addListener(() => { void serial(reconcileGrants); });

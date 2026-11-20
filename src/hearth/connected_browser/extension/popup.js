@@ -1,4 +1,4 @@
-import {webOrigin} from './origins.js';
+import {permissionFor, webOrigin} from './origins.js';
 
 const element = id => document.getElementById(id);
 const message = (type, origin) => chrome.runtime.sendMessage({type, origin});
@@ -33,9 +33,30 @@ function siteButton(origin, label, command) {
   const button = document.createElement('button');
   button.textContent = label;
   button.setAttribute('aria-label', label + ' ' + origin);
-  button.onclick = () => act(() => message(command, origin));
+  button.onclick = () => act(() => command === 'grant' ? allow(origin) : message(command, origin));
   row.append(button);
   return row;
+}
+
+// Chrome's prompt can close this popup before the request resolves. The worker is told the
+// exact site first and finishes the grant when Chrome reports the permission (worker.js).
+async function allow(origin) {
+  const journaled = message('pending', origin);
+  let approved;
+  try {
+    // Not after an await: Chrome requires the request inside the click's user gesture.
+    approved = await chrome.permissions.request(permissionFor(origin));
+  } catch (error) {
+    await message('declined', origin);
+    throw error;
+  }
+  const noted = await journaled;
+  if (noted?.error) throw Error(noted.error);
+  if (!approved) {
+    await message('declined', origin);
+    throw Error('Site access declined.');
+  }
+  return message('grant', origin);
 }
 
 async function act(action) {
@@ -67,7 +88,7 @@ element('site-form').onsubmit = event => {
     if (!origin || new URL(input.value).href !== origin + '/') {
       throw Error('Enter a site origin with its scheme and optional port.');
     }
-    const result = await message('grant', origin);
+    const result = await allow(origin);
     if (!result.error) input.value = '';
     return result;
   });
