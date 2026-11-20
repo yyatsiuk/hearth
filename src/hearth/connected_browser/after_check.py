@@ -71,8 +71,9 @@ def listed_origin(
     except ValueError:
         return ""
     entry = settings.connected_limit(origin)
-    # Public URL cleanup can strip tracking fields. Check the bytes the caller supplied
-    # before treating a remembered public block as a canonical product request.
+    # Public URL cleanup can strip tracking fields. Check the bytes the caller supplied, and
+    # the address the check was served at, before treating a remembered public block as a
+    # product request. The connected read then opens the reduced link (service.scrape).
     if isinstance(entry, ConnectedProductPages) and not (
         entry.permits(requested_url or url) and entry.permits(public.final_url)
     ):

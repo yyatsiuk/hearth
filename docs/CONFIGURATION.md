@@ -85,6 +85,9 @@ origins = []                 # exact origins read through the profile after a vi
 # layout = "amazon"             # amazon | walmart
 # automatic_reads_per_hour = 30
 
+[connected_session]
+idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
+
 [unlock]
 timeout_s = 180               # how long `hearth unlock` waits for you to pass a check
 
@@ -574,8 +577,8 @@ Signed-in reads bypass the page cache. Add an exact origin to
 Add it to `[connected_check_fallback] origins` to allow one signed-in read after the
 public reader meets a visitor check a person can pass; it runs after browser recovery and
 before an archived copy and paid recovery. The two lists are separate grants.
-`[connected_check_fallback]`, `[[connected_read_limits]]` and `[[connected_product_pages]]` are outside the policy
-fingerprint, and a process started before they existed ignores them, so setting them
+`[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
+`[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next
 read. Set them in `config.toml`: an environment variable of one agent does not reach the
 daemon. For shops,

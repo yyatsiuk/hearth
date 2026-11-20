@@ -261,6 +261,19 @@ class ConnectedCheckFallbackSettings(_Section):
         return _exact_origins(values)
 
 
+class ConnectedSessionSettings(_Section):
+    """How long a connected profile stays connected without an explicit connected read.
+
+    The default suits a person who connects for one task. An automatic fallback
+    (`login_fallback_origins`, `[connected_check_fallback]`) is only available while the
+    profile is connected, so an owner who wants agents to use it through a working day
+    lengthens the limit. Its own table, outside the policy fingerprint: a process from
+    before it ignores a table it does not know (`policy_inputs`).
+    """
+
+    idle_minutes: int = Field(default=15, ge=1, le=1440, strict=True)
+
+
 class SettleSettings(TuningSection):
     max_s: float = 8.0
     challenge_max_s: float = 15.0
@@ -428,6 +441,7 @@ class Settings(BaseSettings):
     connected_check_fallback: ConnectedCheckFallbackSettings = ConnectedCheckFallbackSettings()
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
     connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
+    connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
     crawl: CrawlSettings = CrawlSettings()
@@ -523,7 +537,8 @@ class Settings(BaseSettings):
             "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
             "routing": _fingerprinted("routing", self.routing),
         }
-        # The daemon-only connected fallback, read limits and product rules stay out. They arrived
+        # The daemon-only connected fallback, read limits, product rules and idle limit
+        # (`connected_session`) stay out. They arrived
         # after clients began comparing fingerprints, and a process from before them ignores
         # a table it does not know. Fingerprinted, either would make such a process take the
         # daemon for a foreign one and stop it on every call from the moment the table is

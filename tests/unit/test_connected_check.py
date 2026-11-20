@@ -141,10 +141,20 @@ def test_the_list_and_the_limits_leave_the_fingerprint_as_older_code_computes_it
     # whether or not they are set; any other value from the daemon makes it take the daemon
     # for a foreign one and stop it on every call (AGENTS.md traps).
     assert Settings().policy_hash == MAIN_POLICY_HASH
-    listed = settings(connected_read_limits=[{"origin": ORIGIN, "path_prefixes": ["/products"]}])
+    listed = settings(
+        connected_read_limits=[{"origin": ORIGIN, "path_prefixes": ["/products"]}],
+        connected_product_pages=[{"origin": OTHER, "layout": "amazon"}],
+        connected_session={"idle_minutes": 480},
+    )
     assert listed.connected_check_fallback.origins == (ORIGIN,)
     assert listed.policy_hash == MAIN_POLICY_HASH
-    assert not {"connected_check_fallback", "connected_read_limits"} & set(listed.policy_inputs())
+    later = {
+        "connected_check_fallback",
+        "connected_read_limits",
+        "connected_product_pages",
+        "connected_session",
+    }
+    assert not later & set(listed.policy_inputs())
 
 
 def test_the_list_loads_from_config_toml() -> None:
@@ -307,5 +317,8 @@ def test_public_url_cleanup_cannot_qualify_a_product_route() -> None:
     config = settings(connected_product_pages=[{"origin": ORIGIN, "layout": "amazon"}])
     clean = ORIGIN + "/dp/B0D1XD1ZV3"
     assert listed_origin(clean, ScrapeOptions(), checked(url=clean), config, clean) == ORIGIN
+    # The link as a search result gives it, and the check page the shop served at that link.
+    link = ORIGIN + "/Apple-AirPods-Pro/dp/B0D1XD1ZV3/ref=sr_1_3"
+    assert listed_origin(link, ScrapeOptions(), checked(url=link), config, link) == ORIGIN
     assert not listed_origin(clean, ScrapeOptions(), checked(url=clean), config, clean + "?utm_x=1")
     assert not listed_origin(clean, ScrapeOptions(), checked(url=ORIGIN + "/orders"), config)

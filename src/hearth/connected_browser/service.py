@@ -21,7 +21,6 @@ from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
 
 logger = logging.getLogger(__name__)
-_IDLE_S = 15 * 60
 # What an automatic read follows: a login wall or a visitor check. Each has its own list.
 After = Literal["login", "check"]
 
@@ -63,7 +62,7 @@ class ConnectedBrowser:
 
     def status(self) -> dict[str, object]:
         connected = self._available()
-        remaining = max(0, self._last_read + _IDLE_S - time.monotonic())
+        remaining = max(0, self._last_read + self._idle_s() - time.monotonic())
         return {
             "connected": connected,
             "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
@@ -81,8 +80,13 @@ class ConnectedBrowser:
             self._session
             and self._connected
             and now - self._last_poll < 30
-            and (self._read is not None or now - self._last_read < _IDLE_S)
+            and (self._read is not None or now - self._last_read < self._idle_s())
         )
+
+    def _idle_s(self) -> float:
+        # Read on each use: the owner can change `[connected_session] idle_minutes` while
+        # a profile is connected, and the gate reloads config.toml when the file changes.
+        return self.gate.settings.connected_session.idle_minutes * 60
 
     def connect(self, hello: Hello) -> str:
         if self._session and time.monotonic() - self._last_poll < 30:
@@ -100,7 +104,7 @@ class ConnectedBrowser:
 
     async def next_command(self, session: str) -> dict[str, object]:
         self.check_session(session)
-        if not self._read and time.monotonic() - self._last_read >= _IDLE_S:
+        if not self._read and time.monotonic() - self._last_read >= self._idle_s():
             await self.close()
             return {"type": "disconnect", "reason": "idle"}
         self._last_poll = time.monotonic()
@@ -275,10 +279,11 @@ class ConnectedBrowser:
             normalized = normalize_connected_url(url)
             entry = self.gate.settings.connected_limit(normalize_origin(normalized))
             if isinstance(entry, ConnectedProductPages):
-                # Only explicit requests rewrite a link. Redirects and automatic reads
-                # must qualify exactly as presented, before opening a tab.
+                # A product link is reduced to its bare form before a tab opens, for an
+                # explicit and an automatic read alike: whatever the link carried, the
+                # only address requested is the product page.
                 target = entry.target(url)
-                if target is None or (automatic and target != url):
+                if target is None:
                     return _failure(url, "URL is outside the connected product rule", "blocked")
                 normalized = target
             url = normalized

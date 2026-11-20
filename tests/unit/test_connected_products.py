@@ -1,6 +1,8 @@
 """A saved shop URL is input. Only a clean product document may be opened or returned."""
 
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -15,6 +17,8 @@ AMAZON = "https://www.amazon.com"
 WALMART = "https://www.walmart.com"
 ASIN = "/dp/B0D1XD1ZV3"
 ITEM = "/ip/123456789"
+# A recorded snapshot of hearth's own fixture article, as a successful capture.
+ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
 
 # (layout, source path, exact navigation path). No test makes a shop request.
 CASES = [
@@ -55,8 +59,9 @@ def test_shop_links(layout: str, path: str, target: str | None) -> None:
     config = Settings(connected_product_pages=[{"origin": origin, "layout": layout}])
     rule = config.connected_product_pages[0]
     assert rule.target(origin + path) == (origin + target if target else None)
-    # An HTTP redirect or a final SPA document never gets rewritten after navigation.
-    assert rule.permits(origin + path) is (path == target)
+    # A redirect or a final document must itself be a product link of the shop. Amazon lands
+    # a read of `/dp/ID` on `/dp/ID?th=1` (hearth's own public read of 2026-11-20).
+    assert rule.permits(origin + path) is (target is not None)
 
 
 @pytest.mark.parametrize(
@@ -85,13 +90,49 @@ async def test_reduction_before_dispatch_and_capability_checks_on_navigation() -
     command = await browser.next_command(session)
     url = origin + ASIN
     assert command["url"] == url
-    for dest in [url, origin + "/orders", url + "?th=1", WALMART + ASIN]:
+    for dest in [url, origin + "/orders", url + "?th=1", url + "?view=orders", WALMART + ASIN]:
         await browser.event(
             session, Authorize(id=command["id"], request="nav", url=dest, method="GET")
         )
-        assert (await browser.next_command(session))["allowed"] is (dest == url)
+        assert (await browser.next_command(session))["allowed"] is (dest in {url, url + "?th=1"})
     await browser.event(
         session, Capture(id=command["id"], url=url, final_url=url + "#/orders", snapshot={})
     )
     doc = await task
     assert doc.status == "blocked" and not doc.markdown
+
+
+async def test_an_automatic_read_opens_the_reduced_link_and_keeps_the_shops_own_selector() -> None:
+    # An agent passes the link a search result gave it. The read after a visitor check opens
+    # the bare product page, and the shop's own `?th=1` on the final document is accepted.
+    origin = "https://example-forum.com"
+    config = Settings(
+        connected_product_pages=[{"origin": origin, "layout": "amazon"}],
+        connected_check_fallback={"origins": [origin]},
+    )
+    browser = ConnectedBrowser(PolicyGate(config))
+    session = browser.connect(Hello(version=1, connected=True, origins=(origin,)))
+    for path in ["/gp/your-orders", ASIN + "?view=orders", ASIN + "/orders"]:
+        denied = await browser.scrape(
+            origin + path, ScrapeOptions(timeout_s=0.1), automatic=True, after="check"
+        )
+        assert denied.status == "blocked" and browser._commands.empty()
+    link = origin + "/Apple-AirPods-Pro" + ASIN + "/ref=sr_1_3"
+    task = asyncio.create_task(browser.scrape(link, ScrapeOptions(), automatic=True, after="check"))
+    command = await browser.next_command(session)
+    url = origin + ASIN
+    assert command["url"] == url
+    await browser.event(
+        session,
+        Capture(
+            id=command["id"],
+            url=url,
+            final_url=url + "?th=1",
+            title="Fixture article",
+            http_status=200,
+            headers={"content-type": "text/html"},
+            snapshot=ARTICLE,
+        ),
+    )
+    doc = await task
+    assert doc.ok and doc.url == url and doc.final_url == url + "?th=1"

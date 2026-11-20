@@ -28,6 +28,21 @@ human-verification challenge. Hearth does not click it.
    automatic_reads_per_hour = 30
    ```
 
+   For the [automatic read after a visitor check](#automatic-read-after-a-visitor-check),
+   so that an ordinary scrape by an agent uses your Chrome when the public reader is shown
+   a check, also add:
+
+   ```toml
+   [connected_check_fallback]
+   origins = ["https://www.amazon.com"]
+
+   [connected_browser]
+   allow_mcp = true      # needed only for MCP
+
+   [connected_session]
+   idle_minutes = 480    # optional; 15 by default, see below
+   ```
+
 4. Run `hearth browser status` and verify the exact origin and **amazon product pages**
    appear before granting the site. An older daemon ignores the new table. In the
    extension popup, add the exact origin, approve Chrome's permission, and click **Connect**.
@@ -43,16 +58,23 @@ The Amazon rule accepts a ten-character uppercase letter/digit ID after `/dp/` o
 `/gp/product/`, an optional name before `/dp/`, and an optional trailing `/ref=...`.
 It discards the name, reference, and the variant selectors `th` and `psc` (0 or 1).
 The Walmart rule accepts `/ip/[name/]digits` and the optional `classType=VARIANT`
-selector. Explicit reads send only `/dp/ID` or `/ip/ID`. Other queries, fragments,
-escapes, dot segments, and extra path components fail admission. Redirects, final
-documents and automatic retries under these rules require the bare product URL.
+selector. An explicit and an automatic read alike send only `/dp/ID` or `/ip/ID`,
+whatever the link carried. Other queries, fragments, escapes, dot segments, and extra path
+components fail admission. A redirect or the final document must itself be a product link
+of the shop under the same rule: Amazon lands a read of `/dp/ID` on `/dp/ID?th=1`, which
+is accepted, while a move to `/dp/ID?view=orders` or `/orders` ends the read blocked.
 All rules apply to top-level documents. As with a literal prefix, a product page can
 load other resources with your session.
 
 A product rule grants no automatic reads by itself. The existing fallback lists and
-hourly allowance apply independently. The timer is 15 idle minutes. Automatic attempts
-do not renew it. After Chrome or the extension worker restarts, your grants remain
-saved in Chrome and the popup requires another **Connect**.
+hourly allowance apply independently. The connection lapses after
+`[connected_session] idle_minutes` without an explicit connected read: 15 by default, up
+to 1440. Automatic attempts do not renew it. With the default an automatic fallback works
+for a quarter of an hour after each **Connect** click. A longer limit, for example
+`idle_minutes = 480`, means that for that long after you click **Connect**, while Chrome
+runs, agents can read the listed sites as you, within the path rule and the hourly
+allowance. After Chrome or the extension worker restarts, your grants remain saved in
+Chrome and the popup requires another **Connect**.
 
 ## What you will see
 
@@ -75,8 +97,8 @@ Cancel button. We measured two disposable windows against the same local fixture
 
 The site receives each visit as you. A shop can record it in your account's browsing
 history, update recommendations, or mark something as read. Hearth allows one connected
-read at a time. The connection lapses after 15 idle minutes. Only an explicit connected
-read renews that timer. To stop now, click **Disconnect** in the extension or run
+read at a time. The connection lapses after the idle limit (15 minutes by default,
+`[connected_session] idle_minutes`). Only an explicit connected read renews that timer. To stop now, click **Disconnect** in the extension or run
 `hearth browser disconnect`. To remove the connection permanently, run
 `hearth browser uninstall` and remove the extension from Chrome.
 

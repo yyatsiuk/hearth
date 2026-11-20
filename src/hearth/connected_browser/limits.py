@@ -66,7 +66,7 @@ class ConnectedProductPages(_OriginLimit):
     layout: Literal["amazon", "walmart"]
 
     def target(self, url: str) -> str | None:
-        """Map an explicitly requested product link to the only URL sent to Chrome."""
+        """Map a requested product link to the only URL sent to Chrome."""
         if len(url) > 8192 or not url.startswith(self.origin + "/") or "#" in url:
             return None
         path, sep, query = url[len(self.origin) :].partition("?")
@@ -84,8 +84,12 @@ class ConnectedProductPages(_OriginLimit):
         return self.origin + ("/dp/" if amazon else "/ip/") + match[1] if match else None
 
     def permits(self, url: str) -> bool:
-        """Redirects and final documents must already have the canonical product path."""
-        return self.target(url) == url
+        """A redirect or a final document must itself be a product link of the shop.
+
+        Not the bare link only: Amazon lands a read of `/dp/ID` on `/dp/ID?th=1` (hearth's
+        public read of 2026-11-20), and a bare-only rule would refuse every such read.
+        """
+        return self.target(url) is not None
 
 
 type SiteLimit = ConnectedReadLimit | ConnectedProductPages
