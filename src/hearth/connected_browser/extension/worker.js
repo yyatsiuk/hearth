@@ -4,6 +4,7 @@ import {closeJournaledTab, OwnedTab} from './owned-tab.js';
 let port = null;
 let read = null;
 let origins = [];
+let suggestedSites = [];
 let connectionError = '';
 let cleanupFailed = false;
 let requestingSite = false;
@@ -13,7 +14,7 @@ const startup = (async () => {
   origins = saved.filter(exactOrigin);
   await reconcileGrants();
 })();
-const state = () => ({connected: port !== null, origins, connectionError});
+const state = () => ({connected: port !== null, origins, suggestedSites: port ? suggestedSites : [], connectionError});
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
 const refreshPopup = () => {
   // Normal while the popup is closed.
@@ -94,6 +95,11 @@ function disconnect(report) {
 
 function receive(source, message) {
   if (source !== port) return;
+  if (message?.type === 'configured_sites' && Array.isArray(message.origins)) {
+    suggestedSites = message.origins.filter(exactOrigin);
+    refreshPopup();
+    return;
+  }
   if (message?.type === 'disconnect') {
     connectionError = message.reason === 'idle' ? 'Disconnected after the idle limit without a read.' : '';
     disconnect(false);
@@ -145,6 +151,7 @@ async function connect() {
   }
   const source = chrome.runtime.connectNative(host);
   port = source;
+  suggestedSites = [];
   connectionError = '';
   source.onMessage.addListener(message => receive(source, message));
   source.onDisconnect.addListener(() => {

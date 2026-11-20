@@ -10,16 +10,21 @@ async function draw() {
   if (state.connectionError) element('notice').textContent = state.connectionError;
   element('connect').hidden = state.connected;
   element('disconnect').hidden = !state.connected;
-  const sites = state.origins.map(origin => {
-    const row = document.createElement('li');
-    row.textContent = origin;
-    const remove = document.createElement('button');
-    remove.textContent = 'Remove';
-    remove.onclick = () => act(() => message('revoke', origin));
-    row.append(remove);
-    return row;
-  });
-  element('sites').replaceChildren(...sites);
+  element('sites').replaceChildren(...state.origins.map(origin => siteButton(origin, 'Remove', 'revoke')));
+  const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
+  element('configured').hidden = !suggestions.length;
+  element('suggestions').replaceChildren(...suggestions.map(origin => siteButton(origin, 'Allow', 'grant')));
+}
+
+function siteButton(origin, label, command) {
+  const row = document.createElement('li');
+  row.textContent = origin;
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.setAttribute('aria-label', label + ' ' + origin);
+  button.onclick = () => act(() => message(command, origin));
+  row.append(button);
+  return row;
 }
 
 async function act(action) {

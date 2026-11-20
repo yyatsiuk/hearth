@@ -25,6 +25,19 @@ def setup_step(stage: str, *, connected: bool = False) -> str:
     )
 
 
+def configured_origins(settings: Settings) -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            {
+                *settings.connected_browser.login_fallback_origins,
+                *settings.connected_check_fallback.origins,
+                *(rule.origin for rule in settings.connected_read_limits),
+                *(rule.origin for rule in settings.connected_product_pages),
+            }
+        )
+    )
+
+
 def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     layout = paths()
     stage = installation_state(layout)
@@ -34,12 +47,9 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     grants = state["origins"]
     limits = (*settings.connected_product_pages, *settings.connected_read_limits)
     origins = sorted(
-        {
-            *login,
-            *check,
-            *(entry.origin for entry in limits),
-            *(grants if isinstance(grants, tuple) and connected else ()),
-        }
+        set(configured_origins(settings)).union(
+            grants if isinstance(grants, tuple) and connected else ()
+        )
     )
     try:
         used = quota.counts(layout.home / "connected-reads.sqlite3") if limits else {}

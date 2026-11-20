@@ -36,7 +36,7 @@ def install_browser(
         f"   {extension}\n"
         "   If Hearth is already loaded from this folder, click Reload on its card.\n"
         "3. Open Chrome's Extensions menu, click Hearth connected reader, then Connect.\n"
-        "4. Enter the site origin, click Add site and approve Chrome's site permission."
+        "4. Click Allow beside your site, or enter its origin and click Add site. Approve Chrome's request."
     )
 
 

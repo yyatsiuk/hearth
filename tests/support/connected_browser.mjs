@@ -187,6 +187,16 @@ async function start({relaunch = false} = {}) {
     switch (request.cmd) {
       case 'grant': return grant(request.origin);
       case 'lostPopup': return lostPopup();
+      case 'allowSuggested': {
+        const button = `Array.from(document.querySelectorAll('#suggestions button')).find(b =>
+          b.getAttribute('aria-label') === ${JSON.stringify('Allow ' + origin.origin)})`;
+        await waitFor(() => popup.evaluate(`Boolean(${button})`), 'configured site button');
+        assert(!(await status()).origins.includes(origin.origin));
+        await allowChromeHost(origin);
+        await popup.evaluate(`(${button}).click()`);
+        await waitFor(async () => (await status()).origins.includes(origin.origin), 'suggested grant');
+        return status();
+      }
       case 'connect':
       case 'disconnect': {
         const expected = request.cmd === 'connect';
