@@ -1512,7 +1512,7 @@ another: Stripe's 13 deferred roots and ~120 hidden nodes took ~360 ms sequentia
 ### Distill
 
 Input: `PageSnapshot`. Output: a `ContentTree` of block and inline nodes. `mode="full"`
-skips steps 3 to 6.
+skips steps 3 to 7.
 
 1. Drop non-content elements: script, style, template, noscript, svg, canvas, form
    controls, embeds. Kept: a disclosure button (`aria-expanded`) whose label is a heading's
@@ -1568,7 +1568,12 @@ skips steps 3 to 6.
 5. Choose the main container: `<main>`, `[role=main]`, a single `<article>`, or the
    densest text block by score. Use it only if it holds at least 55% of the remaining
    text; otherwise keep the whole de-chromed body. Recall is preferred over precision:
-   losing a comment thread is worse than keeping a stray link.
+   losing a comment thread is worse than keeping a stray link. Two separate main regions
+   (neither inside the other, both with text) are no main container: digg.com set
+   `role=main` on its story and on the feed below it, the feed held 72% of the text and
+   was read alone, without the story. The ordinary choice then reads both. The same
+   reads `news-techcrunch-k8s` again: its capture holds the requested story and the next
+   infinite-scroll story, each in its own main region, and the later one had been read.
 6. In the selected container, match the page’s Open Graph title to a single visible
    headline and locate its enclosing prose. Outside that story, remove identifiable
    publisher controls such as news tickers, archive directories, link-heavy sidebar
@@ -1577,7 +1582,23 @@ skips steps 3 to 6.
    In a photo gallery, slides and their shared controls can repeat the caption in full
    and shortened forms. Drop marked copies when the rendered image description already
    carries their text. Keep the photo, distinct captions, linked credits and rights notices.
-7. Report `main_confidence` and warn when distillation removed most of the visible text.
+7. On a page that declares itself an article and names the container of its text
+   (`itemprop="articleBody"`, or a class or id such as `post-content`, `article-body`,
+   `entry-content`), remove what follows that container in the selected content
+   (`engine/article_tail.py`): related stories, author boxes, tags, share rows, sign-up
+   and subscription prompts, site footers. Kept: reader comments, notes and references
+   (`doc-*` roles, `footnotes`, `references`, `bibliography`), code, frames, the page's
+   title, and a paywall prompt, which says the text stops short (Substack's
+   `div.paywall` after the post, `article-bytebytego-caching`). The named containers
+   must hold two thirds of the page's running text: snopes.com names an empty ad slot
+   `post-body` between its paragraphs, which says nothing about where the story ends.
+   Measured on Scrapinghub's articles split by hash into 121 development and 60 held-out
+   pages (`evals/reader-comparison/independent-articles.md`): on the development pages
+   none of the reference text lay after the named container; precision rose from 80.1%
+   to 82.3% there and from 80.0% to 80.6% on the held-out pages, with no page losing
+   recall. On hearth's own 129 cases eight pages changed, all articles and news, and no
+   score changed.
+8. Report `main_confidence` and warn when distillation removed most of the visible text.
 
 ### Markdown
 
@@ -1636,7 +1657,16 @@ Rules the emitter must satisfy (each has unit tests):
   images with descriptive alt text (three or more words) appear as `[Image: alt]`, and so
   does a figure-sized image (200×100 px or more) that is not a link, whatever its alt:
   a section whose whole body is one chart must not read as empty. Linked images of that
-  size with a short alt are ad banners and logos and stay out.
+  size with a short alt are ad banners and logos and stay out. An `[Image: alt]` line is
+  left out when its words (three or more) are already within 150 words of the image in
+  the text, or an earlier image said them (`engine/image_alts.py`): a caption that repeats
+  the alt, a lead photo whose alt is the headline, the same photo five times. Only nearby
+  words count, so a picture keeps its line when its alt merely appears somewhere else on
+  a long page; a linked image keeps its line, since the link leads to the picture
+  (`math-wiki-fourier` links each figure to its File: page, `long-wiki-ww2` each flag to
+  its country). On Scrapinghub's 121 development articles 34 of 169 image lines were left
+  out; precision rose from 82.3% to 82.8%, and from 80.6% to 81.0% on the 60 held-out
+  pages. On hearth's own cases nine pages changed, each losing only repeated image lines.
 - Images off by default; when on, only images with alt text and a real size.
 
 ### Repository homepages
