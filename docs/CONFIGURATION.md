@@ -329,6 +329,14 @@ first result is always waited for until the deadline. A search restricted to one
 `pages` readings. Only a client that sends the header `X-Hearth-Evidence-Enough: 1` (this
 release's) gets the earlier reply; a session started before it reads as before.
 
+Capping the wait at 2, 2.5, 3 or 4 seconds from the start of the first result's read,
+once three readings were available, cost one answer at both reply sizes on the
+50-question `accept` replay. The first result never arrived for that question. The third
+result supplied the answer at 5.493 seconds. Requiring usable readings from both the
+second and third results preserved the answer. That 2.5 s cap fired once in 60 live
+calls. Whole-call p90 was 4.914 s with the cap and 3.944 s with the existing settings.
+The measurements are in section 10 of [the design](DESIGN.md#evidence-for-a-question).
+
 That client asks for the search and the reads in one request, `/v1/evidence`. While the
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
 engines that have answered begins to be read at once, at most `most` such pages a call. When
