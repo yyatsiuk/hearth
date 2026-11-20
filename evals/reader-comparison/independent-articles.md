@@ -178,6 +178,8 @@ The paired exports for `5dd0579` and `2a60dc2` each contained 181 nonempty predi
 
 Chrome for Testing 156 was no longer installed for the `9b6aa34` round, so both of its exports used Playwright's headless shell, Chromium 151.0.7922.34. The `4b5833d` export on that browser matched the `2a60dc2` predictions on all 181 articles. The `9b6aa34` export contained 181 nonempty predictions and had SHA-256 `f5d7b89744a8843e9d8c79e4ae1011cda86e24e36044db4602bd1a3ea3ec2dd9`. The publisher's scorer gave 0.899 ± 0.007 F1, 0.824 ± 0.011 precision and 0.991 ± 0.001 recall with 100 bootstrap samples.
 
+Re-run on 2026-11-19 at `2a2208f` with the commands above, passing Google Chrome 158.0.8127.36 with `--chrome` (Playwright's headless shell was not installed for that checkout): 181 nonempty predictions, export SHA-256 `2bc4efd5a65b08063baa6e252697b74ae89b69a44a0d1cd54f4e6ec047752f49`. The publisher's scorer gave 90.18% F1, 82.75% precision, 99.07% recall and 1.66% exact article match (0.902 ± 0.007, 0.828 ± 0.011, 0.991 ± 0.002 with 100 bootstrap samples). Readability.js 0.6.0 and Trafilatura 2.0.0 scored as in the table above.
+
 ## SVG change in isolation
 
 The archived RT article included the names of 47 icons defined in an inline SVG. At `71b4469`, ignoring definition-only SVGs shortened that extraction from 804 to 647 whitespace-delimited words. Four-word precision on that article rose from 29.00% to 34.82%. Recall held at 98.54%. The other 180 article bodies and all 129 Markdown outputs from the same Hearth offline captures were byte-identical to the original baseline. [SVG fix](https://github.com/yyatsiuk/hearth/pull/23)
