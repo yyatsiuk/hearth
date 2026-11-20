@@ -8,8 +8,9 @@ change follows, whether a person or a coding agent writes it. The most important
   identifies itself as automated, and a blocked page is classified and reported, never
   returned as content.
 - The engine never clicks, types or accepts dialogs.
-- Never fetch a page that needs a login, and never send more than two concurrent requests
-  to one host while testing.
+- Tests and evals never fetch a page that needs a login, and never send more than two
+  concurrent requests to one host. hearth's own signed-in features (`hearth unlock`, the
+  connected browser) are tested against local fixtures.
 - No keys, tokens, cookies or personal data in code, tests, fixtures or commits.
 
 ## Set up
@@ -21,7 +22,9 @@ uv sync --frozen
 ## Checks
 
 One script runs the gates a pull request must pass (ruff check, ruff format, mypy and the
-unit tests, which need no browser and no network). CI runs the same script on every push:
+unit tests, which need no browser and no network). Run it before you push; the local run is
+the gate. The workflow in `.github/workflows/ci.yml` runs the same script, and it is
+disabled for now.
 
 ```bash
 ./scripts/check.sh            # one line per gate; the failing gate's output on failure

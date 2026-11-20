@@ -14,9 +14,9 @@ uv sync                       # install
 ./scripts/check.sh --fix      # let ruff fix what it can first
 ```
 
-`./scripts/check.sh` must pass before you push. That local run is the gate: GitHub Actions
-is switched off for now (2026-11-17, the account has no Actions credits), so nothing
-re-checks a branch after the push. When you touch how a page is read or how Chrome is
+`./scripts/check.sh` must pass before you push. That local run is the gate. The workflow in
+`.github/workflows/ci.yml` runs the same script, and it has been disabled since 2026-11-17, so
+nothing re-checks a branch after the push. When you touch how a page is read or how Chrome is
 driven, run the browser suite too. Other commands:
 
 ```bash
@@ -28,9 +28,9 @@ uv run hearth eval run --live --only <case-id> # one case against the live web
 uv run hearth doctor                           # is this machine set up?
 ```
 
-`docs/DESIGN.md` is 900 lines. Read sections 1-4 (what, scope, decisions) for any change,
-then only the section for your area: fetch ladder and readers 5, adapters 6, policy 7,
-MCP and CLI 8, daemon 9, search 10, evals 11.
+`docs/DESIGN.md` is long (about 3,700 lines). Read sections 1-4 (why, what, scope,
+decisions) for any change, then only the section for your area: fetch ladder and readers 5,
+adapters 6, policy 7, MCP and CLI 8, daemon 9, search 10, evals 11.
 
 ## Where things are
 
@@ -61,8 +61,8 @@ copyleft package, an import of one or a home-directory path in a tracked file.
 
 1. **Bot protection: no standing ban.** This file used to forbid anything that hides
    automation: CAPTCHA solving, stealth or fingerprint patches, a user-agent override,
-   tampering with `navigator.webdriver`, TLS impersonation, proxy rotation. The owner
-   lifted that ban on 2026-11-17: he wants hearth to read pages behind bot protection, as
+   tampering with `navigator.webdriver`, TLS impersonation, proxy rotation. The project
+   lifted that ban on 2026-11-17 so that hearth can read pages behind bot protection, as
    other open-source readers do. Such work is allowed when a task asks for it.
    The ordinary reader launches real Chrome that identifies itself as automated.
    An opt-in browser recovery tier changes automation markers in a separate owned

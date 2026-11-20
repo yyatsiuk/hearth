@@ -4,7 +4,7 @@ A session re-reads every tool definition on every turn. On 2026-11-19 a Sonnet a
 answering 208 public questions through hearth called `evidence` 117 times, `scrape` 96,
 `changes` 29, `search` 6 and `batch_scrape` once; crawl, map, outline, the library tools
 and batch search not at all. Those tools matter for other work, so the full set stays the
-default and the small set is an owner's switch (`[mcp] tools = "small"`, docs/DESIGN.md
+default and the small set is a configuration switch (`[mcp] tools = "small"`, docs/DESIGN.md
 section 8). The small set keeps each tool's name, arguments, description and behaviour.
 """
 

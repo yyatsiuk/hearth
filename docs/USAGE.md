@@ -1,0 +1,135 @@
+# Using hearth from the command line
+
+The CLI and the MCP server are two front doors to the same daemon, so a command here does
+what the tool of the same name does for an agent. `hearth --help` and
+`hearth <command> --help` list every option. Quote a URL that holds `?` or `&`, since the
+shell treats those characters itself.
+
+## Read
+
+```bash
+hearth scrape https://docs.python.org/3/library/asyncio-task.html
+hearth scrape https://docs.python.org/3/library/asyncio-task.html --max-chars 8000 --offset 8000   # the next part of a long read
+hearth scrape https://example.com -o ./notes/example.md              # the whole document to a file
+hearth outline https://docs.python.org/3/library/asyncio-task.html  # sections with token sizes
+hearth scrape https://docs.python.org/3/library/asyncio-task.html --section 'Task groups'
+hearth scrape https://docs.python.org/3/library/asyncio-task.html --query 'cancel the other tasks in a task group'
+hearth outline https://raft.github.io/raft.pdf                      # PDF bookmarks become sections
+hearth scrape https://ourworldindata.org/grapher/life-expectancy --screenshots
+hearth batch-scrape https://example.com https://example.org -o ./notes/batch
+```
+
+`--section` takes a number or a title from `outline`. `--query` shows the passages that
+match a question, in page order, within the size limit. `--screenshots` saves the page top
+and its charts and figures as PNG files under `~/.hearth/shots/` and lists their paths. A
+long PDF is read a window of pages at a time; `--first-page N` reads the window that starts
+at page N.
+
+## Search and answers
+
+```bash
+hearth evidence 'What is the latest stable version of pydantic?'
+hearth evidence 'What happens to the other tasks when one task in a TaskGroup raises?' \
+  --url https://docs.python.org/3/library/asyncio-task.html --max-chars 2000
+hearth search 'python asyncio taskgroup' -n 5 --site docs.python.org --scrape 2
+hearth search 'postgres advisory lock vs select for update' --deep   # read the first results, then order them
+hearth batch-search 'kafka consumer lag' 'kafka rebalance protocol' -n 5
+```
+
+`evidence` searches, reads the first pages within one time limit (`--wait-s`, 6 s by
+default) and returns the passages that bear on the question inside `--max-chars` (4,000 by
+default). With `--url` (up to five) it asks the question of those pages and does not search.
+Every search reply ends with the health of each engine, so an empty result is never
+mistaken for "nothing exists".
+
+## Sites
+
+```bash
+hearth map https://docs.astral.sh/uv/ --search guide --limit 100
+hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
+hearth crawl https://docs.astral.sh/uv/ -o ./notes/uv-guides --limit 10 --depth 2 --include '/uv/guides/*'
+```
+
+A crawl respects `robots.txt` and paces itself per host. Without `--include` it keeps to the
+start URL's folder and says what it left out:
+
+```text
+$ hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
+Job: bce9e137bc01456497b225cf781a37cc · done · 10 visited · 0 queued
+Output: …/notes/uv-concepts
+Scope: /uv/concepts/, the start URL's folder. 59 same-site links outside it were not followed; include widens it ("/*" is the whole site).
+```
+
+## Releases since a date
+
+```bash
+hearth changes pypi:fastapi --since 2025-06-01
+hearth changes npm:@playwright/test --max-chars 12000
+hearth changes github:astral-sh/uv
+```
+
+The versions and dates come from the registry, the notes from the project's GitHub
+releases. Without `--since` the reply covers the last twelve months.
+
+## Docs library
+
+```bash
+hearth library add https://docs.python.org/3/library/asyncio.html   # mirrors the 20 asyncio pages
+hearth library search 'TaskGroup cancel exception'
+hearth library sync --dry-run      # in your project's folder: docs for its locked dependencies
+hearth library list
+```
+
+The library is a folder of Markdown files (`hearth library path` prints it) with an
+`AGENTS.md` that tells an agent what is mirrored and how to search it, so an agent's own
+file tools work on it too.
+
+## Health
+
+```bash
+hearth doctor
+hearth stats --days 7
+hearth daemon status
+hearth daemon logs --lines 50
+hearth daemon stop
+```
+
+`--json` on `scrape`, `search`, `batch-search`, `map` and `changes` returns structured
+output.
+
+## Pages behind a check
+
+Some sites put a check in front of the page: "Just a moment...", a captcha, a consent
+dialog. hearth reports those as blocked, and when a person can pass the check the result
+names the command, so your agent can ask you to run it:
+
+```bash
+hearth unlock 'https://example.com/article'
+```
+
+An ordinary Chrome window opens on the page; hearth does not control it. Pass the check
+there. The window closes by itself once the site has cleared you (it can take half a
+minute), or close it yourself when the page shows. hearth then keeps the cookies the site
+set as a *pass* and reads the page the normal way. Later reads of that site carry the pass
+for as long as the site honours it: Cloudflare remembers a passed check for 30 minutes by
+default, so on many sites a pass is short-lived, and when one stops working hearth removes
+it and says to run unlock again. Ctrl-C cancels, and nothing is kept.
+
+```bash
+hearth passes                        # sites with a pass: created, expires, last used
+hearth passes --forget example.com
+hearth passes --forget-all
+```
+
+Passes live in `~/.hearth/passes.json`, readable only by you, and are never shown. Unlock
+refuses logins, sites whose policy says not to retry, and pages with nothing to pass (a
+missing page, an error, a rate limit).
+
+Two more routes exist for blocked pages, both off by default. The
+[browser recovery tier](BROWSER_RECOVERY.md) (`hearth scrape <url> --browser-recovery`)
+retries a detected bot check in a separate owned Chrome with its automation markers turned
+off. The [browser-like HTTP transport](BROWSER_HTTP.md) can retry a typed file URL that met
+a bot wall using curl_cffi; it has no established live-site benefit yet. The
+[48-host recovery comparison](evals/browser-recovery-2026-11-17.md) records the browser
+results and their quality limits, and [delivery status](ACCESS_STATUS.md) lists what has
+shipped and what remains.

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">hearth</title>
+  <!-- A lowercase h whose arch is a fireplace opening. Edges sit on multiples of 4, so the
+       stems stay sharp at 16, 32 and 64 px. The firebox is dark on every background, so the
+       flame keeps its contrast in light and dark themes. Below 32 px use hearth-icon-16.svg. -->
+  <path fill="#2B1406" d="M20 60V38a12 12 0 0 1 24 0v22z"/>
+  <path fill="#EA580C" fill-rule="evenodd" d="M8 60V4h12v13.2A24 24 0 0 1 56 38v22zM20 60V38a12 12 0 0 1 24 0v22z"/>
+  <path fill="#FBBF24" d="M32.6 35.5c4.4 5 7.2 9 7.2 13.8a7.9 7.9 0 0 1-15.8 0c0-3.6 1.6-6.2 3.4-8.4.7 2 1.5 3.3 2.8 3.9-.3-3.6.4-6.8 2.4-9.3z"/>
+</svg>

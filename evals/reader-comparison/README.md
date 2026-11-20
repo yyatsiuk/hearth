@@ -1,6 +1,6 @@
 # Web reader benchmark
 
-On the 106 expected-readable pages with an archived attempt by all four readers, Hearth passed every check on 102, Firecrawl on 72, wigolo on 59 and PageSift on 48. Firecrawl returned text on all 106 and had the highest required-passage recall at 98.6%. Hearth returned text on 104 and had 97.2% recall. Firecrawl missed a full pass on 17 pages solely because it retained text the case marked for removal. No reader had the best result on every page type.
+On the 106 expected-readable pages with an archived attempt by all four readers, Hearth passed every check on 102, Firecrawl on 72, wigolo on 59 and PageSift on 48. The pages and checks are Hearth's own development suite, and the other readers' versions, settings and cache state were not pinned (see the conditions below). Firecrawl returned text on all 106 and had the highest required-passage recall at 98.6%. Hearth returned text on 104 and had 97.2% recall. Firecrawl missed a full pass on 17 pages solely because it retained text the case marked for removal. No reader had the best result on every page type.
 
 **Independent result.** On Scrapinghub’s 181 archived articles, Hearth scored 89.9% F1 (82.4% precision, 99.1% recall), below Readability.js at 94.7% and Trafilatura at 95.8%, with the highest recall of the three. Whole-article precision counts the comments, captions and headlines Hearth keeps on purpose as extra text, along with site boilerplate it still misses. [Independent benchmark, measurements and reproduction](independent-articles.md)
 
@@ -8,13 +8,21 @@ On the 106 expected-readable pages with an archived attempt by all four readers,
 
 ## Reproduce the comparison
 
-From the repository root, this rebuilds the published tables from the shareable scores without a network connection after dependencies are installed.
+The tables in [2026-11-17.md](2026-11-17.md) were generated on 2026-11-17 by `compare_readers.py report` against the case definitions of that day. That command no longer rebuilds them: case definitions have changed since, and one `spa` page was withdrawn from the suite on 2026-11-19. Its scores stay in the CSV as `spa-withdrawn-2026-11-19`, so every count is as measured.
+
+The headline counts can be recounted from the CSV alone, without a network connection or the case definitions:
 
 ```sh
-uv run python evals/tools/compare_readers.py report evals/reader-comparison/2026-11-17.csv
+uv run python evals/tools/recount_comparison.py evals/reader-comparison/2026-11-17.csv
 ```
 
-The table was generated on 2026-11-17 from the case definitions at commit `77c3924`. Several cases have changed since, and one `spa` page was withdrawn from the suite on 2026-11-19; its scores stay in the CSV as `spa-withdrawn-2026-11-19`, so every count here is as measured. The command reproduces the table only against that commit's case definitions.
+```text
+reader | shared expected reads | returned | full passes | recall | median ms
+Hearth | 106 | 104 | 102 | 97.2% | 3031.5
+wigolo | 106 | 95 | 59 | 74.4% | 1072.0
+PageSift | 106 | 87 | 48 | 74.9% | 242.5
+Firecrawl | 106 | 106 | 72 | 98.6% | 947.0
+```
 
 To rescore the original reader outputs, use the following command on the benchmark machine. Elsewhere, point each argument at a reader export. Any two or more readers can be compared. Use `--cases-dir` before the subcommand to select another directory of Hearth case YAMLs.
 
@@ -27,7 +35,7 @@ uv run python evals/tools/compare_readers.py score \
 uv run python evals/tools/compare_readers.py report scores.csv
 ```
 
-For a new comparison, capture each reader's full Markdown as `<case-id>.md` and request metadata as `<case-id>.json`. Metadata needs an explicit `status` in Hearth's vocabulary. Supply `url` to validate identity, `ms` for duration, and `block_kind` when the API distinguishes a refusal. Record timeouts as attempts with an error and empty Markdown. An explicit failed request with an error can omit the body. A missing success body or mismatched URL stops scoring. If both files are absent, the report counts the case under missing and shows the effect on the all-case pass bounds. The CSV contains scores, case fingerprints and capture hashes. Raw pages stay in the local eval archive. Only Firecrawl recorded the URL inside its per-request JSON for this four-way run. The other exports were joined by case ID and their saved run fingerprints matched. The CSV marks which URLs were recorded. If case definitions later change, run this dated report against the case YAMLs at Hearth commit `50087cd` via `--cases-dir`.
+For a new comparison, capture each reader's full Markdown as `<case-id>.md` and request metadata as `<case-id>.json`. Metadata needs an explicit `status` in Hearth's vocabulary. Supply `url` to validate identity, `ms` for duration, and `block_kind` when the API distinguishes a refusal. Record timeouts as attempts with an error and empty Markdown. An explicit failed request with an error can omit the body. A missing success body or mismatched URL stops scoring. If both files are absent, the report counts the case under missing and shows the effect on the all-case pass bounds. The CSV contains scores, case fingerprints and capture hashes. Raw pages stay in the local eval archive. Only Firecrawl recorded the URL inside its per-request JSON for this four-way run. The other exports were joined by case ID and their saved run fingerprints matched. The CSV marks which URLs were recorded. `report` checks every score's case fingerprint against the case files it is given, so run it against the case files the scores were made with.
 
 ## What the scores tell us
 

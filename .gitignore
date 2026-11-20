@@ -16,3 +16,10 @@ build/
 .codex-runs/
 evals/.cache/
 out/
+
+# Local credentials and state that must never be committed.
+.claude/settings.local.json
+*.key
+*.pem
+passes.json
+*.sqlite

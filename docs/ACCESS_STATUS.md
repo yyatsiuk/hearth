@@ -61,7 +61,7 @@ a Gutenberg capture is rate-limited. The accepted record was not rewritten.
 
 ## Pending or conditional
 
-- Reddit credentials remain pending at the owner's request.
+- Reddit credentials for testing the Reddit adapter are deferred by a maintainer decision.
 - External signed-in application/subscription coverage and branded-Chrome/Linux setup
   have not been established; personal-account cases require the operator's own grants.
 - Recovery profile persistence has local mechanism evidence, not a measured public

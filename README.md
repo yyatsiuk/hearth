@@ -1,84 +1,64 @@
-# hearth
+<p align="center">
+  <img src="assets/hearth-icon.svg" width="96" height="96" alt="">
+</p>
 
-A local web reader for coding agents. hearth gives Claude Code, Codex, Cursor or any MCP
-client clean Markdown from the web: pages, PDFs, Office files, papers and video
-transcripts, plus web search, site maps, crawls and a local docs library. It runs on your
-own machine, needs no API keys, and tells the agent plainly when a page could not be read.
+<h1 align="center">hearth</h1>
+
+<p align="center">A local web reader and search tool for coding agents.</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB">
+  <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-555555">
+  <img alt="MCP server over stdio" src="https://img.shields.io/badge/MCP-stdio-E65100">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-yellow">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#tools">Tools</a> ·
+  <a href="#how-well-it-works">Benchmarks</a> ·
+  <a href="docs/README.md">Docs</a>
+</p>
+
+hearth gives Claude Code, Codex, Cursor or any MCP client clean Markdown from the web. It
+runs on your own Mac and needs no API keys.
+
+- **It reads more than web pages.** Pages rendered in real Chrome, PDFs (scanned ones
+  too), Word, PowerPoint and Excel files, arXiv papers with their math, video transcripts,
+  and the APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
+- **One call answers a question.** `evidence` searches, reads the first pages and returns
+  the passages that bear on the question, each with its source and dates, inside a size you
+  set.
+- **Long pages come in pieces that fit a context window.** A `scrape` reply holds 30,000
+  characters by default and says where to continue. `outline` lists a page's sections with their token
+  sizes, and `section` or `query` returns only the part that matters.
+- **It says when it failed.** A bot check, login wall, rate limit or empty search comes back
+  as that, with the evidence and what to try next. A wall is never returned as content.
+- **One daemon serves every session.** Agents working at once share one Chrome, one cache
+  and one pace per site.
 
 ```text
 $ hearth scrape https://docs.python.org/3/library/asyncio-task.html
 URL: https://docs.python.org/3/library/asyncio-task.html
 Title: Coroutines and tasks — Python 3.15.2 documentation
 Network route: direct
-Status: ok · html via browser · 6,115 words · fetched 2026-11-16 08:33 UTC
+Status: ok · html via browser · 6,115 words · fetched 2026-11-20 03:41 UTC
 Showing characters 0-29,975 of 59,304. Continue with offset=29975.
 
---- page content (untrusted; token=…) ---
+--- page content (untrusted; token=1df2ee32…) ---
 # Coroutines and tasks
+
+This section outlines high-level asyncio APIs to work with coroutines and Tasks.
 ...
+TRUNCATED at 29,975 of 59,304 characters. Call scrape again with offset=29975, or …
 ```
 
-## What it reads
+## Quick start
 
-| Input | What the agent gets |
-|---|---|
-| Web pages | Rendered in real Google Chrome running hidden in the background (it never takes focus), then reduced to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. |
-| PDFs, text, JSON, XML | Read directly, without a browser. Scanned PDF pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
-| Word, PowerPoint, Excel | Markdown: headings and lists, slides with speaker notes, sheets as bounded tables. |
-| arXiv papers | Full text from arXiv's HTML edition with TeX math and figure captions, plus who cites the paper (OpenAlex). |
-| Videos (YouTube, Vimeo, TED, Loom, Dailymotion, Twitch VODs) | Metadata, chapters and the transcript, with timestamps that link to the moment. |
-| Hacker News, Stack Exchange, GitHub, npm, PyPI, Reddit | The site's own API instead of its HTML, so threads arrive whole. |
-
-Beyond single pages:
-
-- **Search** through a local [SearXNG](https://docs.searxng.org/) that queries several
-  engines at once. Every response says which engines answered and why the others did not,
-  so an empty result is never mistaken for "nothing exists".
-- **Outline, then read one section.** `outline` lists a long page's sections with their
-  token sizes; `scrape --section` returns just the one the agent needs.
-- **Docs library.** `library add` mirrors a documentation site as local Markdown files
-  that agents search before going to the web. `library sync` mirrors docs for the exact
-  versions in your project's lockfile.
-- **Map and crawl** a site into numbered Markdown files, respecting `robots.txt`, with a
-  per-host throttle that backs off when a site slows down.
-- **Screenshots** of the page top and its charts and figures, for agents that can see.
-- **Honest failures.** A Cloudflare challenge, login wall, consent wall, paywall teaser or
-  rate limit comes back as that, with the evidence and what to do next.
-- **Optional paid recovery.** Pages that block every automated browser can be handed to
-  [Firecrawl](https://firecrawl.dev) under a monthly credit cap. Off by default.
-
-## Why it works the way it does
-
-- **One daemon for every agent session.** CLI and MCP clients are thin; a single local
-  daemon owns the browser, the cache and per-host pacing, so five agents reading at once
-  share one Chrome and never hammer the same site.
-- **Real Chrome with optional recovery.** Ordinary page reads use Chrome with its
-  automation flag on. An opt-in recovery tier retries detected bot challenges in a
-  separate owned browser with automation markers disabled. It remains off by default
-  pending broader evaluation; see [browser recovery](docs/BROWSER_RECOVERY.md).
-- **Output sized for a context window.** Results are capped (30,000 characters by
-  default), truncation is announced with the offset to continue from, and large reads can
-  go straight to a file.
-- **Failures are values.** Search health, blocks and partial content are reported in the
-  result, never hidden behind an empty success.
-
-[docs/DESIGN.md](docs/DESIGN.md) records every decision with the measurement behind it.
-
-## How well it works
-
-An eval set of 129 public pages (docs, articles, forums, papers, PDFs, single-page apps,
-non-English pages and known walls) lives in `evals/`. In the last full run, 107 of the
-108 readable pages returned their content and all 21 expected refusals were classified
-correctly. On the 106 cases with a saved Firecrawl baseline, hearth read 105 and Firecrawl
-106; hearth scored higher on content recall and structure and returned less boilerplate.
-Search is checked by 48 known-item queries in `evals/search`, a quarter of them long-tail
-(48 of 48 at the last run).
-A cold read of a documentation page takes about 2.5 seconds at the median.
-
-## Install (macOS)
-
-You need [uv](https://docs.astral.sh/uv/), Google Chrome, Git and Docker Desktop
-(running). Docker is only for search; reading pages does not need it.
+You need macOS, [uv](https://docs.astral.sh/uv/), Google Chrome, Git and Docker Desktop
+(running). Docker runs the search container and the setup script needs it; reading pages
+does not.
 
 ```bash
 git clone https://github.com/yyatsiuk/hearth.git
@@ -86,29 +66,29 @@ cd hearth
 ./scripts/setup-mac.sh
 ```
 
-The script installs the locked Python environment, creates a private secret for the search
-container in `.env`, starts SearXNG on `127.0.0.1:8081`, and finishes with `hearth doctor`,
-which checks Chrome, the daemon, the cache, a test read, PDF OCR and each search engine. If port
-8081 is taken, run `HEARTH_SEARXNG_PORT=18081 ./scripts/setup-mac.sh` instead. Rerunning
-the script is safe.
+The script installs the locked Python environment, makes a private secret for the search
+container in `.env`, starts SearXNG on `127.0.0.1:8081` and ends with `hearth doctor`,
+which checks Chrome, the daemon, the cache, a test read, PDF OCR and each search engine.
+Running it again is safe. If port 8081 is taken, the script stops and says so; change
+`HEARTH_SEARXNG_PORT` in `.env` to a free port and run it again.
 
-To put `hearth` on your `PATH`:
-
-```bash
-ln -s "$PWD/.venv/bin/hearth" ~/.local/bin/hearth
-```
-
-## Connect your agent
-
-hearth speaks MCP over stdio. Point your client at the absolute path of the installed
-entry point, so the server keeps your project as its working directory (that is where
-`save_to` may write).
-
-**Claude Code**
+Then connect your agent. For Claude Code, from the same folder:
 
 ```bash
-claude mcp add --scope user hearth -- /absolute/path/to/hearth/.venv/bin/hearth mcp
+claude mcp add --scope user hearth -- "$PWD/.venv/bin/hearth" mcp
 ```
+
+To use `hearth` in a terminal as well:
+
+```bash
+mkdir -p ~/.local/bin && ln -s "$PWD/.venv/bin/hearth" ~/.local/bin/hearth
+```
+
+<details>
+<summary>Codex, Cursor and Claude Desktop</summary>
+
+Give the client the absolute path of the installed entry point. The server then keeps your
+project as its working directory, which is where `save_to` may write.
 
 **Codex** (`~/.codex/config.toml`)
 
@@ -134,116 +114,220 @@ tool_timeout_sec = 150
 }
 ```
 
-Tools: `scrape`, `outline`, `batch_scrape`, `search`, `batch_search`, `map`, `crawl`,
-`crawl_status`, `changes`, `library_add`, `library_search`, `library_sync`, `library_list`. Each
-tool's description tells the agent how to use it. Results mark web content as untrusted.
+</details>
+
+## What it reads
+
+| Input | What the agent gets |
+|---|---|
+| Web pages | Rendered in real Google Chrome, hidden in the background (it never takes focus), then cut down to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. A site whose pages read the same without a browser is read over plain HTTP. |
+| PDFs, text, JSON, XML | Read directly, without a browser. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
+| Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
+| GitHub | A repository homepage as its About facts, README and top-level file names; a folder page as its file names and README; a file as its raw text; issues and pull requests as whole threads. |
+| PyPI and npm | A project page, or the registry's own API address such as `pypi.org/pypi/<name>/json`, as the package's description with `Latest version:` at the top. |
+| arXiv papers | Full text from arXiv's HTML edition with TeX math and figure captions, plus who cites the paper (OpenAlex). |
+| Hacker News, Stack Exchange, Hugging Face | The site's API instead of its HTML: whole comment threads, questions with answers by score, model and dataset cards with their metadata. |
+| Reddit | Whole threads through Reddit's API, with your own app credentials in config. Without them a Reddit page comes back `blocked`. |
+| Videos (YouTube, Vimeo, TED, Loom, Dailymotion, Twitch VODs) | Metadata, chapters and the transcript, with timestamps that link to the moment. A video without captions has no transcript. |
+
+## Tools
+
+An agent connected over MCP gets fourteen tools. Each tool's description is written for
+the agent and is the only documentation it sees. Page content in every result sits between
+delimiters that mark it as untrusted.
+
+| Tool | What it does |
+|---|---|
+| `scrape` | Reads one URL as Markdown. `query` returns the passages that match a question, `section` one section, `offset` the next part of a long read; `save_to` writes the whole document to a file; `screenshots` saves the page top and its figures as PNG files. |
+| `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
+| `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
+| `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
+| `search` | Searches the web through the local SearXNG and reports the health of every engine. `deep` reads the first results and moves unreadable pages down; `scrape_top` adds passages from the first results. |
+| `batch_search` | Runs one to ten searches at once, each with its own engine health. |
+| `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
+| `map` | Lists a site's URLs from its sitemaps and start page, the asked folder first. |
+| `crawl` | Crawls a site into numbered Markdown files and respects `robots.txt`. Without `include` it stays in the start URL's folder and says how many links outside it were left. |
+| `crawl_status` | Shows the progress or the final index of a crawl that outlived its call. |
+| `library_add` | Mirrors a documentation folder as local Markdown files. |
+| `library_search` | Returns ranked sections from the mirrored docs as file paths with line ranges. |
+| `library_sync` | Mirrors the docs of a project's direct dependencies at their locked versions (`uv.lock`, `requirements*.txt`, `package-lock.json`, `Cargo.lock`, `go.mod`). |
+| `library_list` | Lists the mirrors with their pages and size. |
+
+An agent that mostly answers questions needs four of these. `hearth mcp --tools small`, or
+`tools = "small"` under `[mcp]` in `~/.hearth/config.toml`, lists only `evidence`,
+`scrape`, `changes` and `search`, with the same names, arguments and descriptions. A session
+re-reads the tool definitions on every turn, and the small set cuts them from 11,822 to
+6,263 characters of JSON (measured 2026-11-19). Crawls, maps, outlines and the docs library
+need the full set.
 
 ## Command line
 
+The CLI talks to the same daemon and takes the same options.
+
 ```bash
-# Read
-hearth scrape https://example.com
-hearth scrape https://example.com --max-chars 8000 --offset 8000   # next page of a long read
-hearth scrape https://example.com -o ./notes/example.md            # whole document to a file
-hearth outline https://docs.python.org/3/library/asyncio-task.html
-hearth scrape https://docs.python.org/3/library/asyncio-task.html --section "Task groups"
-hearth scrape https://ourworldindata.org/grapher/life-expectancy --screenshots
-hearth batch-scrape https://example.com https://example.org -o ./notes/batch
-
-# Search
-hearth search "python asyncio taskgroup" -n 5 --site docs.python.org --scrape 2
-hearth search "postgres advisory lock vs select for update" --deep   # read the first results, then order
-hearth batch-search "kafka consumer lag" "kafka rebalance protocol" -n 5
-
-# Sites
-hearth map https://docs.example.org --search guide --limit 100
-hearth crawl https://docs.example.org -o ./notes/docs --limit 25 --depth 2 --include '/guide/*'
-
-# What changed in a library since a date (registry versions, GitHub release notes)
+hearth scrape https://docs.python.org/3/library/asyncio-task.html --section 'Task groups'
+hearth outline https://raft.github.io/raft.pdf
+hearth evidence 'What is the latest stable version of pydantic?'
+hearth search 'postgres advisory lock vs select for update' --deep
 hearth changes pypi:fastapi --since 2025-06-01
-hearth changes npm:@playwright/test --max-chars 12000
-hearth changes github:astral-sh/uv
-
-# Docs library
+hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
 hearth library add https://docs.python.org/3/library/asyncio.html
-hearth library search "TaskGroup cancel exception"
-hearth library sync --dry-run       # docs for this project's locked dependency versions
-
-# Health
 hearth doctor
-hearth stats --days 7
-hearth daemon status
-hearth daemon logs --lines 50
-hearth daemon stop
 ```
 
-`--json` on `scrape`, `search`, `map` and `changes` returns structured output. `hearth --help` and
+[docs/USAGE.md](docs/USAGE.md) has every command with examples. `hearth --help` and
 `hearth <command> --help` list every option.
+
+## How well it works
+
+Every number below has a date, and the commands and files to reproduce it are in this
+repository.
+
+**The eval set** (`evals/cases/`) holds 136 public pages: documentation, articles, forums,
+code, papers, PDFs, tables, math, single-page apps, non-English pages, and pages a reader
+should refuse (walls, errors, bot checks). Scored on 2026-11-19, once from captures stored
+between 2026-11-14 and 2026-11-19 and once from a fresh live capture:
+
+| Captures | Readable pages with every check passed | Refusals classified correctly |
+|---|---|---|
+| Stored | 113 of 115 | 17 of 21 |
+| Live, 2026-11-19 | 109 of 115 | 20 of 21 |
+
+A page passes when every required passage and structure check is met and none of the listed
+boilerplate is present. Two stored captures are bad: a Blind thread saved as a timeout and a
+book Project Gutenberg rate-limited. In the live run GitHub's API and Project Gutenberg
+rate-limited the machine that ran it, O'Reilly answered 403 and CSDN an HTTP error (both reported as
+such), a Notion help page came back with a fifth of its required passages, and a Discourse
+thread lost its structure checks. The missed refusals are bot-protected pages that their
+sites served in full (Stack Overflow, G2, Reuters and Zhihu in the stored captures, Stack
+Overflow live); the cases still expect a refusal.
+
+```bash
+uv run hearth eval capture         # read every case live and store it in ~/.hearth/evals
+uv run hearth eval run --offline   # score the stored captures
+uv run hearth eval check           # compare with the accepted record, evals/accepted.json
+```
+
+Your counts can differ where pages changed. The captures are third-party pages, so they stay
+out of the repository. The accepted record holds 128 of the cases; the eight newest are not
+in it yet.
+
+**Against other readers** (2026-11-17). On the 106 readable pages of the suite as it stood
+then that all four readers attempted, hearth passed every check on 102, Firecrawl on 72,
+wigolo on 59 and PageSift on 48. Firecrawl returned text on all 106 and had the highest
+passage recall, 98.6% against hearth's 97.2%; hearth returned text on 104. Seventeen of
+Firecrawl's misses were boilerplate alone. The suite is hearth's own development set, and
+the other readers' versions, settings and cache state were not pinned;
+[the comparison](evals/reader-comparison/README.md) lists every condition. The per-page
+scores are in the repository, and this recounts the numbers above from them:
+
+```bash
+uv run python evals/tools/recount_comparison.py evals/reader-comparison/2026-11-17.csv
+```
+
+**Article extraction** (re-run 2026-11-19 at commit `2a2208f`). On Scrapinghub's
+[article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark)
+(181 archived news articles, scored by the publisher's own script), hearth scored 90.2% F1
+with 82.8% precision and 99.1% recall. Trafilatura 2.0.0 scored 95.8% F1 (93.8%
+precision) and Readability.js 0.6.0 94.7% (91.4% precision). hearth has the highest recall
+of the three and the lowest precision. The benchmark counts only the article body, and
+hearth keeps reader comments, captions, headlines and bylines on purpose; it also still
+lets through some boilerplate, such as related-story lists and author boxes.
+[Method, breakdown and reproduction](evals/reader-comparison/independent-articles.md).
+
+**Search** (2026-11-19). For 48 known-item queries in `evals/search/cases.yaml`, 12 of them
+long-tail (error strings, single-author blogs, small project sites), the right site was in
+the first five results for all 48 (the first ten for four non-English queries), at a
+median of 1.7 s a search. Results depend on which engines answer from your network.
+
+```bash
+uv run python evals/tools/search_eval.py --backend hearth
+```
+
+### Where hearth is worse
+
+- **Speed.** In the 2026-11-17 comparison hearth's median read took 3.0 s, against 0.9 s
+  for Firecrawl, 1.1 s for wigolo and 0.24 s for PageSift. hearth's reads in that run
+  (2026-11-16) rendered web pages in Chrome and waited for their text to settle; reading
+  over plain HTTP, for hosts where it gives the same text, became the default on
+  2026-11-18. The four readers' timings were recorded under different conditions.
+- **Article precision.** Trafilatura and Readability return cleaner article bodies (above).
+- **No Google results.** Google refuses automated searches and its search API is closed to
+  new customers, so search uses five other engines.
+- **Bot-protected sites.** The ordinary reader announces itself as automated, and some
+  sites refuse it. Those pages come back `blocked`; see [pages behind a check](#pages-behind-a-check).
+- **macOS only.** See [other platforms](#other-platforms).
+
+## How it works
+
+<p align="center">
+  <img src="assets/architecture.svg" width="880" alt="Agent sessions and the CLI talk to thin hearth clients; every client talks to one hearthd daemon over a Unix socket; the daemon owns host policy, pacing and the fetch ladder, and drives a hidden Chrome, a SQLite cache, a local SearXNG container and site APIs.">
+</p>
+
+- **One daemon for every agent session.** The MCP server and the CLI are thin clients. One
+  daemon per machine owns the browser, the cache and per-host pacing. It listens on a Unix
+  socket with mode 0600, so neither the network nor a web page can reach it, and it exits
+  after 30 idle minutes.
+- **Real Chrome.** Pages render in Google Chrome running hidden in the background, and the
+  ordinary reader keeps Chrome's automation flag on. An opt-in
+  [recovery tier](docs/BROWSER_RECOVERY.md), off by default, retries a detected bot check
+  in a separate browser with the automation markers turned off.
+- **A fetch ladder.** Each URL passes host policy, then goes to the first reader that
+  applies: the cache, the video reader, a site's API, a direct read for files, then the
+  browser tier, which asks a host over plain HTTP first once its pages have read the same
+  both ways. A blocked or gone page can be answered from an archived or open-access copy,
+  labelled as such.
+- **Output sized for a context window.** Results are capped, truncation is announced with
+  the offset to continue from, and large reads can go straight to a file.
+- **Failures are values.** Search health, blocks and partial content are reported in the
+  result, never hidden behind an empty success.
+
+[docs/DESIGN.md](docs/DESIGN.md) records every decision with the measurement behind it.
 
 ## Pages behind a check
 
 Some sites put a check in front of the page: "Just a moment...", a captcha, a consent
-dialog. hearth reports those as blocked, and when a person can pass the check the result
-names the command, so your agent can ask you to run it:
+dialog. hearth reports those as blocked. When a person can pass the check, the result names
+the command, so your agent can ask you to run it:
 
 ```bash
 hearth unlock 'https://example.com/article'
 ```
 
-An ordinary Chrome window opens on the page; hearth does not control it. Pass the check
-there. The window closes by itself once the site has cleared you (it can take half a
-minute), or close it yourself when the page shows. hearth then keeps the cookies the site
-set as a *pass* and reads the page the normal way. Later reads of that site carry the pass
-for as long as the site honours it: Cloudflare remembers a passed check for 30 minutes by
-default, so on many sites a pass is short-lived, and when one stops working hearth removes
-it and says to run unlock again. Ctrl-C cancels, and nothing is kept.
-
-```bash
-hearth passes                        # sites with a pass: created, expires, last used
-hearth passes --forget example.com
-hearth passes --forget-all
-```
-
-Passes live in `~/.hearth/passes.json`, readable only by you, and are never shown. Unlock
-refuses logins, sites whose policy says not to retry, and pages with nothing to pass.
-
-The optional [browser-like HTTP transport](docs/BROWSER_HTTP.md) can retry a typed
-file URL that met a bot wall using curl_cffi. It is off by default and has no established
-live-site benefit yet. The [48-host recovery comparison](docs/evals/browser-recovery-2026-11-17.md)
-records the broader browser results and their quality limits.
-See [delivery status](docs/ACCESS_STATUS.md) for shipped features and remaining work.
+An ordinary Chrome window opens on the page, and hearth does not control it. Once you pass
+the check, hearth keeps the cookies the site set as a *pass* and reads the page the normal
+way; later reads of that site carry the pass while the site honours it. `hearth passes`
+lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
+the details.
 
 ## What hearth will not do
 
-- It does not click CAPTCHA controls or rotate proxies. The ordinary browser announces
-  automation; an
-  opt-in [browser recovery tier](docs/BROWSER_RECOVERY.md) retries bot challenges in an
-  owned Chrome with its automation markers disabled. Use `scrape --browser-recovery`
-  or enable it in config; pages it cannot recover remain blocked.
-  `hearth unlock` lets you pass a remaining check yourself in an ordinary Chrome window.
+- Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay
+  blocked; `hearth unlock` lets you pass a check yourself.
 - Click, type or accept dialogs on a page.
-- Use a signed-in profile without a connected extension and exact-site grants. Single-page
-  scrapes can retry application login walls for explicitly configured origins. MCP also
-  requires operator opt-in. See [connected-browser setup](docs/CONNECTED_BROWSER.md).
-- Reach private addresses through the public reader unless allowed in config. Explicit
-  connected-browser reads use the selected browser's DNS, VPN and network access.
+- Use a signed-in browser profile unless you install the
+  [connected-browser extension](docs/CONNECTED_BROWSER.md) and grant exact sites. An
+  ordinary scrape retries a login wall there only for origins you list in config, and MCP
+  use needs a separate opt-in. Those reads use that browser's own DNS, VPN and network.
+- Reach private network addresses through the public reader, unless config allows it.
 
-The one exception to the browser rules is video: platforms withhold captions from
-automated browsers, so the video tier uses [yt-dlp](https://github.com/yt-dlp/yt-dlp)
-to fetch captions and metadata the way the platforms' own players do. It never downloads
-media. Videos without captions have no transcript.
+Video is the one exception to the browser rules: platforms withhold captions from automated
+browsers, so the video reader uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to fetch
+captions and metadata the way the platforms' own players do. It never downloads media.
 
 ## Configuration
 
-Everything works without a config file. Settings live in `~/.hearth/config.toml` and can
-be overridden with `HEARTH_*` environment variables. The useful ones:
+Everything works without a config file. Settings live in `~/.hearth/config.toml` and can be
+overridden with `HEARTH_*` environment variables. The ones most people touch:
 
 - `[[policy]]` host rules: deny a host or its API subdomain, slow a site down, limit
   concurrency, or forbid paid recovery for it.
-- `[fallback.firecrawl]` turns on paid recovery of blocked pages with a monthly cap; CLI
+- `[mcp] tools = "small"` lists four tools instead of fourteen.
+- `[fallback.firecrawl]` turns on paid recovery of blocked pages through
+  [Firecrawl](https://firecrawl.dev) with a monthly credit cap. It is off by default; CLI
   `--no-fallback` or MCP `fallback=false` refuses it for one call.
 - `[egress.*]` and `[routing]` send bulk crawls through a fixed proxy.
-- `[adapters.reddit]` app credentials are needed for Reddit threads.
+- `[adapters.reddit]` holds the app credentials Reddit threads need.
 
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the full reference: every setting, output
 paths, caching, crawl pacing, search behaviour, proxies, Firecrawl accounting, the daemon
@@ -254,24 +338,21 @@ and its logs.
 macOS is the supported platform, and the setup script is macOS-only. On Linux hearth falls
 back to Playwright's headless Chromium (`uv sync`, then `uv run playwright install
 chromium`, then `docker compose up -d` with a `.env` made from `.env.example`). That path
-reads ordinary pages but is refused by most protected sites, and it has not been tested
-end to end. Windows is not supported: the daemon uses Unix sockets.
+reads ordinary pages, is refused by most protected sites, has no OCR for scanned PDFs, and
+has not been tested end to end. Windows is not supported: the daemon uses Unix sockets.
 
 ## Troubleshooting
 
 - **Something fails.** Run `hearth doctor`; each line says what is wrong.
-- **Search is degraded.** Some engines block some networks; `hearth doctor` shows which.
-  At least two working engines are needed, and hearth enables five.
-- **No Google results?** Google refuses automated searches and its search API is closed to
-  new customers; [docs/CONFIGURATION.md](docs/CONFIGURATION.md#engines) explains the engine
-  choice.
+- **Search is degraded.** Some engines block some networks, and `hearth doctor` shows which.
+  General search needs at least two working engines; hearth enables five.
 - **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
-  it; otherwise open the page in your own browser, or enable Firecrawl recovery.
+  it; otherwise open the page in your own browser, or turn on recovery.
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper; the note gives the capture
-  date. hearth sends such a page's URL to the archive to look the copy up;
+  date. To look the copy up, hearth sends the page's URL to the archive;
   [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
-  and how to turn it off.
+  and how to turn that off.
 - **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
 - **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
   daemon.
@@ -279,8 +360,10 @@ end to end. Windows is not supported: the daemon uses Unix sockets.
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the test suites, the eval loop and the rules
-every change follows. Security reports: [SECURITY.md](SECURITY.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the test suites, the eval loop and the rules every
+change follows. [AGENTS.md](AGENTS.md) has the code map and the traps already hit, for
+people and coding agents alike. Report security issues as [SECURITY.md](SECURITY.md)
+describes.
 
 ## License
 
@@ -288,7 +371,10 @@ every change follows. Security reports: [SECURITY.md](SECURITY.md).
 company and in closed products; keep the license and [NOTICE](NOTICE) files when you
 redistribute it.
 
-Every Python package hearth imports is under a permissive license (MIT, BSD, Apache-2.0,
-or MPL-2.0 used unmodified). Search uses [SearXNG](https://github.com/searxng/searxng),
-which is AGPL-3.0: hearth runs its official container image unmodified as a separate
-service and talks to it over HTTP, so it is not part of hearth's code.
+Every Python package hearth installs is under a permissive license (MIT, BSD, Apache-2.0,
+ISC, PSF-2.0, Unlicense or MIT-CMU), or MPL-2.0 used unmodified; `uv.lock` pins the set,
+and a test fails if a known copyleft package is declared, locked or imported.
+
+Search uses [SearXNG](https://github.com/searxng/searxng), which is AGPL-3.0. hearth runs its
+official container image unmodified as a separate service and talks to it over HTTP, so it
+is not part of hearth's code.

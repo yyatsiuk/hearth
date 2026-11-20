@@ -6,6 +6,18 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
+authors = [{ name = "Yaroslav Yatsiuk" }]
+keywords = ["mcp", "coding-agents", "web-reader", "markdown", "web-search", "crawler", "pdf"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
 dependencies = [
     "defusedxml>=0.7.1",
     "fastapi>=0.115",
@@ -34,6 +46,11 @@ dependencies = [
     "yt-dlp>=2026.10.26",
     "zstandard>=0.23",
 ]
+
+[project.urls]
+Repository = "https://github.com/yyatsiuk/hearth"
+Issues = "https://github.com/yyatsiuk/hearth/issues"
+Design = "https://github.com/yyatsiuk/hearth/blob/main/docs/DESIGN.md"
 
 [project.scripts]
 hearth = "hearth.cli:app"

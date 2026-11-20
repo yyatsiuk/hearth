@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 316" width="880" height="316" role="img" aria-labelledby="t d">
+  <title id="t">How hearth is put together</title>
+  <desc id="d">Agent sessions and the command line talk to thin hearth clients. Every client talks to one local daemon over a Unix socket. The daemon owns host policy, per-host pacing and the fetch ladder, and drives one hidden Chrome, a SQLite cache, a local SearXNG container and site APIs.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8B949E"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">
+    <!-- callers -->
+    <g fill="#37474F">
+      <rect x="0" y="16" width="160" height="44" rx="8"/>
+      <rect x="0" y="76" width="160" height="44" rx="8"/>
+      <rect x="0" y="136" width="160" height="44" rx="8"/>
+      <rect x="0" y="240" width="160" height="44" rx="8"/>
+    </g>
+    <g fill="#FFFFFF">
+      <text x="80" y="43">Claude Code session</text>
+      <text x="80" y="103">Codex session</text>
+      <text x="80" y="163">Cursor, any MCP client</text>
+      <text x="80" y="267">You, in a terminal</text>
+    </g>
+    <!-- thin clients -->
+    <g fill="#1565C0">
+      <rect x="200" y="16" width="150" height="44" rx="8"/>
+      <rect x="200" y="76" width="150" height="44" rx="8"/>
+      <rect x="200" y="136" width="150" height="44" rx="8"/>
+      <rect x="200" y="240" width="150" height="44" rx="8"/>
+    </g>
+    <g fill="#FFFFFF">
+      <text x="275" y="43">hearth mcp (stdio)</text>
+      <text x="275" y="103">hearth mcp (stdio)</text>
+      <text x="275" y="163">hearth mcp (stdio)</text>
+      <text x="275" y="267">hearth CLI</text>
+    </g>
+    <!-- the daemon -->
+    <rect x="398" y="16" width="252" height="268" rx="10" fill="#E65100"/>
+    <text x="524" y="44" fill="#FFFFFF" font-size="15" font-weight="700">hearthd, one per machine</text>
+    <text x="524" y="64" fill="#FFFFFF">Unix socket, mode 0600</text>
+    <g fill="#FFF3E0">
+      <rect x="410" y="80" width="228" height="40" rx="6"/>
+      <rect x="410" y="128" width="228" height="40" rx="6"/>
+      <rect x="410" y="176" width="228" height="40" rx="6"/>
+      <rect x="410" y="224" width="228" height="46" rx="6"/>
+    </g>
+    <g fill="#3E1A00">
+      <text x="524" y="105">Host policy, private-address guard</text>
+      <text x="524" y="153">Per-host pacing and back-off</text>
+      <text x="524" y="201">Fetch ladder and output budgets</text>
+      <text x="524" y="243">Exits after 30 idle minutes;</text>
+      <text x="524" y="260">the next call starts it again</text>
+    </g>
+    <!-- what the daemon drives -->
+    <g fill="#2E7D32">
+      <rect x="700" y="16" width="180" height="56" rx="8"/>
+      <rect x="700" y="86" width="180" height="56" rx="8"/>
+      <rect x="700" y="156" width="180" height="56" rx="8"/>
+      <rect x="700" y="226" width="180" height="58" rx="8"/>
+    </g>
+    <g fill="#FFFFFF">
+      <text x="790" y="40">Google Chrome,</text>
+      <text x="790" y="58">hidden in the background</text>
+      <text x="790" y="110">SQLite cache</text>
+      <text x="790" y="128">in ~/.hearth</text>
+      <text x="790" y="180">SearXNG container</text>
+      <text x="790" y="198">on 127.0.0.1:8081</text>
+      <text x="790" y="251">Site APIs and</text>
+      <text x="790" y="269">direct file reads</text>
+    </g>
+  </g>
+  <g stroke="#8B949E" stroke-width="2" fill="none" marker-end="url(#a)">
+    <path d="M160 38H196"/>
+    <path d="M160 98H196"/>
+    <path d="M160 158H196"/>
+    <path d="M160 262H196"/>
+    <path d="M350 38C375 38 375 80 394 80"/>
+    <path d="M350 98C375 98 375 120 394 120"/>
+    <path d="M350 158C375 158 375 160 394 160"/>
+    <path d="M350 262C375 262 375 220 394 220"/>
+    <path d="M650 44H696"/>
+    <path d="M650 114H696"/>
+    <path d="M650 184H696"/>
+    <path d="M650 255H696"/>
+  </g>
+</svg>
