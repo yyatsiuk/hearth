@@ -198,7 +198,9 @@ questions, with their names, arguments, descriptions and behaviour unchanged, an
 instructions without the lines about the other tools. A call to any other tool then fails as
 a call to an unknown tool does. A session re-reads every tool definition on every turn: with
 all tools the server costs about 5,700 input tokens a turn, with the small set about 3,200
-(measured 2026-11-19; [DESIGN.md](DESIGN.md) section 8, Tool sets). Use the small set for an
+(measured 2026-11-19). On 107 questions answered by the same agent with each set, the small
+set lost no answer and read about 6,100 fewer input tokens a question (16,843 against
+10,751; [DESIGN.md](DESIGN.md) section 8, Tool sets). Use the small set for an
 agent that only answers questions; crawling, maps, outlines and the docs library need `all`.
 
 To choose per agent configuration instead of per home, pass `hearth mcp --tools small` (or

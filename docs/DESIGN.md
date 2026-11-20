@@ -2273,6 +2273,22 @@ server sends them. The four descriptions were also searched for sentences that s
 agent towards a tool the small set does not list: there are none (the only hits are
 "library" meaning a software package in `changes`), so no description is shortened.
 
+Measured with agents the same day: one run, the same Sonnet agent and system prompt, each
+question asked of both arms in rotating order, each arm with its own fresh home; 107
+questions (20 SimpleQA, 18 latest-version, 24 documentation-site, 25 named-page, 20 news),
+graded with the SimpleQA rubric:
+
+| Arm | Correct | Wrong | None | Mean turns | Mean input tokens | Median / mean s | Cost |
+|---|---|---|---|---|---|---|---|
+| All tools | 105 | 2 | 0 | 2.23 | 16,843 | 7.5 / 9.8 | $1.64 |
+| `small` | 106 | 1 | 0 | 2.19 | 10,751 | 7.7 / 9.3 | $1.50 |
+
+Paired: 105 questions right in both, none right with all tools and lost with the small set,
+one (a SimpleQA question) right only with the small set, one wrong in both. The one-answer
+difference is noise. The small set read 6,092 fewer input tokens a question on average
+(median 5,098; 36% less) and cost 9% less; time did not change (paired median difference
+0.0 s). Neither arm called a tool outside the four.
+
 Long pages are read like files at an offset: `outline` costs a few hundred tokens (the
 14.8k-token asyncio tasks page outlines in ~250), then `section` (a number, exact title,
 `A > B` breadcrumb, title prefix or fragment) returns one section with its subsections.
