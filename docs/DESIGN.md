@@ -3543,6 +3543,64 @@ logged times (not measured as an arm), giving the first result up about 3 s into
 would have put the 90th percentile near 4.3 s and lost the first result in two calls of
 60; it is waited for until the deadline, as before.
 
+**Bounding the wait for result one** (2026-11-19). We replayed the stored three-reading
+arms of the preceding study using their page timestamps and complete documents. The
+second result had its usual 2.5 s allowance. At each candidate stopping time we rendered
+the surviving readings and scored the actual reply at 2,000 and 4,000 characters.
+A missing completion was censored at the end of the recorded read phase.
+
+| First-result allowance | First pages read, dev / accept (50 each) | Answers on dev, 2k / 4k | Answers on accept, 2k / 4k |
+|---|---|---|---|
+| Deadline | 50 / 45 | 45 / 46 | 47 / 48 |
+| 2 s | 45 / 42 | 45 / 46 | 46 / 47 |
+| 2.5 s | 46 / 42 | 45 / 46 | 46 / 47 |
+| 3 s | 49 / 45 | 45 / 46 | 46 / 47 |
+| 4 s | 49 / 45 | 45 / 46 | 46 / 47 |
+
+On the preceding 60 live calls, the recorded page times also reproduce the earlier
+timing estimate. Charging the first page's 3 s from the end of the search gives a
+whole-call p90 of 4.332 s and 55 first pages read, down from 57. Those captures omit
+individual page start times and full reply documents, so they cannot establish the
+answer cost of that cutoff.
+
+All four caps lost the same answer. On `005716c2a248` the first page timed out and
+its snippet lacked the answer. The third result supplied it 5.493 s into the read.
+A second candidate released rank one at 2.5 s only once the next two distinct results
+both had usable readings and the usual total was in hand. This shortened three calls
+in each development split and kept every answer at both budgets, giving up three
+first pages on dev and one on accept. A host rule learned from those dev timeouts
+shortened zero accept calls. A passing HTTP reading can already stand in for rank
+one after the preference window.
+
+The 2.5 s candidate then ran beside main (`2a2208f`) on frozen source copies, one
+initially empty home per arm per round, alternating which arm went first on each
+question. The stored round replayed search listings and read the pages anew. Its whole
+time adds the captured search duration to the measured daemon read time. The live
+round made one combined search-and-read call per arm on SimpleQA offsets 900–959,
+three seconds apart. Live read time is the part after the search. All times below are
+seconds. The columns give median / mean / p90, with p90 at sorted zero-based index
+`floor(0.9 × count)`. Page counts are totals across calls.
+
+| Set | Arm | Whole | Read | Pages / first pages | Answers 2k / 4k | Whole >4.5 s |
+|---|---|---|---|---|---|---|
+| dev (50) | Main | 3.453 / 3.774 / 5.552 | 1.175 / 1.676 / 3.131 | 191 / 50 | 46 / 46 | 11 |
+| dev | Candidate | 3.691 / 3.762 / 5.431 | 1.325 / 1.664 / 2.557 | 182 / 46 | 45 / 46 | 10 |
+| accept (50) | Main | 3.565 / 3.875 / 5.996 | 1.268 / 1.680 / 2.624 | 201 / 46 | 45 / 48 | 12 |
+| accept | Candidate | 3.300 / 3.805 / 5.802 | 1.240 / 1.610 / 2.503 | 194 / 45 | 46 / 48 | 11 |
+| accept2 (59) | Main | 3.575 / 3.959 / 6.742 | 1.362 / 1.839 / 2.503 | 234 / 57 | 48 / 53 | 17 |
+| accept2 | Candidate | 3.792 / 3.914 / 6.562 | 1.517 / 1.795 / 2.502 | 228 / 53 | 48 / 53 | 16 |
+| Live (60) | Main | 2.694 / 2.904 / 3.944 | 1.188 / 1.603 / 2.667 | 213 / 58 | 48 / 52 | 4 |
+| Live | Candidate | 2.780 / 3.002 / 4.914 | 1.421 / 1.618 / 3.540 | 210 / 59 | 48 / 51 | 6 |
+
+On the 59 held-out questions the answers matched question by question at both budgets.
+The cap fired five times. On the 60 live questions it fired once, at offset 911, which
+held the answer in both arms at both budgets. The arms agreed on the first URL in
+49 live pairs. Every changed answer came from a pair in which the cap never fired.
+Paired live whole-time differences had a median of −0.400 s and a mean of +0.098 s.
+The measured live p90 rose by 0.970 s. All 438 daemon checks found zero tracked
+tasks still ending one second after the reply. The experiment did not establish a tail
+improvement. The first result keeps its existing wait to the deadline.
+
 ### Mac installation
 
 `scripts/setup-mac.sh` checks uv, Docker and Chrome, installs the locked Python 3.12
