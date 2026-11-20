@@ -997,13 +997,23 @@ the operator to choose one. The worker records the exact origin selected in the 
 and owns the Chrome permission request. It reconciles that choice with Chrome's host
 permissions on permission changes, worker startup and popup open. The daemon can suggest
 configured sites over native messaging. Only a person can grant one. A profile-local
-checkbox (off by default) can connect once on Chrome startup. Connections expire after
+checkbox or the separate install-wide `[connected_startup] enabled` setting connects on
+profile start and extension reload. Both default to false. A one-shot settings request
+uses the native launcher bound to the installation home. With an opt-in and no daemon,
+one native process waits for the socket or port closure, checking at most 15 seconds
+apart. Once the socket exists, at most five attempts open the startup session. Connections expire after
 `connected_session.idle_minutes` (15 by default) without an explicit connected read.
 A live profile can resume after daemon or native-port loss with the same deadline. The
 daemon stores an install-scoped digest of the resume token and the last explicit activity
 time. The extension keeps the token in Chrome session storage during an interruption.
 Disconnect and idle expiry revoke it. Each resumed port gets a new IPC session and sends
-its current grants. An interrupted read fails and its tab closes. The extension creates
+its current grants. Staging publishes a digest of the extension assets last. A capable
+worker reports its embedded digest and Chrome's loaded manifest digest after the daemon
+advertises update support. The daemon offers a reload only between reads and reserves
+the port through the handoff. A one-use ticket in local storage carries the existing
+lease across reload for up to 60 seconds. A saved attempted digest prevents reload
+loops. The CLI keeps an unconfirmed reload visible even if Chrome rejects the manifest.
+An interrupted read fails and its tab closes. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.
@@ -2766,7 +2776,7 @@ GitHub releases, never from third-party changelog sites.
   new browser reads load the current ad-host list, and search, batch search and evidence
   check the ranker file version before ranking new results. Cached results keep their TTL.
   Compose and SearXNG templates are read by `hearth setup`. Extension assets are staged by
-  `hearth browser install` and loaded by Chrome when the extension is reloaded.
+  `hearth browser install`. A connected extension reloads a changed build after its current read.
 - Exits after 30 idle minutes. Nothing runs when nothing is used.
 - Health answers outside the browser lease. Every other request holds the lease for its
   whole run, so Chrome stays up between its pages; the lease's lock is also held through

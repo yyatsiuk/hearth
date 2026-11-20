@@ -6,8 +6,8 @@ the document, closes its tab, and sends the snapshot through Hearth's existing e
 The MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
 
-Installations start disconnected. By default, reads through a profile require an explicit request;
-the person using the browser chooses each exact site origin and clicks Connect. Two
+The default setup requires an explicit read request. The owner connects the profile
+and chooses each exact site origin. Two
 opt-in lists, empty by default, let an ordinary scrape use the profile on its own: after
 a login wall and after a visitor check. A site may still present a login or
 human-verification challenge. Hearth does not click it.
@@ -35,8 +35,8 @@ human-verification challenge. Hearth does not click it.
 
 2. Run `hearth browser install`. In the intended Chrome profile, open `chrome://extensions`,
    enable **Developer mode**, click **Load unpacked**, and choose the printed folder.
-   On an existing installation, click **Reload** on the Hearth card.
-3. Open **Extensions → Hearth connected reader**. Click **Connect**, then **Allow** beside
+   For an already loaded copy, follow **Upgrade an existing installation** below.
+3. Open **Extensions → Hearth connected reader**. If disconnected, click **Connect**. Click **Allow** beside
    your shop. Approve Chrome's request if prompted. You can close the popup. Hearth
    finishes saving the grant and reports it under **Granted origins** in `hearth browser status`.
 
@@ -65,8 +65,19 @@ for a quarter of an hour after connecting. A longer limit, for example
 `idle_minutes = 480`, means that for that long after you click **Connect**, while Chrome
 runs, agents can read the listed sites as you, within the path rule and the hourly
 allowance. Grants survive restarts. To connect automatically at the next Chrome startup,
-turn on **Connect when Chrome starts** in the popup. It is off by default and requires
-the Hearth daemon to be running. An already connected profile resumes after a Hearth
+select **Connect when Chrome starts** in that profile, or set the following in
+`$HEARTH_HOME/config.toml` for the installation. Either choice also applies after a
+manual extension reload. Both default to off.
+
+```toml
+[connected_startup]
+enabled = true
+```
+
+If Chrome starts first, one opted-in native host waits for the installation's socket.
+It checks at intervals up to 15 seconds. The next use of Hearth starts the daemon.
+Once the socket appears, the extension makes at most five connection attempts.
+**Disconnect** in the popup cancels the wait. An already connected profile resumes after a Hearth
 restart while its idle deadline is still in the future. Resuming keeps that deadline.
 After idle expiry, click **Connect** again.
 
@@ -275,7 +286,7 @@ preserves the count. An empty limits list is the installation default.
 2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
    the extension directory printed by the command. Managed installations may prohibit
    unpacked extensions or debugger access; Hearth does not override those settings.
-3. In **Extensions → Hearth connected reader**, click **Connect**, then **Allow** beside
+3. In **Extensions → Hearth connected reader**, click **Connect** if disconnected, then **Allow** beside
    a configured site. For another site, enter its origin and click **Add site**. You can
    add a site before connecting. Approve Chrome's request if prompted. The grant covers
    only that scheme, hostname and port.
@@ -292,13 +303,25 @@ If Hearth restarts, the extension reconnects automatically within the existing i
 limit. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
 caller can request the page again. During an outage, **Disconnect** in the popup cancels
 the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
-idle expiry, click **Connect**. **Connect when Chrome starts** separately controls whether
-a new profile startup starts a fresh connection.
+idle expiry, click **Connect**. Either startup opt-in starts a fresh connection on
+the next Chrome startup or manual extension reload.
 
-**Upgrade an existing installation.** Run `hearth browser install` again, click **Reload**
-on the Hearth card in `chrome://extensions`, open the popup and click **Connect**. Loading
-the same extension ID retains saved Hearth grants and Chrome host permissions. If an
-older popup lost a grant, click **Allow** once beside that site (or enter its origin
+**Upgrade an existing installation.** Run `hearth browser install`. For a copy loaded
+before self-update support, click **Reload** on the Hearth card in `chrome://extensions`
+once. Restarting Chrome alone can load the new manifest while keeping the old worker.
+With `[connected_startup] enabled = true` or the profile checkbox selected, that one
+Reload also connects. Otherwise click **Connect** once to start the session.
+
+On later installs, a connected profile picks up a changed build without clicks. Hearth
+publishes its identity after staging all files. The daemon checks on native command
+polls (up to 15 seconds while idle), waits for the complete read including extraction,
+and reserves the connection for reload. Chrome reloads the extension and its manifest.
+The new worker resumes the same idle deadline and exact grants. Reinstalling identical
+assets leaves the worker running. If a reload leaves a different build running, the
+popup and `hearth browser status` show the mismatch. Hearth tries once for that build.
+If Chrome disables the extension, use the CLI status and the errors on its Chrome card.
+
+If an older popup lost a grant, click **Allow** once beside that site (or enter its origin
 and click **Add site**). Chrome can reuse its existing permission. Only the person can
 confirm which exact origin that broader permission was intended for.
 
