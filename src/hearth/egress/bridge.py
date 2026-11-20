@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from urllib.parse import urlsplit
@@ -153,12 +154,16 @@ class ProxyBridge:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _serve(  # noqa: PLR0915 - stages share an authenticated socket lifetime
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
         self._writers.add(writer)
         upstream: asyncio.StreamWriter | None = None
-        forwarding = False
         authenticated = False
         route_name = self._route
+        started = time.monotonic()
+        phase = "request_headers"
+        host = ""
         try:
             async with asyncio.timeout(15):
                 head = await read_head(reader)
@@ -167,14 +172,18 @@ class ProxyBridge:
                     await respond(writer, 407)
                     return
                 request = parse_request(head)
+                phase = "target_admission"
+                host = urlsplit(request.url).hostname or ""
                 await self.validate(request.url)
                 addresses = await resolve_target(self.gate, request.url)
+                phase = "route_selection"
                 route = await resolve_route(self.gate, request.url, self.job)
                 route_name = route.name
                 self.check()
                 if route.identity != self._identity:
                     raise EgressUnavailable(route.name)
                 target = urlsplit(request.url)
+                phase = "open_tunnel"
                 remote, upstream = await open_tunnel(
                     route,
                     addresses[0],
@@ -183,8 +192,9 @@ class ProxyBridge:
                 )
                 self._writers.add(upstream)
                 self.check()
+                phase = "request_body"
                 body = await reader.readexactly(request.body_length)
-            forwarding = True
+            phase = "forward"
             if not await self._authorize_origin(request):
                 await respond(writer, 502)
                 return
@@ -206,8 +216,14 @@ class ProxyBridge:
                 failure = (
                     error if isinstance(error, EgressUnavailable) else EgressUnavailable(route_name)
                 )
+                failure.diagnostics.update(
+                    bridge_phase=phase,
+                    bridge_ms=int((time.monotonic() - started) * 1000),
+                    cause=type(error.__cause__ or error).__name__,
+                    hop_host=host,
+                )
                 self._fail(failure, response_writer=writer)
-            if not forwarding:
+            if phase != "forward":
                 with suppress(OSError):
                     await respond(writer, 502 if authenticated else 407)
         finally:

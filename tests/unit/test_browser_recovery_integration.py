@@ -56,6 +56,35 @@ async def test_thin_recovery_retains_original_wall(monkeypatch: pytest.MonkeyPat
     assert result.document.status == "blocked" and result.document.block == original.block
 
 
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "\n".join(str(i) for i in range(90)),
+        "Document pages\n" + "\n".join(f"[{i}](https://example.org/pages/{i})" for i in range(90)),
+    ],
+    ids=["numbers", "linked-page-index"],
+)
+async def test_page_index_keeps_wall_and_is_never_reused(monkeypatch, markdown):
+    original = wall()
+    junk = original.model_copy(
+        update={"status": "ok", "block": None, "markdown": markdown, "tier": "browser_recovery"}
+    )
+
+    async def read(*args, **kwargs):
+        return controller.RecoveryRead(junk)
+
+    monkeypatch.setattr(controller, "read_with_artifact", read)
+    settings = Settings()
+    recovery = controller.BrowserRecovery(
+        settings, PolicyGate(settings, resolver=public_dns), asyncio.Semaphore(1)
+    )
+    options = ScrapeOptions(browser_recovery=True)
+    result = await recovery.recover(original, options, time.monotonic() + 75)
+    assert result is not None and result.retained_original
+    assert result.document.block == original.block and result.document.markdown == ""
+    assert not await recovery.can_reuse(junk, options)
+
+
 @pytest.mark.parametrize("job", ["crawl", "batch", "eval"])
 def test_config_does_not_enable_automatic_bulk_retries(job: str) -> None:
     settings = Settings(browser_recovery={"enabled": True})

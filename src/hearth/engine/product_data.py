@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from hearth.engine.recovery import wayback
 from hearth.engine.shop_product import shop_item
 from hearth.engine.snapshot import Node, PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
@@ -85,6 +86,10 @@ def _name_key(value: object) -> str:
 
 
 def _same_page(link: str, url: str) -> bool:
+    if capture := wayback.snapshot_of(url):
+        if link.startswith("/web/"):
+            link = clean_url(link, url) or link
+        link, url = wayback.unwrap(link), capture.original
     target = (clean_url(link, url) or "").partition("#")[0]
     return bool(target) and target.rstrip("/") == (clean_url(url) or "").partition("#")[0].rstrip(
         "/"
@@ -178,7 +183,8 @@ def _markup(nodes: Sequence[Node]) -> tuple[dict[str, str], list[str], list[Node
 def product_data(snapshot: PageSnapshot) -> ProductData | None:
     nodes = tuple(elements(snapshot.root))
     tags, scripts, scopes, headings = _markup(nodes)
-    retail = shop_item(snapshot.final_url, nodes)
+    capture = wayback.snapshot_of(snapshot.final_url)
+    retail = shop_item(capture.original if capture else snapshot.final_url, nodes)
     declared = tags.get("og:type", "").casefold() in {"product", "product.item", "og:product"}
     if not (retail or declared or scopes or any("Product" in script for script in scripts)):
         return None

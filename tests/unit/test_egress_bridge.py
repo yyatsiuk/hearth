@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import json
 import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -91,6 +92,12 @@ async def test_rejected_upstream_auth_cannot_fall_back_direct(
             assert upstream.auth_attempts == 1 and not upstream.targets and not requests
             with pytest.raises(EgressUnavailable, match="fixed"):
                 bridge.check()
+            assert bridge.failure is not None
+            detail = bridge.failure.diagnostics
+            assert detail["bridge_phase"] == "open_tunnel"
+            assert detail["cause"] == "ValueError"
+            assert 0 <= detail["bridge_ms"] < 10_000
+            assert USERNAME not in json.dumps(detail) and PASSWORD not in json.dumps(detail)
             assert USERNAME not in str(bridge.failure) and PASSWORD not in str(bridge.failure)
 
 

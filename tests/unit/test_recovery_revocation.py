@@ -57,7 +57,7 @@ async def test_disabling_default_while_waiting_for_capacity(monkeypatch, overrid
                 final_url=url,
                 status="ok",
                 tier="browser_recovery",
-                markdown="Recovered content",
+                markdown=("This fixture has enough readable text to represent an article. " * 6),
                 fetched_at=datetime.now(UTC),
             )
         )

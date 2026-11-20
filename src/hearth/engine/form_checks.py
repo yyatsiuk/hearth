@@ -95,15 +95,42 @@ _PRESS = re.compile(
 )
 
 
-def button_check_prompt(snapshot: PageSnapshot, visible: str) -> str | None:
+# wall-461 supplied only the robot question, a negative answer and a checkbox.
+_ROBOT_QUESTION = re.compile(r"(are you a robot\?)\s*(?:no|yes no|no yes)", re.I)
+
+
+def _controls(root: Node) -> list[Node]:
+    return [
+        n
+        for n in _elements(root)
+        if n.tag in {"input", "button", "select", "textarea"}
+        and n.rect
+        and min(n.rect.width, n.rect.height) > 0
+    ]
+
+
+def _robot_controls(root: Node) -> bool:
+    kinds = [
+        n.attrs.get("type", "submit" if n.tag == "button" else "text").lower()
+        for n in _controls(root)
+    ]
+    return kinds in (["checkbox"], ["radio", "radio"], ["submit", "submit"], ["button", "button"])
+
+
+def visitor_check_prompt(snapshot: PageSnapshot, visible: str) -> str | None:
     if snapshot.http_status not in {200, 403} or len(visible) > 2000:
         return None
-    instruction = _PRESS.search(" ".join(visible.split()))
-    if not instruction or content_units(visible) > 60:
+    text = " ".join(visible.split())
+    robot = _ROBOT_QUESTION.fullmatch(text)
+    instruction = _PRESS.search(text)
+    if not (robot or instruction) or content_units(text) > 60:
         return None
     nodes = tuple(_elements(snapshot.root))
     if any(n.tag == "article" for n in nodes):
         return None
+    if robot:
+        return robot[1] if _robot_controls(snapshot.root) else None
+    assert instruction is not None
     forms = [n for n in nodes if n.tag == "form"]
     if len(forms) != 1:
         return None
@@ -111,13 +138,7 @@ def button_check_prompt(snapshot: PageSnapshot, visible: str) -> str | None:
 
 
 def _check_submit(form: Node, title: str) -> bool:
-    controls = [
-        n
-        for n in _elements(form)
-        if n.tag in {"input", "button", "select", "textarea"}
-        and n.rect
-        and min(n.rect.width, n.rect.height) > 0
-    ]
+    controls = _controls(form)
     if len(controls) != 1:
         return False
     button = controls[0]

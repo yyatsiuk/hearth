@@ -23,7 +23,7 @@ viewport_width = 1280
 viewport_height = 900
 
 [browser_recovery]
-enabled = false              # retry bot challenges in an owned background Chrome
+enabled = false              # separate Chrome retry on a detected bot check; --no-browser-recovery disables it per read
 timeout_s = 40               # attempt budget; cleanup uses the outer request reserve
 profile = "fresh"            # persistent keeps only dedicated recovery cookies between runs
 
@@ -334,6 +334,14 @@ first result is always waited for until the deadline. A search restricted to one
 (`site`), whose pages come two at a time from one host, and pages named with `urls` wait for
 `pages` readings. Only a client that sends the header `X-Hearth-Evidence-Enough: 1` (this
 release's) gets the earlier reply; a session started before it reads as before.
+
+Capping the wait at 2, 2.5, 3 or 4 seconds from the start of the first result's read,
+once three readings were available, cost one answer at both reply sizes on the
+50-question `accept` replay. The first result never arrived for that question. The third
+result supplied the answer at 5.493 seconds. Requiring usable readings from both the
+second and third results preserved the answer. That 2.5 s cap fired once in 60 live
+calls. Whole-call p90 was 4.914 s with the cap and 3.944 s with the existing settings.
+The measurements are in section 10 of [the design](DESIGN.md#evidence-for-a-question).
 
 That client asks for the search and the reads in one request, `/v1/evidence`. While the
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
