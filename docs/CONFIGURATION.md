@@ -50,6 +50,16 @@ running = 2                  # reads beyond `pages` running at once in one call
 extra = 3                    # results started beyond `pages` in one call (0 = only the first pages)
 keep_first = 2               # the first results that are never given up while their read runs
 
+[evidence_enough]
+readings = 3                 # an evidence call answers once it holds this many readings (and its first results ended)
+later_kept_s = 2.5           # with that many in hand, wait this long for kept results after the first (0 = to the deadline)
+
+[evidence_early]
+enabled = true               # begin reading pages the first engines agree on while the search runs
+top = 3                      # a page within the first `top` results...
+engines = 2                  # ...of this many engines that have answered
+most = 5                     # pages begun early in one call
+
 [ad_blocking]
 enabled = true               # refuse requests to listed ad and tracker hosts in hearth's Chrome
 
@@ -286,6 +296,27 @@ replaced but no spare is started beside a slow one. An MCP session started befor
 release reads the first `pages` only, as before: its client quotes only the first five
 readings and does not ask for spares. The section is not part of the policy fingerprint, and
 a process started before it existed ignores it.
+
+An `evidence` call that searches the whole web answers once it holds `[evidence_enough]
+readings` readings (3) and its first `keep_first` results have ended (read, or failed),
+rather than waiting for `pages`: the results not read by then are shown with their search
+snippets and listed as not read in time. With that many in hand, a kept result after the
+first is waited for at most `later_kept_s` (2.5 s; 0 waits to the deadline) into its read; the
+first result is always waited for until the deadline. A search restricted to one site
+(`site`), whose pages come two at a time from one host, and pages named with `urls` wait for
+`pages` readings. Only a client that sends the header `X-Hearth-Evidence-Enough: 1` (this
+release's) gets the earlier reply; a session started before it reads as before.
+
+That client asks for the search and the reads in one request, `/v1/evidence`. While the
+engines answer, a page within the first `[evidence_early] top` results of `engines` of the
+engines that have answered begins to be read at once, at most `most` such pages a call. When
+the search ends, its final order decides: a page begun early that is among the first `pages`
+distinct results keeps its read in that place; any other is stopped at once. The reads end
+`wait_s` after the search ended, and the preference window opens when the first read begins.
+`enabled = false` reads only after the search, still in one request. Against a daemon from
+before this release (no `/v1/evidence`) the client searches and then asks for the reads, as
+before. Both sections are new and outside the policy fingerprint; a process started before
+them ignores them.
 
 ## Ad and tracker hosts
 

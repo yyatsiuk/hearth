@@ -1,0 +1,99 @@
+"""An `evidence` call's reads begun before its search is complete.
+
+docs/DESIGN.md section 10, Evidence for a question, Reading while the search runs. A search
+waits for its slowest engine. Once the first engines agree on a page (search/agreement.py)
+its read begins, as any page of the call is read (read_set.py). When the search ends, its
+final order decides: a page begun early that is among the first `pages` distinct results
+keeps its read in that place; one that is not is given up at once. The call's deadline is
+`wait_s` from the end of the search, as for reads asked after it, and its preference window
+opens when its first read begins.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+
+from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.ports import ScrapeEngine
+from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
+from hearth.result_copies import page_key
+
+log = logging.getLogger(__name__)
+
+
+class EarlyReadSet(ReadSet):
+    """A `ReadSet` whose first reads may begin before the order of the results is known."""
+
+    def __init__(
+        self,
+        engine: ScrapeEngine,
+        *,
+        pages: int,
+        until: float,
+        prefer_s: float,
+        most: int,
+        spares: EvidenceSparesSettings | None = None,
+        enough: EvidenceEnoughSettings | None = None,
+    ) -> None:
+        """`until` bounds the early reads until the order sets the call's deadline."""
+        super().__init__(
+            engine,
+            (),
+            pages=pages,
+            deadline=until,
+            prefer_until=until,
+            spares=spares,
+            enough=enough,
+        )
+        self._prefer_s, self._most = prefer_s, min(most, pages)
+        self._early: dict[tuple[str, str, str], _Page] = {}
+        self._window_open = self._ordered = False
+        self.begun = self.kept_early = 0
+
+    def begin(self, url: str) -> bool:
+        """Begin reading a page the first engines agree on; False when it is not begun."""
+        key = page_key(url)
+        left = self.deadline - self.clock()
+        if self._ordered or key in self._early or len(self._early) >= self._most or left <= 0:
+            return False
+        self._open_window()
+        page = _Page(self, -1, url)
+        self._early[key] = page
+        self._launch(page, left)
+        self.begun += 1
+        return True
+
+    def order(self, urls: Sequence[str], *, deadline: float) -> None:
+        """The search's final order; the pages begun early keep their place or end."""
+        self._ordered = True
+        self.deadline = deadline
+        self._open_window()
+        self._prefer_until = min(self._prefer_until, deadline - NEED_MARGIN_S)
+        self._set_order(urls)
+        first = [page for page in self._pages if page.copy_of is None][: self._slots]
+        for page in first:
+            if (early := self._early.pop(page_key(page.url), None)) is not None:
+                early.index, early.url = page.index, page.url
+                self._pages[page.index] = early
+                self.kept_early += 1
+        self.abandon()
+
+    def abandon(self) -> None:
+        """End the early reads that have no place (the search failed, or the caller left)."""
+        for page in self._early.values():
+            if page.task is not None and not page.task.done():
+                page.task.cancel()
+                self.track(page.task)
+        if self._early:
+            log.info("Evidence read: %d page(s) begun early not among the first", len(self._early))
+        self._early = {}
+
+    def counts(self) -> dict[str, int]:
+        return {**super().counts(), "begun_early": self.begun, "kept_early": self.kept_early}
+
+    def _open_window(self) -> None:
+        """The reads begin: the preference window counts from now."""
+        if not self._window_open:
+            self._window_open = True
+            self._prefer_until = self.clock() + self._prefer_s

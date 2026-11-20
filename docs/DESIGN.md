@@ -2347,8 +2347,9 @@ GitHub releases, never from third-party changelog sites.
   each, load average 40-53), probes over a second fell from 13 of 150 per run (longest
   2.5 and 3.4 s) to none (longest 0.68 and 0.48 s).
 - `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
-  from when the request arrived, and is the one request that watches its connection: when
-  the caller goes away, its reads are cancelled (section 10, Evidence for a question). Other
+  from when the request arrived, and `/v1/evidence` runs the call's search and those reads in
+  one request. They are the requests that watch their connection: when the caller goes away,
+  the search and the reads are cancelled (section 10, Evidence for a question). Other
   requests run to the end after their caller leaves; a finished read is cached and answers
   the caller's retry.
 - Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl`, rotated at 10 MB,
@@ -2559,8 +2560,9 @@ GitHub releases, never from third-party changelog sites.
 ### Evidence for a question
 
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
-one, and has the daemon read the first `pages` of the rest in one call with one deadline
-(`/v1/evidence-read`, `read_set.py`; Reading the pages, below). A page not read in time is
+one, and has the daemon read the first `pages` of the rest with one deadline, in the same
+daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
+and Reading while the search runs, below). A page not read in time is
 an unread source with the reason `timeout`. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
@@ -3025,6 +3027,173 @@ other arm's pages all stood in without one. Every warm-up began a launch and ans
 under 2 ms. At the 3 s window the plain readings standing in at 3 s hide the launch; at 1 s a
 call renders 0.17 pages and a cold Chrome rarely holds it. The help was not shown, so the
 warm-up is not in this change.
+
+**Enough readings** (`[evidence_enough]`, `read_set.py`; 2026-11-20). With spare reads the
+read phase took 2.5 s at the median and sat on the 5.8 s deadline at the 90th percentile, and
+a whole call (search plus reads) was the slowest of the web tools an agent was tried with
+that day: in the daemon log of the 208-question agent run, an uncached search took a median
+of 1.58 s once the straggler wait was in (147 searches; p75 2.51, p90 2.57: a quarter wait
+out one engine) and the reads 3.09 s (all 266 reads that day; p90 5.75). Most of the read
+phase went to the fourth and fifth readings: plain readings arrive in under a second, and
+the call waited for five (below, five readings against three: 2.27 against 1.20 s).
+
+- The call returns once it holds `readings` (3) usable readings and its first `keep_first`
+  results have ended (read, or failed), rather than `pages`. As before, the plain readings in
+  hand then stand in, and a page still being read is stopped and reads as not read in time;
+  its listing still supplies the engine snippet.
+- With that many in hand, a kept result after the first is waited for at most `later_kept_s`
+  (2.5 s) into its read. The first result is waited for until the deadline, as before.
+- Only a client that sends `X-Hearth-Evidence-Enough: 1` gets this: this release's `evidence`
+  when it searches the whole web. A search restricted to one site (`site`) and pages named
+  with `urls` wait for `pages` readings, and a session started before this release, which
+  does not send the header, reads as before.
+
+*Measured* (2026-11-20), as for spare reads above: stored search responses replayed (no
+search), each arm its own cold home and daemon, every call a fresh client process, the arm
+order rotating, the reply rendered by the arm's own client and tested with `present`, 6 s
+wait. Read phase: the client's `read_results`. The arms on the branch name the readings
+needed (`e5` is the branch asking for five, as before); `w4` is a 4 s wait, `k2.5` the first
+two results kept 2.5 s once three readings are in hand (an earlier form of `later_kept_s`
+that applied to the first result too).
+
+| Set | Arm | Read phase median (mean, p90) | Pages read a call | First result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|---|---|
+| `dev` (50) | old (main) | 2.01 s (2.60, 5.44) | 5.08 | 50 | 44 / 46 |
+| `dev` | e5 | 2.27 s (2.58, 4.75) | 5.02 | 50 | 44 / 46 |
+| `dev` | e4 | 1.66 s (2.32, 5.78) | 4.30 | 48 | 43 / 45 |
+| `dev` | e3 | 1.20 s (2.10, 4.78) | 4.26 | 50 | 45 / 46 |
+| `dev` | e3, w4 | 1.10 s (1.64, 3.19) | 4.04 | 49 | 44 / 45 |
+| `accept` (50) | old (main) | 2.49 s (2.84, 5.78) | 4.96 | 45 | 45 / 47 |
+| `accept` | e3 | 1.17 s (1.99, 5.59) | 4.20 | 45 | 47 / 48 |
+| `accept` | e3, w4 | 1.15 s (1.70, 3.78) | 4.10 | 46 | 46 / 48 |
+| `accept` | e3, k2.5 | 1.26 s (1.55, 2.54) | 3.90 | 45 | 47 / 48 |
+
+`e4` lost two first results and two answers to two calls in which every page of that arm's
+daemon timed out while the other arms read the same pages over plain HTTP in half a second;
+the cause was not found, and `e4` was no better than `e3` on the other calls. Three readings
+cut the median by 0.8 to 1.3 s and lost no answer: at 2,000 characters one and two more
+replies held it (the same characters spent on fewer pages).
+
+The tail is set by the first two results: a call waits for them, and in 9 and 12 of the 50
+calls of the two `e3` arms one of them was read 2.4 to 5.6 s into the call, mostly a render.
+A 4 s wait and `k2.5` both cut the 90th percentile; the 4 s wait lost a first result that the
+other arms read 2.9 to 4.1 s into the call (`dev`), and `k2.5` gave up five second results.
+The default wait stays 6 s. Replayed on the stored readings of the `e3`
+arms (each variant returns no later than the stored call, so every reading it keeps was
+seen), keeping the first result to the deadline and the second for a time:
+
+| Rule, `dev` / `accept` | Read phase median (p90, max) | First / second result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|
+| both to the deadline (`e3`) | 1.03 / 1.00 s (4.76 / 5.56, 5.75 / 5.75) | 50 / 46, 45 / 48 | 45 / 46, 47 / 48 |
+| both 2.5 s | 1.03 / 1.00 s (2.50 / 2.50, 3.91 / 3.36) | 46 / 37, 42 / 42 | 45 / 46, 46 / 47 |
+| both 3 s | 1.03 / 1.00 s (3.00 / 3.00, 3.91 / 3.36) | 49 / 37, 45 / 43 | 45 / 46, 46 / 47 |
+| a 4 s wait | 1.14 / 1.14 s (3.75 / 3.75, 3.75 / 3.75) | 49 / 43, 45 / 45 | 45 / 46, 46 / 47 |
+| first to the deadline, second 2.5 s (shipped) | 1.03 / 1.00 s (2.57 / 2.67, 4.76 / 5.75) | 50 / 37, 45 / 42 | 45 / 46, 47 / 48 |
+| first to the deadline, second 3.5 s | 1.03 / 1.00 s (3.50 / 3.50, 4.76 / 5.75) | 50 / 42, 45 / 44 | 45 / 46, 47 / 48 |
+
+`later_kept_s` is 2.5 s: it reads the first result as often as waiting for both, no reply
+changed on either set (question by question), and the 90th percentile falls to the 2.5 s
+mark. The cost is the second result in 9 and 6 of the 50 calls: pages read 2.9 to 5.6 s into
+the call (13 renders, 2 plain readings), 12 of which held the answer, which the reply had from
+other pages in every case.
+
+*Held out* (the 59 `accept2` questions, not used to choose either rule; the same method):
+
+| Arm | Read phase median (mean, p90, max) | Pages read a call | First result read | Answer at 2,000 / 4,000 |
+|---|---|---|---|---|
+| old (main) | 2.83 s (3.15, 5.78, 5.92) | 4.85 | 55 | 50 / 55 |
+| three readings, both first results kept to the deadline | 1.41 s (2.30, 5.78, 5.91) | 4.10 | 55 | 48 / 54 |
+| shipped (three readings, `later_kept_s` 2.5 s) | 1.41 s (1.96, 3.82, 5.79) | 4.02 | 56 | 48 / 54 |
+
+Both new arms lost the same three answers at 2,000 characters and gained one, and lost one at
+4,000. In two of the three a render back 2.8 and 4.1 s into the old call gave the old reply
+the passage it quoted, although the pages the new call read held the answer elsewhere in
+their text; in the third the new call read the same four pages and the old reply differed
+through a sixth page without the answer, since a passage's weight depends on every page
+read. The rule alone, replayed on the old arms' own readings (the same pages, returned at
+the third reading): 49 / 55 against 50 / 55 here, 45 / 46 against 44 / 46 on `dev` and
+45 / 48 against 45 / 47 on `accept`; 139 / 149 against 139 / 148 over the 159 questions.
+
+*Questions about one site* (the 48 above, replayed as for spare reads, the six of a site back
+to back, arm order rotating by site; run once, after the rule was chosen on general
+questions):
+
+| Arm | Gold page read | Answer in the reply | Median s (mean, p90) | Pages read, of pages started |
+|---|---|---|---|---|
+| old (main) | 43 | 41 | 2.14 (2.38, 3.78) | 239 of 248 |
+| three readings, both first results kept to the deadline | 37 | 41 | 1.75 (2.26, 4.44) | 187 of 246 |
+| three readings, `later_kept_s` 2.5 s | 40 | 39 | 1.84 (1.94, 2.57) | 200 of 243 |
+
+One host is read two pages at a time, so a site's readings come in pairs, and the gold page
+is often a later result (the second to eighth for 11 of the 44 the engines listed).
+Returning at the third reading gave up four gold pages ranked third to sixth; keeping the
+second result 2.5 s gave up two gold pages read second (gitlab-d3, hashicorp-d2: the two
+answers lost). In the first new arm one site also stopped answering for a question
+(hashicorp-d1, every page unread). The gain was 0.3 to 0.4 s at the median. A search restricted to one site therefore waits for `pages` readings, as before
+(`evidence_client.enough`); this rule was set after the run above, on its numbers, so the
+site set is no longer independent evidence for it, and what it ships is main's behaviour
+measured in the first row.
+
+**Reading while the search runs** (`/v1/evidence`, `[evidence_early]`, `early_reads.py`,
+`search/agreement.py`; 2026-11-20). A search waits for its slowest engine (up to the 2.5 s
+straggler wait), and the reads began only after it. The client now asks for the search and
+the reads in one request, `/v1/evidence` (new models `EvidenceRequest` and `EvidenceAnswer`;
+the reply carries the search response, the reads of its first ten distinct results and the
+search's own time):
+
+- Each time an engine answers, the lists so far are fused (`fusion.py`); a page within the
+  first `top` (3) results of `engines` (2) lists begins to be read at once, as any page of
+  the call is read, at most `most` (5) such pages a call.
+- When the search ends, its final order decides. A page begun early that is among the first
+  `pages` distinct results keeps its read in that place (matched by `result_copies.page_key`,
+  so another address of the same page counts); any other is stopped at once. The rest of
+  the first `pages` start then, and the call goes on as before: spares, enough readings, one
+  deadline, `wait_s` after the search ended.
+- The preference window opens when the first read begins, so a plain reading of a page begun
+  early can stand in as soon as the search ends.
+- A search served from the cache, or one whose engines never agree, begins nothing early. A
+  failed search, a caller that goes away, or an order that leaves a page out ends its read at
+  once; nothing of the call runs on after the reply, as before.
+- A result left unstarted above one that was started (possible only when the deadline leaves
+  no time to start it) is returned as not read in time, so documents still pair with results
+  by position.
+- Old and new code together: a session from before this release never asks for
+  `/v1/evidence` and `/v1/search` and `/v1/evidence-read` are unchanged for it; this
+  release's client meeting a daemon without the endpoint gets 404 and searches, then reads,
+  as before (`evidence_client.search_and_read`).
+
+*Measured live* (2026-11-19 evening, after another job released the engines): 60 SimpleQA
+questions no hearth work had used (offset 800 in `rival_eval.py`'s hashed order), each asked
+once per arm with a real search, the arms alternating and rotating, three seconds apart,
+each arm its own cold home and daemon, every call a fresh client process rendering at 2,000
+and 4,000 characters (`present`), 6 s wait. Whole call: as each daemon logged it (`search`
+plus `evidence-read` for main, the one `evidence` line for the branch); as an agent sees it
+from a CLI call (process start to reply, including the client's own start) in the last
+column.
+
+| Arm | Whole call median (mean, p90, max) | Search median (p90) | Reads after the search median (p90) | Pages read a call | First result read | Answer at 2,000 / 4,000 | Process median |
+|---|---|---|---|---|---|---|---|
+| old (main) | 5.16 s (4.96, 6.85, 7.80) | 1.07 s (1.97) | 3.62 s (5.75) | 4.82 | 51 | 45 / 49 | 6.07 s |
+| enough readings, reads after the search (`enabled = false`) | 3.09 s (3.13, 4.28, 7.29) | 0.99 s (1.56) | 1.72 s (3.50) | 3.73 | 56 | 44 / 50 | 3.83 s |
+| shipped: enough readings and reads begun early | 2.86 s (2.99, 4.64, 7.43) | 1.18 s (1.67) | 1.61 s (3.38) | 3.80 | 57 | 45 / 50 | 3.65 s |
+
+The arms searched separately, so their results differ (the first result matched main's in 49
+and 50 of 60) and so do their first results read; no quoted passage sat under another
+source's number in any of the 180 replies, and no daemon had work of a call left a second
+after its reply. Of 140 pages begun early, 120 kept their place (in 57 of 60 calls at least
+one did). Paired by question, reads begun early took a median 0.21 s off the reads after the
+search (faster in 39 of 60) and 0.11 s off the whole call; the calls with three pages begun
+early and kept spent a median 1.04 s reading after the search, those with one 1.92 s. Only
+one engine was late in that run (the agent run earlier that day waited out the 2.5 s
+straggler wait in a quarter of its searches), so the overlap had little to work with.
+
+The goal was 2.5 s at the median and 4.5 s at the 90th percentile for a whole call on
+general questions. The median is 2.86 s, from 5.16 s. The tail is the first result: of the
+six calls over 4.5 s, the first result timed out in three and was read 4.9 and 6.5 s into
+the call in two (the sixth waited out a slow engine and then a video). By those calls'
+logged times (not measured as an arm), giving the first result up about 3 s into its read
+would have put the 90th percentile near 4.3 s and lost the first result in two calls of
+60; it is waited for until the deadline, as before.
 
 ### Mac installation
 

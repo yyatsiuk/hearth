@@ -10,7 +10,13 @@ from mcp.types import CallToolResult
 from hearth import evidence_client, mcp_server
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
-from hearth.daemon.schemas import EvidenceRead, EvidenceReadRequest, SearchRequest
+from hearth.daemon.schemas import (
+    EvidenceAnswer,
+    EvidenceRead,
+    EvidenceReadRequest,
+    EvidenceRequest,
+    SearchRequest,
+)
 from hearth.evidence import render
 from hearth.evidence_query import parse
 from hearth.models import (
@@ -133,6 +139,11 @@ class _Daemon:
     async def __aexit__(self, *args: object) -> None:
         pass
 
+    async def evidence(self, request: EvidenceRequest) -> EvidenceAnswer:
+        # A daemon from before `/v1/evidence`: the client searches, then asks for the reads
+        # (test_evidence_answer.py has the one-call path).
+        raise ServiceError("Daemon request failed (404)", 404)
+
     async def search(self, request: SearchRequest) -> SearchResponse:
         assert request.source == "mcp" and request.query == QUESTION
         self.calls.append("search")
@@ -153,10 +164,12 @@ class _Daemon:
     async def close(self) -> None:
         pass
 
-    async def evidence_read(self, request: EvidenceReadRequest) -> EvidenceRead:
+    async def evidence_read(
+        self, request: EvidenceReadRequest, *, enough: bool = False
+    ) -> EvidenceRead:
         # One call for all pages, the results in rank order, the wait as one deadline.
         assert request.source == "mcp" and request.wait_s == 1
-        self.request = request
+        self.request, self.enough = request, enough
         if self.hang:
             await asyncio.Event().wait()
         now = asyncio.get_running_loop().time()
@@ -177,6 +190,16 @@ async def _evidence(daemon: _Daemon, monkeypatch: pytest.MonkeyPatch, **more: ob
     reply = await mcp_server.server.call_tool("evidence", arguments)
     assert isinstance(reply, CallToolResult) and not reply.is_error
     return "\n".join(item.text for item in reply.content if item.type == "text")
+
+
+@pytest.mark.parametrize(("site", "early"), [(None, True), ("example.com", False)])
+async def test_only_a_search_of_the_whole_web_may_answer_before_every_page_is_read(
+    monkeypatch: pytest.MonkeyPatch, site: str | None, early: bool
+) -> None:
+    daemon = _Daemon(results("Alpha", "Beta", "Gamma"))
+    await _evidence(daemon, monkeypatch, pages=2, **({"site": site} if site else {}))
+    # One host is read two pages at a time: a site search waits for `pages` readings.
+    assert daemon.enough is early
 
 
 async def test_mcp_evidence_searches_once_then_reads_the_pages_in_one_daemon_call(

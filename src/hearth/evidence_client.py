@@ -1,4 +1,8 @@
-"""One search, then the first result pages read in the daemon until one wall-clock deadline."""
+"""One search and the first result pages read in the daemon until one wall-clock deadline.
+
+One daemon call (`/v1/evidence`), so reads may begin while the search runs; against a
+daemon from before it, the search and then the reads (`/v1/evidence-read`).
+"""
 
 import asyncio
 import logging
@@ -8,7 +12,12 @@ from pydantic import ValidationError
 
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable
-from hearth.daemon.schemas import EvidencePage, EvidenceReadRequest, SearchRequest
+from hearth.daemon.schemas import (
+    EvidencePage,
+    EvidenceReadRequest,
+    EvidenceRequest,
+    SearchRequest,
+)
 from hearth.evidence import render
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.result_copies import collapse
@@ -25,10 +34,54 @@ CANDIDATES = 10
 async def answer(
     client: ServiceClient, request: SearchRequest, *, pages: int, wait_s: float, max_chars: int
 ) -> str:
-    response = await client.search(request)
-    shown, documents = await read_results(client, request, response, pages=pages, wait_s=wait_s)
+    shown, documents = await search_and_read(client, request, pages=pages, wait_s=wait_s)
     # A spare can read a result below the fifth: every reading the daemon returned is used.
     return render(shown, documents, request.query, max_chars, page_limit=len(documents))
+
+
+async def search_and_read(
+    client: ServiceClient, request: SearchRequest, *, pages: int, wait_s: float
+) -> tuple[SearchResponse, tuple[Document, ...]]:
+    """The results as the reply shows them and their readings, as `read_results` gives them.
+
+    A failed search fails the call, as it did when the search was its own request.
+    """
+    body = EvidenceRequest(
+        cwd=request.cwd,
+        source=request.source,
+        query=request.query,
+        options=request.options,
+        pages=pages,
+        wait_s=wait_s,
+    )
+    try:
+        reply = await client.evidence(body)
+    except ServiceError as exc:
+        if exc.status != 404:
+            raise
+        # A daemon from before `/v1/evidence`.
+        response = await client.search(request)
+        return await read_results(
+            client, request, response, pages=pages, wait_s=wait_s, enough=enough(request)
+        )
+    results = collapse(reply.search.results)
+    candidates = tuple(result.url for result in results[:CANDIDATES])
+    read = reply.pages
+    if tuple(page.url for page in read) != candidates:
+        log.warning("Evidence reads do not match the search results; shown as unread")
+        read = _failed(candidates, min(pages, len(candidates)), "error")
+    return _shown(reply.search, results, read)
+
+
+def enough(request: SearchRequest) -> bool:
+    """Whether the reply may come once enough readings are in hand (`[evidence_enough]`).
+
+    Not for a search restricted to one site: one host is read two pages at a time, so its
+    readings come in pairs and the page that answers is often among the later ones. On 48
+    site questions three readings read 37 and 40 gold pages against 43, with 41 and 39
+    answers in the reply against 41 (docs/DESIGN.md section 10, Enough readings).
+    """
+    return request.options.site is None
 
 
 async def answer_pages(
@@ -59,19 +112,30 @@ async def read_results(
     *,
     pages: int,
     wait_s: float,
+    enough: bool = False,
 ) -> tuple[SearchResponse, tuple[Document, ...]]:
     """The results as the reply shows them, and the readings of the first `pages` of them.
 
     Copies of a result are left out before reading (result_copies.py), and so is a result
     the daemon found to be another result's page, so the next result takes the slot. The
     documents are those of the first results shown, in order. The paid fallback is refused:
-    one question must not spend credits on five pages.
+    one question must not spend credits on five pages. With `enough` the daemon may answer
+    once it holds fewer readings than `pages` (`[evidence_enough]`); pages the caller named
+    are all waited for.
     """
     results = collapse(response.results)
     candidates = tuple(result.url for result in results[:CANDIDATES])
     if not candidates:
         return response.model_copy(update={"results": results}), ()
-    read = await _read(client, request, candidates, min(pages, len(candidates)), wait_s)
+    pages = min(pages, len(candidates))
+    read = await _read(client, request, candidates, pages, wait_s, enough=enough)
+    return _shown(response, results, read)
+
+
+def _shown(
+    response: SearchResponse, results: tuple[SearchResult, ...], read: tuple[EvidencePage, ...]
+) -> tuple[SearchResponse, tuple[Document, ...]]:
+    """Results less those the reads found to be another's page; the documents in order."""
     copies = {index for index, page in enumerate(read) if page.copy_of is not None}
     shown = tuple(result for index, result in enumerate(results) if index not in copies)
     documents = tuple(
@@ -88,13 +152,15 @@ async def _read(
     urls: tuple[str, ...],
     pages: int,
     wait_s: float,
+    *,
+    enough: bool,
 ) -> tuple[EvidencePage, ...]:
     body = EvidenceReadRequest(
         cwd=request.cwd, source=request.source, urls=urls, pages=pages, wait_s=wait_s
     )
     try:
         async with asyncio.timeout(wait_s + GRACE_S):
-            read = (await client.evidence_read(body)).pages
+            read = (await client.evidence_read(body, enough=enough)).pages
         if len(read) == len(urls):
             return read
         kind = "error"
@@ -104,6 +170,10 @@ async def _read(
         # A failed call is unread sources, not a failed reply.
         log.warning("Evidence page reads failed (%s)", type(exc).__name__)
         kind = "error"
+    return _failed(urls, pages, kind)
+
+
+def _failed(urls: tuple[str, ...], pages: int, kind: str) -> tuple[EvidencePage, ...]:
     return tuple(
         EvidencePage(url=url, document=_unread(url, kind) if index < pages else None)
         for index, url in enumerate(urls)

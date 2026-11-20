@@ -105,8 +105,14 @@ class SearxngClient:
         )
 
     async def search(
-        self, query: str, options: SearchOptions | None = None, *, fresh: bool = False
+        self,
+        query: str,
+        options: SearchOptions | None = None,
+        *,
+        fresh: bool = False,
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
     ) -> SearchResponse:
+        """`on_answer` sees the engines' lists so far each time one answers (agreement.py)."""
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
         sent = engine_query(query, options)
         if self._cache and not fresh:
@@ -127,7 +133,7 @@ class SearxngClient:
             return SearchResponse(
                 query=query, warnings=("Engine inventory is empty; search health is unknown.",)
             )
-        outcomes = await self._ask_engines(sent, options, requested)
+        outcomes = await self._ask_engines(sent, options, requested, on_answer)
         if all(o.payload is None for o in outcomes):
             return _failed_search(query, requested, outcomes)
         response = await self._fused_response(query, sent, options, requested, outcomes)
@@ -269,7 +275,11 @@ class SearxngClient:
             )
 
     async def _ask_engines(
-        self, query: str, options: SearchOptions, engines: tuple[str, ...]
+        self,
+        query: str,
+        options: SearchOptions,
+        engines: tuple[str, ...],
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None = None,
     ) -> tuple[EngineOutcome, ...]:
         """One search is one paced query: a slot and a start, then every engine at once.
 
@@ -289,6 +299,9 @@ class SearxngClient:
                 asyncio.create_task(self._ask_engine(queries[engine], options, engine))
                 for engine in engines
             ]
+            if on_answer is not None:
+                for task in tasks:
+                    task.add_done_callback(lambda _: on_answer(_answered(tasks)))
             try:
                 await self._enough(tasks)
             finally:
@@ -328,6 +341,15 @@ def _with_page(result: SearchResult, document: Document) -> SearchResult:
         reason = "nearly_empty"  # the ranker counts such a page as unreadable
     note = PageRead(status=document.status, reason=reason, words=document.stats.words)
     return result.model_copy(update={"page": note})
+
+
+def _answered(tasks: list[asyncio.Task[EngineOutcome]]) -> tuple[EngineList, ...]:
+    """The lists of the engines that have answered with results, in requested order."""
+    return tuple(
+        EngineList(outcome.engine, outcome.payload.results)
+        for task in tasks
+        if task.done() and _has_results(task) and (outcome := task.result()).payload is not None
+    )
 
 
 def _has_results(task: asyncio.Task[EngineOutcome]) -> bool:
