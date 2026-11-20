@@ -326,9 +326,8 @@ After a browser read, the HTTP-first background comparison (section 5) asks the 
 over plain HTTP, and while a host is untrusted that takes one more slot per page hop. A
 fresh `HEARTH_HOME` adds the daemon's and Chrome's start (about 2.5 s).
 
-Discovery's first step (robots.txt and the site's own sitemaps) needs only the site and the
-asked directory, so it now starts beside the page read instead of after it, once the gate
-has let the page's own first request to the host start (`PolicyGate.starts`). A page
+The November 19 implementation started robots.txt and the root sitemaps once the gate
+admitted the first request for the page. A page
 answered with no request to the host (from the cache or a site API) is read first, as
 before. When the page lands on another site or outside the asked directory, that work is
 dropped and discovery starts again from where it landed. The early step does not follow
@@ -358,6 +357,21 @@ page, and following it to pydantic.dev took a slot there too. Not waiting more t
 for the page's first request was slower again on pydantic in a fresh home (7.45 → 8.49 s).
 A map's wait between requests is the host pacing policy. It was not changed here, so warm
 maps are not faster.
+
+**Map scheduling, November 20.** Once Chrome has followed the start page's redirects and
+reached DOMContentLoaded, discovery starts on the landed host. Directory sitemaps and the
+Sphinx inventory can finish during the page's usual settling, scroll and extraction.
+A redirect on the page's path therefore keeps its ordinary pacing without queuing behind
+the map's robots.txt. If the final document URL changes again, the provisional discovery
+is discarded. A cache, adapter or other read without a browser landing starts discovery
+when its document returns. The complete page still contributes links. Even a documentation
+page listed in a substantial sitemap can add an unlisted link on scroll.
+
+On November 20 the full start page added 212 URLs across 17 of 21 readable sites.
+Starting discovery at landing saved a median 0.23 s per readable pair against the same
+pacing with the old scheduling (one fresh-cache CLI call per arm and site). All 21 URL
+lists matched main in order. A local page with twelve sitemap-listed siblings added a
+link only on scroll. Skipping the pass would have lost it.
 
 ### Commercial fallback
 

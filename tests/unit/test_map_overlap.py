@@ -4,8 +4,10 @@ import asyncio
 
 import httpx
 
+from hearth import request_context
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
+from hearth.request_budget import RequestBudget, current_budget
 from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
 from tests.support.fake_engine import FakeEngine, page
@@ -23,6 +25,8 @@ class GatedPage(FakeEngine):
         assert isinstance(self.io.gate, PolicyGate)
         async with self.io.gate.slot(url):
             pass
+        if report := request_context.map_landing.get():
+            report(url, url)
         return await super().scrape(url, options)
 
 
@@ -51,6 +55,33 @@ async def test_sitemaps_are_read_while_the_start_page_loads() -> None:
         await io.close()
     # The page's own link is listed: its read did not time out waiting for the sitemap.
     assert report.urls == (ROOT + "docs/a", ROOT + "docs/b", ROOT + "docs/linked")
+
+
+async def test_directory_sitemap_is_read_before_the_page_finishes() -> None:
+    directory_read = asyncio.Event()
+    asked = ROOT + "docs/"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/docs/sitemap.xml":
+            assert current_budget.get() is None
+            directory_read.set()
+            return httpx.Response(200, content=urlset("docs/listed"))
+        return httpx.Response(404)
+
+    class SlowPage(GatedPage):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            async with RequestBudget(10, exclude_queue=False):
+                document = await super().scrape(url, options)
+            await asyncio.wait_for(directory_read.wait(), 2)
+            return document
+
+    io = reader_for(handle)
+    try:
+        engine = SlowPage({asked: page(asked, links=(ROOT + "docs/late",))}, io)
+        report = await map_report(engine, asked, reader=io)
+        assert report.urls == (ROOT + "docs/listed", ROOT + "docs/late")
+    finally:
+        await io.close()
 
 
 async def test_a_start_page_on_another_site_drops_the_early_work() -> None:

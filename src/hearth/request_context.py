@@ -1,7 +1,7 @@
 """Task-local job identity inherited by all of a job's outgoing requests."""
 
 from asyncio import Future
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal, Protocol
@@ -103,3 +103,8 @@ standing_in: ContextVar[StandIn | None] = ContextVar("hearth_standing_in", defau
 
 # Only a SiteReader request for robots.txt or a sitemap may claim this pacing.
 discovery_file: ContextVar[bool] = ContextVar("hearth_discovery_file", default=False)
+
+# A map can start discovery for the landed page while Chrome still settles and scrolls it.
+map_landing: ContextVar[Callable[[str, str], None] | None] = ContextVar(
+    "hearth_map_landing", default=None
+)
