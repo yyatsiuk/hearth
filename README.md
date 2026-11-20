@@ -338,8 +338,8 @@ on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
 For explicit Amazon and Walmart product links, a shop rule opens the bare product ID
-URL. `hearth browser status` shows the setup, live grants, path rules and remaining
-automatic reads. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
+URL. Run `hearth browser install`, follow its numbered Chrome instructions, then click
+**Connect** and **Allow** beside your configured shop. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 
 ## What hearth will not do
 

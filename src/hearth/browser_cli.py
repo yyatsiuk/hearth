@@ -32,11 +32,12 @@ def install_browser(
         raise typer.BadParameter(str(exc)) from None
     typer.echo(
         "1. Open chrome://extensions in the Chrome profile you want to connect.\n"
-        "2. Turn on Developer mode. Click Load unpacked and select this folder:\n"
+        "2. Turn on Developer mode. Click Load unpacked and choose this folder:\n"
         f"   {extension}\n"
         "   If Hearth is already loaded from this folder, click Reload on its card.\n"
         "3. Open Chrome's Extensions menu, click Hearth connected reader, then Connect.\n"
-        "4. Click Allow beside your site, or enter its origin and click Add site. Approve Chrome's request."
+        "4. Click Allow beside your site, or enter its origin and click Add site. "
+        "Approve Chrome's request if prompted."
     )
 
 
