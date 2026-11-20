@@ -114,17 +114,42 @@ async function start({relaunch = false} = {}) {
   }
   const status = () => popup.evaluate("chrome.runtime.sendMessage({type:'status'})");
   const tabs = () => popup.evaluate("chrome.tabs.query({}).then(tabs=>tabs.map(({id,active})=>({id,active})))");
-  async function grant(value) {
-    const site = new URL(value ?? origin.origin);
+  async function allowChromeHost(site) {
     assert.equal(site.hostname, '127.0.0.1');
-    // Preauthorize the fixture hostname through Chrome's extension settings. The genuine
-    // popup then requests the optional permission and saves *only* the exact test origin.
     const settings = await target('chrome://extensions/');
     try {
       await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.addHostPermission(
         ${JSON.stringify(id)}, ${JSON.stringify(site.protocol + '//' + site.hostname + '/*')},
         ()=>chrome.runtime.lastError?j(Error(chrome.runtime.lastError.message)):r()))`);
     } finally { await closeTarget(settings); }
+  }
+
+  async function lostPopup() {
+    await allowChromeHost(origin);
+    const permission = JSON.stringify({origins: [origin.protocol + '//' + origin.hostname + '/*']});
+    const transient = await target(popupUrl);
+    try {
+      await waitFor(() => transient.evaluate('!!document.querySelector("#connect:not([hidden]), #disconnect:not([hidden])")'), 'popup initialization');
+      // Chrome's approval is real. Hold a popup-owned request's continuation until its
+      // context is destroyed, as when the action popup loses focus to the native prompt.
+      await transient.evaluate(`
+        const request = chrome.permissions.request.bind(chrome.permissions);
+        chrome.permissions.request = (...args) => request(...args).then(() => new Promise(() => {}));
+        document.querySelector('#origin').value = ${JSON.stringify(origin.origin)};
+        document.querySelector('#grant').click();
+      `);
+      await waitFor(() => popup.evaluate(`chrome.permissions.contains(${permission})`), 'Chrome host permission');
+    } finally { await closeTarget(transient); }
+    await waitFor(() => popup.evaluate(`chrome.storage.local.get('origins').then(
+      s => s.origins?.includes(${JSON.stringify(origin.origin)}))`), 'worker to save the exact grant after popup closure');
+    const current = await status();
+    assert.deepEqual(current.origins, [origin.origin]); // No other port on the host.
+    return current;
+  }
+
+  async function grant(value) {
+    const site = new URL(value ?? origin.origin);
+    await allowChromeHost(site);
     await popup.evaluate(`document.getElementById('origin').value=${JSON.stringify(site.origin)};
       document.getElementById('grant').click()`);
     await waitFor(() => popup.evaluate(`Array.from(document.querySelectorAll('#sites li')).some(row => row.firstChild.textContent === ${JSON.stringify(site.origin)})`), 'exact grant');
@@ -161,6 +186,7 @@ async function start({relaunch = false} = {}) {
   const handle = async request => {
     switch (request.cmd) {
       case 'grant': return grant(request.origin);
+      case 'lostPopup': return lostPopup();
       case 'connect':
       case 'disconnect': {
         const expected = request.cmd === 'connect';

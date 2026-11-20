@@ -1,4 +1,4 @@
-import {permissionFor, webOrigin} from './origins.js';
+import {webOrigin} from './origins.js';
 
 const element = id => document.getElementById(id);
 const message = (type, origin) => chrome.runtime.sendMessage({type, origin});
@@ -47,7 +47,6 @@ element('site-form').onsubmit = event => {
     if (!origin || new URL(input.value).href !== origin + '/') {
       throw Error('Enter a site origin with its scheme and optional port.');
     }
-    if (!await chrome.permissions.request(permissionFor(origin))) throw Error('Site access declined.');
     const result = await message('grant', origin);
     if (!result.error) input.value = '';
     return result;

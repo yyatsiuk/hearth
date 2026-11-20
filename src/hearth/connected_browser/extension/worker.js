@@ -6,13 +6,12 @@ let read = null;
 let origins = [];
 let connectionError = '';
 let cleanupFailed = false;
+let requestingSite = false;
 const startup = (async () => {
   await closeJournaledTab();
-  const values = await chrome.storage.local.get('origins');
-  for (const value of values.origins ?? []) {
-    if (typeof value === 'string' && webOrigin(value) === value &&
-        await chrome.permissions.contains(permissionFor(value))) origins.push(value);
-  }
+  const {origins: saved = []} = await chrome.storage.local.get('origins');
+  origins = saved.filter(exactOrigin);
+  await reconcileGrants();
 })();
 const state = () => ({connected: port !== null, origins, connectionError});
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
@@ -23,6 +22,56 @@ const refreshPopup = () => {
 function announce() {
   port?.postMessage({type: 'hello', version: 1, connected: true, origins});
   refreshPopup();
+}
+
+function exactOrigin(value) {
+  return typeof value === 'string' && webOrigin(value) === value;
+}
+
+// Chrome permissions cover a whole hostname. Only the exact sites chosen in Hearth's
+// popup (including the port) are candidates, even after a crash or extension update.
+async function reconcileGrants() {
+  const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+  const candidates = new Set(origins);
+  if (exactOrigin(pendingOrigin) && candidates.size < 100) candidates.add(pendingOrigin);
+  const valid = [];
+  for (const origin of candidates) {
+    if (await chrome.permissions.contains(permissionFor(origin))) valid.push(origin);
+  }
+  if (valid.length !== origins.length || valid.some((origin, i) => origin !== origins[i])) {
+    await updateOrigins(valid);
+  }
+  // A restarted worker can finish an interrupted approval. Retire its journal so
+  // removing the permission later cannot resurrect a previously completed choice.
+  if (!requestingSite && valid.includes(pendingOrigin)) {
+    await chrome.storage.local.remove('pendingOrigin');
+  }
+}
+
+async function requestSite(origin) {
+  if (!exactOrigin(origin)) throw Error('Enter an exact site origin.');
+  if (requestingSite) throw Error('Finish the open site permission request first.');
+  if (origins.length >= 100 && !origins.includes(origin)) {
+    throw Error('Remove a site before adding another (100 maximum).');
+  }
+  requestingSite = true;
+  try {
+    // Dispatch the journal write first. Both Chrome calls must start in this message
+    // handler: awaiting storage first loses Chrome's forwarded user gesture.
+    const recorded = chrome.storage.local.set({pendingOrigin: origin});
+    const approved = chrome.permissions.request(permissionFor(origin));
+    const [, allowed] = await Promise.all([recorded, approved]);
+    if (!allowed) throw Error('Site access declined.');
+    await serial(reconcileGrants);
+    if (!origins.includes(origin)) throw Error('Site access is unavailable. Check Chrome site access and the 100-site limit.');
+    return state();
+  } finally {
+    try {
+      await serial(() => chrome.storage.local.remove('pendingOrigin'));
+    } finally {
+      requestingSite = false;
+    }
+  }
 }
 
 async function updateOrigins(values) {
@@ -121,36 +170,28 @@ async function fromPopup({type, origin}) {
   await startup;
   if (type === 'connect') await connect();
   else if (type === 'disconnect') disconnect(true);
-  else if (type === 'grant' && typeof origin === 'string' && webOrigin(origin) === origin) {
-    if (!await chrome.permissions.contains(permissionFor(origin))) throw Error('Grant Chrome site access first.');
-    if (!origins.includes(origin)) {
-      if (origins.length >= 100) throw Error('Remove a site before adding another (100 maximum).');
-      await updateOrigins([...origins, origin]);
-    }
-  } else if (type === 'revoke' && origins.includes(origin)) {
+  else if (type === 'status') await reconcileGrants();
+  else if (type === 'revoke' && origins.includes(origin)) {
+    const {pendingOrigin} = await chrome.storage.local.get('pendingOrigin');
+    if (pendingOrigin === origin) await chrome.storage.local.remove('pendingOrigin');
     await updateOrigins(origins.filter(value => value !== origin));
     // Other explicitly granted ports may share Chrome's broader host permission.
     const pattern = permissionFor(origin).origins[0];
     if (!origins.some(value => permissionFor(value).origins[0] === pattern)) {
       await chrome.permissions.remove({origins: [pattern]});
     }
-  } else if (type !== 'status') throw Error('Unknown popup command.');
+  } else throw Error('Unknown popup command.');
   return state();
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
-  serial(() => fromPopup(msg)).then(reply, error => reply({error: error.message}));
+  const action = msg.type === 'grant' ? requestSite(msg.origin) : serial(() => fromPopup(msg));
+  action.then(reply, error => reply({error: error.message}));
   return true;
 });
-chrome.permissions.onRemoved.addListener(() => {
-  void serial(async () => {
-    await startup;
-    const valid = [];
-    for (const origin of origins) if (await granted(origin)) valid.push(origin);
-    if (valid.length !== origins.length) await updateOrigins(valid);
-  });
-});
+chrome.permissions.onAdded.addListener(() => { void serial(reconcileGrants); });
+chrome.permissions.onRemoved.addListener(() => { void serial(reconcileGrants); });
 chrome.debugger.onEvent.addListener((source, method, event) => {
   const current = read;
   if (current && source.tabId === current.tabId && !source.sessionId) {

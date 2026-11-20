@@ -296,7 +296,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 before = await cli_read(signed_in_site + "/protected", connected=False)
                 assert not before.ok and "Session-only sentence" not in before.markdown
                 public_hits = Handler.hits.count("/protected")
-                await driver.command("grant")
+                await driver.command("lostPopup")
                 await driver.command("connect")
                 await wait_connected()
                 tabs = await driver.command("tabs")
