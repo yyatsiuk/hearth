@@ -1,6 +1,5 @@
 import asyncio
 import time
-from itertools import pairwise
 from pathlib import Path
 
 import httpx
@@ -58,4 +57,6 @@ async def test_search_bursts_are_paced_across_shared_client() -> None:
     finally:
         await client.close()
     assert len(starts) == 3
-    assert all(later - earlier >= 1.95 for earlier, later in pairwise(starts))
+    # Two starts are available after an idle period; the third waits for the refill.
+    assert starts[1] - starts[0] < 0.5
+    assert starts[2] - starts[1] >= 1.95
