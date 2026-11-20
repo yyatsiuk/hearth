@@ -36,6 +36,7 @@ __all__ = [
     "_slice",
     "allowed_roots",
     "claim_directory",
+    "preflight_mcp_output",
     "preflight_output",
     "render_batch",
     "render_batch_search",
@@ -224,6 +225,39 @@ def preflight_output(
                 "MCP cannot overwrite existing files"
             )
     return target
+
+
+def preflight_mcp_output(
+    cwd: str, value: str, roots: Sequence[Path], *, directory: bool = False
+) -> Path:
+    """Check both the caller's spelling and the resolved destination before fetching."""
+    path = Path(cwd) / Path(value).expanduser()
+    for candidate in (path, path.resolve()):
+        matches = tuple(
+            variant
+            for root in roots
+            for variant in (root.expanduser().absolute(), root.expanduser().resolve())
+            if candidate.is_relative_to(variant)
+        )
+        if not matches:
+            raise OutputPathError("Output path is outside every allowed root")
+        # A project may itself live below .worktrees; only its output is inspected.
+        root = max(matches, key=lambda matched: len(matched.parts))
+        if any(
+            part.startswith(".") and part not in (".", "..")
+            for part in candidate.relative_to(root).parts
+        ):
+            raise OutputPathError("MCP output paths cannot contain hidden components")
+        if not directory and candidate.suffix.lower() not in {
+            ".md",
+            ".markdown",
+            ".txt",
+            ".json",
+        }:
+            raise OutputPathError(
+                "MCP output requires a document extension: .md, .markdown, .txt, .json"
+            )
+    return preflight_output(path, roots, directory=directory)
 
 
 def write_confined(

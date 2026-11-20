@@ -53,6 +53,7 @@ from hearth.output import (
     MAP_INLINE,
     OutputPathError,
     allowed_roots,
+    preflight_mcp_output,
     render_batch,
     render_batch_search,
     render_crawl,
@@ -125,7 +126,7 @@ _CONNECTED_BROWSER = (
         "browser='connected' explicitly uses the granted signed-in browser session. This "
         "experimental HTML read is uncached. Default auto mode tries the public reader first. "
         "A login page at a configured login_fallback_origins site, or a visitor check at a "
-        "connected_check_fallback site, can trigger one signed-in read. Use "
+        "connected_check_fallback site with a limits entry, can trigger one signed-in read. Use "
         "browser='public' for public-only reads. Inputs, editable drafts and frames "
         "are omitted; files and screenshots are unsupported. Page scripts run normally. "
         "Each offset re-reads the live page; use save_to for a stable long-document copy."
@@ -399,10 +400,10 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "max_chars. Use it when you want the answer rather than a list of links, also for "
         "facts newer than your training (versions, releases, recent events): a site's own "
         "API or page comes before pages that quote it, so check the dates when sources "
-        "disagree. It reads the pages for at most wait_s seconds in all, reads a page "
-        "listed twice once, and says which results it could not read. Pass urls (up to "
-        "five, the most authoritative first) to ask the question of pages you already have "
-        "instead of searching. Use search to list URLs and scrape "
+        "disagree. It reads the pages for at most wait_s seconds after the search (with urls: "
+        "after the request arrives), reads a page listed twice once, and says which results it "
+        "could not read. Pass urls (up to five, the most authoritative first) to ask the question "
+        "of pages you already have instead of searching. Use search to list URLs and scrape "
         "to read one page in full."
     ),
     structured_output=False,
@@ -483,7 +484,8 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
         "List same-site URLs from sitemaps (robots.txt, indexes, gzip, text, the path's own "
         "sitemap) and the start page; no recursive page crawl. URLs under the asked path come "
         "first. More than 100 URLs come back as a summary by section with a sample, and every "
-        "URL is written to a file (one per line) that the reply names; save_to picks the file."
+        "URL is written to a file (one per line). save_to accepts a new, non-hidden document "
+        "path ending in .md, .markdown, .txt or .json."
     ),
     structured_output=False,
 )
@@ -496,17 +498,18 @@ async def site_map(
 ) -> str:
     request = MapRequest(cwd=str(Path.cwd()), url=url, search=search, limit=limit)
 
+    roots: tuple[Path, ...] = ()
+    target = None
+    if save_to is not None:
+        roots = allowed_roots(request.cwd, Settings())
+        target = preflight_mcp_output(request.cwd, save_to, roots)
+
     def render(report: MapReport) -> str:
         urls = report.urls
-        if save_to is None:
+        if target is None:
             saved = save_map(urls, url) if len(urls) > MAP_INLINE else None
             return render_map(urls, saved, report=report)
-        settings = Settings()
-        target = Path(save_to).expanduser()
-        target = target if target.is_absolute() else Path.cwd() / target
-        saved = write_confined(
-            target, "\n".join(urls) + "\n", allowed_roots(Path.cwd(), settings), overwrite=False
-        )
+        saved = write_confined(target, "\n".join(urls) + "\n", roots, follow_file=False)
         return render_map(urls, saved=saved, report=report)
 
     return await _call(lambda client: client.map_report(request), render)

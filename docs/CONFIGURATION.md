@@ -303,8 +303,13 @@ unknown field in `[http_first]`.
 
 ## Evidence reads
 
-`evidence` reads its pages in one daemon call with one deadline, `wait_s` on the wall clock
-from when the daemon received the call, time spent queued included. Each page is a glance
+When `evidence` searches, `/v1/evidence` can start reading pages during the search.
+Its shared `wait_s` budget starts when the search finishes. With explicit `urls`, or
+when an older daemon runs the search separately, `/v1/evidence-read` counts `wait_s`
+from receipt of the page-read request, including its time in the queue. Both endpoints
+stop unfinished reads 0.25 seconds before the end of their budget to prepare the reply.
+
+Each page is a glance
 (no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is also asked over
 plain HTTP at once. `[evidence] prefer_render_s` (default 1) is the preference window: a
 render back by then is the page's reading; after it, a plain reading that passed HTTP
@@ -359,8 +364,8 @@ That client asks for the search and the reads in one request, `/v1/evidence`. Wh
 engines answer, a page within the first `[evidence_early] top` results of `engines` of the
 engines that have answered begins to be read at once, at most `most` such pages a call. When
 the search ends, its final order decides: a page begun early that is among the first `pages`
-distinct results keeps its read in that place; any other is stopped at once. The reads end
-`wait_s` after the search ended, and the preference window opens when the first read begins.
+distinct results keeps its read in that place; any other is stopped at once. The preference
+window opens when the first read begins.
 `enabled = false` reads only after the search, still in one request. Against a daemon from
 before this release (no `/v1/evidence`) the client searches and then asks for the reads, as
 before. Both sections are new and outside the policy fingerprint; a process started before
@@ -586,9 +591,10 @@ MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by d
 The extension must be installed and granted each exact origin by the browser's user.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
-Add it to `[connected_check_fallback] origins` to allow one signed-in read after the
-public reader meets a visitor check a person can pass; it runs after browser recovery and
-before an archived copy and paid recovery. The two lists are separate grants.
+For a visitor check, list the origin in `[connected_check_fallback] origins` and add
+a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
+that entry the visitor check stays public. With it, a qualifying check can trigger one
+signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]` and
 `[connected_session]` are outside the policy fingerprint, and a process started before they existed ignores them, so setting them
 does not disturb a session that is already open; the daemon applies the change to the next
@@ -598,7 +604,7 @@ use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
 `[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour
-by default, shared by both fallbacks; an origin without an entry has no cap. Path limits
+by default, shared by both fallbacks. A login fallback without an entry has no hourly cap. Path limits
 also apply to explicitly requested connected reads. Host `deny` and
 `connected_browser = false` veto this reader; any transport pin also refuses it.
 Browser DNS/VPN and page dependencies apply, including private addresses. See

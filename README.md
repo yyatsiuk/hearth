@@ -326,13 +326,15 @@ way; later reads of that site carry the pass while the site honours it. `hearth 
 lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
 the details.
 
-For a shop you list in `[connected_check_fallback] origins`, with the
+To enable a signed-in read after a visitor check, list the shop in
+`[connected_check_fallback] origins` and give it a matching `[[connected_product_pages]]`
+or `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
-connected and the site granted, an ordinary scrape that meets such a check reads the
-page once more through your own Chrome, which carries the shop's cookies. That read
-comes after browser recovery and before an archived copy or paid recovery, loads the
-page as you, and opens one background tab. List the shop with a product path limit;
-without one, any page of the site can be read with your session. If your Chrome is
+and your profile connected, an ordinary scrape can then read the page once more through
+your own Chrome. That read
+comes right after the public read, before browser recovery, an archived copy or paid
+recovery, loads the page as you, and opens one background tab. A listed shop without either entry stays
+on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
 For explicit Amazon and Walmart product links, a shop rule opens the bare product ID

@@ -119,8 +119,6 @@ class Engine:
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
-        # Ad and tracker hosts the reader's own Chrome does not load ([ad_blocking]).
-        self.ad_hosts = listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
         self.direct = DirectClient(self.gate)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
@@ -133,6 +131,11 @@ class Engine:
         self.http_first = HTTPFirst(
             self.settings, self.gate, self._browser_http, self.passes, self._background_browser
         )
+
+    @property
+    def ad_hosts(self) -> frozenset[str]:
+        """Each page gets the current list and keeps it for that navigation."""
+        return listed_hosts() if self.settings.ad_blocking.enabled else frozenset()
 
     async def __aenter__(self) -> Engine:
         return self
@@ -336,13 +339,21 @@ class Engine:
             if recovered is failed:
                 raise
             return recovered
-        # A public HTTP refusal ends the public reader's reads of the origin. The person's own
-        # browser and an independent copy can still answer.
+        # A site the person listed for his own browser goes there first. Recovery needs no
+        # person, but he listed the site because the public readers fail on it, and trying
+        # recovery first cost about 7 s of each Amazon read before the connected read began
+        # (2026-11-20). An unlisted site, or a profile that is not connected, goes on as before.
+        result = await self._signed_in(url, options, deadline, result, retry_on_block)
+        if result.replaced is not None:
+            return result
+        # A public HTTP refusal ends the public reader's reads of the origin. An independent
+        # copy can still answer.
         if not refused_public_http(result.document):
             block = result.document.block
             with reader_phase("browser_recovery", block.kind if block else None):
                 result = await self._recover_browser(result, options, deadline)
-        return await self._signed_in_or_copy(url, options, deadline, result, retry_on_block)
+        copied = await self._recover(url, options, deadline, result)
+        return result if copied is result else replace(copied, note=result.note)
 
     async def _signed_in_or_copy(
         self,
@@ -352,9 +363,9 @@ class Engine:
         failed: ScrapeResult,
         retry_on_block: bool,
     ) -> ScrapeResult:
-        """After a visitor check, the person's own browser for a site he listed; then (or
-        when it does not answer) an open or archived copy. Browser recovery came first: it
-        needs no person and leaves his session untouched."""
+        """For a remembered block: the person's own browser for a site he listed; then (or
+        when it does not answer) an open or archived copy. The site is not asked again, so
+        browser recovery has no part here."""
         checked = await self._signed_in(url, options, deadline, failed, retry_on_block)
         if checked.replaced is not None:
             return checked

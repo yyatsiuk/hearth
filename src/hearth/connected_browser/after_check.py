@@ -2,7 +2,7 @@
 
 The public reader is a separate Chrome with an empty profile. A check a person can pass
 there is often not shown to the person's own Chrome, which carries the site's cookies.
-For an origin in `[connected_check_fallback] origins`, with a profile
+For an origin listed with a connected read limit or product rule, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
 """
@@ -13,7 +13,7 @@ import logging
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.limits import ConnectedProductPages
+from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPages
 from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import setup_step
@@ -46,7 +46,7 @@ def listed_origin(
     settings: Settings,
     requested_url: str | None = None,
 ) -> str:
-    """The origin this result may be read again at, or "" when it does not qualify."""
+    """The listed origin for a matching check, including one still missing its limit entry."""
     listed = settings.connected_check_fallback.origins
     if (
         not listed
@@ -89,7 +89,7 @@ class AfterCheck:
         self.browser = browser
         self.requested_url = requested_url
 
-    async def __call__(
+    async def __call__(  # noqa: PLR0911 - each refusal preserves the public result
         self, url: str, options: ScrapeOptions, public: Document, deadline: float
     ) -> SignedIn | None:
         origin = listed_origin(url, options, public, self.browser.gate.settings, self.requested_url)
@@ -100,6 +100,8 @@ class AfterCheck:
             # A host rule (deny, connected_browser = false, retry_on_block = false, an egress
             # pin) keeps this page on the public reader; connecting would not change that.
             return None
+        if self.browser.gate.settings.connected_limit(origin) is None:
+            return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {CHECK_LIMIT_STEP}")
         state = self.browser.status()
         origins = state.get("origins")
         if not state.get("connected") or not isinstance(origins, tuple) or origin not in origins:

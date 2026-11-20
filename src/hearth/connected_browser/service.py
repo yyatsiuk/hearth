@@ -149,13 +149,14 @@ class ConnectedBrowser:
         entry = settings.connected_limit(origin)
         return entry is None or entry.permits(url)
 
-    def _listed(self, after: After) -> tuple[str, ...]:
+    def _listed(self, origin: str, after: After) -> bool:
         config = self.gate.settings
-        return (
-            config.connected_check_fallback.origins
-            if after == "check"
-            else config.connected_browser.login_fallback_origins
-        )
+        if after == "check":
+            return (
+                origin in config.connected_check_fallback.origins
+                and config.connected_limit(origin) is not None
+            )
+        return origin in config.connected_browser.login_fallback_origins
 
     def _permitted_origin(self, read: _Read, url: str) -> bool:
         return (
@@ -165,7 +166,7 @@ class ConnectedBrowser:
                 not read.automatic
                 or (
                     normalize_origin(url) == normalize_origin(read.url)
-                    and normalize_origin(url) in self._listed(read.after)
+                    and self._listed(normalize_origin(url), read.after)
                 )
             )
         )
@@ -241,7 +242,7 @@ class ConnectedBrowser:
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic
-            and (not admission.retry_on_block or normalize_origin(url) not in self._listed(after))
+            and (not admission.retry_on_block or not self._listed(normalize_origin(url), after))
         ):
             return _failure(url, admission.reason or "Host policy refused this read", "blocked")
         if self._read or not self._granted(url):
