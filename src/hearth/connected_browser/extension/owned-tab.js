@@ -195,6 +195,9 @@ export class OwnedTab {
         if (['content-type', 'retry-after'].includes(key.toLowerCase())) {
           headers[key.toLowerCase()] = value;
         }
+        if (key.toLowerCase() === 'cf-mitigated' && value.toLowerCase() === 'challenge') {
+          headers['cf-mitigated'] = 'challenge';
+        }
       }
       const result = {type: 'result', id: this.id, url: this.url, final_url: finalUrl,
         title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status, headers, snapshot, incomplete: !settled || !this.loadedAt, frames_omitted: extra.length > 0};

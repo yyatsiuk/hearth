@@ -3,8 +3,10 @@
 from dataclasses import replace
 
 from hearth.connected_browser.protocol import Capture
+from hearth.engine.detect import detect
 from hearth.engine.documents import from_snapshot
-from hearth.engine.snapshot import Node, decode_snapshot
+from hearth.engine.form_checks import button_check_prompt
+from hearth.engine.snapshot import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
 
 
@@ -47,6 +49,44 @@ def _redact(node: Node) -> tuple[Node, int]:
     )
 
 
+def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
+    # Redaction removes form actions, input types and script elements. Use those
+    # structural signals locally; report only the detector's verdict and public text.
+    visible = " ".join(n.text for n in walk(redacted) if n.rect is not None)
+    prompt = button_check_prompt(snapshot, visible)
+    markers = " ".join(
+        value
+        for n in walk(snapshot.root)
+        for key, value in n.attrs.items()
+        if key in {"class", "id", "src"}
+    )
+    verdict = detect(
+        snapshot.http_status,
+        snapshot.headers,
+        snapshot.final_url,
+        snapshot.title,
+        visible,
+        markers,
+        button_prompt=prompt,
+    )
+    if (
+        verdict.status != "blocked"
+        or not verdict.block
+        or verdict.block.kind in {"http_403", "http_429"}
+    ):
+        return None
+    return Document(
+        url=snapshot.url,
+        final_url=snapshot.final_url,
+        status=verdict.status,
+        block=verdict.block,
+        title=snapshot.title or None,
+        http_status=snapshot.http_status,
+        fetched_at=snapshot.captured_at,
+        meta={"check_prompt": prompt} if prompt and verdict.block.kind == "waf_generic" else {},
+    )
+
+
 def document_from_capture(capture: Capture, options: ScrapeOptions) -> Document:
     documents = capture.snapshot.get("documents", [])
     if not isinstance(documents, list) or len(documents) != 1:
@@ -77,7 +117,7 @@ def document_from_capture(capture: Capture, options: ScrapeOptions) -> Document:
         headers=capture.headers,
     )
     root, omitted = _redact(snapshot.root)
-    document = from_snapshot(replace(snapshot, root=root), options)
+    document = _challenge(snapshot, root) or from_snapshot(replace(snapshot, root=root), options)
     warnings = (
         *document.diagnostics.warnings,
         "connected_browser_uncached",
