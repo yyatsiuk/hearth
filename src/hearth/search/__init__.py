@@ -118,10 +118,14 @@ class SearxngClient:
             if cached is not None:
                 return cached
         if row_queries := comparison.comparison_queries(query):
-            reports = []
             listings = options.model_copy(update={"deep": False, "scrape_top": 0})
-            for row_query in row_queries:
-                reports.append(await self.search(row_query, listings, fresh=fresh))
+            # Started together: the shared slots and start pacing still space them for the
+            # engines, and the caller no longer waits for each row to end before the next.
+            reports = list(
+                await asyncio.gather(
+                    *(self.search(row_query, listings, fresh=fresh) for row_query in row_queries)
+                )
+            )
             if any(r.results for r in reports):
                 response = await self._comparison(query, options, reports)
                 if self._cache and not fresh:

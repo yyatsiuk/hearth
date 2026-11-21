@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 
 from hearth.config import SearchSettings
@@ -49,3 +51,27 @@ def test_row_queries_share_the_unit_and_leave_ambiguous_questions_whole() -> Non
     assert not comparison_queries("Compare the North, which closed in 1999, and the West.")
     assert not comparison_queries("Compare the ages of North and South.")
     assert not comparison_queries("Compare the costs of 1,000, 2,000 and 3,000 units.")
+
+
+async def test_comparison_rows_are_searched_together_within_the_shared_slots() -> None:
+    in_flight = peak = 0
+
+    async def backend(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.05)
+        in_flight -= 1
+        query = request.url.params["q"]
+        return httpx.Response(200, json={"results": [{"url": f"https://example.org/{query}"}]})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    try:
+        response = await client.search(
+            "Compare the heights of Red, Green and Blue.", SearchOptions(engines="one")
+        )
+    finally:
+        await client.close()
+    assert len(response.results) == 3
+    # Two rows run at once (the client's two query slots); one after another would peak at 1.
+    assert peak == 2
