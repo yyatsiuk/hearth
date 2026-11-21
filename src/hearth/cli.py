@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import TypeAdapter, ValidationError
 
+from hearth.availability import Kind, Lookup, read_lookup, render_lookup
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport
@@ -254,6 +255,43 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
             _guard(lambda: render_document(document, max_chars, offset, section, query=query))
         )
     if not document.ok:
+        raise typer.Exit(1)
+
+
+@app.command()
+def availability(
+    kind: Kind,
+    destination: str,
+    start: Annotated[str, typer.Option()],
+    end: str | None = None,
+    origin: str | None = None,
+    adults: int = 1,
+    compare: Annotated[
+        bool, typer.Option(help="Require agreement with Google on one-way fares")
+    ] = False,
+) -> None:
+    """Read public dated fares (one adult) or room prices (one or two adults) in USD."""
+    trip = _guard(
+        lambda: Lookup.model_validate(
+            {
+                "kind": kind,
+                "destination": destination,
+                "start": start,
+                "end": end,
+                "origin": origin,
+                "adults": adults,
+                "compare": compare,
+            }
+        )
+    )
+
+    async def read() -> tuple[Document, Document | None]:
+        async with ServiceClient() as client:
+            return await read_lookup(client, trip, "cli")
+
+    doc, other = _guard(lambda: asyncio.run(read()))
+    typer.echo(render_lookup(trip, doc, other))
+    if not doc.ok or (other is not None and not other.ok):
         raise typer.Exit(1)
 
 
