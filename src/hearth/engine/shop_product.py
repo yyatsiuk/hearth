@@ -80,7 +80,8 @@ def _walmart(nodes: Sequence[Node], url: str, item_id: str) -> dict[str, Any] | 
 
 
 def _amazon(nodes: Sequence[Node], asin: str) -> dict[str, Any] | None:
-    by_id = {n.attrs["id"]: n for n in nodes if "id" in n.attrs}
+    # Responsive layouts can repeat IDs in a hidden copy after the desktop item.
+    by_id = {n.attrs["id"]: n for n in reversed(nodes) if "id" in n.attrs and n.rect}
     title = _visible(by_id.get("productTitle"))
     if not title:
         return None
@@ -111,13 +112,6 @@ def _amazon(nodes: Sequence[Node], asin: str) -> dict[str, Any] | None:
         if region
         else ""
     )
-    rating = by_id.get("acrPopover")
-    count = by_id.get("acrCustomerReviewText")
-    reviews = (
-        re.fullmatch(r"([\d,]+) reviews?", count.attrs.get("aria-label", ""), re.I)
-        if count and count.rect
-        else None
-    )
     merchant = by_id.get("merchantInfoFeature_feature_div")
     seller = None
     if merchant and any(
@@ -138,10 +132,6 @@ def _amazon(nodes: Sequence[Node], asin: str) -> dict[str, Any] | None:
         "name": title,
         "displayedPrice": display,
         "description": _visible(by_id.get("feature-bullets")),
-        "aggregateRating": {
-            "ratingValue": rating.attrs.get("title") if rating and rating.rect else None,
-            "reviewCount": reviews[1] if reviews else None,
-        },
         "offers": {
             "price": amount,
             "priceCurrency": currency,
@@ -163,7 +153,7 @@ def shop_item(url: str, nodes: Sequence[Node]) -> tuple[str, dict[str, Any]] | N
         "amazon.de",
         "amazon.ca",
     }:
-        match = re.search(r"/dp/([A-Z0-9]{10})(?:/|$)", parts.path)
+        match = re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})(?:/|$)", parts.path)
         item = _amazon(nodes, match[1]) if match else None
         return ("Amazon product page", item) if item else None
     return None

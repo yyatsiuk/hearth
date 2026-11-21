@@ -21,11 +21,17 @@ from tests.support.fake_firecrawl import (
 
 
 async def recover_content(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, title: str, markdown: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    title: str,
+    markdown: str,
+    landed: str | None = None,
 ) -> Document:
     monkeypatch.setenv("HEARTH_TEST_FIRECRAWL_KEY", KEY)
     payload = response(markdown=markdown)
     payload["data"]["metadata"]["title"] = title
+    if landed:
+        payload["data"]["metadata"]["url"] = landed
     credits = ledger(tmp_path)
     original = blocked()
     with fake_firecrawl(Reply(payload)) as api:
@@ -116,3 +122,13 @@ async def test_provider_success_containing_wall_is_not_readable_or_successfully_
         assert cached.markdown == "" and cached.block == document.block
     else:
         assert cached is None
+
+
+async def test_provider_reporting_a_home_landing_cannot_restore_the_requested_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = await recover_content(
+        tmp_path, monkeypatch, "Welcome", "# Our storefront", "https://example.com/"
+    )
+    assert doc.status == "not_found" and doc.block and doc.block.kind == "home_redirect"
+    assert not doc.markdown

@@ -276,6 +276,10 @@ longer TTL. `fresh` bypasses the cache; `max_age_s` can shorten freshness. Searc
 keyed by every search option; empty, degraded or warning-bearing responses are not stored.
 SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`. Firecrawl
 results never outlive the HTML TTL and keep their provider attribution on cache hits.
+Product reads and stock-bearing shop listings have an additional 60-second ceiling,
+including entries written by an older version. A shorter configured HTML TTL still
+applies. The fetch-time line marks a cache hit and gives its age in seconds during
+the first minute.
 
 ## HTTP first
 
@@ -596,7 +600,9 @@ Older ledger entries have no recorded outcome. A charge inferred from a team-wid
 balance change still counts toward the cap. Uncertain costs or zero recoveries leave
 the average unavailable.
 Clearing the cache does not erase the ledger. A recovered page's header reads
-`via firecrawl (fallback, N credits)`.
+`via firecrawl (fallback, N credits)` and names Firecrawl under “Read instead”.
+For a shopping page the Markdown identifies whose stock and delivery the page reported.
+A saved section also carries the shopping source in its front matter.
 
 ## Daemon and logs
 
@@ -639,9 +645,15 @@ signed-in read before browser recovery, an archived copy and paid recovery.
 `[[connected_shops]]`, `[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
 Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
+Catalog search requires an explicit connected read and the catalog table. Amazon accepts
+`/s?k=…`, Walmart `/search?q=…`, and Target `/s?searchTerm=…`. Amazon and Walmart also
+accept a page number. To enable searches on a legacy product origin, replace its
+`[[connected_product_pages]]` entry with a `[[connected_shops]]` entry for the same
+origin, preserve its hourly cap and omit the legacy `layout` key.
+
 For shops,
 use `[[connected_shops]]` for an exact origin in the [shop catalog](CONNECTED_BROWSER.md#shop-catalog),
-`[[connected_product_pages]]` for an existing Amazon or Walmart layout, or
+`[[connected_product_pages]]` for an existing product-only Amazon or Walmart layout, or
 `[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour

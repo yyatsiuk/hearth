@@ -3,6 +3,7 @@
 import re
 from dataclasses import replace
 
+from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
@@ -11,7 +12,8 @@ from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
-from hearth.engine.products import product_reading
+from hearth.engine.products import literal, product_reading
+from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
@@ -109,7 +111,17 @@ def from_snapshot(
         rendered=True,
         content=readable,
         button_prompt=prompt,
+        requested_url=snapshot.url,
     )
+    if verdict.block and verdict.block.kind == "home_redirect":
+        return Document(
+            url=snapshot.url,
+            final_url=snapshot.final_url,
+            status=verdict.status,
+            block=verdict.block,
+            http_status=snapshot.http_status,
+            fetched_at=snapshot.captured_at,
+        )
     markdown = to_markdown(result.tree, options)
     words = read if verdict.status == "ok" else 0
     warnings = tuple(
@@ -170,6 +182,14 @@ def from_snapshot(
 def with_product_facts(
     document: Document, snapshot: PageSnapshot, *, known_product: bool = False
 ) -> Document:
+    url = snapshot.final_url
+    if (layout := public_shop(url)) and public_listing(url, layout):
+        if place := location_line(snapshot.root, layout):
+            markdown = f"**Location** {literal(place)}\n\n" + document.markdown
+            return document.model_copy(
+                update={"markdown": markdown, "stats": stats(markdown, document.links)}
+            )
+        return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
         return document
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")

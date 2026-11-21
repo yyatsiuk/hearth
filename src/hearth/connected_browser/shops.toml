@@ -1,6 +1,10 @@
 # Only these exact origins can select the rules. The bare path is also accepted as input.
 [amazon]
 hosts = ["www.amazon.com", "www.amazon.co.uk", "www.amazon.de", "www.amazon.ca"]
+[amazon.search]
+path = "/s"
+term = "k"
+page = "page"
 [[amazon.routes]]
 bare = "/dp/{id}"
 aliases = ["/{slug}/dp/{id}", "/gp/product/{id}"]
@@ -10,6 +14,10 @@ selectors = ["th=0", "th=1", "psc=0", "psc=1"]
 
 [walmart]
 hosts = ["www.walmart.com"]
+[walmart.search]
+path = "/search"
+term = "q"
+page = "page"
 [[walmart.routes]]
 bare = "/ip/{id}"
 aliases = ["/ip/{slug}/{id}"]
@@ -18,6 +26,9 @@ selectors = ["classType=VARIANT"]
 
 [target]
 hosts = ["www.target.com"]
+[target.search]
+path = "/s"
+term = "searchTerm"
 [[target.routes]]
 bare = "/p/-/A-{id}"
 aliases = ["/p/{slug}/-/A-{id}"]

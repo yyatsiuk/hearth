@@ -5,6 +5,8 @@ import pytest
 
 from hearth.engine.detect import detect
 from hearth.engine.direct import DirectClient, RawResource, content_kind, looks_direct
+from hearth.engine.http_first.extract import read_plain
+from hearth.models import ScrapeOptions
 from hearth.ports import Admission
 from tests.support.engine_defaults import SchemeGate
 
@@ -183,3 +185,43 @@ def test_workspace_signin_redirect_is_a_login_wall() -> None:
         "",
     )
     assert verdict.status == "login_wall"
+
+
+@pytest.mark.parametrize(
+    ("path", "landing", "status"),
+    [
+        ("/products/lamp", "/", "not_found"),
+        ("/products/lamp", "/index.html", "not_found"),
+        ("/products/lamp", "/?utm_source=old", "not_found"),
+        ("/home", "/", "ok"),
+        ("/products/lamp", "/?item=123", "ok"),
+        ("/products/lamp", "/products/new-lamp", "ok"),
+    ],
+)
+def test_redirect_target_is_a_home_document(path: str, landing: str, status: str) -> None:
+    origin = "https://example-forum.com"
+    raw = RawResource(
+        origin + path,
+        origin + landing,
+        200,
+        {},
+        b"<title>Store</title><main>Welcome to our store</main>",
+        datetime.now(UTC),
+    )
+    doc = read_plain(raw, ScrapeOptions())
+    assert doc.status == status
+    if status == "not_found":
+        assert not doc.markdown and doc.block and landing in doc.block.evidence
+
+
+def test_full_home_page_at_server_error_cannot_satisfy_the_requested_product() -> None:
+    verdict = detect(
+        500,
+        {},
+        "https://example-forum.com/",
+        "Our store",
+        "Our home page lists many items. " * 100,
+        "",
+        requested_url="https://example-forum.com/products/lamp",
+    )
+    assert verdict.status == "not_found" and verdict.block and verdict.block.kind == "home_redirect"

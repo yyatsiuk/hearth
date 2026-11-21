@@ -2,10 +2,12 @@
 
 from dataclasses import replace
 
+from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.protocol import Capture
 from hearth.engine.detect import detect
-from hearth.engine.documents import from_snapshot
+from hearth.engine.documents import from_snapshot, stats
 from hearth.engine.form_checks import visitor_check_prompt
+from hearth.engine.shop_listing import listing_text
 from hearth.engine.snapshot import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
 
@@ -30,7 +32,21 @@ _SAFE_ATTRS = frozenset(
 )
 
 
-_PRODUCT_ATTRS = _SAFE_ATTRS | {"itemprop", "itemtype", "itemscope", "datetime", "aria-label"}
+_PRODUCT_ATTRS = _SAFE_ATTRS | {
+    "itemprop",
+    "itemtype",
+    "itemscope",
+    "datetime",
+    "aria-label",
+    "data-testid",
+    "data-test",
+    "data-feature-name",
+    "data-automation-id",
+    "data-component-type",
+    "data-cy",
+    "data-item-id",
+    "hidden",
+}
 
 
 def _redact(node: Node, *, product: bool = False) -> tuple[Node, int]:
@@ -109,7 +125,11 @@ def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
 
 
 def document_from_capture(
-    capture: Capture, options: ScrapeOptions, *, product_page: bool = False
+    capture: Capture,
+    options: ScrapeOptions,
+    *,
+    product_page: bool = False,
+    listing: str | None = None,
 ) -> Document:
     documents = capture.snapshot.get("documents", [])
     if not isinstance(documents, list) or len(documents) != 1:
@@ -144,6 +164,17 @@ def document_from_capture(
     if document is None:
         product_root = _redact(snapshot.root, product=True)[0] if product_page else None
         document = from_snapshot(replace(snapshot, root=root), options, product_root=product_root)
+        if listing and document.ok:
+            cards_root = _redact(snapshot.root, product=True)[0]
+            markdown, links = listing_text(cards_root, normalize_origin(capture.final_url), listing)
+            document = document.model_copy(
+                update={
+                    "markdown": markdown,
+                    "links": links,
+                    "stats": stats(markdown, links),
+                    "meta": {},  # Catalog searches return only the cards and location.
+                }
+            )
     warnings = (
         *document.diagnostics.warnings,
         "connected_browser_uncached",

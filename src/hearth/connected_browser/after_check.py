@@ -12,6 +12,7 @@ import logging
 
 from hearth.config import Settings
 from hearth.connected_browser import quota
+from hearth.connected_browser.catalog import product_target
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.origins import normalize_origin
@@ -75,7 +76,8 @@ def listed_origin(
     # the address the check was served at, before treating a remembered public block as a
     # product request. The connected read then opens the reduced link (service.scrape).
     if isinstance(entry, ProductPages) and not (
-        entry.permits(requested_url or url) and entry.permits(public.final_url)
+        product_target(origin, entry.layout_name, requested_url or url)
+        and product_target(origin, entry.layout_name, public.final_url)
     ):
         return ""
     # A path limit narrows the grant: a page outside it is not read with the session at all.

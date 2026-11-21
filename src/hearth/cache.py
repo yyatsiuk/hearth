@@ -17,8 +17,10 @@ from pydantic import BaseModel, ValidationError
 
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
+from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.policy import normalize_url
+from hearth.shopping import STOCK_TTL_S, stock_bearing
 
 type Table = Literal["documents", "searches"]
 CACHE_SCHEMA_VERSION = 3  # Invalidate provider walls previously cached as successful content.
@@ -169,7 +171,17 @@ class SQLiteCache:
         document = await self._load(
             "documents", document_key(url, options), Document, options.max_age_s
         )
-        if document is None:
+        if document is None or (
+            stock_bearing(document)
+            and self._clock() - document.fetched_at.timestamp() >= STOCK_TTL_S
+        ):
+            return None
+        if (
+            document.ok
+            and home_landing(document.url, document.final_url)
+            and not document.meta.get("read_instead")
+        ):
+            # Rows created before home redirects were recognized can still have a day's TTL.
             return None
         tier = (
             document.tier
@@ -209,6 +221,8 @@ class SQLiteCache:
             )
         else:
             return
+        if stock_bearing(document):
+            ttl = min(ttl, STOCK_TTL_S)
         await self._store(
             "documents",
             document_key(url, options),

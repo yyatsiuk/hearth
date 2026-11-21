@@ -83,6 +83,12 @@ def test_a_remembered_failure_says_so_and_how_to_ask_the_site_again() -> None:
     )
 
 
+def test_subminute_cache_hit_shows_its_age_on_the_fetch_line() -> None:
+    item = doc("Pickup tomorrow.", fetched_at=datetime.now(UTC), cached=True)
+    rendered = render_document(item)
+    assert re.search(r"fetched [^\n]+ UTC \(cached, \d+ s old\)", rendered)
+
+
 def test_output_paths_and_front_matter(tmp_path: Path) -> None:
     root = tmp_path / "root"
     root.mkdir()

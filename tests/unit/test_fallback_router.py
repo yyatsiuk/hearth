@@ -17,6 +17,8 @@ from tests.unit.test_fallback_policy import public_dns
 
 
 class Provider:
+    markdown = "# Recovered public content"
+
     def __init__(self) -> None:
         self.calls = 0
 
@@ -34,7 +36,7 @@ class Provider:
                 "status": "ok",
                 "tier": "fallback",
                 "block": None,
-                "markdown": "# Recovered public content",
+                "markdown": self.markdown,
                 "meta": {"provider": "firecrawl", "credits_used": "1"},
             }
         )
@@ -214,3 +216,22 @@ async def test_rate_limit_is_terminal_even_when_paid_recovery_enabled(
         result = await engine._fallback.recover(doc, options, time.monotonic() + 75)
     assert provider.calls == 0
     assert result == doc
+
+
+async def test_shopping_copy_marks_prices_on_first_read_and_cache_hit(tmp_path: Path) -> None:
+    url = "https://example-forum.com/products/lamp"
+    settings = Settings(fallback={"firecrawl": {"enabled": True}})
+    provider = Provider()
+    provider.markdown = "Ships toTest City, 00000\n\nPickup today. $12.50"
+    async with Reader(
+        settings,
+        gate=PolicyGate(settings, resolver=public_dns),
+        fallback=provider,
+        cache=SQLiteCache(tmp_path / "cache.db"),
+    ) as engine:
+        engine.final = url
+        first, hit = await engine.scrape(url), await engine.scrape(url)
+    assert first.ok and hit.cached and provider.calls == 1
+    assert first.markdown == hit.markdown
+    assert first.markdown.startswith("Prices, stock, pickup and delivery below are for Firecrawl")
+    assert "Page location: Ships toTest City, 00000" in first.markdown.splitlines()[0]

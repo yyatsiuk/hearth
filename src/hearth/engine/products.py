@@ -5,10 +5,12 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from hearth.connected_browser.catalog import public_product, public_shop
 from hearth.engine.content import plain
 from hearth.engine.product_data import Item, ProductData, elements, objects, product_data, scalar
 from hearth.engine.product_price import different, money, visible_price
 from hearth.engine.recovery import wayback
+from hearth.engine.shop_fulfillment import fulfillment_fields
 from hearth.engine.snapshot import PageSnapshot, text_content
 from hearth.engine.structured_data import schema_types
 
@@ -16,7 +18,7 @@ _MAX_OFFERS = 5
 _AMOUNT = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
 
 
-def _literal(value: str, limit: int = 400) -> str:
+def literal(value: str, limit: int = 400) -> str:
     value = " ".join(html.unescape(value).split())
     if len(value) > limit:
         value = value[:limit].rstrip() + "…"
@@ -191,9 +193,13 @@ def _facts(data: ProductData) -> tuple[dict[str, str], tuple[Offer, ...], list[s
 
 
 def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> Reading | None:
+    capture = wayback.snapshot_of(snapshot.final_url)
+    url = capture.original if capture else snapshot.final_url
+    layout = public_shop(url)
+    catalog_product = layout is not None and public_product(url, layout)
     data = product_data(snapshot)
     if data is None:
-        if not known_product:
+        if not (known_product or catalog_product):
             return None
         heading = next((n for n in elements(snapshot.root) if n.tag == "h1" and n.rect), None)
         name = text_content(heading) if heading else snapshot.title
@@ -202,10 +208,14 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
             {},
             (heading,) if heading else (),
         )
-    capture = wayback.snapshot_of(snapshot.final_url)
     as_of = f" (as of {capture.captured.date().isoformat()})" if capture else ""
     fields, offers, sources = _facts(data)
-    lines = [f"**Product** {_literal(fields.pop('Product', ''))}".rstrip()]
+    if catalog_product and layout and (shown := fulfillment_fields(snapshot.root, layout)):
+        fields.update({key: value for key, value in shown.items() if key not in fields})
+        if description := fields.pop("Description", ""):
+            fields["Description"] = description
+        sources.append("visible shop details")
+    lines = [f"**Product** {literal(fields.pop('Product', ''))}".rstrip()]
     visible = next(
         (p for _, item in data.sources if (p := money(scalar(item.get("displayedPrice"))))), None
     )
@@ -213,7 +223,7 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
     prices = tuple(o.price for o in offers if o.price)
     warnings: tuple[str, ...] = ()
     if visible and not prices:
-        lines.append(f"- **Price** {_literal(visible.text)}{as_of}")
+        lines.append(f"- **Price** {literal(visible.text)}{as_of}")
         sources.append("visible price")
     elif (
         visible
@@ -221,7 +231,7 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
         and (stated := money(offers[0].price))
         and different(visible, stated)
     ):
-        lines.append(f"- **Displayed price** {_literal(visible.text)}{as_of}")
+        lines.append(f"- **Displayed price** {literal(visible.text)}{as_of}")
         sources.append("visible price")
         warnings = ("product_price_mismatch",)
     elif not prices:
@@ -235,13 +245,13 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
                 "Declared price" if key == "Price" and "product_price_mismatch" in warnings else key
             )
             date = as_of if key in {"Price", "Availability"} else ""
-            parts.append(f"**{label}** {_literal(value)}{date}")
+            parts.append(f"**{label}** {literal(value)}{date}")
         if len(offers) == 1:
             lines.extend(f"- {part}" for part in parts)
         else:
             lines.append("- " + " · ".join(parts))
     if len(offers) > _MAX_OFFERS:
         lines.append(f"- {len(offers) - _MAX_OFFERS} additional offers omitted.")
-    lines.extend(f"- **{k}** {_literal(v)}" for k, v in fields.items())
+    lines.extend(f"- **{k}** {literal(v)}" for k, v in fields.items())
     source = ", ".join(dict.fromkeys(sources or [s for s, _ in data.sources]))
     return Reading("\n".join(lines) + f"\n\n*Product facts from {source}.*", source, warnings)

@@ -1073,7 +1073,11 @@ so already-running clients can still load settings. Both tables use the same mat
 The catalog is packaged with the reader and cached per process. After a data-only edit
 in a development checkout, restart its daemon to load the revised catalog. The daemon recognizes the raw explicit link before URL normalization and
 opens the bare product path. Redirects, captures and automatic retries must also be
-recognized product links of the original shop. The table stays outside the client fingerprint.
+recognized product links of the original shop. For an explicit catalog search the daemon
+instead rebuilds the reviewed search URL using the term and allowed paging key. Every
+navigation must resolve to that same search on the original origin. Only individual
+result cards with one identifiable product link contribute to the ten-item local reply.
+The table stays outside the client fingerprint.
 `hearth browser status` reports the staged bridge, live connection and grants,
 idle deadline, configured rules and remaining rolling-hour allowance. Status reads the
 quota ledger without reserving an attempt. The doctor reports missing setup as a warning.
@@ -2015,6 +2019,28 @@ offer price. If it conflicts with a single comparable declared price, the readin
 both and warns `product_price_mismatch`. A declared product with no attributable price
 warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
 seller. A shop's structured availability belongs to its offer.
+
+On catalog item pages the reader matches the purchase controls for Amazon, Walmart,
+Target, AliExpress and eBay. A visible delivery or pickup message belongs to its own labelled
+block. The reader preserves the page’s wording and keeps a conditional option separate.
+It quotes the displayed delivery area or store when available. An independently identified
+Amazon or Walmart item can coexist with customer-review markup. In that case the shop’s
+own item supplies the product identity.
+Public search pages can show the same location above their results, including filtered
+searches, Walmart browse pages and Target category pages.
+
+Public shopping reads expire after at most 60 seconds, including older cache rows.
+Two public Amazon reads 7 minutes 16 seconds apart on November 20 showed the same
+buy-box cutoff decreasing from 2 hours 19 minutes to 2 hours 12 minutes. Connected
+results remain uncached. A Firecrawl result identifies the remote reader in the header.
+Shopping content from a remote reader or a dated copy also carries that attribution
+in the Markdown. When the page states a location, the note quotes it.
+
+When a navigation from a non-home path lands at the same site's bare root, home or
+index page, Hearth ignores known tracking parameters. If the destination has no
+functional query or fragment, Hearth returns `not_found` with
+`home_redirect` evidence. A named shop item that merely changes its product slug remains
+readable. Stronger evidence of a visitor check or login still determines its own status.
 
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price

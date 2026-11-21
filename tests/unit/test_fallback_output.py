@@ -7,8 +7,9 @@ import pytest
 
 from hearth.cache import SQLiteCache
 from hearth.config import CacheSettings
-from hearth.models import Document, ScrapeOptions
+from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document
+from hearth.shopping import mark_remote_shopping
 
 
 def recovered(**changes: object) -> Document:
@@ -49,3 +50,29 @@ async def test_fallback_cache_never_outlives_browser_and_retains_attribution(
     assert await cache.get(document.url, ScrapeOptions(fallback=False)) is None
     now[0] += 10
     assert await cache.get(document.url, options) is None
+
+
+@pytest.mark.parametrize("source", ["fallback", "archive", "proxy"])
+def test_remote_shop_facts_carry_source_and_stated_location_in_header_and_body(source: str) -> None:
+    url = "https://www.walmart.com/ip/123"
+    meta = (
+        {"archived_at": "2020-01-01", "read_instead": "https://example.org/copy"}
+        if source == "archive"
+        else {}
+    )
+    doc = recovered(
+        url=url,
+        final_url=url,
+        tier="fallback" if source == "fallback" else "browser",
+        diagnostics=Diagnostics(egress="relay" if source == "proxy" else "direct"),
+        meta=meta,
+        markdown="Ships toTest City, 00000\n\nPickup today. $12.",
+    )
+    marked = mark_remote_shopping(doc)
+    assert marked.markdown.startswith("Prices, stock, pickup and delivery")
+    assert "Page location: Ships toTest City, 00000" in marked.markdown
+    assert mark_remote_shopping(marked) == marked
+    rendered = render_document(marked, offset=10)
+    assert "Page location: Ships toTest City, 00000" in rendered.split("Status: ok")[0]
+    if source == "fallback":
+        assert "Read instead: Firecrawl" in rendered

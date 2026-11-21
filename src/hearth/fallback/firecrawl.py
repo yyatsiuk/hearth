@@ -48,6 +48,7 @@ class _ChargeEnvelope(_Boundary):
 
 
 class _Metadata(_Boundary):
+    url: str | None = Field(default=None, max_length=8192)
     title: str | None = Field(default=None, max_length=4000)
     statusCode: int | None = Field(default=None, ge=100, le=599)
 
@@ -123,6 +124,7 @@ def _recovered(
     from hearth.engine.content import content_units  # noqa: PLC0415
     from hearth.engine.detect import detect  # noqa: PLC0415
     from hearth.engine.documents import stats  # noqa: PLC0415
+    from hearth.engine.urls import clean_url  # noqa: PLC0415
 
     # Provider success describes its request, not whether it reached the requested content.
     # Provider Markdown has no form. If it opens with the same verified button prompt
@@ -139,12 +141,13 @@ def _recovered(
     verdict = detect(
         metadata.statusCode,
         {},
-        original.final_url,
+        clean_url(metadata.url or "") or original.final_url,
         metadata.title or "",
         data.markdown,
         "",
         rendered=True,
         button_prompt=prompt if echoed else None,
+        requested_url=original.url,
     )
     markdown = data.markdown if verdict.status == "ok" else ""
     warnings = (*original.diagnostics.warnings, *verdict.warnings)

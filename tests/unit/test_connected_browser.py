@@ -5,6 +5,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event as ThreadEvent
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -159,10 +160,11 @@ async def test_revoke_then_regrant_during_extraction_cannot_release_old_capture(
     started, release = asyncio.Event(), ThreadEvent()
     loop = asyncio.get_running_loop()
 
-    def delayed(capture: Capture, options: ScrapeOptions, *, product_page: bool = False):
+    def delayed(capture: Capture, options: ScrapeOptions, **page_kind: Any):
+        # Pass the service's page-kind arguments through unchanged (product_page, listing).
         loop.call_soon_threadsafe(started.set)
         assert release.wait(3)
-        return document_from_capture(capture, options, product_page=product_page)
+        return document_from_capture(capture, options, **page_kind)
 
     monkeypatch.setattr("hearth.connected_browser.service.document_from_capture", delayed)
     browser = ConnectedBrowser(PolicyGate(Settings()))

@@ -11,6 +11,7 @@ from hearth.paging import _slice
 from hearth.passage_history import History, remember
 from hearth.passages import selection
 from hearth.sections import locate, render_outline, section_names, section_view, sections
+from hearth.shopping import remote_shop_note
 
 
 def _line(value: str) -> str:
@@ -127,6 +128,10 @@ def _head(doc: Document) -> list[str]:
         lines.append(f"Title: {_line(doc.title)}")
     if doc.ok and (instead := doc.meta.get("read_instead")):
         lines.append(f"Read instead: {_line(instead)}")
+    elif doc.ok and doc.tier == "fallback":
+        lines.append("Read instead: Firecrawl's remote reading of the page.")
+    if note := remote_shop_note(doc):
+        lines.append(_line(note))
     routes = tuple(
         route for route in doc.diagnostics.egress_routes if route != doc.diagnostics.egress
     )
@@ -146,9 +151,13 @@ def _head(doc: Document) -> list[str]:
     )
     if doc.cached:
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
-        status += (
-            f" (cached, {age // 3600} h old)" if age >= 3600 else f" (cached, {age // 60} min old)"
-        )
+        if age >= 3600:
+            elapsed = f"{age // 3600} h"
+        elif age >= 60:
+            elapsed = f"{age // 60} min"
+        else:
+            elapsed = f"{age} s"
+        status += f" (cached, {elapsed} old)"
     lines.append(status + _status_routes(doc))
     if dates := _dates_line(doc):
         lines.append(dates)

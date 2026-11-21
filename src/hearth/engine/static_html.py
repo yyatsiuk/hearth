@@ -278,6 +278,7 @@ def read_html(raw: RawResource, options: ScrapeOptions) -> Document | None:  # n
         visible,
         " ".join(page.markers),
         rendered=not page.requires_browser,
+        requested_url=raw.url,
     )
     if verdict.status != "ok":
         return _failure(raw, verdict, title)
