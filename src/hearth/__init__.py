@@ -1,4 +1,4 @@
-"""hearth: a local web reader for coding agents."""
+"""hearth: a local web reader and search tool for coding and research agents."""
 
 from hearth.models import (
     BlockInfo,
