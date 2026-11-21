@@ -33,6 +33,7 @@ _DATE = re.compile(
 )
 _CAPITALS = r"\b[A-Z][\w\u2019'-]{0,40}(?: +[A-Z][\w\u2019'-]{0,40}){0,3}"
 _NUMBER = r"(?<![\w.,\u2013\u2212-])\d{1,15}(?:,\d{3}){0,4}(?:\.\d{1,8})?"
+_MODEL = re.compile(r"\b([a-z][a-z0-9]{0,15})-\d{1,5}[a-z]?\b", re.I)
 _MULTI = re.compile(r"\b(?:compare|list all|respectively|how do|how does)\b", re.I)
 
 
@@ -47,6 +48,29 @@ def _iso(text: str) -> str:
         return ""
 
 
+def _model_scope(text: str, model: str) -> str:
+    """Drop sibling-model specifications from matching, preserving the text for display."""
+    if not model:
+        return text
+    family = model.partition("-")[0]
+    tagged = re.compile(r"\b(" + re.escape(family) + r"-\d{1,5}[a-z]?)\b", re.I)
+    kept = []
+    heading_matches = True
+    for line in text.splitlines():
+        parts = tagged.split(line)
+        if line.startswith("#") and len(parts) > 1:
+            heading_matches = any(tag.lower() == model for tag in parts[1::2])
+        if heading_matches and all(tag.lower() == model for tag in parts[1::2]):
+            kept.append(line)
+            continue
+        if heading_matches:
+            kept.append(parts[0])
+        kept.extend(
+            part for tag, part in zip(parts[1::2], parts[2::2], strict=True) if tag.lower() == model
+        )
+    return "\n".join(kept)
+
+
 @dataclass(frozen=True)
 class Target:
     anchor: re.Pattern[str]
@@ -54,11 +78,12 @@ class Target:
     unit: str = ""
     dated: bool = False
     trailing: re.Pattern[str] | None = None
+    model: str = ""
 
     def claims(self, text: str) -> dict[str, str]:
         found: dict[str, str] = {}
         label = ""
-        for raw in text[:32_000].splitlines():
+        for raw in _model_scope(text[:32_000], self.model).splitlines():
             line = re.sub(r"\b(max|min)\.(?=\s)", r"\1", raw.replace("*", ""), flags=re.I).strip(
                 " |"
             )
@@ -131,7 +156,10 @@ def target(question: str) -> Target | None:
                     trailing = re.compile(
                         r"(?:\s*\([\d,. ]+(?:lb|lbs|kg)\))?\s+" + bound + r"\b", re.I
                     )
-                return Target(anchor, value, unit, trailing=trailing)
+                models = {m[0].lower() for m in _MODEL.finditer(question)}
+                if len(models) > 1:
+                    return None
+                return Target(anchor, value, unit, trailing=trailing, model=next(iter(models), ""))
     if _RELEASE.search(question) and re.search(r"\b(?:when|day|date)\b", question, re.I):
         return Target(_RELEASE, _DATE, dated=True)
     if place := _PLACE.search(question):

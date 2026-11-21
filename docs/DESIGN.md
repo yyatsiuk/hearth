@@ -3145,7 +3145,9 @@ readings. A government publisher or a site explicitly named by domain is identif
 when available. For conflicting metric weights the line can also check a source's
 parenthesized pound-to-kilogram conversion.
 
-The matcher accepts explicit labels, units and full release dates. It looks for a
+The matcher accepts explicit labels, units and full release dates. When a measurement
+question specifies one model such as LX-3, a sibling labelled LX-2 in the same
+specification cannot contribute a value. The matcher looks for a
 capitalized place directly labelled with the requested administrative level. Aliases, different editions of a work, and nearby landmarks can make an apparent
 conflict ambiguous. Counts merge same-publisher hosts and matching ten-word
 passages around the value. Paraphrased syndication can escape that check, and the same

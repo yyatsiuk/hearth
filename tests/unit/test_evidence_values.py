@@ -102,3 +102,19 @@ def test_show_a_competing_catalog_snippet_when_the_read_shows_only_a_track_list(
     assert len(text) <= 1000
     assert "Sources differ" in text and "2011-03-08" in text and "2011-03-09" in text
     assert "Snippet: Published on 8 March 2011" in text
+
+
+def test_count_only_the_requested_model_from_a_multi_model_specification() -> None:
+    q = "Luna LX-3 ferry maximum weight kg"
+    entries = [
+        ("fleet.test", "Max. weight: 10,000 lb (4,540 kg)."),
+        (
+            "records.test",
+            "Weight: (LX-2) maximum weight 8,000 lbs (3,629 kg). "
+            "(LX-3) maximum weight 10,000 lbs (4,536 kg).",
+        ),
+    ]
+    line = next(row for row in reply(q, entries).splitlines() if row.startswith("Sources differ"))
+    assert "3,629" not in line
+    assert "4,540 kg (1 source" in line and "4,536 kg (1 source" in line
+    assert "10,000 lb ≈ 4,536 kg." in line
