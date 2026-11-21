@@ -248,18 +248,51 @@ def _listing(page: Page, snippet: Ranking, title: Ranking) -> list[Offer]:
     return [quoted, listing] if quoted else [listing]
 
 
-def _priority(c: Offer, source: Source, count: int) -> Offer:
+_LOOKUP_SNIPPET = re.compile(
+    r"\b(?:watch (?:short )?(?:videos|reels) about|search for crossword clues|"
+    r"find and lookup the definition, synonyms, and antonyms)\b",
+    re.I,
+)
+
+
+def lookup_pages(items: Sequence[Source], question: str) -> frozenset[int]:
+    # Topic feeds and clue indexes can echo the entire question and crowd out subject pages.
+    if re.search(
+        r"\b(?:crosswords?|clues?|reels?|short videos?|dictionary|synonyms?|antonyms?)\b",
+        question,
+        re.I,
+    ):
+        return frozenset()
+    found = frozenset(i for i, item in enumerate(items) if _LOOKUP_SNIPPET.search(item.snippet))
+    return found if sum(i < 5 for i in found) >= 2 else frozenset()
+
+
+def lookup_snippets(
+    ranked: Sequence[Offer], items: Sequence[Source], indexes: frozenset[int]
+) -> tuple[int, ...]:
+    if not indexes:
+        return ()
+    # Unread subject pages provide destinations even when the lookup indexes fill every read slot.
+    return tuple(
+        c.source
+        for c in ranked
+        if c.snippet and c.source not in indexes and not items[c.source].read
+    )[:2]
+
+
+def _priority(c: Offer, source: Source, count: int, lookup_pages: frozenset[int]) -> Offer:
     # A short row or lead can deliver as much evidence as a long introductory paragraph.
     size = (
         len(source.snippet) if c.snippet else sum(len(source.page[j].text) for j in c.unit.indices)
     )
     cost = 0.6 + 0.4 * (size / 200) ** 0.7
     section = (c.section * count + c.source) * 2 + int(c.snippet)
-    return replace(c, score=c.score**0.91 / cost, section=section)
+    score = c.score**0.91 / cost
+    return replace(c, score=score * 0.15 if c.source in lookup_pages else score, section=section)
 
 
 def offers(
-    items: Sequence[Source], question: str, limit: int
+    items: Sequence[Source], question: str, limit: int, indexes: frozenset[int] = frozenset()
 ) -> tuple[list[Offer], dict[str, float]]:
     q = parse(question)
     fields = [field for s in items for field in (s.page, _field(s.snippet), _field(s.title))]
@@ -272,5 +305,5 @@ def offers(
         subject = title[1].body[0] if title[1].body else frozenset()
         page = Page(i, items[i], body[1], subject, q, weights, standing[i])
         candidates = _passages(page, body[0]) + _openings(page) + _listing(page, snippet, title)
-        choices.extend(_priority(c, items[i], len(items)) for c in candidates)
+        choices.extend(_priority(c, items[i], len(items), indexes) for c in candidates)
     return sorted(choices, key=lambda c: -c.score), weights

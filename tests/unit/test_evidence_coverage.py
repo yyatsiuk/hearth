@@ -128,3 +128,27 @@ def test_single_report_with_conflicting_units_gives_the_arithmetic_check() -> No
         assert ("2,000 lb converts to about 907 kg" in reply) == expected
     adjacent = page(url, text="Maximum weight: 912 kg. Spare load: 2,000 lb (912 kg).")
     assert "Unit check" not in render(response, (adjacent,), question, 1000)
+
+
+def test_repeated_lookup_pages_leave_room_for_an_unread_subject_source() -> None:
+    q = "What was the name of the subdivision where Marina Vale lived in the Riverton series?"
+    feed, clues = "https://example.org/topics/condo", "https://example.net/clues/condo"
+    source = "https://example.com/riverton/characters"
+    echo = (
+        "Watch short videos about the subdivision where Marina Vale lived in the Riverton series."
+    )
+    clue = "Answers for Marina Vale Riverton subdivision. Search for crossword clues in our index."
+    response = SearchResponse(
+        query=q,
+        results=(
+            SearchResult(url=feed, title=q, snippet=echo),
+            SearchResult(url=clues, title=q, snippet=clue),
+            SearchResult(url=source, title="Riverton cast", snippet="Marina Vale plays the lead."),
+        ),
+    )
+    docs = (page(feed, text=f"# {q}\n\n" + echo * 5), page(clues, text=clue * 5))
+    reply = render(response, docs, q, 800)
+    assert source in reply and "together with evidence" in reply and len(reply) <= 800
+    clue_request = f"Find crossword clues for the question: {q}"
+    clue_reply = render(response, docs, clue_request, 800)
+    assert "together with evidence" not in clue_reply

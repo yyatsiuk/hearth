@@ -3138,6 +3138,12 @@ room for both it is shown alone (Small replies, below).
 When a long sentence splits at a word boundary, its preceding piece can supply the actor
 for the selected action. Both pieces must come from the same paragraph.
 
+When several of the first five results describe a topic feed, dictionary lookup or
+crossword index, their titles can repeat the question almost verbatim. Their passages
+and snippets receive less weight. Up to two unread subject listings can contribute a
+snippet first. The footer suggests reading the displayed subject pages together if the
+snippets still lack the fact.
+
 A question with a second explicit clause, such as “which comet did the mission reach, and
 where was it discovered?”, gets a separate passage ranking for the second clause. Up to
 two sources can contribute to that part within half the passage budget. The full question

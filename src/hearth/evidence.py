@@ -8,7 +8,7 @@ from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
 from hearth.evidence_query import follow_up
-from hearth.evidence_ranking import Offer, offers
+from hearth.evidence_ranking import Offer, lookup_pages, lookup_snippets, offers
 from hearth.evidence_sources import (
     Source,
     health,
@@ -238,6 +238,17 @@ class _Pack:
         return tuple(dict.fromkeys(c.index for c in listed if (c.index, c.value) not in known))[:4]
 
 
+def _advice(response: SearchResponse, question: str, index_results: bool) -> str:
+    if index_results:
+        return (
+            "If the answer is missing, read the snippet-only subject pages "
+            "together with evidence(urls=…)."
+        )
+    if sparse_listings(response, question):
+        return "If the fact is missing, try shorter searches together, including local wording."
+    return "Use scrape for a full result."
+
+
 def _frame(body: str, note: str) -> str:
     # Bind both delimiters to the exact content without using randomness or a clock.
     token = hashlib.blake2s(body.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
@@ -262,11 +273,8 @@ def render(
     items = sources(response, docs, limit)
     total = sum(s.words for s in items)
     read = receipt(response, docs)
-    advice = (
-        "If the fact is missing, try shorter searches together, including local wording."
-        if sparse_listings(response, question)
-        else "Use scrape for a full result."
-    ) + health(response)
+    indexes = lookup_pages(items, question)
+    advice = _advice(response, question, bool(indexes)) + health(response)
 
     def footer(omitted: int, words: int) -> str:
         return f"{read}\n{omitted} sources omitted · {words:,} page words omitted · {advice}"
@@ -276,17 +284,17 @@ def render(
         return footer(len(items), total)[: max(0, max_chars)]
     room = max_chars - overhead
 
-    ranked, weights = offers(items, question, limit)
+    ranked, weights = offers(items, question, limit, indexes)
 
     second = follow_up(question)
     leads, cited = linked_sources(docs, items, question, room // 9, compound=bool(second))
     if leads:
         room -= len(leads) + 2
-    followups = offers(items, second, limit)[0] if second else []
+    followups = offers(items, second, limit, indexes)[0] if second else []
 
     def select_passages(room: int, pinned: tuple[int, ...] = ()) -> _Pack:
         pack = _Pack(items, question, room)
-        for i in pinned:
+        for i in (*pinned, *lookup_snippets(ranked, items, indexes)):
             if pack.snippet(i, 0.0):
                 pack.pinned.add(i)
         if second:
