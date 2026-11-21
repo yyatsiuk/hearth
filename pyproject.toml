@@ -47,6 +47,7 @@ dependencies = [
     "websockets>=17.4,<18",
     "yt-dlp>=2026.10.26",
     "zstandard>=0.23",
+    "psutil>=7.2,<8",
 ]
 
 [project.urls]
@@ -68,6 +69,7 @@ dev = [
     "pytest-cov>=6.0",
     "reportlab>=4.2",
     "ruff>=0.8",
+    "types-psutil>=7.2.2.20261111",
     "types-pyyaml>=6.0",
 ]
 
