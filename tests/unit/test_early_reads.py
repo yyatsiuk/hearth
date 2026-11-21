@@ -3,7 +3,7 @@
 import asyncio
 import time
 
-from hearth.config import EvidenceSparesSettings
+from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.early_reads import EarlyReadSet
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList
@@ -127,6 +127,58 @@ async def test_a_result_not_read_above_a_page_begun_early_is_shown_unread() -> N
     pages = await reads.read()
     assert engine.started == [names[2]]
     assert words(pages) == ["timeout", "timeout", "timeout"]
+
+
+async def test_fast_reply_waits_for_first_rank_and_uses_available_plain_readings() -> None:
+    names = urls(4)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=None, plain_s=0.15),
+            names[1]: Script(render_s=None),
+            names[2]: Script(render_s=None, plain_s=0.01),
+            names[3]: Script(render_s=0.01),
+        }
+    )
+    loop = asyncio.get_running_loop()
+    reads = EarlyReadSet(
+        engine,
+        pages=4,
+        until=loop.time() + 2,
+        prefer_s=1.0,
+        most=4,
+        spares=NO_SPARES,
+        enough=EvidenceEnoughSettings(),
+    )
+    reads.order(names, deadline=loop.time() + 2, reply_after_s=0.05)
+    started = loop.time()
+    pages = await reads.read()
+    assert words(pages) == ["Plain", "timeout", "Plain", "Rendered"]
+    assert loop.time() - started < 0.8
+
+
+async def test_a_spare_in_hand_does_not_displace_a_requested_reading() -> None:
+    names = urls(5)
+    engine = Engine(
+        {
+            names[0]: Script(render_s=0.01),
+            names[1]: Script(render_s=None),
+            names[2]: Script(render_s=0.2),
+            names[3]: Script(render_s=0.01),
+            names[4]: Script(render_s=0.01),
+        }
+    )
+    loop = asyncio.get_running_loop()
+    reads = EarlyReadSet(
+        engine,
+        pages=4,
+        until=loop.time() + 2,
+        prefer_s=1,
+        most=4,
+        spares=EvidenceSparesSettings(after_s=0.02),
+        enough=EvidenceEnoughSettings(),
+    )
+    reads.order(names, deadline=loop.time() + 2, reply_after_s=0.05)
+    assert words(await reads.read()) == ["Rendered", "timeout", "Rendered", "Rendered", "Rendered"]
 
 
 def raw(*names: str) -> tuple[RawResult, ...]:

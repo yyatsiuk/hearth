@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 
-from hearth.config import EvidenceEarlySettings
+from hearth.config import Settings
 from hearth.daemon.evidence import (
     CHECK_AFTER_S,
     REPLY_S,
@@ -61,7 +61,7 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate, search: Searx
             # A search restricted to one site reads `pages` (evidence_client.enough).
             enough=None if body.options.site else settings.evidence_enough,
         )
-        work = asyncio.ensure_future(_answer(search, reads, body, settings.evidence_early))
+        work = asyncio.ensure_future(_answer(search, reads, body, settings))
         gone = asyncio.ensure_future(_disconnected(request))
         try:
             await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
@@ -99,8 +99,10 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate, search: Searx
 
 
 async def _answer(
-    search: SearxngClient, reads: EarlyReadSet, body: EvidenceRequest, early: EvidenceEarlySettings
+    search: SearxngClient, reads: EarlyReadSet, body: EvidenceRequest, settings: Settings
 ) -> _Answer:
+    early = settings.evidence_early
+
     def agree(lists: tuple[EngineList, ...]) -> None:
         for url in agreed(lists, top=early.top, engines=early.engines, site=body.options.site):
             reads.begin(url)
@@ -112,7 +114,11 @@ async def _answer(
         )
         searched = loop.time()
         urls = tuple(result.url for result in collapse(response.results)[:CANDIDATES])
-        reads.order(urls, deadline=searched + body.wait_s - REPLY_S)
+        reads.order(
+            urls,
+            deadline=searched + body.wait_s - REPLY_S,
+            reply_after_s=settings.evidence_reply.after_s,
+        )
         pages = await reads.read() if urls else ()
     finally:
         # A failed or abandoned search leaves no read begun early running.

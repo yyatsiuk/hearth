@@ -29,7 +29,8 @@ runs on your own Mac and needs no API keys.
   and the APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
 - **One call answers a question.** `evidence` searches, reads the first pages and returns
   the passages that bear on the question, each with its source and dates, inside a size you
-  set.
+  set. For a general search, Hearth can reply once it has three of the requested pages,
+  including the first, while slower pages are still loading.
 - **Long pages come in pieces that fit a context window.** A `scrape` reply holds 30,000
   characters by default and says where to continue. `outline` lists a page's sections with their token
   sizes, and `section` or `query` returns only the part that matters.

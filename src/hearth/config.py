@@ -182,6 +182,12 @@ class EvidenceEnoughSettings(TuningSection):
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
 
 
+class EvidenceReplySettings(TuningSection):
+    """Post-search grace for a general question with enough of its highest-ranked pages in hand."""
+
+    after_s: float = Field(default=0.6, ge=0, le=30)  # zero disables the shorter wait
+
+
 class EvidenceEarlySettings(TuningSection):
     """Reading while the search runs (`/v1/evidence`; docs/DESIGN.md section 10).
 
@@ -440,6 +446,7 @@ class Settings(BaseSettings):
     evidence_spares: EvidenceSparesSettings = EvidenceSparesSettings()
     evidence_enough: EvidenceEnoughSettings = EvidenceEnoughSettings()
     evidence_early: EvidenceEarlySettings = EvidenceEarlySettings()
+    evidence_reply: EvidenceReplySettings = EvidenceReplySettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     mcp: MCPSettings = MCPSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()

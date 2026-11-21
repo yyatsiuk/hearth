@@ -3680,6 +3680,14 @@ search's own time):
   deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
 - The preference window opens when the first read begins, so a plain reading of a page begun
   early can stand in as soon as the search ends.
+- For a general search, a second stopping condition takes effect `[evidence_reply] after_s`
+  after the final order arrives (default 0.6 s). The first-ranked page must have a usable
+  reading, and the highest `pages` ranks must supply the configured number of distinct
+  readings (three by default). A checked plain HTTP reading in hand can count. The reply
+  includes all available readings, including spares, and cancels the outstanding work.
+  Zero disables this condition. Site-restricted queries, caller-named pages, configurations
+  requiring more than three readings or protecting more than two ranks, and an unlimited
+  wait for protected ranks (`later_kept_s = 0`) keep their original stopping conditions.
 - A search served from the cache, or one whose engines never agree, begins nothing early. A
   failed search, a caller that goes away, or an order that leaves a page out ends its read at
   once; nothing of the call runs on after the reply, as before.
@@ -3690,6 +3698,14 @@ search's own time):
   `/v1/evidence` and `/v1/search` and `/v1/evidence-read` are unchanged for it; this
   release's client meeting a daemon without the endpoint gets 404 and searches, then reads,
   as before (`evidence_client.search_and_read`).
+
+On 80 public questions (2026-11-20), replaying the same engine arrivals and rereading the
+public pages, the 0.6 s grace with the first rank and three primary readings took the
+median from 2.58 s to 2.10 s and p90 from 4.14 s to 4.04 s. All 65 gold strings visible in
+the original passages and snippets were retained. A second run of the original code took
+2.37 s at the median and 4.06 s at p90. On that second capture, returning with the first
+rank and only one other reading lost an answer whose source arrived 0.85 s after search.
+A fixed 0.6 s deadline also lost answers. These times include the 4,000-character reply.
 
 *Measured live* (2026-11-19 evening, after another job released the engines): 60 SimpleQA
 questions no hearth work had used (offset 800 in `rival_eval.py`'s hashed order), each asked
