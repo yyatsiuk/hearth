@@ -6,7 +6,7 @@ import sqlite3
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.install import installation_state, stage_path
-from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPages
+from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.updates import UNCONFIRMED, unconfirmed
 from hearth.daemon.paths import paths
 
@@ -33,8 +33,7 @@ def configured_origins(settings: Settings) -> tuple[str, ...]:
             {
                 *settings.connected_browser.login_fallback_origins,
                 *settings.connected_check_fallback.origins,
-                *(rule.origin for rule in settings.connected_read_limits),
-                *(rule.origin for rule in settings.connected_product_pages),
+                *(rule.origin for rule in settings.connected_limits),
             }
         )
     )
@@ -47,7 +46,7 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     login = settings.connected_browser.login_fallback_origins
     check = settings.connected_check_fallback.origins
     grants = state["origins"]
-    limits = (*settings.connected_product_pages, *settings.connected_read_limits)
+    limits = settings.connected_limits
     origins = sorted(
         set(configured_origins(settings)).union(
             grants if isinstance(grants, tuple) and connected else ()
@@ -64,8 +63,8 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
         rule = "any path"
         remaining: str | int = "unlimited" if origin in login else 0
         if entry is not None:
-            if isinstance(entry, ConnectedProductPages):
-                rule = f"{entry.layout} product pages"
+            if isinstance(entry, ProductPages):
+                rule = f"{entry.layout_name} product pages"
             elif entry.path_prefixes:
                 rule = "prefixes " + ", ".join(entry.path_prefixes)
             remaining = (

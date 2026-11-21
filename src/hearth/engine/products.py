@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.engine.content import plain
-from hearth.engine.product_data import Item, ProductData, objects, product_data, scalar
+from hearth.engine.product_data import Item, ProductData, elements, objects, product_data, scalar
 from hearth.engine.product_price import different, money, visible_price
 from hearth.engine.recovery import wayback
 from hearth.engine.snapshot import PageSnapshot, text_content
@@ -190,10 +190,18 @@ def _facts(data: ProductData) -> tuple[dict[str, str], tuple[Offer, ...], list[s
     return fields, offers, sources
 
 
-def product_reading(snapshot: PageSnapshot) -> Reading | None:
+def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> Reading | None:
     data = product_data(snapshot)
     if data is None:
-        return None
+        if not known_product:
+            return None
+        heading = next((n for n in elements(snapshot.root) if n.tag == "h1" and n.rect), None)
+        name = text_content(heading) if heading else snapshot.title
+        data = ProductData(
+            (("page heading" if heading else "page title", {"name": name}),),
+            {},
+            (heading,) if heading else (),
+        )
     capture = wayback.snapshot_of(snapshot.final_url)
     as_of = f" (as of {capture.captured.date().isoformat()})" if capture else ""
     fields, offers, sources = _facts(data)
@@ -218,6 +226,8 @@ def product_reading(snapshot: PageSnapshot) -> Reading | None:
         warnings = ("product_price_mismatch",)
     elif not prices:
         warnings = ("product_price_missing",)
+        if known_product:
+            lines.append("- **Price** No identifiable price on this page.")
     for offer in offers[:_MAX_OFFERS]:
         parts = []
         for key, value in offer.fields():
