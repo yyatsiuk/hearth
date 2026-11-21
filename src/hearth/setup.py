@@ -124,7 +124,8 @@ def run_setup(*, dry_run: bool, quick: bool, emit: Callable[[str], None]) -> int
         raise ValueError("Run hearth on macOS or try the experimental Linux installation.")
     if sys.platform == "linux":
         emit(
-            "Linux is experimental: headless Chromium and optional Docker search. "
+            "Linux uses sandboxed headless Chromium (Debian 13 arm64 and amd64 setup tested). "
+            "Minimal Debian needs procps and libatomic1. "
             "Hidden Chrome, scanned-PDF OCR and hearth unlock require macOS."
         )
     doctor = "hearth doctor --quick" if quick else "hearth doctor"

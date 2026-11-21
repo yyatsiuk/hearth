@@ -14,3 +14,7 @@ export function permissionFor(origin) {
   const url = new URL(origin);
   return {origins: [url.protocol + '//' + url.hostname + '/*']};
 }
+
+export function permissionsFor(origins) {
+  return {origins: [...new Set(origins.map(origin => permissionFor(origin).origins[0]))]};
+}

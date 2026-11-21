@@ -1,16 +1,17 @@
 [project]
 name = "hearth"
 version = "0.1.0"
-description = "A local web reader for coding agents: scrape, search, map and crawl."
+description = "A local web reader and search tool for coding and research agents: scrape, search, map and crawl."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
 authors = [{ name = "Yaroslav Yatsiuk" }]
-keywords = ["mcp", "coding-agents", "web-reader", "markdown", "web-search", "crawler", "pdf"]
+keywords = ["mcp", "ai-agents", "coding-agents", "research", "web-reader", "markdown", "web-search", "crawler", "pdf"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3 :: Only",
@@ -47,6 +48,7 @@ dependencies = [
     "websockets>=17.4,<18",
     "yt-dlp>=2026.10.26",
     "zstandard>=0.23",
+    "psutil>=7.2,<8",
 ]
 
 [project.urls]
@@ -68,6 +70,7 @@ dev = [
     "pytest-cov>=6.0",
     "reportlab>=4.2",
     "ruff>=0.8",
+    "types-psutil>=7.2.2.20261111",
     "types-pyyaml>=6.0",
 ]
 
