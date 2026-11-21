@@ -4,7 +4,7 @@
 
 <h1 align="center">hearth</h1>
 
-<p align="center">A local web reader and search tool for coding agents.</p>
+<p align="center">A local web reader and search tool for coding and research agents.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -21,8 +21,9 @@
   <a href="docs/README.md">Docs</a>
 </p>
 
-hearth gives Claude Code, Codex, Cursor or any MCP client clean Markdown from the web. It
-runs on your own Mac and needs no API keys.
+hearth gives an AI agent clean Markdown from the web, whether the agent writes code or
+researches a question. It works with Claude Code, Codex, Cursor, Claude Desktop or any MCP
+client, runs on your own Mac and needs no API keys.
 
 - **It reads more than web pages.** Pages rendered in real Chrome, PDFs (scanned ones
   too), Word, PowerPoint and Excel files, arXiv papers with their math, video transcripts,
@@ -135,6 +136,25 @@ tool_timeout_sec = 150
 
 </details>
 
+## Coding and research
+
+The same tools serve an agent that writes code and an agent that researches a topic. These
+are the ones each kind of work leans on.
+
+| Work | What the agent uses |
+|---|---|
+| Looking up an API while coding | `library_search` over documentation mirrored as local files (`library_sync` mirrors the docs of a project's dependencies at their locked versions), then `scrape` with `section` or `query` for one part of a long page. |
+| Upgrading a dependency | `changes` lists the releases since a date with the project's own release notes. |
+| Reading code and its discussion | GitHub repositories, files, issues and pull requests, PyPI and npm pages, Stack Exchange questions with answers by score. |
+| Answering a factual question | `evidence` searches, reads the first results and returns the passages that bear on the question, each with its source and dates. |
+| Surveying a topic | `batch_search` runs up to ten searches at once, `search` with `deep` reads the first results and moves unreadable pages down, and `batch_scrape` asks one question of several pages. |
+| Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), and Word, PowerPoint and Excel files. |
+| Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |
+| Keeping the sources | `save_to`, `batch_scrape` to a folder and `crawl` write Markdown files the agent can search and cite later. |
+
+hearth supplies the text, its source and its dates. Choosing which sources to trust and
+writing the answer stay with the agent.
+
 ## What it reads
 
 | Input | What the agent gets |
@@ -188,6 +208,7 @@ The CLI talks to the same daemon and takes the same options.
 hearth scrape https://docs.python.org/3/library/asyncio-task.html --section 'Task groups'
 hearth outline https://raft.github.io/raft.pdf
 hearth evidence 'What is the latest stable version of pydantic?'
+hearth scrape https://arxiv.org/abs/1706.03762 --query 'How many attention heads does the base model use?'
 hearth search 'postgres advisory lock vs select for update' --deep
 hearth changes pypi:fastapi --since 2025-06-01
 hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
@@ -330,21 +351,21 @@ lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-
 the details.
 
 To enable a signed-in read after a visitor check, list the shop in
-`[connected_check_fallback] origins` and give it a matching `[[connected_product_pages]]`
-or `[[connected_read_limits]]` entry. With the site granted in the
+`[connected_check_fallback] origins` and give it a matching `[[connected_shops]]`, legacy
+`[[connected_product_pages]]` or literal `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
 and your profile connected, an ordinary scrape can then read the page once more through
 your own Chrome. That read
 comes right after the public read, before browser recovery, an archived copy or paid
 recovery, loads the page as you, and opens one background tab. Real shop pages can hold
 the tab for seconds. If Hearth restarts, a connected profile resumes within its existing
-idle limit. A listed shop without either entry stays
+idle limit. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
-For explicit Amazon and Walmart product links, a shop rule opens the bare product ID
-URL. Run `hearth browser install`, load the extension in your profile and click **Allow**
-beside your shop. Set `[connected_startup] enabled = true` to connect at Chrome startup,
+For a catalog shop, explicit and automatic reads open its bare product link. Run
+`hearth browser install`, load the extension in your profile and choose **Allow** beside
+one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
 or click **Connect** for a session. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 

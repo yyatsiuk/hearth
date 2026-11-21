@@ -129,7 +129,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   const status = () => popup.evaluate("chrome.runtime.sendMessage({type:'status'})");
   const tabs = () => popup.evaluate("chrome.tabs.query({}).then(tabs=>tabs.map(({id,active})=>({id,active})))");
   async function allowChromeHost(site) {
-    assert.equal(site.hostname, '127.0.0.1');
+    assert(['127.0.0.1', '127.0.0.2', 'localhost'].includes(site.hostname));
     const settings = await target('chrome://extensions/');
     try {
       await settings.evaluate(`new Promise((r,j)=>chrome.developerPrivate.addHostPermission(
@@ -150,8 +150,8 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         document.querySelector('#origin').value = ${JSON.stringify(origin.origin)};
         document.querySelector('#grant').click();
       `);
-      await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigin').then(
-        s => s.pendingOrigin === ${JSON.stringify(origin.origin)})`), 'worker to note the requested site');
+      await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigins').then(
+        s => s.pendingOrigins?.includes(${JSON.stringify(origin.origin)}))`), 'worker to note the requested site');
     } finally { await closeTarget(transient); }
     assert.deepEqual((await popup.evaluate(`chrome.storage.local.get('origins')`)).origins ?? [], []);
     // The approval arrives with that popup gone. The native button cannot be driven, so the
@@ -167,6 +167,34 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     return current;
   }
 
+  async function lostBatchPopup() {
+    const sites = ['http://127.0.0.2:18081', 'http://localhost:18082'];
+    const patterns = sites.map(site => new URL(site).protocol + '//' + new URL(site).hostname + '/*');
+    const transient = await target(popupUrl);
+    try {
+      await waitFor(() => transient.evaluate("document.querySelectorAll('#suggestions li').length === 2"), 'two configured sites');
+      const calls = await transient.evaluate(`
+        const requests = [];
+        chrome.permissions.request = spec => { requests.push(spec); return new Promise(() => {}); };
+        document.querySelector('#allow-all').click();
+        requests
+      `);
+      assert.deepEqual(calls, [{origins: patterns}]);
+      await waitFor(() => popup.evaluate(`chrome.storage.local.get('pendingOrigins').then(
+        s => s.pendingOrigins?.length === 2)`), 'both exact origins journaled');
+    } finally { await closeTarget(transient); }
+    // A status refresh between popup closure and Chrome approval must preserve the request.
+    assert.deepEqual((await status()).origins, [origin.origin]);
+    for (const site of sites) await allowChromeHost(new URL(site));
+    assert(await popup.evaluate(`chrome.permissions.request(${JSON.stringify({origins: patterns})})`));
+    await waitFor(() => popup.evaluate("chrome.storage.local.get('origins').then(s => s.origins?.length === 3)"), 'both new grants saved by worker');
+    assert.deepEqual((await status()).origins.sort(), [origin.origin, ...sites].sort());
+    for (const site of sites) {
+      await popup.evaluate(`chrome.runtime.sendMessage({type:'revoke',origin:${JSON.stringify(site)}})`);
+    }
+    assert.deepEqual((await status()).origins, [origin.origin]);
+    return true;
+  }
   async function grant(value) {
     const site = new URL(value ?? origin.origin);
     await allowChromeHost(site);
@@ -212,6 +240,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     switch (request.cmd) {
       case 'grant': return grant(request.origin);
       case 'lostPopup': return lostPopup();
+      case 'lostBatchPopup': return lostBatchPopup();
       case 'allowSuggested': {
         const button = `Array.from(document.querySelectorAll('#suggestions button')).find(b =>
           b.getAttribute('aria-label') === ${JSON.stringify('Allow ' + origin.origin)})`;
