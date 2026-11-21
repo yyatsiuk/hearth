@@ -157,7 +157,12 @@ def shop_item(url: str, nodes: Sequence[Node]) -> tuple[str, dict[str, Any]] | N
         match = re.fullmatch(r"/ip/(?:[^/]+/)?(\d+)/?", parts.path)
         item = _walmart(nodes, url, match[1]) if match else None
         return ("Walmart page state", item) if item else None
-    if parts.hostname in {"www.amazon.com", "amazon.com"}:
+    if parts.hostname and parts.hostname.removeprefix("www.") in {
+        "amazon.com",
+        "amazon.co.uk",
+        "amazon.de",
+        "amazon.ca",
+    }:
         match = re.search(r"/dp/([A-Z0-9]{10})(?:/|$)", parts.path)
         item = _amazon(nodes, match[1]) if match else None
         return ("Amazon product page", item) if item else None

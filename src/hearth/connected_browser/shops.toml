@@ -1,0 +1,82 @@
+# Only these exact origins can select the rules. The bare path is also accepted as input.
+[amazon]
+hosts = ["www.amazon.com", "www.amazon.co.uk", "www.amazon.de", "www.amazon.ca"]
+[[amazon.routes]]
+bare = "/dp/{id}"
+aliases = ["/{slug}/dp/{id}", "/gp/product/{id}"]
+id = "[A-Z0-9]{10}"
+suffix = "/ref={tag}"
+selectors = ["th=0", "th=1", "psc=0", "psc=1"]
+
+[walmart]
+hosts = ["www.walmart.com"]
+[[walmart.routes]]
+bare = "/ip/{id}"
+aliases = ["/ip/{slug}/{id}"]
+id = "[0-9]{1,20}"
+selectors = ["classType=VARIANT"]
+
+[target]
+hosts = ["www.target.com"]
+[[target.routes]]
+bare = "/p/-/A-{id}"
+aliases = ["/p/{slug}/-/A-{id}"]
+id = "[0-9]{8}"
+
+[bestbuy]
+hosts = ["www.bestbuy.com"]
+[[bestbuy.routes]]
+bare = "/site/{slug}/{id}.p"
+id = "[0-9]{7,8}"
+selectors = ["skuId={id}"]
+[[bestbuy.routes]]
+bare = "/product/{slug}/{id}"
+aliases = ["/product/{slug}/{id}/sku/{sku}"]
+id = "J[A-Z0-9]{9}"
+
+[ebay]
+hosts = ["www.ebay.com"]
+[[ebay.routes]]
+bare = "/itm/{id}"
+id = "[0-9]{12}"
+
+[etsy]
+hosts = ["www.etsy.com"]
+[[etsy.routes]]
+bare = "/listing/{id}"
+aliases = ["/listing/{id}/{slug}"]
+id = "[0-9]{8,10}"
+
+[homedepot]
+hosts = ["www.homedepot.com"]
+[[homedepot.routes]]
+bare = "/p/{id}"
+aliases = ["/p/{slug}/{id}"]
+id = "[0-9]{9}"
+
+[costco]
+hosts = ["www.costco.com"]
+[[costco.routes]]
+bare = "/p/-/{slug}/{id}"
+aliases = ["/{slug}.product.{id}.html"]
+id = "[0-9]{9}"
+
+[newegg]
+hosts = ["www.newegg.com"]
+[[newegg.routes]]
+bare = "/p/{id}"
+aliases = ["/{slug}/p/{id}"]
+id = "N82E[0-9]{11}|[A-Z0-9]{3}-[A-Z0-9]{4}-[A-Z0-9]{5}"
+
+[aliexpress]
+hosts = ["www.aliexpress.com"]
+[[aliexpress.routes]]
+bare = "/item/{id}.html"
+id = "[0-9]{11,16}"
+
+[aliexpress_us]
+hosts = ["www.aliexpress.us"]
+[[aliexpress_us.routes]]
+bare = "/item/{id}.html"
+id = "[0-9]{11,16}"
+selectors = ["gatewayAdapt=glo2usa4itemAdapt"]
