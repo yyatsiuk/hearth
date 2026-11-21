@@ -2773,6 +2773,16 @@ GitHub releases, never from third-party changelog sites.
 
 ## 9. Daemon
 
+On shutdown the daemon records its browser identities before closing the engine and
+checks again before releasing its socket. The hidden browser already marks its profile
+with the owner PID. Playwright chooses its own headless profile inside a daemon-specific
+temporary directory with the same marker. Shutdown verifies the executable, profile and
+process identity before sending a signal. A stop caller holds the old daemon's shutdown
+receipt through socket replacement. A daemon predating receipts uses the existing socket
+protocol. Doctor uses the same profile information to
+report abandoned instances. The pytest guard also checks the specific directories created
+by its session and runs in a separate process so it survives the runner being killed.
+
 - `hearthd` serves FastAPI over `~/.hearth/run/hearthd-<hash8>.sock` (mode 0600). A home too
   deep for a Unix socket path keeps only the socket in a user-owned `/tmp/hearth-<uid>/`.
 - A client that cannot connect takes a lock file, starts the daemon detached, and waits
@@ -3791,9 +3801,10 @@ of the engine settings is a service label: Compose recreates the container when 
 bind-mounted settings change, including on a retry after an interrupted upgrade.
 Setup checks Chrome before provisioning search, waits for container health and runs doctor.
 Without Docker or Compose it checks the reader and reports the missing local search service.
-Agent registration is a command printed for the person to run. Linux setup is experimental:
-the browser is headless. Scanned-PDF OCR and the interactive `hearth unlock` window require
-macOS. macOS is the tested installation path.
+Agent registration is a command printed for the person to run. Debian 13 arm64 and
+emulated amd64 passed reader-only setup with sandboxed headless Chromium. Scanned-PDF
+OCR, hidden windows and interactive unlock require macOS. The live comparison and Linux
+fixture failures are recorded in the [platform measurements](evals/linux-2026-11-20.md).
 The daemon socket remains scoped to the package directory, and the running build is checked
 against the installed Python files before a client reuses it.
 

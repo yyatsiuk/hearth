@@ -18,6 +18,30 @@ Use `hearth setup --dry-run` to see the files and commands. Use `hearth setup --
 check the search service without querying upstream engines. See the
 [requirements and troubleshooting](../README.md#requirements).
 
+### Linux setup
+
+On minimal Debian 13, install Git, uv and these system packages. Run Playwright from
+hearth's installed tool environment so the Chromium revision matches the Python package.
+
+```sh
+sudo apt-get install procps libatomic1
+"$(uv tool dir)/hearth/bin/python" -m playwright install --with-deps chromium
+hearth setup
+```
+
+Run hearth and the browser download as a regular user. Playwright can request administrator
+access for the system packages. In a container, Chromium also needs a working sandbox.
+The Debian test used a non-root user, 1 GiB of shared memory and Playwright's published
+Docker seccomp profile. The default Docker profile on the test host gave `No usable sandbox`.
+[Playwright container setup](https://playwright.dev/python/docs/docker)
+
+Without Docker in the reader environment, setup checks a real page and reports search
+as unavailable. For a sibling SearXNG on the same private container network, set
+`HEARTH_SEARCH__SEARXNG_URL=http://searxng:8080` to its service address. On Debian arm64
+the extension loaded in a disposable Chromium profile and connected to the daemon.
+Hidden-window mode, scanned-PDF OCR and the interactive unlock window require macOS.
+[Platform measurements](evals/linux-2026-11-20.md)
+
 ## Read
 
 ```bash

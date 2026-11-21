@@ -69,7 +69,7 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
 
 - Git and [uv](https://docs.astral.sh/uv/), with uv's tool bin directory on your `PATH`. The repository is private today. The command needs GitHub read access until the repository is public.
 - **macOS** is the supported platform. Install Google Chrome. Docker with Compose (for example, Docker Desktop) is optional and provides web search.
-- **Linux** is experimental and has not been tested end to end. The reader uses headless Chromium. If it is missing, setup prints the Playwright install command for hearth's own Python environment. Docker Engine with Compose provides the same search service. Hidden Chrome, scanned-PDF OCR and the `hearth unlock` window require macOS. Windows is unsupported.
+- **Linux.** On Debian 13, both arm64 and emulated amd64 installed from a wheel and from Git and passed reader-only setup with sandboxed headless Chromium. The arm64 reader also exercised live extraction, search and crawling. Hidden-window Chrome, scanned-PDF OCR and the `hearth unlock` window require macOS. Windows is unsupported. [Linux measurements](docs/evals/linux-2026-11-20.md)
 
 ## Troubleshooting
 
@@ -92,6 +92,8 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
   copy up, hearth sends the page's URL to the archive;
   [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
   and how to turn that off.
+- **Chromium on minimal Debian.** Install `procps` and `libatomic1`, then run `"$(uv tool dir)/hearth/bin/python" -m playwright install --with-deps chromium` as the reader user. System package installation needs administrator access. [Linux setup](docs/USAGE.md#linux-setup)
+- **A hearth Chrome is still running.** `hearth doctor --quick` lists identified abandoned browser PIDs and their stop command.
 - **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
 - **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
   daemon.
@@ -282,7 +284,7 @@ uv run python evals/tools/search_eval.py --backend hearth
   403 check. `--no-browser-recovery` (MCP `browser_recovery=false`) turns the retry off
   for one read, and `[browser_recovery] enabled = false` turns it off for the install.
   [Study results](docs/evals/browser-recovery-2026-11-20.md)
-- **Platform support.** macOS is supported and Linux is experimental. See the [requirements](#requirements).
+- **Platform support.** Debian arm64 matched all 118 expected passages in a 15-case Mac comparison. Its browser suite still had 33 failures on the measured revision, including recovery Chrome PID lookup when Linux truncated the process listing. The amd64 measurement covered installation and the setup canary. [Results and limitations](docs/evals/linux-2026-11-20.md)
 
 ## How it works
 
