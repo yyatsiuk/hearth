@@ -21,14 +21,20 @@ from tests.support import connected_settle, connected_update
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
+from hearth.config import Settings
+from hearth.connected_browser import catalog
 from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install
+from hearth.connected_browser.protocol import Authorize, Capture, Hello
+from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, stop_daemon
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.browser import ChromeManager
+from hearth.engine.snapshot import STYLES
 from hearth.models import Document, ScrapeOptions
+from hearth.policy import PolicyGate
 
 pytestmark = pytest.mark.browser
 
@@ -90,6 +96,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Set-Cookie", "hearth_fixture=; Max-Age=0; Path=/")
             body = b"<title>Signed out</title>Done"
+        elif path == "/s":
+            self.hits.append("search " + self.path)
+            self.send_response(200)
+            body = b"""<title>Search results</title><main><h1>Lamps</h1>
+                <div data-component-type="s-search-result"><a href="/dp/B000000003?tracking=x">
+                <h2>Desk lamp</h2></a><span class="a-price">
+                <span class="a-offscreen" style="opacity:0">$12.50</span>
+                <span>$</span><span>12</span><span>50</span></span>
+                <span data-cy="delivery-block">Tomorrow</span>
+                <aside class="similar-items">
+                <span data-cy="delivery-block">Other date</span></aside>
+                <input value="private fixture"></div></main>"""
         elif path == "/dp/B0D1XD1ZV3":
             self.hits.append("product " + self.path)
             self.send_response(200)
@@ -684,3 +702,51 @@ async def test_full_restart_replaces_legacy_registration_before_the_first_read(
                 assert current["active"].endswith("/background.js") and not current.get("waiting")
         finally:
             await stop_daemon()
+
+
+async def test_catalog_search_navigation_and_chrome_capture(
+    signed_in_site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Exercise the reviewed grammar on loopback with the actual Chrome snapshot representation.
+    monkeypatch.setattr(catalog, "_origins", lambda: {signed_in_site: "amazon"})
+    bridge = ConnectedBrowser(PolicyGate(Settings(connected_shops=[{"origin": signed_in_site}])))
+    session = bridge.connect(Hello(version=1, connected=True, origins=(signed_in_site,)))
+    manager = ChromeManager()
+    url = signed_in_site + "/s?k=desk+lamp&page=2"
+    try:
+        async with manager.page() as page, asyncio.timeout(15):
+            pending = asyncio.create_task(
+                bridge.scrape(signed_in_site + "/s?page=2&k=desk%20lamp", ScrapeOptions())
+            )
+            command = await bridge.next_command(session)
+            assert command["url"] == url
+            for destination, allowed in ((signed_in_site + "/orders", False), (url, True)):
+                await bridge.event(
+                    session,
+                    Authorize(id=command["id"], request="nav", method="GET", url=destination),
+                )
+                assert (await bridge.next_command(session))["allowed"] is allowed
+            await page.goto(url)
+            cdp = await page.context.new_cdp_session(page)
+            snapshot = await cdp.send(
+                "DOMSnapshot.captureSnapshot", {"computedStyles": list(STYLES)}
+            )
+            await bridge.event(
+                session,
+                Capture(
+                    id=command["id"],
+                    url=url,
+                    final_url=page.url,
+                    snapshot=snapshot,
+                    http_status=200,
+                ),
+            )
+            doc = await pending
+            assert (
+                doc.markdown == f"- [Desk lamp]({signed_in_site}/dp/B000000003) · $12.50 · Tomorrow"
+            )
+            assert "private fixture" not in doc.model_dump_json()
+            assert "search /s?k=desk+lamp&page=2" in Handler.hits
+    finally:
+        await bridge.close()
+        await manager.close()

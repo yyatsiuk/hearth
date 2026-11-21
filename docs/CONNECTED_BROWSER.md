@@ -59,7 +59,7 @@ granting catalog sites. Older daemons ignore this table and apply their own gran
 |---|---|---|
 | `amazon.com`, `amazon.co.uk`, `amazon.de`, `amazon.ca` | `/[name/]dp/ASIN` or `/gp/product/ASIN` → `/dp/ASIN`. Drops trailing `/ref=tag` and `th` or `psc` equal to 0 or 1. | Orders, addresses, wishlist and cart |
 | `walmart.com` | `/ip/[name/]digits` → `/ip/digits`. Drops `classType=VARIANT`. | Lists, pharmacy and cart |
-| `target.com` | `/p/[name/]-/A-12345678` → `/p/-/A-12345678` | Search and registry |
+| `target.com` | `/p/[name/]-/A-12345678` → `/p/-/A-12345678` | Registry and cart |
 | `bestbuy.com` | `/site/name/SKU.p` drops a matching `skuId=SKU`. `/product/name/J…[/sku/SKU]` → `/product/name/J…`. Both retain the catalog name. | Reviews, questions, mismatched SKU |
 | `ebay.com` | `/itm/123456789012` | Search, catalog aggregation under `/p/`, purchase history |
 | `etsy.com` | `/listing/digits[/name]` → `/listing/digits` | Market and shop pages |
@@ -67,6 +67,25 @@ granting catalog sites. Older daemons ignore this table and apply their own gran
 | `costco.com` | `/p/-/name/123456789` or `/name.product.123456789.html` → `/p/-/name/123456789` | Grocery categories and names with escapes |
 | `newegg.com` | `/[name/]p/ID` → `/p/ID` for an `N82E` catalog ID or a 3-4-5 marketplace code | Search under `/p/pl` |
 | `aliexpress.com`, `aliexpress.us` | `/item/digits.html`. The US origin also drops the observed `gatewayAdapt=glo2usa4itemAdapt`. | Wholesale listings and cross-country redirects |
+
+An explicit connected search lets the shop use the profile’s existing delivery area or
+store selection for several items in one read. The following routes apply to
+`[[connected_shops]]`. The legacy `[[connected_product_pages]]` rule remains product-only.
+
+| Origin group | Search path | Required search key | Optional paging key |
+| --- | --- | --- | --- |
+| All four Amazon origins above | `/s` | `k` | `page` |
+| Walmart | `/search` | `q` | `page` |
+| Target | `/s` | `searchTerm` | — |
+
+For example, `hearth scrape 'https://www.walmart.com/search?q=desk+lamp&page=2' --browser connected`
+opens that single results page. The daemon validates the raw link, encodes the term once
+and sends the term followed by the optional positive page number. Unknown and duplicate
+keys are refused. A redirect or client-side navigation must still identify the same
+search. Product visits and automatic attempts cannot navigate into a search. A result
+contains up to ten distinct item cards with a canonical product link and any identifiable
+price and fulfilment text from that card. The reply reports omitted cards. Reading a
+search opens no product links.
 
 The daemon matches the raw path before normalization. The whole path must match. Escapes,
 dot segments, matrix parameters, fragments, duplicate selectors and unlisted query keys
@@ -87,6 +106,12 @@ The connected result starts with the identifiable product and offer fields. A pr
 the reader cannot identify is reported in the opening facts. The product parser can
 read Product/Offer JSON-LD and microdata. The body is extracted from the redacted
 document, and form fields and unrelated script contents stay out of the reply.
+On supported shop layouts the facts include the item's delivery and pickup wording,
+the page's stated location, and its rating and count. Separate membership or shipping
+options retain their qualifiers. A short buy-box promise such as “Tomorrow” stands alone
+even when a nearby recommendation shows a cutoff. Location comes from the displayed
+page and is never supplied by Hearth as a request parameter. Connected replies bypass
+the cache.
 
 A product rule grants no automatic reads by itself. The existing fallback lists and
 hourly allowance apply independently. The connection lapses after

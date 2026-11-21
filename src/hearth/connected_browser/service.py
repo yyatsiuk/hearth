@@ -12,7 +12,8 @@ from uuid import uuid4
 
 from hearth.config import hearth_home
 from hearth.connected_browser import lease, quota
-from hearth.connected_browser.limits import ProductPages
+from hearth.connected_browser.catalog import product_target, search_target
+from hearth.connected_browser.limits import ConnectedShop, ProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
@@ -210,10 +211,21 @@ class ConnectedBrowser:
             )
         return origin in config.connected_browser.login_fallback_origins
 
+    def _shop_navigation(self, read: _Read, url: str) -> bool:
+        entry = self.gate.settings.connected_limit(normalize_origin(read.url))
+        if not isinstance(entry, ConnectedShop):
+            return True
+        listing = search_target(entry.origin, entry.layout_name, read.url)
+        if listing is None:
+            return product_target(entry.origin, entry.layout_name, url) is not None
+        # Only this explicit search, including at navigation and final SPA capture.
+        return not read.automatic and search_target(entry.origin, entry.layout_name, url) == listing
+
     def _permitted_origin(self, read: _Read, url: str) -> bool:
         return (
             self._granted(url)
             and self._path_allowed(read.url, url)
+            and self._shop_navigation(read, url)
             and (
                 not read.automatic
                 or (
@@ -335,11 +347,12 @@ class ConnectedBrowser:
             normalized = normalize_connected_url(url)
             entry = self.gate.settings.connected_limit(normalize_origin(normalized))
             if isinstance(entry, ProductPages):
-                # A product link is reduced to its bare form before a tab opens, for an
-                # explicit and an automatic read alike: whatever the link carried, the
-                # only address requested is the product page.
+                # Match caller-supplied bytes before Chrome normalizes the URL. Dispatch
+                # only the catalog's rebuilt product link or explicit search.
                 target = entry.target(url)
-                if target is None:
+                if target is None or (
+                    automatic and not product_target(entry.origin, entry.layout_name, url)
+                ):
                     return _failure(url, "URL is outside the connected product rule", "blocked")
                 normalized = target
             url = normalized
@@ -428,11 +441,19 @@ class ConnectedBrowser:
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )
         self.gate.record_cooldown(capture.final_url, capture.headers.get("retry-after"))
-        product_page = isinstance(
-            self.gate.settings.connected_limit(normalize_origin(read.url)), ProductPages
+        entry = self.gate.settings.connected_limit(normalize_origin(read.url))
+        listing = (
+            entry.layout_name
+            if isinstance(entry, ConnectedShop)
+            and search_target(entry.origin, entry.layout_name, read.url)
+            else None
         )
         document = await asyncio.to_thread(
-            document_from_capture, capture, options, product_page=product_page
+            document_from_capture,
+            capture,
+            options,
+            product_page=isinstance(entry, ProductPages) and listing is None,
+            listing=listing,
         )
         # Extraction runs off-loop. A disconnect or grant removal can happen meanwhile.
         if (

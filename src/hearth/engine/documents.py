@@ -2,7 +2,9 @@
 
 import re
 from dataclasses import replace
+from urllib.parse import urlsplit
 
+from hearth.connected_browser.catalog import public_shop, search_target
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
@@ -11,7 +13,8 @@ from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
-from hearth.engine.products import product_reading
+from hearth.engine.products import literal, product_reading
+from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
@@ -180,6 +183,16 @@ def from_snapshot(
 def with_product_facts(
     document: Document, snapshot: PageSnapshot, *, known_product: bool = False
 ) -> Document:
+    url = snapshot.final_url
+    if layout := public_shop(url):
+        parts = urlsplit(url)
+        if search_target(f"{parts.scheme}://{parts.netloc}", layout, url):
+            if place := location_line(snapshot.root, layout):
+                markdown = f"**Location** {literal(place)}\n\n" + document.markdown
+                return document.model_copy(
+                    update={"markdown": markdown, "stats": stats(markdown, document.links)}
+                )
+            return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
         return document
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")

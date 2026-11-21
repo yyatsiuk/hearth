@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from hearth.connected_browser.catalog import product_target, shop_layout
+from hearth.connected_browser.catalog import product_target, search_target, shop_layout
 
 CHECK_LIMIT_STEP = (
     "Add [[connected_read_limits]], [[connected_product_pages]] or [[connected_shops]] "
@@ -85,6 +85,9 @@ class ConnectedProductPages(ProductPages):
 
 
 class ConnectedShop(ProductPages):
+    def target(self, url: str) -> str | None:
+        return super().target(url) or search_target(self.origin, self.layout_name, url)
+
     @field_validator("origin")
     @classmethod
     def reviewed_shop(cls, value: str) -> str:

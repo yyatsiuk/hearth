@@ -8,12 +8,13 @@ import pytest
 from pydantic import ValidationError
 
 from hearth.config import Settings
+from hearth.connected_browser.after_check import listed_origin
 from hearth.connected_browser.protocol import Authorize, Capture, Hello
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import configured_origins
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
-from hearth.models import ScrapeOptions
+from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 
 # Indexed product paths, also probed with the public reader. Short slugs keep fixtures small.
@@ -216,3 +217,95 @@ def test_additional_indexed_routes(host: str, path: str, bare: str | None) -> No
     origin = "https://www." + host
     rule = Settings(connected_shops=[{"origin": origin}]).connected_shops[0]
     assert rule.target(origin + path) == (origin + bare if bare else None)
+
+
+@pytest.mark.parametrize(
+    ("shop", "link", "bare"),
+    [
+        *(
+            (f"amazon.{country}", "/s?page=2&k=desk%20lamp", "/s?k=desk+lamp&page=2")
+            for country in ("com", "co.uk", "de", "ca")
+        ),
+        ("walmart.com", "/search?page=2&q=desk%20lamp", "/search?q=desk+lamp&page=2"),
+        ("target.com", "/s?searchTerm=desk%20lamp", "/s?searchTerm=desk+lamp"),
+    ],
+)
+async def test_search_is_canonical_and_explicit_only(shop: str, link: str, bare: str) -> None:
+    origin = "https://www." + shop
+    settings = Settings(
+        connected_shops=[{"origin": origin}], connected_check_fallback={"origins": [origin]}
+    )
+    public = Document(
+        url=origin + bare,
+        final_url=origin + bare,
+        status="blocked",
+        block=BlockInfo(kind="waf_generic", evidence="Visitor check", suggestion="Stop"),
+        fetched_at=datetime.now(UTC),
+    )
+    assert not listed_origin(public.url, ScrapeOptions(), public, settings)
+    rule = settings.connected_shops[0]
+    assert rule.target(origin + link) == origin + bare
+    for suffix in (
+        "&redirect=/cart",
+        "&page=-1",
+        "&accountId=3",
+        "#/checkout",
+        "&" + link.split("?")[1],
+    ):
+        assert rule.target(origin + link + suffix) is None
+    browser = ConnectedBrowser(PolicyGate(settings))
+    browser.connect(Hello(version=1, connected=True, origins=(origin,)))
+    result = await browser.scrape(origin + link, ScrapeOptions(), automatic=True, after="check")
+    assert result.status == "blocked"
+
+
+@pytest.mark.parametrize(
+    ("shop", "search", "card", "product", "delivery"),
+    [
+        (
+            "amazon",
+            "/s?k=lamp",
+            'data-component-type="s-search-result"',
+            "/dp/B000000001",
+            'data-cy="delivery-block"',
+        ),
+        (
+            "walmart",
+            "/search?q=lamp",
+            'data-item-id="123"',
+            "/ip/123",
+            'data-automation-id="badgeTagComponent"',
+        ),
+        (
+            "target",
+            "/s?searchTerm=lamp",
+            'data-test="product-grid-card"',
+            "/p/-/A-12345678",
+            'data-test="fulfillment-cell"',
+        ),
+    ],
+)
+async def test_only_this_cards_safe_link_and_promise_reach_the_connected_reply(
+    shop: str, search: str, card: str, product: str, delivery: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    origin = f"https://www.{shop}.com"
+    url = origin + search
+    html = f"""<title>Search</title><main><h1>Results</h1><div {card}>
+        <a href="{product}?tracking=x"><h2>Desk lamp</h2></a>
+        <span data-test="product-price">$12</span>
+        <span {delivery}>Pickup tomorrow</span><aside class="related">
+        <b {delivery}>Wrong promise</b></aside></div><a href="/account">Account</a></main>"""
+    snap = layout_free_snapshot(RawResource(url, url, 200, {}, html.encode(), datetime.now(UTC)))
+    monkeypatch.setattr("hearth.connected_browser.reader.decode_snapshot", lambda *a, **k: snap)
+    settings = Settings(connected_shops=[{"origin": origin}])
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True, origins=(origin,)))
+    task = asyncio.create_task(browser.scrape(url, ScrapeOptions()))
+    command = await browser.next_command(session)
+    await browser.event(
+        session,
+        Capture(id=command["id"], url=url, final_url=url, snapshot={"documents": [{"nodes": {}}]}),
+    )
+    doc = await task
+    assert doc.markdown == f"- [Desk lamp]({origin}{product}) · $12 · Pickup tomorrow"
+    assert doc.links == (origin + product,) and not doc.cached

@@ -1,10 +1,11 @@
-"""Reviewed product document paths. Configuration can select only a packaged origin."""
+"""Reviewed product and search routes. Configuration selects a packaged origin."""
 
 import re
 import tomllib
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
@@ -42,10 +43,18 @@ class Route(BaseModel):
     suffix: str = ""
 
 
+class SearchRoute(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    path: str
+    term: str
+    page: str | None = None
+
+
 class Layout(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     hosts: tuple[str, ...]
     routes: tuple[Route, ...]
+    search: SearchRoute | None = None
 
 
 @dataclass(frozen=True)
@@ -111,3 +120,47 @@ def product_target(origin: str, layout: str, url: str) -> str | None:
         if target := rule.target(path.removesuffix("/"), query if sep else None):
             return origin + target
     return None
+
+
+def search_target(origin: str, layout: str, url: str) -> str | None:
+    rule = _layouts()[layout].search
+    if not rule or len(url) > 8192 or not url.startswith(origin + rule.path + "?") or "#" in url:
+        return None
+    query = url.partition("?")[2]
+    # Reject duplicate/unknown keys and malformed escapes before rebuilding the only URL sent.
+    if re.search(r"%(?![a-fA-F0-9]{2})", query):
+        return None
+    try:
+        pairs = parse_qsl(
+            query, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=2
+        )
+    except ValueError:
+        return None
+    fields = dict(pairs)
+    term = fields.get(rule.term, "")
+    if (
+        len(fields) != len(pairs)
+        or fields.keys() - {rule.term, rule.page}
+        or not term.strip()
+        or len(term) > 256
+        or not term.isprintable()
+    ):
+        return None
+    canonical = {rule.term: term}
+    if rule.page and rule.page in fields:
+        page = fields[rule.page]
+        if not re.fullmatch(r"[1-9][0-9]{0,3}", page):
+            return None
+        canonical[rule.page] = page
+    return origin + rule.path + "?" + urlencode(canonical)
+
+
+def public_shop(url: str) -> str | None:
+    # Catalog layout for local extraction only. Connected authorization requires an exact origin.
+    host = urlsplit(url).hostname or ""
+    return shop_layout("https://www." + host.removeprefix("www."))
+
+
+def public_product(url: str, layout: str) -> bool:
+    path = urlsplit(url).path.rstrip("/")
+    return any(rule.target(path, None) is not None for rule in _paths(layout))

@@ -192,6 +192,13 @@ def product_data(snapshot: PageSnapshot) -> ProductData | None:
     if tags.get("og:type", "").casefold() == "article" or any(
         schema_types(i.get("@type")) & _EDITORIAL for i in items
     ):
+        # Catalog item pages can also declare customer reviews. Only the independently
+        # identified primary shop item is eligible here; ignore embedded review offers.
+        if retail:
+            name = _name_key(retail[1].get("name"))
+            return ProductData(
+                (retail,), {}, tuple(n for n in headings if _name_key(text_content(n)) == name)
+            )
         return None
     graph = {key: i for i in items if isinstance(key := i.get("@id"), str) and len(i) > 1}
     data = ProductData((), graph, tuple(headings))
