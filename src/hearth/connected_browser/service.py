@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from hearth.config import hearth_home
 from hearth.connected_browser import lease, quota
-from hearth.connected_browser.limits import ConnectedProductPages
+from hearth.connected_browser.limits import ProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
 from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Event, Failure, Hello
 from hearth.connected_browser.reader import document_from_capture
@@ -188,14 +188,14 @@ class ConnectedBrowser:
 
     def _path_allowed(self, start: str, url: str) -> bool:
         settings = self.gate.settings
-        if not (settings.connected_read_limits or settings.connected_product_pages):
+        if not settings.connected_limits:
             return True
         origin = normalize_origin(url)
         source = settings.connected_limit(normalize_origin(start))
         if (
             source
             and origin != source.origin
-            and (isinstance(source, ConnectedProductPages) or source.path_prefixes)
+            and (isinstance(source, ProductPages) or source.path_prefixes)
         ):
             return False
         entry = settings.connected_limit(origin)
@@ -334,7 +334,7 @@ class ConnectedBrowser:
         try:
             normalized = normalize_connected_url(url)
             entry = self.gate.settings.connected_limit(normalize_origin(normalized))
-            if isinstance(entry, ConnectedProductPages):
+            if isinstance(entry, ProductPages):
                 # A product link is reduced to its bare form before a tab opens, for an
                 # explicit and an automatic read alike: whatever the link carried, the
                 # only address requested is the product page.
@@ -428,7 +428,12 @@ class ConnectedBrowser:
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )
         self.gate.record_cooldown(capture.final_url, capture.headers.get("retry-after"))
-        document = await asyncio.to_thread(document_from_capture, capture, options)
+        product_page = isinstance(
+            self.gate.settings.connected_limit(normalize_origin(read.url)), ProductPages
+        )
+        document = await asyncio.to_thread(
+            document_from_capture, capture, options, product_page=product_page
+        )
         # Extraction runs off-loop. A disconnect or grant removal can happen meanwhile.
         if (
             self._read is not read

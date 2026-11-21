@@ -349,21 +349,21 @@ lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-
 the details.
 
 To enable a signed-in read after a visitor check, list the shop in
-`[connected_check_fallback] origins` and give it a matching `[[connected_product_pages]]`
-or `[[connected_read_limits]]` entry. With the site granted in the
+`[connected_check_fallback] origins` and give it a matching `[[connected_shops]]`, legacy
+`[[connected_product_pages]]` or literal `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
 and your profile connected, an ordinary scrape can then read the page once more through
 your own Chrome. That read
 comes right after the public read, before browser recovery, an archived copy or paid
 recovery, loads the page as you, and opens one background tab. Real shop pages can hold
 the tab for seconds. If Hearth restarts, a connected profile resumes within its existing
-idle limit. A listed shop without either entry stays
+idle limit. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
-For explicit Amazon and Walmart product links, a shop rule opens the bare product ID
-URL. Run `hearth browser install`, load the extension in your profile and click **Allow**
-beside your shop. Set `[connected_startup] enabled = true` to connect at Chrome startup,
+For a catalog shop, explicit and automatic reads open its bare product link. Run
+`hearth browser install`, load the extension in your profile and choose **Allow** beside
+one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
 or click **Connect** for a session. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 

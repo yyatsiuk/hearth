@@ -79,7 +79,12 @@ origins = []                 # exact origins read through the profile after a vi
 # path_prefixes = ["/products"]
 # automatic_reads_per_hour = 30
 
-# Alternatively, recognize product links for an exact shop origin.
+# Select one built-in shop by its exact HTTPS origin.
+# [[connected_shops]]
+# origin = "https://www.target.com"
+# automatic_reads_per_hour = 30
+
+# Older configuration for the two original product layouts.
 # [[connected_product_pages]]
 # origin = "https://www.amazon.com"
 # layout = "amazon"             # amazon | walmart
@@ -594,7 +599,8 @@ mode 0600. `hearth stats --days 7` summarises them.
 MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
 When connected, the extension offers an **Allow** button for each distinct origin in
 `login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
-and `[[connected_product_pages]]`. The person chooses which origins to grant. The
+and the two product tables `[[connected_shops]]` and `[[connected_product_pages]]`.
+**Allow all configured sites** requests Chrome access to the remaining listed origins in one click. The
 profile checkbox **Connect when Chrome starts** and the install-wide
 `[connected_startup] enabled = true` each opt in to automatic connection on Chrome
 start or extension reload. Both default to off. For a pre-self-update extension, run
@@ -606,15 +612,16 @@ checkbox setting. Only an explicit connected read renews the deadline.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
-a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
+a matching path limit or product entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
 signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
-`[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
-Older processes ignore these tables. Set them in `config.toml` so the daemon and native
+`[[connected_shops]]`, `[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
+Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
 For shops,
-use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
+use `[[connected_shops]]` for an exact origin in the [shop catalog](CONNECTED_BROWSER.md#shop-catalog),
+`[[connected_product_pages]]` for an existing Amazon or Walmart layout, or
 `[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour

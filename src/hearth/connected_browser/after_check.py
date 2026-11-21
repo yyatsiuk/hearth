@@ -13,7 +13,7 @@ import logging
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ConnectedProductPages
+from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import setup_step
@@ -74,7 +74,7 @@ def listed_origin(
     # Public URL cleanup can strip tracking fields. Check the bytes the caller supplied, and
     # the address the check was served at, before treating a remembered public block as a
     # product request. The connected read then opens the reduced link (service.scrape).
-    if isinstance(entry, ConnectedProductPages) and not (
+    if isinstance(entry, ProductPages) and not (
         entry.permits(requested_url or url) and entry.permits(public.final_url)
     ):
         return ""

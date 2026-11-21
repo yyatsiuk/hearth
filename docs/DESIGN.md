@@ -994,8 +994,9 @@ HTML reader outside the public fetch ladder. MCP requires `connected_browser.all
 (default false). The person installs an extension, grants exact origins and connects
 one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
 or discovers a single standard Chrome data directory. With several candidates it asks
-the operator to choose one. The worker records the exact origin selected in the popup
-and owns the Chrome permission request. It reconciles that choice with Chrome's host
+the operator to choose one. The popup requests permissions directly in the click. One click can request one site
+or every remaining configured site. The worker journals the exact origins in that request
+and reconciles the entire group with Chrome's host
 permissions on permission changes, worker startup and popup open. The daemon can suggest
 configured sites over native messaging. Only a person can grant one. A profile-local
 checkbox or the separate install-wide `[connected_startup] enabled` setting connects on
@@ -1059,16 +1060,20 @@ attempt that never got through (2026-11-20). A profile that does not answer leav
 ladder as it is for an unlisted site. A
 connected reading is never cached; the public block is cached as before, so a repeat
 within its lifetime can use the profile. This step requires a matching
-`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one, the
+literal path limit or product rule. Without one, the
 public result and browser status name the tables to configure. The entry's path rule
 applies and attempts share its hourly ceiling with the login fallback. A check shown in the profile too, a missing connection and the
 ceiling each keep the public result with a warning and a next step.
 `connected_browser/after_check.py`; [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check).
 
-`[[connected_product_pages]]` binds one catalog URL layout and hourly allowance to an
-exact origin. The daemon recognizes the raw explicit link before URL normalization and
-opens a bare product ID path. It accepts only canonical product URLs on redirects, at
-capture, and on automatic retries. The table stays outside the client fingerprint.
+`[[connected_shops]]` selects a reviewed origin in `connected_browser/shops.toml`.
+Each route defines a bare document path, input spellings, an ID constraint and permitted
+selectors. The original `[[connected_product_pages]]` table retains its two layout names
+so already-running clients can still load settings. Both tables use the same matcher.
+The catalog is packaged with the reader and cached per process. After a data-only edit
+in a development checkout, restart its daemon to load the revised catalog. The daemon recognizes the raw explicit link before URL normalization and
+opens the bare product path. Redirects, captures and automatic retries must also be
+recognized product links of the original shop. The table stays outside the client fingerprint.
 `hearth browser status` reports the staged bridge, live connection and grants,
 idle deadline, configured rules and remaining rolling-hour allowance. Status reads the
 quota ledger without reserving an attempt. The doctor reports missing setup as a warning.

@@ -1,6 +1,7 @@
 """Build the public result from extraction values."""
 
 import re
+from dataclasses import replace
 
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
@@ -84,7 +85,11 @@ def _login_evidence(snapshot: PageSnapshot, nodes: tuple[Node, ...]) -> str | No
 
 
 def from_snapshot(
-    snapshot: PageSnapshot, options: ScrapeOptions, settle_ms: int | None = None
+    snapshot: PageSnapshot,
+    options: ScrapeOptions,
+    settle_ms: int | None = None,
+    *,
+    product_root: Node | None = None,
 ) -> Document:
     nodes = tuple(walk(snapshot.root))
     visible = " ".join(n.text for n in nodes if n.rect is not None)
@@ -153,11 +158,19 @@ def from_snapshot(
             warnings=warnings,
         ),
     )
-    return with_product_facts(document, snapshot) if document.ok else document
+    if not document.ok:
+        return document
+    if product_root is not None:
+        return with_product_facts(
+            document, replace(snapshot, root=product_root), known_product=True
+        )
+    return with_product_facts(document, snapshot)
 
 
-def with_product_facts(document: Document, snapshot: PageSnapshot) -> Document:
-    if (product := product_reading(snapshot)) is None:
+def with_product_facts(
+    document: Document, snapshot: PageSnapshot, *, known_product: bool = False
+) -> Document:
+    if (product := product_reading(snapshot, known_product=known_product)) is None:
         return document
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
     return document.model_copy(
