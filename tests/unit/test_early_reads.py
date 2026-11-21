@@ -5,6 +5,7 @@ import time
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.early_reads import EarlyReadSet
+from hearth.models import Document
 from hearth.search.agreement import agreed
 from hearth.search.fusion import EngineList
 from hearth.search.parsing import RawResult
@@ -198,3 +199,43 @@ def test_agreed_pages_are_in_the_first_places_of_enough_lists() -> None:
     )
     assert agreed(lists[:1], top=3, engines=2) == ()
     assert agreed(lists, top=3, engines=2, site="other.com") == ()
+
+
+async def test_labelled_value_shortcut_needs_independent_readings_and_no_contrary_listing() -> None:
+    class Weights(Engine):
+        async def _render(self, url: str, script: Script) -> Document:
+            doc = await super()._render(url, script)
+            kg = "120" if "rival" in url else "100"
+            return doc.model_copy(update={"markdown": f"Maximum weight: {kg} kg."})
+
+    for third, snippet, wait in (
+        ("agree.test", "", False),
+        ("rival.test", "", True),
+        ("a.first.test", "", True),
+        ("agree.test", "Maximum weight: 120 kg.", True),
+    ):
+        names = [
+            f"https://{h}/ferry" for h in ("first.test", "record.test", third, "first.test/other")
+        ]
+        engine = Weights(
+            {u: Script(render_s=0.16 if i == 1 else 0.01) for i, u in enumerate(names)}
+        )
+        loop = asyncio.get_running_loop()
+        reads = EarlyReadSet(
+            engine,
+            pages=4,
+            until=loop.time() + 1,
+            prefer_s=0.4,
+            most=4,
+            spares=NO_SPARES,
+            enough=EvidenceEnoughSettings(),
+        )
+        reads.order(
+            names,
+            deadline=loop.time() + 1,
+            reply_after_s=0.04,
+            question="What is the maximum weight of the ferry in kilograms?",
+            snippets=(snippet,),
+        )
+        result = await reads.read()
+        assert result[1].document is not None and result[1].document.ok == wait

@@ -3136,6 +3136,21 @@ A chosen paragraph that opens by referring back ("As a result", "However", "This
 a few more connectives) is offered with the paragraph before it in the same section; without
 room for both it is shown alone (Small replies, below).
 
+**Disagreement in evidence.** A short line inside the untrusted evidence names the
+competing values and points to their source numbers. For example, an album catalog may
+say March 8 while a discography says March 9. If the search listing states a competing
+date that the selected page passage omits, the client can include the attributed listing
+within the same character budget. The receipt still distinguishes snippets from page
+readings. A government publisher or a site explicitly named by domain is identified
+when available. For conflicting metric weights the line can also check a source's
+parenthesized pound-to-kilogram conversion.
+
+The matcher accepts explicit labels, units and full release dates. It looks for a
+capitalized place directly labelled with the requested administrative level. Aliases, different editions of a work, and nearby landmarks can make an apparent
+conflict ambiguous. Counts merge same-publisher hosts and matching ten-word
+passages around the value. Paraphrased syndication can escape that check, and the same
+wording at independent publishers can merge.
+
 **A version question is about one package** (`evidence_names.py`). On the answers eval of
 2026-11-19, "latest stable version of pydantic" at 1,200 characters quoted the PyPI page of
 `stable_pydantic` ("Latest version: 0.1.0"): its name holds the question's word "stable",
@@ -3774,6 +3789,12 @@ search's own time):
   reading, and the highest `pages` ranks must supply the configured number of distinct
   readings (three by default). A checked plain HTTP reading in hand can count. The reply
   includes all available readings, including spares, and cancels the outstanding work.
+  For an explicitly requested measurement and unit, a release date, or a named district,
+  county, province or subdivision, this shortcut also needs two distinct publishers
+  reporting the same labelled value. A contrary value in another completed read or in a
+  requested rank’s search snippet vetoes the shortcut. A plain offer whose text has yet
+  to arrive also waits. The ordinary protected-rank, spare and deadline rules still apply.
+  Other question formats use the reading-count rule.
   Zero disables this condition. Site-restricted queries, caller-named pages, configurations
   requiring more than three readings or protecting more than two ranks, and an unlimited
   wait for protected ranks (`later_kept_s = 0`) keep their original stopping conditions.

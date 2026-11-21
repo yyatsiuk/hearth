@@ -9,6 +9,7 @@ from functools import cached_property
 from hearth.document_output import _delimiters, _line
 from hearth.evidence_ranking import Offer, offers
 from hearth.evidence_sources import Source, health, receipt, sources
+from hearth.evidence_values import Citation, Target, citations, difference, target
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_history import History, previously_shown, remember
@@ -117,6 +118,7 @@ class _Pack:
         self.items = items
         self.question = question
         self.room = room
+        self.pinned: set[int] = set()
         self.views: dict[int, View] = {}
         self.body = ""
         self.seen: History = {}
@@ -174,7 +176,7 @@ class _Pack:
             pieces = tuple(sorted((*view.pieces, *fresh), key=lambda b: b.start))
             trial = View(
                 pieces,
-                "" if pieces else view.snippet,
+                view.snippet if not pieces or i in self.pinned else "",
                 also,
                 c.score if fresh and view.snippet else max(view.score, c.score),
             )
@@ -187,6 +189,27 @@ class _Pack:
                 remember(self.seen, visible, str(i))
                 return frozenset().union(*(c.hits[j] for j in indices)) if fresh else frozenset()
         return frozenset()
+
+    def cited(self, attr: Target) -> list[Citation]:
+        return [
+            claim
+            for i, view in sorted(self.views.items())
+            for claim in citations(attr, i, self.items[i].url, view.page[0] + "\n" + view.snippet)
+        ]
+
+    def missing_listings(self, attr: Target) -> tuple[int, ...]:
+        # A catalog's search excerpt can give a release date even when the read timed out
+        # or only its track list fit. Keep that attribution if another source differs.
+        visible = self.cited(attr)
+        listed = [
+            c
+            for i, item in enumerate(self.items)
+            for c in citations(attr, i, item.url, item.snippet)
+        ]
+        if not difference((*visible, *listed), self.question):
+            return ()
+        known = {(c.index, c.value) for c in visible}
+        return tuple(dict.fromkeys(c.index for c in listed if (c.index, c.value) not in known))[:4]
 
 
 def render(
@@ -223,14 +246,43 @@ def render(
     overhead = len(frame("", footer(len(items), total)))
     if max_chars < overhead:
         return footer(len(items), total)[: max(0, max_chars)]
-    pack = _Pack(items, question, max_chars - overhead)
+    room = max_chars - overhead
+
     ranked, weights = offers(items, question, limit)
-    choose(ranked, weights, pack.take, novelty=0.45)
-    # The selector may credit a shared paragraph to another source. This source
-    # can still supply its own relevant listing without repeating a read passage.
-    for c in ranked:
-        view = pack.views.get(c.source)
-        if c.snippet and view and view.also and not (view.pieces or view.snippet):
-            pack.snippet(c.source, c.score)
+
+    def select_passages(room: int, pinned: tuple[int, ...] = ()) -> _Pack:
+        pack = _Pack(items, question, room)
+        for i in pinned:
+            if pack.snippet(i, 0.0):
+                pack.pinned.add(i)
+        choose(ranked, weights, pack.take, novelty=0.45)
+        # The selector may credit a shared paragraph to another source. This source
+        # can still supply its own relevant listing without repeating a read passage.
+        for c in ranked:
+            view = pack.views.get(c.source)
+            if c.snippet and view and view.also and not (view.pieces or view.snippet):
+                pack.snippet(c.source, c.score)
+        return pack
+
+    pack = select_passages(room)
+    note = ""
+    if attr := target(question):
+        original = pack
+        pinned = pack.missing_listings(attr)
+        if pinned:
+            pack = select_passages(room, pinned)
+        note = difference(pack.cited(attr), question)
+        if note and len(pack.body) + len(note) + 2 > room:
+            smaller = select_passages(room - len(note) - 2, pinned)
+            shorter_note = difference(smaller.cited(attr), question)
+            if shorter_note and len(smaller.body) + len(shorter_note) + 2 <= room:
+                pack, note = smaller, shorter_note
+            else:
+                note = ""
+        if not note:
+            pack = original
     shown = sum(v.page[1] for v in pack.views.values())
-    return frame(pack.body, footer(len(items) - len(pack.views), total - shown))
+    return frame(
+        (note + "\n\n" if note else "") + pack.body,
+        footer(len(items) - len(pack.views), total - shown),
+    )

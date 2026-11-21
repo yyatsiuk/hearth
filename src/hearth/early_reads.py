@@ -16,6 +16,7 @@ import math
 from collections.abc import Sequence
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.evidence_values import Citation, Target, citations, independent, target
 from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
 from hearth.result_copies import page_key
@@ -55,6 +56,9 @@ class EarlyReadSet(ReadSet):
             and enough.later_kept_s > 0
             and self._spares.keep_first <= 2
         )
+        self._target: Target | None = None
+        self._listed: set[str] = set()
+        self._claims: dict[int, list[Citation]] = {}
         self._reply_at = math.inf
         self._early: dict[tuple[str, str, str], _Page] = {}
         self._window_open = self._ordered = False
@@ -73,12 +77,25 @@ class EarlyReadSet(ReadSet):
         self.begun += 1
         return True
 
-    def order(self, urls: Sequence[str], *, deadline: float, reply_after_s: float = 0) -> None:
+    def order(
+        self,
+        urls: Sequence[str],
+        *,
+        deadline: float,
+        reply_after_s: float = 0,
+        question: str = "",
+        snippets: Sequence[str] = (),
+    ) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
         self.deadline = deadline
         if self._allow_early_reply and reply_after_s:
             self._reply_at = self.clock() + reply_after_s
+            self._target = target(question)
+            if self._target:
+                self._listed = {
+                    v for text in snippets[: self._slots] for v in self._target.claims(text)
+                }
         self._open_window()
         self._prefer_until = min(self._prefer_until, deadline - NEED_MARGIN_S)
         self._set_order(urls)
@@ -98,9 +115,29 @@ class EarlyReadSet(ReadSet):
                 for page in self._pages[: self._slots]
                 if page.read or (page.running and page.offered is not None)
             ]
-            if ready and ready[0] == 0 and len(ready) >= self._need:
+            if ready and ready[0] == 0 and len(ready) >= self._need and self._corroborated():
                 return True
         return super()._enough(now)
+
+    def _corroborated(self) -> bool:
+        if self._target is None:
+            return True
+        for page in self._pages:
+            # A plain offer carries its URL only. Its text is available when the
+            # normal render-preference window closes, so it cannot certify agreement yet.
+            if page.running and page.offered is not None:
+                return False
+            if page.read and page.task is not None and page.index not in self._claims:
+                doc = page.task.result()
+                self._claims[page.index] = citations(
+                    self._target, page.index, doc.final_url, doc.markdown
+                )
+        groups = independent(c for claims in self._claims.values() for c in claims)
+        return (
+            len(groups) == 1
+            and self._listed <= groups.keys()
+            and len(next(iter(groups.values()))) >= 2
+        )
 
     def _wake(self, now: float) -> float:
         wake = super()._wake(now)
