@@ -173,13 +173,14 @@ writing the answer stay with the agent.
 
 ## Tools
 
-An agent connected over MCP gets fourteen tools. Each tool's description is written for
+An agent connected over MCP gets fifteen tools in the full set. Each tool's description is written for
 the agent and is the only documentation it sees. Page content in every result sits between
 delimiters that mark it as untrusted.
 
 | Tool | What it does |
 |---|---|
 | `scrape` | Reads one URL as Markdown. `query` returns the passages that match a question, `section` one section, `offset` the next part of a long read; `save_to` writes the whole document to a file; `screenshots` saves the page top and its figures as PNG files. |
+| `availability` | Reads dated KAYAK flight fares or Booking.com room offers for a city. Shows up to five offers with source and read time. One-way flights can require price agreement with Google Flights. |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
@@ -212,6 +213,7 @@ hearth evidence 'What is the latest stable version of pydantic?'
 hearth scrape https://arxiv.org/abs/1706.03762 --query 'How many attention heads does the base model use?'
 hearth search 'postgres advisory lock vs select for update' --deep
 hearth changes pypi:fastapi --since 2025-06-01
+hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
 hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
 hearth library add https://docs.python.org/3/library/asyncio.html
 hearth doctor
@@ -288,7 +290,11 @@ uv run python evals/tools/search_eval.py --backend hearth
 
 **Research tasks** (2026-11-20). On 64 questions requiring 89 facts from specified public sources, the calls together supplied every required fact on 24 questions before and 31 after. Deep search alone went from 11 to 23. Its median reply grew from 5,081 to 13,631 characters. All 48 known-item searches kept their original ranks. [Tasks, method and results by kind](evals/research/README.md).
 
+**Flight and hotel lookups** (2026-11-20). On 8 flight and 12 hotel searches, `availability` returned five priced offers every time, and all 100 rows shown matched the offer card they came from. A second site agreed on all five offers for 3 of the 8 flight searches and none of the 12 hotel searches: sites quote different fares, and Booking.com's cards did not say whether taxes were included while Trip.com's did. Each reply therefore names its one source and read time and labels tax treatment. [Lookups, sources and comparisons](docs/evals/availability-2026-11-20.md).
+
 ### Where hearth is worse
+
+- **Travel lookups.** `availability` reads one source per kind (KAYAK for flights, Booking.com for hotels), for one adult on flights and one room for one or two adults on hotels. Only one-way flights can be checked against a second site (`compare`). Trains, restaurant tables and event seats are not supported. When a site changes its page, the tool answers "No confirmed options" rather than guess.
 
 - **Research coverage.** The available calls left 33 of 64 questions short of at least one required fact. Evidence often misses the second primary source, many pages carry no publication date, and a large PDF can require an explicit page window. [Per-source results](evals/research/README.md).
 - **Speed.** In the 2026-11-17 comparison hearth's median read took 3.0 s, against 0.9 s
@@ -406,7 +412,7 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
 
 - `[[policy]]` host rules: deny a host or its API subdomain, slow a site down, limit
   concurrency, or forbid paid recovery for it.
-- `[mcp] tools = "small"` lists four tools instead of fourteen.
+- `[mcp] tools = "small"` lists four tools.
 - `[fallback.firecrawl]` turns on paid recovery of blocked pages through
   [Firecrawl](https://firecrawl.dev) with a monthly credit cap. It is off by default; CLI
   `--no-fallback` or MCP `fallback=false` refuses it for one call.

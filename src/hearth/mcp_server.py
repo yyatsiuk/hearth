@@ -14,6 +14,7 @@ from mcp.types import Tool as ListedTool
 from pydantic import Field, ValidationError
 
 from hearth import __version__
+from hearth.availability import Kind, Lookup, read_lookup, render_lookup
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -214,6 +215,38 @@ async def _call[T](
             return render(await fetch(client))
     except (DaemonUnavailable, ServiceError, ValidationError, ValueError, OSError) as exc:
         return f"Hearth could not complete this request: {_error_reason(exc)}"
+
+
+@server.tool(
+    description=(
+        "Read public flight fares (one adult, airport codes) or hotel stays (city, one room, "
+        "1 or 2 adults). ISO start, optional return or required checkout. Up to five USD offers. "
+        "compare=true requires Google agreement on one-way fares."
+    ),
+    structured_output=False,
+)
+@_output_errors
+async def availability(
+    kind: Kind,
+    destination: str,
+    start: date,
+    end: date | None = None,
+    origin: str | None = None,
+    adults: int = 1,
+    compare: bool = False,
+) -> str:
+    trip = Lookup(
+        kind=kind,
+        destination=destination,
+        start=start,
+        end=end,
+        origin=origin,
+        adults=adults,
+        compare=compare,
+    )
+    return await _call(
+        lambda client: read_lookup(client, trip, "mcp"), lambda docs: render_lookup(trip, *docs)
+    )
 
 
 @server.tool(
