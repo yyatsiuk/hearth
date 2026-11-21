@@ -1,0 +1,51 @@
+import httpx
+
+from hearth.config import SearchSettings
+from hearth.models import SearchOptions
+from hearth.search import SearxngClient
+from hearth.search.comparison import comparison_queries
+
+
+async def test_explicit_comparison_keeps_each_rows_first_source_and_search_restrictions() -> None:
+    question = "Compare the capacities of Red, Green and Blue using the annual report."
+    asked: list[str] = []
+
+    def backend(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        assert params["language"] == "en" and params["time_range"] == "year"
+        query = params["q"]
+        asked.append(query)
+        color = next((word for word in ("Red", "Green", "Blue") if word in query), "")
+        hits = [{"url": f"https://example.org/{color}/{i}", "title": color} for i in range(3)]
+        return httpx.Response(200, json={"results": hits})
+
+    client = SearxngClient(SearchSettings(min_interval_s=0), transport=httpx.MockTransport(backend))
+    try:
+        response = await client.search(
+            question,
+            SearchOptions(
+                engines="one",
+                site="example.org",
+                lang="en",
+                time_range="year",
+                max_results=3,
+            ),
+        )
+    finally:
+        await client.close()
+    assert len(asked) == 3
+    assert all(q.startswith("site:example.org ") and "annual report" in q for q in asked)
+    assert [r.url for r in response.results] == [
+        f"https://example.org/{c}/0" for c in ("Red", "Green", "Blue")
+    ]
+
+
+def test_row_queries_share_the_unit_and_leave_ambiguous_questions_whole() -> None:
+    assert comparison_queries("Compare the ages of North, South, and West in years.") == (
+        "the ages of North in years",
+        "the ages of South in years",
+        "the ages of West in years",
+    )
+    assert not comparison_queries("Compare the North, which closed in 1999, and the West.")
+    assert not comparison_queries("Compare the ages of North and South.")
+    assert not comparison_queries("Compare the costs of 1,000, 2,000 and 3,000 units.")

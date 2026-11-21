@@ -454,6 +454,11 @@ enabled engines in their category; set `cjk_engines` to send queries written in 
 Japanese or Korean script to a different set (for example the Chinese engines `quark` and
 `360search`, which are configured but off).
 
+An explicit three-item comparison sends each item's query through the same engine routing,
+pacing, site and date filters. With `deep=true`, `deep_results` and `deep_timeout_s` apply
+once to the combined list. A matching passage and an available publication date from
+those reads appear in the results.
+
 `batch_search` accepts 1–10 queries with shared options and returns results in input order.
 Single and batch calls share two search slots. After an idle period two searches can start
 together. One more start becomes available every `min_interval_s` seconds, up to two.

@@ -391,3 +391,34 @@ async def test_pages_read_to_order_a_search_are_marked_as_such() -> None:
     # Live only, and a glance: what the page shows once it is still, no scroll pass.
     assert seen == [("scrape", False, True), ("scrape", False, True)]
     assert copies_allowed.get() is True and glancing.get() is False  # the marks end with the reads
+
+
+async def test_deep_listing_keeps_engine_quote_and_adds_evidence_and_its_publication_date() -> None:
+    engine = ReadingEngine(
+        {
+            A: document(A, text="The lunar relay carries 37 tonnes of shielding.").model_copy(
+                update={"meta": {"published_time": "2023-04-05"}}
+            ),
+            B: document(B, "blocked", kind="http_403"),
+        }
+    )
+
+    def listings(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["q"] == "lunar relay shielding"
+        return httpx.Response(
+            200,
+            json={"results": [{"url": A, "content": "The engine's original quote."}, {"url": B}]},
+        )
+
+    client = SearxngClient(engine=engine, transport=httpx.MockTransport(listings))
+    try:
+        response = await client.search(
+            "lunar relay shielding", SearchOptions(engines="one", deep=True)
+        )
+    finally:
+        await client.close()
+    listing = next(r for r in response.results if r.url == A)
+    assert listing.snippet.startswith("The engine's original quote.\nPage passage: ")
+    assert "37 tonnes" in listing.snippet and listing.published == "2023-04-05"
+    blocked = next(r for r in response.results if r.url == B)
+    assert "Page passage:" not in blocked.snippet and blocked.published is None
