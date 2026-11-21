@@ -662,3 +662,58 @@
     pattern: specific stream type
     page: 79
   url: https://www.rfc-editor.org/rfc/rfc9000.pdf
+
+# Additional two-page checks, frozen after the implementation and before either arm ran them.
+- id: king-state-votes
+  kind: two-step
+  panel: follow-up
+  question: In which US state was Martin Luther King Jr. born, and how many electoral votes did the National Archives allocate that state for the 2024 presidential election?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/peace/1964/king/facts/
+    pattern: 'Atlanta, (?:Georgia|GA)'
+  - urls:
+    - https://www.archives.gov/electoral-college/allocation
+    pattern: 'Georgia\s*[-–:]\s*16 votes'
+
+- id: einstein-flag
+  kind: two-step
+  panel: follow-up
+  question: Which country does the Nobel Foundation list for Albert Einstein’s birthplace, and how does Article 22(2) of its current constitution give the flag colors in the original language?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/1921/einstein/facts/
+    pattern: 'Ulm, Germany'
+  - urls:
+    - https://www.gesetze-im-internet.de/gg/art_22.html
+    pattern: 'schwarz-rot-gold'
+
+- id: bert-architecture-bleu
+  kind: two-step
+  panel: follow-up
+  question: Which architecture did Devlin and colleagues base BERT’s encoder on, and what English-to-German BLEU score does the original architecture’s 2017 proceedings abstract give for its 165-million-parameter model?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/N19-1423.pdf
+    pattern: 'bidirectional Transformer encoder'
+  - urls:
+    - https://papers.nips.cc/paper/7181-attention-is-all-you-need
+    - https://papers.nips.cc/paper_files/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html
+    pattern: '27\.5 BLEU'
+
+- id: iris-modifications
+  kind: two-step
+  panel: follow-up
+  question: Which license does UCI assign to Fisher’s Iris dataset, and what does the English legal code require an adapter to retain about previous modifications when sharing the material?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://archive.ics.uci.edu/dataset/53/iris
+    pattern: 'CC BY 4\.0|Creative Commons Attribution 4\.0 International'
+  - urls:
+    - https://creativecommons.org/licenses/by/4.0/legalcode.en
+    - https://creativecommons.org/licenses/by/4.0/legalcode
+    pattern: 'retain an indication of any previous modifications'

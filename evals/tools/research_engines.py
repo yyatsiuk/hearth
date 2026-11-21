@@ -28,6 +28,9 @@ class Recorder:
         parts = urlsplit(path)
         engine = parse_qs(parts.query).get("engines", ["config"])[0]
         with self.guard:
+            if query := parse_qs(parts.query).get("q"):
+                with (self.directory / "calls.jsonl").open("a") as log:
+                    log.write(json.dumps(query[0]) + "\n")
             lock = self.locks.setdefault(engine, threading.Lock())
         # A timed-out caller can leave a request running. Serialize by engine through the
         # receipt of the reply, so another request cannot slip past the first 429.

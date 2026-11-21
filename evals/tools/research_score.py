@@ -24,6 +24,7 @@ class Source:
     dated: bool
     page: bool
     final_url: str = ""
+    passage: str = ""
 
 
 def same_page(url: str, urls: Iterable[str]) -> bool:
@@ -69,11 +70,16 @@ def sources(record: dict[str, Any]) -> list[Source]:
     if record["error"]:
         return []
     if tool == "search":
-        # Deep orders by the reads. The counted text here is the actual listing snippet.
-        return [
-            Source(r["url"], r["snippet"], bool(r["published"]), False)
-            for r in wire["/v1/search"]["results"]
-        ]
+        rankings = []
+        for item in wire["/v1/search"]["results"]:
+            text = item["snippet"]
+            split = re.search(r"(?:^|\n)Page passage: ", text)
+            page_ok = (item.get("page") or {}).get("status") == "ok"
+            passage = text[split.end() :] if split and page_ok else ""
+            rankings.append(
+                Source(item["url"], text, bool(item["published"]), False, passage=passage)
+            )
+        return rankings
     if tool == "scrape":
         d = wire["/v1/scrape"]
         head = reply.split("\nPassages for ", 1)[0]
@@ -171,8 +177,17 @@ def detail(
         "answer": bool(hits),
         "answer_anywhere": any(matches(fact, s.text) for s in shown),
         "dated": any(s.dated for _, s in matching),
-        "page_answer": any(s.page for _, s in hits),
+        "page_answer": any(s.page or matches(fact, s.passage) for _, s in hits),
     }
+    if record["tool"] == "search":
+        # Remove only the labelled passage from the very same returned text. This holds
+        # the engine responses, page reads, ranks and query wording fixed.
+        summary["listing_answer"] = any(
+            matches(fact, s.text.removesuffix(s.passage).removesuffix("Page passage: "))
+            if s.passage
+            else matches(fact, s.text)
+            for _, s in matching
+        )
     if record["error"]:
         return dict(**summary, cause="tool error")
     tool, wire = record["tool"], record["wire"]
@@ -180,11 +195,18 @@ def detail(
     search = selection.get("search", wire.get("/v1/search", {}))
     rows = search.get("results", [])
     ranked = [i for i, r in enumerate(rows, 1) if same_page(r["url"], accepted)]
-    engine_ranks = {
-        e: pos
-        for e, urls in (engines or {}).items()
-        if (pos := next((i for i, url in enumerate(urls, 1) if same_page(url, accepted)), None))
-    }
+    if tool == "search" and ranked:
+        # A missing page note can be a deadline or an unattempted read. Only record a
+        # specific failure when the daemon actually returned its status.
+        summary["deep_pages"] = [
+            rows[i - 1].get("page") or {"status": "unreported"} for i in ranked
+        ]
+    engine_ranks = {}
+    for name, lists in (engines or {}).items():
+        # Keep an actual engine position even when multiple row queries went to the engine.
+        ranks = [i for urls in lists for i, url in enumerate(urls, 1) if same_page(url, accepted)]
+        if ranks:
+            engine_ranks[name] = min(ranks)
     summary.update(listing_rank=min(ranked, default=None), engine_ranks=engine_ranks)
     if hits:
         return dict(**summary, cause=None)
@@ -221,14 +243,22 @@ def score(case: dict, record: dict, inventory: dict | None) -> dict:
     question = case["question"]
     engines = None
     if inventory is not None:
-        engines = dict(inventory.get(question, {}))
-        plain = inventory.get(plain_words(question), {})
-        if "duckduckgo web" in plain:
-            engines["duckduckgo web"] = plain["duckduckgo web"]
+        queries = record.get("engine_queries") or [question, plain_words(question)]
+        engines = defaultdict(list)
+        for query in queries:
+            for engine, urls in inventory.get(query, {}).items():
+                if (
+                    query != question
+                    and query == plain_words(question)
+                    and engine != "duckduckgo web"
+                ):
+                    continue
+                engines[engine].append(urls)
     facts = [detail(f, record, shown, engines) for f in case["facts"]]
     return {
         "id": case["id"],
         "kind": case["kind"],
+        "panel": case.get("panel", "original"),
         "tool": record["tool"],
         "facts": facts,
         "all_sources": all(f["rank"] for f in facts),

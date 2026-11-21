@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 
 from research_cases import tasks
@@ -58,9 +57,14 @@ async def verify(cases: Path, out: Path) -> bool:
                                     "id": task["id"],
                                     "url": url,
                                     "page": page,
-                                    "checked": datetime.now(UTC).isoformat(),
+                                    "checked": doc.fetched_at.isoformat(),
                                     "status": doc.status,
                                     "matched": passed,
+                                    "pdf_pages": (
+                                        int(doc.meta.get("pdf_pages") or doc.stats.pages or 0)
+                                        if "page" in fact
+                                        else None
+                                    ),
                                 }
                             )
                             + "\n"

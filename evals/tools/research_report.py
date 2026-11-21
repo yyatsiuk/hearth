@@ -24,12 +24,24 @@ def summary(rows: list[dict[str, Any]]) -> str:
     )
 
 
+def complete_across_calls(rows: list[dict[str, Any]]) -> int:
+    observations: dict[str, list[list[bool]]] = defaultdict(list)
+    for r in rows:
+        observations[r["id"]].append([f["answer"] for f in r["facts"]])
+    return sum(
+        all(any(tool_hits) for tool_hits in zip(*calls, strict=True))
+        for calls in observations.values()
+    )
+
+
 def report(before: dict, after: dict) -> None:
     if set(before) != set(after):
         raise ValueError("Runs cover different questions or tools")
     kinds = sorted({r["kind"] for r in before.values()})
-    print("| Kind | Tasks | Evidence B → A | Deep search B → A | Supplied URL B → A |")
-    print("|---|---:|---|---|---|")
+    print(
+        "| Kind | Tasks | Evidence B → A | Deep search B → A | Supplied URL B → A | Combined complete |"
+    )
+    print("|---|---:|---|---|---|---|")
     for kind in [*kinds, "Total"]:
         groups = []
         for tool in ("evidence", "search", "scrape"):
@@ -45,7 +57,13 @@ def report(before: dict, after: dict) -> None:
                 if keys
                 else "—"
             )
-        print(f"| {kind} | {total} | " + " | ".join(groups) + " |")
+        combined = [
+            complete_across_calls(
+                [r for r in data.values() if kind == "Total" or r["kind"] == kind]
+            )
+            for data in (before, after)
+        ]
+        print(f"| {kind} | {total} | " + " | ".join(groups) + f" | {combined[0]} → {combined[1]} |")
     print("\nCause counts use required source/answer pairs as the denominator.")
     for tool in ("evidence", "search", "scrape"):
         pair = []
@@ -58,22 +76,28 @@ def report(before: dict, after: dict) -> None:
             print(f"{cause}: {pair[0][cause]} -> {pair[1][cause]}")
         for label, data in (("before", before), ("after", after)):
             rows = [r for r in data.values() if r["tool"] == tool]
+            shown = [f for r in rows for f in r["facts"] if f["rank"]]
             print(
                 label,
                 "median characters",
                 statistics.median(r["characters"] for r in rows),
                 "median seconds",
                 statistics.median(r["seconds"] for r in rows),
+                "median accepted rank",
+                statistics.median(f["rank"] for f in shown) if shown else "—",
+                "dated accepted rows",
+                f"{sum(f['dated'] for f in shown)}/{len(shown)}",
             )
-    for label, data in (("before", before), ("after", after)):
-        observations: dict[str, list[list[bool]]] = defaultdict(list)
-        for r in data.values():
-            observations[r["id"]].append([f["answer"] for f in r["facts"]])
-        complete = sum(
-            all(any(tool_hits) for tool_hits in zip(*rows, strict=True))
-            for rows in observations.values()
+    deep = [r for r in after.values() if r["tool"] == "search"]
+    bare = sum(all(f["listing_answer"] for f in r["facts"]) for r in deep)
+    print(
+        f"Same deep replies, listings alone vs with page passages: {bare} → {sum(r['complete'] for r in deep)}"
+    )
+    for panel in sorted({r["panel"] for r in before.values()}):
+        groups = [[r for r in data.values() if r["panel"] == panel] for data in (before, after)]
+        print(
+            f"{panel} panel, combined complete: {complete_across_calls(groups[0])} → {complete_across_calls(groups[1])} of {len({r['id'] for r in groups[0]})}"
         )
-        print(f"{label}: all facts across the available calls {complete}/{len(observations)}")
 
 
 if __name__ == "__main__":

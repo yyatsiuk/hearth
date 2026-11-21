@@ -37,3 +37,30 @@ def test_only_marked_page_content_can_answer_a_known_url_question() -> None:
     }
     [page] = sources(record)
     assert page.text == "Unknown." and not page.dated
+
+
+def test_deep_passage_gain_is_measured_on_the_same_listing() -> None:
+    url = "https://example.org/census"
+    fact = {"urls": [url], "pattern": "37 tonnes"}
+    record = {
+        "tool": "search",
+        "error": None,
+        "reply": "",
+        "wire": {
+            "/v1/search": {
+                "results": [
+                    {
+                        "url": url,
+                        "snippet": "Census table\nPage passage: The output was 37 tonnes.",
+                        "published": None,
+                        "page": {"status": "ok"},
+                    }
+                ],
+                "engines": [],
+            }
+        },
+    }
+    row = detail(fact, record, sources(record), None)
+    assert row["answer"] and row["page_answer"] and not row["listing_answer"]
+    listing_fact = {"urls": [url], "pattern": "Census"}
+    assert detail(listing_fact, record, sources(record), None)["listing_answer"]

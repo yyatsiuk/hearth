@@ -49,7 +49,7 @@ async def capture(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
             async with asyncio.timeout(145):
                 result = await server.call_tool(tool, arguments)
             text = "\n".join(x.text for x in result.content if x.type == "text")
-            error = text if result.is_error else None
+            error = text if result.is_error or not wire else None
         except Exception as exc:
             text = ""
             error = f"{type(exc).__name__}: {exc}"
@@ -67,18 +67,33 @@ async def capture(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
 async def run(args: argparse.Namespace) -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     for case in tasks(args.cases):
+        if args.panel and case.get("panel", "original") != args.panel:
+            continue
         if args.only and case["id"] not in args.only.split(","):
             continue
         task_hash = fingerprint(case)
+        queries: set[str] = set()
         for name, arguments in steps(case):
             file = args.out / f"{case['id']}.{name}.json.gz"
             if file.exists():
                 with gzip.open(file, "rt") as existing:
-                    if json.load(existing)["task_hash"] != task_hash:
+                    previous = json.load(existing)
+                    queries.update(previous.get("engine_queries", []))
+                    if previous["task_hash"] != task_hash:
                         raise ValueError(f"Changed task: {file}")
                 continue
             await asyncio.sleep(2)
+            offset = (
+                args.engine_calls.stat().st_size
+                if args.engine_calls and args.engine_calls.exists()
+                else 0
+            )
             record = await capture(name, arguments)
+            if args.engine_calls and args.engine_calls.exists():
+                with args.engine_calls.open("rb") as log:
+                    log.seek(offset)
+                    queries.update(json.loads(line) for line in log)
+                record["engine_queries"] = sorted(queries)
             record.update(id=case["id"], task_hash=task_hash)
             tmp = file.with_suffix(".tmp")
             with gzip.open(tmp, "wt", encoding="utf-8") as handle:
@@ -98,5 +113,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=Path("evals/research/cases.yaml"))
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--engine-calls", type=Path, help="Query log of the private engine recorder"
+    )
     parser.add_argument("--only", help="Comma-separated task IDs")
+    parser.add_argument("--panel", choices=("original", "follow-up"), help="Run one declared panel")
     asyncio.run(run(parser.parse_args()))
