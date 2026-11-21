@@ -68,6 +68,7 @@ from hearth.request_context import (
     glancing,
     standing_in,
 )
+from hearth.shopping import mark_remote_shopping
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -269,7 +270,9 @@ class Engine:
                 if cached.tier in {"fallback", "browser_recovery", "browser_http"}
                 else "cache"
             )
-            reused = ScrapeResult(cached.model_copy(update={"cached": True, "tier": tier}))
+            reused = ScrapeResult(
+                mark_remote_shopping(cached.model_copy(update={"cached": True, "tier": tier}))
+            )
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
             recovered = (
@@ -292,7 +295,7 @@ class Engine:
             document = await self._fallback.recover(
                 document, options, budget.deadline, requested=requested_fallback
             )
-        document = self._stamped(trace, document, started)
+        document = mark_remote_shopping(self._stamped(trace, document, started))
         # A glance can hold less than the page; the next scrape must read the page itself.
         # An evidence call's reads are glances too, and what they read whole is cached.
         partial = glancing.get() and (standing_in.get() is None or holds_less(document))

@@ -331,6 +331,7 @@ def save_document(
     overwrite: bool = False,
     section: str | None = None,
 ) -> str:
+    note = doc.meta.get("remote_shop_note")
     # JSON values are valid YAML and cannot inject front-matter delimiters.
     front = "\n".join(
         f"{key}: {json.dumps(value, ensure_ascii=False)}"
@@ -340,6 +341,7 @@ def save_document(
             ("fetched_at", doc.fetched_at.isoformat()),
             ("warnings", list(doc.diagnostics.warnings)),
             *((("section", section),) if section else ()),
+            *((("shopping_source", note),) if note else ()),
         )
     )
     return write_confined(

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hearth.cache import SQLiteCache
+from hearth.cache import SQLiteCache, document_key
 from hearth.config import CacheSettings
 from hearth.models import (
     Diagnostics,
@@ -15,6 +15,7 @@ from hearth.models import (
     SearchResponse,
     SearchResult,
 )
+from hearth.output import render_header
 
 
 def document(**updates: object) -> Document:
@@ -173,3 +174,36 @@ async def test_a_page_only_judged_missing_by_its_text_is_not_remembered(tmp_path
         soft = document(status="not_found", http_status=status)
         await cache.put(soft.url, ScrapeOptions(), soft)
         assert await cache.get(soft.url, ScrapeOptions()) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "meta"),
+    [
+        ("https://www.walmart.com/search?q=lamp", {}),
+        ("https://www.target.com/c/lamps", {}),
+        ("https://example-forum.com/items/lamp", {"product_source": "JSON-LD"}),
+    ],
+)
+async def test_stock_read_expires_even_if_cached_by_older_version(
+    tmp_path: Path, url: str, meta: dict[str, str]
+) -> None:
+    now = [1010.0]
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: now[0])
+    doc = document(url=url, final_url=url, markdown="Desk lamp $12.50. Pickup today.", meta=meta)
+    options = ScrapeOptions()
+    cache._write("documents", document_key(url, options), doc.model_dump_json(), 1000, 86400)
+    cached = await cache.get(url, options)
+    assert cached and "cached" in next(
+        s for s in render_header(cached).splitlines() if "fetched " in s
+    )
+    now[0] = 1060
+    assert await cache.get(url, options) is None
+
+
+async def test_legacy_home_landing_is_not_served(tmp_path: Path) -> None:
+    url = "https://example-forum.com/products/lamp"
+    old = document(url=url, final_url="https://example-forum.com/")
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: 1010)
+    opts = ScrapeOptions()
+    cache._write("documents", document_key(url, opts), old.model_dump_json(), 1000, 86400)
+    assert await cache.get(url, opts) is None

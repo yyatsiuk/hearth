@@ -367,7 +367,13 @@ idle limit. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
-For a catalog shop, explicit and automatic reads open its bare product link. Run
+Catalog product links open on their bare product paths. Explicit connected searches on
+Amazon, Walmart and Target return up to ten product links with the price and fulfilment
+details each card shows. An automatic read after a visitor check still requires a product
+link for these catalog shops. Product reads quote the item's own delivery, pickup and
+location where available. Public stock-bearing reads have a 60-second cache ceiling.
+
+Run
 `hearth browser install`, load the extension in your profile and choose **Allow** beside
 one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
 or click **Connect** for a session. For a pre-self-update extension, restart Chrome once
