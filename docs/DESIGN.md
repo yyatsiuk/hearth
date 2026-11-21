@@ -2507,7 +2507,7 @@ when it sends a request.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, completed reads report status and length, plus a matching page passage and available publication date |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
@@ -2880,6 +2880,14 @@ by its session and runs in a separate process so it survives the runner being ki
   engine list does not switch the model off silently. The model sees the query as the
   engines did, with the `site:` prefix the `site` option adds, and the lists are fused
   in the model's engine order, both as in training.
+- For an explicit three-item comparison such as “Compare the capacities of A, B and C
+  using the annual reports”, run one ordinary search per item, carrying through the
+  common metric, trailing constraint and caller options. Alternate results across the
+  three ranked lists and skip repeated URLs. If all three lists are empty, try the
+  original question. With deep search, read from the combined order under one deadline
+  and move unreadable pages down within their item's list. Evidence uses the same
+  discovery path. The parser handles the English list forms in
+  `search/comparison.py`; other wordings follow the ordinary path.
 - **Deep search.** `deep=true` reads the first `search.deep_results` results (default 10)
   of that order through the engine: cache first, then the usual ladder under host
   policy, with the paid fallback refused and no archived or open copy taken (a copy is
@@ -2908,6 +2916,11 @@ by its session and runs in a separate process so it survives the runner being ki
   link. Where the model does not apply, a deep search keeps the formula's order and moves
   the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
+- A readable deep result keeps its engine snippet and can append a labelled page
+  passage selected against the query (the item's query for a comparison). The selector
+  has a 1,200-character budget over the same first 60,000 characters already used for
+  ranking. A valid publication date from the read can fill a missing listing date.
+  [Research tasks and measurements](../evals/research/README.md).
 - Measured 2026-11-18 on the ranking eval (`evals/ranking`: the candidate pages of a
   query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable
   page counts 0), on 223 queries from a private query log that is not part of the

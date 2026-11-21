@@ -353,12 +353,11 @@ async def batch_scrape(
 
 @server.tool(
     description=(
-        "Discover public URLs with search-engine health. deep=true reads the first results "
-        "before ordering them, so pages that cannot be read move down and pages whose text "
-        "matches the query move up; it takes about 10 seconds longer and marks each result "
-        "it read. scrape_top shows query-relevant passages within max_chars_each "
-        "characters (default 6,000); lower it to keep the reply small, and scrape a result "
-        "on its own to read all of it."
+        "Discover public URLs with search-engine health. An explicit comparison of three "
+        "named items can search each separately. deep=true reads the first results to order "
+        "them, marks unreadable pages and adds short matching page passages and available "
+        "publication dates. Allow about 10 seconds more. scrape_top returns longer passages "
+        "within max_chars_each (default 6,000); scrape a result to read all of it."
     ),
     structured_output=False,
 )

@@ -295,7 +295,10 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
         ),
     ] = 6000,
     deep: Annotated[
-        bool, typer.Option("--deep", help="Read the first results before ordering them")
+        bool,
+        typer.Option(
+            "--deep", help="Read the first results to rank them and show short matching passages"
+        ),
     ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
@@ -376,7 +379,10 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
         ),
     ] = 6000,
     deep: Annotated[
-        bool, typer.Option("--deep", help="Read the first results before ordering them")
+        bool,
+        typer.Option(
+            "--deep", help="Read the first results to rank them and show short matching passages"
+        ),
     ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:

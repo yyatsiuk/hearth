@@ -14,16 +14,14 @@ from hearth.cache import SQLiteCache
 from hearth.config import SearchSettings
 from hearth.daemon.http import BoundedTransport
 from hearth.models import (
-    Document,
     EngineHealth,
-    PageRead,
     SearchOptions,
     SearchResponse,
     SearchResult,
 )
 from hearth.ports import ScrapeEngine
-from hearth.search.deep import page_evidence, read_pages
-from hearth.search.features import READABLE_WORDS
+from hearth.search import comparison
+from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.fusion import EngineList, FusedResult, fuse
 from hearth.search.parsing import (
     PLAIN_WORDS_ENGINE,
@@ -119,6 +117,21 @@ class SearxngClient:
             cached = await self._cache.get_search(query, options)
             if cached is not None:
                 return cached
+        if row_queries := comparison.comparison_queries(query):
+            listings = options.model_copy(update={"deep": False, "scrape_top": 0})
+            # Started together: the shared slots and start pacing still space them for the
+            # engines, and the caller no longer waits for each row to end before the next.
+            reports = list(
+                await asyncio.gather(
+                    *(self.search(row_query, listings, fresh=fresh) for row_query in row_queries)
+                )
+            )
+            if any(r.results for r in reports):
+                response = await self._comparison(query, options, reports)
+                if self._cache and not fresh:
+                    await self._cache.put_search(query, options, response)
+                return response
+            # All row searches were empty; the original wording still gets a chance.
         requested: tuple[str, ...] = ()
         try:
             if options.engines:
@@ -140,6 +153,44 @@ class SearxngClient:
         if self._cache and not fresh:
             await self._cache.put_search(query, options, response)
         return response
+
+    async def _comparison(
+        self, query: str, options: SearchOptions, reports: list[SearchResponse]
+    ) -> SearchResponse:
+        groups = [r.results for r in reports]
+        warnings = [w for r in reports for w in r.warnings]
+        warnings += [
+            f"Comparison query returned no results: {r.query}" for r in reports if not r.results
+        ]
+        ordered = comparison.interleave(groups)
+        if options.deep and self._engine is not None:
+            first = [r.url for r in ordered[: self.settings.deep_results]]
+            async with self._deep_slots:
+                docs = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+            pages, notes = page_evidence(docs, len(first))
+            warnings.extend(notes)
+            # Preserve coverage across items while moving failed reads down within each item.
+            groups = [
+                tuple(
+                    sorted(
+                        group,
+                        key=lambda result: result.url in pages and not pages[result.url].readable,
+                    )
+                )
+                for group in groups
+            ]
+            ordered = comparison.interleave(groups)
+            by_url = {r.url: report.query for report in reversed(reports) for r in report.results}
+            ordered = await asyncio.to_thread(annotate, ordered, docs, pages, by_url)
+        elif options.deep:
+            warnings.append("deep requires a configured scrape engine.")
+        results, notes = await self._scrape_top(ordered[: options.max_results], options.scrape_top)
+        return SearchResponse(
+            query=query,
+            results=results,
+            engines=comparison.health(reports),
+            warnings=(*warnings, *notes),
+        )
 
     async def _fused_response(
         self,
@@ -204,10 +255,8 @@ class SearxngClient:
         # A read that timed out or met a rate limit says nothing about the page.
         pages, warnings = page_evidence(documents, len(first))
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
-        return tuple(
-            _with_page(f.result, documents[f.result.url]) if f.result.url in pages else f.result
-            for f in ordered
-        ), warnings
+        results = tuple(f.result for f in ordered)
+        return await asyncio.to_thread(annotate, results, documents, pages, query), warnings
 
     async def _scrape_top(
         self, results: tuple[SearchResult, ...], count: int
@@ -343,14 +392,6 @@ class SearxngClient:
             return EngineOutcome(engine, SearchPayload.model_validate(response.json()))
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             return _failure(engine, exc)
-
-
-def _with_page(result: SearchResult, document: Document) -> SearchResult:
-    reason = document.block.kind if document.block else None
-    if document.status == "ok" and document.stats.words < READABLE_WORDS:
-        reason = "nearly_empty"  # the ranker counts such a page as unreadable
-    note = PageRead(status=document.status, reason=reason, words=document.stats.words)
-    return result.model_copy(update={"page": note})
 
 
 def _answered(tasks: list[asyncio.Task[EngineOutcome]]) -> tuple[EngineList, ...]:
