@@ -1,11 +1,11 @@
-import {permissionFor, webOrigin} from './origins.js';
+import {permissionsFor, webOrigin} from './origins.js';
 
 const element = id => document.getElementById(id);
 const message = (type, origin) => chrome.runtime.sendMessage({type, origin});
 let updating = false;
 
-async function draw() {
-  const state = await message('status');
+async function draw(type = 'status') {
+  const state = await message(type);
   const count = state.origins.length;
   let status;
   if (state.resuming) {
@@ -27,6 +27,10 @@ async function draw() {
   element('sites').replaceChildren(...state.origins.map(origin => siteButton(origin, 'Remove', 'revoke')));
   const suggestions = state.suggestedSites.filter(origin => !state.origins.includes(origin));
   element('configured').hidden = !suggestions.length;
+  element('allow-all').onclick = () => act(() => {
+    if (count + suggestions.length > 100) throw Error('Choose individual sites (100 maximum).');
+    return allow(suggestions, true);
+  });
   element('suggestions').replaceChildren(...suggestions.map(origin => siteButton(origin, 'Allow', 'grant')));
 }
 
@@ -36,30 +40,29 @@ function siteButton(origin, label, command) {
   const button = document.createElement('button');
   button.textContent = label;
   button.setAttribute('aria-label', label + ' ' + origin);
-  button.onclick = () => act(() => command === 'grant' ? allow(origin) : message(command, origin));
+  button.onclick = () => act(() => command === 'grant' ? allow([origin]) : message(command, origin));
   row.append(button);
   return row;
 }
 
-// Chrome's prompt can close this popup before the request resolves. The worker is told the
-// exact site first and finishes the grant when Chrome reports the permission (background.js).
-async function allow(origin) {
-  const journaled = message('pending', origin);
+// Start both operations in the click. Chrome's prompt may destroy this popup.
+async function allow(sites, configured = false) {
+  const send = type => chrome.runtime.sendMessage({type, sites, configured});
+  const journaled = send('pending');
   let approved;
   try {
-    // Not after an await: Chrome requires the request inside the click's user gesture.
-    approved = await chrome.permissions.request(permissionFor(origin));
+    approved = await chrome.permissions.request(permissionsFor(sites));
   } catch (error) {
-    await message('declined', origin);
+    await send('declined');
     throw error;
   }
   const noted = await journaled;
   if (noted?.error) throw Error(noted.error);
   if (!approved) {
-    await message('declined', origin);
+    await send('declined');
     throw Error('Site access declined.');
   }
-  return message('grant', origin);
+  return send('grant');
 }
 
 async function act(action) {
@@ -91,7 +94,7 @@ element('site-form').onsubmit = event => {
     if (!origin || new URL(input.value).href !== origin + '/') {
       throw Error('Enter a site origin with its scheme and optional port.');
     }
-    const result = await allow(origin);
+    const result = await allow([origin]);
     if (!result.error) input.value = '';
     return result;
   });
@@ -100,4 +103,4 @@ element('site-form').onsubmit = event => {
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (msg.type === 'changed' && sender.id === chrome.runtime.id) void draw();
 });
-void act(() => Promise.resolve());
+void draw('opened').catch(error => { element('notice').textContent = error.message; });
