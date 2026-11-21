@@ -24,3 +24,20 @@ def clean_url(value: str, base: str = "") -> str | None:
         )
     except ValueError:
         return None
+
+
+_HOME_PATHS = {"", "/", "/home", "/index", "/index.html", "/index.htm", "/index.php", "/home.html"}
+
+
+def home_landing(requested: str, final: str) -> bool:
+    start, end = urlsplit(requested), urlsplit(final)
+    # A root query or hash can itself identify a document (including a client-side route).
+    return bool(
+        start.hostname
+        and end.hostname
+        and start.netloc.lower().removeprefix("www.") == end.netloc.lower().removeprefix("www.")
+        and start.path.rstrip("/").lower() not in _HOME_PATHS
+        and end.path.rstrip("/").lower() in _HOME_PATHS
+        and (not end.query or not urlsplit(clean_url(final) or final).query)
+        and not end.fragment
+    )

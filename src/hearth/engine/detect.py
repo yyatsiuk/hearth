@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from hearth.engine.content import content_units
+from hearth.engine.urls import home_landing
 from hearth.models import BlockInfo, Status
 
 _HUMAN = "This site requires a human-operated browser. Do not retry; open it in your own browser."
@@ -135,7 +136,7 @@ def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
     )
 
 
-def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
+def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     http_status: int | None,
     headers: Mapping[str, str],
     final_url: str,
@@ -147,6 +148,7 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
     rendered: bool = False,
     content: str = "",
     button_prompt: str | None = None,
+    requested_url: str = "",
 ) -> Verdict:
     headers = {k.lower(): v.lower() for k, v in headers.items()}
     rate_headers = {
@@ -258,6 +260,15 @@ def detect(  # noqa: PLR0911, PLR0913 - verdict table over the page's evidence
                 kind="http_error",
                 evidence=f"HTTP {http_status}",
                 suggestion="Try later if the site recovers.",
+            ),
+        )
+    if requested_url and home_landing(requested_url, final_url):
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind="home_redirect",
+                evidence=f"The requested page redirected to the site's home page ({final_url}).",
+                suggestion="Check the product or page link.",
             ),
         )
     # Thinness depends on extracted content and type, not raw text (text/API exemptions).

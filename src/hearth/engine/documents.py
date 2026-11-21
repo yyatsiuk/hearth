@@ -109,7 +109,17 @@ def from_snapshot(
         rendered=True,
         content=readable,
         button_prompt=prompt,
+        requested_url=snapshot.url,
     )
+    if verdict.block and verdict.block.kind == "home_redirect":
+        return Document(
+            url=snapshot.url,
+            final_url=snapshot.final_url,
+            status=verdict.status,
+            block=verdict.block,
+            http_status=snapshot.http_status,
+            fetched_at=snapshot.captured_at,
+        )
     markdown = to_markdown(result.tree, options)
     words = read if verdict.status == "ok" else 0
     warnings = tuple(

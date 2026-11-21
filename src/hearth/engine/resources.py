@@ -24,7 +24,15 @@ def from_raw(
 ) -> Document | None:
     kind = content_kind(raw.body, raw.headers.get("content-type", ""))
     text = decode_text(raw) if kind not in {"pdf", "binary"} else ""
-    verdict = detect(raw.status, raw.headers, raw.final_url, "", text, "")
+    verdict = detect(
+        raw.status,
+        raw.headers,
+        raw.final_url,
+        "",
+        text,
+        "",
+        requested_url=raw.url if kind != "html" else "",
+    )
     base = Document(
         url=raw.url,
         final_url=raw.final_url,
