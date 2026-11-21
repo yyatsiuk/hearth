@@ -88,7 +88,10 @@ def render_lookup(trip: Lookup, doc: Document, other: Document | None = None) ->
             + (" Baggage fees excluded." if "do not include baggage fees" in doc.markdown else "")
         )
         if trip.compare:
-            lines.append("Same airline, times, stops and USD price. Fare brand is from KAYAK.")
+            lines.append(
+                "Google includes required taxes and fees. Fare brand is from KAYAK. "
+                "Airline, times, stops and USD price match."
+            )
     else:
         lines.append(
             f"{trip.start} to {trip.end}, {trip.adults} adult(s), one room. Hotel filter applied."

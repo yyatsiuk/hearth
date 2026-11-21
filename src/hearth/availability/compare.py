@@ -92,8 +92,11 @@ _CARD = re.compile(
 
 def google_fares(doc: Document, departure: date) -> set[FareKey]:
     md = doc.markdown
+    lines = md.splitlines()
     if (
-        "Prices include required taxes + fees for 1 adult." not in md
+        "### Top flights" not in lines
+        or "### Top departing flights" in lines
+        or "Prices include required taxes + fees for 1 adult." not in md
         or f"departing {departure.isoformat()}" not in md
         or not (doc.title or "").endswith(" | Google Flights")
     ):
@@ -109,7 +112,7 @@ def google_fares(doc: Document, departure: date) -> set[FareKey]:
         amounts = re.findall(
             r"^  \$((?:\d{1,3}(?:,\d{3}){1,2}|\d{1,8})(?:\.\d{2})?)$", summary, re.M
         )
-        if boundary and len(amounts) == 1:
+        if boundary and len(amounts) == 1 and "  round trip" not in summary.splitlines():
             arrival = card["arrive"].replace("\\+", "+")
             found.add(
                 fare_key(

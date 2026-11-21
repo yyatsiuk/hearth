@@ -138,7 +138,7 @@ def test_one_way_comparison_requires_same_trip_and_price() -> None:
         "Prices are per person",
     )
     body = (
-        "Prices include required taxes + fees for 1 adult.\n\n"
+        "### Top flights\n\nPrices include required taxes + fees for 1 adult.\n\n"
         "Track prices departing 2027-02-09\n\n"
         "- 8:20 PM\n\n  8:20 PM on Tue, Feb 9\n\n   \u2013 6:15 AM\\+1\n\n"
         "  6:15 AM on Wed, Feb 10\n\n  Sample Air\n\n  6 hr 55 min\n\n"
@@ -146,11 +146,15 @@ def test_one_way_comparison_requires_same_trip_and_price() -> None:
         "  Nonstop\n\n  $173\n\n  DepartureTue, Feb 9"
     )
     second = document(trip.comparison_url, "Example | Google Flights", body)
-    assert "1 of 1 matching fares" in render_lookup(trip, primary, second)
+    confirmed = render_lookup(trip, primary, second)
+    assert "1 of 1 matching fares" in confirmed
+    assert "Google includes required taxes and fees" in confirmed
     cents = second.model_copy(update={"markdown": body.replace("$173", "$173.00")})
     assert "1 of 1 matching fares" in render_lookup(trip, primary, cents)
     for old, new in (
         ("$173", "$180"),
+        ("### Top flights", "### Top departing flights"),
+        ("$173\n", "$173\n\n  round trip\n"),
         ("JFK", "LGA"),
         ("Nonstop", "1 stop"),
         ("Sample Air", "Example Air"),
