@@ -18,12 +18,11 @@ human-verification challenge. Hearth does not click it.
    `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
    For explicit product reads, the first table is sufficient. Include the second table
    for an ordinary scrape to retry after a visitor check, and the third for MCP access.
-   Use one product rule per origin and choose `walmart` for Walmart item links.
+   Use one product rule per origin. Choose the exact HTTPS origin shown in the catalog below.
 
    ```toml
-   [[connected_product_pages]]
+   [[connected_shops]]
    origin = "https://www.amazon.com"
-   layout = "amazon"
    automatic_reads_per_hour = 30
 
    [connected_check_fallback]
@@ -37,25 +36,57 @@ human-verification challenge. Hearth does not click it.
    enable **Developer mode**, click **Load unpacked**, and choose the printed folder.
    For an already loaded copy, follow **Upgrade an existing installation** below.
 3. Open **Extensions → Hearth connected reader**. If disconnected, click **Connect**. Click **Allow** beside
-   your shop. Approve Chrome's request if prompted. You can close the popup. Hearth
-   finishes saving the grant and reports it under **Granted origins** in `hearth browser status`.
+   one shop or **Allow all configured sites** for every remaining origin shown. The latter
+   asks Chrome once for the group. Approve the prompt if Chrome needs new permissions.
+   You can close the popup. The worker finishes saving the grants and reports it under **Granted origins** in `hearth browser status`.
 
 For example, `hearth scrape 'https://www.amazon.com/Apple-AirPods-Pro/dp/B0D1XD1ZV3' --browser connected`
 requests `https://www.amazon.com/dp/B0D1XD1ZV3`. Dropping variant selectors can change
 the version or offer displayed. To switch the shop off, click **Remove** beside it in the
 popup, then remove its fallback entries. Keep its path rule in place until you remove the grant.
 
-The Amazon rule accepts a ten-character uppercase letter/digit ID after `/dp/` or
-`/gp/product/`, an optional name before `/dp/`, and an optional trailing `/ref=...`.
-It discards the name, reference, and the variant selectors `th` and `psc` (0 or 1).
-The Walmart rule accepts `/ip/[name/]digits` and the optional `classType=VARIANT`
-selector. An explicit and an automatic read alike send only `/dp/ID` or `/ip/ID`,
-whatever the link carried. Other queries, fragments, escapes, dot segments, and extra path
-components fail admission. A redirect or the final document must itself be a product link
-of the shop under the same rule: Amazon lands a read of `/dp/ID` on `/dp/ID?th=1`, which
-is accepted, while a move to `/dp/ID?view=orders` or `/orders` ends the read blocked.
-All rules apply to top-level documents. As with a literal prefix, a product page can
-load other resources with your session.
+### Shop catalog
+
+Use `https://` and the exact `www.` host. Each entry selects reviewed data in
+[shops.toml](../src/hearth/connected_browser/shops.toml). Configuration accepts an origin
+and optional `automatic_reads_per_hour`. A new site's private and public URL namespaces
+need review before its grammar can be used with the profile. An unrecognized origin or a
+custom pattern in this table fails configuration validation. Upgrade the daemon before
+granting catalog sites. Older daemons ignore this table and apply their own grant rules. The older
+`[[connected_product_pages]]` table still accepts its original `amazon` and `walmart` layouts.
+
+| Shop host (after `www.`) | Recognized link → query-free document path | Other shop routes refused, for example |
+|---|---|---|
+| `amazon.com`, `amazon.co.uk`, `amazon.de`, `amazon.ca` | `/[name/]dp/ASIN` or `/gp/product/ASIN` → `/dp/ASIN`. Drops trailing `/ref=tag` and `th` or `psc` equal to 0 or 1. | Orders, addresses, wishlist and cart |
+| `walmart.com` | `/ip/[name/]digits` → `/ip/digits`. Drops `classType=VARIANT`. | Lists, pharmacy and cart |
+| `target.com` | `/p/[name/]-/A-12345678` → `/p/-/A-12345678` | Search and registry |
+| `bestbuy.com` | `/site/name/SKU.p` drops a matching `skuId=SKU`. `/product/name/J…[/sku/SKU]` → `/product/name/J…`. Both retain the catalog name. | Reviews, questions, mismatched SKU |
+| `ebay.com` | `/itm/123456789012` | Search, catalog aggregation under `/p/`, purchase history |
+| `etsy.com` | `/listing/digits[/name]` → `/listing/digits` | Market and shop pages |
+| `homedepot.com` | `/p/[name/]123456789` → `/p/123456789` | Aisles and lists |
+| `costco.com` | `/p/-/name/123456789` or `/name.product.123456789.html` → `/p/-/name/123456789` | Grocery categories and names with escapes |
+| `newegg.com` | `/[name/]p/ID` → `/p/ID` for an `N82E` catalog ID or a 3-4-5 marketplace code | Search under `/p/pl` |
+| `aliexpress.com`, `aliexpress.us` | `/item/digits.html`. The US origin also drops the observed `gatewayAdapt=glo2usa4itemAdapt`. | Wholesale listings and cross-country redirects |
+
+The daemon matches the raw path before normalization. The whole path must match. Escapes,
+dot segments, matrix parameters, fragments, duplicate selectors and unlisted query keys
+fail admission. Each top-level redirect and final document must pass the same rule on
+the **original origin**, even when both country sites are granted. The public AliExpress
+probe redirected from `.com` to `.us`. In that region use the final US item link with
+its own grant. Product pages can still load ordinary subresources with the session.
+
+Public probes on November 20, 2026 returned product content for Target, the three Amazon
+country sites and the US destination of an AliExpress item. The Home Depot hammer links
+returned empty HTTP 200 readings. Best Buy returned an HTTP/2 error, eBay and Etsy
+returned 403, Costco returned 429 and Newegg timed out or returned 403. Their shop
+links appeared in search results. Disposable fixtures exercise the connected reader
+with those URL shapes and synthetic product markup. Best Buy and Costco retain a product name where the probes did not
+establish a working shorter link.
+
+The connected result starts with the identifiable product and offer fields. A price
+the reader cannot identify is reported in the opening facts. The product parser can
+read Product/Offer JSON-LD and microdata. The body is extracted from the redacted
+document, and form fields and unrelated script contents stay out of the reply.
 
 A product rule grants no automatic reads by itself. The existing fallback lists and
 hourly allowance apply independently. The connection lapses after
@@ -178,7 +209,7 @@ automatic_reads_per_hour = 30
 Grant the same origin in the extension and click **Connect**. The list is separate from
 `login_fallback_origins`: an origin listed there does not qualify here, and the reverse.
 The default list is empty. Each listed origin also needs a matching
-`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one,
+`[[connected_read_limits]]`, `[[connected_product_pages]]` or `[[connected_shops]]` entry. Without one,
 the visitor check stays public. The reply and `hearth browser status` name the missing
 configuration. To allow every path, including account and order pages, add a
 `[[connected_read_limits]]` entry without `path_prefixes`. Its hourly ceiling applies.
@@ -287,7 +318,7 @@ preserves the count. An empty limits list is the installation default.
    the extension directory printed by the command. Managed installations may prohibit
    unpacked extensions or debugger access; Hearth does not override those settings.
 3. In **Extensions → Hearth connected reader**, click **Connect** if disconnected, then **Allow** beside
-   a configured site. For another site, enter its origin and click **Add site**. You can
+   a configured site or **Allow all configured sites** for the listed group. For another site, enter its origin and click **Add site**. You can
    add a site before connecting. Approve Chrome's request if prompted. The grant covers
    only that scheme, hostname and port.
 4. Run `hearth scrape 'https://docs.example.com/page' --browser connected`.
@@ -446,9 +477,8 @@ a visitor check with the same real pieces. The public reader meets a one-button 
 a local shop page; the fixture profile holds the shop's cookie and receives the product.
 It checks the CLI and MCP reads, the listed site before connecting and the retry after,
 a page where the profile also gets the check, a path outside the limit (the fixture
-server receives no request carrying the cookie) and the hourly ceiling. No signed-in
-profile on a real shop has been read; whether a given shop shows your own Chrome its
-check is not verified.
+server receives no request carrying the cookie) and the hourly ceiling. The owner separately reported a successful Amazon US read. The expanded catalog was
+exercised with synthetic connected captures and a disposable fixture profile.
 
 MCP's opt-in is a client feature switch, not a boundary against a local agent that can
 run the CLI. The CLI can read already-granted origins. Even a top-level GET may change

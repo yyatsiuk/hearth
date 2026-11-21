@@ -28,7 +28,12 @@ from pydantic_settings import (
 )
 
 from hearth.config_tuning import TuningSection, log_once
-from hearth.connected_browser.limits import ConnectedProductPages, ConnectedReadLimit, SiteLimit
+from hearth.connected_browser.limits import (
+    ConnectedProductPages,
+    ConnectedReadLimit,
+    ConnectedShop,
+    SiteLimit,
+)
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings
 from hearth.policy_files import (
@@ -180,6 +185,12 @@ class EvidenceEnoughSettings(TuningSection):
     # is waited for at most this long into its read; 0 waits for it until the deadline. The
     # first result is always waited for until the deadline.
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
+
+
+class EvidenceReplySettings(TuningSection):
+    """Post-search grace for a general question with enough of its highest-ranked pages in hand."""
+
+    after_s: float = Field(default=0.6, ge=0, le=30)  # zero disables the shorter wait
 
 
 class EvidenceEarlySettings(TuningSection):
@@ -440,6 +451,7 @@ class Settings(BaseSettings):
     evidence_spares: EvidenceSparesSettings = EvidenceSparesSettings()
     evidence_enough: EvidenceEnoughSettings = EvidenceEnoughSettings()
     evidence_early: EvidenceEarlySettings = EvidenceEarlySettings()
+    evidence_reply: EvidenceReplySettings = EvidenceReplySettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     mcp: MCPSettings = MCPSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()
@@ -447,6 +459,7 @@ class Settings(BaseSettings):
     connected_check_fallback: ConnectedCheckFallbackSettings = ConnectedCheckFallbackSettings()
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
     connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
+    connected_shops: tuple[ConnectedShop, ...] = Field(default=(), max_length=100)
     connected_startup: ConnectedStartupSettings = ConnectedStartupSettings()
     connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
     settle: SettleSettings = SettleSettings()
@@ -465,16 +478,19 @@ class Settings(BaseSettings):
     adapters: AdapterSettings = AdapterSettings()
     recovery: RecoverySettings = RecoverySettings()
 
+    @property
+    def connected_limits(self) -> tuple[SiteLimit, ...]:
+        return (*self.connected_read_limits, *self.connected_product_pages, *self.connected_shops)
+
     @model_validator(mode="after")
     def unique_connected_limits(self) -> Self:
-        limits = (*self.connected_read_limits, *self.connected_product_pages)
+        limits = self.connected_limits
         if len({entry.origin for entry in limits}) != len(limits):
             raise ValueError("Use one connected path rule per origin")
         return self
 
     def connected_limit(self, origin: str) -> SiteLimit | None:
-        limits: tuple[SiteLimit, ...] = (*self.connected_read_limits, *self.connected_product_pages)
-        return next((entry for entry in limits if entry.origin == origin), None)
+        return next((entry for entry in self.connected_limits if entry.origin == origin), None)
 
     @field_validator("egress")
     @classmethod

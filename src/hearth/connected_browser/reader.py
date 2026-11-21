@@ -30,10 +30,13 @@ _SAFE_ATTRS = frozenset(
 )
 
 
-def _redact(node: Node) -> tuple[Node, int]:
+_PRODUCT_ATTRS = _SAFE_ATTRS | {"itemprop", "itemtype", "itemscope", "datetime", "aria-label"}
+
+
+def _redact(node: Node, *, product: bool = False) -> tuple[Node, int]:
     # Form fields and editable regions can contain drafts/passwords, not article content.
     if (
-        node.tag in {"input", "textarea", "select", "script", "style"}
+        node.tag in {"input", "textarea", "select", "style"}
         or ("contenteditable" in node.attrs and node.attrs["contenteditable"] != "false")
         or (
             node.tag == "meta"
@@ -41,17 +44,29 @@ def _redact(node: Node) -> tuple[Node, int]:
         )
     ):
         return Node(tag="span"), int(node.tag not in {"script", "style"})
+    if node.tag == "script":
+        mime = node.attrs.get("type", "").lower().partition(";")[0].strip()
+        if product and (
+            mime == "application/ld+json"
+            or (mime == "application/json" and node.attrs.get("id") == "__NEXT_DATA__")
+        ):
+            # Only the product parser sees this copy; never feed scripts to page output or metadata.
+            return node, 0
+        return Node(tag="span"), 0
     children = []
     omitted = 0
     changed = False
     for child in node.children:
-        safe, count = _redact(child)
+        safe, count = _redact(child, product=product)
         children.append(safe)
         changed |= safe is not child
         omitted += count
-    if _SAFE_ATTRS.issuperset(node.attrs):
+    allowed = _PRODUCT_ATTRS if product else _SAFE_ATTRS
+    if product and node.tag == "data":
+        allowed = allowed | {"value"}
+    if allowed.issuperset(node.attrs):
         return (replace(node, children=tuple(children)) if changed else node), omitted
-    attrs = {k: v for k, v in node.attrs.items() if k in _SAFE_ATTRS}
+    attrs = {k: v for k, v in node.attrs.items() if k in allowed}
     return replace(node, attrs=attrs, children=tuple(children)), omitted
 
 
@@ -93,7 +108,9 @@ def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
     )
 
 
-def document_from_capture(capture: Capture, options: ScrapeOptions) -> Document:
+def document_from_capture(
+    capture: Capture, options: ScrapeOptions, *, product_page: bool = False
+) -> Document:
     documents = capture.snapshot.get("documents", [])
     if not isinstance(documents, list) or len(documents) != 1:
         raise ValueError("Connected reads capture exactly one document; frames are excluded")
@@ -123,7 +140,10 @@ def document_from_capture(capture: Capture, options: ScrapeOptions) -> Document:
         headers=capture.headers,
     )
     root, omitted = _redact(snapshot.root)
-    document = _challenge(snapshot, root) or from_snapshot(replace(snapshot, root=root), options)
+    document = _challenge(snapshot, root)
+    if document is None:
+        product_root = _redact(snapshot.root, product=True)[0] if product_page else None
+        document = from_snapshot(replace(snapshot, root=root), options, product_root=product_root)
     warnings = (
         *document.diagnostics.warnings,
         "connected_browser_uncached",

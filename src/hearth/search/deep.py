@@ -9,7 +9,8 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 
-from hearth.models import Document, ScrapeOptions
+from hearth.engine.dates import parse_when, plausible
+from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
@@ -114,3 +115,41 @@ def page_evidence(
             "rests mostly on the engines.",
         )
     return texts, ()
+
+
+def annotate(
+    results: tuple[SearchResult, ...],
+    documents: Mapping[str, Document],
+    pages: Mapping[str, PageText],
+    query: str | Mapping[str, str],
+) -> tuple[SearchResult, ...]:
+    """Keep the engine's quote and show what the already-completed page read contributed."""
+    # Passage selection imports search.features while the CLI is loading.
+    from hearth.passages import select  # noqa: PLC0415
+
+    annotated = []
+    for result in results:
+        page = pages.get(result.url)
+        if page is None:
+            annotated.append(result)
+            continue
+        doc = documents[result.url]
+        reason = doc.block.kind if doc.block else None
+        if doc.ok and not page.readable:
+            reason = "nearly_empty"
+        note = PageRead(status=doc.status, reason=reason, words=doc.stats.words)
+        snippet, published = result.snippet, result.published
+        if page.readable:
+            question = query if isinstance(query, str) else query[result.url]
+            # Seven of eleven available gold passages fit at 1,200 characters, four at 650.
+            excerpt = select(page.text, question, 1200)
+            passage = excerpt.text.strip()
+            if excerpt.matched and passage and passage not in snippet:
+                snippet = (snippet + "\nPage passage: " + passage).lstrip()
+            when = parse_when(doc.meta.get("published_time", ""))
+            if not published and when and plausible(when, doc.fetched_at):
+                published = when.day
+        annotated.append(
+            result.model_copy(update={"page": note, "snippet": snippet, "published": published})
+        )
+    return tuple(annotated)

@@ -4,7 +4,7 @@
 
 <h1 align="center">hearth</h1>
 
-<p align="center">A local web reader and search tool for coding agents.</p>
+<p align="center">A local web reader and search tool for coding and research agents.</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -21,15 +21,17 @@
   <a href="docs/README.md">Docs</a>
 </p>
 
-hearth gives Claude Code, Codex, Cursor or any MCP client clean Markdown from the web. It
-runs on your own Mac and needs no API keys.
+hearth gives an AI agent clean Markdown from the web, whether the agent writes code or
+researches a question. It works with Claude Code, Codex, Cursor, Claude Desktop or any MCP
+client, runs on your own Mac and needs no API keys.
 
 - **It reads more than web pages.** Pages rendered in real Chrome, PDFs (scanned ones
   too), Word, PowerPoint and Excel files, arXiv papers with their math, video transcripts,
   and the APIs of GitHub, PyPI, npm, Hacker News, Stack Exchange and Hugging Face.
 - **One call answers a question.** `evidence` searches, reads the first pages and returns
   the passages that bear on the question, each with its source and dates, inside a size you
-  set.
+  set. For a general search, Hearth can reply once it has three of the requested pages,
+  including the first, while slower pages are still loading.
 - **Long pages come in pieces that fit a context window.** A `scrape` reply holds 30,000
   characters by default and says where to continue. `outline` lists a page's sections with their token
   sizes, and `section` or `query` returns only the part that matters.
@@ -69,7 +71,7 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
 
 - Git and [uv](https://docs.astral.sh/uv/), with uv's tool bin directory on your `PATH`. The repository is private today. The command needs GitHub read access until the repository is public.
 - **macOS** is the supported platform. Install Google Chrome. Docker with Compose (for example, Docker Desktop) is optional and provides web search.
-- **Linux** is experimental and has not been tested end to end. The reader uses headless Chromium. If it is missing, setup prints the Playwright install command for hearth's own Python environment. Docker Engine with Compose provides the same search service. Hidden Chrome, scanned-PDF OCR and the `hearth unlock` window require macOS. Windows is unsupported.
+- **Linux.** On Debian 13, both arm64 and emulated amd64 installed from a wheel and from Git and passed reader-only setup with sandboxed headless Chromium. The arm64 reader also exercised live extraction, search and crawling. Hidden-window Chrome, scanned-PDF OCR and the `hearth unlock` window require macOS. Windows is unsupported. [Linux measurements](docs/evals/linux-2026-11-20.md)
 
 ## Troubleshooting
 
@@ -92,6 +94,8 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
   copy up, hearth sends the page's URL to the archive;
   [docs/CONFIGURATION.md](docs/CONFIGURATION.md#copies-of-blocked-and-gone-pages) says when
   and how to turn that off.
+- **Chromium on minimal Debian.** Install `procps` and `libatomic1`, then run `"$(uv tool dir)/hearth/bin/python" -m playwright install --with-deps chromium` as the reader user. System package installation needs administrator access. [Linux setup](docs/USAGE.md#linux-setup)
+- **A hearth Chrome is still running.** `hearth doctor --quick` lists identified abandoned browser PIDs and their stop command.
 - **Chrome is elsewhere.** Set `[browser] chrome_app` to its path.
 - **Config changes do nothing.** Run `hearth daemon stop`; the next call starts a fresh
   daemon.
@@ -133,6 +137,25 @@ tool_timeout_sec = 150
 
 </details>
 
+## Coding and research
+
+The same tools serve an agent that writes code and an agent that researches a topic. These
+are the ones each kind of work leans on.
+
+| Work | What the agent uses |
+|---|---|
+| Looking up an API while coding | `library_search` over documentation mirrored as local files (`library_sync` mirrors the docs of a project's dependencies at their locked versions), then `scrape` with `section` or `query` for one part of a long page. |
+| Upgrading a dependency | `changes` lists the releases since a date with the project's own release notes. |
+| Reading code and its discussion | GitHub repositories, files, issues and pull requests, PyPI and npm pages, Stack Exchange questions with answers by score. |
+| Answering a factual question | `evidence` searches, reads the first results and returns the passages that bear on the question, each with its source and any available dates. |
+| Surveying a topic | `batch_search` runs up to ten searches at once, `search` with `deep` reads the first results and shows a passage from each readable page that matches the query. For an explicit three-item comparison, it searches each item and alternates their results. `batch_scrape` asks one question of several pages. |
+| Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), and Word, PowerPoint and Excel files. |
+| Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |
+| Keeping the sources | `save_to`, `batch_scrape` to a folder and `crawl` write Markdown files the agent can search and cite later. |
+
+hearth supplies the text, its source and its dates. Choosing which sources to trust and
+writing the answer stay with the agent.
+
 ## What it reads
 
 | Input | What the agent gets |
@@ -161,7 +184,7 @@ delimiters that mark it as untrusted.
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
-| `search` | Searches the web through the local SearXNG and reports the health of every engine. `deep` reads the first results and moves unreadable pages down; `scrape_top` adds passages from the first results. |
+| `search` | Searches the web through the local SearXNG and reports engine health. For explicit three-item comparisons it searches each item. `deep` checks readability and shows a matching page passage with its publication date when available. `scrape_top` requests longer passages. |
 | `batch_search` | Runs one to ten searches at once, each with its own engine health. |
 | `changes` | Lists the releases of a PyPI, npm or GitHub project since a date, newest first, with the project's own release notes. When the notes do not fit, breaking changes and deprecations are kept first. |
 | `map` | Lists URLs from sitemaps and the rendered start page, including links revealed by scrolling. The requested folder comes first. |
@@ -187,6 +210,7 @@ The CLI talks to the same daemon and takes the same options.
 hearth scrape https://docs.python.org/3/library/asyncio-task.html --section 'Task groups'
 hearth outline https://raft.github.io/raft.pdf
 hearth evidence 'What is the latest stable version of pydantic?'
+hearth scrape https://arxiv.org/abs/1706.03762 --query 'How many attention heads does the base model use?'
 hearth search 'postgres advisory lock vs select for update' --deep
 hearth changes pypi:fastapi --since 2025-06-01
 hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
@@ -264,8 +288,11 @@ median of 1.7 s a search. Results depend on which engines answer from your netwo
 uv run python evals/tools/search_eval.py --backend hearth
 ```
 
+**Research tasks** (2026-11-20). On 64 questions requiring 89 facts from specified public sources, the calls together supplied every required fact on 24 questions before and 31 after. Deep search alone went from 11 to 23. Its median reply grew from 5,081 to 13,631 characters. All 48 known-item searches kept their original ranks. [Tasks, method and results by kind](evals/research/README.md).
+
 ### Where hearth is worse
 
+- **Research coverage.** The available calls left 33 of 64 questions short of at least one required fact. Evidence often misses the second primary source, many pages carry no publication date, and a large PDF can require an explicit page window. [Per-source results](evals/research/README.md).
 - **Speed.** In the 2026-11-17 comparison hearth's median read took 3.0 s, against 0.9 s
   for Firecrawl, 1.1 s for wigolo and 0.24 s for PageSift. hearth's reads in that run
   (2026-11-16) rendered web pages in Chrome and waited for their text to settle; reading
@@ -284,7 +311,7 @@ uv run python evals/tools/search_eval.py --backend hearth
   403 check. `--no-browser-recovery` (MCP `browser_recovery=false`) turns the retry off
   for one read, and `[browser_recovery] enabled = false` turns it off for the install.
   [Study results](docs/evals/browser-recovery-2026-11-20.md)
-- **Platform support.** macOS is supported and Linux is experimental. See the [requirements](#requirements).
+- **Platform support.** Debian arm64 matched all 118 expected passages in a 15-case Mac comparison. Its browser suite still had 33 failures on the measured revision, including recovery Chrome PID lookup when Linux truncated the process listing. The amd64 measurement covered installation and the setup canary. [Results and limitations](docs/evals/linux-2026-11-20.md)
 
 ## How it works
 
@@ -330,21 +357,21 @@ lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-
 the details.
 
 To enable a signed-in read after a visitor check, list the shop in
-`[connected_check_fallback] origins` and give it a matching `[[connected_product_pages]]`
-or `[[connected_read_limits]]` entry. With the site granted in the
+`[connected_check_fallback] origins` and give it a matching `[[connected_shops]]`, legacy
+`[[connected_product_pages]]` or literal `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
 and your profile connected, an ordinary scrape can then read the page once more through
 your own Chrome. That read
 comes right after the public read, before browser recovery, an archived copy or paid
 recovery, loads the page as you, and opens one background tab. Real shop pages can hold
 the tab for seconds. If Hearth restarts, a connected profile resumes within its existing
-idle limit. A listed shop without either entry stays
+idle limit. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
-For explicit Amazon and Walmart product links, a shop rule opens the bare product ID
-URL. Run `hearth browser install`, load the extension in your profile and click **Allow**
-beside your shop. Set `[connected_startup] enabled = true` to connect at Chrome startup,
+For a catalog shop, explicit and automatic reads open its bare product link. Run
+`hearth browser install`, load the extension in your profile and choose **Allow** beside
+one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
 or click **Connect** for a session. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 

@@ -1,8 +1,9 @@
 # hearth — design
 
-A local web reader for coding agents. It turns a URL into clean Markdown, searches the
-web, and maps or crawls a site, from one small process on your own machine. The quality
-bar is Firecrawl's hosted output, measured by an eval set that lives in this repo.
+A local web reader for coding and research agents. It turns a URL into clean Markdown,
+searches the web, and maps or crawls a site, from one small process on your own machine.
+The quality bar is Firecrawl's hosted output, measured by an eval set that lives in this
+repo.
 
 This document is the source of truth for what gets built. Every feature is either in the
 design or out of it, with the reason.
@@ -993,8 +994,9 @@ HTML reader outside the public fetch ladder. MCP requires `connected_browser.all
 (default false). The person installs an extension, grants exact origins and connects
 one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
 or discovers a single standard Chrome data directory. With several candidates it asks
-the operator to choose one. The worker records the exact origin selected in the popup
-and owns the Chrome permission request. It reconciles that choice with Chrome's host
+the operator to choose one. The popup requests permissions directly in the click. One click can request one site
+or every remaining configured site. The worker journals the exact origins in that request
+and reconciles the entire group with Chrome's host
 permissions on permission changes, worker startup and popup open. The daemon can suggest
 configured sites over native messaging. Only a person can grant one. A profile-local
 checkbox or the separate install-wide `[connected_startup] enabled` setting connects on
@@ -1058,16 +1060,20 @@ attempt that never got through (2026-11-20). A profile that does not answer leav
 ladder as it is for an unlisted site. A
 connected reading is never cached; the public block is cached as before, so a repeat
 within its lifetime can use the profile. This step requires a matching
-`[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without one, the
+literal path limit or product rule. Without one, the
 public result and browser status name the tables to configure. The entry's path rule
 applies and attempts share its hourly ceiling with the login fallback. A check shown in the profile too, a missing connection and the
 ceiling each keep the public result with a warning and a next step.
 `connected_browser/after_check.py`; [CONNECTED_BROWSER.md](CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check).
 
-`[[connected_product_pages]]` binds one catalog URL layout and hourly allowance to an
-exact origin. The daemon recognizes the raw explicit link before URL normalization and
-opens a bare product ID path. It accepts only canonical product URLs on redirects, at
-capture, and on automatic retries. The table stays outside the client fingerprint.
+`[[connected_shops]]` selects a reviewed origin in `connected_browser/shops.toml`.
+Each route defines a bare document path, input spellings, an ID constraint and permitted
+selectors. The original `[[connected_product_pages]]` table retains its two layout names
+so already-running clients can still load settings. Both tables use the same matcher.
+The catalog is packaged with the reader and cached per process. After a data-only edit
+in a development checkout, restart its daemon to load the revised catalog. The daemon recognizes the raw explicit link before URL normalization and
+opens the bare product path. Redirects, captures and automatic retries must also be
+recognized product links of the original shop. The table stays outside the client fingerprint.
 `hearth browser status` reports the staged bridge, live connection and grants,
 idle deadline, configured rules and remaining rolling-hour allowance. Status reads the
 quota ledger without reserving an attempt. The doctor reports missing setup as a warning.
@@ -2502,7 +2508,7 @@ when it sends a request.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, each result that was read also says whether its page is readable and how long it is |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, completed reads report status and length, plus a matching page passage and available publication date |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
@@ -2807,6 +2813,16 @@ GitHub releases, never from third-party changelog sites.
 
 ## 9. Daemon
 
+On shutdown the daemon records its browser identities before closing the engine and
+checks again before releasing its socket. The hidden browser already marks its profile
+with the owner PID. Playwright chooses its own headless profile inside a daemon-specific
+temporary directory with the same marker. Shutdown verifies the executable, profile and
+process identity before sending a signal. A stop caller holds the old daemon's shutdown
+receipt through socket replacement. A daemon predating receipts uses the existing socket
+protocol. Doctor uses the same profile information to
+report abandoned instances. The pytest guard also checks the specific directories created
+by its session and runs in a separate process so it survives the runner being killed.
+
 - `hearthd` serves FastAPI over `~/.hearth/run/hearthd-<hash8>.sock` (mode 0600). A home too
   deep for a Unix socket path keeps only the socket in a user-owned `/tmp/hearth-<uid>/`.
 - A client that cannot connect takes a lock file, starts the daemon detached, and waits
@@ -2898,6 +2914,14 @@ GitHub releases, never from third-party changelog sites.
   engine list does not switch the model off silently. The model sees the query as the
   engines did, with the `site:` prefix the `site` option adds, and the lists are fused
   in the model's engine order, both as in training.
+- For an explicit three-item comparison such as “Compare the capacities of A, B and C
+  using the annual reports”, run one ordinary search per item, carrying through the
+  common metric, trailing constraint and caller options. Alternate results across the
+  three ranked lists and skip repeated URLs. If all three lists are empty, try the
+  original question. With deep search, read from the combined order under one deadline
+  and move unreadable pages down within their item's list. Evidence uses the same
+  discovery path. The parser handles the English list forms in
+  `search/comparison.py`; other wordings follow the ordinary path.
 - **Deep search.** `deep=true` reads the first `search.deep_results` results (default 10)
   of that order through the engine: cache first, then the usual ladder under host
   policy, with the paid fallback refused and no archived or open copy taken (a copy is
@@ -2926,6 +2950,11 @@ GitHub releases, never from third-party changelog sites.
   link. Where the model does not apply, a deep search keeps the formula's order and moves
   the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
+- A readable deep result keeps its engine snippet and can append a labelled page
+  passage selected against the query (the item's query for a comparison). The selector
+  has a 1,200-character budget over the same first 60,000 characters already used for
+  ranking. A valid publication date from the read can fill a missing listing date.
+  [Research tasks and measurements](../evals/research/README.md).
 - Measured 2026-11-18 on the ranking eval (`evals/ranking`: the candidate pages of a
   query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable
   page counts 0), on 223 queries from a private query log that is not part of the
@@ -3714,6 +3743,14 @@ search's own time):
   deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
 - The preference window opens when the first read begins, so a plain reading of a page begun
   early can stand in as soon as the search ends.
+- For a general search, a second stopping condition takes effect `[evidence_reply] after_s`
+  after the final order arrives (default 0.6 s). The first-ranked page must have a usable
+  reading, and the highest `pages` ranks must supply the configured number of distinct
+  readings (three by default). A checked plain HTTP reading in hand can count. The reply
+  includes all available readings, including spares, and cancels the outstanding work.
+  Zero disables this condition. Site-restricted queries, caller-named pages, configurations
+  requiring more than three readings or protecting more than two ranks, and an unlimited
+  wait for protected ranks (`later_kept_s = 0`) keep their original stopping conditions.
 - A search served from the cache, or one whose engines never agree, begins nothing early. A
   failed search, a caller that goes away, or an order that leaves a page out ends its read at
   once; nothing of the call runs on after the reply, as before.
@@ -3724,6 +3761,14 @@ search's own time):
   `/v1/evidence` and `/v1/search` and `/v1/evidence-read` are unchanged for it; this
   release's client meeting a daemon without the endpoint gets 404 and searches, then reads,
   as before (`evidence_client.search_and_read`).
+
+On 80 public questions (2026-11-20), replaying the same engine arrivals and rereading the
+public pages, the 0.6 s grace with the first rank and three primary readings took the
+median from 2.58 s to 2.10 s and p90 from 4.14 s to 4.04 s. All 65 gold strings visible in
+the original passages and snippets were retained. A second run of the original code took
+2.37 s at the median and 4.06 s at p90. On that second capture, returning with the first
+rank and only one other reading lost an answer whose source arrived 0.85 s after search.
+A fixed 0.6 s deadline also lost answers. These times include the 4,000-character reply.
 
 *Measured live* (2026-11-19 evening, after another job released the engines): 60 SimpleQA
 questions no hearth work had used (offset 800 in `rival_eval.py`'s hashed order), each asked
@@ -3825,9 +3870,10 @@ of the engine settings is a service label: Compose recreates the container when 
 bind-mounted settings change, including on a retry after an interrupted upgrade.
 Setup checks Chrome before provisioning search, waits for container health and runs doctor.
 Without Docker or Compose it checks the reader and reports the missing local search service.
-Agent registration is a command printed for the person to run. Linux setup is experimental:
-the browser is headless. Scanned-PDF OCR and the interactive `hearth unlock` window require
-macOS. macOS is the tested installation path.
+Agent registration is a command printed for the person to run. Debian 13 arm64 and
+emulated amd64 passed reader-only setup with sandboxed headless Chromium. Scanned-PDF
+OCR, hidden windows and interactive unlock require macOS. The live comparison and Linux
+fixture failures are recorded in the [platform measurements](evals/linux-2026-11-20.md).
 The daemon socket remains scoped to the package directory, and the running build is checked
 against the installed Python files before a client reuses it.
 

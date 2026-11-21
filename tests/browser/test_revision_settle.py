@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -222,7 +223,8 @@ async def test_visible_visitor_check_while_deferred_script_holds_domcontentloade
             ScrapeOptions(timeout_s=8, browser_recovery=False, fallback=False),
         )
     assert doc.status == "blocked" and doc.block and doc.block.kind == "waf_generic", doc.error
-    assert doc.stats.words == 0 and "hearth unlock" in doc.block.suggestion
+    suggestion = "hearth unlock" if sys.platform == "darwin" else "open it in your own browser"
+    assert doc.stats.words == 0 and suggestion in doc.block.suggestion
     assert doc.diagnostics.total_ms < 7500
 
 

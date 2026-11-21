@@ -11,7 +11,10 @@ Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated inst
 Settings are read in this order: constructor arguments, `HEARTH_*` environment variables,
 `$HEARTH_HOME/config.toml`, then the defaults below. Nested environment keys use `__`, for
 example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`. Run `hearth daemon stop` after
-changing configuration; the next call starts a daemon with the new settings.
+changing configuration. A successful stop waits for that daemon's Chrome processes to
+exit. The next call starts a daemon with the new settings. `hearth doctor --quick`
+includes a line with the PIDs and termination command for abandoned hearth or pytest
+browser profiles that it can identify.
 
 ```toml
 [browser]
@@ -54,6 +57,9 @@ keep_first = 2               # the first results that are never given up while t
 readings = 3                 # an evidence call answers once it holds this many readings (and its first results ended)
 later_kept_s = 2.5           # with that many in hand, wait this long for kept results after the first (0 = to the deadline)
 
+[evidence_reply]
+after_s = 0.6                # grace after a general search for enough of the requested pages, including the first (0 disables)
+
 [evidence_early]
 enabled = true               # begin reading pages the first engines agree on while the search runs
 top = 3                      # a page within the first `top` results...
@@ -79,7 +85,12 @@ origins = []                 # exact origins read through the profile after a vi
 # path_prefixes = ["/products"]
 # automatic_reads_per_hour = 30
 
-# Alternatively, recognize product links for an exact shop origin.
+# Select one built-in shop by its exact HTTPS origin.
+# [[connected_shops]]
+# origin = "https://www.target.com"
+# automatic_reads_per_hour = 30
+
+# Older configuration for the two original product layouts.
 # [[connected_product_pages]]
 # origin = "https://www.amazon.com"
 # layout = "amazon"             # amazon | walmart
@@ -356,6 +367,14 @@ first result is always waited for until the deadline. A search restricted to one
 `pages` readings. Only a client that sends the header `X-Hearth-Evidence-Enough: 1` (this
 release's) gets the earlier reply; a session started before it reads as before.
 
+On the combined search-and-read endpoint, `[evidence_reply] after_s` also allows a general
+search to return once its first-ranked page has a usable reading and the first `pages`
+ranks have supplied the requested reading count (three by default, capped at `pages`). The clock starts when
+the final search order is available. A plain HTTP reading that passed the page checks counts
+as soon as the grace has elapsed. Set `after_s = 0` to disable this stopping condition.
+Site restrictions, named URLs, `readings` above three, `keep_first` above two, and
+`later_kept_s = 0` retain their existing waits.
+
 Capping the wait at 2, 2.5, 3 or 4 seconds from the start of the first result's read,
 once three readings were available, cost one answer at both reply sizes on the
 50-question `accept` replay. The first result never arrived for that question. The third
@@ -443,6 +462,11 @@ hearth as well as passed to the engines, because some engines ignore them. Queri
 enabled engines in their category; set `cjk_engines` to send queries written in Chinese,
 Japanese or Korean script to a different set (for example the Chinese engines `quark` and
 `360search`, which are configured but off).
+
+An explicit three-item comparison sends each item's query through the same engine routing,
+pacing, site and date filters. With `deep=true`, `deep_results` and `deep_timeout_s` apply
+once to the combined list. A matching passage and an available publication date from
+those reads appear in the results.
 
 `batch_search` accepts 1–10 queries with shared options and returns results in input order.
 Single and batch calls share two search slots. After an idle period two searches can start
@@ -595,7 +619,8 @@ mode 0600. `hearth stats --days 7` summarises them.
 MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
 When connected, the extension offers an **Allow** button for each distinct origin in
 `login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
-and `[[connected_product_pages]]`. The person chooses which origins to grant. The
+and the two product tables `[[connected_shops]]` and `[[connected_product_pages]]`.
+**Allow all configured sites** requests Chrome access to the remaining listed origins in one click. The
 profile checkbox **Connect when Chrome starts** and the install-wide
 `[connected_startup] enabled = true` each opt in to automatic connection on Chrome
 start or extension reload. Both default to off. For a pre-self-update extension, run
@@ -607,15 +632,16 @@ checkbox setting. Only an explicit connected read renews the deadline.
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
-a matching `[[connected_read_limits]]` or `[[connected_product_pages]]` entry. Without
+a matching path limit or product entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
 signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
-`[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
-Older processes ignore these tables. Set them in `config.toml` so the daemon and native
+`[[connected_shops]]`, `[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
+Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
 For shops,
-use `[[connected_product_pages]]` for an Amazon or Walmart URL layout, or
+use `[[connected_shops]]` for an exact origin in the [shop catalog](CONNECTED_BROWSER.md#shop-catalog),
+`[[connected_product_pages]]` for an existing Amazon or Walmart layout, or
 `[[connected_read_limits]]` for literal path prefixes. Omitting
 `path_prefixes` lets either fallback open any page of the origin with the person's
 session, account pages included. An entry caps automatic attempts at 30 per rolling hour
@@ -628,7 +654,7 @@ Browser DNS/VPN and page dependencies apply, including private addresses. See
 
 ## Unknown configuration keys
 
-`[settle]`, `[evidence_spares]`, `[evidence_enough]` and `[evidence_early]` ignore an
+`[settle]`, `[evidence_spares]`, `[evidence_enough]`, `[evidence_early]` and `[evidence_reply]` ignore an
 unrecognized tuning option. Hearth logs its table and key once per process and
 `hearth doctor` lists it as a warning. For example, `sampel_ms` in `[settle]` produces
 `WARN Configuration: Ignored unknown key 'sampel_ms' in [settle]`. The normal

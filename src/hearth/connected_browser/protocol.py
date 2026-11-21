@@ -77,7 +77,9 @@ class Capture(Message):
     @field_validator("url", "final_url")
     @classmethod
     def read_url(cls, value: str) -> str:
-        return normalize_connected_url(value)
+        # Validate the authority but preserve route bytes for product admission.
+        normalize_connected_url(value)
+        return value
 
     @field_validator("headers")
     @classmethod

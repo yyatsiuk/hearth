@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -92,7 +93,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/dp/B0D1XD1ZV3":
             self.hits.append("product " + self.path)
             self.send_response(200)
-            body = b"<title>Lamp</title><main>" + DATA + b"</main>"
+            body = (
+                b'<title>Lamp</title><script type="application/ld+json">'
+                b'{"@type":"Product","name":"Lamp","offers":{"@type":"Offer",'
+                b'"price":"14.50","priceCurrency":"CAD"},"unused":"PRIVATE_JSON_FIELD"}'
+                b"</script><main><h1>Lamp</h1>" + DATA + b"</main>"
+            )
         elif path == "/dp/B000000001":
             self.send_response(302)
             self.send_header("Location", "/orders")
@@ -305,7 +311,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcb-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcb-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
         profile = root / f"chrome-{root.name}"
@@ -314,6 +320,8 @@ async def test_real_signed_in_read_through_cli_and_mcp(
         (root / "hearth" / "config.toml").write_text(
             "[connected_browser]\nallow_mcp = true\n"
             f'login_fallback_origins = ["{signed_in_site}"]\n'
+            '[[connected_read_limits]]\norigin = "http://127.0.0.2:18081"\n'
+            '[[connected_read_limits]]\norigin = "http://localhost:18082"\n'
         )
         extension = install(paths(), profile)
         await ensure_running()
@@ -327,6 +335,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 await wait_connected()
                 await driver.command("setupLine", text="Connected. No site allowed")
                 await driver.command("lostPopup")
+                await driver.command("lostBatchPopup")
                 await driver.command("setupLine", text="1 site allowed")
                 tabs = await driver.command("tabs")
                 after = await cli_read(signed_in_site + "/protected", connected=True)
@@ -534,6 +543,8 @@ async def _product_links(origin: str, config: Path) -> None:
         url = origin + "/dp/B0D1XD1ZV3"
         result = await cli_read(origin + "/Lamp/dp/B0D1XD1ZV3/ref=sr_1?th=1", connected=True)
         assert result.ok and result.url == result.final_url == url, result.model_dump()
+        assert result.markdown.startswith("**Product** Lamp\n- **Price** CAD 14.50")
+        assert "PRIVATE_JSON_FIELD" not in result.model_dump_json()
         assert [hit for hit in Handler.hits if hit.startswith("product ")] == [
             "product /dp/B0D1XD1ZV3"
         ]
@@ -615,7 +626,7 @@ async def test_staged_update_and_configured_startup(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Requires macOS Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcu-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcu-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
         profile = root / f"chrome-{root.name}"
@@ -636,7 +647,7 @@ async def test_full_restart_replaces_legacy_registration_before_the_first_read(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Requires macOS Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcm-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcm-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
         profile = root / f"chrome-{root.name}"

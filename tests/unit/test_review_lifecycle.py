@@ -1,20 +1,23 @@
+import asyncio
 import fcntl
 import os
 import socket
 import subprocess
 import tempfile
 import threading
+from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from hearth import __version__
 from hearth.daemon import __main__ as daemon_main
 from hearth.daemon import client as client_module
-from hearth.daemon import lifecycle
+from hearth.daemon import lifecycle, shutdown_receipt
 from hearth.daemon.schemas import Health
-from hearth.daemon.sockets import Binding
+from hearth.daemon.sockets import Binding, socket_identity
 
 
 async def test_exiting_daemon_preserves_replacement_socket(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -34,7 +37,7 @@ async def test_exiting_daemon_preserves_replacement_socket(monkeypatch: pytest.M
                 replacement.bind(str(layout.socket))
                 replacement.listen()
 
-        monkeypatch.setattr(daemon_main, "create_app", lambda *args: object())
+        monkeypatch.setattr(daemon_main, "create_app", lambda *args: FastAPI())
         monkeypatch.setattr(daemon_main.uvicorn, "Server", Server)
         await daemon_main.serve()
         assert layout.socket.exists(), "old daemon removed the replacement listener"
@@ -70,7 +73,7 @@ async def test_bind_and_unlink_hold_startup_lock(monkeypatch: pytest.MonkeyPatch
 
         monkeypatch.setattr(socket.socket, "bind", bind)
         monkeypatch.setattr(Path, "unlink", unlink)
-        monkeypatch.setattr(daemon_main, "create_app", lambda *args: object())
+        monkeypatch.setattr(daemon_main, "create_app", lambda *args: FastAPI())
         monkeypatch.setattr(daemon_main.uvicorn, "Server", Server)
         await daemon_main.serve()
         assert events == ["bind", "unlink"]
@@ -290,3 +293,41 @@ async def test_one_shot_request_checks_the_daemon_once_and_presents_policy(
     monkeypatch.setattr(httpx, "AsyncHTTPTransport", lambda **kwargs: httpx.MockTransport(handle))
     assert await client_module._request_once("GET", "/v1/stats", None) == {"ok": True}
     assert checks == ["health"]
+
+
+async def test_stop_waits_for_old_browser_after_socket_replacement(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    layout = lifecycle.paths()
+    layout.socket.parent.mkdir(parents=True)
+    layout.socket.touch()
+    identity = socket_identity(layout.socket)
+    layout.lock.parent.mkdir(parents=True, exist_ok=True)
+    receipt = layout.lock.with_suffix(".shutdown")
+
+    async def health() -> Health:
+        return Health(version=__version__, build_id="b", pid=123)
+
+    with ExitStack() as old:
+        old.enter_context(shutdown_receipt.publish(receipt, identity))
+        posted = asyncio.Event()
+
+        async def replace(*args, **kwargs) -> httpx.Response:
+            replacement = layout.socket.with_suffix(".new")
+            replacement.touch()
+            replacement.replace(layout.socket)
+            posted.set()
+            return httpx.Response(200, request=httpx.Request("POST", "http://hearth/v1/shutdown"))
+
+        monkeypatch.setattr(lifecycle, "probe_health", health)
+        monkeypatch.setattr(httpx.AsyncClient, "post", replace)
+        task = asyncio.create_task(lifecycle.stop_daemon())
+        try:
+            await asyncio.wait_for(posted.wait(), 2)
+            with shutdown_receipt.publish(receipt, socket_identity(layout.socket)):
+                await asyncio.sleep(0.15)
+                assert not task.done()
+                old.close()
+                assert await asyncio.wait_for(task, 2)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

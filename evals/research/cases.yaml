@@ -1,0 +1,719 @@
+# Original questions. Each fact needs one of its own sources and its answer pattern.
+
+- id: juno-tilt
+  kind: two-step
+  question: Which planet did Juno enter orbit around in July 2016, and how many degrees is its equator tilted
+    relative to its orbit?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/juno/
+    pattern: Jupiter
+  - urls:
+    - https://science.nasa.gov/jupiter/facts/
+    pattern: 3 degrees
+
+- id: rosetta-discovery
+  kind: two-step
+  question: Which comet did ESA’s Rosetta rendezvous with, and at which observatory was it discovered?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.esa.int/Science_Exploration/Space_Science/Rosetta
+    pattern: 67P/Churyumov-Gerasimenko
+  - urls:
+    - https://science.nasa.gov/solar-system/comets/67p-churyumov-gerasimenko/
+    pattern: Alma-Ata Observatory
+
+- id: horizons-diameter
+  kind: two-step
+  question: Which dwarf planet did New Horizons fly by in July 2015, and what equatorial diameter in kilometers
+    does NASA give for it?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/new-horizons/
+    pattern: Pluto
+  - urls:
+    - https://science.nasa.gov/dwarf-planets/pluto/facts/
+    pattern: 2,?377 kilometers
+
+- id: cassini-day
+  kind: two-step
+  question: Which planet hosted Cassini’s Grand Finale, and how many hours does that planet take to rotate
+    once?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/cassini/
+    pattern: Saturn
+  - urls:
+    - https://science.nasa.gov/saturn/facts/
+    pattern: 10\.7 hours
+
+- id: neutrino-birth
+  kind: two-step
+  question: Who received the 2026 physics Nobel for the neutrino observatory, and in which Belgian town was
+    he born?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/2026/press-release/
+    - https://www.nobelprize.org/prizes/physics/2026/summary/
+    pattern: Francis Halzen
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/2026/halzen/facts/
+    pattern: Tienen
+
+- id: peace-career
+  kind: two-step
+  question: Who received the 2026 Nobel Peace Prize, and in which city did the laureate found a law firm in
+    1967?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/peace/2026/press-release/
+    - https://www.nobelprize.org/prizes/peace/2026/summary/
+    pattern: Navanethem.{0,10}Pillay
+  - urls:
+    - https://www.nobelprize.org/prizes/peace/2026/pillay/facts/
+    pattern: Durban
+
+- id: squad-citation
+  kind: two-step
+  question: Which pretraining paper do the BART authors credit for masked language modeling, and what single-model
+    SQuAD 1.1 development F1 did its large model report in Table 2?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/2020.acl-main.703.pdf
+    pattern: BERT \(Devlin et al\., 2019\)
+  - urls:
+    - https://aclanthology.org/N19-1423.pdf
+    pattern: 90\.9
+
+- id: mobile-elements
+  kind: two-step
+  question: Who received the 1983 medicine Nobel for discovering mobile genetic elements, and which laboratory
+    employed the laureate at the time?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/1983/summary/
+    pattern: Barbara McClintock
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/1983/mcclintock/facts/
+    pattern: Cold Spring Harbor Laboratory
+
+- id: bleu-origin
+  kind: literature
+  question: Which paper introduced BLEU for automatic machine translation evaluation?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/P02-1040/
+    pattern: 'Bleu: a Method for Automatic Evaluation of Machine Translation'
+
+- id: rouge-origin
+  kind: literature
+  question: Which paper introduced the ROUGE package for evaluating summaries?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/W04-1013/
+    pattern: 'ROUGE: A Package for Automatic Evaluation of Summaries'
+
+- id: subwords
+  kind: literature
+  question: Which paper by Sennrich, Haddow and Birch introduced byte-pair encoding for rare words in neural
+    machine translation?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/P16-1162/
+    pattern: Neural Machine Translation of Rare Words with Subword Units
+
+- id: dpr-bart-cite
+  kind: literature
+  question: 'Identify the first authors of two papers published since 2020 that cite Devlin et al.’s BERT:
+    the BART denoising paper and the DPR retrieval paper.'
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/2020.acl-main.703.pdf
+    pattern: Mike Lewis
+  - urls:
+    - https://aclanthology.org/2020.emnlp-main.550.pdf
+    pattern: Vladimir Karpukhin
+
+- id: bert-table
+  kind: literature
+  question: In Table 1 of the NAACL BERT paper, what was the SST-2 test accuracy of BERT Large?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/N19-1423.pdf
+    - https://www.aclweb.org/anthology/N19-1423.pdf
+    pattern: 94\.9
+  url: https://aclanthology.org/N19-1423.pdf
+
+- id: bert-published
+  kind: literature
+  question: What is the DOI of the NAACL proceedings version of the BERT preprint arXiv:1810.04805?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/N19-1423/
+    pattern: 10\.18653/v1/N19-1423
+
+- id: s2orc-size
+  kind: literature
+  question: How many open-access papers with structured full text were in the original S2ORC corpus?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/2020.acl-main.447/
+    pattern: 8\.1M open access papers
+
+- id: sbert-published
+  kind: literature
+  question: What DOI identifies the published Sentence-BERT paper by Reimers and Gurevych, originally arXiv:1908.10084?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/D19-1410/
+    pattern: 10\.18653/v1/D19-1410
+
+- id: icecube
+  kind: recent
+  question: Which observatory appears in the official motivation for the 2026 Nobel Prize in Physics?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/2026/press-release/
+    - https://www.nobelprize.org/prizes/physics/2026/summary/
+    pattern: IceCube Neutrino Observatory
+
+- id: medicine
+  kind: recent
+  question: Which technique for controlling nerve cells with light was recognized by the 2026 Nobel Prize in
+    Physiology or Medicine?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/2026/press-release/
+    pattern: optogenetics
+
+- id: literature
+  kind: recent
+  question: Which Canadian author was awarded the 2026 Nobel Prize in Literature?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/literature/2026/press-release/
+    pattern: Anne Carson
+
+- id: chemistry
+  kind: recent
+  question: Which process, alongside non-linear effects, was named in the official 2026 Chemistry Nobel citation?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/chemistry/2026/press-release/
+    - https://www.nobelprize.org/prizes/chemistry/2026/summary/
+    pattern: autocatalysis
+
+- id: peace-court
+  kind: recent
+  question: According to the Norwegian Nobel Committee’s 2026 announcement, on what court was the Peace Prize
+    winner then judging the Myanmar case?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/peace/2026/press-release/
+    pattern: International Court of Justice
+
+- id: python-release
+  kind: recent
+  question: On what date did Python.org release the final Python 3.15.0?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.python.org/downloads/release/python-3150/
+    pattern: (?:Oct(?:ober)?\.? 9, 2026|2026-10-09)
+
+- id: go-release
+  kind: recent
+  question: On what date did the Go project release go1.27.0?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://go.dev/doc/devel/release
+    pattern: 2026-08-19|August 19, 2026
+
+- id: rust-release
+  kind: recent
+  question: What Rust stable version did the Rust team announce on November 12, 2026?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://blog.rust-lang.org/releases/
+    - https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/
+    pattern: 1\.100\.0
+
+- id: resident-population
+  kind: official-number
+  question: What resident population did the Census Bureau report for the 50 states and DC on April 1, 2020?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.census.gov/library/stories/2021/04/2020-census-data-release.html
+    pattern: 331,?449,?281
+
+- id: apportionment-overseas
+  kind: official-number
+  question: For 2020 congressional apportionment, how many overseas residents did the Census Bureau add to
+    the resident count of the 50 states?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.census.gov/library/stories/2021/04/2020-census-data-release.html
+    pattern: 348,?698
+
+- id: unemployment-release
+  kind: official-number
+  question: In the initial September 2024 US employment situation release, how many nonfarm payroll jobs were
+    added?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.bls.gov/news.release/archives/empsit_10042024.htm
+    pattern: 254,?000
+
+- id: cpi-release
+  kind: official-number
+  question: In the September 2024 BLS CPI release, what was the twelve-month change in the all-items index
+    before seasonal adjustment?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.bls.gov/news.release/archives/cpi_10102024.htm
+    pattern: 2\.4 (?:percent|%)
+
+- id: job-openings
+  kind: official-number
+  question: What job openings level, in millions, did the first BLS JOLTS release for August 2024 give?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.bls.gov/news.release/archives/jolts_10012024.htm
+    pattern: 8\.0 million
+
+- id: fomc-range
+  kind: official-number
+  question: What target range for the federal funds rate did the September 17–18, 2024 FOMC minutes record
+    after the vote?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.federalreserve.gov/monetarypolicy/files/fomcminutes20240918.pdf
+    pattern: 4(?:¾|\.75|[- ]3/4) to 5 percent
+  url: https://www.federalreserve.gov/monetarypolicy/files/fomcminutes20240918.pdf
+
+- id: electoral-votes
+  kind: official-number
+  question: How many electoral votes did Texas have for 2024 under the National Archives allocation?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.archives.gov/electoral-college/allocation
+    pattern: Texas\s*[-–:]\s*40 votes
+
+- id: avogadro
+  kind: official-number
+  question: What exact numerical value in inverse moles does the BIPM give for the Avogadro constant in the
+    revised SI?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.bipm.org/en/measurement-units/si-defining-constants
+    pattern: 6\.022\s?140\s?76\s*[x×]\s*10\s*(?:\^|\*\*)?23
+
+- id: jury-threshold
+  kind: primary-source
+  question: Find the text of the Seventh Amendment. Above what value in controversy does it preserve trial
+    by jury in common-law suits?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.archives.gov/founding-docs/bill-of-rights-transcript
+    pattern: twenty dollars
+
+- id: voting-amendment
+  kind: primary-source
+  question: Find the constitutional amendment barring denial of the vote on account of age. At what age does
+    its protection begin?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.archives.gov/founding-docs/amendments-11-27
+    pattern: eighteen years
+
+- id: un-procedure
+  kind: primary-source
+  question: Under Article 27 of the UN Charter, what affirmative vote is required for Security Council procedural
+    decisions?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.un.org/en/about-us/un-charter/full-text
+    pattern: affirmative vote of nine members
+
+- id: udhr-rest
+  kind: primary-source
+  question: What paid entitlement does Article 24 of the Universal Declaration of Human Rights include alongside
+    reasonable limits on working hours?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.un.org/en/about-us/universal-declaration-of-human-rights
+    pattern: periodic holidays with pay
+
+- id: wcag
+  kind: primary-source
+  question: What minimum contrast ratio does the W3C WCAG 2.2 AA criterion 1.4.3 set for ordinary-size text?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.w3.org/TR/WCAG22/
+    pattern: 4\.5:1
+
+- id: iris-donation
+  kind: primary-source
+  question: On what date was Fisher’s Iris dataset donated to the UCI Machine Learning Repository, according
+    to its dataset record?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://archive.ics.uci.edu/dataset/53/iris
+    pattern: 6/30/1988|June 30, 1988
+
+- id: enumeration
+  kind: primary-source
+  question: Which interval does Article I, Section 2 of the Constitution prescribe between successive enumerations?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.archives.gov/founding-docs/constitution-transcript
+    pattern: every subsequent Term of ten Years
+
+- id: sqlite-arity
+  kind: primary-source
+  question: Starting in SQLite 3.48.0, what default limit does the project document for arguments to one SQL
+    function?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.sqlite.org/limits.html
+    pattern: raised to 1000|1000 beginning
+
+- id: orbits
+  kind: comparison
+  question: Compare the orbital periods of Saturn, Uranus and Neptune in Earth years using NASA’s individual
+    planet fact sheets.
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://science.nasa.gov/saturn/facts/
+    pattern: 29\.4 Earth years
+  - urls:
+    - https://science.nasa.gov/uranus/facts/
+    pattern: 84 Earth years
+  - urls:
+    - https://science.nasa.gov/neptune/facts/
+    pattern: 165 Earth years
+
+- id: launches
+  kind: comparison
+  question: Compare the launch dates of Cassini, New Horizons and Juno using the NASA mission records.
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/cassini/
+    pattern: Oct(?:ober)?\.? 15, 1997
+  - urls:
+    - https://science.nasa.gov/mission/new-horizons/
+    pattern: Jan(?:uary)?\.? 19, 2006
+  - urls:
+    - https://science.nasa.gov/mission/juno/
+    pattern: Aug(?:ust)?\.? 5, 2011
+
+- id: uci-rows
+  kind: comparison
+  question: How many instances does UCI list for Iris, Wine, and Breast Cancer Wisconsin (Diagnostic), respectively?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://archive.ics.uci.edu/dataset/53/iris
+    pattern: \b150\b
+  - urls:
+    - https://archive.ics.uci.edu/dataset/109/wine
+    pattern: \b178\b
+  - urls:
+    - https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic
+    pattern: \b569\b
+
+- id: acl-venues
+  kind: comparison
+  question: Compare the publication cities of the original BLEU paper, ROUGE paper, and Sennrich et al. subword
+    paper using their ACL proceedings records.
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/P02-1040/
+    pattern: Philadelphia
+  - urls:
+    - https://aclanthology.org/W04-1013/
+    pattern: Barcelona
+  - urls:
+    - https://aclanthology.org/P16-1162/
+    pattern: Berlin
+
+- id: laureate-birthplaces
+  kind: comparison
+  question: Compare the birth cities recorded by the Nobel Foundation for Toni Morrison, Martin Luther King
+    Jr., and Albert Einstein.
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/literature/1993/morrison/facts/
+    pattern: Lorain
+  - urls:
+    - https://www.nobelprize.org/prizes/peace/1964/king/facts/
+    pattern: Atlanta
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/1921/einstein/facts/
+    pattern: \bUlm\b
+
+- id: nobel-announcements
+  kind: comparison
+  question: Compare the dates on the 2026 Nobel press releases for physics, chemistry and literature.
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/2026/press-release/
+    pattern: 6 October 2026
+  - urls:
+    - https://www.nobelprize.org/prizes/chemistry/2026/press-release/
+    pattern: 7 October 2026
+  - urls:
+    - https://www.nobelprize.org/prizes/literature/2026/press-release/
+    pattern: 8 October 2026
+
+- id: bundestag
+  kind: non-English
+  question: Innerhalb welcher Frist findet nach Artikel 39 des Grundgesetzes die Neuwahl nach einer Auflösung
+    des Bundestags statt?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.gesetze-im-internet.de/gg/art_39.html
+    pattern: innerhalb von sechzig Tagen
+  language: de
+
+- id: president
+  kind: non-English
+  question: Wie lange dauert das Amt des Bundespräsidenten nach Artikel 54 des Grundgesetzes?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.gesetze-im-internet.de/gg/art_54.html
+    pattern: fünf Jahre
+  language: de
+
+- id: flag
+  kind: non-English
+  question: Welche Farben hat die Bundesflagge nach Artikel 22 des Grundgesetzes?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.gesetze-im-internet.de/gg/art_22.html
+    pattern: schwarz-rot-gold
+  language: de
+
+- id: spanish-flag
+  kind: non-English
+  question: Según el artículo 4 de la Constitución española, ¿qué anchura tiene la franja amarilla en comparación
+    con las rojas?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.boe.es/buscar/act.php?id=BOE-A-1978-31229
+    pattern: doble anchura
+  language: es
+
+- id: spain-census
+  kind: non-English
+  question: ¿Cuántos habitantes residían en España el 1 de enero de 2024 según el censo anual del INE?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.ine.es/dyngs/Prensa/CENSO2024.htm
+    pattern: 48[.]619[.]695
+  language: es
+
+- id: vacaciones
+  kind: non-English
+  question: ¿Qué tipo de vacaciones reconoce el artículo 24 de la Declaración Universal de Derechos Humanos?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.un.org/es/about-us/universal-declaration-of-human-rights
+    pattern: vacaciones periódicas pagadas
+  language: es
+
+- id: conges
+  kind: non-English
+  question: Que garantit la dernière partie de l’article 24 de la Déclaration universelle des droits de l’homme
+    en plus de la limitation des heures de travail ?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.un.org/fr/about-us/universal-declaration-of-human-rights
+    pattern: congés payés périodiques
+  language: fr
+
+- id: bundesrat
+  kind: non-English
+  question: Ab welcher Einwohnerzahl erhält ein Land nach Artikel 51 des Grundgesetzes sechs Stimmen im Bundesrat?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.gesetze-im-internet.de/gg/art_51.html
+    pattern: mehr als sieben Millionen Einwohnern
+  language: de
+
+- id: http-if-none
+  kind: long-document
+  question: In RFC 9110’s If-None-Match evaluation, which status code must the origin server return for a false
+    condition on a method other than GET or HEAD?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.rfc-editor.org/rfc/rfc9110.pdf
+    pattern: 412 \(Precondition Failed\)
+    page: 110
+  url: https://www.rfc-editor.org/rfc/rfc9110.pdf
+
+- id: r-allocations
+  kind: long-document
+  question: In Writing R Extensions, which function records a stack trace when a large vector is allocated?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://cran.r-project.org/doc/manuals/r-release/R-exts.pdf
+    pattern: Rprofmem\(\)
+    page: 113
+  url: https://cran.r-project.org/doc/manuals/r-release/R-exts.pdf
+
+- id: postgres-subscript
+  kind: long-document
+  question: In the PostgreSQL 17 manual’s SQL/JSON path example, what subscript selects the location of only
+    the first track segment?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.postgresql.org/files/documentation/pdf/17/postgresql-17-US.pdf
+    pattern: \.segments\[0\]\.location
+    page: 403
+  url: https://www.postgresql.org/files/documentation/pdf/17/postgresql-17-US.pdf
+
+- id: ipcc-peak
+  kind: long-document
+  question: In the AR6 Synthesis Report’s section on timing and urgency, when do emissions peak in modeled
+    pathways that assume immediate action and limit warming to 2°C with greater than 67% probability?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.ipcc.ch/report/ar6/syr/downloads/report/IPCC_AR6_SYR_FullVolume.pdf
+    pattern: early 2020s
+    page: 108
+  url: https://www.ipcc.ch/report/ar6/syr/downloads/report/IPCC_AR6_SYR_FullVolume.pdf
+
+- id: make-stem
+  kind: long-document
+  question: In the GNU make manual’s automatic variable example, what stem does a.%.b match in the target dir/a.foo.b?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.gnu.org/software/make/manual/make.pdf
+    pattern: dir/foo
+    page: 144
+  url: https://www.gnu.org/software/make/manual/make.pdf
+
+- id: quic-blocked
+  kind: long-document
+  question: In the QUIC transport RFC, what is the scope of a STREAMS_BLOCKED frame, as distinguished from
+    STREAM_DATA_BLOCKED?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.rfc-editor.org/rfc/rfc9000.pdf
+    pattern: specific stream type
+    page: 79
+  url: https://www.rfc-editor.org/rfc/rfc9000.pdf
+
+# Additional two-page checks, frozen after the implementation and before either arm ran them.
+- id: king-state-votes
+  kind: two-step
+  panel: follow-up
+  question: In which US state was Martin Luther King Jr. born, and how many electoral votes did the National Archives allocate that state for the 2024 presidential election?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/peace/1964/king/facts/
+    pattern: 'Atlanta, (?:Georgia|GA)'
+  - urls:
+    - https://www.archives.gov/electoral-college/allocation
+    pattern: 'Georgia\s*[-–:]\s*16 votes'
+
+- id: einstein-flag
+  kind: two-step
+  panel: follow-up
+  question: Which country does the Nobel Foundation list for Albert Einstein’s birthplace, and how does Article 22(2) of its current constitution give the flag colors in the original language?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/1921/einstein/facts/
+    pattern: 'Ulm, Germany'
+  - urls:
+    - https://www.gesetze-im-internet.de/gg/art_22.html
+    pattern: 'schwarz-rot-gold'
+
+- id: bert-architecture-bleu
+  kind: two-step
+  panel: follow-up
+  question: Which architecture did Devlin and colleagues base BERT’s encoder on, and what English-to-German BLEU score does the original architecture’s 2017 proceedings abstract give for its 165-million-parameter model?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://aclanthology.org/N19-1423.pdf
+    pattern: 'bidirectional Transformer encoder'
+  - urls:
+    - https://papers.nips.cc/paper/7181-attention-is-all-you-need
+    - https://papers.nips.cc/paper_files/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html
+    pattern: '27\.5 BLEU'
+
+- id: iris-modifications
+  kind: two-step
+  panel: follow-up
+  question: Which license does UCI assign to Fisher’s Iris dataset, and what does the English legal code require an adapter to retain about previous modifications when sharing the material?
+  checked: '2026-11-20'
+  facts:
+  - urls:
+    - https://archive.ics.uci.edu/dataset/53/iris
+    pattern: 'CC BY 4\.0|Creative Commons Attribution 4\.0 International'
+  - urls:
+    - https://creativecommons.org/licenses/by/4.0/legalcode.en
+    - https://creativecommons.org/licenses/by/4.0/legalcode
+    pattern: 'retain an indication of any previous modifications'

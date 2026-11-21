@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -91,7 +92,10 @@ async def _mcp_text(arguments: dict[str, object]) -> str:
 )
 async def test_cli_and_mcp_use_automatic_recovery(monkeypatch, config):
     # The real subprocess daemon needs a short, isolated Unix-socket path as well.
-    with tempfile.TemporaryDirectory(prefix="hr-", dir="/tmp") as home, serve() as origin:
+    with (
+        tempfile.TemporaryDirectory(prefix="hr-", dir=os.environ["TMPDIR"]) as home,
+        serve() as origin,
+    ):
         monkeypatch.setenv("HEARTH_HOME", home)
         monkeypatch.delenv("HEARTH_BROWSER_RECOVERY__ENABLED", raising=False)
         (Path(home) / "config.toml").write_text(config)
