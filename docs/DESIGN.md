@@ -3153,6 +3153,20 @@ conflict ambiguous. Counts merge same-publisher hosts and matching ten-word
 passages around the value. Paraphrased syndication can escape that check, and the same
 wording at independent publishers can merge.
 
+On the Nov 20 panel of 40 SimpleQA and 40 news questions, the evening count-only
+shortcut scored 73/80 at 7.0 seconds median for the complete agent turn sequence.
+Turning that shortcut off scored 73/80 at 7.1 seconds. With the value check and
+disagreement line the agent scored 76/80 at 6.8 seconds. It gained the aircraft
+weight, soundtrack date and protest district against the evening run. The first two
+answers cited the competing values. The district already appeared in both timers’
+replies. The live queries and source order can vary between agent runs.
+
+On an interleaved MCP replay using the same 80 recorded searches, page contents and
+arrival times, both revisions retained 65 gold strings. Median tool time changed from
+2.24 to 2.25 seconds. On the 64 research tasks the final renderer retained all 14
+completed tasks on the original captured daemon replies. A fresh default-evidence
+run completed 19. Both renderers completed the same 19 on those fresh daemon replies.
+
 **A version question is about one package** (`evidence_names.py`). On the answers eval of
 2026-11-19, "latest stable version of pydantic" at 1,200 characters quoted the PyPI page of
 `stable_pydantic` ("Latest version: 0.1.0"): its name holds the question's word "stable",
