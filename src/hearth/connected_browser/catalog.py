@@ -164,3 +164,13 @@ def public_shop(url: str) -> str | None:
 def public_product(url: str, layout: str) -> bool:
     path = urlsplit(url).path.rstrip("/")
     return any(rule.target(path, None) is not None for rule in _paths(layout))
+
+
+def public_listing(url: str, layout: str) -> bool:
+    # Classify a page already fetched. Public lists may have filters; this is never a grant.
+    path = urlsplit(url).path.rstrip("/")
+    search = _layouts()[layout].search
+    if search and path == search.path:
+        return True
+    category = {"walmart": "/browse", "target": "/c"}.get(layout)
+    return bool(category and (path == category or path.startswith(category + "/")))

@@ -2026,6 +2026,8 @@ block. The reader preserves the page’s wording and keeps a conditional option 
 It quotes the displayed delivery area or store when available. An independently identified
 Amazon or Walmart item can coexist with customer-review markup. In that case the shop’s
 own item supplies the product identity.
+Public search pages can show the same location above their results, including filtered
+searches, Walmart browse pages and Target category pages.
 
 Public shopping reads expire after at most 60 seconds, including older cache rows.
 Two public Amazon reads 7 minutes 16 seconds apart on November 20 showed the same

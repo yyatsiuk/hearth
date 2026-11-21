@@ -3,7 +3,7 @@
 import re
 from urllib.parse import urlsplit
 
-from hearth.connected_browser.catalog import public_product, public_shop
+from hearth.connected_browser.catalog import public_listing, public_product, public_shop
 from hearth.models import Document
 
 # Buy-box countdowns are stated in minutes. Pickup changed within twenty minutes in use.
@@ -23,7 +23,7 @@ def stock_bearing(doc: Document) -> bool:
     for url in (doc.url, doc.final_url):
         if (layout := public_shop(url)) and (
             public_product(url, layout)
-            or urlsplit(url).path.rstrip("/") in {"/s", "/search"}
+            or public_listing(url, layout)
             or _STOCK_TEXT.search(doc.markdown)
         ):
             return True

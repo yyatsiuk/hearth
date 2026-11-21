@@ -2,9 +2,8 @@
 
 import re
 from dataclasses import replace
-from urllib.parse import urlsplit
 
-from hearth.connected_browser.catalog import public_shop, search_target
+from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
@@ -184,15 +183,13 @@ def with_product_facts(
     document: Document, snapshot: PageSnapshot, *, known_product: bool = False
 ) -> Document:
     url = snapshot.final_url
-    if layout := public_shop(url):
-        parts = urlsplit(url)
-        if search_target(f"{parts.scheme}://{parts.netloc}", layout, url):
-            if place := location_line(snapshot.root, layout):
-                markdown = f"**Location** {literal(place)}\n\n" + document.markdown
-                return document.model_copy(
-                    update={"markdown": markdown, "stats": stats(markdown, document.links)}
-                )
-            return document
+    if (layout := public_shop(url)) and public_listing(url, layout):
+        if place := location_line(snapshot.root, layout):
+            markdown = f"**Location** {literal(place)}\n\n" + document.markdown
+            return document.model_copy(
+                update={"markdown": markdown, "stats": stats(markdown, document.links)}
+            )
+        return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
         return document
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")

@@ -114,6 +114,25 @@ def test_ebay_delivery_from_item_section_only() -> None:
     assert "**Delivery** Estimated Nov 25-27" in facts and "Wrong date" not in facts
 
 
+@pytest.mark.parametrize(
+    ("url", "layout", "location"),
+    [
+        ("https://www.walmart.com/search?q=lamp&sort=price_low", WALMART, "Test Store"),
+        (
+            "https://www.target.com/c/lamps",
+            '<button id="zip-code-id-btn">Ship to 00000</button>',
+            "Ship to 00000",
+        ),
+    ],
+)
+def test_public_listings_show_their_location_with_filters_or_category_paths(
+    url: str, layout: str, location: str
+) -> None:
+    doc = reading(f"<h1>Desk lamps</h1>{layout}<main>Lamp $12.50</main>", url=url)
+    first = doc.markdown.splitlines()[0]
+    assert first.startswith("**Location**") and location in first
+
+
 def test_short_buybox_without_a_delivery_slot_keeps_just_the_day() -> None:
     doc = reading(
         '<h1 id="productTitle">Lamp</h1><div id="deliveryBlockMessage"><i>Tomorrow</i></div>'
