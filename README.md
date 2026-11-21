@@ -31,7 +31,8 @@ client, runs on your own Mac and needs no API keys.
 - **One call answers a question.** `evidence` searches, reads the first pages and returns
   the passages that bear on the question, each with its source and dates, inside a size you
   set. For a general search, Hearth can reply once it has three of the requested pages,
-  including the first, while slower pages are still loading.
+  including the first, while slower pages are still loading. A two-part question can
+  also show related links from the pages read for a follow-up.
 - **Long pages come in pieces that fit a context window.** A `scrape` reply holds 30,000
   characters by default and says where to continue. `outline` lists a page's sections with their token
   sizes, and `section` or `query` returns only the part that matters.

@@ -3135,6 +3135,22 @@ read method (including first-party API), and publication and update dates when s
 A chosen paragraph that opens by referring back ("As a result", "However", "This means" and
 a few more connectives) is offered with the paragraph before it in the same section; without
 room for both it is shown alone (Small replies, below).
+When a long sentence splits at a word boundary, its preceding piece can supply the actor
+for the selected action. Both pieces must come from the same paragraph.
+
+A question with a second explicit clause, such as “which comet did the mission reach, and
+where was it discovered?”, gets a separate passage ranking for the second clause. Up to
+two sources can contribute to that part within half the passage budget. The full question
+then competes for the remaining space. When two read pages link to the same destination
+and its path matches at least two question terms, an existing result there can contribute
+its attributed snippet. Up to two additional URLs can appear above the passages with the
+ranks of the pages that linked to them. These links use at most one ninth of the available
+body and the caller can pass them to `evidence(urls=…)` for a separate read.
+When no such links are shown, a read catalog that links directly to an unread PDF in
+the first three results can supply the file address within the same link budget.
+
+For a long query where fewer than two listings share half its terms, the footer suggests
+trying shorter searches together, including local wording, if the fact is still missing.
 
 **Disagreement in evidence.** A short line inside the untrusted evidence names the
 competing values and points to their source numbers. For example, an album catalog may
@@ -3143,7 +3159,9 @@ date that the selected page passage omits, the client can include the attributed
 within the same character budget. The receipt still distinguishes snippets from page
 readings. A government publisher or a site explicitly named by domain is identified
 when available. For conflicting metric weights the line can also check a source's
-parenthesized pound-to-kilogram conversion.
+parenthesized pound-to-kilogram conversion. When a single source labels the requested
+weight with both whole pounds and whole kilograms, a discrepancy beyond whole-unit
+rounding is also shown with that source’s printed value.
 
 The matcher accepts explicit labels, units and full release dates. When a measurement
 question specifies one model such as LX-3, a sibling labelled LX-2 in the same

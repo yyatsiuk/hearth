@@ -7,7 +7,7 @@ dateline, or a district from mere proximity to a city.
 import calendar
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 
@@ -213,6 +213,42 @@ def independent(claims: Iterable[Citation]) -> dict[str, list[Citation]]:
     return groups
 
 
+_WHOLE = r"(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,11})"
+_LB_KG_PAIR = re.compile(
+    rf"(?<![\w.,+\u2013\u2212-])({_WHOLE})\s*(?:lbs?|pounds?)\s*\(\s*({_WHOLE})\s*kg\)", re.I
+)
+_KG_PER_LB = 0.45359237
+
+
+def _pound_values(
+    claims: Iterable[Citation], anchor: re.Pattern[str] | None = None
+) -> Iterator[tuple[Citation, int]]:
+    for claim in claims:
+        if not claim.value.endswith(" kg"):
+            continue
+        for pair in _LB_KG_PAIR.finditer(claim.context):
+            before = claim.context[: pair.start()].rstrip(" :|=-")
+            # For a single-source check, the requested label must introduce this exact pair.
+            if anchor and not any(m.end() == len(before) for m in anchor.finditer(before)):
+                continue
+            if f"{int(pair[2].replace(',', '')):,} kg" == claim.value:
+                yield claim, int(pair[1].replace(",", ""))
+
+
+def _inconsistent_weight(claims: list[Citation], question: str) -> str:
+    if not claims or not claims[0].value.endswith(" kg") or not (attr := target(question)):
+        return ""
+    for claim, pounds in _pound_values(claims, attr.anchor):
+        converted = round(pounds * _KG_PER_LB)
+        # Allow for rounding either displayed number to a whole unit.
+        if abs(converted - int(claim.value.split()[0].replace(",", ""))) > 1:
+            return (
+                f"Unit check for [{claim.index + 1}]: {pounds:,} lb converts to "
+                f"about {converted:,} kg. The source prints {claim.value}."
+            )
+    return ""
+
+
 def difference(claims: Iterable[Citation], question: str) -> str:
     cited = list(claims)
     grouped = independent(cited)
@@ -220,7 +256,7 @@ def difference(claims: Iterable[Citation], question: str) -> str:
         len(grouped) < 2
         or len({_publisher(c.host) for group in grouped.values() for c in group}) < 2
     ):
-        return ""
+        return _inconsistent_weight(cited, question)
     parts = []
     for value, group in sorted(grouped.items(), key=lambda item: -len(item[1]))[:3]:
         refs = ", ".join(f"[{c.index + 1}]" for c in group)
@@ -252,16 +288,10 @@ def _paired_weight(claims: list[Citation]) -> str:
     # Two reported metric values sometimes translate the very same parenthesized
     # imperial figure. Show the check without declaring either document authoritative.
     pounds: dict[int, int] = {}
-    for claim in claims:
-        for m in re.finditer(
-            r"(\d[\d,]{0,10})\s*(?:lb[s]?|pounds?)\s*\(\s*(\d[\d,]{0,10})\s*kg\)",
-            claim.context,
-            re.I,
-        ):
-            if m[2].replace(",", "") == claim.value.split()[0].replace(",", ""):
-                pounds.setdefault(int(m[1].replace(",", "")), claim.index + 1)
+    for claim, lb in _pound_values(claims):
+        pounds.setdefault(lb, claim.index + 1)
     if len(pounds) != 1:
         return ""
     lb, index = next(iter(pounds.items()))
-    kg = f"{lb * 0.45359237:,.0f} kg"
+    kg = f"{lb * _KG_PER_LB:,.0f} kg"
     return f" [{index}] {lb:,} lb ≈ {kg}." if any(c.value == kg for c in claims) else ""

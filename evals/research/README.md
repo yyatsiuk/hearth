@@ -97,6 +97,21 @@ This is a small development set concentrated in NASA, Nobel and ACL sources, wit
 
 [Before observations](before.jsonl) and [after observations](after.jsonl) give the first displayed rank, best recorded rank per engine, read status when reported, source date flag, passage match, reply size and elapsed time. The recount command below also prints every miss category for both arms.
 
+## Fixed-capture evidence follow-up
+
+On the November 20 captures used for the after column, the revised evidence reply completed
+16/64 questions, up from 14/64. It kept every previous success. Two first replies now contained
+both required facts for two-step questions. One quoted Pluto’s equatorial diameter on NASA’s
+facts page. The other paired the Peace Prize announcement snippet with the place where the
+laureate founded her firm. The earlier evidence-only count was 0/12.
+
+A separate recorded-page experiment took up to two visible outbound links in order and passed
+them to one `evidence(question, urls)` call. It selected the URLs before checking the stored
+pages or answer patterns. A destination without a stored reading contributed no facts.
+Combining the two replies completed 4/12, including the physics laureate’s birthplace and
+the medicine laureate’s laboratory. The score requires an actual passage or listing under
+each accepted URL. The table above uses evidence and deep search for its 2/12 combined score.
+
 ## Reproduction
 
 Run from the checkout containing these eval scripts after `uv sync`. This command recounts the published observations without a daemon or network access.

@@ -173,3 +173,17 @@ def parse(question: str) -> Question:
 
 def _stem_match(match: re.Match[str]) -> str:
     return re.sub(r"(?:ing|ed|es|s|e)$", "", match[0].lower())
+
+
+def follow_up(question: str) -> str:
+    """A second explicit question may ask for a different fact about the first answer."""
+    parts = re.split(
+        r"\band\s+(?=(?:(?:in|at|from|under)\s+)?(?:who|what|which|how|where|when)\b)",
+        question,
+        maxsplit=1,
+        flags=re.I,
+    )
+    # A list ending in "and which other town?" asks only one question.
+    if len(parts) == 2 and re.search(r"\b(?:who|what|which|how|where|when)\b", parts[0], re.I):
+        return parts[1]
+    return ""

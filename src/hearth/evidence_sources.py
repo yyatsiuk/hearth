@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from hearth.document_output import _line, _source
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, Heading, blocks
+from hearth.policy import normalize_url
+from hearth.search.features import tokens
 from hearth.search_output import _health
 from hearth.sections import fence_after_line
 
@@ -261,3 +263,92 @@ def health(response: SearchResponse) -> str:
     warnings = _short(" · ".join(response.warnings), 120)
     label = "Search degraded" if response.degraded else "Search warning"
     return "\n" + " · ".join(filter(None, (label, _short(engines, 125), warnings)))
+
+
+def _related_links(docs: Sequence[Document], question: str) -> tuple[tuple[str, list[int]], ...]:
+    """Question-matching destinations linked by more than one of the pages read."""
+    read = {d.url for d in docs if d.ok} | {d.final_url for d in docs if d.ok}
+    terms = {t for t in tokens(question) if len(t) >= 3}
+    origins: dict[str, list[int]] = defaultdict(list)
+    for i, doc in enumerate(docs):
+        if doc.ok:
+            for url in dict.fromkeys(doc.links):
+                if url not in read:
+                    origins[url].append(i)
+
+    ranked = []
+    for url, refs in origins.items():
+        if len(refs) < 2 or len(url) > 240 or re.search(r"[\s<>?#]", url):
+            continue
+        try:
+            parts = urlsplit(normalize_url(url))
+        except (ValueError, UnicodeError):
+            continue
+        # A publisher repeating its own name in news slugs adds no topic match.
+        publisher = (parts.hostname or "").split(".")
+        hits = terms.intersection(re.findall(r"[^\W_]+", parts.path.casefold())).difference(
+            publisher
+        )
+        if len(hits) >= 2 and not all(s.isdigit() for s in hits):
+            ranked.append((len(hits), len(refs), url, refs))
+    ranked.sort(key=lambda entry: (-entry[0], -entry[1]))
+    return tuple((url, refs) for _, _, url, refs in ranked)
+
+
+def linked_sources(
+    docs: Sequence[Document], items: Sequence[Source], question: str, budget: int, *, compound: bool
+) -> tuple[str, tuple[int, ...]]:
+    """A shared reference with a listing can supply evidence itself; others are leads."""
+    listings = {item.url: i for i, item in enumerate(items)}
+    lines: list[str] = []
+    cited: tuple[int, ...] = ()
+    related = _related_links(docs, question) if compound else ()
+    for url, refs in related:
+        if url in listings:
+            i = listings[url]
+            if not cited and items[i].snippet:
+                cited = (i,)
+            continue
+        line = f"Linked by {', '.join(f'[{r + 1}]' for r in refs)}: {url}"
+        if len(lines) < 2 and len(line) <= budget:
+            lines.append(line)
+            budget -= len(line) + 1
+    return "\n".join(lines) or _linked_file(docs, items, budget), cited
+
+
+def _linked_file(docs: Sequence[Document], items: Sequence[Source], budget: int) -> str:
+    """A landing page can lead straight to a document whose first read did not finish."""
+    for item in items[:3]:
+        url = item.url
+        if (
+            item.read
+            or not url.casefold().endswith(".pdf")
+            or len(url) > min(240, budget)
+            or re.search(r"[\s<>?#]", url)
+        ):
+            continue
+        try:
+            normalize_url(url)
+        except (ValueError, UnicodeError):
+            continue
+        for i, doc in enumerate(docs, 1):
+            if doc.ok and url in doc.links:
+                line = f"Full document linked by [{i}] (unread): {url}"
+                if len(line) <= budget:
+                    return line
+    return ""
+
+
+def sparse_listings(response: SearchResponse, question: str) -> bool:
+    # Long, specific news queries can match different events on individual keywords.
+    terms = set(tokens(question)) - {"which", "who", "where", "did", "does", "was", "were"}
+    listings = [item for item in response.results if item.snippet]
+    if len(terms) < 6 or not listings:
+        return False
+    return (
+        sum(
+            2 * len(terms.intersection(tokens(item.title + " " + item.snippet))) >= len(terms)
+            for item in listings
+        )
+        < 2
+    )
