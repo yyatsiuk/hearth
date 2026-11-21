@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -310,7 +311,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcb-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcb-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
         profile = root / f"chrome-{root.name}"
@@ -625,7 +626,7 @@ async def test_staged_update_and_configured_startup(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Requires macOS Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcu-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcu-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
         profile = root / f"chrome-{root.name}"
@@ -646,7 +647,7 @@ async def test_full_restart_replaces_legacy_registration_before_the_first_read(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Requires macOS Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcm-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcm-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
         profile = root / f"chrome-{root.name}"

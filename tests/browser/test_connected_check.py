@@ -9,6 +9,7 @@ connected profile.
 
 import asyncio
 import contextlib
+import os
 import shutil
 import sys
 import tempfile
@@ -97,7 +98,7 @@ async def test_visitor_check_is_read_through_the_connected_browser(
 ) -> None:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
-    with tempfile.TemporaryDirectory(prefix="hcc-", dir="/tmp") as directory:
+    with tempfile.TemporaryDirectory(prefix="hcc-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
         profile = root / f"chrome-{root.name}"

@@ -39,7 +39,12 @@ async def test_default_browser_capacity_supports_eight_bounded_pages() -> None:
             reached = False
     finally:
         release.set()
-        await asyncio.gather(*tasks)
-        await manager.close()
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await manager.close()
     assert reached, "Default browser pool cannot admit eight bulk pages together"
     assert peak == 8, "The ninth page must wait for a free browser slot"
