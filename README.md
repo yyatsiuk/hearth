@@ -290,7 +290,11 @@ uv run python evals/tools/search_eval.py --backend hearth
 
 **Research tasks** (2026-11-20). On 64 questions requiring 89 facts from specified public sources, the calls together supplied every required fact on 24 questions before and 31 after. Deep search alone went from 11 to 23. Its median reply grew from 5,081 to 13,631 characters. All 48 known-item searches kept their original ranks. [Tasks, method and results by kind](evals/research/README.md).
 
+**Flight and hotel lookups** (2026-11-20). On 8 flight and 12 hotel searches, `availability` returned five priced offers every time, and all 100 rows shown matched the offer card they came from. A second site agreed on all five offers for 3 of the 8 flight searches and none of the 12 hotel searches: sites quote different fares, and Booking.com's cards did not say whether taxes were included while Trip.com's did. Each reply therefore names its one source and read time and labels tax treatment. [Lookups, sources and comparisons](docs/evals/availability-2026-11-20.md).
+
 ### Where hearth is worse
+
+- **Travel lookups.** `availability` reads one source per kind (KAYAK for flights, Booking.com for hotels), for one adult on flights and one room for one or two adults on hotels. Only one-way flights can be checked against a second site (`compare`). Trains, restaurant tables and event seats are not supported. When a site changes its page, the tool answers "No confirmed options" rather than guess.
 
 - **Research coverage.** The available calls left 33 of 64 questions short of at least one required fact. Evidence often misses the second primary source, many pages carry no publication date, and a large PDF can require an explicit page window. [Per-source results](evals/research/README.md).
 - **Speed.** In the 2026-11-17 comparison hearth's median read took 3.0 s, against 0.9 s
