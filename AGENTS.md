@@ -1,8 +1,8 @@
 # Working in this repository
 
-hearth is a local web reader for coding agents: a daemon that turns pages, PDFs, Office
-files, papers and videos into Markdown, plus search, crawl and a docs library, behind a
-CLI and an MCP server. `docs/DESIGN.md` is the source of truth for what is in, what is out
+hearth is a local web reader for coding and research agents: a daemon that turns pages,
+PDFs, Office files, papers and videos into Markdown, plus search, crawl and a docs library,
+behind a CLI and an MCP server. `docs/DESIGN.md` is the source of truth for what is in, what is out
 and why. If the design is wrong or impossible, say so in your pull request under
 "Deviations" with the evidence. Do not quietly build something else.
 
