@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import uvicorn
@@ -52,10 +53,12 @@ async def serve() -> None:
                 await asyncio.to_thread(unlink_owned, layout.socket, binding.identity)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
+def main(argv: Sequence[str] = ()) -> None:
+    # Arguments come only from the entry point below: an in-process caller (a test) must
+    # not have its own command line parsed as the daemon's.
+    parser = argparse.ArgumentParser(prog="python -m hearth.daemon")
     parser.add_argument("--home", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(list(argv))
     if args.home is not None:
         os.environ["HEARTH_HOME"] = str(args.home)
     try:
@@ -81,4 +84,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
