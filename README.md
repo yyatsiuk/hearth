@@ -147,7 +147,7 @@ are the ones each kind of work leans on.
 | Looking up an API while coding | `library_search` over documentation mirrored as local files (`library_sync` mirrors the docs of a project's dependencies at their locked versions), then `scrape` with `section` or `query` for one part of a long page. |
 | Upgrading a dependency | `changes` lists the releases since a date with the project's own release notes. |
 | Reading code and its discussion | GitHub repositories, files, issues and pull requests, PyPI and npm pages, Stack Exchange questions with answers by score. |
-| Answering a factual question | `evidence` searches, reads the first results and returns the passages that bear on the question, each with its source and any available dates. |
+| Answering a factual question | `evidence` searches, reads the first results and returns the passages that bear on the question, each with its source and any available dates. For supported measurements, release dates and place names, it cites competing values. |
 | Surveying a topic | `batch_search` runs up to ten searches at once, `search` with `deep` reads the first results and shows a passage from each readable page that matches the query. For an explicit three-item comparison, it searches each item and alternates their results. `batch_scrape` asks one question of several pages. |
 | Reading papers and reports | arXiv papers in full with their math and who cites them, long PDFs a window of pages at a time (scanned ones by OCR), and Word, PowerPoint and Excel files. |
 | Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |

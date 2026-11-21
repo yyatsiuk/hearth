@@ -375,7 +375,11 @@ On the combined search-and-read endpoint, `[evidence_reply] after_s` also allows
 search to return once its first-ranked page has a usable reading and the first `pages`
 ranks have supplied the requested reading count (three by default, capped at `pages`). The clock starts when
 the final search order is available. A plain HTTP reading that passed the page checks counts
-as soon as the grace has elapsed. Set `after_s = 0` to disable this stopping condition.
+as soon as the grace has elapsed. For supported measurements, release dates and
+administrative place names, the shortcut also requires agreement in two independent
+readings. A competing labelled value in a requested search listing or an available
+reading keeps the normal wait, as does a pending plain offer whose text is unavailable.
+Set `after_s = 0` to disable this stopping condition. The client can still show disagreements.
 Site restrictions, named URLs, `readings` above three, `keep_first` above two, and
 `later_kept_s = 0` retain their existing waits.
 

@@ -113,11 +113,14 @@ async def _answer(
             body.query, body.options, on_answer=agree if early.enabled else None
         )
         searched = loop.time()
-        urls = tuple(result.url for result in collapse(response.results)[:CANDIDATES])
+        candidates = collapse(response.results)[:CANDIDATES]
+        urls = tuple(result.url for result in candidates)
         reads.order(
             urls,
             deadline=searched + body.wait_s - REPLY_S,
             reply_after_s=settings.evidence_reply.after_s,
+            question=body.query,
+            snippets=tuple(result.snippet for result in candidates),
         )
         pages = await reads.read() if urls else ()
     finally:
