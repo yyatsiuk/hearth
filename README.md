@@ -150,13 +150,14 @@ tool_timeout_sec = 150
 
 ## Tools
 
-An agent connected over MCP gets fourteen tools. Each tool's description is written for
+An agent connected over MCP gets fifteen tools in the full set. Each tool's description is written for
 the agent and is the only documentation it sees. Page content in every result sits between
 delimiters that mark it as untrusted.
 
 | Tool | What it does |
 |---|---|
 | `scrape` | Reads one URL as Markdown. `query` returns the passages that match a question, `section` one section, `offset` the next part of a long read; `save_to` writes the whole document to a file; `screenshots` saves the page top and its figures as PNG files. |
+| `availability` | Reads dated KAYAK flight fares or Booking.com room offers for a city. Shows up to five offers with source and read time. One-way flights can require price agreement with Google Flights. |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
@@ -188,6 +189,7 @@ hearth outline https://raft.github.io/raft.pdf
 hearth evidence 'What is the latest stable version of pydantic?'
 hearth search 'postgres advisory lock vs select for update' --deep
 hearth changes pypi:fastapi --since 2025-06-01
+hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
 hearth crawl https://docs.astral.sh/uv/concepts/ -o ./notes/uv-concepts --limit 10
 hearth library add https://docs.python.org/3/library/asyncio.html
 hearth doctor
@@ -373,7 +375,7 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
 
 - `[[policy]]` host rules: deny a host or its API subdomain, slow a site down, limit
   concurrency, or forbid paid recovery for it.
-- `[mcp] tools = "small"` lists four tools instead of fourteen.
+- `[mcp] tools = "small"` lists four tools.
 - `[fallback.firecrawl]` turns on paid recovery of blocked pages through
   [Firecrawl](https://firecrawl.dev) with a monthly credit cap. It is off by default; CLI
   `--no-fallback` or MCP `fallback=false` refuses it for one call.
