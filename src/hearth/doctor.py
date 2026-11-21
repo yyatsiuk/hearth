@@ -3,16 +3,18 @@
 import asyncio
 import shlex
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
 
+import psutil
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 from pydantic import ValidationError
 
 from hearth.cache import SQLiteCache
-from hearth.chrome import discover_chrome
+from hearth.chrome import chrome_executable, discover_chrome
 from hearth.config import Settings
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import setup_step
@@ -25,6 +27,7 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import packaged_model
+from hearth.stray_chrome import stray_pids
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
 _OCR_CHECK_S = 90.0
@@ -43,7 +46,16 @@ class DoctorReport(Frozen):
 
 
 async def _chrome_check(settings: Settings) -> Check:
-    install = shlex.join([sys.executable, "-m", "playwright", "install", "chromium"])
+    install = shlex.join(
+        [
+            sys.executable,
+            "-m",
+            "playwright",
+            "install",
+            *(["--with-deps"] if sys.platform == "linux" else []),
+            "chromium",
+        ]
+    )
     remedy = f"Check browser.chrome_app, install Chrome on macOS or run {install}."
     try:
         async with async_playwright() as playwright:
@@ -71,6 +83,17 @@ async def _chrome_check(settings: Settings) -> Check:
             )
     except (ValueError, OSError, PlaywrightError) as exc:
         return Check(name="Chrome", passed=False, detail=f"{exc}. {remedy}")
+    except Exception as exc:
+        # Playwright 1.65 raises a bare Exception if its Node binary cannot load libatomic.
+        if (
+            type(exc) is not Exception
+            or str(exc) != "Connection closed while reading from the driver"
+        ):
+            raise
+        detail = f"{exc}. Check the driver dependencies"
+        if sys.platform == "linux":
+            detail += " (libatomic1 on minimal Debian)"
+        return Check(name="Chrome", passed=False, detail=f"{detail}. {remedy}")
     return Check(
         name="Chrome",
         passed=selected is not None,
@@ -124,6 +147,23 @@ async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | Non
         detail=f"{len(sites)} listed automatic fallback site(s) need browser setup. "
         + setup_step(stage),
     )
+
+
+def _stray_check(chrome_app: Path | None = None) -> Check:
+    try:
+        executable = chrome_executable(chrome_app.expanduser()) if chrome_app else None
+        pids = stray_pids(
+            paths().chrome_profiles.resolve(), executable.resolve() if executable else None
+        )
+        detail = "None" if not pids else "To end: kill -TERM " + " ".join(map(str, pids))
+        return Check(name="Stray hearth Chrome", passed=True, warning=bool(pids), detail=detail)
+    except (OSError, psutil.Error, subprocess.TimeoutExpired) as exc:
+        return Check(
+            name="Stray hearth Chrome",
+            passed=True,
+            warning=True,
+            detail=f"Process inventory unavailable ({type(exc).__name__})",
+        )
 
 
 async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
@@ -281,6 +321,15 @@ async def diagnose(
 ) -> DoctorReport:
     if settings is None:
         settings = await asyncio.to_thread(Settings)
+    report = await _diagnose(settings, quick=quick, optional_search=optional_search)
+    # A slow canary may outlive a PID. Inspect after all reads and browser launches.
+    stray = await asyncio.to_thread(_stray_check, settings.browser.chrome_app)
+    return DoctorReport(checks=(*report.checks, stray), exit_code=report.exit_code)
+
+
+async def _diagnose(
+    settings: Settings, *, quick: bool, optional_search: str | None
+) -> DoctorReport:
     checks, daemon_ok = await _local_checks(settings)
     canary = await _scrape_canary()
     checks.append(canary)

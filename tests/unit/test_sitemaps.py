@@ -22,6 +22,7 @@ from hearth.site_map import map_report
 from hearth.site_reader import SiteReader
 from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
 from hearth.sitemaps import discover, scope_of, under
+from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import FakeEngine, page
 
 ROOT = "https://docs.example/"
@@ -325,7 +326,9 @@ class TimedReader(SiteReader):
     """Sitemaps answered in-process with set delays, without host pacing in the way."""
 
     def __init__(self, delays: dict[str, float]) -> None:
-        super().__init__(transport=httpx.MockTransport(lambda _: httpx.Response(404)))
+        super().__init__(
+            gate=SchemeGate(), transport=httpx.MockTransport(lambda _: httpx.Response(404))
+        )
         self.delays, self.active, self.peak = delays, 0, 0
 
     async def read_sitemap(self, url: str, root: str, *, seconds: float) -> SitemapRead | None:

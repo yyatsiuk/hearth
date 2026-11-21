@@ -11,7 +11,10 @@ Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated inst
 Settings are read in this order: constructor arguments, `HEARTH_*` environment variables,
 `$HEARTH_HOME/config.toml`, then the defaults below. Nested environment keys use `__`, for
 example `HEARTH_SEARCH__SEARXNG_URL=http://127.0.0.1:8081`. Run `hearth daemon stop` after
-changing configuration; the next call starts a daemon with the new settings.
+changing configuration. A successful stop waits for that daemon's Chrome processes to
+exit. The next call starts a daemon with the new settings. `hearth doctor --quick`
+includes a line with the PIDs and termination command for abandoned hearth or pytest
+browser profiles that it can identify.
 
 ```toml
 [browser]

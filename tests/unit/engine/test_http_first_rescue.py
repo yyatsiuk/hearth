@@ -67,11 +67,24 @@ async def test_a_hanging_browser_read_is_given_up_for_a_passing_plain_reading(
 ) -> None:
     site = Site(monkeypatch)
     site.hold = asyncio.Event()  # Chrome never finishes the page
+    closing = asyncio.Event()
+    original_close = site._close_page
+
+    async def close_page() -> None:
+        await closing.wait()
+        await original_close()
+
+    monkeypatch.setattr(site, "_close_page", close_page)
     async with Engine(RESCUE, gate=SchemeGate(), passes=None) as engine:
         options = ScrapeOptions(fresh=True, timeout_s=LIMIT)
-        document, elapsed = await timed(engine, "/slow", options)
-        # The page cleanup of the given-up read is still running; close() must join it.
-        assert "page closed" not in site.events
+        try:
+            # A slow VM can finish a 50 ms fake close before the test resumes. Hold
+            # cleanup until the answer arrives; engine.close() must then join it.
+            async with asyncio.timeout(LIMIT + 1):
+                document, elapsed = await timed(engine, "/slow", options)
+            assert "page closed" not in site.events
+        finally:
+            closing.set()
     assert_rescued(document)
     # The browser kept its time until shortly before the explicit, hard limit.
     assert LIMIT - MARGIN_S - 0.1 < elapsed < LIMIT

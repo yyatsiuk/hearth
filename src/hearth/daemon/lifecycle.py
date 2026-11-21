@@ -13,16 +13,16 @@ import threading
 import time
 from collections import deque
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 
 import httpx
 from pydantic import ValidationError
 
 from hearth import __version__
 from hearth.config import Settings
-from hearth.daemon import stale
+from hearth.daemon import shutdown_receipt, stale
 from hearth.daemon.build import LOADED_BUILD, build_id
 from hearth.daemon.http import BoundedTransport
 from hearth.daemon.logging import private_log_opener
@@ -150,8 +150,8 @@ def _spawn(binding: Binding | None = None) -> subprocess.Popen[bytes]:
         environment["HEARTH_LISTENER_FD"] = str(descriptors[0])
         environment["HEARTH_LISTENER_ID"] = ":".join(str(n) for n in binding.identity)
     with open(layout.stderr_file, "wb", opener=private_log_opener) as log:
-        process = subprocess.Popen(
-            [sys.executable, "-m", "hearth.daemon"],
+        process = subprocess.Popen(  # noqa: S603 - local interpreter and owned data directory
+            [sys.executable, "-m", "hearth.daemon", "--home", str(layout.home)],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
@@ -189,8 +189,8 @@ def _startup_error() -> str:
 
 
 async def _request_shutdown(
-    expected_pid: int | None, headers: dict[str, str]
-) -> tuple[int, int] | None:
+    expected_pid: int | None, headers: dict[str, str], files: ExitStack
+) -> tuple[tuple[int, int], BinaryIO | None] | None:
     async with _startup_lock():
         identity = await asyncio.to_thread(socket_identity, paths().socket)
         try:
@@ -200,6 +200,7 @@ async def _request_shutdown(
         except DaemonBusy:
             if expected_pid is not None:
                 return None  # Another starter may have replaced the old owner already.
+        receipt = shutdown_receipt.follow(files, paths().lock.with_suffix(".shutdown"), identity)
         transport = BoundedTransport(httpx.AsyncHTTPTransport(uds=str(paths().socket)))
         async with httpx.AsyncClient(
             transport=transport, base_url="http://hearth", timeout=10
@@ -212,7 +213,7 @@ async def _request_shutdown(
                 response.raise_for_status()
             except httpx.HTTPError as exc:
                 raise DaemonUnavailable(f"Daemon shutdown failed: {type(exc).__name__}") from exc
-        return identity
+        return (identity, receipt) if identity is not None else None
 
 
 async def stop_daemon(*, expected_pid: int | None = None) -> bool:
@@ -226,16 +227,25 @@ async def replace_daemon(*, expected_pid: int, presented: Presented) -> bool:
 
 
 async def _stop(expected_pid: int | None, headers: dict[str, str]) -> bool:
-    identity = await _request_shutdown(expected_pid, headers)
-    if identity is None:
-        return False
-    # Uvicorn drains for 10 s and engine/service close is bounded at another 30 s.
-    deadline = time.monotonic() + 45
-    while await asyncio.to_thread(socket_identity, paths().socket) == identity:
-        if time.monotonic() >= deadline:
-            raise DaemonUnavailable("Daemon did not remove its socket after shutdown")
-        await asyncio.sleep(0.05)
-    return True
+    with ExitStack() as files:
+        answer = await _request_shutdown(expected_pid, headers, files)
+        if answer is None:
+            return False
+        identity, receipt = answer
+        # A concurrent caller can remove the old socket while Uvicorn drains requests.
+        # Only the old daemon can acknowledge that its browser teardown actually finished.
+        deadline = time.monotonic() + 45
+        finished = receipt is None
+        while time.monotonic() < deadline:
+            if receipt and not finished:
+                status = receipt.read(1)
+                if status == b"!":
+                    raise DaemonUnavailable("Daemon could not verify browser shutdown")
+                finished = status == b"+"
+            if finished and await asyncio.to_thread(socket_identity, paths().socket) != identity:
+                return True
+            await asyncio.sleep(0.05)
+        raise DaemonUnavailable("Daemon did not finish shutdown within 45 seconds")
 
 
 async def _await_started(

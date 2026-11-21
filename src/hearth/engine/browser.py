@@ -113,7 +113,7 @@ async def _bounded_close(cleanup: Coroutine[object, object, None], name: str) ->
 async def reap_orphans() -> None:
     """Only a marked hearth profile with a dead owner may be reaped."""
     proc = await asyncio.create_subprocess_exec(
-        "/bin/ps", "-axo", "pid=,ppid=,command=", stdout=asyncio.subprocess.PIPE
+        "/bin/ps", "-axwwo", "pid=,ppid=,command=", stdout=asyncio.subprocess.PIPE
     )
     output, _ = await proc.communicate()
     prefix = paths().chrome_profiles.resolve()
@@ -245,7 +245,7 @@ class ChromeManager:
         if self._profile is None:
             return None
         proc = await asyncio.create_subprocess_exec(
-            "/bin/ps", "-axo", "pid=,command=", stdout=asyncio.subprocess.PIPE
+            "/bin/ps", "-axwwo", "pid=,command=", stdout=asyncio.subprocess.PIPE
         )
         output, _ = await proc.communicate()
         for line in output.decode().splitlines():

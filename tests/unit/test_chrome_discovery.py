@@ -103,3 +103,18 @@ async def test_headless_doctor_checks_actual_launch_when_full_chromium_is_absent
     assert check.passed
     chromium.launch.assert_awaited_once()
     browser.close.assert_awaited_once()
+
+
+async def test_linux_driver_missing_shared_library_gives_install_remedy(monkeypatch) -> None:
+    class BrokenDriver:
+        async def __aenter__(self):
+            raise Exception("Connection closed while reading from the driver")
+
+        async def __aexit__(self, *_args):
+            pass
+
+    monkeypatch.setattr(doctor.sys, "platform", "linux")
+    monkeypatch.setattr(doctor, "async_playwright", BrokenDriver)
+    check = await doctor._chrome_check(Settings())
+    assert not check.passed
+    assert "libatomic1" in check.detail and "install --with-deps chromium" in check.detail
