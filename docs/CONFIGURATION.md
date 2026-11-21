@@ -57,6 +57,9 @@ keep_first = 2               # the first results that are never given up while t
 readings = 3                 # an evidence call answers once it holds this many readings (and its first results ended)
 later_kept_s = 2.5           # with that many in hand, wait this long for kept results after the first (0 = to the deadline)
 
+[evidence_reply]
+after_s = 0.6                # grace after a general search for enough of the requested pages, including the first (0 disables)
+
 [evidence_early]
 enabled = true               # begin reading pages the first engines agree on while the search runs
 top = 3                      # a page within the first `top` results...
@@ -363,6 +366,14 @@ first result is always waited for until the deadline. A search restricted to one
 `pages` readings. Only a client that sends the header `X-Hearth-Evidence-Enough: 1` (this
 release's) gets the earlier reply; a session started before it reads as before.
 
+On the combined search-and-read endpoint, `[evidence_reply] after_s` also allows a general
+search to return once its first-ranked page has a usable reading and the first `pages`
+ranks have supplied the requested reading count (three by default, capped at `pages`). The clock starts when
+the final search order is available. A plain HTTP reading that passed the page checks counts
+as soon as the grace has elapsed. Set `after_s = 0` to disable this stopping condition.
+Site restrictions, named URLs, `readings` above three, `keep_first` above two, and
+`later_kept_s = 0` retain their existing waits.
+
 Capping the wait at 2, 2.5, 3 or 4 seconds from the start of the first result's read,
 once three readings were available, cost one answer at both reply sizes on the
 50-question `accept` replay. The first result never arrived for that question. The third
@@ -637,7 +648,7 @@ Browser DNS/VPN and page dependencies apply, including private addresses. See
 
 ## Unknown configuration keys
 
-`[settle]`, `[evidence_spares]`, `[evidence_enough]` and `[evidence_early]` ignore an
+`[settle]`, `[evidence_spares]`, `[evidence_enough]`, `[evidence_early]` and `[evidence_reply]` ignore an
 unrecognized tuning option. Hearth logs its table and key once per process and
 `hearth doctor` lists it as a warning. For example, `sampel_ms` in `[settle]` produces
 `WARN Configuration: Ignored unknown key 'sampel_ms' in [settle]`. The normal

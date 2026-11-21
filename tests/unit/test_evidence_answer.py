@@ -270,3 +270,25 @@ async def test_a_daemon_without_the_endpoint_gets_the_search_and_then_the_reads(
     assert daemon.calls == ["evidence", "search", "evidence_read enough=True"]
     assert [d.markdown for d in documents] == [f"Old {site('a')}", f"Old {site('b')}"]
     assert len(shown.results) == 3
+
+
+async def test_general_search_replies_with_its_first_page_and_the_requested_reading_count(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def delayed(
+        self: TimedEngine, url: str, options: ScrapeOptions | None = None
+    ) -> Document:
+        self.started[url] = asyncio.get_running_loop().time()
+        if url in (site("c"), site("d")):
+            await asyncio.sleep(1.2)
+        if url == site("b"):
+            await asyncio.sleep(0.8)
+        return page(url, text="Read " + url)
+
+    monkeypatch.setattr(TimedEngine, "scrape", delayed)
+    reply, _, _ = await ask(monkeypatch, tmp_path, EvidenceEarlySettings(enabled=False), pages=5)
+    assert [p.url for p in reply.pages if p.document and p.document.ok] == [
+        site("a"),
+        site("e"),
+        site("b"),
+    ]

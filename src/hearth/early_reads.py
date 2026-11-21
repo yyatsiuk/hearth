@@ -12,6 +12,7 @@ opens when its first read begins.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Sequence
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
@@ -47,6 +48,14 @@ class EarlyReadSet(ReadSet):
             enough=enough,
         )
         self._prefer_s, self._most = prefer_s, min(most, pages)
+        # Respect a larger coverage requirement or an unlimited wait for protected ranks.
+        self._allow_early_reply = (
+            enough is not None
+            and enough.readings <= 3
+            and enough.later_kept_s > 0
+            and self._spares.keep_first <= 2
+        )
+        self._reply_at = math.inf
         self._early: dict[tuple[str, str, str], _Page] = {}
         self._window_open = self._ordered = False
         self.begun = self.kept_early = 0
@@ -64,10 +73,12 @@ class EarlyReadSet(ReadSet):
         self.begun += 1
         return True
 
-    def order(self, urls: Sequence[str], *, deadline: float) -> None:
+    def order(self, urls: Sequence[str], *, deadline: float, reply_after_s: float = 0) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
         self.deadline = deadline
+        if self._allow_early_reply and reply_after_s:
+            self._reply_at = self.clock() + reply_after_s
         self._open_window()
         self._prefer_until = min(self._prefer_until, deadline - NEED_MARGIN_S)
         self._set_order(urls)
@@ -78,6 +89,22 @@ class EarlyReadSet(ReadSet):
                 self._pages[page.index] = early
                 self.kept_early += 1
         self.abandon()
+
+    def _enough(self, now: float) -> bool:
+        if now >= self._reply_at:
+            # A passing plain reading is already available, even during render preference.
+            ready = [
+                page.index
+                for page in self._pages[: self._slots]
+                if page.read or (page.running and page.offered is not None)
+            ]
+            if ready and ready[0] == 0 and len(ready) >= self._need:
+                return True
+        return super()._enough(now)
+
+    def _wake(self, now: float) -> float:
+        wake = super()._wake(now)
+        return min(self._reply_at, wake) if now < self._reply_at else wake
 
     def abandon(self) -> None:
         """End the early reads that have no place (the search failed, or the caller left)."""
