@@ -62,6 +62,38 @@ and its charts and figures as PNG files under `~/.hearth/shots/` and lists their
 long PDF is read a window of pages at a time; `--first-page N` reads the window that starts
 at page N.
 
+## Travel availability
+
+Use airport codes for flights. Omit `--end` for one way. A return fare covers both legs for
+one adult. Use a city and both dates for lodging. The lookup checks that Booking.com applied the hotel property
+filter. Each result covers one room for the requested one or two adults.
+
+```bash
+hearth availability flight JFK --origin SFO --start 2027-02-09 --compare
+hearth availability flight ORD --origin LAX --start 2027-02-09 --end 2027-02-16
+hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
+```
+
+In the full MCP set, call `availability` with the same fields, for example
+`{"kind":"hotel","destination":"Lisbon","start":"2027-02-09","end":"2027-02-12","adults":2}`.
+The reply shows up to five offers in source order. Flight times are local and preserve
+next-day arrivals. Each room price is the quoted stay amount, with a calculated average
+per night. An unspecified tax treatment needs a check before comparing two quotes.
+
+For one-way flights, `--compare` or MCP `compare=true` reads Google Flights as well as
+KAYAK. It keeps only offers with matching airports, date, local times, carrier label,
+stop count and USD fare. Each source has its own read time. Fare brands come from KAYAK.
+The two sites may quote different prices, so this mode can return fewer than five matches.
+For hotels, the comparison table includes dated Trip.com URLs that show a quoted stay total
+including taxes and fees for Lisbon, London and New York. [Measured results](evals/availability-2026-11-20.md)
+
+To inspect the complete results page, copy the source URL into
+`hearth scrape "$url" --fresh --browser public --no-browser-recovery --no-fallback`. An empty or partial reading
+leaves availability unknown. On a visitor check, use the reader's suggested next step.
+If the owner has already connected Chrome and granted that exact origin,
+`hearth scrape "$url" --fresh --browser connected --no-fallback` reads the same URL. A path-limited
+grant may refuse its query parameters. [Connected reader](CONNECTED_BROWSER.md)
+
 ## Search and answers
 
 ```bash

@@ -233,7 +233,8 @@ all tools the server costs about 5,700 input tokens a turn, with the small set a
 (measured 2026-11-19). On 107 questions answered by the same agent with each set, the small
 set lost no answer and read about 6,100 fewer input tokens a question (16,843 against
 10,751; [DESIGN.md](DESIGN.md) section 8, Tool sets). Use the small set for an
-agent that only answers questions; crawling, maps, outlines and the docs library need `all`.
+agent that only answers questions. Crawling, maps, outlines, availability lookups and the docs library need `all`.
+The CLI also provides `hearth availability`. Each source uses a fresh public scrape with paid fallback off. One-way `--compare` reads KAYAK and Google Flights. Host policy and pacing apply.
 
 To choose per agent configuration instead of per home, pass `hearth mcp --tools small` (or
 `--tools all`) as the server's arguments, or set `HEARTH_MCP__TOOLS=small` in its

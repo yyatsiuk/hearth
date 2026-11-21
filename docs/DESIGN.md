@@ -2498,6 +2498,7 @@ when it sends a request.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `availability` | `kind="flight"\|"hotel"`, `destination`, ISO `start`, optional `end`, `origin`, `adults=1`, `compare=false` | Up to five dated, source-labelled USD offers. Reads a fresh public results URL. One-way compare also reads Google Flights. Flight takes two airport codes and one adult. Hotel takes a city, checkout and one or two adults in one room. Full tool set only. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
@@ -2526,8 +2527,7 @@ instructions for the signed-in browser are in `scrape`'s description only when
 `connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
 and schemas across the fourteen tools (21% less).
 
-**Tool sets.** `[mcp] tools = "small"` (`tool_sets.py`) lists four tools instead of
-fourteen: `evidence`, `scrape`, `changes` and `search`. Agents answering 208 public
+**Tool sets.** `[mcp] tools = "small"` (`tool_sets.py`) lists four of the fifteen tools: `evidence`, `scrape`, `changes` and `search`. Agents answering 208 public
 questions on 2026-11-19 called `evidence` 117 times, `scrape` 96, `changes` 29, `search` 6
 and `batch_scrape` once, and none of the other nine. `search` stays although it is rarely
 called: it is the only one of the four that returns URLs rather than passages, the step an
@@ -2632,6 +2632,40 @@ system temp directories, `~/.hearth/out`, or roots added in config. `save_to` wi
 `section` writes only that section, and the reply gives the size written. A crawl, batch
 or library index longer than 30 pages comes back as counts by status, the failed pages and
 the first pages, with the path of the full `index.md`.
+
+### Availability lookups
+
+The new full-set tool adds 731 characters to the serialized tool listing (name, description and
+input schema, omitting null fields). The CLI and full MCP set build dated URLs and call the existing daemon scrape
+endpoint. KAYAK supplied complete outward and return flight cards. Booking.com supplied
+room links that repeated the dates, occupancy and room count next to the price. Both
+readings fit a compact list. Requiring the agent to extract a price from a search snippet
+or a city guide gave wrong dates in the public panel. Google Hotels ignored plain check-in
+and check-out parameters. Its encoded calendar restored the requested dates but the cards
+omitted the room and stay total. [Lookup panel and results](evals/availability-2026-11-20.md)
+
+For KAYAK and Booking.com the final search and a link on the page must
+retain the requested parameters, including USD. The client checks the title and each offer.
+A flight needs the requested airport pair in order, local times, carrier, and one linked
+fare immediately after all legs. A room needs the selected hotel filter, a dated property link, room type, guest
+and night counts, and the current price in the same card. Members-only room rates are
+omitted. Hotel prices come from the whole stay. A nightly average is calculated and
+labelled. Tax inclusion comes from the individual offer. The reply includes the read time,
+the number of readable offers and the source URL. A refusal carries the ordinary reader's
+next step. The client discards archived, substituted and cached documents.
+
+For a one-way flight the caller can require two-source agreement. A public Google Flights
+share URL encodes the same date, party and airports. A readable Google card must retain
+the exact travel date, airports, local times, carrier, stops and price. The comparison
+omits different amounts and ambiguous codeshare labels. Two Google return searches showed the
+departure-choice stage and two returned an empty search screen. None established a paired return itinerary.
+
+The page types measured here expose the priced association in rendered cards. The
+existing product reader can use JSON-LD for a single shop item. The public scrape contract
+has no typed airline or lodging state, and this implementation adds no fields to it. A
+supplier-specific adapter would need a dated offer, currency, price basis, fees and party
+identity before it could replace the public read. There is no form interaction, booking
+or payment operation. See [dated lookup examples](USAGE.md#travel-availability).
 
 ### CLI
 

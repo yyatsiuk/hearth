@@ -42,7 +42,7 @@ async def test_off_by_default_and_switching_back_lists_every_tool_exactly_as_bef
         for tool in await MCPServer.list_tools(server)
     ]
     assert before == [tool.model_dump(by_alias=True) for tool in every]
-    assert len(before) == 14
+    assert len(before) == 15
     assert server.instructions == ALL_INSTRUCTIONS
 
     server.use_tools("small")
