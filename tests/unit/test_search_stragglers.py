@@ -108,3 +108,77 @@ async def test_two_engines_are_both_waited_for() -> None:
 
     assert took >= 0.4
     assert all(ok for ok, _ in health(response).values())
+
+
+# The packaged engine list. The early cutoff applies only to exactly this mix (search/__init__.py).
+PACKAGED = ("duckduckgo web", "yandex", "yahoo", "swisscows", "naver")
+
+
+class PackagedBackend(TimedBackend):
+    """The same fake, also answering SearXNG's /config with the packaged general engines."""
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/config":
+            engines = [{"name": name, "categories": ["general"]} for name in self.delays]
+            return httpx.Response(200, json={"engines": engines})
+        return await super().__call__(request)
+
+
+async def ask_default(
+    backend: PackagedBackend, wait_s: float, options: SearchOptions | None = None
+) -> tuple[SearchResponse, float]:
+    settings = SearchSettings(min_interval_s=0, straggler_wait_s=wait_s)
+    client = SearxngClient(settings, transport=httpx.MockTransport(backend))
+    try:
+        await client.enabled_engines()  # the inventory is fetched once, outside the timing
+        began = time.monotonic()
+        response = await client.search("query", options or SearchOptions())
+    finally:
+        await client.close()
+    return response, time.monotonic() - began
+
+
+def packaged(**delays: float) -> PackagedBackend:
+    return PackagedBackend({name: delays.get(name.split()[0], 0.0) for name in PACKAGED})
+
+
+async def test_four_packaged_engines_with_both_core_engines_end_the_wait_after_a_short_grace() -> (
+    None
+):
+    backend = packaged(naver=STALLED)
+
+    response, took = await ask_default(backend, wait_s=5)
+
+    assert took < 1.0  # 0.2 s grace, not the 5 s wait
+    assert health(response)["naver"][0] is False
+    assert backend.abandoned == ["naver"]
+
+
+async def test_the_three_core_engines_wait_at_least_the_majority_floor() -> None:
+    backend = packaged(swisscows=STALLED, naver=STALLED)
+
+    response, took = await ask_default(backend, wait_s=5)
+
+    assert 1.3 <= took < 2.5  # 1.35 s floor for three engines, still far below the 5 s wait
+    assert {name for name, (ok, _) in health(response).items() if ok} == {
+        "duckduckgo web",
+        "yandex",
+        "yahoo",
+    }
+
+
+async def test_without_a_core_engine_the_ordinary_wait_applies() -> None:
+    backend = packaged(duckduckgo=STALLED)
+
+    response, took = await ask_default(backend, wait_s=0.6)
+
+    assert took >= 0.6
+    assert health(response)["duckduckgo web"][0] is False
+
+
+async def test_a_site_restricted_search_keeps_the_ordinary_wait() -> None:
+    backend = packaged(naver=STALLED)
+
+    _, took = await ask_default(backend, wait_s=0.6, options=SearchOptions(site="example.com"))
+
+    assert took >= 0.6

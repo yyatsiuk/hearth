@@ -2914,6 +2914,19 @@ by its session and runs in a separate process so it survives the runner being ki
   no faster (1.32 s against 1.40 s at the median) and gave up a slow but live naver
   once, so the default is 2.5 s: the wait is for the bad minutes, and should cost the
   good ones nothing.
+- An early cutoff for the packaged engine mix (2026-11-20). When the engines asked are
+  exactly the packaged five (duckduckgo web, yandex, yahoo, swisscows, naver) and the
+  search has no site restriction, explicit engine list, `deep` or search syntax, the wait
+  ends 0.2 s after four engines including duckduckgo web and yandex have answered with
+  results, or, with only duckduckgo web, yandex and yahoo, at the later of 1.35 s after the
+  start and 0.3 s after the third answer. Any other mix keeps the rule above. DuckDuckGo
+  Web and Yandex supplied the most unique top-five results in the recorded known-item and
+  research searches, so neither is ever cut; naver is the usual straggler. Measured: all 48
+  known-item cases kept their ranks (a three-engine cutoff demoted three, so it is not
+  used); no gold string was lost on the 80-question evidence replay; search inside live
+  evidence went from 1.45 / 1.70 / 2.33 s to 1.19 / 1.40 / 1.93 s (p50 / p75 / p90); the
+  80-question agent run scored 77 right against 76, with p90 11.7 s against 18.4 s and the
+  median unchanged (6.95 against 6.80 s, within run-to-run spread).
 - Fusion merges the lists and puts them in the formula's order, which is SearXNG's own.
   A page's rank in one engine is its 1-based place in that engine's list (SearXNG's
   `positions`) after that engine's own duplicates are removed.

@@ -38,6 +38,14 @@ from hearth.search.trees import TreeModel
 
 logger = logging.getLogger(__name__)
 BATCH_TIMEOUT_S = 110.0
+# DuckDuckGo Web and Yandex supplied the most unique top-five results in the
+# recorded known-item and research searches. Keep this limited to that engine mix.
+_FAST_ENGINES = frozenset({"duckduckgo web", "yandex", "yahoo", "naver", "swisscows"})
+_FAST_CORE = frozenset({"duckduckgo web", "yandex"})
+_FAST_MAJORITY = _FAST_CORE | {"yahoo"}
+_FAST_MAJORITY_MIN_S = 1.35
+_FAST_MAJORITY_GRACE_S = 0.30
+_FAST_FOUR_GRACE_S = 0.20
 
 
 @dataclass(frozen=True)
@@ -347,15 +355,22 @@ class SearxngClient:
             if on_answer is not None:
                 for task in tasks:
                     task.add_done_callback(lambda _: on_answer(_answered(tasks)))
+            prioritize = (
+                frozenset(engines) == _FAST_ENGINES
+                and options.site is None
+                and options.engines is None
+                and not options.deep
+                and not has_search_syntax(query)
+            )
             try:
-                await self._enough(tasks)
+                wait_s = await self._enough(tasks, prioritize)
             finally:
                 late = [task for task in tasks if not task.done()]
                 for task in late:
                     task.cancel()
                 await asyncio.gather(*late, return_exceptions=True)
         return tuple(
-            _late(engine, self.settings.straggler_wait_s) if task.cancelled() else task.result()
+            _late(engine, wait_s) if task.cancelled() else task.result()
             for engine, task in zip(engines, tasks, strict=True)
         )
 
@@ -373,13 +388,45 @@ class SearxngClient:
             # period, keep at most one more start available immediately.
             self._next_start = max(self._clock(), self._next_start + self.settings.min_interval_s)
 
-    async def _enough(self, tasks: list[asyncio.Task[EngineOutcome]]) -> None:
-        """Returns when every engine has answered, or the rest are not worth the wait."""
+    async def _enough(self, tasks: list[asyncio.Task[EngineOutcome]], prioritize: bool) -> float:
+        """Give a qualified set of early answers a grace, within the ordinary wait."""
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        ordinary = began + self.settings.straggler_wait_s
         most = len(tasks) // 2 + 1
-        done, pending = await asyncio.wait(tasks, timeout=self.settings.straggler_wait_s)
-        while pending and sum(map(_has_results, done)) < most:
-            answered, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        cutoff = ordinary
+        done: set[asyncio.Task[EngineOutcome]] = set()
+        pending = set(tasks)
+        while pending:
+            now = loop.time()
+            if prioritize and now < cutoff:
+                cutoff = self._early_cutoff(done, began, now, cutoff)
+            if now >= cutoff and sum(map(_has_results, done)) >= most:
+                return cutoff - began if cutoff < ordinary else self.settings.straggler_wait_s
+            answered, pending = await asyncio.wait(
+                pending,
+                timeout=(cutoff - now) if now < cutoff else None,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
             done |= answered
+        return self.settings.straggler_wait_s
+
+    @staticmethod
+    def _early_cutoff(
+        done: set[asyncio.Task[EngineOutcome]], began: float, now: float, cutoff: float
+    ) -> float:
+        names = {
+            outcome.engine
+            for task in done
+            if _has_results(task)
+            and (outcome := task.result()).payload is not None
+            and outcome.engine not in dict(outcome.payload.unresponsive_engines)
+        }
+        if len(names) >= 4 and names >= _FAST_CORE:
+            return min(cutoff, now + _FAST_FOUR_GRACE_S)
+        if names >= _FAST_MAJORITY:
+            return min(cutoff, max(began + _FAST_MAJORITY_MIN_S, now + _FAST_MAJORITY_GRACE_S))
+        return cutoff
 
     async def _ask_engine(self, query: str, options: SearchOptions, engine: str) -> EngineOutcome:
         params = {"format": "json", "q": query, "pageno": "1", "engines": engine}
@@ -412,7 +459,7 @@ def _has_results(task: asyncio.Task[EngineOutcome]) -> bool:
 
 def _late(engine: str, wait_s: float) -> EngineOutcome:
     logger.warning({"operation": "diagnostic", "event": "search_engine_late", "engine": engine})
-    return EngineOutcome(engine, reason=f"no answer within {wait_s:g} s")
+    return EngineOutcome(engine, reason=f"no answer within {wait_s:.3g} s")
 
 
 def _failure(engine: str, exc: Exception) -> EngineOutcome:
