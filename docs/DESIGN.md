@@ -1,8 +1,9 @@
 # hearth — design
 
-A local web reader for coding agents. It turns a URL into clean Markdown, searches the
-web, and maps or crawls a site, from one small process on your own machine. The quality
-bar is Firecrawl's hosted output, measured by an eval set that lives in this repo.
+A local web reader for coding and research agents. It turns a URL into clean Markdown,
+searches the web, and maps or crawls a site, from one small process on your own machine.
+The quality bar is Firecrawl's hosted output, measured by an eval set that lives in this
+repo.
 
 This document is the source of truth for what gets built. Every feature is either in the
 design or out of it, with the reason.
