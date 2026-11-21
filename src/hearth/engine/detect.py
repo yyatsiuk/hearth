@@ -250,6 +250,15 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         )
     if http_status in {403, 406, 429}:
         return _blocked("http_429" if http_status == 429 else "http_403", f"HTTP {http_status}")
+    if requested_url and home_landing(requested_url, final_url):
+        return Verdict(
+            "not_found",
+            BlockInfo(
+                kind="home_redirect",
+                evidence=f"The requested page redirected to the site's home page ({final_url}).",
+                suggestion="Check the product or page link.",
+            ),
+        )
     if http_status is not None and http_status >= 500:
         # A complete rendered article can accompany a server error (see design section 5).
         if not short:
@@ -260,15 +269,6 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 kind="http_error",
                 evidence=f"HTTP {http_status}",
                 suggestion="Try later if the site recovers.",
-            ),
-        )
-    if requested_url and home_landing(requested_url, final_url):
-        return Verdict(
-            "not_found",
-            BlockInfo(
-                kind="home_redirect",
-                evidence=f"The requested page redirected to the site's home page ({final_url}).",
-                suggestion="Check the product or page link.",
             ),
         )
     # Thinness depends on extracted content and type, not raw text (text/API exemptions).

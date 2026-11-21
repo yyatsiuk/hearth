@@ -212,3 +212,16 @@ def test_redirect_target_is_a_home_document(path: str, landing: str, status: str
     assert doc.status == status
     if status == "not_found":
         assert not doc.markdown and doc.block and landing in doc.block.evidence
+
+
+def test_full_home_page_at_server_error_cannot_satisfy_the_requested_product() -> None:
+    verdict = detect(
+        500,
+        {},
+        "https://example-forum.com/",
+        "Our store",
+        "Our home page lists many items. " * 100,
+        "",
+        requested_url="https://example-forum.com/products/lamp",
+    )
+    assert verdict.status == "not_found" and verdict.block and verdict.block.kind == "home_redirect"
