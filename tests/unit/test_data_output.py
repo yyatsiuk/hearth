@@ -126,14 +126,143 @@ async def test_mcp_query_selects_fields_from_the_document_reply(
     async def scrape(request: ScrapeRequest) -> Document:
         return page(
             request.url,
-            text='{"rows":[{"label":"one","quantity":30},{"label":"two","quantity":60}]}',
+            text='{"rows":[{"label":"2.1.11-lts","quantity":30},'
+            '{"label":"2.1.12-lts","quantity":60}]}',
         ).model_copy(update={"content_type": "json"})
 
     installed_replies(monkeypatch, scrape=scrape)
     result = await mcp_server.server.call_tool(
-        "scrape", {"url": "https://example.com/data.json", "query": 'quantity for "two"'}
+        "scrape", {"url": "https://example.com/data.json", "query": "quantity for 2.1.12-lts"}
     )
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")
-    assert '$.rows[1] {"label":"two","quantity":60}' in text
-    assert '"label":"one"' not in text
+    assert '$.rows[1] {"label":"2.1.12-lts","quantity":60}' in text
+    assert '"label":"2.1.11-lts"' not in text
+
+
+def _json_read(value: object, query: str, limit: int = 4000) -> str:
+    doc = page("https://example.com/catalog.json", text=json.dumps(value)).model_copy(
+        update={"content_type": "json"}
+    )
+    return render_document(doc, limit, query=query)
+
+
+@pytest.mark.parametrize("selector", ["17.12-stable", '"17.12-stable"', "`17.12-stable`"])
+def test_complete_identifier_beats_fragments_in_other_records(selector: str) -> None:
+    records = [
+        {
+            "name": "17.11-stable",
+            "last_updated": "2026-11-12",
+            "images": [
+                {"architecture": "arm64", "size": 101},
+            ],
+        },
+        {
+            "name": "17.12-stable",
+            "last_updated": "2026-11-13",
+            "images": [
+                {"architecture": "arm64", "size": 202},
+            ],
+        },
+    ]
+    text = _json_read({"items": records}, f"{selector} arm64 size")
+    assert "$.items[1]" in text and '"size":202' in text
+    assert "17.11-stable" not in text and '"size":101' not in text
+
+
+def test_named_parent_survives_when_another_parent_matches_child_filters() -> None:
+    records = [
+        {"code": "AB-900", "items": [{"os": "linux", "architecture": "arm64", "size": 101}]},
+        {"code": "AB-901", "items": [{"os": "linux", "architecture": "amd64", "size": 202}]},
+    ]
+    text = _json_read(records, "AB-901 linux arm64 size")
+    assert '"code":"AB-901"' in text and '"code":"AB-900"' not in text
+    assert '"size":101' not in text
+
+
+def test_direct_identifier_beats_a_nested_reference_to_that_record() -> None:
+    text = _json_read(
+        [
+            {"id": "release-101", "size": 101, "related": [{"id": "release-202"}]},
+            {"id": "release-202", "size": 202},
+        ],
+        'size for "release-202"',
+    )
+    assert '$[1] {"id":"release-202","size":202}' in text
+    assert "$[0]" not in text
+
+
+def test_unknown_complete_identifier_does_not_substitute_a_similar_record() -> None:
+    text = _json_read([{"name": "2.1.9-edge", "size": 101}], "2.1.8-edge size")
+    assert "No matching fields or records." in text
+
+
+def test_unquoted_numeric_name_is_not_a_newest_count() -> None:
+    records = [
+        {"name": "17.2-stable", "updated_at": "2026-11-10", "last_viewed": "2026-11-23"},
+        {"name": "17.3-stable", "updated_at": "2026-11-20", "last_viewed": "2026-11-21"},
+        {"name": "18.2-stable", "updated_at": "2026-11-22", "last_viewed": "2026-11-23"},
+    ]
+    text = _json_read(records, "newest 17 stable version date")
+    assert "Date filter on updated_at: newest 1." in text
+    assert '"name":"17.3-stable"' in text and '"name":"18.2-stable"' not in text
+    assert "Date filter on updated_at: newest 2." in _json_read(records, "newest 2 names")
+
+
+def test_feed_metadata_version_does_not_turn_a_count_into_a_name() -> None:
+    xml = (
+        '<feed version="2.0">'
+        "<entry><name>First</name><published>2026-11-20</published></entry>"
+        "<entry><name>Second</name><published>2026-11-23</published></entry>"
+        "</feed>"
+    )
+    doc = page("https://example.com/feed.xml", text=xml).model_copy(update={"content_type": "xml"})
+    text = render_document(doc, query="latest 2 entry names by published")
+    assert "Date filter on published: newest 2." in text
+    assert text.index('"First"') < text.index('"Second"')
+
+
+def test_latest_date_comes_from_the_rows_not_a_sibling_metadata_object() -> None:
+    text = _json_read(
+        [
+            {"last_updated": "2026-11-23"},
+            [
+                {"id": "A100", "date": "2025", "size": 202},
+                {"id": "B100", "date": "2024", "size": 101},
+            ],
+        ],
+        "latest 2 ids and dates",
+    )
+    assert "$[1]: 2 of 2 items. Date filter on date: newest 2." in text
+    assert "A100" in text and "B100" in text
+
+
+def test_latest_does_not_consume_a_dated_identifier_or_use_it_as_a_clock() -> None:
+    records = [
+        {"name": "2026-11-05", "updated_at": "2026-11-22"},
+        {"name": "2026-11-06", "updated_at": "2026-11-20"},
+    ]
+    text = _json_read(records, "latest 2026-11-05 date")
+    assert "Date filter on updated_at: newest 1." in text
+    assert '"name":"2026-11-05"' in text and '"name":"2026-11-06"' not in text
+
+
+def test_recency_uses_record_dates_unless_activity_field_is_named() -> None:
+    records = [
+        {"name": "front", "item_last_pulled": "2026-11-23", "updated_at": "2026-11-12"},
+        {"name": "back", "item_last_pulled": "2026-11-18", "updated_at": "2026-11-15"},
+    ]
+    default = _json_read({"items": records}, "newest item name and date")
+    assert "Date filter on updated_at: newest 1." in default and '"name":"back"' in default
+    explicit = _json_read({"items": records}, "newest by item_last_pulled")
+    assert "Date filter on item_last_pulled: newest 1." in explicit and '"name":"front"' in explicit
+
+
+def test_tied_records_keep_source_order_and_report_the_omitted_matches() -> None:
+    docs = [{"name": f"catalog-{i}-stable"} for i in range(25)]
+    text = _json_read(docs, "stable")
+    assert "$: 20 of 25 items. 25 matched." in text
+    assert text.index("catalog-0-stable") < text.index("catalog-19-stable")
+    assert "catalog-20-stable" not in text
+    tight = _json_read(docs, "stable", 120)
+    assert "25 matched." in tight and "catalog-0-stable" in tight

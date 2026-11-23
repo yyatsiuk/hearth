@@ -2768,13 +2768,19 @@ explicit `offset` conflicts with `query`. A `section` narrows selection before r
 File output and raw CLI JSON keep their existing contents.
 
 **Structured reads.** For JSON and XML, `query` matches field names and values.
-A quoted value can identify a record. A glob such as `17.*-bookworm` matches a
-string field. The reply shows selected fields with zero-based source paths, and
-arrays report how many items are shown out of those received. Nested arrays keep
-their own counts and remain attached to their parent record. A relative date
-window uses the document's fetch time. When a collection has comparable dates,
-`newest` selects one record by default, or the requested count, and the reply
-names the date field used. Selected records appear in source order. XML uses
+Complete string identifiers take priority over fragments. A match in the
+record's own fields takes priority over a reference in a nested collection.
+A glob such as `17.*-bookworm` matches a string field. The reply shows selected
+fields with zero-based source paths. Arrays report the number shown, the number
+received, and the match count when the budget or display limit leaves matches
+out. Nested arrays keep their own counts and remain attached to their parent
+record. A relative date window uses the document's fetch time. When a
+collection has comparable dates, `newest` selects one record by default.
+A standalone number after it can set the count unless that number identifies
+a record family in the data. A supplied date field takes precedence over the
+record's chronology, which favors dates such as publication, updates and
+pushes over access dates. The reply names the date field used. Selected records
+appear in source order. XML uses
 element paths with repeated sibling elements shown as arrays. Without a question,
 a large typed document shows its shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
