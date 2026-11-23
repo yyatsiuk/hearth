@@ -664,7 +664,8 @@ This single option enables startup, keepalive and MCP, subject to an explicit
 `allow_mcp = false`. Automatic sign-in and subscription-preview reads stay on the
 requested page. A visitor check a person can pass, or a plain HTTP 403, is read once
 through the profile and stays on its origin; rate limits stay public and nothing is
-pressed or solved. The built-in domain and
+pressed or solved. The same read follows an HTTP/2 stream the site ended and a page the
+public reader got only as a loading shell. The built-in domain and
 portal rules cover common financial, identity, mail, messaging, cloud, password and health
 sites, government account hosts, private workspaces, assistant chats and employee
 accounts. The list is incomplete. Add domains with `also_protect`, exempt

@@ -34,7 +34,15 @@ your own Chrome, which carries the site's cookies, is often shown the page inste
 read may settle on another address of the same origin and never on another origin. If
 your Chrome is shown a recognized check too, Hearth lets the same inactive tab wait
 for a page-initiated navigation or reload within the existing read deadline. If the
-check persists, the public result stands and says so. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
+check persists, the public result stands and says so. Hearth presses and solves nothing.
+
+Two more public results get the same single read, both measured on 2026-11-23. A site
+that ends the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`): a shop did
+so on every product page and served the same pages to the owner's Chrome. And a page the
+public reader could only return as a loading shell (an `incomplete:` warning): an airline
+page held 6 words there and 1,681 through the owner's Chrome. For a loading shell the
+reading from your Chrome replaces the public one only when it holds more words. Other
+network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below, and when they are used up the public ladder continues as
 before. Bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
