@@ -295,7 +295,7 @@ def _register_reads(app: FastAPI, service: Service) -> None:
         if (
             body.browser == "connected"
             and body.source == "mcp"
-            and not service.gate.settings.connected_browser.allow_mcp
+            and not service.gate.settings.connected_mcp
         ):
             raise ValueError(
                 "Connected MCP reads are disabled; enable connected_browser.allow_mcp in config"
@@ -307,10 +307,10 @@ def _register_reads(app: FastAPI, service: Service) -> None:
             else None
         )
         started = asyncio.get_running_loop().time()
-        # An ordinary single scrape may use the person's granted session automatically: after a
-        # login wall (after_login) or a visitor check (after_check) on a site he listed.
+        # Only a single auto scrape can use the connected profile. The callback applies
+        # the configured access mode before the public reader tries recovery.
         automatic = body.browser == "auto" and (
-            body.source == "cli" or service.gate.settings.connected_browser.allow_mcp
+            body.source == "cli" or service.gate.settings.connected_mcp
         )
         with signed_in_scope(AfterCheck(service.connected, body.url) if automatic else None):
             document = await (
@@ -318,7 +318,7 @@ def _register_reads(app: FastAPI, service: Service) -> None:
                 if body.browser == "connected"
                 else service.engine.scrape(body.url, body.options)
             )
-        if automatic:
+        if automatic and not service.gate.settings.connected_any_site.enabled:
             document = await after_login(
                 service.connected, body.url, body.options, document, started
             )

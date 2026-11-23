@@ -993,7 +993,18 @@ default. `hearth recovery reset` removes idle kept profiles; active readers are 
 ### Explicit connected browser
 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
-HTML reader outside the public fetch ladder. MCP requires `connected_browser.allow_mcp`
+HTML reader outside the public fetch ladder. With `[connected_any_site] enabled = true`,
+`hearth browser install` stages required HTTP(S) host permissions. The daemon advertises the
+mode on its native session and the worker confirms broad Chrome host access. Both must agree
+before a read can use that access. Per-site journals survive mode changes. A domain/label
+registry, operator exceptions, machine policy and any literal path limits govern each
+document navigation and capture. A public login wall or subscription preview can trigger one
+read of the requested page before public recovery. So can a visitor check a person can pass
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. The signed-in result stays out of the
+cache. A single SQLite transaction reserves each automatic attempt under the origin and
+total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
+
+In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
 one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
 or discovers a single standard Chrome data directory. With several candidates it asks

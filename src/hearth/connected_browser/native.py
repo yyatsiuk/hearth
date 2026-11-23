@@ -83,14 +83,14 @@ async def _wait_for_socket(reader: asyncio.StreamReader, socket: Path) -> bool:
 
 async def _startup(reader: asyncio.StreamReader, socket: Path, profile: bool) -> None:
     settings = Settings()
-    if settings.connected_startup.enabled or profile:
+    if settings.connected_any_site.enabled or settings.connected_startup.enabled or profile:
         if not await _wait_for_socket(reader, socket):
             return
         settings = Settings()
     reply = {
         "type": "startup_ready",
-        "enabled": settings.connected_startup.enabled,
-        "keepalive": settings.connected_keepalive.enabled,
+        "enabled": settings.connected_any_site.enabled or settings.connected_startup.enabled,
+        "keepalive": settings.connected_any_site.enabled or settings.connected_keepalive.enabled,
     }
     await asyncio.to_thread(_write_frame, json.dumps(reply).encode())
 

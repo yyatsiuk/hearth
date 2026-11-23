@@ -23,6 +23,12 @@ let updateNotice = '';
 let port = null;
 let paused = false;
 let kept = false;
+const webHosts = ['http://*/*', 'https://*/*'];
+const stagedAnySite = webHosts.every(pattern =>
+  chrome.runtime.getManifest().host_permissions?.includes(pattern));
+let protectedRules = null;
+let allHosts = false;
+let siteAccessReported;
 let keepaliveAttempt = false;
 let supportsKeepalive = false;
 let resuming = false;
@@ -41,14 +47,27 @@ const startup = (async () => {
   resuming = Boolean(await reconnect.pending());
   connectOnStartup = preference === true;
   origins = saved.filter(exactOrigin);
+  // A new manifest-wide permission cannot complete an unanswered per-site request.
+  if (stagedAnySite) await chrome.storage.local.remove(journalKeys);
   await reconcileGrants();
 })();
 const state = () => ({
   connected: port !== null && !resuming && !activation.isWaiting(),
   resuming: resuming || activation.isWaiting(), origins, suggestedSites: port ? suggestedSites : [],
-  connectOnStartup, connectionError, runningBuild, updateNotice, kept,
+  connectOnStartup, connectionError, runningBuild, updateNotice, kept, protectedRules, allHosts, stagedAnySite,
 });
 const granted = origin => origins.includes(origin) && chrome.permissions.contains(permissionFor(origin));
+async function reportSiteAccess() {
+  if (!port || protectedRules === null) return;
+  allHosts = stagedAnySite && await chrome.permissions.contains({origins: webHosts});
+  if (siteAccessReported !== allHosts) {
+    port.postMessage({type: 'site_access', all_hosts: allHosts});
+    siteAccessReported = allHosts;
+  }
+  if (read?.anySite && !allHosts) read.cancel('origin_not_granted');
+  refreshPopup();
+}
+
 const refreshPopup = () => {
   // Normal while the popup is closed.
   chrome.runtime.sendMessage({type: 'changed'}).catch(() => {});
@@ -194,6 +213,12 @@ async function receive(source, message) {
       supportsKeepalive = true;
       source.postMessage({type: 'profile', startup: connectOnStartup});
     }
+    protectedRules = Number.isSafeInteger(message.protected_rules) ? message.protected_rules : null;
+    if (protectedRules === null) {
+      allHosts = false;
+      siteAccessReported = undefined;
+      if (read?.anySite) read.cancel('origin_not_granted');
+    } else await reportSiteAccess();
     if (message.updates === true) setUpdateNotice(message.staged);
     if (message.updates === true && reportedPort !== source && /^[0-9a-f]{64}$/.test(runningBuild)) {
       reportedPort = source;
@@ -252,7 +277,10 @@ async function receive(source, message) {
     port.postMessage({type: 'error', id: message.id, reason: 'navigation_failed'});
     return;
   }
-  const current = new OwnedTab(message, source, granted);
+  const anySite = message.any_site === true && allHosts;
+  const current = new OwnedTab(message, source, anySite
+    ? origin => allHosts && chrome.permissions.contains(permissionFor(origin)) : granted);
+  current.anySite = anySite;
   read = current;
   void (async () => {
     let result;
@@ -280,7 +308,9 @@ async function connect(resume, automatic = false) {
   const source = await activation.nativePort();
   port = source;
   keepaliveAttempt = automatic;
-  supportsKeepalive = kept = false;
+  supportsKeepalive = kept = allHosts = false;
+  protectedRules = null;
+  siteAccessReported = undefined;
   suggestedSites = [];
   connectionError = '';
   source.onMessage.addListener(message => { void serial(() => receive(source, message)); });
@@ -412,8 +442,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   serial(() => fromPopup(msg)).then(reply, error => reply({error: error.message}));
   return true;
 });
-chrome.permissions.onAdded.addListener(() => { void serial(reconcileGrants); });
-chrome.permissions.onRemoved.addListener(() => { void serial(reconcileGrants); });
+async function permissionsChanged() {
+  await reportSiteAccess();
+  await reconcileGrants();
+}
+chrome.permissions.onAdded.addListener(() => { void serial(permissionsChanged); });
+chrome.permissions.onRemoved.addListener(() => { void serial(permissionsChanged); });
 chrome.debugger.onEvent.addListener((source, method, event) => {
   const current = read;
   if (current && source.tabId === current.tabId && !source.sessionId) {

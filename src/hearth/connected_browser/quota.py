@@ -9,12 +9,21 @@ from contextlib import closing
 from pathlib import Path
 
 CEILING = "connected_browser_hourly_limit: automatic read ceiling reached for this origin"
+TOTAL_CEILING = "connected_browser_total_limit: automatic read ceiling reached across all origins"
 UNAVAILABLE = "connected_browser_limit_unavailable: cannot verify the automatic read ceiling"
 
 
 def reserve(path: Path, origin: str, limit: int, clock: Callable[[], float] = time.time) -> bool:
+    return reserve_attempt(path, origin, limit, None, clock) is None
+
+
+def reserve_attempt(
+    path: Path, origin: str, limit: int, total: int | None, clock: Callable[[], float] = time.time
+) -> str | None:
     if limit == 0:
-        return False
+        return CEILING
+    if total == 0:
+        return TOTAL_CEILING
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.close(os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600))
     key = origin_key(origin)
@@ -29,9 +38,11 @@ def reserve(path: Path, origin: str, limit: int, clock: Callable[[], float] = ti
             db.execute("SELECT COUNT(*) FROM attempts WHERE origin = ?", (key,)).fetchone()[0]
             >= limit
         ):
-            return False
+            return CEILING
+        if total is not None and db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] >= total:
+            return TOTAL_CEILING
         db.execute("INSERT INTO attempts VALUES (?, ?)", (key, now))
-        return True
+        return None
 
 
 def counts(path: Path, clock: Callable[[], float] = time.time) -> dict[bytes, int]:

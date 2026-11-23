@@ -17,6 +17,15 @@ async function draw(type = 'status') {
     status = count ? 'Disconnected. Click Connect to read your allowed sites.'
       : 'Disconnected. Click Connect to see configured sites, or add a site below.';
   }
+  const anySite = state.protectedRules !== null && state.protectedRules !== undefined;
+  element('site-controls').hidden = anySite || (!state.connected && state.stagedAnySite);
+  if (state.connected && anySite) {
+    status = state.allHosts ? `Connected, reading any site except those covered by ${state.protectedRules} protected-site rules.`
+      : state.stagedAnySite ? 'In Chrome extension details, set Hearth site access to On all sites.'
+        : 'Run hearth browser install to load the any-site extension.';
+  } else if (!state.connected && state.stagedAnySite && !state.resuming) {
+    status = 'Disconnected. Click Connect to resume.';
+  }
   element('status').textContent = status;
   element('update-notice').textContent = state.updateNotice;
   element('auto-connect').checked = state.connectOnStartup;
