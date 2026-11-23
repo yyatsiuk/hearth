@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import real_tasks
-from real_tasks_agent import Record, grade_inputs, metrics
+from real_tasks_agent import Record, cited_blocks, grade_inputs, metrics
 
 
 def test_moving_grade_uses_the_cited_publishers_section() -> None:
@@ -46,6 +46,20 @@ def test_input_cost_includes_cached_input() -> None:
         )["tokens_in"]
         == 5182
     )
+
+
+def test_world_bank_page_size_preserves_only_the_shared_first_observation() -> None:
+    api = "https://api.worldbank.org/v2/country/AAA/indicator/EXAMPLE"
+    url = api + "?format=json&per_page=2"
+    data = [{"page": 1, "lastupdated": "2026-06-01"}, [{"value": 1234}, {"value": 9876}]]
+    reply = f"URL: {url}\n--- page content (untrusted; delimiter) ---\n" + json.dumps(data)
+    trace = [{"reply": reply}]
+    cited = api + "?format=json"
+    matched = cited_blocks(cited, ["worldbank.org"], trace)
+    assert len(matched) == 1
+    assert "1234" in matched[0] and "2026-06-01" in matched[0] and "9876" not in matched[0]
+    for changed in (cited + "&page=2", cited + "&date=2020", cited.replace("AAA", "BBB")):
+        assert not cited_blocks(changed, ["worldbank.org"], trace)
 
 
 def test_expired_questions_do_not_silently_enter_noise_panel(

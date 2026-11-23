@@ -10,7 +10,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 type Record = dict[str, Any]
 
@@ -161,9 +161,39 @@ def accepted(url: str, sources: list[str]) -> bool:
     return any(h == host or h.endswith("." + host) for host in sources)
 
 
+def world_bank_series(url: str) -> tuple[str, tuple[tuple[str, str], ...]] | None:
+    """Identify a first-page API view, preserving the country, indicator and filters."""
+    u = urlsplit(url)
+    if u.scheme != "https" or u.netloc != "api.worldbank.org":
+        return None
+    if not re.fullmatch(r"/v2/country/[A-Za-z0-9]+/indicator/[A-Za-z0-9.]+", u.path):
+        return None
+    pairs = parse_qsl(u.query, keep_blank_values=True)
+    query = dict(pairs)
+    if len(query) != len(pairs) or query.get("page", "1") != "1" or query.get("format") != "json":
+        return None
+    if not re.fullmatch(r"[1-9][0-9]*", query.pop("per_page", "1")):
+        return None
+    return u.path, tuple(sorted(query.items()))
+
+
+def first_world_bank_observation(block: str) -> str | None:
+    # Every positive first-page size includes row zero. Later rows can differ by page size.
+    body = block.partition("--- page content (untrusted; delimiter) ---")[2].lstrip()
+    try:
+        payload, _ = json.JSONDecoder().raw_decode(body)
+        meta, rows = payload
+        if meta["page"] == 1 and rows and isinstance(rows[0], dict):
+            return json.dumps([meta, rows[:1]])
+    except (ValueError, KeyError, TypeError, IndexError):
+        pass
+    return None
+
+
 def cited_blocks(answer: str, sources: list[str], calls: list[Record]) -> list[str]:
     """Accept a source section only if its header URL is the one the answer cited."""
     cited = {u.rstrip("/") for u in urls(answer) if accepted(u, sources)}
+    series = {key for u in cited if (key := world_bank_series(u)) is not None}
     blocks = []
     for c in calls:
         # Recognize document headers, numbered evidence sources and search listings.
@@ -171,9 +201,16 @@ def cited_blocks(answer: str, sources: list[str], calls: list[Record]) -> list[s
         matches = list(re.finditer(pattern, c["reply"]))
         for i, match in enumerate(matches):
             url = (match[1] or match[2]).rstrip("/")
+            end = matches[i + 1].start() if i + 1 < len(matches) else len(c["reply"])
+            block = c["reply"][match.start() : end]
             if url in cited:
-                end = matches[i + 1].start() if i + 1 < len(matches) else len(c["reply"])
-                blocks.append(c["reply"][match.start() : end])
+                blocks.append(block)
+            elif series and world_bank_series(url) in series:
+                first = first_world_bank_observation(block)
+                if first:
+                    blocks.append(
+                        f"URL: {url}\nShared first observation and source metadata\n{first}"
+                    )
     return blocks
 
 

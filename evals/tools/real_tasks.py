@@ -259,7 +259,7 @@ def run(args: argparse.Namespace) -> Record:
     rows, grader_calls = grade_rows(rows, active, out, now.date().isoformat())
     result = {
         "revision": revision,
-        "protocol": 2,
+        "protocol": 3,
         "model": MODEL,
         "grader": MODEL,
         "started": now.isoformat(),
@@ -288,8 +288,8 @@ def main() -> None:
     else:
         if not all((args.checkout, args.out, args.lock_runner)):
             parser.error("A live run needs --checkout, --out and --lock-runner")
-        if previous is not None and previous["protocol"] != 2:
-            parser.error("Incompatible comparison run; this runner uses grading protocol 2")
+        if previous is not None and previous["protocol"] != 3:
+            parser.error("Incompatible comparison run; this runner uses grading protocol 3")
         if not args.under_lock:
             cmd = [
                 sys.executable,
