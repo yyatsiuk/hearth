@@ -369,8 +369,8 @@ and your profile connected, an ordinary scrape can then read the page once more 
 your own Chrome. That read
 comes right after the public read, before browser recovery, an archived copy or paid
 recovery, loads the page as you, and opens one background tab. Real shop pages can hold
-the tab for seconds. If Hearth restarts, a connected profile resumes within its existing
-idle limit. A listed shop without a path rule stays
+the tab for seconds. By default a connected profile resumes after a Hearth restart
+until its idle deadline. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
@@ -383,7 +383,8 @@ location where available. Public stock-bearing reads have a 60-second cache ceil
 Run
 `hearth browser install`, load the extension in your profile and choose **Allow** beside
 one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
-or click **Connect** for a session. For a pre-self-update extension, restart Chrome once
+or click **Connect** for a session. With startup enabled, adding
+`[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 
 ## What hearth will not do
