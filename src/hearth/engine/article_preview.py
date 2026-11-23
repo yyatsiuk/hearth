@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterator, Mapping
 from typing import Any
 
+from hearth.engine.detect import TEASER_UNITS
 from hearth.engine.snapshot import Node, PageSnapshot, text_content
 from hearth.engine.story_lists import is_article_body
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
@@ -33,8 +34,6 @@ _OFFER = re.compile(
     r"|\bto read this (?:story|article)\b[^.!?]{0,120}\bsubscribe\b",
     re.I,
 )
-# Complete free transcripts carry meter markup too (1,500-9,000 words in the eval).
-TEASER_UNITS = 1_000
 _TIER = {"article:content_tier", "og:article:content_tier", "article_content_tier"}
 _SKIP = {
     "nav",
