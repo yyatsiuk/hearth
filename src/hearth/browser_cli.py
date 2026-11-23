@@ -51,8 +51,9 @@ def install_browser(
         "With [connected_startup] enabled = true or Connect when Chrome starts selected, "
         "the profile connects automatically. Otherwise click Connect in the popup. "
         "Click Allow for each new site and approve Chrome's request if prompted.\n"
+        "For disconnected version 1.1.0, click Connect once or restart Chrome to load keepalive.\n"
         "Later installs: a connected profile finishes its read, reloads a changed build "
-        "and reconnects automatically with its existing grants and idle deadline."
+        "and reconnects automatically with its existing grants."
     )
 
 

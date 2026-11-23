@@ -37,15 +37,27 @@ def renew() -> float:
     return path.stat().st_mtime
 
 
-def recover(token: str, idle_s: float) -> float | None:
+def recover(token: str, idle_s: float | None) -> float | None:
     try:
         with os.fdopen(os.open(_file(), os.O_RDONLY | os.O_NOFOLLOW), "rb") as record:
             last = os.fstat(record.fileno()).st_mtime
             matches = hmac.compare_digest(record.read(33), hashlib.sha256(token.encode()).digest())
     except FileNotFoundError:
         return None
-    return last if matches and 0 <= time.time() - last < idle_s else None
+    return last if matches and (idle_s is None or 0 <= time.time() - last < idle_s) else None
 
 
 def forget() -> None:
     _file().unlink(missing_ok=True)
+
+
+def cli_paused() -> bool:
+    return paths().lock.with_suffix(".browser-paused").exists()
+
+
+def set_cli_pause(paused: bool) -> None:
+    path = paths().lock.with_suffix(".browser-paused")
+    if paused:
+        path.touch(mode=0o600)
+    else:
+        path.unlink(missing_ok=True)

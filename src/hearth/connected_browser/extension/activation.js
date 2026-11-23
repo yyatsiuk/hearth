@@ -8,12 +8,20 @@ let waiting = false;
 
 export const isWaiting = () => waiting;
 
-export async function nativePort() {
+async function hostName() {
   const {host} = await (await fetch(chrome.runtime.getURL('binding.json'))).json();
   if (typeof host !== 'string' || !/^[a-z0-9_]+(?:\.[a-z0-9_]+)*$/.test(host)) {
     throw Error('Install the extension with hearth browser install.');
   }
-  return chrome.runtime.connectNative(host);
+  return host;
+}
+
+export async function nativePort() {
+  return chrome.runtime.connectNative(await hostName());
+}
+
+export async function reportPause() {
+  await chrome.runtime.sendNativeMessage(await hostName(), {type: 'pause'});
 }
 
 export async function end() {
@@ -41,7 +49,7 @@ export function onRetry(handler) {
   chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === ALARM) handler(); });
 }
 
-export async function check({preference, serial, connect, changed}) {
+export async function check({preference, paused, serial, connect, changed}) {
   const {startupAttempts} = await chrome.storage.session.get('startupAttempts');
   if (probe || !Number.isInteger(startupAttempts)) return;
   if (startupAttempts >= MAX_ATTEMPTS) { await end(); return; }
@@ -58,8 +66,12 @@ export async function check({preference, serial, connect, changed}) {
       probe = null;
       source.disconnect();
       // Older native hosts answer an unfamiliar first frame with update_required.
-      if ((message?.type === 'startup_ready' && message.enabled === true) || preference()) {
-        waiting = true;
+      if (!(message?.keepalive && paused()) &&
+          ((message?.type === 'startup_ready' && message.enabled === true) || preference())) {
+        // A stale socket can exist without a daemon. Keepalive has its own slow
+        // alarm for that failure; retire the legacy five fast startup attempts.
+        if (message?.keepalive === true) await end();
+        else waiting = true;
         await connect();
       } else await end();
     }

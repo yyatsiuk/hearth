@@ -1003,7 +1003,8 @@ checkbox or the separate install-wide `[connected_startup] enabled` setting conn
 profile start and extension reload. Both default to false. A one-shot settings request
 uses the native launcher bound to the installation home. With an opt-in and no daemon,
 one native process waits for the socket or port closure, checking at most 15 seconds
-apart. Once the socket exists, at most five attempts open the startup session. Connections expire after
+apart. With keepalive off, at most five attempts open the startup session once the socket
+exists. By default connections expire after
 `connected_session.idle_minutes` (15 by default) without an explicit connected read.
 A live profile can resume after daemon or native-port loss with the same deadline. The
 daemon stores an install-scoped digest of the resume token and the last explicit activity
@@ -1025,6 +1026,18 @@ An interrupted read fails and its tab closes. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.
+
+With `[connected_keepalive] enabled = true`, a profile opted in at startup has no idle
+deadline. The daemon advertises support in its existing session reply. Only then does the
+worker send its profile preference. The daemon checks both opt-ins on native polls and
+again when admitting a keepalive connection. A lost native port can reclaim its slot with
+its previous lease. A disconnected worker can discover a later config change through a
+Chrome alarm. Failed checks back off from 3 to 6 to 12 minutes. If opted in while the
+daemon is stopped, one native host waits for its socket. The popup records Disconnect in
+profile-local storage so worker suspension and extension reload preserve it. Connect or
+Chrome startup releases the pause. A daemon without the keepalive endpoint refuses the
+automatic connection. The operator diagnostics use the registered Chrome process lock,
+the last extension report and the previous staged version. They never inspect page data.
 
 Each document navigation requires both a current extension grant and host admission.
 Deny rules, connected-browser vetoes, pacing and cooldowns apply; route-pinned hosts
@@ -2615,16 +2628,29 @@ Headings inside code fences are not sections (a fence closes only on a run of th
 character at least as long, as in CommonMark); link and bold syntax is removed from titles.
 Sizes are characters / 4. Video transcripts outline by chapter.
 
-**Passages for a question.** The client shows a page that fits whole. On longer pages it
-ranks passages by words and quoted phrases in their bodies, including parts of identifiers.
+**Passages for a question.** The client first checks whether the question identifies a
+table row. It compares the query to the row label, column labels and local section or
+caption. A form number or other row identifier takes precedence over incidental mentions
+in the other cells. A selected row carries the original headers, including subordinate
+header lines, and adjacent continuation rows with empty labels. If the question names an
+unambiguous age or duration column, the reader can keep that column with its row labels.
+A specific train number can likewise narrow a wide timetable. A PDF form label and
+adjacent price lines can be selected together, with the PDF's page marker and fee labels
+where present. The same pass handles price-before-title listing cards and recurring
+field-and-value records.
+
+When the structured selection has no confident match or exceeds the budget, the client
+uses passage ranking. It shows a page that fits whole. On longer pages it ranks passages
+by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
 blocks gives no credit. A body match at the start can receive twice its lexical score for
 selection. The multiplier falls to 1.05 at 3,000 characters. A passage cannot use this
 bonus to pass a higher intrinsic score covering at least 25% more weighted query evidence.
 
-Short related blocks compete together. Introductions stay with examples, fences and tables
-stay intact, and a short connecting sentence can join two matches. The next passage earns
+Short related blocks compete together. Introductions stay with examples, fences and
+unfocused tables stay intact, and a short connecting sentence can join two matches.
+The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
 over another mention in one already shown. The floor for weak repeats uses the original
 lexical scores. After direct matches have had their turn, a prose match can use spare
@@ -3140,6 +3166,11 @@ the same way, their given order stands in for the search rank, and no snippets e
 every source speaks through its passages. Every listing can supply an engine snippet,
 including listings below the page limit. Source numbers follow the listings as shown, so a
 failure in the reading receipt refers to the same number as a quotation.
+
+With one supplied URL, evidence uses the same compact structured selection as query
+scrape when the row and its context fit the whole-reply limit. In multi-source evidence,
+an exact identifier or multi-word row label raises that row's priority. Each source's
+passages and snippets still compete for room.
 
 The shared passage selector builds candidates in each page. Evidence weights each distinct
 question term by how few matching blocks across the result set contain it. A year, number
