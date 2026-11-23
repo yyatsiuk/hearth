@@ -19,9 +19,10 @@ from hearth.evidence_sources import (
 )
 from hearth.evidence_values import Citation, Target, citations, difference, target
 from hearth.models import Document, SearchResponse
-from hearth.passage_blocks import Block, assemble
+from hearth.passage_blocks import Block, assemble, blocks
 from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
+from hearth.passage_tables import focus
 from hearth.passages import select
 
 
@@ -256,6 +257,17 @@ def _frame(body: str, note: str) -> str:
     return "\n".join((start, body, end, note))
 
 
+def _focus_page(
+    items: Sequence[Source], docs: Sequence[Document], question: str, room: int, limit: int
+) -> View | None:
+    if len(items) != 1 or not docs or not docs[0].ok or items[0].snippet:
+        return None
+    # An explicitly supplied source can use the same compact selection as scrape.
+    page = blocks(docs[0].markdown, limit)
+    visible = focus(page, question, room - len(items[0].header) - 1)
+    return View(visible) if visible else None
+
+
 def render(
     response: SearchResponse,
     documents: Sequence[Document],
@@ -284,12 +296,14 @@ def render(
         return footer(len(items), total)[: max(0, max_chars)]
     room = max_chars - overhead
 
+    if view := _focus_page(items, docs, question, room, limit):
+        return _frame(_sections(items, {0: view}), footer(0, max(0, total - view.page[1])))
+
     ranked, weights = offers(items, question, limit, indexes)
 
     second = follow_up(question)
     leads, cited = linked_sources(docs, items, question, room // 9, compound=bool(second))
-    if leads:
-        room -= len(leads) + 2
+    room -= len(leads) + 2 if leads else 0
     followups = offers(items, second, limit, indexes)[0] if second else []
 
     def select_passages(room: int, pinned: tuple[int, ...] = ()) -> _Pack:
