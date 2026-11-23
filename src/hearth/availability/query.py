@@ -15,8 +15,9 @@ from hearth.availability.rail import STATIONS
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
 
-type Kind = Literal["flight", "hotel", "rental", "car", "calendar", "train"]
-type Order = Literal["price", "site"]
+Kind = Literal["flight", "hotel", "rental", "car", "calendar", "train"]
+CarClass = Literal["suv"]
+Order = Literal["price", "site"]
 
 
 class Lookup(BaseModel):
@@ -37,6 +38,9 @@ class Lookup(BaseModel):
     free_cancellation: bool = False
     property_name: str | None = Field(default=None, min_length=1, max_length=150)
     distance_m: int | None = Field(default=None, gt=0, le=100_000)
+    pickup_hour: int = Field(default=12, ge=0, le=23)
+    dropoff_hour: int = Field(default=12, ge=0, le=23)
+    car_class: CarClass | None = None
 
     @model_validator(mode="after")
     def valid_trip(self) -> Self:
@@ -48,6 +52,10 @@ class Lookup(BaseModel):
             self.end < self.start or (self.kind in {"hotel", "rental"} and self.end == self.start)
         ):
             raise ValueError("Check the date order. A stay needs at least one night.")
+        if self.kind != "car" and (
+            self.car_class or self.pickup_hour != 12 or self.dropoff_hour != 12
+        ):
+            raise ValueError("Pickup hours and car class require a car lookup")
         if self.kind != "hotel" and any(
             (
                 self.breakfast,
@@ -96,8 +104,18 @@ class Lookup(BaseModel):
                 "Train lookup unsupported for this trip. "
                 "Use London-Paris either way, direct, one adult, one way."
             )
-        if self.kind == "car":
-            return "Car lookup unsupported: card pickup and return times unverified."
+        if self.kind == "car" and (
+            not self.end
+            or not re.fullmatch(r"[A-Za-z]{3}", self.destination)
+            or self.origin
+            or self.compare
+            or self.max_stops is not None
+            or (self.start == self.end and self.pickup_hour >= self.dropoff_hour)
+        ):
+            return (
+                "Car lookup unsupported for this trip. "
+                "Use one airport, return date and local pickup/dropoff hours."
+            )
         return ""
 
     @property
@@ -112,6 +130,18 @@ class Lookup(BaseModel):
     def url(self) -> str:
         if self.unsupported:
             raise ValueError(self.unsupported)
+        if self.kind == "car":
+            days = f"{self.start}-{self.pickup_hour}h/{self.end}-{self.dropoff_hour}h"
+            group = "/SUV" if self.car_class == "suv" else ""
+            params = (
+                {"sort": "price_a", "currency": "USD"}
+                if self.sort == "price"
+                else {"currency": "USD"}
+            )
+            return (
+                f"https://www.kayak.com/cars/{self.destination.upper()}/{days}{group}?"
+                + urlencode(params)
+            )
         if self.kind == "train":
             return "https://www.eurostar.com/search/uk-en?" + urlencode(
                 {
@@ -139,6 +169,13 @@ class Lookup(BaseModel):
                 "sort": "price_a" if self.sort == "price" else "bestflight_a",
                 "currency": "USD",
             }
+            fs = []
+            if self.max_stops in (0, 1):
+                fs.append("stops=0" if self.max_stops == 0 else "stops=0,1")
+            if self.max_price:
+                fs.append(f"price=-{ceil(self.max_price)}")
+            if fs:
+                params["fs"] = ";".join(fs)
             return f"https://www.kayak.com/flights/{route}/{dates}?" + urlencode(params)
         if self.kind == "rental":
             args = {
@@ -156,6 +193,9 @@ class Lookup(BaseModel):
                 + "/homes?"
                 + urlencode(args)
             )
+        return self._hotel_url()
+
+    def _hotel_url(self) -> str:
         filters = ["ht_id=204"]
         if self.free_cancellation:
             filters.append("fc=2")
@@ -195,7 +235,11 @@ class Lookup(BaseModel):
             source=source,
             browser="public",
             options=ScrapeOptions(
-                fresh=True, fallback=False, browser_recovery=False, browser_http=False, timeout_s=40
+                fresh=True,
+                fallback=False,
+                browser_recovery=False,
+                browser_http=False,
+                timeout_s=70 if self.kind in {"flight", "car"} and not comparison else 40,
             ),
         )
 

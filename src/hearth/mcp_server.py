@@ -14,7 +14,7 @@ from mcp.types import Tool as ListedTool
 from pydantic import Field, ValidationError
 
 from hearth import __version__
-from hearth.availability import Kind, Lookup, Order, read_lookup, render_lookup
+from hearth.availability import CarClass, Kind, Lookup, Order, read_lookup, render_lookup
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -221,7 +221,8 @@ async def _call[T](
     description=(
         "Flight/calendar: airport codes, 1 adult. max_stops=0 nonstop. Calendar: Alaska lows. "
         "Compare matches one-way Google fares. Stays need checkout, max_price/night. "
-        "Hotel destination can be 'landmark, city'. Train London-Paris GBP, others USD. Limit 1-20."
+        "Hotel: 'landmark, city'. Car: airport, local hours, adults=seats needed. "
+        "Train: London-Paris GBP. Others USD. Limit 1-20."
     ),
     structured_output=False,
 )
@@ -243,6 +244,9 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     breakfast: bool = False,
     property_name: str | None = None,
     distance_m: int | None = None,
+    pickup_hour: int = 12,
+    dropoff_hour: int = 12,
+    car_class: CarClass | None = None,
 ) -> str:
     trip = Lookup.model_validate(locals())
     if trip.unsupported:

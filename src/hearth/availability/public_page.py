@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 from hearth.availability.calendar import calendar_state
 from hearth.availability.rentals import rental_state
 from hearth.availability.room_state import CardPlace, card_places, room_state
-from hearth.engine.snapshot import Node, PageSnapshot, walk
+from hearth.engine.snapshot import Node, PageSnapshot, text_content, walk
 from hearth.models import Document
 
 
@@ -70,9 +70,19 @@ def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
         extra["travel_rentals"] = rental_state(snapshot.root)
     elif url.netloc == "www.kayak.com" and url.path.startswith("/flights/"):
         extra = _bags(snapshot.root)
-    else:
+    elif not (
+        (url.netloc == "www.kayak.com" and url.path.startswith("/cars/"))
+        or (url.netloc == "www.eurostar.com" and url.path == "/search/uk-en")
+    ):
         return doc
+    if url.netloc == "www.kayak.com" and _only_price_alert_loading(snapshot.root):
+        extra["travel_loading_widget"] = "price_alert"
     for node in walk(snapshot.root):
+        if node.attrs.get("id") == "hiddenAlertContainer" and re.search(
+            r"\b(?:\d{1,2}% complete|0 partners|loading)\b", text_content(node), re.I
+        ):
+            extra["travel_pending"] = "true"
+            break
         if (
             node.rect
             and node.rect.width > 1
@@ -81,6 +91,7 @@ def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
             and node.attrs.get("aria-hidden") != "true"
             and (
                 node.attrs.get("aria-busy") == "true"
+                or node.attrs.get("aria-label", "").rstrip(".…").lower() in {"loading", "spinner"}
                 or (
                     node.attrs.get("role") == "progressbar"
                     and node.attrs.get("aria-valuenow") != node.attrs.get("aria-valuemax", "100")
@@ -90,3 +101,27 @@ def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
             extra["travel_pending"] = "true"
             break
     return doc.model_copy(update={"meta": doc.meta | extra}) if extra else doc
+
+
+def _only_price_alert_loading(root: Node) -> bool:
+    nodes = tuple(walk(root))
+    if not any(
+        n.attrs.get("id") == "hiddenAlertContainer" and text_content(n).strip() == "Results ready."
+        for n in nodes
+    ):
+        return False
+    loading = {
+        id(n)
+        for n in nodes
+        if n.tag == "#text" and n.text.strip().rstrip(".…").lower() == "loading"
+    }
+    if not loading:
+        return False
+    # On HND the finished flight list shared the page with an unfinished price-alert widget.
+    return loading.issubset(
+        id(n)
+        for region in nodes
+        if region.attrs.get("role") == "region"
+        and re.fullmatch(r"Loading[. …]*Track prices", text_content(region).strip(), re.I)
+        for n in walk(region)
+    )

@@ -156,7 +156,10 @@ def test_one_way_comparison_requires_same_trip_and_price() -> None:
     lower = primary.model_copy(update={"markdown": primary.markdown.replace("$173", "$168")})
     dropped = render_lookup(trip, lower, second)
     assert "Dropped 1" in dropped and "KAYAK 168, Google 173" in dropped
-    assert "sample air" in dropped.lower() and "No independently matched fares" in dropped
+    assert "Sample Air" in dropped and "No independently matched fares" in dropped
+    empty = render_lookup(trip, lower, second.model_copy(update={"markdown": "No results"}))
+    assert "Dropped 1" in empty and "Google unavailable" in empty
+    assert "includes required taxes" not in empty
     missing = second.model_copy(update={"markdown": body.replace("Sample Air", "Other Air")})
     assert "Google no matching schedule price" in render_lookup(trip, lower, missing)
     for old, new in (

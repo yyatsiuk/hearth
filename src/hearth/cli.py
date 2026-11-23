@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import TypeAdapter, ValidationError
 
-from hearth.availability import Kind, Lookup, Order, read_lookup, render_lookup
+from hearth.availability import CarClass, Kind, Lookup, Order, read_lookup, render_lookup
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport
@@ -271,13 +271,17 @@ def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     limit: int = 5,
     max_stops: int | None = None,
     max_price: Annotated[
-        float | None, typer.Option(help="Per fare or per night. Train GBP, others USD.")
+        float | None,
+        typer.Option(help="Per fare, vehicle total or average night. Train GBP, others USD."),
     ] = None,
     free_cancellation: bool = False,
     min_rating: float | None = None,
     breakfast: bool = False,
     property_name: str | None = None,
     distance_m: int | None = None,
+    pickup_hour: int = 12,
+    dropoff_hour: int = 12,
+    car_class: CarClass | None = None,
 ) -> None:
     """Read dated public offers. Use --max-stops 0 for nonstop and --end for checkout or return."""
     values = locals()

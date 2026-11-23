@@ -27,7 +27,7 @@ async def wait_for_results(page: Page, url: str, deadline: float, *, public: boo
         )
     else:
         return
-    remaining = min(12.0, deadline - time.monotonic() - 4.0)
+    remaining = deadline - time.monotonic() - 4.0
     if remaining <= 0:
         return
     try:

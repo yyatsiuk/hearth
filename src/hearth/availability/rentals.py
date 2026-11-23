@@ -63,7 +63,8 @@ def _rent(node: Node) -> Rental | None:
         dated = _dated_link(meta.get("url", ""), nodes)
     except ValueError:
         return None
-    if not dated:
+    # A nested recommendation cannot provide the missing price of this listing.
+    if not dated or any(n.attrs.get("itemtype", "").endswith("/ListItem") for n in nodes[1:]):
         return None
     data = {
         n.attrs["data-testid"]: (
@@ -146,7 +147,11 @@ def rentals(trip: Lookup, doc: Document) -> list[Offer]:
         if (
             card.nights != nights
             or not card.kind_place.casefold().endswith(" in " + place)
-            or re.search(r"\b(?:room|hostel|shared)\b", card.kind_place.split(" in ")[0], re.I)
+            or re.search(
+                r"\b(?:room|hotel|hostel|shared|bed and breakfast)\b",
+                card.kind_place.split(" in ")[0],
+                re.I,
+            )
             or parse_qs(link.query)
             != {
                 "adults": [str(trip.adults)],

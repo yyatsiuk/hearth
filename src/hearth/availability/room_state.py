@@ -111,7 +111,7 @@ def _room(item: dict[str, object]) -> RoomFact | None:
         return None
     prop = item.get("basicPropertyData")
     country, slug = short(at(prop, "location", "countryCode")), short(at(prop, "pageName"))
-    if not re.fullmatch("[a-z]{2}", country) or not re.fullmatch("[a-zA-Z0-9_-]+", slug):
+    if not re.fullmatch("[a-z]{2}", country) or not re.fullmatch("[a-zA-Z0-9_-]{1,240}", slug):
         return None
     price = item.get("priceDisplayInfoIrene")
     stay = at(price, "displayPrice", "amountPerStay")

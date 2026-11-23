@@ -12,6 +12,7 @@ class Offer:
     details: str
     tax: str = ""
     key: FareKey | None = None
+    carrier: str = ""
 
 
 def average(total: Decimal, nights: int) -> Decimal:

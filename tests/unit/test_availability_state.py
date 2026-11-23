@@ -1,6 +1,7 @@
 """Synthetic public travel shapes. Each test contains an attractive but ineligible price."""
 
 import json
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from urllib.parse import urlencode
@@ -111,6 +112,14 @@ def test_rental_keeps_only_the_same_dated_listing_and_current_total() -> None:
     )
     assert "Wrong" not in answer and "1,200" not in answer and "/rooms/123" in answer
     assert "2 bedrooms, 3 beds" in answer
+    neighbour_price = replace(cards[2], children=(cards[2].children[-1],))
+    nested = replace(cards[0], children=(*cards[0].children[:-1], neighbour_price))
+    assert "Pine" not in read(
+        trip, "Airbnb | Tahoe - Rentals", "", Node("main", children=(nested,))
+    )
+    hotel = replace(cards[0].children[3], children=(text("Hotel in Tahoe"),))
+    hotel_card = replace(cards[0], children=(*cards[0].children[:3], hotel, *cards[0].children[4:]))
+    assert "Pine" not in read(trip, "Airbnb | Tahoe - Rentals", "", hotel_card)
     different_anchor = replace(
         cards[0].children[2], attrs={"href": link.replace("adults=4", "adults=3")}
     )
@@ -244,6 +253,11 @@ def test_room_json_binds_to_rendered_room_price_dates_and_location() -> None:
     assert "- 210" not in answer(
         query, request=trip.model_copy(update={"property_name": "Other Inn"})
     )
+    no_meal = deepcopy(room_json())
+    blocks = no_meal["blocks"]
+    assert isinstance(blocks, list)
+    blocks[0]["mealPlanIncluded"] = {"text": "Breakfast costs extra"}
+    assert "- 210" not in answer(query | {"results": [no_meal]})
     other = room_json() | {"displayName": {"text": "Other Inn"}}
     assert "- 210" not in answer(query | {"results": [other]})
 
