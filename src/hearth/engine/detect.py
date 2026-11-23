@@ -5,7 +5,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from hearth.engine.article_preview import TEASER_UNITS, subscription_preview
 from hearth.engine.content import content_units
+from hearth.engine.snapshot import PageSnapshot
 from hearth.engine.urls import home_landing
 from hearth.models import BlockInfo, Status
 
@@ -13,9 +15,6 @@ _HUMAN = "This site requires a human-operated browser. Do not retry; open it in 
 _CONSENT = "Choose in your own browser."
 # The detector's own advice. Anything else was written for one site (Reddit's credentials).
 GENERIC_ADVICE = frozenset({_HUMAN, _CONSENT})
-# A paywall leaves a teaser. Complete free pages also carry paywall markup: stockanalysis.com
-# transcripts have a paywall class at 1,500-9,000 words, Yahoo's premium teaser has 216.
-_TEASER_UNITS = 1_000
 # An error message served with HTTP 200 (Medium's "PAGE NOT FOUND" is 32 words, its
 # "something went wrong" page 22). A title that is nothing but the error marks a page of up
 # to _ERROR_TITLE_UNITS; the phrase in the text alone needs a page of a few lines. Longer
@@ -54,6 +53,14 @@ _VERIFICATION_TEXT = re.compile(
     r"\bhuman(?:ity)?\b|captcha|security\s+(?:check|verification)"
     r"|(?:checking|verifying)\s+your\s+browser"
 )
+# A browser check that redirects when finished (NCBI Bookshelf). Match the notice
+# itself, including the optional destination, rather than a mention in a help article.
+_BROWSER_CHECK = re.compile(
+    r"^(?:(?:please wait while we (?:check|verify))|(?:(?:we are |we're )?"
+    r"(?:checking|verifying))) your browser"
+    r"(?: before (?:proceeding|(?:accessing|continuing to) [\w.-]+\.[\w-]+))?"
+    r"\s*(?:[.!…]+(?:\s|$)|$)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +74,35 @@ def _blocked(kind: str, evidence: str) -> Verdict:
     return Verdict("blocked", BlockInfo(kind=kind, evidence=evidence, suggestion=_HUMAN))
 
 
-def standalone_verification(title: str, text: str) -> bool:
-    """A short, explicitly titled prompt until the visitor completes verification."""
+def _browser_notice(heading: str, message: str, rendered: bool) -> bool:
+    notice = _BROWSER_CHECK.match(message)
+    if notice is None:
+        return False
+    titled = heading.rstrip(" .…") in {
+        "checking your browser",
+        "verifying your browser",
+        "please wait",
+        "recaptcha",
+        "hcaptcha",
+    }
+    tail = message[notice.end() :].lstrip()
+    if not tail:
+        return titled or rendered  # a script-bearing HTTP shell still needs Chrome
+    return titled and tail.startswith(
+        (
+            "click here if",
+            "please wait",
+            "this may take",
+            "this process is automatic",
+            "you will be redirected",
+            "protected by",
+            "complete the check",
+        )
+    )
+
+
+def standalone_verification(title: str, text: str, *, rendered: bool = False) -> bool:
+    """A short verification notice. An unrendered page must also have a check title."""
     heading = _TITLE_PARTS.split(title.lower().strip())[0]
     message = " ".join(text.lower().split())
     return (
@@ -83,6 +117,7 @@ def standalone_verification(title: str, text: str) -> bool:
             heading == "verifying your browser"
             and "complete the check below to continue" in message
         )
+        or _browser_notice(heading, message, rendered)
     ) and content_units(message) < 80
 
 
@@ -149,6 +184,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     content: str = "",
     button_prompt: str | None = None,
     requested_url: str = "",
+    snapshot: PageSnapshot | None = None,
 ) -> Verdict:
     headers = {k.lower(): v.lower() for k, v in headers.items()}
     rate_headers = {
@@ -213,7 +249,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         or "prove your humanity" in text
         or (security_heading and "verify you are human" in text)
         or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
-        or standalone_verification(heading, text)
+        or standalone_verification(heading, text, rendered=rendered)
     ):
         evidence = (
             f'Visitor-check form: "{button_prompt}"'
@@ -282,11 +318,14 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         or _not_rendered(visible_text, content, read)
     ):
         return failure
-    if read < _TEASER_UNITS and (
-        "paywall" in dom
-        or "subscription to read" in text
-        or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", text)
-    ):
+    if (
+        read < TEASER_UNITS
+        and (
+            (snapshot is None and "paywall" in dom)
+            or "subscription to read" in text
+            or re.search(r"\bsubscribe\b[^.!?]{0,80}\bto\s+continue\s+reading\b", text)
+        )
+    ) or (snapshot is not None and subscription_preview(snapshot, read)):
         warnings += ("possible_paywall",)
     return Verdict(warnings=warnings)
 
