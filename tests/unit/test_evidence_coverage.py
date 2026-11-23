@@ -152,3 +152,41 @@ def test_repeated_lookup_pages_leave_room_for_an_unread_subject_source() -> None
     clue_request = f"Find crossword clues for the question: {q}"
     clue_reply = render(response, docs, clue_request, 800)
     assert "together with evidence" not in clue_reply
+
+
+def test_date_lookup_finds_the_full_date_in_a_spanish_source() -> None:
+    urls = ("https://example.org/guide", "https://example.es/municipio")
+    response = SearchResponse(
+        query="",
+        results=tuple(SearchResult(url=url, title="Puerto Claro") for url in urls),
+    )
+    docs = (
+        page(
+            urls[0],
+            text="# Puerto Claro\n\n"
+            + "\n\n".join(f"Puerto Claro municipality has {n} visitors." for n in range(40)),
+        ),
+        page(
+            urls[1],
+            text="# Puerto Claro\n\nEl municipio se encuentra en el valle."
+            "\n\n- Fundación: 18 de abril de 1821",
+        ),
+    )
+    for question in (
+        "Puerto Claro municipality founded date (day month year)",
+        "When was Puerto Claro founded?",
+    ):
+        reply = render(response, docs, question, 1000)
+        assert "Fundación: 18 de abril de 1821" in reply
+        assert len(reply) <= 1000
+
+
+def test_supplied_transcript_with_one_oversized_fence_can_supply_evidence() -> None:
+    url = "https://example.org/transcript"
+    response = SearchResponse(query="", results=(SearchResult(url=url, title="Journal"),))
+    text = "The surveyors continued their work during the winter months.\n\n" * 100
+    match = "The preferred tree for sheltering was the silver birch."
+    doc = page(url, text=f"# Journal\n\n```\n{text}{match}\n```")
+    reply = render(response, (doc,), "Which tree was preferred for sheltering?", 1000)
+    assert match in reply
+    assert len(reply) <= 1000

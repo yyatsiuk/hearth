@@ -3169,6 +3169,15 @@ room for both it is shown alone (Small replies, below).
 When a long sentence splits at a word boundary, its preceding piece can supply the actor
 for the selected action. Both pieces must come from the same paragraph.
 
+Focused scrape and evidence can quote a paragraph from an oversized, unlabelled fenced
+transcript. The paragraph stays fenced and keeps its heading. This recovered a sentence
+from the archival viewer of an 1898 state entomologist report. Focused scrape tries the
+transcript paragraphs when the matching original blocks cannot fit. A full-date request
+can match a Spanish day–month–year date, as on the Segovia municipal page. Focused scrape
+can match the regular plural of a term in an unquoted phrase when that page has the plural
+phrase but lacks the singular term. The table and form selector still gets the first
+opportunity to return an exact requested row.
+
 When several of the first five results describe a topic feed, dictionary lookup or
 crossword index, their titles can repeat the question almost verbatim. Their passages
 and snippets receive less weight. Up to two unread subject listings can contribute a

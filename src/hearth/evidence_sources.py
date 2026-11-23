@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from hearth.document_output import _line, _source
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, Heading, blocks
+from hearth.passages import transcript_paragraphs
 from hearth.policy import normalize_url
 from hearth.search.features import tokens
 from hearth.search_output import _health
@@ -151,14 +152,15 @@ def _stanzas(block: Block) -> Iterator[Block]:
         word_start += words
 
 
-def _page(markdown: str, limit: int) -> tuple[Block, ...]:
+def _page(markdown: str, limit: int, max_chars: int) -> tuple[Block, ...]:
     markdown = _visible_links(markdown)
     page: list[Block] = []
     for b in blocks(markdown, limit):
         if b.kind == "table" and len(b.text) > limit and b.text.count("\n") >= 2:
             page.extend(_rows(b))
         elif b.kind == "code":
-            page.extend(_stanzas(b))
+            for stanza in _stanzas(b):
+                page.extend(transcript_paragraphs(stanza, max_chars) or (stanza,))
         else:
             page.append(b)
     return tuple(page)
@@ -195,7 +197,9 @@ def _dates(doc: Document | None, listing: str | None) -> str:
     return " · " + ", ".join(dates) if dates else ""
 
 
-def sources(response: SearchResponse, docs: Sequence[Document], limit: int) -> list[Source]:
+def sources(
+    response: SearchResponse, docs: Sequence[Document], limit: int, *, max_chars: int = 30_000
+) -> list[Source]:
     result = []
     for i, item in enumerate(response.results):
         doc = docs[i] if i < len(docs) else None
@@ -210,7 +214,7 @@ def sources(response: SearchResponse, docs: Sequence[Document], limit: int) -> l
             Source(
                 head,
                 subject,
-                _page(markdown, limit),
+                _page(markdown, limit, max_chars),
                 _line(item.snippet),
                 len(markdown.split()),
                 bool(doc and doc.ok),

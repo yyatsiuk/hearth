@@ -8,15 +8,22 @@ _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?"
     r"|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 )
+# Spanish reference pages spell out full dates with a preposition on either side of the month.
+_SPANISH_DATE = (
+    r"\d{1,2} de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|"
+    r"octubre|noviembre|diciembre) de [12]\d{3}"
+)
 _DATE = re.compile(
-    rf"\b(?:{_MONTH}\.? (?:\d{{4}}|\d{{1,2}})|\d{{1,2}}[ -]{_MONTH}|\d{{4}}-\d{{2}}-\d{{2}})\b",
+    rf"\b(?:{_MONTH}\.? (?:\d{{4}}|\d{{1,2}})|\d{{1,2}}[ -]{_MONTH}|"
+    rf"{_SPANISH_DATE}|\d{{4}}-\d{{2}}-\d{{2}})\b",
     re.I,
 )
 
 
 _DATE_REQUEST = re.compile(
     r"\bwhen\b|\b(?:what|which)\s+(?:(?:was|is|were|are)\s+the\s+)?(?:exact\s+)?"
-    r"(?:date|month|day|year)\b(?:[,\s]+(?:and\s+)?(?:date|month|day|year)\b)*",
+    r"(?:date|month|day|year)\b(?:[,\s]+(?:and\s+)?(?:date|month|day|year)\b)*"
+    r"|\bdate\s*\(day[,\s]+month[,\s]+(?:and\s+)?year\)",
     re.I,
 )
 
@@ -106,7 +113,8 @@ def _date_pattern(question: str) -> re.Pattern[str] | None:
     if "day" in spec or "date" in spec or spec == "when":
         return re.compile(
             rf"\b(?:{_MONTH}[ .-]+\d{{1,2}}(?:st|nd|rd|th)?,? [12]\d{{3}}|"
-            rf"\d{{1,2}}[- ]{_MONTH}[- ,]+[12]\d{{3}}|[12]\d{{3}}-\d{{2}}-\d{{2}})\b",
+            rf"\d{{1,2}}[- ]{_MONTH}[- ,]+[12]\d{{3}}|{_SPANISH_DATE}|"
+            r"[12]\d{3}-\d{2}-\d{2})\b",
             re.I,
         )
     if "month" in spec:
