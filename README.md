@@ -183,7 +183,7 @@ delimiters that mark it as untrusted.
 | Tool | What it does |
 |---|---|
 | `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read, and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
-| `availability` | Reads dated KAYAK flight fares or Booking.com room offers for a city. Shows up to five offers with source and read time. One-way flights can require price agreement with Google Flights. |
+| `availability` | Reads dated flight, hotel, vacation-rental, airport car rental or London–Paris train quotes, sorted by price. Compares one-way fares or finds the cheapest days on Alaska’s monthly calendar. [Options and examples](docs/USAGE.md#travel-availability) |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
@@ -293,11 +293,11 @@ uv run python evals/tools/search_eval.py --backend hearth
 
 **Research tasks** (2026-11-20). On 64 questions requiring 89 facts from specified public sources, the calls together supplied every required fact on 24 questions before and 31 after. Deep search alone went from 11 to 23. Its median reply grew from 5,081 to 13,631 characters. All 48 known-item searches kept their original ranks. [Tasks, method and results by kind](evals/research/README.md).
 
-**Flight and hotel lookups** (2026-11-20). On 8 flight and 12 hotel searches, `availability` returned five priced offers every time, and all 100 rows shown matched the offer card they came from. A second site agreed on all five offers for 3 of the 8 flight searches and none of the 12 hotel searches: sites quote different fares, and Booking.com's cards did not say whether taxes were included while Trip.com's did. Each reply therefore names its one source and read time and labels tax treatment. [Lookups, sources and comparisons](docs/evals/availability-2026-11-20.md).
+**Flight and hotel lookups** (historical measurement, 2026-11-20). On 8 flight and 12 hotel searches, `availability` returned five priced offers every time, and all 100 rows shown matched the offer card they came from. A second site agreed on all five offers for 3 of the 8 flight searches and none of the 12 hotel searches: sites quote different fares, and Booking.com's cards did not say whether taxes were included while Trip.com's did. Each reply therefore names its one source and read time and labels tax treatment. [Lookups, sources and comparisons](docs/evals/availability-2026-11-20.md).
 
 ### Where hearth is worse
 
-- **Travel lookups.** `availability` reads one source per kind (KAYAK for flights, Booking.com for hotels), for one adult on flights and one room for one or two adults on hotels. Only one-way flights can be checked against a second site (`compare`). Trains, restaurant tables and event seats are not supported. When a site changes its page, the tool answers "No confirmed options" rather than guess.
+- **Travel lookups.** Quotes cover readable cards for the requested dates, place and guests. A property name, cancellation, breakfast, guest scores, distance, maximum price and stops can narrow a lookup. The reply identifies the source and known extra charges. In the November 23 panel, all 109 displayed prices matched their source cards across 39 lookups. Eight unfinished historical flight pages yielded zero confirmed fares. [Live panel and remaining gaps](docs/evals/availability-2026-11-23.md).
 
 - **Research coverage.** The available calls left 33 of 64 questions short of at least one required fact. Evidence often misses the second primary source, many pages carry no publication date, and a large PDF can require an explicit page window. [Per-source results](evals/research/README.md).
 - **Speed.** In the 2026-11-17 comparison hearth's median read took 3.0 s, against 0.9 s

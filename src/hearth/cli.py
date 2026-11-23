@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import TypeAdapter, ValidationError
 
-from hearth.availability import Kind, Lookup, read_lookup, render_lookup
+from hearth.availability import CarClass, Kind, Lookup, Order, read_lookup, render_lookup
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport
@@ -259,31 +259,36 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
 
 
 @app.command()
-def availability(
+def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     kind: Kind,
     destination: str,
     start: Annotated[str, typer.Option()],
     end: str | None = None,
     origin: str | None = None,
     adults: int = 1,
-    compare: Annotated[
-        bool, typer.Option(help="Require agreement with Google on one-way fares")
-    ] = False,
+    compare: bool = False,
+    sort: Order = "price",
+    limit: int = 5,
+    max_stops: int | None = None,
+    max_price: Annotated[
+        float | None,
+        typer.Option(help="Per fare, vehicle total or average night. Train GBP, others USD."),
+    ] = None,
+    free_cancellation: bool = False,
+    min_rating: float | None = None,
+    breakfast: bool = False,
+    property_name: str | None = None,
+    distance_m: int | None = None,
+    pickup_hour: int = 12,
+    dropoff_hour: int = 12,
+    car_class: CarClass | None = None,
 ) -> None:
-    """Read public dated fares (one adult) or room prices (one or two adults) in USD."""
-    trip = _guard(
-        lambda: Lookup.model_validate(
-            {
-                "kind": kind,
-                "destination": destination,
-                "start": start,
-                "end": end,
-                "origin": origin,
-                "adults": adults,
-                "compare": compare,
-            }
-        )
-    )
+    """Read dated public offers. Use --max-stops 0 for nonstop and --end for checkout or return."""
+    values = locals()
+    trip = _guard(lambda: Lookup.model_validate(values))
+    if trip.unsupported:
+        typer.echo(trip.unsupported)
+        return
 
     async def read() -> tuple[Document, Document | None]:
         async with ServiceClient() as client:

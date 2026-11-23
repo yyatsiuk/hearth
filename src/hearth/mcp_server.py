@@ -14,7 +14,7 @@ from mcp.types import Tool as ListedTool
 from pydantic import Field, ValidationError
 
 from hearth import __version__
-from hearth.availability import Kind, Lookup, read_lookup, render_lookup
+from hearth.availability import CarClass, Kind, Lookup, Order, read_lookup, render_lookup
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -222,14 +222,15 @@ async def _call[T](
 
 @server.tool(
     description=(
-        "Read public flight fares (one adult, airport codes) or hotel stays (city, one room, "
-        "1 or 2 adults). ISO start, optional return or required checkout. Up to five USD offers. "
-        "compare=true requires Google agreement on one-way fares."
+        "Flight/calendar: airport codes, 1 adult. max_stops=0 nonstop. Calendar: Alaska lows. "
+        "Compare matches one-way Google fares. Stays need checkout, max_price/night. "
+        "Hotel: 'landmark, city'. Car: airport, local hours, adults=seats needed. "
+        "Train: London-Paris GBP. Others USD. Limit 1-20."
     ),
     structured_output=False,
 )
 @_output_errors
-async def availability(
+async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     kind: Kind,
     destination: str,
     start: date,
@@ -237,16 +238,22 @@ async def availability(
     origin: str | None = None,
     adults: int = 1,
     compare: bool = False,
+    sort: Order = "price",
+    limit: int = 5,
+    max_stops: int | None = None,
+    max_price: float | None = None,
+    free_cancellation: bool = False,
+    min_rating: float | None = None,
+    breakfast: bool = False,
+    property_name: str | None = None,
+    distance_m: int | None = None,
+    pickup_hour: int = 12,
+    dropoff_hour: int = 12,
+    car_class: CarClass | None = None,
 ) -> str:
-    trip = Lookup(
-        kind=kind,
-        destination=destination,
-        start=start,
-        end=end,
-        origin=origin,
-        adults=adults,
-        compare=compare,
-    )
+    trip = Lookup.model_validate(locals())
+    if trip.unsupported:
+        return trip.unsupported
     return await _call(
         lambda client: read_lookup(client, trip, "mcp"), lambda docs: render_lookup(trip, *docs)
     )

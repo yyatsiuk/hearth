@@ -1,5 +1,7 @@
 # Public availability lookups
 
+[November 23 follow-up with filters, calendars, rentals and card audits](availability-2026-11-23.md)
+
 Read November 20, 2026 Pacific time. All lookup timestamps in the raw documents are UTC. This is a fixed panel of future travel dates and online stock checks.
 
 | Type | Initial ordinary sources with five offers | Five source-checked rows via preferred provider | Five independently matched offers | Median reply characters on paired successful reads |

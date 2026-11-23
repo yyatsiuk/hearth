@@ -1,0 +1,180 @@
+"""Airbnb ListItem microdata and the rendered price inside that same listing card."""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
+
+from hearth.availability.dom import text_content, walk
+from hearth.availability.offers import Offer, average
+from hearth.availability.query import Lookup, same_search
+from hearth.models import Document
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
+
+
+class Rental(BaseModel):
+    model_config = ConfigDict(frozen=True, str_max_length=300)
+    name: str
+    kind_place: str
+    url: str
+    total: Decimal
+    nights: int
+    rating: str
+    cancellation: bool
+    tax: str
+    layout: str = ""
+
+
+_RENTALS = TypeAdapter(tuple[Rental, ...])
+_PRICE = r"\$((?:\d{1,3}(?:,\d{3}){1,2}|\d{1,8})(?:\.\d{2})?)"
+_RATING = re.compile(r"(\d(?:\.\d{1,2})?) out of 5 average rating,\s*([\d,]+) reviews?")
+
+
+def _dated_link(url: str, nodes: tuple[Node, ...]) -> str | None:
+    absolute = urljoin("https://www.airbnb.com", url)
+    link = urlsplit(absolute)
+    if (link.scheme, link.netloc) != ("https", "www.airbnb.com") or not re.fullmatch(
+        r"/rooms/\d+", link.path
+    ):
+        return None
+    q = parse_qs(link.query, keep_blank_values=True)
+    if any(len(q.get(k, [])) != 1 for k in ("adults", "check_in", "check_out")):
+        return None
+    for node in nodes:
+        if node.tag != "a" or not (href := node.attrs.get("href")):
+            continue
+        anchor = urljoin(absolute, href)
+        guests = parse_qs(urlsplit(anchor).query, keep_blank_values=True)
+        if same_search(anchor, absolute) and all(
+            guests.get(k, ["0"]) == ["0"] for k in ("children", "infants", "pets")
+        ):
+            return (
+                link.path
+                + "?"
+                + urlencode({k: q[k][0] for k in ("adults", "check_in", "check_out")})
+            )
+    return None
+
+
+def _rent(node: Node) -> Rental | None:
+    nodes = tuple(walk(node))
+    meta = {n.attrs.get("itemprop"): n.attrs.get("content", "") for n in nodes if n.tag == "meta"}
+    try:
+        dated = _dated_link(meta.get("url", ""), nodes)
+    except ValueError:
+        return None
+    # A nested recommendation cannot provide the missing price of this listing.
+    if not dated or any(n.attrs.get("itemtype", "").endswith("/ListItem") for n in nodes[1:]):
+        return None
+    data = {
+        n.attrs["data-testid"]: (
+            "\n".join(x.text.strip() for x in walk(n) if x.text.strip())
+            if n.attrs["data-testid"] == "price-availability-row"
+            else text_content(n)
+        )
+        for n in nodes
+        if n.attrs.get("data-testid")
+        in {"listing-card-title", "listing-card-name", "price-availability-row"}
+    }
+    name = meta.get("name", "")
+    if name != data.get("listing-card-name") or not name or not data.get("listing-card-title"):
+        return None
+    price = data.get("price-availability-row", "").replace("\xa0", " ")
+    nights = set(re.findall(r"for (\d+) nights?\b", price))
+    amounts = set(
+        re.findall(r"^" + _PRICE + r" (?:for \d+ nights?\b|total before taxes\b)", price, re.M)
+    )
+    if len(nights) != 1 or len(amounts) != 1:
+        return None
+    rating = _RATING.search(text_content(node))
+    layout = dict.fromkeys(
+        el.text.strip()
+        for sub in nodes
+        if sub.attrs.get("data-testid") == "listing-card-subtitle"
+        for el in walk(sub)
+        if re.fullmatch(
+            r"\d+(?:\.5)? (?:bedrooms?|(?:(?:queen|king|single|double) )?beds?|baths?|guests?)",
+            el.text.strip(),
+        )
+    )
+    try:
+        return Rental(
+            name=name,
+            kind_place=data["listing-card-title"],
+            url=dated,
+            total=Decimal(amounts.pop().replace(",", "")),
+            nights=int(nights.pop()),
+            rating=f"{rating[1]}/5 ({rating[2]})" if rating else "",
+            cancellation="Free cancellation" in price,
+            tax="before taxes" if "total before taxes" in price else "taxes unspecified",
+            layout=", ".join(layout),
+        )
+    except (ValidationError, ValueError):
+        return None
+
+
+def rental_state(root: Node) -> str:
+    rows = []
+    for node in walk(root):
+        if node.attrs.get("itemtype") not in (
+            "http://schema.org/ListItem",
+            "https://schema.org/ListItem",
+        ):
+            continue
+        if row := _rent(node):
+            rows.append(row)
+            if len(rows) == 100:
+                break
+    return _RENTALS.dump_json(tuple(rows)).decode()
+
+
+def rentals(trip: Lookup, doc: Document) -> list[Offer]:
+    title = re.match(r"Airbnb \| (.+?) -", doc.title or "", re.I)
+    if not trip.end or not title:
+        return []
+    place = title[1].casefold()
+    requested = trip.destination.casefold()
+    if place != requested and (requested, place) != ("new york", "new york city"):
+        return []
+    try:
+        cards = _RENTALS.validate_json(doc.meta.get("travel_rentals", "[]"))
+    except ValidationError:
+        return []
+    nights = (trip.end - trip.start).days
+    found = []
+    for card in cards:
+        link = urlsplit(card.url)
+        if (
+            card.nights != nights
+            or not card.kind_place.casefold().endswith(" in " + place)
+            or re.search(
+                r"\b(?:room|hotel|hostel|shared|bed and breakfast)\b",
+                card.kind_place.split(" in ")[0],
+                re.I,
+            )
+            or parse_qs(link.query)
+            != {
+                "adults": [str(trip.adults)],
+                "check_in": [str(trip.start)],
+                "check_out": [str(trip.end)],
+            }
+            or (trip.max_price and card.total > trip.max_price * nights)
+        ):
+            continue
+        details = [
+            card.name,
+            card.kind_place.rsplit(" in ", 1)[0],
+            str(average(card.total, nights)) + "/night",
+            card.layout,
+            card.rating,
+            "free cancellation" if card.cancellation else "",
+            "https://www.airbnb.com" + card.url,
+        ]
+        found.append(Offer(card.total, " · ".join(filter(None, details)), card.tax))
+    return list(dict.fromkeys(found))
