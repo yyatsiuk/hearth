@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 
-from hearth.data_dates import DateRequest, date_field, key_words, request
+from hearth.data_dates import QUOTED, DateRequest, date_field, key_words, name_field, request
 from hearth.data_tree import (
     Array,
     Data,
@@ -21,8 +21,10 @@ from hearth.data_tree import (
 )
 from hearth.search.features import tokens
 
-_QUOTED = re.compile(r'`([^`\n]+)`|"([^"\n]+)"')
 _GLOB = re.compile(r"[\w.-]*\*[\w.*?/-]+|[\w.-]+\*")
+# An intact version, dated key or code can identify a record even without quotes.
+_COMPOUND = re.compile(r"(?<![\w./:+-])[\w]+(?:[./:+-][\w]+)+(?![\w/+-]|[.:][\w./:+-])")
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _HELPERS = {
     "all",
     "also",
@@ -65,21 +67,38 @@ class Question:
     literals: tuple[str, ...]
     patterns: tuple[str, ...]
     date: DateRequest
+    identifiers: frozenset[str]
+    unquoted: str
 
     @classmethod
-    def parse(cls, query: str, fetched_at: datetime) -> "Question":
-        date = request(query, fetched_at)
-        quoted = tuple(a or b for a, b in _QUOTED.findall(date.query))
+    def parse(cls, query: str, fetched_at: datetime, tree: Data) -> "Question":
+        date = request(query, fetched_at, tree)
+        quoted = tuple(a or b for a, b in QUOTED.findall(date.query))
         globs = tuple(p for p in quoted if "*" in p or "?" in p)
-        unquoted = _QUOTED.sub(" ", date.query)
+        unquoted = QUOTED.sub(" ", date.query)
         patterns = tuple(dict.fromkeys((*globs, *_GLOB.findall(unquoted))))[:12]
         plain = date.query
         for pattern in patterns:
             plain = plain.replace(pattern, " ")
         parts = " ".join(key_words(plain))
         words = frozenset(_singular(w) for w in tokens(parts))
+        unquoted = QUOTED.sub(" ", plain)
+        # Leave ordinary decimal quantities eligible for lexical matching.
+        identifiers = frozenset(
+            value.casefold()
+            for value in (
+                *_COMPOUND.findall(unquoted),
+                *(p for p in quoted if _COMPOUND.fullmatch(p)),
+            )
+            if any(c.isdecimal() for c in value) and not value.replace(".", "", 1).isdecimal()
+        )
         return cls(
-            words - _HELPERS, tuple(p for p in quoted if p not in globs)[:12], patterns, date
+            words - _HELPERS,
+            tuple(p.casefold() for p in quoted if p not in globs)[:12],
+            patterns,
+            date,
+            identifiers,
+            unquoted.casefold(),
         )
 
 
@@ -90,6 +109,8 @@ class Match:
     literals: frozenset[str] = frozenset()
     globs: frozenset[str] = frozenset()
     mentions: frozenset[str] = frozenset()
+    exact: frozenset[str] = frozenset()
+    identifiers: frozenset[str] = frozenset()
 
     def __or__(self, other: "Match") -> "Match":
         return Match(
@@ -98,11 +119,20 @@ class Match:
             self.literals | other.literals,
             self.globs | other.globs,
             self.mentions | other.mentions,
+            self.exact | other.exact,
+            self.identifiers | other.identifiers,
         )
 
     @property
-    def rank(self) -> tuple[int, int, int, int]:
-        return len(self.globs), len(self.literals), len(self.values), len(self.keys | self.mentions)
+    def rank(self) -> tuple[int, int, int, int, int, int]:
+        return (
+            len(self.identifiers),
+            len(self.exact),
+            len(self.globs),
+            len(self.literals),
+            len(self.values),
+            len(self.keys | self.mentions),
+        )
 
 
 def _match(field: Field, q: Question) -> Match:
@@ -116,26 +146,43 @@ def _match(field: Field, q: Question) -> Match:
     probes = frozenset(
         phrase
         for phrase in q.literals
-        if literal == phrase.casefold()
-        or (len(phrase.split()) > 1 and phrase.casefold() in literal)
+        if literal == phrase or (len(phrase.split()) > 1 and phrase in literal)
     )
-    if 1 < len(literal) <= 90 and re.search(
-        r"(?<![\w./-])" + re.escape(literal) + r"(?![\w./-])", q.date.query.casefold()
-    ):
+    complete = literal in q.literals or (
+        1 < len(literal) <= 90
+        and bool(
+            re.search(
+                r"(?<![\w./-])" + re.escape(literal) + r"(?![\w/-]|\.[\w./-])",
+                q.unquoted,
+            )
+        )
+    )
+    if complete:
         probes |= frozenset({literal})
     elif field.path and field.path[-1] in _IDENTITY and not re.search(r"[\s:/]", literal):
         # A query for the latest "bookworm" can match a component of a record name.
         probes |= q.words.intersection(re.findall(r"[^\W_]+", literal))
+    elif q.date.name_number and name_field(field.path) and q.date.name_number in _words(literal):
+        probes |= q.words & _words(literal)
     globs = frozenset(p for p in q.patterns if fnmatchcase(literal, p.casefold()))
     # A long description can supply evidence, but one incidental word in it must not act
     # like a record identifier. Keep that match as field evidence only.
     matches = _words(value) & q.words if "://" not in value else frozenset()
+    exact = (
+        frozenset({literal})
+        if complete and isinstance(field.value, str) and literal != q.date.name_number
+        else frozenset()
+    )
     return Match(
         keys=key & q.words,
         values=matches if len(value) <= 90 else frozenset(),
         literals=probes,
         globs=globs,
         mentions=matches if len(value) > 90 else frozenset(),
+        exact=exact,
+        identifiers=exact
+        if name_field(field.path) or literal in q.identifiers or literal in q.literals
+        else frozenset(),
     )
 
 
@@ -145,7 +192,13 @@ class Row:
     leaves: list[Field]
     hits: list[Match]
     children: tuple["Group", ...]
+    direct: Match
     match: Match
+
+    def rank(self, *, dated: bool) -> tuple[int, ...]:
+        # The record bearing an identifier outranks a sibling that only references
+        # it from a nested list, such as another edition's related identifiers.
+        return (len(self.direct.identifiers), *self.match.rank[: 4 if dated else 5])
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,33 +221,45 @@ def _union(matches: Iterator[Match]) -> Match:
 def _row(path: Path, leaves: list[Field], arrays: list[Array], q: Question) -> Row:
     hits = [_match(field, q) for field in leaves]
     children = tuple(_group(array, q) for array in arrays)
-    match = _union(iter(hits)) | _union(g.match for g in children)
-    return Row(path, leaves, hits, children, match)
+    direct = _union(iter(hits))
+    return Row(path, leaves, hits, children, direct, direct | _union(g.match for g in children))
 
 
 def _group(array: Array, q: Question) -> Group:
     paths = [(*array.path, i) for i in range(len(array.items))]
     contents = [fields(value, path) for value, path in zip(array.items, paths, strict=True)]
-    dated = date_field([leaves for leaves, _ in contents], q.date)
+    # An envelope such as [metadata, records] passes dates through to the record
+    # array. The metadata's update time cannot date the sibling list as a record.
+    dated = (
+        date_field([leaves for leaves, _ in contents], q.date)
+        if not any(isinstance(item, list) for item in array.items)
+        else None
+    )
     name = array.path[-1] if array.path and isinstance(array.path[-1], str) else ""
     label = _words(name)
     scope = label if label <= q.words else frozenset()
     child_query = replace(
-        q, words=q.words - scope, date=DateRequest(q.date.query) if dated else q.date
+        q,
+        words=q.words - scope,
+        date=DateRequest(q.date.query, name_number=q.date.name_number) if dated else q.date,
     )
-    rows = [
-        _row(path, *contents[i], child_query)
-        for i, path in enumerate(paths)
-        if not dated or ((when := dated[1][i]) is not None and q.date.includes(when))
-    ]
-    strength = 2 if dated else 3
-    rank = max((row.match.rank[:strength] for row in rows), default=(0,) * strength)
+    rows = [_row(path, *contents[i], child_query) for i, path in enumerate(paths)]
+    if dated:
+        direct = [row for row in rows if row.direct.identifiers]
+        named = direct or [row for row in rows if row.match.identifiers]
+        # An exact identity remains the target even if that record's date is out of range.
+        rows = [
+            row
+            for row in named or rows
+            if (when := dated[1][int(row.path[-1])]) is not None and q.date.includes(when)
+        ]
+    rank = max((row.rank(dated=bool(dated)) for row in rows), default=())
     # Use the strongest value selectors in this collection. If the caller named several
     # alternatives, keep ties. Field and container names can select a collection by themselves.
     eligible = [
         row
         for row in rows
-        if row.match.rank[:strength] == rank and (scope or dated or any(row.match.rank))
+        if row.rank(dated=bool(dated)) == rank and (scope or dated or any(row.match.rank))
     ]
     if dated and q.date.latest:
         eligible.sort(
@@ -280,8 +345,14 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
             room -= len(value) + 1
         if len(picked) == _MAX_ROWS or room <= 0:
             break
-    if group.rows and not picked:
-        return f"{name}: 0{count}" if group.temporal else ""
+    matched = f" {len(group.rows):,} matched."
+    if len(picked) < len(group.rows):
+        # Make room for the match count without cutting any record mid-field.
+        room -= len(matched)
+        while picked and room < 0:
+            room += len(picked.pop()[1]) + 1
+        if room >= 0:
+            count += matched
     return "\n".join((f"{name}: {len(picked):,}{count}", *(v for _, v in sorted(picked))))
 
 
@@ -293,7 +364,7 @@ def _row_text(
     *,
     broad: bool,
 ) -> str:
-    direct = _union(iter(row.hits))
+    direct = row.direct
     groups = [
         group
         for group in row.children
@@ -394,11 +465,14 @@ def render_data(
     (value,) = parsed
     try:
         if query:
-            q = Question.parse(query, fetched_at)
+            q = Question.parse(query, fetched_at, value)
             leaves, arrays = fields(value, ())
             row = _row((), leaves, arrays, q)
-            if (not q.patterns or row.match.globs) and (
-                focused := _row_text(row, q, limit, None, broad=False)
+            required = {key for key in q.identifiers if not _ISO_DAY.fullmatch(key)}
+            if (
+                (not q.patterns or row.match.globs)
+                and (not required or row.match.exact & required)
+                and (focused := _row_text(row, q, limit, None, broad=False))
             ):
                 return ("Matching fields and records.", focused)
             return "No matching fields or records. Data shape:", _preview(value, limit)

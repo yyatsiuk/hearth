@@ -69,7 +69,9 @@ at page N.
 
 On JSON or XML, ask for named fields and identify the record with a value or
 glob, for example `--query 'newest 17.*-bookworm name and last_updated'`.
-The reply shows each record's source path and array counts. A large data
+You can also ask for a specific identifier such as `17.12-bookworm`, or name
+the date field to use for `newest`. The reply shows each record's source path
+and array counts, including the match count when only some matches fit. A large data
 document opens with keys, lengths and samples. Use `--offset 0` to page through
 the raw text, or `-o` to save the full document.
 
