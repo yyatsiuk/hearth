@@ -26,7 +26,6 @@ from hearth.engine.adapters import (
     package_stats,
     reddit,
     registries,
-    research_access,
     stackexchange,
 )
 from hearth.engine.adapters.capture import AdapterCapture
@@ -35,7 +34,7 @@ from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.request_budget import current_budget, request_deadline
+from hearth.request_budget import RequestBudget, current_budget, request_deadline
 
 STACK_API = "api.stackexchange.com"
 
@@ -88,6 +87,12 @@ class FetchContext:
     @property
     def deadline(self) -> float:
         return request_deadline(self._deadline)
+
+    def companion_budget(self, limit_s: float, *, reserve_s: float) -> RequestBudget:
+        """Bound optional work and inherit the enclosing request's admission accounting."""
+        parent = current_budget.get()
+        seconds = max(0.0, min(limit_s, self.deadline - time.monotonic() - reserve_s))
+        return RequestBudget(seconds, exclude_queue=bool(parent and parent.exclude_queue))
 
     async def fetch(
         self,
@@ -353,7 +358,7 @@ async def _registry(ctx: FetchContext, registry: tuple[str, str], options: Scrap
             await _npm_readme(ctx, raw)
         elif urlsplit(ctx.url).hostname in {"npmjs.com", "www.npmjs.com"}:
             try:
-                async with asyncio.timeout(max(0, min(5, ctx.deadline - time.monotonic() - 1))):
+                async with ctx.companion_budget(5, reserve_s=1.0):
                     await _npm_readme(ctx, raw)
             except (ValueError, OSError, httpx.HTTPError) as exc:
                 logging.getLogger(__name__).info("npm README unavailable: %s", type(exc).__name__)
@@ -388,10 +393,7 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
             return None
         name = "huggingface"
     elif registry := registries.target(ctx.url):
-        reader = _registry(ctx, registry, options)
-        name = (
-            await research_access.public_api(ctx, reader) if registry[0] == "npm" else await reader
-        )
+        name = await _registry(ctx, registry, options)
     elif (
         options.mode == "main"
         and not options.screenshots

@@ -78,6 +78,7 @@ class AdapterCapture:
                 error="This publisher offers individual record lookups. Use scrape for this URL.",
                 fetched_at=datetime.now(UTC),
             )
+        # Older captures serialized endpoint failures. Live reads leave them to the router.
         if self.name in {"research_timeout", "research_unavailable"}:
             last = self.resources[-1] if self.resources else None
             status = last.status if last and last.status != 200 else None

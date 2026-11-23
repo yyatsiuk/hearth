@@ -8,6 +8,11 @@ from the endpoint is final (`not_found`). URLs the adapter cannot represent fait
 continue to the browser. Adapter inputs are
 retained as `AdapterCapture` values for offline parser evaluation.
 
+For batch and crawl reads, optional package and filing lookups pause their active timeout
+while waiting for host admission. The arXiv and EPO readers also pause it while waiting
+for their shared connection or the required interval between requests. Transfers and
+parsing consume active time.
+
 Every adapter request passes through `FetchContext.fetch`, which consults the engine's
 `EndpointCooldown` (`cooldown.py`) keyed by endpoint host. HTTP 429, a 403 with
 `x-ratelimit-remaining: 0` or `retry-after`, a Stack Exchange 400 naming

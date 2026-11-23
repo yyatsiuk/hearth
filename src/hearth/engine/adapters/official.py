@@ -155,10 +155,7 @@ def _set_floor(ctx: FetchContext, record: Record) -> None:
 async def read(ctx: FetchContext, record: Record) -> str | None:
     if research_access.on_demand_only(record):
         return "research_ondemand"
-    reader = _read(ctx, record)
-    if record.kind in research_access.API_ONLY:
-        return await research_access.public_api(ctx, reader)
-    return await reader
+    return await _read(ctx, record)
 
 
 async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR0911

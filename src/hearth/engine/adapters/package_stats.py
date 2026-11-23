@@ -69,7 +69,7 @@ async def npm_downloads(ctx: FetchContext, endpoint: str) -> None:
     name = quote(unquote(urlsplit(endpoint).path[1:]), safe="@")
     url = "https://api.npmjs.org/downloads/point/last-week/" + name
     try:
-        async with asyncio.timeout(max(0, min(2.5, ctx.deadline - time.monotonic() - 0.25))):
+        async with ctx.companion_budget(2.5, reserve_s=0.25):
             await ctx.fetch(url, one_hop=True, max_bytes=4096)
     except (httpx.HTTPError, ValueError, OSError) as exc:
         log.info("npm download period unavailable for %s: %s", name, type(exc).__name__)
@@ -121,7 +121,7 @@ async def companion(ctx: FetchContext, ecosystem: str, endpoint: str) -> None:
                 return
         if isinstance(ctx.gate, PolicyGate):
             ctx.gate.set_service_floor(url, 1.0)
-        async with asyncio.timeout(max(0, min(4.0, ctx.deadline - time.monotonic() - 0.25))):
+        async with ctx.companion_budget(4.0, reserve_s=0.25):
             raw = await ctx.fetch(url, one_hop=True, max_bytes=131072)
         if ecosystem == "pypi":
             count = PyCount.model_validate_json(raw.body)

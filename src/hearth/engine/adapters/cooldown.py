@@ -15,12 +15,13 @@ import logging
 import re
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 from hearth.engine.direct import RawResource
+from hearth.request_budget import current_budget
 
 log = logging.getLogger(__name__)
 
@@ -70,9 +71,17 @@ class EndpointCooldown:
             yield
             return
         host = parts.netloc
-        async with self._research_locks.setdefault(host, asyncio.Lock()):
-            if (wait := self._research_next.get(host, 0.0) - self._clock()) > 0:
-                await asyncio.sleep(wait)
+        budget = current_budget.get()
+        async with AsyncExitStack() as stack:
+            with (
+                budget.timing.host.measure() if budget else nullcontext(),
+                budget.queued() if budget else nullcontext(),
+            ):
+                await stack.enter_async_context(
+                    self._research_locks.setdefault(host, asyncio.Lock())
+                )
+                if (wait := self._research_next.get(host, 0.0) - self._clock()) > 0:
+                    await asyncio.sleep(wait)
             try:
                 yield
             finally:
