@@ -10,6 +10,7 @@ from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
 from hearth.passage_ranking import Candidate, Evidence, Terms, choose, rank
+from hearth.passage_tables import focus
 from hearth.sections import fence_after_line, section_names
 
 
@@ -232,9 +233,16 @@ def selection(
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
     original = blocks(markdown, max_chars)
+    total = len(markdown.split())
+    if focused := focus(original, query, max_chars):
+        visible, copies = previously_shown(focused, seen)
+        fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
+        text, shown = assemble(fresh)
+        return Selection(
+            Excerpt(text, True, shown, total, ()), fresh, tuple(dict.fromkeys(copies.values()))
+        )
     page, copies = previously_shown(original, seen)
     ranked, evidence = rank(page, query, max_chars, copies)
-    total = len(markdown.split())
     matched = bool(ranked)
     received = None
     if len(markdown) <= max_chars:

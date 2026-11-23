@@ -12,6 +12,8 @@ from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, f
 from hearth.evidence_sources import Source
 from hearth.passage_blocks import Block
 from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
+from hearth.passage_tables import Question as TableQuestion
+from hearth.passage_tables import row_priority
 from hearth.passage_units import Unit
 
 
@@ -165,6 +167,7 @@ def _examples(page: Page, ranked: Sequence[Candidate]) -> Iterator[Candidate]:
 def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
     choices = []
     q = page.question
+    table_query = TableQuestion.parse(q.asked)
     quote = _shingles(page.source.snippet) - _shingles(q.asked)
     for c in _examples(page, ranked):
         blocks = [page.source.page[k] for k in c.unit.indices]
@@ -182,6 +185,7 @@ def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
             score *= 2
         if len(blocks) == 1 and blocks[0].kind == "table":
             score *= 1.35  # A labeled row often contains the fact in full.
+            score *= row_priority(blocks[0], table_query)
         if q.release:
             if re.search(r"<(?:img|svg|a)\b", text, re.I):
                 score *= 0.1
