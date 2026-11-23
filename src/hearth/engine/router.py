@@ -46,6 +46,7 @@ from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.navigation_check import PendingCheck, navigate
+from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
@@ -312,6 +313,7 @@ class Engine:
             not options.screenshots
             and not partial
             and not remembered.cached
+            and not any(w.startswith(INCOMPLETE) for w in remembered.diagnostics.warnings)
             and remembered.tier != "connected_browser"
         ):
             await self.cache.put(
@@ -810,7 +812,8 @@ class Engine:
                 settled = await settle(
                     page,
                     self.settings.settle,
-                    deadline=request_deadline(deadline),
+                    # Leave time to capture the observed shell if it stays pending.
+                    deadline=max(time.monotonic(), request_deadline(deadline) - 0.5),
                     wait_for=options.wait_for,
                     mode=options.mode,
                     glance=glancing.get(),
