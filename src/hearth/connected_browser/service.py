@@ -11,11 +11,19 @@ from typing import Literal
 from uuid import uuid4
 
 from hearth.config import hearth_home
-from hearth.connected_browser import lease, quota
+from hearth.connected_browser import lease, presence, quota
 from hearth.connected_browser.catalog import product_target, search_target
 from hearth.connected_browser.limits import ConnectedShop, ProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
-from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Event, Failure, Hello
+from hearth.connected_browser.protocol import (
+    Authorize,
+    BuildReport,
+    Capture,
+    Event,
+    Failure,
+    Hello,
+    Profile,
+)
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
@@ -58,8 +66,9 @@ class ConnectedBrowser:
         self._session: str | None = None
         self._resume: str | None = None
         self._activity_epoch = 0.0
-        self._announced_expiry = 0
+        self._announced: tuple[int, bool] | None = None
         self.update = ExtensionUpdate()
+        self._profile_startup: bool | None = None
         self._connected = False
         self._origins: tuple[str, ...] = ()
         self._suggested_sites: tuple[str, ...] | None = None
@@ -79,8 +88,10 @@ class ConnectedBrowser:
             "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
                 timespec="seconds"
             )
-            if connected
+            if connected and not self._kept()
             else None,
+            "kept": connected and self._kept(),
+            "profile_startup": self._profile_startup,
             "origins": self._origins,
             "busy": self._read is not None,
         }
@@ -91,7 +102,15 @@ class ConnectedBrowser:
             self._session
             and self._connected
             and now - self._last_poll < 30
-            and (self._read is not None or now - self._last_read < self._idle_s())
+            and (self._kept() or self._read is not None or now - self._last_read < self._idle_s())
+        )
+
+    def _kept(self) -> bool:
+        settings = self.gate.settings
+        return (
+            not self.gate.policy_error
+            and self._profile_startup is not None
+            and settings.keepalive_for(self._profile_startup)
         )
 
     def _idle_s(self) -> float:
@@ -99,15 +118,25 @@ class ConnectedBrowser:
         # a profile is connected, and the gate reloads config.toml when the file changes.
         return self.gate.settings.connected_session.idle_minutes * 60
 
-    def connect(self, hello: Hello, *, resumable: bool = False) -> str:
+    def connect(
+        self, hello: Hello, *, resumable: bool = False, keepalive_profile: bool | None = None
+    ) -> str:
         if self._session and time.monotonic() - self._last_poll < 30:
-            raise ValueError("One browser profile is already connected")
+            # A killed native host cannot post /gone. Only its acknowledged lease may
+            # replace this live slot; stale events still fail the IPC session check.
+            if keepalive_profile is None or not hello.resume or hello.resume != self._resume:
+                raise ValueError("One browser profile is already connected")
+            self._send({"type": "disconnect", "reason": "transport"})
         # A new native port has a new IPC session, even when it resumes the same lease.
         # A delayed event or /gone from its predecessor must fail check_session.
+        last = None
         if hello.resume:
-            last = lease.recover(hello.resume, self._idle_s())
-            if not resumable or last is None or not hello.connected:
+            last = lease.recover(
+                hello.resume, self._idle_s() if keepalive_profile is None else None
+            )
+            if not resumable or not hello.connected or (last is None and keepalive_profile is None):
                 raise lease.Ended("Connection ended or idle limit expired")
+        if last is not None:
             self._resume, self._activity_epoch = hello.resume, last
         elif resumable and hello.connected:
             token = uuid4().hex
@@ -122,9 +151,10 @@ class ConnectedBrowser:
         self._suggested_sites = None
         self._connected, self._origins = hello.connected, hello.origins
         self._commands = asyncio.Queue(maxsize=8)
-        self._announced_expiry = 0
+        self._announced = None
+        self._profile_startup = keepalive_profile
         self._last_poll = self._last_read = time.monotonic()
-        if hello.resume:
+        if last is not None:
             self._last_read -= max(0.0, time.time() - self._activity_epoch)
         return self._session
 
@@ -139,19 +169,21 @@ class ConnectedBrowser:
 
     async def next_command(self, session: str, *, suggest_sites: bool = False) -> dict[str, object]:
         self.check_session(session)
-        if not self._read and time.monotonic() - self._last_read >= self._idle_s():
+        kept = self._kept()
+        if not kept and not self._read and time.monotonic() - self._last_read >= self._idle_s():
             await self.close()
             return {"type": "disconnect", "reason": "idle"}
         self._last_poll = time.monotonic()
         if self._resume:
             expiry = int((self._activity_epoch + self._idle_s()) * 1000)
-            if expiry != self._announced_expiry:
-                self._announced_expiry = expiry
+            if (expiry, kept) != self._announced:
+                self._announced = (expiry, kept)
                 return {
                     "type": "session",
                     "resume": self._resume,
                     "expires": expiry,
                     "updates": True,
+                    "keepalive": kept,
                     "staged": staged_build(),
                 }
             if not self._read and (build := self.update.next_build()):
@@ -244,6 +276,14 @@ class ConnectedBrowser:
             self._connected, self._origins = event.connected, event.origins
             if self._read and not all(self._granted(url) for url in self._read.used):
                 self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+        elif isinstance(event, Profile):
+            previous = self._kept()
+            self._profile_startup = event.startup
+            if previous != self._kept() and self._commands.empty():
+                self._send({"type": "idle"})  # Wake a poll made before the preference arrived.
+            await asyncio.to_thread(
+                presence.record, "ready" if event.startup else "install_startup"
+            )
         elif isinstance(event, BuildReport):
             self.update.observe(event)
         elif self._read and self._read.id == event.id:

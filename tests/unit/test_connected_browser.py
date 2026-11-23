@@ -14,7 +14,14 @@ from hearth.config import HostPolicy, Settings
 from hearth.connected_browser.install import stage_path
 from hearth.connected_browser.lease import Ended
 from hearth.connected_browser.origins import normalize_connected_url
-from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Failure, Hello
+from hearth.connected_browser.protocol import (
+    Authorize,
+    BuildReport,
+    Capture,
+    Failure,
+    Hello,
+    Profile,
+)
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon.paths import paths
@@ -422,3 +429,26 @@ async def test_resume_refuses_expired_and_unknown_leases(monkeypatch: pytest.Mon
     monkeypatch.setattr(time, "time", lambda: expiry / 1000 + 1)
     with pytest.raises(Ended):
         browser.connect(owner.model_copy(update={"resume": announced["resume"]}), resumable=True)
+
+
+async def test_keepalive_recovery_preserves_activity_when_startup_consent_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(connected_keepalive={"enabled": True})
+    browser = ConnectedBrowser(PolicyGate(settings))
+    owner = Hello(version=1, connected=True)
+    session = browser.connect(owner, resumable=True)
+    await browser.event(session, Profile(type="profile", startup=True))
+    ticket = await browser.next_command(session)
+    await browser.close(transport_lost=True)
+
+    later = time.time() + 48 * 3600
+    monkeypatch.setattr(time, "time", lambda: later)
+    recovered = browser.connect(
+        owner.model_copy(update={"resume": ticket["resume"]}),
+        resumable=True,
+        keepalive_profile=True,
+    )
+    assert browser.status()["kept"]
+    await browser.event(recovered, Profile(type="profile", startup=False))
+    assert await browser.next_command(recovered) == {"type": "disconnect", "reason": "idle"}
