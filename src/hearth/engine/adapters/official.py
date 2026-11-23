@@ -21,7 +21,17 @@ import httpx
 from hearth import __version__
 from hearth.config import hearth_home
 from hearth.engine.adapters import official_data as data
-from hearth.engine.adapters import official_listings, official_releases, official_sec, official_text
+from hearth.engine.adapters import (
+    official_listings,
+    official_releases,
+    official_sec,
+    official_text,
+    ownership,
+    patents,
+    research_access,
+    research_data,
+    scholarly,
+)
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import NWS, Record, target
@@ -33,7 +43,22 @@ from hearth.policy_files import policy_document
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext
 
+_RESEARCH: dict[str, Callable[[Record, bytes], Summary]] = {
+    "ep_search": patents.search,
+    "ep_list": patents.publications,
+    "ep_xml": patents.xml,
+    "oa_work": scholarly.works,
+    "oa_works": scholarly.works,
+    "oa_author": scholarly.authors,
+    "oa_authors": scholarly.authors,
+    "preprints": scholarly.preprints,
+    "book": research_data.book,
+    "edition": research_data.book,
+    "npm_search": research_data.npm_search,
+    "ownership_xml": ownership.xml,
+}
 _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
+    **_RESEARCH,
     "trial": data.trial,
     "studies": official_listings.studies,
     "campaign": official_listings.campaign,
@@ -51,11 +76,27 @@ _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "facts": official_sec.facts,
 }
 _RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
+    "ep_publication": patents.resolve,
     "issuer": official_sec.issuer,
+    "ownership_issuer": official_sec.issuer,
     "vehicle_search": official_listings.vehicle_search,
     "category": lambda _, body: official_listings.category_recall(body),
 }
-_IDENTIFIED = {"sec", "issuer", "filing_index", "facts", "forecast", "grid", "zone", "alerts"}
+_IDENTIFIED = {
+    "ownership",
+    "ownership_xml",
+    "ownership_issuer",
+    "book",
+    "edition",
+    "sec",
+    "issuer",
+    "filing_index",
+    "facts",
+    "forecast",
+    "grid",
+    "zone",
+    "alerts",
+}
 
 
 def _contact() -> str | None:
@@ -77,26 +118,26 @@ def _contact() -> str | None:
 
 def _bls_request(now: float) -> bool:
     # v1 allows 25 requests per IP per day. Reserve before dispatch; share across restarts.
+    return _reserve("bls", now, 86400, 25)
+
+
+def _reserve(service: str, now: float, window: int, limit: int) -> bool:
     try:
-        with closing(sqlite3.connect(hearth_home() / "bls-requests.sqlite3", timeout=1)) as db, db:
+        path = hearth_home() / f"{service}-requests.sqlite3"
+        with closing(sqlite3.connect(path, timeout=1)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS requests (sent REAL NOT NULL)")
-            db.execute("DELETE FROM requests WHERE sent <= ?", (now - 86400,))
-            if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= 25:
+            db.execute("DELETE FROM requests WHERE sent <= ?", (now - window,))
+            if db.execute("SELECT count(*) FROM requests").fetchone()[0] >= limit:
                 return False
             db.execute("INSERT INTO requests VALUES (?)", (now,))
     except sqlite3.Error as exc:
-        logging.getLogger(__name__).warning("BLS request quota unavailable: %s", exc)
+        logging.getLogger(__name__).warning("%s request quota unavailable: %s", service, exc)
         return False
     return True
 
 
-async def read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR0911 - publisher refusals
-    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415 - fetch dispatch
-
-    native_bls = record.kind == "bls" and urlsplit(ctx.url).hostname == "api.bls.gov"
-    contact = _contact() if record.kind in _IDENTIFIED else None
-    headers = {"User-Agent": f"hearth/{__version__}" + (f" ({contact})" if contact else "")}
+def _set_floor(ctx: FetchContext, record: Record) -> None:
     if isinstance(ctx.gate, PolicyGate):
         # Conservative local one per second where the publisher gives no numerical limit.
         floor = {
@@ -109,6 +150,26 @@ async def read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR091
             "studies": 2.0,
         }.get(record.kind, 1.0)
         ctx.gate.set_service_floor(record.endpoint, floor)
+
+
+async def read(ctx: FetchContext, record: Record) -> str | None:
+    if research_access.on_demand_only(record):
+        return "research_ondemand"
+    return await _read(ctx, record)
+
+
+async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR0911
+    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415 - fetch dispatch
+
+    native_bls = record.kind == "bls" and urlsplit(ctx.url).hostname == "api.bls.gov"
+    contact = _contact() if record.kind in _IDENTIFIED else None
+    headers = {"User-Agent": f"hearth/{__version__}" + (f" ({contact})" if contact else "")}
+    _set_floor(ctx, record)
+    # Each reservation permits one 1 MB XML file under the 5 GB sliding weekly limit.
+    if record.kind in {"ep_xml", "ep_publication"} and not await asyncio.to_thread(
+        _reserve, "epo", time.time(), 7 * 86400, 5000
+    ):
+        return "official_ep_quota"
     if record.kind == "bls":
         reserved = await asyncio.to_thread(_bls_request, time.time())
         if native_bls:
@@ -127,7 +188,11 @@ async def read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR091
                 record.endpoint,
                 headers=headers,
                 one_hop=True,
-                max_bytes=16 * 1024 * 1024 if record.kind in {"facts", "filing_index"} else None,
+                max_bytes={
+                    "facts": 16 * 1024 * 1024,
+                    "filing_index": 16 * 1024 * 1024,
+                    "ep_xml": 1_000_000,
+                }.get(record.kind),
             )
         if resolve := _RESOLVE.get(record.kind):
             related = resolve(record, raw.body)
@@ -135,7 +200,15 @@ async def read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR091
                 ctx.gate.set_service_floor(
                     related.endpoint, 0.1 if record.kind == "issuer" else 1.0
                 )
-            await ctx.fetch(related.endpoint, headers=headers, one_hop=True)
+            raw = await ctx.fetch(
+                related.endpoint,
+                headers=headers,
+                one_hop=True,
+                max_bytes=1_000_000 if related.kind == "ep_xml" else None,
+            )
+        if record.kind in {"ownership", "ownership_issuer"}:
+            issuer = related if record.kind == "ownership_issuer" else record
+            await research_access.ownership_details(ctx, issuer, raw, headers)
         elif record.kind == "release" and record.key in {
             "/news.release/cpi.nr0.htm",
             "/news.release/cpi.t01.htm",
@@ -155,7 +228,7 @@ async def read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR091
             await ctx.fetch(forecast_url, headers=headers, one_hop=True)
     except AdapterEndpointError as exc:
         raw = exc.resource
-        if raw.status in {404, 410}:
+        if raw.status in {404, 410} and record.kind not in research_access.API_ONLY:
             return None
         missing_contact = raw.status in {401, 403} and record.kind in _IDENTIFIED and not contact
         # A page read of the very same API URL would immediately repeat its refusal.
@@ -203,7 +276,11 @@ def refusal(url: str, raw: RawResource, *, contact: bool) -> Document:
     advice = (
         "Configure [official_sources] contact with your email address and request a fresh read."
         if contact
-        else "Wait for the service's rate limit to clear."
+        else (
+            "Wait for the service's rate limit to clear."
+            if raw.status == 429
+            else "The publisher declined this API request."
+        )
     )
     evidence = f"The official service returned HTTP {raw.status}."
     return Document(
@@ -258,7 +335,17 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
         source = record
         if resolve := _RESOLVE.get(record.kind):
             record = resolve(record, resources[0].body)
-        if record.kind == "sec":
+        if source.kind in {"ownership", "ownership_issuer"}:
+            resource = resources[int(source.kind == "ownership_issuer")]
+            form, limit = ownership.selection(url)
+            summary = ownership.listing(
+                record,
+                resource.body,
+                form,
+                {r.url: r.body for r in resources if r.url.endswith(".xml")},
+                limit,
+            )
+        elif record.kind == "sec":
             summary = official_sec.filings(record, resource.body, url)
         elif record.kind == "register":
             summary = data.register(record, resource.body, url)
@@ -302,6 +389,25 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
         ValueError,
     ) as exc:
         return _parse_failure(url, record, resource, exc)
+    return _dated_document(url, source, record, resource, summary, options)
+
+
+def _dated_document(
+    url: str,
+    source: Record,
+    record: Record,
+    resource: RawResource,
+    summary: Summary,
+    options: ScrapeOptions,
+) -> Document:
+    if source.kind in _RESEARCH or source.kind in {
+        "ep_publication",
+        "ownership",
+        "ownership_issuer",
+    }:
+        summary = replace(
+            summary, fields=(f"As of {resource.fetched_at.date()} UTC", *summary.fields)
+        )
     return _document(url, record, resource, summary, options)
 
 
@@ -318,6 +424,18 @@ def _parse_failure(url: str, record: Record, resource: RawResource, exc: Excepti
             http_status=resource.status,
             fetched_at=resource.fetched_at,
         )
+    if record.kind in research_access.API_ONLY:
+        logging.getLogger(__name__).info(
+            "Incomplete %s payload: %s", record.kind, type(exc).__name__
+        )
+        return Document(
+            url=url,
+            final_url=url,
+            tier="adapter",
+            status="error",
+            fetched_at=resource.fetched_at,
+            error="The publisher API returned an incomplete or mismatched record.",
+        )
     raise ValueError("Official service returned an incomplete record") from exc
 
 
@@ -326,14 +444,20 @@ def _document(
 ) -> Document:
     fields: list[str] = []
     for field in summary.fields:
-        if sum(map(len, fields)) + len(field) > 4950:
+        if sum(map(len, fields)) + len(field) > 4950 and record.kind != "ep_xml":
             fields.append("Additional fields omitted.")
             break
         fields.append(field)
     title = excerpt(summary.title, 280)
     outline = excerpt(", ".join(summary.outline), 480)
+    # The input already carries the full SELECT and literals; repeating it can cost 350 tokens.
+    link = (
+        "https://data.epo.org/linked-data/sparql-query"
+        if record.kind == "ep_search"
+        else resource.url
+    )
     md = "\n\n".join(
-        [f"# {title}", *fields, f"Record outline: {outline}", f"[Publisher data]({resource.url})"]
+        [f"# {title}", *fields, f"Record outline: {outline}", f"[Publisher data]({link})"]
     )
     doc = document(url, title, md, options)
     if record.kind in {"forecast", "grid", "zone", "alerts"}:
