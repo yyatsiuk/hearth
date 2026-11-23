@@ -422,3 +422,31 @@ async def test_deep_listing_keeps_engine_quote_and_adds_evidence_and_its_publica
     assert "37 tonnes" in listing.snippet and listing.published == "2023-04-05"
     blocked = next(r for r in response.results if r.url == B)
     assert "Page passage:" not in blocked.snippet and blocked.published is None
+
+
+async def test_deep_search_uses_effective_dates_missing_from_the_listings() -> None:
+    opening = "Crosstown bus timetable and stop information. " * 8
+    engine = ReadingEngine(
+        {
+            A: document(A, text="Effective January 2, 2023 through February 2, 2023\n" + opening),
+            B: document(B, text="Effective January 2, 2026\n" + opening),
+        }
+    )
+
+    def listings(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["q"] == "2026 crosstown bus timetable"
+        return httpx.Response(
+            200,
+            json={"results": [{"url": url, "title": "Crosstown bus timetable"} for url in (A, B)]},
+        )
+
+    client = SearxngClient(engine=engine, transport=httpx.MockTransport(listings))
+    options = SearchOptions(engines="one", deep=True)
+    try:
+        response = await client.search("2026 crosstown bus timetable", options)
+    finally:
+        await client.close()
+
+    assert [r.url for r in response.results] == [B, A]
+    assert "Page dates: Effective: 2026-01-02" in response.results[0].snippet
+    assert "Period ended before 2026" in response.results[1].snippet

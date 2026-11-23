@@ -66,3 +66,36 @@ def test_a_document_cached_before_normalisation_shows_only_a_valid_day() -> None
 def test_a_failed_read_has_no_dates_line() -> None:
     failed = document(published_time="2024-05-01").model_copy(update={"status": "not_found"})
     assert dates_lines(render_header(failed)) == []
+
+
+def test_printed_effective_range_is_visible_even_when_passages_skip_it() -> None:
+    doc = document().model_copy(
+        update={
+            "content_type": "pdf",
+            "markdown": (
+                "<!-- page 1 -->\n\n# Weekday timetable\n\n"
+                + "| Train 105 | 08:00a |\n" * 220
+                + "\n## EFFECTIVE April 17\u201321 & April 24\u201328, 2023"
+                "\n\n<!-- page 2 -->\n\nAnother timetable."
+            ),
+        }
+    )
+    assert "Effective: 2023-04-17 to 2023-04-28" in render_header(doc)
+    assert "Period ended before 2026" in render_document(doc, query="2026 train 105 timetable")
+
+
+def test_effective_start_alone_does_not_imply_expiry() -> None:
+    doc = document().model_copy(
+        update={"markdown": "# Weekday timetable\n\nEffective January 31, 2025\n\nTrain 105."}
+    )
+    header = render_document(doc, query="current train 105 timetable")
+    assert "Effective: 2025-01-31" in header
+    assert "Period ended" not in header
+
+
+def test_cached_read_opens_with_its_age() -> None:
+    doc = document().model_copy(update={"cached": True})
+    header = render_document(doc, query="flight status today")
+    assert header.splitlines()[0].startswith("Cached · ")
+    assert "old" in header.splitlines()[0]
+    assert header.count("cached,") == 0
