@@ -1,0 +1,126 @@
+[
+  {
+    "page": "https://forecast.weather.gov/MapClick.php?lat=38.9333&lon=-119.9833",
+    "requests": [
+      [
+        "https://api.weather.gov/points/38.9333,-119.9833",
+        "forecast-point.json"
+      ],
+      [
+        "https://api.weather.gov/gridpoints/REV/34,81/forecast",
+        "forecast.json"
+      ]
+    ],
+    "fact": "grid 34,81"
+  },
+  {
+    "page": "https://api.weather.gov/alerts/active?area=CA",
+    "requests": [
+      [
+        "https://api.weather.gov/alerts/active?area=CA",
+        "alerts.json"
+      ]
+    ],
+    "fact": "Coastal Flood Advisory"
+  },
+  {
+    "page": "https://www.nhtsa.gov/vehicle/2019/HONDA/CR-V/SUV/AWD#recalls",
+    "requests": [
+      [
+        "https://api.nhtsa.gov/recalls/recallsByVehicle?make=HONDA&model=CR-V&modelYear=2019",
+        "vehicle.json"
+      ]
+    ],
+    "fact": "19V865000"
+  },
+  {
+    "page": "https://pubmed.ncbi.nlm.nih.gov/39070254/",
+    "requests": [
+      [
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=39070254&retmode=xml&tool=hearth",
+        "pubmed.xml"
+      ]
+    ],
+    "fact": "Frontiers in nutrition"
+  },
+  {
+    "page": "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=1622f694-4d63-4c56-8737-fae31f0ecfb7",
+    "requests": [
+      [
+        "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls/1622f694-4d63-4c56-8737-fae31f0ecfb7.xml",
+        "label.xml"
+      ]
+    ],
+    "fact": "325 mg"
+  },
+  {
+    "page": "https://data.bls.gov/timeseries/LNS14000000",
+    "requests": [
+      [
+        "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000",
+        "bls.json"
+      ]
+    ],
+    "fact": "4.1"
+  },
+  {
+    "page": "[private text removed]",
+    "requests": [
+      [
+        "https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallURL=https%3A%2F%2Fwww.cpsc.gov%2FRecalls%2F2026%2FJoolz-Recalls-Aer2-Car-Seat-Adapters-for-Strollers-Due-to-Risk-of-Serious-Injury-from-Fall-Hazard",
+        "product.json"
+      ]
+    ],
+    "fact": "3,840"
+  },
+  {
+    "page": "https://www.federalregister.gov/documents/2024/01/31/2024-01427/us-citizenship-and-immigration-services-fee-schedule-and-changes-to-certain-other-immigration",
+    "requests": [
+      [
+        "https://www.federalregister.gov/api/v1/documents/2024-01427.json",
+        "register.json"
+      ]
+    ],
+    "fact": "89 FR 6194"
+  },
+  {
+    "page": "https://www.sec.gov/edgar/browse/?CIK=1559720",
+    "requests": [
+      [
+        "https://data.sec.gov/submissions/CIK0001559720.json",
+        "sec.json"
+      ]
+    ],
+    "fact": "0001559720-26-000004"
+  },
+  {
+    "page": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001559720.json",
+    "requests": [
+      [
+        "https://data.sec.gov/api/xbrl/companyfacts/CIK0001559720.json",
+        "facts.json"
+      ]
+    ],
+    "fact": "2,511,000,000 USD"
+  },
+  {
+    "page": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value_month=202611",
+    "requests": [
+      [
+        "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month=202611",
+        "treasury.xml"
+      ]
+    ],
+    "fact": "2026-11-02"
+  },
+  {
+    "page": "https://data.bls.gov/timeseries/CUUR0000SA0",
+    "requests": [
+      [
+        "https://api.bls.gov/publicAPI/v1/timeseries/data/CUUR0000SA0",
+        "cpi.json"
+      ]
+    ],
+    "fact": "September 2026 12-month change: 3.7%"
+  }
+]

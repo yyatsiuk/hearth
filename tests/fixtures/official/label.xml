@@ -1,0 +1,20 @@
+<ns0:document xmlns:ns0="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="urn:hl7-org:v3 https://www.accessdata.fda.gov/spl/schema/spl.xsd">
+  <ns0:title>TYLENOL
+ <ns0:sup>®</ns0:sup>
+    <ns0:br />
+    <ns0:br />
+Regular Strength
+</ns0:title>
+  <ns0:effectiveTime value="20260527" />
+  <ns0:setId root="1622f694-4d63-4c56-8737-fae31f0ecfb7" />
+  <ns0:versionNumber value="13" />
+  <ns0:section ID="id_link_23a8e670-4c38-225d-e063-6394a90a295a">
+    <ns0:id root="23a8e670-4c37-225d-e063-6394a90a295a" />
+    <ns0:code code="55106-9" codeSystem="2.16.840.1.113883.6.1" displayName="OTC - ACTIVE INGREDIENT SECTION" />
+    <ns0:title>Active ingredient (in each tablet)</ns0:title>
+    <ns0:text>
+      <ns0:paragraph>Acetaminophen 325 mg</ns0:paragraph>
+    </ns0:text>
+    <ns0:effectiveTime value="20241004" />
+  </ns0:section>
+</ns0:document>

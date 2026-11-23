@@ -2313,6 +2313,15 @@ the product document already served to the ordinary reader.
 | PyPI projects (`pypi.org/project/<name>/`, and the JSON API's own `pypi.org/pypi/<name>/json`) | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
+| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
+
+Official readers take over the main view of a matching record. A missing API record,
+including HTTP 404/410, leaves the ordinary page eligible. Full-page reads, screenshots,
+specialized views and unrecognized filters keep their ordinary behavior. A 429 starts
+the shared endpoint cooldown. If the original page is on that same host, the reader
+returns the refusal immediately. An anonymous SEC or NWS authorization refusal identifies
+the optional file setting `[official_sources] contact`. Forecasts are cached for at most
+five minutes and active alerts for at most thirty seconds.
 
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
 with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page

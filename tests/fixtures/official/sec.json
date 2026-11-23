@@ -1,0 +1,23 @@
+{
+  "cik": "0001559720",
+  "name": "Airbnb, Inc.",
+  "tickers": [
+    "ABNB"
+  ],
+  "filings": {
+    "recent": {
+      "form": [
+        "10-K"
+      ],
+      "accessionNumber": [
+        "0001559720-26-000004"
+      ],
+      "filingDate": [
+        "2026-02-12"
+      ],
+      "reportDate": [
+        "2025-12-31"
+      ]
+    }
+  }
+}

@@ -185,6 +185,12 @@ log_backups = 3
 # token_env = "GITHUB_TOKEN"  # the name of an environment variable holding a token
 [adapters.stackexchange]
 # api_key = "..."
+
+# Optional email address to include in the User-Agent sent to SEC and NWS endpoints.
+# With the setting absent, both receive just hearth/<version>. Only this file supplies it.
+[official_sources]
+# contact = "reader@example.org"
+
 [recovery]
 open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
 archive = true                # a blocked or gone page is read from the Internet Archive

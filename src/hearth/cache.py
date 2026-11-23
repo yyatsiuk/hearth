@@ -221,6 +221,12 @@ class SQLiteCache:
             )
         else:
             return
+        # Forecasts and alert feeds can change within the ordinary 24-hour page lifetime.
+        if document.tier == "adapter" and document.meta.get("official_weather") in (
+            "forecast",
+            "alerts",
+        ):
+            ttl = min(ttl, 30 if document.meta["official_weather"] == "alerts" else 300)
         if stock_bearing(document):
             ttl = min(ttl, STOCK_TTL_S)
         await self._store(

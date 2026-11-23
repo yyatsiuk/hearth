@@ -20,6 +20,8 @@ from hearth.engine.adapters import (
     github,
     hackernews,
     huggingface,
+    official,
+    official_urls,
     reddit,
     registries,
     stackexchange,
@@ -91,6 +93,7 @@ class FetchContext:
         browser: bool = False,
         headers: Mapping[str, str] | None = None,
         max_bytes: int | None = None,
+        one_hop: bool = False,
     ) -> RawResource:
         host = endpoint_host(url)
         remembered = self.cooldown.remembered(host)
@@ -100,7 +103,13 @@ class FetchContext:
             # A new exception for each page: one instance must not be raised in several tasks.
             raise type(remembered)(*remembered.args)
         try:
-            resource = await self._fetch(url, browser, headers, max_bytes)
+            # A publisher-specific identity must never follow a redirect to another origin.
+            if one_hop:
+                resource = await self.direct._request(
+                    url, max(0.01, self.deadline - time.monotonic()), max_bytes, headers or {}
+                )
+            else:
+                resource = await self._fetch(url, browser, headers, max_bytes)
         except (httpx.TimeoutException, TimeoutError):
             self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
             raise
@@ -358,6 +367,14 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
             await _npm(ctx, endpoint)
         else:
             await ctx.fetch(endpoint, max_bytes=PYPI_MAX_BYTES)
+    elif (
+        options.mode == "main"
+        and not options.screenshots
+        and (record := official_urls.target(ctx.url))
+    ):
+        if not (kind := await official.read(ctx, record)):
+            return None
+        name = kind
     else:
         return None
     return AdapterCapture(name, ctx.url, tuple(ctx.resources))

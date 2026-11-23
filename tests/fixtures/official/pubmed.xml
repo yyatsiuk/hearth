@@ -1,0 +1,30 @@
+<PubmedArticleSet>
+  <PubmedArticle>
+    <MedlineCitation Status="PubMed-not-MEDLINE" Owner="NLM">
+      <PMID Version="1">39070254</PMID>
+      <Article PubModel="Electronic-eCollection">
+        <Journal>
+          <ISSN IssnType="Print">2296-861X</ISSN>
+          <JournalIssue CitedMedium="Print">
+            <Volume>11</Volume>
+            <PubDate>
+              <Year>2024</Year>
+            </PubDate>
+          </JournalIssue>
+          <Title>Frontiers in nutrition</Title>
+          <ISOAbbreviation>Front Nutr</ISOAbbreviation>
+        </Journal>
+        <ArticleTitle>The effects of creatine supplementation on cognitive function in adults: a systematic review and meta-analysis.</ArticleTitle>
+        <ArticleDate DateType="Electronic">
+          <Year>2024</Year>
+          <Month>07</Month>
+          <Day>12</Day>
+        </ArticleDate>
+        <Abstract>
+          <AbstractText Label="METHODS" NlmCategory="UNASSIGNED">Following the PRISMA 2020 guidelines, a systematic review</AbstractText>
+          <AbstractText Label="RESULTS" NlmCategory="UNASSIGNED">Sixteen RCTs involving 492 participants aged 20.8-76.4 years,</AbstractText>
+        </Abstract>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+</PubmedArticleSet>
