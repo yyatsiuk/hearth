@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from hearth.document_output import _delimiters, _line, aggregate_document
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
+from hearth.temporal import RequestPeriod, listing_dates, requested_period
 
 
 def _health(engine: EngineHealth) -> str:
@@ -23,10 +24,17 @@ def _page_read(page: PageRead) -> str:
     return f"Page: unreadable, {page.status}{reason}"
 
 
-def _listing(index: int, result: SearchResult) -> str:
+def _listing(index: int, result: SearchResult, request: RequestPeriod | None) -> str:
     details = [f"Engines: {', '.join(result.engines)}"]
-    if result.published:
+    period, dated = listing_dates(result)
+    if dated:
+        details.append(dated.label)
+    elif result.published:
         details.append(f"Date: {_line(result.published)}")
+    if period and (period.explicit or (request and period.period.label not in result.title)):
+        details.append(period.label)
+    if request and (stated := period or dated) and (note := request.note(stated)):
+        details.append(note)
     if result.page:
         details.append(_page_read(result.page))
     return "\n".join(
@@ -61,8 +69,9 @@ def _header(response: SearchResponse, bounded: bool) -> str:
 def _body(response: SearchResponse, limit: int, seen: History, room: int | None) -> list[str]:
     lines: list[str] = []
     marker = "TRUNCATED: search results exceeded the batch output budget."
+    request = requested_period(response.query)
     for index, result in enumerate(response.results, 1):
-        listing = _listing(index, result)
+        listing = _listing(index, result, request)
         if room is not None:
             if len(listing) + len(marker) + 2 > room:
                 lines.extend((listing[: max(0, room - len(marker) - 2)], marker))

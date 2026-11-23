@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlsplit
 
 from hearth.search.fusion import FusedResult
+from hearth.temporal import StatedPeriod
 
 MISSING = float("nan")
 PAGE_CHARS = 60_000  # page text beyond this is not looked at
@@ -70,6 +71,8 @@ class PageText:
     title: str = ""
     text: str = ""
     words: int = 0
+    period: StatedPeriod | None = None
+    dated: StatedPeriod | None = None
 
 
 def tokens(text: str) -> list[str]:

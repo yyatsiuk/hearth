@@ -2110,8 +2110,8 @@ on sale and $279.95 regular. The reading labels the disagreement.
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
 read (`engine/page_dates.py`, parsing in `engine/dates.py`) records in `Document.meta`
 when the page says it was published (`published_time`) and last changed
-(`modified_time`), whenever the page states it in a machine-readable way. A date guessed
-from running text is never used: a wrong date is worse than none.
+(`modified_time`), whenever the page states it in a machine-readable way. The header can
+also report a date the page explicitly labels in its text.
 
 **Sources, per field, in order of trust.** The first source that states the field decides
 it; nothing is averaged.
@@ -2150,7 +2150,8 @@ checks it may be anywhere from UTC-12 to UTC+14, and a date any instant of that 
 formats: ISO 8601 and its reduced forms, `2017/04/04` and `2015/05` (Highwire `citation_*`),
 `2016 Jun 3` (PubMed), HTTP dates, Go's default format (`2026-08-16 13:47:16 +0500 +0500`,
 Hugo), and JavaScript's `Date.toString()` (`Wed Jul 11 2018 04:30:17 GMT-0400 (...)`).
-Anything else (`May 1, 2024`, `yesterday`) is no date.
+Other formats are ignored in metadata. The textual date labels described below also accept
+English month names.
 
 **Checks.** A date before 1990 (placeholders such as `0001-01-01` and the 1970 epoch) or
 more than a day after the read is dropped, and the next source is asked. A time of change
@@ -2175,6 +2176,14 @@ they are). The document header gains one line when the page states a date, days 
 publication day, and there is no line when the page states neither. The day is the one in
 the offset the page wrote: Ars Technica states `2015-08-26T01:00:56+00:00`, which its own
 byline shows as Aug 25 in US time.
+
+For text and Markdown, an explicit Published, Updated or Effective label near the start
+can supply a date. The first physical page of a PDF is checked for an edition label below
+its table. A title or opening declaration can state a tax, fiscal or other reporting
+period. A bounded period that ends before the requested period is flagged in the header.
+An effective date with no end has no expiry inferred for it. Evidence source headers
+carry the same dates and flag. A successful cached read opens with its age, and each
+cached evidence source gives its age on its own heading.
 
 **Read paths.** The browser snapshot keeps `<script>` text, every attribute and the
 response headers, so it needed no new capture; the browser-free reader (HTTP first and its
@@ -3066,6 +3075,15 @@ by its session and runs in a separate process so it survives the runner being ki
   engine list does not switch the model off silently. The model sees the query as the
   engines did, with the `site:` prefix the `site` option adds, and the lists are fused
   in the model's engine order, both as in training.
+- **Requested period.** After ranking, results with comparable dates and enough
+  topic overlap can exchange positions when a query specifies a year, calendar
+  date, current, latest, today or this week. The period in a title, URL or explicitly
+  dated opening takes precedence over the listing's publication date. The positions
+  of undated or off-topic results stay fixed, and ties keep the base order. This uses
+  dates the search already received and sends no extra queries. Deep search can also
+  compare dates from its completed reads. Results display available dates and mark
+  an earlier stated period or listing date. An earlier publication date alone says
+  when a page appeared.
 - For an explicit three-item comparison such as “Compare the capacities of A, B and C
   using the annual reports”, run one ordinary search per item, carrying through the
   common metric, trailing constraint and caller options. Alternate results across the
@@ -3105,7 +3123,8 @@ by its session and runs in a separate process so it survives the runner being ki
 - A readable deep result keeps its engine snippet and can append a labelled page
   passage selected against the query (the item's query for a comparison). The selector
   has a 1,200-character budget over the same first 60,000 characters already used for
-  ranking. A valid publication date from the read can fill a missing listing date.
+  ranking. A publication date from the read takes precedence over a listing date.
+  When available, the listing also shows the effective period or update date from the read.
   [Research tasks and measurements](../evals/research/README.md).
 - Measured 2026-11-18 on the ranking eval (`evals/ranking`: the candidate pages of a
   query read through hearth and graded 0 to 3 by a judge model; nDCG@10; an unreadable

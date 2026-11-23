@@ -193,9 +193,7 @@ async def test_stock_read_expires_even_if_cached_by_older_version(
     options = ScrapeOptions()
     cache._write("documents", document_key(url, options), doc.model_dump_json(), 1000, 86400)
     cached = await cache.get(url, options)
-    assert cached and "cached" in next(
-        s for s in render_header(cached).splitlines() if "fetched " in s
-    )
+    assert cached and render_header(cached).splitlines()[0].startswith("Cached · ")
     now[0] = 1060
     assert await cache.get(url, options) is None
 

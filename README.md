@@ -155,8 +155,9 @@ are the ones each kind of work leans on.
 | Using talks and threads as sources | Video transcripts with timestamps that link to the moment, and whole Hacker News, Reddit and Stack Exchange threads. |
 | Keeping the sources | `save_to`, `batch_scrape` to a folder and `crawl` write Markdown files the agent can search and cite later. |
 
-hearth supplies the text, its source and its dates. Choosing which sources to trust and
-writing the answer stay with the agent.
+Dated searches favor listings for the requested period when their dates are comparable.
+Reads show the page's stated dates and open with the age of a cached copy. Choosing which
+sources to trust and writing the answer stay with the agent.
 
 ## What it reads
 

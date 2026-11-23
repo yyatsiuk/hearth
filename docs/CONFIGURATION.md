@@ -296,8 +296,9 @@ SQLite runs in WAL mode and prunes the oldest entries to stay under `max_bytes`.
 results never outlive the HTML TTL and keep their provider attribution on cache hits.
 Product reads and stock-bearing shop listings have an additional 60-second ceiling,
 including entries written by an older version. A shorter configured HTML TTL still
-applies. The fetch-time line marks a cache hit and gives its age in seconds during
-the first minute.
+applies. A successful cached read opens with its age in seconds, minutes or hours.
+For data that changes within the hour, `fresh` asks the site again and `max_age_s`
+sets the oldest acceptable cached read.
 
 ## HTTP first
 

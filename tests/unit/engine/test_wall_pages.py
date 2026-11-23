@@ -226,3 +226,27 @@ def test_a_security_measure_page_asking_to_verify_yourself_is_a_check() -> None:
 def test_the_title_or_the_request_alone_is_not_a_check(title: str, body: str) -> None:
     doc = read(f"<title>{title}</title>", body)
     assert doc.status == "ok" and doc.markdown
+
+
+def test_a_page_titled_as_a_request_to_confirm_you_are_human_is_a_check() -> None:
+    doc = read(
+        "<title>Let's confirm you are human</title>",
+        "<main><h1>Let's confirm you are human</h1><p>Complete the security check before "
+        "continuing. This step verifies that you are not a bot.</p></main>",
+    )
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "waf_generic"
+    assert passable(doc) and not doc.markdown
+
+
+def test_a_long_article_with_that_title_stays_readable() -> None:
+    body = (
+        "<article><h1>Verify you are human</h1>"
+        + "".join(
+            f"<p>Paragraph {i}: sites ask visitors to pass a check for many reasons, and this "
+            "article explains how the checks work and why they appear so often.</p>"
+            for i in range(12)
+        )
+        + "</article>"
+    )
+    doc = read("<title>Verify you are human | Explainer</title>", body)
+    assert doc.status == "ok" and doc.markdown
