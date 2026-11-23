@@ -391,13 +391,15 @@ For access without per-site grants, set `[connected_any_site] enabled = true` an
 `hearth browser install`. Any local agent that can call Hearth can then read an
 unprotected page as you while Chrome runs. Catalog product and search pages use the same
 facts and card extraction without shop configuration. Explicit reads can open other shop
-pages, including your account pages. Automatic account reads stay on the requested URL
-and default to 30 per origin and 60 total in a rolling hour. [Any-site mode](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile)
+pages, including your account pages. A page the public reader finds behind a login, a
+subscription preview, a visitor check or an HTTP 403 is read once through the profile.
+These automatic reads default to 30 per origin and 60 total in a rolling hour. [Any-site mode](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile)
 
 ## What hearth will not do
 
 - Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay
-  blocked unless your connected Chrome reads a site you listed for it or another source
+  blocked unless your connected Chrome reads the page (a site you listed, or any
+  unprotected site in any-site mode) or another source
   supplies a labelled copy. For a check a person can pass, the reply names
   `hearth unlock` for the live page.
 - Click, type or accept dialogs on a page.

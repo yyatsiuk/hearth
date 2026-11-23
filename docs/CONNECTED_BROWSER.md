@@ -25,17 +25,29 @@ access because loading the extension alone should not open the whole profile to 
 An explicit connected scrape opens the requested page. An ordinary single scrape tries
 the public reader first. A genuine login wall or a subscription preview, including an explicit subscriber-only cutoff, can
 trigger one read of that same URL before public recovery. A redirect to another page ends
-the automatic read. A preview that persists in Chrome is labelled. A bot check, HTTP
-refusal, rate limit or failed connection stays on the public route. Bulk jobs and
-`browser="public"` use the public profile. The usual input, draft and frame omissions
+the automatic read. A preview that persists in Chrome is labelled.
+
+A visitor check a person can pass (Cloudflare, DataDome, PerimeterX or a press-to-proceed
+page) and a plain HTTP 403 refusal of the public reader trigger the same single read,
+before browser recovery. The public reader is a separate Chrome with an empty profile;
+your own Chrome, which carries the site's cookies, is often shown the page instead. That
+read may settle on another address of the same origin and never on another origin. If
+your Chrome is shown the check too, the public result stands and says so. Hearth presses
+and solves nothing. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
+stay on the public route: the site asked to wait. Each automatic read takes one slot of
+the hourly limits below, and when they are used up the public ladder continues as
+before. Bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
 apply and returned page content is delimited as untrusted. Page scripts run as you and
 visits can appear in your history.
 
 The [protected rules](../src/hearth/connected_browser/protected.toml) cover selected
 financial institutions and payments, mail and messaging, identity and cloud consoles,
-password managers, patient portals and tax services. They include restricted government
-and banking suffixes and a patient-portal hostname label. A domain entry covers its
-subdomains. The number in the popup counts rules, including patterns covering many hosts.
+password managers, patient portals and tax services. They include the government hosts
+where a person signs in to an account or files something (login.gov, my.uscis.gov, the
+IRS account hosts, GOV.UK accounts and others), the `.mil` and `.bank` namespaces and a
+patient-portal hostname label. Public government information sites are not protected:
+they hold no personal records, and the public reader meets a bot check on several of
+them. A domain entry covers its subdomains. The number in the popup counts rules, including patterns covering many hosts.
 This is a seatbelt. An unfamiliar provider, a custom domain, or a sensitive path on a
 shared host can fall outside the list. The rules apply to pages and redirects. Page
 scripts may fetch resources from other hosts. Add your own domains where needed.
@@ -281,6 +293,10 @@ reader cannot reach its address, or when a login uses an external identity provi
 Bulk operations, outline and search use the public reader.
 
 ## Automatic read after a visitor check
+
+This section describes the per-site mode. In any-site mode the lists below are not
+needed: every unprotected origin qualifies, a plain HTTP 403 qualifies too, and the
+mode's hourly limits apply ([Read any site in your profile](#read-any-site-in-your-profile)).
 
 The public reader is a separate hidden Chrome with an empty profile. A shop can show it
 a check ("Press the button to proceed", a Cloudflare or DataDome challenge) that your

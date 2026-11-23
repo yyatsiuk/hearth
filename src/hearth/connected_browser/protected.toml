@@ -1,8 +1,7 @@
 # Curated first-party service and sign-in domains. Each entry includes its subdomains.
-# Source references for restricted namespace entries:
-# https://www.iana.org/domains/root/db/gov.html and https://www.iana.org/domains/root/db/bank.html
-# The service entries below are first-party hostnames, hand selected, without a live feed.
-# Shared providers are scoped to the particular service when it has a distinct host.
+# The entries are first-party hostnames, hand selected, without a live feed. Shared providers
+# are scoped to the particular service when it has a distinct host. This is a seatbelt, not a
+# complete list: add your own bank, clinic or employer portal with `also_protect`.
 finance = [
   "bankofamerica.com", "chase.com", "wellsfargo.com", "citi.com", "capitalone.com",
   "schwab.com", "fidelity.com", "vanguard.com", "robinhood.com", "coinbase.com",
@@ -24,6 +23,17 @@ identity_and_admin = [
 passwords = ["1password.com", "bitwarden.com", "bitwarden.eu", "lastpass.com", "passwords.google.com"]
 health = ["mychart.com", "myhealthonline.sutterhealth.org", "kp.org", "athenahealth.com"]
 tax = ["turbotax.intuit.com", "hrblock.com"]
-# Restricted government/banking namespaces and the exact portal label on provider domains.
-namespaces = ["gov", "mil", "gov.uk", "gov.au", "gc.ca", "bank"]
+# Government: the hosts where a person signs in to an account or files something, not the
+# public information sites. Protecting every .gov host kept an agent from the pages people ask
+# about most (travel.state.gov passport times and uscis.gov fees met a bot check in the public
+# reader on 2026-11-23), while the account hosts are the ones that hold personal records.
+government_accounts = [
+  "login.gov", "id.me", "my.uscis.gov", "myaccount.uscis.gov", "ceac.state.gov",
+  "i94.cbp.dhs.gov", "ttp.cbp.dhs.gov", "secure.ssa.gov", "sa.www4.irs.gov",
+  "directpay.irs.gov", "eftps.gov", "pay.gov", "treasurydirect.gov", "studentaid.gov",
+  "healthcare.gov", "medicare.gov", "va.gov", "myedd.edd.ca.gov", "webapp.ftb.ca.gov",
+  "account.gov.uk", "tax.service.gov.uk", "my.gov.au", "apps.cra-arc.gc.ca",
+]
+# Restricted military and banking namespaces, and the exact portal label on provider domains.
+namespaces = ["mil", "bank"]
 portal_labels = ["mychart"]

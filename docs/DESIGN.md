@@ -996,7 +996,8 @@ mode on its native session and the worker confirms broad Chrome host access. Bot
 before a read can use that access. Per-site journals survive mode changes. A domain/label
 registry, operator exceptions, machine policy and any literal path limits govern each
 document navigation and capture. A public login wall or subscription preview can trigger one
-read of the requested page before public recovery. The signed-in result stays out of the
+read of the requested page before public recovery. So can a visitor check a person can pass
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. The signed-in result stays out of the
 cache. A single SQLite transaction reserves each automatic attempt under the origin and
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
 
