@@ -1,0 +1,124 @@
+"""Owner-selected access on a persistent unpacked install in a disposable Chrome."""
+
+import asyncio
+import os
+import shutil
+import sys
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from tests.browser.test_connected_read import Handler, browser_driver, cli_read, wait_connected
+from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414
+from tests.support.connected_update import stop_fixture_daemon
+
+from hearth.connected_browser.install import install
+from hearth.daemon.client import ServiceClient
+from hearth.daemon.lifecycle import ensure_running
+from hearth.daemon.paths import paths
+
+pytestmark = pytest.mark.browser
+MODE = "[connected_any_site]\nenabled = true\n"
+
+
+@pytest.fixture
+def profile(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    if sys.platform != "darwin" or not shutil.which("node"):
+        pytest.skip("Requires macOS Chrome for Testing and Node 22+")
+    with tempfile.TemporaryDirectory(prefix="hcw-", dir=os.environ["TMPDIR"]) as directory:
+        root = Path(directory).resolve()
+        monkeypatch.setenv("HEARTH_HOME", str(root / "home"))
+        (root / "home").mkdir(mode=0o700)
+        chrome = root / f"chrome-{root.name}"
+        chrome.mkdir(mode=0o700)
+        yield chrome
+
+
+async def wait_broad(build: str) -> dict:
+    async with ServiceClient() as client, asyncio.timeout(45):
+        while True:
+            state = await client.request("GET", "/v1/browser/status")
+            if (
+                state.get("any_site_active")
+                and state["worker_build"] == state["manifest_build"] == build
+            ):
+                return state
+            await asyncio.sleep(0.1)
+
+
+async def test_update_reads_previously_ungranted_host(profile: Path, signed_in_site: str) -> None:
+    config = paths().home / "config.toml"
+    extension = install(paths(), profile)
+    other = signed_in_site.replace("127.0.0.1", "localhost")
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, signed_in_site) as driver:
+            await driver.command("connect")
+            await wait_connected()
+            await driver.command("grant", origin=other)
+            before = await driver.command("registration")
+            assert before["origins"] == [other] and before["hostAccess"] == ["http://localhost/*"]
+            refused = await cli_read(signed_in_site + "/frames", connected=True)
+            assert not refused.ok
+            # A different, unanswered old request must never become a durable per-site grant.
+            await driver.command("unansweredGrant")
+            config.write_text(MODE)
+            install(paths())
+            build = (extension.parent / "build").read_text()
+            state = await wait_broad(build)
+            assert state["origins"] == [other] and state["kept"]
+            # No driver commands between staging and reading the previously ungranted host.
+            after = await cli_read(signed_in_site + "/frames", connected=True)
+            assert after.ok and "Session-only sentence" in after.markdown
+            assert "FRAME_MUST_NOT_LEAK" not in after.model_dump_json()
+            registration = await driver.command("registration")
+            assert {"http://*/*", "https://*/*"}.issubset(registration["hostAccess"])
+            assert registration["origins"] == [other]
+            await driver.command("openPopup")
+            await driver.command("setupLine", text="Connected, reading any site")
+            config.write_text("[connected_any_site]\nenabled = false\n")
+            async with ServiceClient() as client:
+                state = await client.request("GET", "/v1/browser/status")
+                assert not state["any_site_active"]
+            assert not (await cli_read(signed_in_site + "/frames", connected=True)).ok
+    finally:
+        await stop_fixture_daemon()
+
+
+async def test_ordinary_account_pages_in_fresh_any_site_profile(
+    profile: Path, signed_in_site: str
+) -> None:
+    config = paths().home / "config.toml"
+    config.write_text(MODE + 'also_protect = ["localhost"]\ntotal_per_hour = 3\n')
+    extension = install(paths(), profile)
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, signed_in_site) as driver:
+            state = await wait_broad((extension.parent / "build").read_text())
+            assert state["origins"] == [] and state["kept"]
+            await driver.command("seed", url=signed_in_site + "/seed")
+            alias = signed_in_site.replace("127.0.0.1", "localhost")
+            protected = await cli_read(alias + "/frames", connected=True)
+            assert not protected.ok and "Protected host" in (protected.error or "")
+            assert "/frames" not in Handler.hits
+            for route, expected in (
+                ("/protected", "connected_login_fallback"),
+                ("/subscription", "connected_subscription_read"),
+                ("/preview", "connected_subscription_preview"),
+            ):
+                result = await cli_read(signed_in_site + route, connected=False)
+                assert result.ok and result.tier == "connected_browser", (route, result)
+                assert expected in result.diagnostics.warnings
+                if route != "/preview":
+                    assert "Session-only sentence" in result.markdown
+                assert "MUST_NOT_LEAK" not in result.model_dump_json()
+            assert "/preview profile" in Handler.hits and "/subscription profile" in Handler.hits
+            document = await cli_read(signed_in_site + "/refused", connected=False)
+            assert document.http_status == 403 and "/refused profile" not in Handler.hits
+            limited = await cli_read(signed_in_site + "/email-login", connected=False)
+            assert not limited.ok and any("total_limit" in w for w in limited.diagnostics.warnings)
+            # An explicit read still works after the automatic budget has been spent.
+            assert (await cli_read(signed_in_site + "/protected", connected=True)).ok
+    finally:
+        await stop_fixture_daemon()

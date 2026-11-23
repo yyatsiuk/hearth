@@ -23,13 +23,14 @@ from urllib.parse import urlsplit
 import pytest
 from mcp.types import CallToolResult
 from tests.browser.test_connected_read import browser_driver, cli_read, wait_connected
+from tests.support.connected_update import stop_fixture_daemon
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE
 from hearth.connected_browser.install import install
 from hearth.connected_browser.quota import CEILING
-from hearth.daemon.lifecycle import ensure_running, stop_daemon
+from hearth.daemon.lifecycle import ensure_running
 from hearth.daemon.paths import paths
 
 pytestmark = pytest.mark.browser
@@ -133,7 +134,7 @@ async def test_visitor_check_is_read_through_the_connected_browser(
                     if file.is_file():
                         assert b"weighted base" not in file.read_bytes(), file
         finally:
-            await stop_daemon()
+            await stop_fixture_daemon()
 
 
 async def _not_connected(shop: str) -> None:

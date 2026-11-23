@@ -9,15 +9,26 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import psutil
+
 from hearth.connected_browser import install as staging
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.lifecycle import ensure_running, stop_daemon
+from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
 from hearth.daemon.paths import paths
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
 
 if TYPE_CHECKING:
     from tests.browser.test_connected_read import Driver, Handler
+
+
+async def stop_fixture_daemon() -> None:
+    """Shutdown acknowledges socket and browser closure before the Python process exits."""
+    health = await probe_health()
+    if health:
+        process = psutil.Process(health.pid)
+        await stop_daemon(expected_pid=health.pid)
+        await asyncio.to_thread(process.wait, timeout=10)
 
 
 async def stage_variant(assets: Path) -> None:
