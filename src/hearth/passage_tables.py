@@ -9,6 +9,7 @@ from datetime import date, datetime
 from itertools import chain
 
 from hearth.passage_blocks import Block, assemble
+from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
 from hearth.passage_records import field_pairs, footnoted_fields, headed_prices, priced_list
 from hearth.passage_table_blocks import (
@@ -272,7 +273,7 @@ def _render_matches(
         yield table.render(tuple(row for row in table.rows if row in rows), column)
 
 
-def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
+def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     """Prefer a bounded, citable extract when a question identifies a structured answer."""
     q = Question.parse(query)
     if not q.words:
@@ -312,6 +313,29 @@ def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     # A second requested label is an independent answer. A repetition of the first
     # label in another table, or a longer row just mentioning it, is not.
     return _fit_matches(ranked, limit)
+
+
+def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
+    q = Question.parse(query)
+    if focused := diagram_facts(page, q.phrase, limit) or plan_cards(page, query, limit):
+        return focused
+    if focused := _focus_rows(page, query, limit):
+        return focused
+    facts = []
+    for raw_label, block in numeric_records(page):
+        # Match common short labels against their expanded form in a metric tile.
+        label = (
+            re.sub(r"\bcapitalization\b", "cap", raw_label, flags=re.I)
+            if "cap" in q.words
+            else raw_label
+        )
+        score, terms, exact = _label_match(label, q)
+        if exact:
+            facts.append(Match(score, terms, exact, block=block))
+    covered = frozenset().union(*(f.label for f in facts))
+    if facts and not (q.words - covered - {"current", "latest", "value", "values"}):
+        return _fit_matches(sorted(facts, key=lambda f: -f.score), limit)
+    return ()
 
 
 def _fit_matches(ranked: Sequence[Match], limit: int) -> tuple[Block, ...]:

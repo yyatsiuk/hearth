@@ -55,7 +55,7 @@ def test_shared_passage_is_shown_once_in_each_kind_of_reply() -> None:
     assert "Repeated passages already shown in: " + URL in text
 
 
-def test_batch_limit_keeps_fences_delimiters_and_attributions_complete() -> None:
+def test_batch_header_cap_keeps_delimiters_and_attributions_complete() -> None:
     shared = "The worker replies immediately."
     doc = page(URL, text=f"```\n{'abcdefg' * 900}\n```\n\n{shared}")
     skipped = SearchResult(title="t" * 10_000, url=URL, document=doc)
@@ -65,8 +65,8 @@ def test_batch_limit_keeps_fences_delimiters_and_attributions_complete() -> None
     )
     text = render_batch_search(responses)
     assert len(text) <= 60_000 and text.count("Engine health:") == 10
-    assert text.count(shared) == 1 and len(BODY.findall(text)) == 9
-    assert "TRUNCATED" in text and text.count("Repeated passages already shown in:") == 8
+    assert text.count(shared) == 1 and len(BODY.findall(text)) == 10
+    assert "(truncated)" in text and text.count("Repeated passages already shown in:") == 9
 
 
 async def test_query_is_client_only_section_relative_and_refused_with_offset(
