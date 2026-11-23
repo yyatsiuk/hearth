@@ -186,8 +186,8 @@ log_backups = 3
 [adapters.stackexchange]
 # api_key = "..."
 
-# Optional email address to include in the User-Agent sent to SEC and NWS endpoints.
-# With the setting absent, both receive just hearth/<version>. Only this file supplies it.
+# Optional email address to include in the User-Agent sent to SEC, NWS and Open Library endpoints.
+# With the setting absent, these services receive just hearth/<version>. Only this file supplies it.
 # The same contact applies when a public search form resolves to one of these endpoints.
 [official_sources]
 # contact = "reader@example.org"
