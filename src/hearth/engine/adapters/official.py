@@ -10,15 +10,18 @@ import time
 from collections.abc import Callable
 from contextlib import closing, nullcontext
 from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import InvalidOperation
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from xml.etree.ElementTree import ParseError
+
+import httpx
 
 from hearth import __version__
 from hearth.config import hearth_home
 from hearth.engine.adapters import official_data as data
-from hearth.engine.adapters import official_sec, official_text
+from hearth.engine.adapters import official_listings, official_releases, official_sec, official_text
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import NWS, Record, target
@@ -32,19 +35,27 @@ if TYPE_CHECKING:
 
 _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "trial": data.trial,
+    "studies": official_listings.studies,
+    "campaign": official_listings.campaign,
+    "product_number": data.product,
+    "products": official_listings.products,
+    "grid": data.forecast,
+    "zone": data.forecast,
     "vehicle": data.vehicle,
     "product": data.product,
     "forecast": data.forecast,
     "alerts": data.alerts,
     "bls": data.bls,
-    "register": data.register,
     "pubmed": official_text.pubmed,
-    "label": official_text.label,
     "treasury": official_text.treasury,
-    "sec": official_sec.filings,
     "facts": official_sec.facts,
 }
-_IDENTIFIED = {"sec", "facts", "forecast", "alerts"}
+_RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
+    "issuer": official_sec.issuer,
+    "vehicle_search": official_listings.vehicle_search,
+    "category": lambda _, body: official_listings.category_recall(body),
+}
+_IDENTIFIED = {"sec", "issuer", "filing_index", "facts", "forecast", "grid", "zone", "alerts"}
 
 
 def _contact() -> str | None:
@@ -80,17 +91,30 @@ def _bls_request(now: float) -> bool:
     return True
 
 
-async def read(ctx: FetchContext, record: Record) -> str | None:
+async def read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR0911 - publisher refusals
     from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415 - fetch dispatch
 
+    native_bls = record.kind == "bls" and urlsplit(ctx.url).hostname == "api.bls.gov"
     contact = _contact() if record.kind in _IDENTIFIED else None
     headers = {"User-Agent": f"hearth/{__version__}" + (f" ({contact})" if contact else "")}
     if isinstance(ctx.gate, PolicyGate):
         # Conservative local one per second where the publisher gives no numerical limit.
-        floor = {"sec": 0.1, "facts": 0.1, "pubmed": 1 / 3, "trial": 2.0}.get(record.kind, 1.0)
+        floor = {
+            "sec": 0.1,
+            "issuer": 0.1,
+            "filing_index": 0.1,
+            "facts": 0.1,
+            "pubmed": 1 / 3,
+            "trial": 2.0,
+            "studies": 2.0,
+        }.get(record.kind, 1.0)
         ctx.gate.set_service_floor(record.endpoint, floor)
-    if record.kind == "bls" and not await asyncio.to_thread(_bls_request, time.time()):
-        return None
+    if record.kind == "bls":
+        reserved = await asyncio.to_thread(_bls_request, time.time())
+        if native_bls:
+            return await _native_bls(ctx, record, headers) if reserved else "official_bls_quota"
+        if not reserved:
+            return None
     try:
         host = urlsplit(record.endpoint).netloc
         poll = record.kind == "alerts" and ctx.cooldown.remembered(host) is None
@@ -103,8 +127,23 @@ async def read(ctx: FetchContext, record: Record) -> str | None:
                 record.endpoint,
                 headers=headers,
                 one_hop=True,
-                max_bytes=16 * 1024 * 1024 if record.kind == "facts" else None,
+                max_bytes=16 * 1024 * 1024 if record.kind in {"facts", "filing_index"} else None,
             )
+        if resolve := _RESOLVE.get(record.kind):
+            related = resolve(record, raw.body)
+            if isinstance(ctx.gate, PolicyGate):
+                ctx.gate.set_service_floor(
+                    related.endpoint, 0.1 if record.kind == "issuer" else 1.0
+                )
+            await ctx.fetch(related.endpoint, headers=headers, one_hop=True)
+        elif record.kind == "release" and record.key in {
+            "/news.release/cpi.nr0.htm",
+            "/news.release/cpi.t01.htm",
+            "/cpi/latest-numbers.htm",
+        }:
+            # Table 5 names each observation month even when the current release lacks
+            # a year-on-year comparison. A failed table read must still leave the release.
+            await _cpi_companion(ctx, headers)
         if record.kind == "forecast":
             # Only the documented API endpoint, never an arbitrary URL from a response.
             forecast_url = data.obj(raw.body).get("properties")
@@ -130,6 +169,36 @@ async def read(ctx: FetchContext, record: Record) -> str | None:
     return "official"
 
 
+async def _native_bls(ctx: FetchContext, record: Record, headers: dict[str, str]) -> str:
+    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415
+
+    # Falling through to the original URL would issue a second, unreserved BLS request.
+    try:
+        async with asyncio.timeout(max(0, ctx.deadline - time.monotonic() - 0.1)):
+            await ctx.fetch(record.endpoint, headers=headers, one_hop=True)
+    except AdapterEndpointError as exc:
+        ctx.resources.append(exc.resource)
+    except (ValueError, OSError, httpx.HTTPError) as exc:
+        logging.getLogger(__name__).info("BLS request failed: %s", type(exc).__name__)
+        return "official_bls_unavailable"
+    return "official"
+
+
+async def _cpi_companion(ctx: FetchContext, headers: dict[str, str]) -> None:
+    from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415
+
+    endpoint = official_releases.TABLE5
+    if ctx.cooldown.remembered("www.bls.gov"):
+        return
+    if isinstance(ctx.gate, PolicyGate):
+        ctx.gate.set_service_floor(endpoint, 1.0)
+    try:
+        async with asyncio.timeout(max(0, min(2.0, ctx.deadline - time.monotonic() - 0.2))):
+            await ctx.fetch(endpoint, headers=headers, one_hop=True)
+    except (AdapterEndpointError, OSError, httpx.HTTPError) as exc:
+        logging.getLogger(__name__).info("CPI companion unavailable: %s", type(exc).__name__)
+
+
 def refusal(url: str, raw: RawResource, *, contact: bool) -> Document:
     advice = (
         "Configure [official_sources] contact with your email address and request a fresh read."
@@ -149,13 +218,71 @@ def refusal(url: str, raw: RawResource, *, contact: bool) -> Document:
     )
 
 
+def bls_failure(url: str, *, quota: bool) -> Document:
+    return Document(
+        url=url,
+        final_url=url,
+        tier="adapter",
+        status="error",
+        content_type="adapter",
+        error=(
+            "The local BLS daily request allowance is unavailable. Try later."
+            if quota
+            else "The BLS service could not be read. Try later."
+        ),
+        fetched_at=datetime.now(UTC),
+    )
+
+
+def _with_price_changes(summary: Summary, raw: RawResource) -> Summary:
+    try:
+        changes = official_releases.price_changes(raw.body)
+    except (IndexError, KeyError, TypeError, ValueError):
+        return summary
+    # Keep the newest row and latest published value across any gap in observations.
+    latest = changes.annual[0]
+    available = next((v for v in changes.annual if "unavailable" not in v), latest)
+    quoted = tuple(dict.fromkeys((latest, available)))
+    table = f"[BLS CPI Table 5]({raw.url})"
+    return replace(summary, fields=(*summary.fields[:1], table, *quoted, *summary.fields[1:]))
+
+
 def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) -> Document:
     record = target(url)
     if record is None:
         raise ValueError("Unknown official source URL")
     resource = resources[-1]
     try:
-        summary = _PARSERS[record.kind](record, resource.body)
+        if resource.status != 200:
+            raise ValueError("Publisher service did not return a record")
+        source = record
+        if resolve := _RESOLVE.get(record.kind):
+            record = resolve(record, resources[0].body)
+        if record.kind == "sec":
+            summary = official_sec.filings(record, resource.body, url)
+        elif record.kind == "register":
+            summary = data.register(record, resource.body, url)
+        elif record.kind == "filing_index":
+            accession = urlsplit(url).path.split("/")[-1].split("-index")[0]
+            summary = official_sec.facts(record, resource.body, accession)
+        elif record.kind == "label":
+            version = dict(parse_qsl(urlsplit(url).query)).get("version")
+            summary = official_text.label(record, resource.body, version)
+        elif record.kind == "release":
+            resource = resources[0]
+            summary = official_releases.release(record, resource.body)
+            if len(resources) > 1:
+                summary = _with_price_changes(summary, resources[1])
+        else:
+            summary = _PARSERS[record.kind](record, resource.body)
+        if source.kind == "category":
+            summary = replace(
+                summary,
+                fields=(
+                    f"CPSC category: {source.key} · [Recall notice]({record.key})",
+                    *summary.fields,
+                ),
+            )
         if record.kind == "forecast":
             grid = data.obj(resources[0].body)["properties"]
             location = grid["relativeLocation"]["properties"]
@@ -164,11 +291,6 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
             summary = Summary(
                 f"NWS forecast near {place}", (office, *summary.fields), summary.outline
             )
-        if record.kind == "register" and (
-            data.obj(resource.body)["publication_date"].replace("-", "/")
-            != "/".join(url.split("/")[4:7])
-        ):
-            raise ValueError("Federal Register issue date does not match the page")
     except (
         IndexError,
         TypeError,
@@ -177,8 +299,31 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
         ParseError,
         RecursionError,
         InvalidOperation,
+        ValueError,
     ) as exc:
-        raise ValueError("Official service returned an incomplete record") from exc
+        return _parse_failure(url, record, resource, exc)
+    return _document(url, record, resource, summary, options)
+
+
+def _parse_failure(url: str, record: Record, resource: RawResource, exc: Exception) -> Document:
+    if record.kind == "bls" and urlsplit(url).hostname == "api.bls.gov":
+        if resource.status == 429:
+            return refusal(url, resource, contact=False)
+        return Document(
+            url=url,
+            final_url=url,
+            status="not_found" if resource.status in {404, 410} else "error",
+            tier="adapter",
+            error=f"BLS series unavailable (HTTP {resource.status}).",
+            http_status=resource.status,
+            fetched_at=resource.fetched_at,
+        )
+    raise ValueError("Official service returned an incomplete record") from exc
+
+
+def _document(
+    url: str, record: Record, resource: RawResource, summary: Summary, options: ScrapeOptions
+) -> Document:
     fields: list[str] = []
     for field in summary.fields:
         if sum(map(len, fields)) + len(field) > 4950:
@@ -191,6 +336,13 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
         [f"# {title}", *fields, f"Record outline: {outline}", f"[Publisher data]({resource.url})"]
     )
     doc = document(url, title, md, options)
-    if record.kind in {"forecast", "alerts"}:
-        return doc.model_copy(update={"meta": {**doc.meta, "official_weather": record.kind}})
+    if record.kind in {"forecast", "grid", "zone", "alerts"}:
+        return doc.model_copy(
+            update={
+                "meta": {
+                    **doc.meta,
+                    "official_weather": "alerts" if record.kind == "alerts" else "forecast",
+                }
+            }
+        )
     return doc

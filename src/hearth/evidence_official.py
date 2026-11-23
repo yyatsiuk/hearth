@@ -1,0 +1,75 @@
+"""One additional reading when a result identifies the same publisher record exactly."""
+
+import re
+
+from hearth.engine.adapters.official_urls import target
+from hearth.models import SearchOptions, SearchResponse, SearchResult
+from hearth.search.parsing import on_site
+
+_FILING = re.compile(
+    r"https://www\.sec\.gov(/Archives/edgar/data/(\d{1,10})/(\d{18}))/[\w.-]+\.html?"
+)
+
+
+def _filing_index(response: SearchResponse) -> SearchResult | None:
+    # Search for one company can return several companies' filings. A unique issuer
+    # page in the list identifies the CIK; otherwise require agreement among filings.
+    filings = [(match, r.url) for r in response.results if (match := _FILING.fullmatch(r.url))]
+    if not filings:
+        return None
+    issuers = {
+        rec.key
+        for r in response.results
+        if r.url.startswith(("https://www.sec.gov/", "https://data.sec.gov/"))
+        and (rec := target(r.url))
+        and rec.kind == "sec"
+    } or {match[2].zfill(10) for match, _ in filings}
+    if len(issuers) != 1:
+        return None
+    for m, url in filings:
+        if m[2].zfill(10) in issuers:
+            if url.endswith(("-index.htm", "-index.html")):
+                return None
+            acc = m[3][:10] + "-" + m[3][10:12] + "-" + m[3][12:]
+            directory = f"https://www.sec.gov/Archives/edgar/data/{m[2]}"
+            # EDGAR publishes both a flat index URL and one in the accession directory.
+            if any(
+                entry.url.removesuffix("l") == f"{directory}/{acc}-index.htm"
+                for entry in response.results
+            ):
+                return None
+            return SearchResult(
+                title=f"SEC filing index · {acc}", url=f"https://www.sec.gov{m[1]}/{acc}-index.htm"
+            )
+    return None
+
+
+def _model_recalls(response: SearchResponse) -> SearchResult | None:
+    # The vehicle overview has several tabs. Keep it and add the distinct native
+    # recall address only for a single vehicle; evidence coalesces URL fragments.
+    vehicles = {
+        record
+        for r in response.results
+        if r.url.startswith(("https://www.nhtsa.gov/vehicle/", "https://nhtsa.gov/vehicle/"))
+        and "#" not in r.url
+        and (record := target(r.url + "#recalls")) is not None
+    }
+    if len(vehicles) != 1:
+        return None
+    vehicle = vehicles.pop()
+    return SearchResult(title=f"NHTSA recall campaigns · {vehicle.key}", url=vehicle.endpoint)
+
+
+def with_companion(response: SearchResponse, options: SearchOptions) -> SearchResponse:
+    if not response.results or options.time_range or options.lang or options.categories:
+        return response
+    extra = _filing_index(response) or _model_recalls(response)
+    if extra is None or (options.site and not on_site(extra.url, options.site)):
+        return response
+    if any(
+        r.url == extra.url or (extra.url.endswith("-index.htm") and r.url == extra.url + "l")
+        for r in response.results
+    ):
+        return response
+    results = (*response.results[:1], extra, *response.results[1:])[: options.max_results]
+    return response.model_copy(update={"results": results})

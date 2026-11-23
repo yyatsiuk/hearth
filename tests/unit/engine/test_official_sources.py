@@ -162,7 +162,7 @@ async def test_publisher_requests_and_results(case: dict[str, Any]) -> None:
         "https://www.nhtsa.gov/vehicle/2019/HONDA/CR-V/SUV/AWD#complaints",
         "https://www.nhtsa.gov/recalls?vin=example",
         "https://www.sec.gov/Archives/edgar/data/1/full.htm",
-        "https://www.bls.gov/news.release/cpi.nr0.htm",
+        "https://www.bls.gov/news.release/cpi.t02.htm",
     ],
 )
 def test_unrepresented_views_stay_pages(url: str) -> None:

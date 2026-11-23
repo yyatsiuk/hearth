@@ -3264,6 +3264,15 @@ every source speaks through its passages. Every listing can supply an engine sni
 including listings below the page limit. Source numbers follow the listings as shown, so a
 failure in the reading receipt refers to the same number as a quotation.
 
+When a listing identifies a publisher record, evidence can read a distinct address for the
+same subject in the second slot. An EDGAR filing document identifies an exact accession.
+If several issuers appear, a single issuer landing page must agree with the filing's CIK.
+A single NHTSA vehicle overview identifies its model-year recall lookup. Both preserve the
+first listing and the source limit. A site restriction also applies to the new address.
+Language, category and time filters keep the engine's original list. Explicit URL lists
+keep the caller's selections. The [official reader reference](../src/hearth/engine/adapters/README.md#search-pages-and-data-addresses)
+lists the supported record, form and native API addresses.
+
 With one supplied URL, evidence uses the same compact structured selection as query
 scrape when the row and its context fit the whole-reply limit. In multi-source evidence,
 an exact identifier or multi-word row label raises that row's priority. Each source's
