@@ -1,0 +1,195 @@
+"""Public wall verdicts as seen by a caller and by the account-page reader."""
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+
+from hearth.document_output import render_document, render_header
+from hearth.engine.checks import passable
+from hearth.engine.direct import RawResource
+from hearth.engine.http_first.extract import read_plain
+from hearth.engine.static_html import read_html
+from hearth.models import Document, ScrapeOptions
+
+URL = "https://example.com/news/bridge"
+
+
+def read(head: str, body: str) -> Document:
+    html = f"<html><head>{head}</head><body>{body}</body></html>"
+    raw = RawResource(
+        URL, URL, 200, {"content-type": "text/html"}, html.encode(), datetime.now(UTC)
+    )
+    return read_plain(raw, ScrapeOptions())
+
+
+@pytest.mark.parametrize(
+    ("title", "notice"),
+    [
+        (
+            "Checking your browser - reCAPTCHA",
+            "Checking your browser before accessing example.com ... "
+            "Click here if you are not automatically redirected after 5 seconds.",
+        ),
+        ("Verifying your browser | hCaptcha", "Please wait while we verify your browser."),
+        ("Please wait...", "Checking your browser before accessing example.com."),
+    ],
+)
+def test_browser_check_withholds_the_notice(title: str, notice: str) -> None:
+    doc = read(f"<title>{title}</title>", f"<main>{notice}</main>")
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "waf_generic"
+    assert passable(doc) and not doc.markdown
+    assert "page content" not in render_document(doc)
+
+
+def test_short_help_article_about_browser_checks_remains_readable() -> None:
+    doc = read(
+        "<title>Checking your browser - Help</title>",
+        "<article><p>Checking your browser before accessing a website is common. "
+        "This guide explains how browsers display verification pages.</p></article>",
+    )
+    assert doc.ok and "guide explains" in doc.markdown
+
+
+def schema(url: str = URL) -> str:
+    data = {
+        "@graph": [
+            {
+                "@type": "NewsArticle",
+                "url": url,
+                "isAccessibleForFree": False,
+                "hasPart": {
+                    "@type": "WebPageElement",
+                    "isAccessibleForFree": "False",
+                    "cssSelector": ".members",
+                },
+            }
+        ]
+    }
+    return f'<script type="application/ld+json">{json.dumps(data)}</script>'
+
+
+METER = '<meta property="article:content_tier" content="metered">'
+OPEN = "<p>The committee voted to reopen the bridge after reviewing the inspection.</p>"
+
+
+@pytest.mark.parametrize("declaration", [schema(), METER])
+def test_publisher_marks_the_excerpt_as_blurred(declaration: str) -> None:
+    doc = read(declaration, f'<article><div class="articleBlur">{OPEN}</div></article>')
+    assert doc.ok and "possible_paywall" in doc.diagnostics.warnings
+    assert "preview" in render_header(doc).lower() and "reopen the bridge" in doc.markdown
+
+
+def test_subscription_declaration_on_a_complete_read_is_insufficient() -> None:
+    doc = read(schema() + METER, f'<article class="members">{OPEN}</article>')
+    assert doc.ok and "possible_paywall" not in doc.diagnostics.warnings
+
+
+def test_paid_metadata_for_a_related_story_does_not_describe_this_page() -> None:
+    doc = read(
+        schema("https://example.com/another"), f'<article class="articleBlur">{OPEN}</article>'
+    )
+    assert doc.ok and "possible_paywall" not in doc.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "Subscribe to unlock this article",
+        "This post is for paying subscribers only",
+    ],
+)
+def test_article_gate_is_visible_even_when_the_body_ends_cleanly(gate: str) -> None:
+    doc = read("", f"<article>{OPEN}<section><h2>{gate}</h2></section></article>")
+    assert doc.ok and "possible_paywall" in doc.diagnostics.warnings
+
+
+def test_paid_part_and_dangling_sentence_identify_a_cutoff() -> None:
+    body = "<article><p>The harbour reopened after the committee agreed on</p></article>"
+    assert "possible_paywall" in read(schema(), body).diagnostics.warnings
+    assert "possible_paywall" not in read("", body).diagnostics.warnings
+
+
+def test_a_newsletter_offer_beside_a_complete_article_is_not_a_cutoff() -> None:
+    footer = "<footer>Subscribe to unlock our weekly newsletter.</footer>"
+    doc = read(schema(), f"<article>{OPEN}</article>{footer}")
+    assert doc.ok and "possible_paywall" not in doc.diagnostics.warnings
+
+
+def test_hidden_comments_wall_on_a_free_article_is_not_an_article_wall() -> None:
+    comments = '<section hidden class="paywall__comments">Subscribe to comment</section>'
+    doc = read(
+        '<meta property="article:content_tier" content="free">',
+        f"<article>{OPEN}{comments}</article>",
+    )
+    assert doc.ok and "possible_paywall" not in doc.diagnostics.warnings
+
+
+@pytest.mark.parametrize(
+    "gate",
+    [
+        '<div class="gate-toast">To read this story, <a>sign in</a>, start a free trial, '
+        "or <a>subscribe today</a>.</div>",
+        '<section class="restricted-content">Subscribe to the Journal for full access.</section>',
+    ],
+)
+def test_access_offer_follows_the_excerpt(gate: str) -> None:
+    assert "possible_paywall" in read("", f"<article>{OPEN}</article>{gate}").diagnostics.warnings
+
+
+def test_public_static_html_cannot_return_a_clean_clipped_article() -> None:
+    html = (
+        f'<html><head>{schema()}</head><body><article class="articleBlur">'
+        f"<h1>Harbour</h1>{OPEN * 8}</article></body></html>"
+    )
+    raw = RawResource(
+        URL, URL, 200, {"content-type": "text/html"}, html.encode(), datetime.now(UTC)
+    )
+    doc = read_html(raw, ScrapeOptions())
+    assert doc is None or "possible_paywall" in doc.diagnostics.warnings
+
+
+def test_membership_prompt_before_offer_details_still_marks_long_preview() -> None:
+    gate = (
+        '<aside class="upgrade-cta"><h2>This post is for paying subscribers only</h2>'
+        "<p>Annual and monthly plans available.</p></aside>"
+    )
+    doc = read("", f"<article>{OPEN * 100}{gate}</article>")
+    assert "possible_paywall" in doc.diagnostics.warnings
+
+
+def test_a_verification_heading_followed_by_an_explanation_remains_an_article() -> None:
+    doc = read(
+        "<title>Checking your browser</title>",
+        "<main>Checking your browser. Here is how to find its version in the Help menu.</main>",
+    )
+    assert doc.ok and "Help menu" in doc.markdown
+
+
+def test_instruction_as_the_entire_body_with_an_ordinary_site_title() -> None:
+    doc = read("<title>Library</title>", "<main>Please wait while we verify your browser.</main>")
+    assert doc.status == "blocked" and passable(doc) and not doc.markdown
+
+
+def test_paid_comments_do_not_make_a_free_article_a_preview() -> None:
+    comments = '<section id="comments"><div class="paywall">Subscribe to comment</div></section>'
+    assert (
+        "possible_paywall"
+        not in read("", f"<article>{OPEN}</article>{comments}").diagnostics.warnings
+    )
+
+
+def test_paid_part_must_name_the_clipped_story_region() -> None:
+    data = {
+        "@type": "NewsArticle",
+        "url": URL,
+        "hasPart": {
+            "@type": "WebPageElement",
+            "isAccessibleForFree": False,
+            "cssSelector": ".members",
+        },
+    }
+    head = f'<script type="application/ld+json">{json.dumps(data)}</script>'
+    for cls, want in (("articleBlur members", True), ("articleBlur", False)):
+        doc = read(head, f'<article class="{cls}">{OPEN}</article>')
+        assert ("possible_paywall" in doc.diagnostics.warnings) is want
