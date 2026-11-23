@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.browser import BrowserRouting
-from hearth.egress.errors import EgressUnavailable
+from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
 from hearth.engine.cdp_targets import Session, TargetGuard
@@ -70,6 +70,7 @@ class BrowserFetch:
         self.gate = gate
         self._routing = BrowserRouting(gate, proxy)
         self.url = url
+        self._navigation_url = url
         self._budget = budget
         self._abort = abort
         self._prefetched = prefetched
@@ -333,6 +334,7 @@ class BrowserFetch:
             self._lease = lease
             admission = dispatch.admission
             if admission.allowed:
+                self._navigation_url = paused.request.url
                 self._dispatch = dispatch
                 # Redirects reuse Network IDs and timing; response-stage acknowledgment is
                 # unambiguous.
@@ -347,6 +349,17 @@ class BrowserFetch:
     def navigation_done(self) -> None:
         if self._feedback:
             self._navigation_s = time.monotonic() - self._feedback.started
+
+    def connection_refusal(self, error: Error | None = None) -> OriginRefused | None:
+        proxy = self._routing.proxy
+        if proxy:
+            return proxy.refusal(self._navigation_url)
+        message = str(error).split("\n", 1)[0]
+        if "net::ERR_CONNECTION_RESET" in message:
+            return OriginRefused("reset")
+        if "net::ERR_CONNECTION_REFUSED" in message:
+            return OriginRefused("refused")
+        return None
 
     def observe(self, document: Document) -> None:
         if self._feedback and not self._observed:
@@ -451,6 +464,14 @@ class BrowserFetch:
                     raise PermissionError("Browser request scheme denied")
             elif paused.frameId == self._main_frame and not 300 <= paused.responseStatusCode < 400:
                 headers = {h.name.lower(): h.value for h in paused.responseHeaders}
+                proxy = self._routing.proxy
+                if (
+                    paused.responseStatusCode == 502
+                    and proxy
+                    and not proxy.was_forwarded(paused.request.url)
+                    and (refusal := proxy.refusal(paused.request.url))
+                ):
+                    raise refusal
                 self.response = (paused.responseStatusCode, headers)
                 kind = content_kind(b"", headers.get("content-type", "text/html"))
                 if (

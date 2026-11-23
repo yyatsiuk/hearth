@@ -557,19 +557,32 @@ Unknown routes, unavailable proxies and rejected credentials return `egress_unav
 never a direct retry. Diagnostics name every route a read used. Cached results keep their
 routes and are partitioned by routing configuration.
 
+A refused or reset connection to an admitted direct destination returns a block with the
+connection error. When the origin responds with HTTP 403, the reply carries that status.
+
 Routing covers Chrome navigation and subresources, direct reads, adapters, robots,
 sitemaps and provider API calls. SearXNG traffic leaves its container and is outside this
 setting. A daemon-owned loopback relay lets Chrome use authenticated SOCKS5 and applies
 destination pins; HTTPS stays encrypted through CONNECT, with no TLS interception. There is
 no route rotation.
 
+## Scripted pages
+
+`[settle]` controls how long Chrome observes a page for updates. A visible loading
+placeholder or a clearly empty result, price or time slot can keep the observation open
+within that budget. The reply identifies fields still missing when Hearth captures the
+page. Hearth reads the current view and preserves visible schedule labels and result
+cards. Incomplete reads are fetched again on a later scrape.
+
 ## Copies of blocked and gone pages
 
 When a page is `blocked`, `not_found` or its host no longer resolves, hearth looks for the
 same page elsewhere before it returns the failure: an open-access copy of a paper whose URL
 carries a DOI (found through OpenAlex), then the Internet Archive's latest capture of the
-same URL. A copy comes back as `ok` with the warning `open_copy` or `archived_copy`, a
-`Read instead:` line naming the URL that was read, and a note with the capture date; it is
+same URL. An error escaping the optional browser retry ends recovery for that read and
+preserves the public reader's block. A copy comes back as `ok` with the warning `open_copy`
+or `archived_copy`, a `Read instead:` line naming the URL that was read, and a note with
+the capture date; it is
 never presented as the live page. A capture of a page that is only blocked may be at most
 `archive_max_age_days` old; a gone page takes a capture of any age.
 

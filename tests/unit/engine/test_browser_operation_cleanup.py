@@ -218,6 +218,7 @@ async def test_stalled_context_close_does_not_block_operation(monkeypatch) -> No
         new_browser_cdp_session=AsyncMock(return_value=session),
         new_context=AsyncMock(return_value=context),
     )
+    context.browser = manager._browser
 
     async def operation() -> None:
         async with manager.page():
@@ -386,3 +387,46 @@ async def test_operation_begun_during_the_idle_time_keeps_the_browser() -> None:
         await asyncio.sleep(0.06)
         assert not closed.is_set()
     await asyncio.wait_for(closed.wait(), timeout=1)
+
+
+async def test_old_context_timeout_cannot_close_a_replacement_browser(monkeypatch) -> None:
+    monkeypatch.setattr(browser_module, "_CLOSE_TIMEOUT_S", 0.02)
+    manager = ChromeManager(AT_ONCE)
+    old_closed = asyncio.Event()
+    new_closed = asyncio.Event()
+
+    def make_browser(closed):
+        browser = SimpleNamespace(
+            is_connected=lambda: not closed.is_set(),
+            new_browser_cdp_session=AsyncMock(
+                return_value=SimpleNamespace(send=AsyncMock(side_effect=lambda *_: closed.set()))
+            ),
+        )
+        context = SimpleNamespace(
+            browser=browser,
+            new_page=AsyncMock(),
+            close=AsyncMock(side_effect=asyncio.Event().wait),
+        )
+        browser.new_context = AsyncMock(return_value=context)
+        return browser
+
+    old, new = make_browser(old_closed), make_browser(new_closed)
+    new.new_context.return_value.close = AsyncMock()
+    monkeypatch.setattr(manager, "_launch", AsyncMock(side_effect=[old, new]))
+    async with manager.page():
+        # The first failing member of a batch stops the old browser. A retry acquires
+        # the replacement before the old sibling finishes timing out its context close.
+        assert await manager.abort()
+        assert old_closed.is_set()
+        retry_entered, retry_release = asyncio.Event(), asyncio.Event()
+
+        async def retry():
+            async with manager.page():
+                retry_entered.set()
+                await retry_release.wait()
+                assert not new_closed.is_set()
+
+        task = asyncio.create_task(retry())
+        await asyncio.wait_for(retry_entered.wait(), 1)
+    retry_release.set()
+    await task

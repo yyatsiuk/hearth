@@ -19,7 +19,7 @@ from hearth.egress.bridge_http import (
     respond,
 )
 from hearth.egress.dispatch import DISPATCH_HEADER, BeforeOrigin, OriginDispatch
-from hearth.egress.errors import EgressUnavailable
+from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal
 from hearth.egress.selection import resolve_route, resolve_target
 from hearth.egress.tunnel import DownstreamClosed, open_tunnel, relay
 from hearth.policy import PolicyGate, normalize_url
@@ -43,6 +43,11 @@ class ProxyBridge:
         self._closed = False
         self._dispatches: dict[str, OriginDispatch] = {}
         self._forwarded: set[tuple[str, str]] = set()
+        self._refusals: dict[str, OriginRefused] = {}
+
+    def refusal(self, url: str) -> OriginRefused | None:
+        self.check()
+        return self._refusals.get(self._origin(url))
 
     @contextmanager
     def dispatch(self, url: str, callback: BeforeOrigin) -> Iterator[tuple[str, OriginDispatch]]:
@@ -164,6 +169,7 @@ class ProxyBridge:
         started = time.monotonic()
         phase = "request_headers"
         host = ""
+        origin = ""
         try:
             async with asyncio.timeout(15):
                 head = await read_head(reader)
@@ -172,6 +178,7 @@ class ProxyBridge:
                     await respond(writer, 407)
                     return
                 request = parse_request(head)
+                origin = self._origin(request.url)
                 phase = "target_admission"
                 host = urlsplit(request.url).hostname or ""
                 await self.validate(request.url)
@@ -212,7 +219,14 @@ class ProxyBridge:
             asyncio.IncompleteReadError,
             asyncio.LimitOverrunError,
         ) as error:
-            if authenticated:
+            refusal = (
+                origin_refusal(error)
+                if route_name == "direct" and phase in {"open_tunnel", "forward"}
+                else None
+            )
+            if refusal:
+                self._refusals[origin] = refusal
+            elif authenticated:
                 failure = (
                     error if isinstance(error, EgressUnavailable) else EgressUnavailable(route_name)
                 )

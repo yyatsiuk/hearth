@@ -133,13 +133,15 @@ class BrowserRecovery:
             return recovered
         # Retain the original, meaningful wall verdict; retain only bounded diagnostics.
         return RecoveryRead(
-            _noted(document, "browser_recovery_failed").model_copy(
-                update={
-                    "meta": {**document.meta, **candidate.meta},
-                }
-            ),
+            with_failed_recovery(document, candidate.meta),
             retained_original=True,
         )
+
+
+def with_failed_recovery(document: Document, meta: dict[str, str]) -> Document:
+    return _noted(document, "browser_recovery_failed").model_copy(
+        update={"meta": {**document.meta, **meta}}
+    )
 
 
 def _noted(document: Document, warning: str) -> Document:
