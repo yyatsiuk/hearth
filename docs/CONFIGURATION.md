@@ -262,6 +262,11 @@ fingerprint and new; a process started before it ignores it.
 
 ## Output files
 
+The text reply's content budget comes from `[output] default_max_chars` unless
+the call supplies its own limit. Titles and other header fields have separate
+display caps. Large JSON and XML previews use the content budget for the shape
+or requested fields. Raw paging and saved files retain access to the source.
+
 `scrape` and `outline` return at most `default_max_chars` characters per call. A truncated
 result says so at the top and bottom and gives the next `offset`. Follow the returned
 offset: it can be earlier than the requested budget, to keep paragraphs and lines whole.

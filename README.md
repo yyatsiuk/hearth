@@ -226,6 +226,10 @@ hearth doctor
 [docs/USAGE.md](docs/USAGE.md) has every command with examples. `hearth --help` and
 `hearth <command> --help` list every option.
 
+`scrape --query` keeps numeric labels with their values and can select JSON or XML
+fields by path, name, value, pattern or date. Large data replies open with their
+shape. Use `--offset 0` for raw paging or `-o` for the full document.
+
 ## How well it works
 
 Every number below has a date, and the commands and files to reproduce it are in this

@@ -18,6 +18,13 @@ def _line(value: str) -> str:
     return " ".join(value.split())
 
 
+def _bounded(value: str, limit: int = 1200) -> str:
+    suffix = "… (truncated)"
+    if len(value) <= limit:
+        return value
+    return value[: limit - len(suffix)].rstrip() + suffix
+
+
 def _delimiters(label: str, token: str | None = None) -> tuple[str, str]:
     token = token or secrets.token_hex(16)
     return (
@@ -91,7 +98,7 @@ def _copy_fields(meta: dict[str, str]) -> dict[str, object]:
 
 def _ocr_pages(meta: dict[str, str]) -> str:
     count = meta.get("pdf_ocr_pages", "")
-    if not count.isdecimal():
+    if not count.isdecimal() or len(count) > 12:
         return "Some pages"
     return "1 page" if count == "1" else f"{int(count):,} pages"
 
@@ -105,7 +112,8 @@ def _note_fields(doc: Document) -> dict[str, object]:
         **_copy_fields(meta),
     }
     if "pdf_partial" not in doc.diagnostics.warnings or not all(
-        meta.get(key, "").isdecimal() for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
+        0 < len(meta.get(key, "")) <= 12 and meta[key].isdecimal()
+        for key in ("pdf_pages", "pdf_first_page", "pdf_last_page")
     ):
         return fields | {"first": 0, "last": 0, "total": 0, "why": "."}
     first, last, total = (
@@ -143,7 +151,7 @@ def _head(doc: Document, query: str | None = None) -> list[str]:
     lines = [f"Cached · {cache_age(doc)} old"] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
     if doc.title:
-        lines.append(f"Title: {_line(doc.title)}")
+        lines.append(f"Title: {_bounded(_line(doc.title), 320)}")
     if doc.ok and (instead := doc.meta.get("read_instead")):
         lines.append(f"Read instead: {_line(instead)}")
     elif doc.ok and doc.tier == "fallback":
@@ -160,7 +168,7 @@ def _head(doc: Document, query: str | None = None) -> list[str]:
         route += "; also " + ", ".join(_line(name) for name in routes)
     lines.append(route)
     if not doc.ok:
-        return [*lines, *_failure(doc)]
+        return [_bounded(line) for line in (*lines, *_failure(doc))]
     fetched = doc.fetched_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     # An adapter read is the site's own API; "adapter via adapter" told the reader nothing.
     kind = "site API" if doc.content_type == "adapter" else doc.content_type
@@ -186,7 +194,7 @@ def _head(doc: Document, query: str | None = None) -> list[str]:
         lines.extend(_warning_notes(doc))
     if "archived_copy" in doc.diagnostics.warnings and (command := doc.meta.get("live_unlock")):
         lines.append(f"To read the live page, ask the user to run `{_line(command)}`.")
-    return lines
+    return [_bounded(line) for line in lines]
 
 
 def render_header(doc: Document) -> str:
@@ -202,7 +210,7 @@ def render_outline_document(doc: Document, section: str | None = None) -> str:
     try:
         return "\n".join([*lines, "", render_outline(doc, sections(doc.markdown), section)])
     except ValueError as exc:
-        return "\n".join([*lines, f"Section: {_line(str(exc))}"])
+        return "\n".join([*lines, _bounded(f"Section: {_line(str(exc))}")])
 
 
 def render_document(
@@ -232,12 +240,35 @@ def render_document(
                     if part.start <= s.start < part.end
                 }
         except ValueError as exc:
-            return "\n".join([*lines, f"Section: {_line(str(exc))}"])
-        lines.append(_line(where))
+            return "\n".join([*lines, _bounded(f"Section: {_line(str(exc))}")])
+        lines.append(_bounded(_line(where)))
     if saved_path:
         # save_section wrote exactly this text, so its length is the size on disk.
         size = f"{len(doc.markdown):,} characters"
-        return "\n".join([*lines, f"Saved: {_line(saved_path)} ({size})"])
+        return "\n".join([*lines, _bounded(f"Saved: {_line(saved_path)} ({size})")])
+    embedded_xml = (
+        query is not None
+        and doc.content_type == "text"
+        and (doc.markdown.lstrip().startswith("<?xml") or "\n<XML>" in doc.markdown)
+    )
+    if section is None and offset is None and (doc.content_type in {"json", "xml"} or embedded_xml):
+        from hearth.data_output import render_data  # noqa: PLC0415 - typed reads only
+
+        structured = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at)
+        if structured:
+            label, body = structured
+            opening, closing = _delimiters("page content")
+            return "\n".join(
+                (
+                    *lines,
+                    label,
+                    "",
+                    opening,
+                    body,
+                    closing,
+                    "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page.",
+                )
+            )
     if query is not None:
         return "\n".join([*lines, *_passage_lines(doc, query, max_chars, seen, names)])
     return "\n".join([*lines, *_sequential(doc.markdown, max_chars, offset or 0)])
@@ -331,7 +362,13 @@ def aggregate_document(
     try:
         return render_document(doc, max_chars, query=query, seen=seen)
     except ValueError as exc:
-        return f"URL: {_line(doc.url)}\nStatus: {doc.status}\nContent omitted: {_line(str(exc))}"
+        return "\n".join(
+            (
+                _bounded(f"URL: {_line(doc.url)}"),
+                f"Status: {doc.status}",
+                _bounded(f"Content omitted: {_line(str(exc))}"),
+            )
+        )
 
 
 def render_batch(
@@ -365,7 +402,7 @@ def _passage_lines(
         else ""
     )
     lines = [
-        f"Passages for {json.dumps(_line(query), ensure_ascii=False)} · "
+        f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
         f"showing {excerpt.shown_words:,} of {excerpt.total_words:,} words{scope}."
     ]
     if not excerpt.matched:
@@ -377,10 +414,10 @@ def _passage_lines(
     opening, closing = _delimiters("page content")
     lines.extend(("", opening, excerpt.text, closing))
     if chosen.earlier:
-        lines.append("Repeated passages already shown in: " + ", ".join(chosen.earlier))
+        lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more:
         selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
-        lines.append("More matching sections: " + selectors + ".")
+        lines.append(_bounded("More matching sections: " + selectors + "."))
     omitted = [
         f"{count:,} {label}{'s' if count != 1 else ''} omitted."
         for count, label in (

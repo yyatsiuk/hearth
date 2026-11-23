@@ -5,7 +5,7 @@ import sys
 
 
 def loaded(module: str, *unneeded: str) -> set[str]:
-    watch = ("playwright", "hearth.engine.router", *unneeded)
+    watch = ("playwright", "hearth.engine.router", "hearth.engine.snapshot", *unneeded)
     code = (
         f"import {module}, sys; print(','.join(sorted(m for m in {watch!r} if m in sys.modules)))"
     )
