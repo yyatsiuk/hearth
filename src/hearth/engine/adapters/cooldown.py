@@ -53,8 +53,30 @@ class EndpointCooldown:
         self._clock, self._wall = clock, wall
         self._cooling: dict[str, _Cooling] = {}
         self._timeouts: dict[str, int] = {}
+        self._research_locks: dict[str, asyncio.Lock] = {}
+        self._research_next: dict[str, float] = {}
         self._alerts = asyncio.Lock()
         self._next_alert_poll = 0.0
+
+    @asynccontextmanager
+    async def paced_endpoint(self, url: str) -> AsyncIterator[None]:
+        # These limits apply to the API paths. Metadata lookups do not download patent XML.
+        parts = urlsplit(url)
+        if parts.netloc == "export.arxiv.org" and parts.path == "/api/query":
+            delay = 3.0
+        elif parts.netloc == "data.epo.org" and parts.path.startswith("/publication-server/rest/"):
+            delay = 9.0
+        else:
+            yield
+            return
+        host = parts.netloc
+        async with self._research_locks.setdefault(host, asyncio.Lock()):
+            if (wait := self._research_next.get(host, 0.0) - self._clock()) > 0:
+                await asyncio.sleep(wait)
+            try:
+                yield
+            finally:
+                self._research_next[host] = self._clock() + delay
 
     @asynccontextmanager
     async def nws_alert_poll(self, deadline: float) -> AsyncIterator[bool]:

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
-from hearth.engine.adapters.official_queries import company_query, studies
+from hearth.engine.adapters import ownership, patents, research_urls
+from hearth.engine.adapters.official_queries import Record, company_query, studies
+
+__all__ = ["Record", "target", "vehicle_record"]
 
 UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
@@ -14,13 +16,6 @@ CPSC = "https://www.saferproducts.gov/RestWebServices/Recall?"
 NHTSA = "https://api.nhtsa.gov/recalls/recallsByVehicle?"
 SEC = "https://data.sec.gov/"
 NWS = "https://api.weather.gov"
-
-
-@dataclass(frozen=True, slots=True)
-class Record:
-    kind: str
-    key: str
-    endpoint: str
 
 
 def _weather(path: str, q: dict[str, str]) -> Record | None:
@@ -235,7 +230,7 @@ def _medical(host: str, path: str, q: dict[str, str], url: str) -> Record | None
     return None
 
 
-def _sec(host: str, path: str, q: dict[str, str], url: str) -> Record | None:
+def _sec(host: str, path: str, q: dict[str, str], url: str) -> Record | None:  # noqa: PLR0911
     if (
         host == "www.sec.gov"
         and not q
@@ -249,6 +244,10 @@ def _sec(host: str, path: str, q: dict[str, str], url: str) -> Record | None:
     ):
         key = m[1].zfill(10)
         return Record("filing_index", key, f"{SEC}api/xbrl/companyfacts/CIK{key}.json")
+    if host == "www.sec.gov" and not q and (filing := ownership.direct_record(path)):
+        return filing
+    if host == "www.sec.gov" and (record := ownership.search(path, q)):
+        return record
     if host == "www.sec.gov" and (name := company_query(path, q)):
         if re.fullmatch(r"\d{1,10}", name):
             key = name.zfill(10)
@@ -350,6 +349,8 @@ def _register(host: str, path: str, q: dict[str, str], url: str) -> Record | Non
 
 
 _MATCHERS = {
+    **research_urls.MATCHERS,
+    "data.epo.org": patents.target,
     "www.nhtsa.gov": _road,
     "nhtsa.gov": _road,
     "api.nhtsa.gov": _road,

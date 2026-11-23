@@ -3,7 +3,22 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from urllib.parse import urlencode
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    kind: str
+    key: str
+    endpoint: str
+
+
+@dataclass(frozen=True)
+class Summary:
+    title: str
+    fields: tuple[str, ...]
+    outline: tuple[str, ...]
 
 
 def studies(path: str, query: dict[str, str]) -> str | None:

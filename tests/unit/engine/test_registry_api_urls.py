@@ -73,6 +73,9 @@ async def test_a_pypi_document_larger_than_the_page_cap_is_still_read() -> None:
     assert len(body) > 5 * 1024 * 1024
 
     async def transport(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "pypistats.org":
+            assert request.url.path == "/api/packages/bigpkg/recent"
+            return httpx.Response(404)
         assert request.url.path == "/pypi/bigpkg/json"
         return httpx.Response(200, content=body, headers={"content-type": "application/json"})
 
