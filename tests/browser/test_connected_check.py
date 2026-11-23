@@ -168,7 +168,8 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
                 assert seen.count(True) == 1 and seen[-1] is True and not any(seen[:-1]), seen
                 # The profile is shown the check too: the public result stands, nothing pressed.
                 met = await cli_read(shop + "/products/always-check", connected=False)
-                assert met.status == "blocked" and MET_CHECK in met.diagnostics.warnings
+                assert met.status == "blocked", met.model_dump()
+                assert MET_CHECK in met.diagnostics.warnings, met.model_dump()
                 assert "/visitor/challenge" not in {path for path, _ in Shop.log}
                 # The per-origin hourly ceiling of the mode applies to these reads.
                 third = await cli_read(shop + "/products/shade", connected=False)

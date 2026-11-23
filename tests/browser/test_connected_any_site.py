@@ -13,6 +13,7 @@ from tests.browser.test_connected_read import Handler, browser_driver, cli_read,
 from tests.browser.test_connected_read import signed_in_site as signed_in_site  # noqa: PLC0414
 from tests.support.connected_update import stop_fixture_daemon
 
+from hearth.connected_browser.after_check import MET_CHECK
 from hearth.connected_browser.install import install
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
@@ -90,7 +91,7 @@ async def test_ordinary_account_pages_in_fresh_any_site_profile(
     profile: Path, signed_in_site: str
 ) -> None:
     config = paths().home / "config.toml"
-    config.write_text(MODE + 'also_protect = ["localhost"]\ntotal_per_hour = 3\n')
+    config.write_text(MODE + 'also_protect = ["localhost"]\ntotal_per_hour = 4\n')
     extension = install(paths(), profile)
     try:
         await ensure_running()
@@ -114,8 +115,13 @@ async def test_ordinary_account_pages_in_fresh_any_site_profile(
                     assert "Session-only sentence" in result.markdown
                 assert "MUST_NOT_LEAK" not in result.model_dump_json()
             assert "/preview profile" in Handler.hits and "/subscription profile" in Handler.hits
+            # A plain 403 of the public reader is tried once through the profile, which is
+            # refused too: the public result stands and no pass is asked for.
             document = await cli_read(signed_in_site + "/refused", connected=False)
-            assert document.http_status == 403 and "/refused profile" not in Handler.hits
+            assert document.http_status == 403 and document.status == "blocked"
+            assert Handler.hits.count("/refused profile") == 1
+            assert MET_CHECK in document.diagnostics.warnings
+            assert document.block and "pass it" not in document.block.suggestion
             limited = await cli_read(signed_in_site + "/email-login", connected=False)
             assert not limited.ok and any("total_limit" in w for w in limited.diagnostics.warnings)
             # An explicit read still works after the automatic budget has been spent.
