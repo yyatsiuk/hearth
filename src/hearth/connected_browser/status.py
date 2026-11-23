@@ -71,25 +71,30 @@ def keepalive_detail(settings: Settings, state: dict[str, object], stage: str) -
 
 def _disconnected_detail(settings: Settings) -> str:
     directory = stage_path(paths())
+    mode = "Any-site mode" if settings.connected_any_site.enabled else "Keepalive"
     instance = presence.chrome_instance(directory)
     if instance == "":
-        return "Keepalive is on. Chrome is not running for the registered browser. Start Chrome."
+        return f"{mode} is on. Chrome is not running for the registered browser. Start Chrome."
     observed = presence.observation(directory, instance)
     if observed == "paused" or lease.cli_paused():
-        return "Keepalive paused. The owner disconnected. " + CONNECT
+        return f"{mode} paused. The owner disconnected. " + CONNECT
     if (directory / "before-keepalive").is_file():
-        return OLD_BUILD
+        return (
+            "Any-site mode needs the staged extension update. Restart Chrome once."
+            if settings.connected_any_site.enabled
+            else OLD_BUILD
+        )
     if observed == "install_startup" and not (
         settings.connected_startup.enabled or settings.connected_any_site.enabled
     ):
         return "Keepalive needs startup opt-in. " + OPT_IN
     if observed:
         return (
-            "Keepalive is on. Waiting for the extension to reconnect. "
+            f"{mode} is on. Waiting for the extension to reconnect. "
             "If it is disabled, enable Hearth in chrome://extensions."
         )
     return (
-        "Keepalive is on. The extension has not checked in. "
+        f"{mode} is on. The extension has not checked in. "
         f"In chrome://extensions, enable Hearth or load {directory / 'extension'}."
     )
 
