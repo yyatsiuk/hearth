@@ -13,6 +13,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,7 +24,7 @@ from urllib.parse import urlsplit
 import pytest
 from mcp.types import CallToolResult
 from tests.browser.test_connected_any_site import wait_broad
-from tests.browser.test_connected_read import browser_driver, cli_read, wait_connected
+from tests.browser.test_connected_read import Driver, browser_driver, cli_read, wait_connected
 from tests.support.connected_update import stop_fixture_daemon
 from tests.support.shop_page import FORM, PROMPT
 
@@ -49,12 +50,14 @@ CHECK = "<title>Fixture shop</title><main>" + PROMPT + FORM + "</main>"
 class Shop(BaseHTTPRequestHandler):
     # (path, carried the cookie) for every request, in arrival order.
     log: ClassVar[list[tuple[str, bool]]] = []
+    settle_hits: ClassVar[list[float]] = []
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         cookie = COOKIE in self.headers.get("Cookie", "")
         self.log.append((path, cookie))
         headers = {"Content-Type": "text/html"}
+        status = 200
         if path == "/seed":
             headers["Set-Cookie"] = COOKIE + "; HttpOnly; SameSite=Lax; Path=/"
             body = "<title>Fixture session</title>Ready"
@@ -63,9 +66,23 @@ class Shop(BaseHTTPRequestHandler):
             body = PRODUCT if cookie else CHECK
         elif path == "/products/always-check":
             body = CHECK
+        elif path == "/products/settles":
+            if cookie:
+                self.settle_hits.append(time.monotonic())
+            if "fixture_reloaded=1" in self.headers.get("Cookie", ""):
+                body = PRODUCT
+            else:
+                status = 403
+                headers.update({"cf-mitigated": "challenge", "Cache-Control": "no-store"})
+                body = "<title>Just a moment...</title><main>Checking your browser</main>"
+                if cookie:  # Only the connected fixture profile is offered this page's reload.
+                    body += """<script>setTimeout(() => {
+                      document.cookie = 'fixture_reloaded=1; SameSite=Lax; Path=/';
+                      location.reload();
+                    }, 3000);</script>"""
         else:
             body = "<title>Fixture</title><main>Fixture page</main>"
-        self.send_response(200)
+        self.send_response(status)
         for name, value in headers.items():
             self.send_header(name, value)
         self.end_headers()
@@ -79,6 +96,7 @@ class Shop(BaseHTTPRequestHandler):
 @pytest.fixture
 def shop() -> Iterator[str]:
     Shop.log = []
+    Shop.settle_hits = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Shop)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -151,7 +169,7 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
         profile.mkdir(mode=0o700)
         (root / "hearth").mkdir(mode=0o700)
         (root / "hearth" / "config.toml").write_text(
-            "[connected_any_site]\nenabled = true\nper_origin_per_hour = 2\n"
+            "[connected_any_site]\nenabled = true\nper_origin_per_hour = 3\n"
         )
         extension = install(paths(), profile)
         await ensure_running()
@@ -166,18 +184,39 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
                 assert READ in result.diagnostics.warnings and "weighted base" in result.markdown
                 seen = requests("/products/lamp")
                 assert seen.count(True) == 1 and seen[-1] is True and not any(seen[:-1]), seen
+                await _check_reloads_in_one_inactive_tab(driver, shop)
                 # The profile is shown the check too: the public result stands, nothing pressed.
                 met = await cli_read(shop + "/products/always-check", connected=False)
                 assert met.status == "blocked", met.model_dump()
                 assert MET_CHECK in met.diagnostics.warnings, met.model_dump()
                 assert "/visitor/challenge" not in {path for path, _ in Shop.log}
                 # The per-origin hourly ceiling of the mode applies to these reads.
-                third = await cli_read(shop + "/products/shade", connected=False)
-                assert third.status == "blocked" and CEILING in third.diagnostics.warnings
+                limited = await cli_read(shop + "/products/shade", connected=False)
+                assert limited.status == "blocked" and CEILING in limited.diagnostics.warnings
                 assert not any(requests("/products/shade"))
                 assert await driver.command("tabs") == tabs
         finally:
             await stop_fixture_daemon()
+
+
+async def _check_reloads_in_one_inactive_tab(driver: Driver, shop: str) -> None:
+    await driver.command("watchTabs")
+    start = time.monotonic()
+    settled = await cli_read(shop + "/products/settles", connected=False)
+    seen = requests("/products/settles")
+    events = await driver.command("tabEvents")
+    print(
+        f"Inactive check: {settled.status}, {settled.tier}, {time.monotonic() - start:.2f}s, "
+        f"requests with fixture session: {seen}, Chrome tab events: {events}",
+        flush=True,
+    )
+    assert len(events["created"]) == 1
+    assert not events["created"][0]["active"] and not events["activated"]
+    assert settled.ok and settled.tier == "connected_browser", settled.model_dump()
+    assert READ in settled.diagnostics.warnings and "weighted base" in settled.markdown
+    assert settled.http_status == 200 and seen.count(True) == 2
+    first, reloaded = Shop.settle_hits
+    print(f"Fixture server saw a second request after {reloaded - first:.2f}s.", flush=True)
 
 
 async def _not_connected(shop: str) -> None:

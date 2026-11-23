@@ -26,6 +26,8 @@ from hearth.connected_browser.protocol import (
     Authorize,
     BuildReport,
     Capture,
+    CaptureCandidate,
+    CaptureReady,
     Event,
     Failure,
     Hello,
@@ -36,6 +38,7 @@ from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser import _finish_cleanup
+from hearth.engine.checks import PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
 
@@ -44,12 +47,20 @@ logger = logging.getLogger(__name__)
 After = Literal["login", "check"]
 
 
+@dataclass(frozen=True)
+class _Reviewed:
+    final_url: str
+    document: Document
+
+
 @dataclass
 class _Read:
     id: str
     url: str
-    result: asyncio.Future[Capture | Failure]
+    result: asyncio.Future[Capture | Failure | _Reviewed]
     current_url: str
+    options: ScrapeOptions
+    reviewed: _Reviewed | None = None
     lease: AsyncExitStack = field(default_factory=AsyncExitStack)
     used: set[str] = field(default_factory=set)
     invalidated: bool = False
@@ -330,8 +341,28 @@ class ConnectedBrowser:
         elif self._read and self._read.id == event.id:
             if isinstance(event, Authorize):
                 await self._authorize(event, self._read)
+            elif isinstance(event, CaptureCandidate):
+                await self._review_capture(self._read, event.capture)
+            elif isinstance(event, CaptureReady):
+                if self._read.reviewed and not self._read.result.done():
+                    self._read.result.set_result(self._read.reviewed)
             else:
                 self._finish(event)
+
+    async def _review_capture(self, read: _Read, capture: Capture) -> None:
+        if read.result.done():
+            return
+        try:
+            document = await self._document(read, capture, read.options)
+        except (ValueError, TypeError, KeyError, IndexError, RecursionError):
+            self._finish(Failure(id=read.id, reason="capture_failed"))
+            return
+        if self._read is not read or read.result.done():
+            return
+        read.reviewed = _Reviewed(capture.final_url, document)
+        block = document.block
+        wait = document.status == "blocked" and block is not None and block.kind in PASSABLE_KINDS
+        self._send({"type": "capture_review", "id": read.id, "wait": wait})
 
     def invalid_event(self) -> None:
         if self._read:
@@ -459,6 +490,7 @@ class ConnectedBrowser:
             url,
             asyncio.get_running_loop().create_future(),
             url,
+            options,
             automatic=automatic,
             any_site=self._any_site(),
             after=after,
@@ -502,6 +534,9 @@ class ConnectedBrowser:
             result = await read.result
             if isinstance(result, Failure):
                 return self._failure_document(read, result)
+            if isinstance(result, _Reviewed):
+                # Only release the reviewed document after the tab has closed.
+                return await self._capture_refusal(read, result.final_url) or result.document
             return await self._document(read, result, options)
         finally:
             self._send({"type": "cancel", "id": read.id})
@@ -556,22 +591,25 @@ class ConnectedBrowser:
             product_page=product,
             listing=listing,
         )
-        # Extraction runs off-loop. A disconnect or grant removal can happen meanwhile.
+        return await self._capture_refusal(read, capture.final_url) or document
+
+    async def _capture_refusal(self, read: _Read, final_url: str) -> Document | None:
+        # Extraction and tab cleanup can overlap a disconnect or grant removal.
         if (
             self._read is not read
             or read.invalidated
-            or not all(self._permitted_origin(read, url) for url in (read.url, capture.final_url))
+            or not all(self._permitted_origin(read, url) for url in (read.url, final_url))
         ):
             return _failure(read.url, "Site grant was removed during extraction", "blocked")
-        for url in (read.url, capture.final_url):
+        for url in (read.url, final_url):
             admission = await self.gate.allows_connected(url)
             if not admission.allowed or (read.automatic and not admission.retry_on_block):
                 return _failure(
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )
-        if read.invalidated or not self._permitted_origin(read, capture.final_url):
+        if read.invalidated or not self._permitted_origin(read, final_url):
             return _failure(read.url, "Connected permission changed during extraction", "blocked")
-        return document
+        return None
 
     async def close(self, *, transport_lost: bool = False) -> None:
         if not transport_lost:

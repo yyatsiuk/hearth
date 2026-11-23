@@ -135,8 +135,30 @@ class Failure(Message):
     ]
 
 
+class CaptureCandidate(Message):
+    type: Literal["capture_candidate"]
+    capture: Capture
+
+    @property
+    def id(self) -> str:
+        return self.capture.id
+
+
+class CaptureReady(Message):
+    type: Literal["capture_ready"]
+    id: str = Field(min_length=1, max_length=64)
+
+
 Event = Annotated[
-    Hello | Profile | SiteAccess | BuildReport | Authorize | Capture | Failure,
+    Hello
+    | Profile
+    | SiteAccess
+    | BuildReport
+    | Authorize
+    | Capture
+    | Failure
+    | CaptureCandidate
+    | CaptureReady,
     Field(discriminator="type"),
 ]
 EVENT = TypeAdapter(Event)
