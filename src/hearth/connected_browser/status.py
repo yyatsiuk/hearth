@@ -4,8 +4,8 @@ import logging
 import sqlite3
 
 from hearth.config import Settings
-from hearth.connected_browser import quota
-from hearth.connected_browser.install import installation_state, stage_path
+from hearth.connected_browser import lease, presence, quota
+from hearth.connected_browser.install import installation_state, predates_keepalive, stage_path
 from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.updates import UNCONFIRMED, unconfirmed
 from hearth.daemon.paths import paths
@@ -36,6 +36,55 @@ def configured_origins(settings: Settings) -> tuple[str, ...]:
                 *(rule.origin for rule in settings.connected_limits),
             }
         )
+    )
+
+
+KEPT = "Kept connected by [connected_keepalive] while Chrome runs."
+OPT_IN = "Enable Connect when Chrome starts in the Hearth popup."
+OLD_BUILD = (
+    "The previous extension build predates keepalive. "
+    "Restart Chrome once to load the staged update."
+)
+
+
+def keepalive_detail(settings: Settings, state: dict[str, object], stage: str) -> str:
+    if not settings.connected_keepalive.enabled:
+        return ""
+    if state.get("kept"):
+        return KEPT
+    if stage != "staged":
+        return "Keepalive needs the browser bridge. " + INSTALL
+    if predates_keepalive(stage_path(paths()) / "extension" / "manifest.json"):
+        return "The installed extension predates keepalive. " + INSTALL
+    if state["connected"]:
+        return (
+            "Keepalive needs startup opt-in. " + OPT_IN
+            if state.get("profile_startup") is False
+            else "Waiting for the extension to confirm keepalive support and load the staged build."
+        )
+    return _disconnected_detail(settings)
+
+
+def _disconnected_detail(settings: Settings) -> str:
+    directory = stage_path(paths())
+    instance = presence.chrome_instance(directory)
+    if instance == "":
+        return "Keepalive is on. Chrome is not running for the registered browser. Start Chrome."
+    observed = presence.observation(directory, instance)
+    if observed == "paused" or lease.cli_paused():
+        return "Keepalive paused. The owner disconnected. " + CONNECT
+    if (directory / "before-keepalive").is_file():
+        return OLD_BUILD
+    if observed == "install_startup" and not settings.connected_startup.enabled:
+        return "Keepalive needs startup opt-in. " + OPT_IN
+    if observed:
+        return (
+            "Keepalive is on. Waiting for the extension to reconnect. "
+            "If it is disabled, enable Hearth in chrome://extensions."
+        )
+    return (
+        "Keepalive is on. The extension has not checked in. "
+        f"In chrome://extensions, enable Hearth or load {directory / 'extension'}."
     )
 
 
@@ -85,15 +134,17 @@ def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
                 "automatic_reads_left": remaining if origin in check or origin in login else 0,
             }
         )
+    keepalive = keepalive_detail(settings, state, stage)
     next_step = ""
     if not connected:
-        next_step = setup_step(stage)
+        next_step = "" if keepalive else setup_step(stage)
     elif not grants or (isinstance(grants, tuple) and set(origins).difference(grants)):
         next_step = ALLOW
     elif stage != "staged":
         next_step = INSTALL
     return state | {
         "installation": stage,
+        "keepalive_detail": keepalive,
         "update_notice": UNCONFIRMED if unconfirmed(stage_path(layout)) else "",
         "extension_loaded": True if connected else None,
         "sites": sites,
@@ -109,13 +160,19 @@ def render(state: object) -> str:
     extension = "loaded in Chrome" if state["extension_loaded"] else "load status unconfirmed"
     lines = [
         f"Browser bridge: {labels[state['installation']]}. Extension: {extension}.",
-        f"Profile: connected (idle deadline {state['idle_expires_at']})"
-        if connected
-        else "Profile: disconnected",
+        "Profile: connected"
+        if state.get("kept")
+        else (
+            f"Profile: connected (idle deadline {state['idle_expires_at']})"
+            if connected
+            else "Profile: disconnected"
+        ),
         "Read in progress: " + ("yes" if state["busy"] else "no"),
         "Granted origins: "
         + ((", ".join(state["origins"]) or "none") if connected else "unknown while disconnected"),
     ]
+    if state.get("keepalive_detail"):
+        lines.insert(2, state["keepalive_detail"])
     if not state["sites"]:
         lines.append("Automatic fallback sites: none")
     for site in state["sites"]:

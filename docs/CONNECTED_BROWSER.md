@@ -114,7 +114,7 @@ page and is never supplied by Hearth as a request parameter. Connected replies b
 the cache.
 
 A product rule grants no automatic reads by itself. The existing fallback lists and
-hourly allowance apply independently. The connection lapses after
+hourly allowance apply independently. By default the connection lapses after
 `[connected_session] idle_minutes` without an explicit connected read: 15 by default, up
 to 1440. Automatic attempts do not renew it. With the default an automatic fallback works
 for a quarter of an hour after connecting. A longer limit, for example
@@ -132,10 +132,23 @@ enabled = true
 
 If Chrome starts first, one opted-in native host waits for the installation's socket.
 It checks at intervals up to 15 seconds. The next use of Hearth starts the daemon.
-Once the socket appears, the extension makes at most five connection attempts.
+With keepalive off, the extension makes at most five startup attempts once the socket appears.
 **Disconnect** in the popup cancels the wait. An already connected profile resumes after a Hearth
 restart while its idle deadline is still in the future. Resuming keeps that deadline.
-After idle expiry, click **Connect** again.
+With keepalive off, click **Connect** after idle expiry.
+
+Set `[connected_keepalive] enabled = true` to keep a startup-opted-in profile connected
+whenever Chrome runs with Hearth loaded. Agents on this machine can then read the listed
+and granted sites as you at any time. Exact grants, path rules, the product and search
+catalog, and hourly caps on automatic reads still apply. The extension skips idle expiry
+and reconnects after a restart, sleep or update. **Disconnect** pauses this until you
+click **Connect** or start Chrome again. Removing a site grant stops access to that site
+immediately. Keepalive defaults to off.
+
+A disconnected extension checks the option through its native host so it can notice a
+later config edit. Failed checks back off to one every 12 minutes. While an opted-in
+host waits for the daemon, Chrome reuses that single waiting process. An owner pause
+stops these checks.
 
 ## What you will see
 
@@ -167,7 +180,7 @@ Cancel button. We measured two disposable windows against the same local fixture
 
 The site receives each visit as you. A shop can record it in your account's browsing
 history, update recommendations, or mark something as read. Hearth allows one connected
-read at a time. The connection lapses after the idle limit (15 minutes by default,
+read at a time. With keepalive off, the connection lapses after the idle limit (15 minutes by default,
 `[connected_session] idle_minutes`). Only an explicit connected read renews that timer. To stop now, click **Disconnect** in the extension or run
 `hearth browser disconnect`. To remove the connection permanently, run
 `hearth browser uninstall` and remove the extension from Chrome.
@@ -289,7 +302,7 @@ renew the connection's idle timer.
 To switch it off, remove the origin from `[connected_check_fallback] origins`. Setting
 `automatic_reads_per_hour = 0` stops every automatic read of that origin, after a login
 wall too. `hearth browser disconnect` or Disconnect in the extension stops all reads
-until you connect again; `--browser public` or MCP `browser="public"` keeps one call
+until you connect again or restart opted-in Chrome. `--browser public` or MCP `browser="public"` keeps one call
 public.
 
 ## Limit a connected site to product pages
@@ -351,16 +364,16 @@ preserves the count. An empty limits list is the installation default.
 Only one profile and one read can be connected to a daemon at a time. Use
 `hearth browser status` to inspect the connection, or `hearth browser disconnect` to stop
 it. Status shows the local bridge installation, whether the extension is connected, its
-idle deadline, current grants, both automatic fallback lists, the path rule and the
+idle deadline or keepalive state, current grants, both automatic fallback lists, the path rule and the
 reads remaining in the rolling hour. While disconnected, the extension popup is the
 source for its saved grants. Staged files alone cannot establish whether Chrome has
 loaded the extension. Polling does not extend the connection.
 If Hearth restarts, the extension reconnects automatically within the existing idle
-limit. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
+limit, or at any time with keepalive. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
 caller can request the page again. During an outage, **Disconnect** in the popup cancels
 the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
-idle expiry, click **Connect**. Either startup opt-in starts a fresh connection on
-the next Chrome startup or manual extension reload.
+idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
+connection when Chrome starts. An owner pause takes precedence over a keepalive reload.
 
 **Upgrade an existing installation.** Run `hearth browser install`. For a copy loaded
 before self-update support, **restart Chrome, or click the reload arrow** on the Hearth
@@ -368,11 +381,15 @@ card in `chrome://extensions`. Do this once. For the restart option, quit Chrome
 and reopen it. With `[connected_startup] enabled = true` or the profile checkbox selected,
 either action also connects. Otherwise click **Connect** once to start the session.
 
+A disconnected 1.1.0 extension cannot learn about keepalive until it talks to Hearth.
+After installing the update, click **Connect** once or fully restart Chrome once with
+startup enabled. Check `hearth browser status` for **Kept connected**.
+
 On later installs, a connected profile picks up a changed build without clicks. Hearth
 publishes its identity after staging all files. The daemon checks on native command
 polls (up to 15 seconds while idle), waits for the complete read including extraction,
 and reserves the connection for reload. Chrome reloads the extension and its manifest.
-The new worker resumes the same idle deadline and exact grants. Reinstalling identical
+The new worker resumes with the same exact grants and connection settings. Reinstalling identical
 assets leaves the worker running. If a reload leaves a different build running, the
 popup and `hearth browser status` show the mismatch. Hearth tries once for that build.
 If Chrome disables the extension, use the CLI status and the errors on its Chrome card.

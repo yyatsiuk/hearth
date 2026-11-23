@@ -203,7 +203,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
     await waitFor(() => popup.evaluate(`Array.from(document.querySelectorAll('#sites li')).some(row => row.firstChild.textContent === ${JSON.stringify(site.origin)})`), 'exact grant');
     return status();
   }
-  async function restart(interruptedGrant) {
+  async function restart(interruptedGrant, waitForAlarm = false) {
     const before = await tabs();
     const leftover = await popup.evaluate(`(async()=>{
       const tab=await chrome.tabs.create({url:'about:blank',active:false});
@@ -225,8 +225,14 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         // The worker died after Chrome granted access and before the exact site was saved.
         await popup.evaluate(`chrome.storage.local.set({origins: [], pendingOrigin: ${JSON.stringify(origin.origin)}})`);
       }
+      if (waitForAlarm) {
+        // Deliver the existing watchdog after termination. No popup message wakes the worker.
+        assert(await popup.evaluate("chrome.alarms.get('hearth-keepalive')"));
+        await popup.evaluate("chrome.alarms.create('hearth-keepalive', {when:Date.now()+2000})");
+      }
       await popup.send('ServiceWorker.stopWorker', {versionId: workerVersion.versionId});
       await waitFor(() => workerVersion?.runningStatus === 'stopped', 'worker to stop');
+      if (waitForAlarm) return true;
       const afterRestart = await status(); // wakes a new worker that reads storage.session
       assert.equal(afterRestart.connected, false);
       assert.deepEqual(await tabs(), before);
@@ -337,8 +343,16 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
         } finally { await closeTarget(settings); }
         return true;
       }
+      case 'alarm': {
+        // Deliver an existing production alarm early, including to a suspended worker.
+        const alarm = await popup.evaluate("chrome.alarms.get('hearth-keepalive')");
+        if (alarm && request.fire) {
+          await popup.evaluate("chrome.alarms.create('hearth-keepalive', {when:Date.now()+50})");
+        }
+        return alarm ? Math.round((alarm.scheduledTime - Date.now()) / 1000) : null;
+      }
       case 'state': return status();
-      case 'restart': return restart(request.interruptedGrant);
+      case 'restart': return restart(request.interruptedGrant, request.waitForAlarm);
       case 'close': return true;
       default: throw Error('Unknown fixture command');
     }

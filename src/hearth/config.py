@@ -278,6 +278,12 @@ class ConnectedStartupSettings(_Section):
     enabled: bool = Field(default=False, strict=True)
 
 
+class ConnectedKeepaliveSettings(_Section):
+    """Keep a startup-opted-in profile available between reads."""
+
+    enabled: bool = Field(default=False, strict=True)
+
+
 class ConnectedSessionSettings(_Section):
     """How long a connected profile stays connected without an explicit connected read.
 
@@ -461,6 +467,7 @@ class Settings(BaseSettings):
     connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
     connected_shops: tuple[ConnectedShop, ...] = Field(default=(), max_length=100)
     connected_startup: ConnectedStartupSettings = ConnectedStartupSettings()
+    connected_keepalive: ConnectedKeepaliveSettings = ConnectedKeepaliveSettings()
     connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
@@ -477,6 +484,11 @@ class Settings(BaseSettings):
     unlock: UnlockSettings = UnlockSettings()
     adapters: AdapterSettings = AdapterSettings()
     recovery: RecoverySettings = RecoverySettings()
+
+    def keepalive_for(self, profile_startup: bool) -> bool:
+        return self.connected_keepalive.enabled and (
+            profile_startup or self.connected_startup.enabled
+        )
 
     @property
     def connected_limits(self) -> tuple[SiteLimit, ...]:

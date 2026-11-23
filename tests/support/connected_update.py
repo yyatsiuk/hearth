@@ -181,6 +181,28 @@ async def exercise(
     await wait_connected(True)
     elapsed("config-only card reload connected again")
 
+    # Abrupt worker termination can skip its port-disconnect callback altogether.
+    config.write_text(
+        "[connected_startup]\nenabled = true\n[connected_keepalive]\nenabled = true\n"
+    )
+    await driver.command("openPopup")
+    async with asyncio.timeout(20):
+        while True:
+            if (await driver.command("state")).get("kept"):
+                break
+            await asyncio.sleep(0.1)
+    prior = await driver.command("worker")
+    await driver.command("restart", waitForAlarm=True)
+    async with ServiceClient() as client, asyncio.timeout(25):
+        while True:
+            state = await client.request("GET", "/v1/browser/status")
+            worker = await driver.command("worker")
+            if state["kept"] and worker and worker["epoch"] != prior["epoch"]:
+                break
+            await asyncio.sleep(0.1)
+        assert (await client.scrape(request.model_copy(update={"url": origin + "/frames"}))).ok
+    elapsed("alarm woke a terminated worker and restored a fixture read without a popup message")
+
 
 def legacy_package(directory: Path) -> Path:
     """A 1.0.0 unpacked registration with a real reader but no build reporting."""

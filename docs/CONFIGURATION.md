@@ -99,6 +99,9 @@ origins = []                 # exact origins read through the profile after a vi
 [connected_startup]
 enabled = false              # connect a loaded extension on Chrome startup or extension reload
 
+[connected_keepalive]
+enabled = false              # keep a startup-opted-in profile connected while Chrome runs
+
 [connected_session]
 idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
 
@@ -649,9 +652,18 @@ profile checkbox **Connect when Chrome starts** and the install-wide
 start or extension reload. Both default to off. For a pre-self-update extension, run
 `hearth browser install` and restart Chrome once to apply the setting. The native host reads the configuration
 from the home that staged it. An opted-in profile can wait for the daemon to start. Its
-session uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
+session normally uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
 a connected profile resumes automatically until its existing idle deadline, with either
 checkbox setting. Only an explicit connected read renews the deadline.
+
+Set `[connected_keepalive] enabled = true` to keep a startup-opted-in profile connected
+while Chrome runs with the extension loaded. Agents on this machine can read the listed
+and granted sites as you whenever Chrome runs. Path rules, the product and search catalog,
+and hourly caps on automatic reads still apply. Keepalive skips idle expiry and restores
+the connection automatically. **Disconnect** pauses it until your next **Connect** or
+Chrome start. Removing a site grant stops reads of that site immediately. Keepalive is
+off by default.
+
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
@@ -659,7 +671,7 @@ a matching path limit or product entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
 signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
-`[[connected_shops]]`, `[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
+`[[connected_shops]]`, `[connected_session]`, `[connected_keepalive]` and `[connected_startup]` are outside the policy fingerprint.
 Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
 Catalog search requires an explicit connected read and the catalog table. Amazon accepts

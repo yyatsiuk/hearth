@@ -4,11 +4,12 @@ import pytest
 
 from hearth import doctor
 from hearth.config import Settings
-from hearth.connected_browser import quota
-from hearth.connected_browser.install import install, installation_state
-from hearth.connected_browser.protocol import Hello
+from hearth.connected_browser import presence, quota
+from hearth.connected_browser.install import install, installation_state, stage_path
+from hearth.connected_browser.protocol import Hello, Profile
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
+from hearth.daemon.client import ServiceClient
 from hearth.daemon.paths import paths
 from hearth.models import ScrapeOptions
 from hearth.policy import PolicyGate
@@ -130,3 +131,60 @@ async def test_connected_without_a_grant_names_same_action_in_status_and_refused
     refused = await browser.scrape(SITE + "/page", ScrapeOptions())
     assert "click Allow" in state["next_step"] and "Add site" in state["next_step"]
     assert state["next_step"] in refused.error and SITE in refused.error
+
+
+def test_keepalive_status_uses_current_browser_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The suite's home sits under /tmp, a symlink on macOS, which the installer refuses.
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
+    settings = Settings(connected_keepalive={"enabled": True})
+    browser = ConnectedBrowser(PolicyGate(settings))
+    layout = paths()
+    chrome = tmp_path / "fixture"
+    chrome.mkdir(mode=0o700)
+    install(layout, chrome)
+
+    def line() -> str:
+        return render(details(settings, browser.status()))
+
+    assert "Chrome is not running" in line() and "Start Chrome" in line()
+    monkeypatch.setattr(presence, "chrome_instance", lambda stage: "fixture-instance")
+    assert "has not checked in" in line() and "enable Hearth" in line()
+    (stage_path(layout) / "before-keepalive").touch()
+    assert "predates keepalive" in line() and "Restart Chrome once" in line()
+    presence.record("install_startup")
+    assert "Enable Connect when Chrome starts" in line()
+    presence.record("paused")
+    assert "owner disconnected" in line()
+    monkeypatch.setattr(presence, "chrome_instance", lambda stage: "new-instance")
+    assert "owner disconnected" not in line()
+
+
+async def test_doctor_and_status_report_kept_profile_without_fallback_sites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The suite's home sits under /tmp, a symlink on macOS, which the installer refuses.
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
+    settings = Settings(connected_keepalive={"enabled": True})
+    browser = ConnectedBrowser(PolicyGate(settings))
+    chrome = tmp_path / "fixture"
+    chrome.mkdir(mode=0o700)
+    install(paths(), chrome)
+    session = browser.connect(Hello(version=1, connected=True), resumable=True)
+    await browser.event(session, Profile(type="profile", startup=True))
+    state = details(settings, browser.status())
+
+    async def enter(client: ServiceClient) -> ServiceClient:
+        return client
+
+    async def request(client: ServiceClient, method: str, route: str) -> dict[str, object]:
+        assert (method, route) == ("GET", "/v1/browser/status")
+        return state
+
+    monkeypatch.setattr(ServiceClient, "__aenter__", enter)
+    monkeypatch.setattr(ServiceClient, "request", request)
+    note = await doctor._connected_warning(settings, True)
+    assert note and note.passed and not note.warning
+    assert "Kept connected by [connected_keepalive]" in note.detail
+    assert note.detail in render(state) and state["idle_expires_at"] is None
