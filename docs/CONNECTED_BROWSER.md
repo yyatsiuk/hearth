@@ -32,8 +32,9 @@ page) and a plain HTTP 403 refusal of the public reader trigger the same single 
 before browser recovery. The public reader is a separate Chrome with an empty profile;
 your own Chrome, which carries the site's cookies, is often shown the page instead. That
 read may settle on another address of the same origin and never on another origin. If
-your Chrome is shown the check too, the public result stands and says so. Hearth presses
-and solves nothing. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
+your Chrome is shown a recognized check too, Hearth lets the same inactive tab wait
+for a page-initiated navigation or reload within the existing read deadline. If the
+check persists, the public result stands and says so. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below, and when they are used up the public ladder continues as
 before. Bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
@@ -42,7 +43,8 @@ visits can appear in your history.
 
 The [protected rules](../src/hearth/connected_browser/protected.toml) cover selected
 financial institutions and payments, mail and messaging, identity and cloud consoles,
-password managers, patient portals and tax services. They include the government hosts
+password managers, patient portals, tax services, private documents and storage,
+assistant chats, and employee and equity accounts. They include the government hosts
 where a person signs in to an account or files something (login.gov, my.uscis.gov, the
 IRS account hosts, GOV.UK accounts and others), the `.mil` and `.bank` namespaces and a
 patient-portal hostname label. Public government information sites are not protected:
@@ -354,7 +356,7 @@ warning, and is never cached. The public block is cached as before (`ttl_blocked
 minutes by default), so another scrape of the same URL within that time skips the public
 reader and goes straight to your profile. The read gets at least 12 seconds even when
 the public read used up the deadline; an explicit `timeout_s` still caps it. If your
-Chrome is shown the check or a sign-in page too, the public result is returned with
+Chrome still shows the check after the wait, or shows a sign-in page, the public result is returned with
 `connected_check_fallback_met_check` or `connected_check_fallback_met_login` and a next
 step: pass the check, or sign in, in your Chrome and retry once. A rate limit met in your
 Chrome is returned to the caller. If no profile is connected, the connection lapsed or
@@ -394,7 +396,7 @@ The entry limits an existing grant. The extension still needs that exact site gr
 and a connected profile. Automatic reads also require the origin in
 `login_fallback_origins` (after a login wall) or `[connected_check_fallback] origins`
 (after a visitor check). Without either, a public visitor check continues through the
-ordinary recovery ladder. If a connected read itself sees a recognized visitor check,
+ordinary recovery ladder. If a recognized visitor check persists in a connected tab,
 Hearth returns `blocked` with empty Markdown.
 
 With this entry, both explicit and automatic connected reads may open `/products` and
@@ -442,7 +444,9 @@ reads remaining in the rolling hour. While disconnected, the extension popup is 
 source for its saved grants. Staged files alone cannot establish whether Chrome has
 loaded the extension. Polling does not extend the connection.
 If Hearth restarts, the extension reconnects automatically within the existing idle
-limit, or at any time with keepalive. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
+limit, or at any time with keepalive. During a keepalive reconnect, one native host
+waits for a listener even if the stopped daemon left its socket file behind. No tab
+opens for a reconnect. An interrupted read fails, its tab closes and the
 caller can request the page again. During an outage, **Disconnect** in the popup cancels
 the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
 idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
@@ -560,7 +564,10 @@ least half a second apart. A loading shell or a pending data request gets two se
 to produce content. Images, fonts, media, pings, event streams and layout-only changes
 can continue during capture. Changing text gets up to 4.5 seconds, subject to the caller's
 deadline. Text that still changes at the cutoff or a recognized data request still in
-progress carries `connected_browser_incomplete`. A later timer can still add text after
+progress carries `connected_browser_incomplete`. If the detector recognizes a visitor
+check, the tab stays open within the overall capture budget. A new main-frame document
+goes through the same admission and settle checks. The page initiates any navigation.
+A later timer can still add text after
 a populated page has appeared stable. Blocked and inline frame
 nodes are excluded and marked `connected_browser_frames_omitted`; any actual foreign
 frame document refuses the entire capture.

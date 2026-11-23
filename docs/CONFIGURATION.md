@@ -666,7 +666,8 @@ requested page. A visitor check a person can pass, or a plain HTTP 403, is read 
 through the profile and stays on its origin; rate limits stay public and nothing is
 pressed or solved. The built-in domain and
 portal rules cover common financial, identity, mail, messaging, cloud, password and health
-sites and government account hosts. The list is incomplete. Add domains with `also_protect`, exempt
+sites, government account hosts, private workspaces, assistant chats and employee
+accounts. The list is incomplete. Add domains with `also_protect`, exempt
 exact hosts with `allow_protected`, or disable the built-ins with `protect_builtin = false`.
 Machine policy and literal path limits still apply. Content is delimited as untrusted.
 Product and search URLs use the shop catalog. Automatic reads default to 30 per origin
@@ -691,7 +692,8 @@ Set `[connected_keepalive] enabled = true` to keep a startup-opted-in profile co
 while Chrome runs with the extension loaded. Agents on this machine can read the listed
 and granted sites as you whenever Chrome runs. Path rules, the product and search catalog,
 and hourly caps on automatic reads still apply. Keepalive skips idle expiry and restores
-the connection automatically. **Disconnect** pauses it until your next **Connect** or
+the connection automatically. Its native host can wait for the daemon to listen again
+after a restart. **Disconnect** pauses it until your next **Connect** or
 Chrome start. Removing a site grant stops reads of that site immediately. Keepalive is
 off by default.
 
@@ -700,7 +702,9 @@ Signed-in reads bypass the page cache. Add an exact origin to
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
 a matching path limit or product entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
-signed-in read before browser recovery, an archived copy and paid recovery.
+signed-in read before browser recovery, an archived copy and paid recovery. If the
+connected tab meets a recognized check, it can wait within the read budget for the
+page to navigate or reload by itself.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
 `[[connected_shops]]`, `[connected_session]`, `[connected_keepalive]` and `[connected_startup]` are outside the policy fingerprint.
 Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native

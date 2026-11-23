@@ -1046,8 +1046,10 @@ deadline. The daemon advertises support in its existing session reply. Only then
 worker send its profile preference. The daemon checks both opt-ins on native polls and
 again when admitting a keepalive connection. A lost native port can reclaim its slot with
 its previous lease. A disconnected worker can discover a later config change through a
-Chrome alarm. Failed checks back off from 3 to 6 to 12 minutes. If opted in while the
-daemon is stopped, one native host waits for its socket. The popup records Disconnect in
+Chrome alarm. Failed launches back off from 3 to 6 to 12 minutes. One live keepalive
+host retries the Unix connection on a missing or refused listener, including a stale
+socket file, with delays from half a second up to five seconds. It stops on port closure
+or an admission response. The popup records Disconnect in
 profile-local storage so worker suspension and extension reload preserve it. Connect or
 Chrome startup releases the pause. A daemon without the keepalive endpoint refuses the
 automatic connection. The operator diagnostics use the registered Chrome process lock,
@@ -1063,7 +1065,12 @@ omitted before extraction; static form labels remain. The extension compares ren
 text in successive CDP snapshots 500 ms apart and sends the final sample through the
 native host. A heading-only shell or pending data gets a two-second grace. Layout-only
 changes and background media or beacon traffic do not extend it. A 4.5-second cap
-covers the three-second text-growth fixture plus a matching sample. A forced capture,
+covers the three-second text-growth fixture plus a matching sample. The daemon reviews
+the settled snapshot using its ordinary detector. On a recognized visitor check, the
+tab watches for a page-initiated main-frame navigation until the read's capture deadline.
+Each new document is admitted and settled normally. The extension confirms tab closure
+before the daemon releases the last reviewed result. Older workers still send their
+single capture after closure. A forced capture,
 outstanding recognized data, and omitted frames produce warnings. HTTP 429 or Retry-After stops
 document redirects. No click, form fill or arbitrary
 CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
