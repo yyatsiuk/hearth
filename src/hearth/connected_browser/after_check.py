@@ -5,7 +5,8 @@ there is often not shown to the person's own Chrome, which carries the site's co
 For an origin listed with a connected read limit or product rule, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
-In any-site mode the same holds for every unprotected origin, and for a plain HTTP 403.
+In any-site mode the same holds for every unprotected origin, and for a plain HTTP 403,
+an HTTP/2 stream the site ended and a page the public reader got only as a loading shell.
 """
 
 import asyncio
@@ -23,6 +24,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import setup_step
 from hearth.daemon.paths import paths
 from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.request_budget import current_budget, request_deadline
@@ -43,6 +45,29 @@ _READ_S = 12.0
 _MARGIN_S = 0.5
 
 
+def loading_shell(public: Document) -> bool:
+    """The public reader returned a page whose main content had not arrived."""
+    return public.ok and any(w.startswith(INCOMPLETE) for w in public.diagnostics.warnings)
+
+
+def _qualifies(public: Document, any_site: bool) -> bool:
+    """Whether the public result is one the owner's own browser may answer."""
+    block = public.block
+    if public.status == "blocked" and block is not None:
+        # Checks a person passes in a moment; not a rate limit or a gone page (and a bare
+        # 403 only in any-site mode).
+        return block.kind in (PASSABLE_KINDS | {"http_403"} if any_site else PASSABLE_KINDS)
+    if not any_site:
+        return False
+    if public.status == "error" and block is not None:
+        # A shop ended this reader's HTTP/2 stream on every product page and served the
+        # same pages to the owner's Chrome (2026-11-23).
+        return block.kind == "network" and "err_http2_protocol_error" in block.evidence.lower()
+    # An airline page gave the public reader 6 words of a loading shell and the owner's
+    # Chrome 1,681 words (2026-11-23).
+    return loading_shell(public)
+
+
 def listed_origin(
     url: str,
     options: ScrapeOptions,
@@ -52,19 +77,15 @@ def listed_origin(
 ) -> str:
     """The listed origin for a matching check, including one still missing its limit entry.
 
-    In any-site mode every unprotected origin counts as listed, and a plain HTTP 403 refusal
-    of the public reader qualifies as well. A rate limit never does: the site asked to wait.
+    In any-site mode every unprotected origin counts as listed, and three more public
+    results qualify: a plain HTTP 403, an HTTP/2 stream the site ended, and a page returned
+    as a loading shell. A rate limit never does: the site asked to wait.
     """
     mode = settings.connected_any_site
     listed = settings.connected_check_fallback.origins
-    kinds = PASSABLE_KINDS | {"http_403"} if mode.enabled else PASSABLE_KINDS
     if (
         not (listed or mode.enabled)
-        or public.status != "blocked"
-        or public.block is None
-        # Checks a person passes in a moment; not a rate limit or a gone page (and a bare
-        # 403 only in any-site mode).
-        or public.block.kind not in kinds
+        or not _qualifies(public, mode.enabled)
         or public.http_status == 429
         # By value: a failed recovery attempt leaves an empty `retry_after` on the result.
         or public.meta.get("retry_after")
@@ -157,7 +178,16 @@ class AfterCheck:
             # Keep the public result when the optional bridge fails. Never log request data.
             logger.info("Connected check fallback failed: %s", type(exc).__name__)
             return SignedIn(warning=UNAVAILABLE)
-        return _outcome(candidate)
+        outcome = _outcome(candidate)
+        if (
+            loading_shell(public)
+            and outcome.document is not None
+            and outcome.document.ok
+            and len(outcome.document.markdown.split()) <= len(public.markdown.split())
+        ):
+            # The owner's browser showed no more than the shell: the public reading stands.
+            return None
+        return outcome
 
 
 # Why the public result stands, by what the connected tab showed; each with the next step.
