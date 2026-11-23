@@ -24,6 +24,7 @@ from hearth.daemon.evidence import (
 )
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.early_reads import EarlyReadSet
+from hearth.evidence_official import with_companion
 from hearth.models import SearchResponse
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
@@ -112,6 +113,7 @@ async def _answer(
         response = await search.search(
             body.query, body.options, on_answer=agree if early.enabled else None
         )
+        response = with_companion(response, body.options)
         searched = loop.time()
         candidates = collapse(response.results)[:CANDIDATES]
         urls = tuple(result.url for result in candidates)

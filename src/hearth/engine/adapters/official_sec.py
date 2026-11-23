@@ -3,15 +3,41 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import date
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from hearth.engine.adapters.official_data import obj
 from hearth.engine.adapters.official_text import Summary
-from hearth.engine.adapters.official_urls import Record
+from hearth.engine.adapters.official_urls import SEC, Record
 
 
-def filings(record: Record, body: bytes) -> Summary:
+def issuer(record: Record, body: bytes) -> Record:
+    """Resolve exactly one CIK from the SEC's public issuer directory."""
+
+    def name(value: str) -> str:
+        return re.sub(
+            r"(?:,?\s+(?:incorporated|inc|corp(?:oration)?|ltd)\.?)$", "", value.strip().casefold()
+        )
+
+    matches = {
+        str(row["cik_str"]).zfill(10)
+        for row in obj(body).values()
+        if (
+            row["ticker"].casefold() == record.key.casefold()
+            or name(row["title"]) == name(record.key)
+        )
+    }
+    if len(matches) != 1:
+        raise ValueError("Issuer name or ticker does not identify one SEC filer")
+    key = matches.pop()
+    if not re.fullmatch(r"\d{10}", key):
+        raise ValueError("Invalid SEC CIK")
+    return replace(record, kind="sec", key=key, endpoint=f"{SEC}submissions/CIK{key}.json")
+
+
+def filings(record: Record, body: bytes, url: str = "") -> Summary:
     data = obj(body)
     if str(data["cik"]).zfill(10) != record.key:
         raise ValueError("No matching SEC filer")
@@ -25,6 +51,11 @@ def filings(record: Record, body: bytes) -> Summary:
             strict=True,
         )
     )
+    query = dict(parse_qsl(urlsplit(url).query))
+    if form := query.get("type"):
+        rows = [row for row in rows if row[0].startswith(form)]
+    if query.get("owner") == "exclude":
+        rows = [row for row in rows if row[0].split("/")[0] not in {"3", "4", "5"}]
     if not rows:
         raise ValueError("No SEC filings")
     featured = [
@@ -72,7 +103,7 @@ def _annual(row: dict[str, Any]) -> bool:
     )
 
 
-def facts(record: Record, body: bytes) -> Summary:
+def facts(record: Record, body: bytes, accession: str = "") -> Summary:
     data = obj(body)
     if str(data["cik"]).zfill(10) != record.key:
         raise ValueError("No matching SEC company facts")
@@ -82,7 +113,11 @@ def facts(record: Record, body: bytes) -> Summary:
             for unit, observations in fact["units"].items():
                 if not re.fullmatch("[A-Z]{3}", unit):
                     continue
-                rows = [r for r in observations if _annual(r)]
+                rows = [
+                    r
+                    for r in observations
+                    if _annual(r) and (not accession or r["accn"] == accession)
+                ]
                 if not rows:
                     continue
                 row = max(rows, key=lambda r: (r["end"], r["filed"]))
