@@ -1,16 +1,22 @@
 """KAYAK's completed public poll supplies dated segments and the fare behind each price link."""
 
+from __future__ import annotations
+
 import re
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import islice
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from hearth.availability.compare import fare_key
+from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, at
-from hearth.engine.snapshot import Node, text_content, walk
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 
 class Leg(BaseModel):

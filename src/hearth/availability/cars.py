@@ -1,15 +1,21 @@
 """Join one complete KAYAK rental quote to its result card, desk, provider and party capacity."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Mapping
 from decimal import Decimal
 from itertools import islice
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, at
-from hearth.engine.snapshot import Node, text_content, walk
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 _DATE_HOUR = r"\d{4}-\d\d-\d\d-(?:[01]?\d|2[0-3])h"
 _ROUTE = re.compile(rf"/cars/([A-Z]{{3}})(?:-a\d+)?/({_DATE_HOUR})/({_DATE_HOUR})(?:/SUV)?")

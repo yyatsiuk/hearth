@@ -1,15 +1,21 @@
 """Airbnb ListItem microdata and the rendered price inside that same listing card."""
 
+from __future__ import annotations
+
 import re
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
+from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, average
 from hearth.availability.query import Lookup, same_search
-from hearth.engine.snapshot import Node, text_content, walk
 from hearth.models import Document
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 
 class Rental(BaseModel):

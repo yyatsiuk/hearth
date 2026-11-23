@@ -1,14 +1,20 @@
 """Alaska's one-way low-fare grid. Only a complete requested interval has a minimum."""
 
+from __future__ import annotations
+
 import json
 import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urljoin, urlsplit
 
+from hearth.availability.dom import walk
 from hearth.availability.query import Lookup
-from hearth.engine.snapshot import Node, walk
 from hearth.models import Document
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 _DAY = re.compile(r"(?:Selected, )?(\w+), (\w+ \d{1,2}, \d{4})\. Fare: \$([\d,]+(?:\.\d{2})?)")
 

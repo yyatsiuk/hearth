@@ -1,14 +1,20 @@
 """Eurostar direct trains whose dated fare button and adult price record agree."""
 
+from __future__ import annotations
+
 import re
 from datetime import date
 from decimal import Decimal
 from itertools import islice
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, at
-from hearth.engine.snapshot import Node, text_content, walk
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 STATIONS = {"london": "7015400", "paris": "8727100"}
 

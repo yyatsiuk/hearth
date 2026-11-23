@@ -1,16 +1,22 @@
 """Read only the public fields of Booking's search result and its single quoted room."""
 
+from __future__ import annotations
+
 import json
 import re
 from datetime import date
 from decimal import Decimal
 from itertools import islice
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, ValidationError
 
+from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import at
-from hearth.engine.snapshot import Node, text_content, walk
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
 
 
 class Charges(BaseModel):
