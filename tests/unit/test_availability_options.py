@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from hearth import mcp_server
 from hearth.availability import Lookup, render_lookup
 from hearth.models import Document
+from tests.support.reply_service import installed_replies
 
 
 def lookup(**values: object) -> Lookup:
@@ -115,7 +116,10 @@ def test_source_filters_and_validation() -> None:
 
 
 @pytest.mark.parametrize("kind", ["train", "car"])
-async def test_unverified_sources_return_one_line_without_a_read(kind: str) -> None:
+async def test_unverified_sources_return_one_line_without_a_read(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    installed_replies(monkeypatch)
     result = await mcp_server.server.call_tool(
         "availability", {"kind": kind, "destination": "Paris", "start": "2027-02-12"}
     )

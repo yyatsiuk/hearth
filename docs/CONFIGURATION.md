@@ -260,6 +260,11 @@ environment; the argument wins over both. An MCP server reads the setting when i
 starts, so a change applies to sessions started afterwards. The section is outside the policy
 fingerprint and new; a process started before it ignores it.
 
+The installed daemon supplies tool definitions and rendered replies. An open MCP session
+that uses this forwarding protocol gets new rendering on its next call after an update.
+Tool arguments, descriptions and names refresh when the host lists tools again. A session
+started before the forwarding protocol still needs a restart to use it.
+
 ## Output files
 
 The text reply's content budget comes from `[output] default_max_chars` unless

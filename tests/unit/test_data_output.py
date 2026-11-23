@@ -12,6 +12,7 @@ from hearth.document_output import render_document, render_header
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.search_output import render_search
 from tests.support.fake_engine import page
+from tests.support.reply_service import installed_replies
 
 
 def test_latest_pattern_with_nested_record_filter() -> None:
@@ -122,20 +123,13 @@ def test_ambiguous_json_and_xml_entities_keep_the_raw_source() -> None:
 async def test_mcp_query_selects_fields_from_the_document_reply(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def scrape(request: ScrapeRequest) -> Document:
+        return page(
+            request.url,
+            text='{"rows":[{"label":"one","quantity":30},{"label":"two","quantity":60}]}',
+        ).model_copy(update={"content_type": "json"})
 
-        async def __aexit__(self, *args: object) -> None:
-            pass
-
-        async def scrape(self, request: ScrapeRequest) -> Document:
-            return page(
-                request.url,
-                text='{"rows":[{"label":"one","quantity":30},{"label":"two","quantity":60}]}',
-            ).model_copy(update={"content_type": "json"})
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, scrape=scrape)
     result = await mcp_server.server.call_tool(
         "scrape", {"url": "https://example.com/data.json", "query": 'quantity for "two"'}
     )

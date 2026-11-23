@@ -17,6 +17,7 @@ from hearth.daemon.schemas import (
     EvidenceRequest,
     SearchRequest,
 )
+from hearth.daemon.tool_support import ToolCall
 from hearth.evidence import render
 from hearth.evidence_query import parse
 from hearth.models import (
@@ -29,6 +30,7 @@ from hearth.models import (
 )
 from hearth.read_set import ReadSet
 from tests.support.fake_engine import page
+from tests.support.reply_service import installed_replies
 
 URL = "https://example.com/"
 QUESTION = "What alloy protects the lunar relay?"
@@ -185,7 +187,14 @@ class _Daemon:
 
 
 async def _evidence(daemon: _Daemon, monkeypatch: pytest.MonkeyPatch, **more: object) -> str:
-    monkeypatch.setattr(mcp_server, "ServiceClient", lambda: daemon)
+    installed_replies(monkeypatch)
+    monkeypatch.setattr(ToolCall, "search", lambda _, request: daemon.search(request))
+    monkeypatch.setattr(
+        ToolCall,
+        "evidence_read",
+        lambda _, request, enough=False: daemon.evidence_read(request, enough=enough),
+    )
+    monkeypatch.setattr(ToolCall, "evidence", lambda _, request: daemon.evidence(request))
     arguments = {"question": QUESTION, "wait_s": 1, "max_chars": 1000, **more}
     reply = await mcp_server.server.call_tool("evidence", arguments)
     assert isinstance(reply, CallToolResult) and not reply.is_error
@@ -479,7 +488,7 @@ async def test_urls_are_read_without_a_search_in_the_order_given(
 
 
 async def test_more_than_five_urls_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(mcp_server, "ServiceClient", lambda: _Daemon(results()))
+    installed_replies(monkeypatch)
     with pytest.raises(Exception, match=r"too_long|at most 5"):
         await mcp_server.server.call_tool(
             "evidence", {"question": QUESTION, "urls": [URL + str(i) for i in range(6)]}

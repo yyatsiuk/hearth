@@ -6,24 +6,19 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager, suppress
 from logging import Logger
-from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from hearth import __version__
 from hearth.cache import SQLiteCache
-from hearth.changes.models import ChangesReport
 from hearth.config import Settings, paths
-from hearth.connected_browser.after_check import AfterCheck
-from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
-from hearth.crawl import SiteReader, map_site
-from hearth.daemon.batch import BatchTasks, batch_pages, batch_scrape, prepare_output
+from hearth.crawl import SiteReader
+from hearth.daemon.batch import BatchTasks, batch_pages, prepare_output
 from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_ROW
 from hearth.daemon.build import build_id
 from hearth.daemon.documents import AdmittedEngine
@@ -31,16 +26,15 @@ from hearth.daemon.engine_factory import create_engine
 from hearth.daemon.evidence import register as register_evidence
 from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
+from hearth.daemon.legacy_notice import LegacyNotices
 from hearth.daemon.logging import configure_logging, log_request
+from hearth.daemon.reads import Reads, batch_fields
+from hearth.daemon.replies import register as register_replies
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
-    ChangesRequest,
-    CrawlRequest,
     Health,
-    MapRequest,
     ScrapeRequest,
-    SearchRequest,
     validation_settings,
 )
 from hearth.daemon.stopping import (
@@ -52,14 +46,19 @@ from hearth.daemon.stopping import (
     presented_by,
     stop_reason,
 )
-from hearth.engine.signed_in import signed_in_scope
-from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
-from hearth.output import allowed_roots, preflight_output, save_section
+from hearth.models import Document, SearchResponse
 from hearth.policy import PolicyGate
 from hearth.search import SearxngClient
-from hearth.search.budget import bound_batch_response
-from hearth.site_map import map_report
 from hearth.stats import UsageStats, collect_stats
+
+# Keep usage rows from these tools under the existing stats categories.
+_READ_LOG_NAMES = {
+    "outline": "scrape",
+    "availability": "scrape",
+    "batch_scrape": "batch",
+    "library_add": "crawl",
+    "cli_library_add": "crawl",
+}
 
 
 class Service:
@@ -116,18 +115,6 @@ class Service:
                 return
 
 
-def _document_fields(doc: Document) -> dict[str, object]:
-    return {
-        "host": urlsplit(doc.url).hostname or "",
-        "tier": doc.tier,
-        "status": doc.status,
-        "block_kind": doc.block.kind if doc.block else None,
-        "words": doc.stats.words,
-        "cached": doc.cached,
-        "connected_ip_version": doc.diagnostics.connected_ip_version,
-    }
-
-
 async def _policy_mismatch(service: Service, request: Request) -> JSONResponse | None:
     if request.url.path in {"/v1/health", "/v1/shutdown"}:
         return None
@@ -178,7 +165,9 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         native = request.url.path.startswith("/v1/browser/")
         # Health reads nothing. Under the lease it queued behind Chrome launches and context
         # setup on the browser lock, past the client's 1 s limit (2026-11-18 load runs).
-        leased = not native and request.url.path != "/v1/health"
+        leased = not native and not (
+            request.url.path == "/v1/health" or request.url.path.startswith("/v1/reply/catalog/")
+        )
         started = time.monotonic()
         # An evidence call's deadline counts from here, queue time included (evidence.py).
         request.state.received = asyncio.get_running_loop().time()
@@ -200,6 +189,9 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
             operation = (
                 request.url.path.split("/")[2] if request.url.path.startswith("/v1/") else "unknown"
             )
+            if request.url.path.startswith("/v1/reply/tools/"):
+                name = request.url.path.rsplit("/", 1)[-1]
+                operation = _READ_LOG_NAMES.get(name, name.replace("_", "-"))
             fields = {"status": status, **getattr(request.state, "log_fields", {})}
             if not native and not getattr(request.state, "batch_stream", False):
                 log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
@@ -213,47 +205,40 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     async def health() -> Health:
         return await service.health(identity)
 
-    _register_reads(app, service)
-    _register_batch(app, service, logger)
+    reads = Reads(service)
+    register_browser(app, service.connected)
+    register_evidence(app, service.engine, service.gate)
+    register_evidence_answer(app, service.engine, service.gate, service.search)
+    notices = LegacyNotices()
 
-    @app.post("/v1/crawl")
-    async def crawl(body: CrawlRequest, request: Request) -> CrawlResult:
-        fields: dict[str, object] = {"host": urlsplit(body.url).hostname or "", "tier": "crawl"}
-        request.state.log_fields = fields
-        result = await service.jobs.wait(service.jobs.start(body))
-        outcome = (
-            "ok" if not result.failure and all(p.status == "ok" for p in result.pages) else "error"
-        )
-        request.state.log_fields = {
-            **fields,
-            "status": outcome if result.done else "running",
-            "words": sum(page.words for page in result.pages),
-        }
-        return result
+    @app.post("/v1/scrape")
+    async def scrape(body: ScrapeRequest, request: Request) -> Document:
+        doc = await reads.scrape(body, request)
+        # Legacy availability only renders warnings on a failed source, so do not
+        # consume its session's notice on a successful fresh travel read.
+        if body.options.fresh and body.options.fallback is False and body.browser == "public":
+            return doc
+        return notices.document(doc, request, body.source)
 
-    @app.post("/v1/crawl/report")
-    async def crawl_report(body: CrawlRequest, request: Request) -> CrawlReport:
-        """`/v1/crawl` with the folder the crawl kept to; a new endpoint for new clients."""
-        result = await crawl(body, request)
-        return service.jobs.report(result.job_id)
+    app.post("/v1/search")(reads.search)
+    app.get("/v1/search/engines")(reads.search_engines)
 
-    @app.get("/v1/jobs/{job_id}")
-    async def job_status(job_id: str) -> CrawlResult:
-        try:
-            return service.jobs.get(job_id)
-        except KeyError as exc:
-            raise HTTPException(404, "Unknown or expired crawl job") from exc
-        except JobFailed as exc:
-            raise HTTPException(409, str(exc)) from exc
+    @app.post("/v1/batch-search")
+    async def batch_search(
+        body: BatchSearchRequest, request: Request
+    ) -> tuple[SearchResponse, ...]:
+        results = await reads.batch_search(body, request)
+        return tuple(notices.search(result, request, body.source) for result in results)
 
-    @app.get("/v1/jobs/{job_id}/report")
-    async def job_report(job_id: str) -> CrawlReport:
-        try:
-            return service.jobs.report(job_id)
-        except KeyError as exc:
-            raise HTTPException(404, "Unknown or expired crawl job") from exc
-        except JobFailed as exc:
-            raise HTTPException(409, str(exc)) from exc
+    app.post("/v1/changes")(reads.changes)
+    app.post("/v1/map")(reads.site_map)
+    app.post("/v1/map/report")(reads.site_map_report)
+    app.post("/v1/crawl")(reads.crawl)
+    app.post("/v1/crawl/report")(reads.crawl_report)
+    app.get("/v1/jobs/{job_id}")(reads.job_status)
+    app.get("/v1/jobs/{job_id}/report")(reads.job_report)
+    _register_batch(app, reads, logger, notices)
+    register_replies(app, reads)
 
     @app.exception_handler(JobFailed)
     async def failed_job(request: Request, exc: JobFailed) -> Response:
@@ -290,135 +275,15 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     return app
 
 
-def _register_reads(app: FastAPI, service: Service) -> None:
-    settings = service.settings
-    register_browser(app, service.connected)
-    register_evidence(app, service.engine, service.gate)
-    register_evidence_answer(app, service.engine, service.gate, service.search)
+def _register_batch(app: FastAPI, reads: Reads, logger: Logger, notices: LegacyNotices) -> None:
+    service = reads.service
 
-    @app.post("/v1/scrape")
-    async def scrape(body: ScrapeRequest, request: Request) -> Document:
-        if (
-            body.browser == "connected"
-            and body.source == "mcp"
-            and not service.gate.settings.connected_mcp
-        ):
-            raise ValueError(
-                "Connected MCP reads are disabled; enable connected_browser.allow_mcp in config"
-            )
-        roots = allowed_roots(body.cwd, settings)
-        target = (
-            preflight_output(Path(body.cwd) / body.save_to, roots, overwrite=body.overwrite)
-            if body.save_to
-            else None
-        )
-        started = asyncio.get_running_loop().time()
-        # Only a single auto scrape can use the connected profile. The callback applies
-        # the configured access mode before the public reader tries recovery.
-        automatic = body.browser == "auto" and (
-            body.source == "cli" or service.gate.settings.connected_mcp
-        )
-        with signed_in_scope(AfterCheck(service.connected, body.url) if automatic else None):
-            document = await (
-                service.connected.scrape(body.url, body.options)
-                if body.browser == "connected"
-                else service.engine.scrape(body.url, body.options)
-            )
-        if automatic and not service.gate.settings.connected_any_site.enabled:
-            document = await after_login(
-                service.connected, body.url, body.options, document, started
-            )
-        if target and document.ok:
-            # The whole document goes back so the client can name the section and its size;
-            # an unknown section writes nothing and the client reports the mismatch.
-            saved = await asyncio.to_thread(
-                save_section, document, body.section, target, roots, overwrite=body.overwrite
-            )
-            document = document.model_copy(update={"saved_path": saved})
-        request.state.log_fields = _document_fields(document)
-        return document
-
-    @app.post("/v1/search")
-    async def search(body: SearchRequest, request: Request) -> SearchResponse:
-        response = await service.search.search(body.query, body.options, fresh=body.fresh)
-        request.state.log_fields = {
-            "status": "empty"
-            if not response.results
-            else ("degraded" if response.degraded else "ok"),
-            "tier": "search",
-            "cached": response.cached,
-            "empty_search": not response.results,
-        }
-        return response
-
-    @app.get("/v1/search/engines")
-    async def search_engines() -> tuple[str, ...]:
-        return await service.search.enabled_engines(fresh=True)
-
-    @app.post("/v1/batch-search")
-    async def batch_search(
-        body: BatchSearchRequest, request: Request
-    ) -> tuple[SearchResponse, ...]:
-        responses = await service.search.batch_search(body.queries, body.options)
-        request.state.log_fields = {
-            "status": "ok" if all(r.results and not r.degraded for r in responses) else "degraded",
-            "tier": "search",
-            "cached": all(r.cached for r in responses),
-            "empty_search": any(not r.results for r in responses),
-        }
-        return tuple(bound_batch_response(response) for response in responses)
-
-    @app.post("/v1/changes")
-    async def changes(body: ChangesRequest, request: Request) -> ChangesReport:
-        report = await service.engine.changes(body.target, body.since)
-        request.state.log_fields = {
-            "host": (urlsplit(report.sources[0]).hostname or "") if report.sources else "",
-            "tier": "changes",
-            "status": "error" if report.error else "ok",
-            "cached": report.cached,
-        }
-        return report
-
-    @app.post("/v1/map")
-    async def site_map(body: MapRequest, request: Request) -> tuple[str, ...]:
-        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
-        return await map_site(
-            service.engine, body.url, body.search, body.limit, reader=service.reader
-        )
-
-    @app.post("/v1/map/report")
-    async def site_map_report(body: MapRequest, request: Request) -> MapReport:
-        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
-        return await map_report(
-            service.engine, body.url, body.search, body.limit, reader=service.reader
-        )
-
-
-def _batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, object]:
-    return {
-        "status": "ok" if result and all(d.ok for d in result) else "error",
-        "words": sum(d.stats.words for d in result),
-        "cached": bool(result) and all(d.cached for d in result),
-        "tier": "batch",
-        "pages": len(result),
-        "pages_read": sum(d.ok for d in result),
-    }
-
-
-def _register_batch(app: FastAPI, service: Service, logger: Logger) -> None:
     @app.post("/v1/batch", response_model=tuple[Document, ...])
     async def batch(body: BatchRequest, request: Request) -> tuple[Document, ...] | Response:
         received: float = request.state.received
         if request.headers.get("Accept") != BATCH_MEDIA:
-            result = await batch_scrape(
-                service.engine,
-                body,
-                service.settings,
-                received=received,
-                running=service.batch_tasks,
-            )
-            request.state.log_fields = _batch_fields(result)
-            return result
+            docs = await reads.batch(body, request)
+            return tuple(notices.document(doc, request, body.source) for doc in docs)
         output = await prepare_output(body, service.settings)
 
         async def stream() -> AsyncIterator[bytes]:
@@ -433,11 +298,13 @@ def _register_batch(app: FastAPI, service: Service, logger: Logger) -> None:
                 ):
                     async for item in pages:
                         result.append(item[1])
-                        yield BATCH_ROW.dump_json(item) + b"\n"
+                        index, doc = item
+                        shown = notices.document(doc, request, body.source)
+                        yield BATCH_ROW.dump_json((index, shown)) + b"\n"
             finally:
                 service.active_requests -= 1
                 service.last_used = time.monotonic()
-                fields = _batch_fields(result)
+                fields = batch_fields(result)
                 if len(result) != len(body.urls):
                     fields["status"] = "cancelled"
                 elapsed = int((asyncio.get_running_loop().time() - received) * 1000)

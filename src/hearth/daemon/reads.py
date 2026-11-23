@@ -1,0 +1,196 @@
+"""Read operations shared by the raw-data and rendered daemon endpoints."""
+
+import asyncio
+from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, Request
+
+from hearth.changes.models import ChangesReport
+from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.fallback import after_login
+from hearth.crawl import map_site
+from hearth.daemon.batch import batch_scrape
+from hearth.daemon.jobs import JobFailed
+from hearth.daemon.schemas import (
+    BatchRequest,
+    BatchSearchRequest,
+    ChangesRequest,
+    CrawlRequest,
+    MapRequest,
+    ScrapeRequest,
+    SearchRequest,
+)
+from hearth.engine.signed_in import signed_in_scope
+from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
+from hearth.output import allowed_roots, preflight_output, save_section
+from hearth.search.budget import bound_batch_response
+from hearth.site_map import map_report
+
+if TYPE_CHECKING:
+    from hearth.daemon.app import Service
+
+
+class Reads:
+    def __init__(self, service: "Service") -> None:
+        self.service = service
+
+    async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
+        if (
+            body.browser == "connected"
+            and body.source == "mcp"
+            and not self.service.gate.settings.connected_mcp
+        ):
+            raise ValueError(
+                "Connected MCP reads are disabled; enable connected_browser.allow_mcp in config"
+            )
+        roots = allowed_roots(body.cwd, self.service.settings)
+        target = (
+            preflight_output(Path(body.cwd) / body.save_to, roots, overwrite=body.overwrite)
+            if body.save_to
+            else None
+        )
+        started = asyncio.get_running_loop().time()
+        # Only a single auto scrape can use the connected profile. The callback applies
+        # the configured access mode before the public reader tries recovery.
+        automatic = body.browser == "auto" and (
+            body.source == "cli" or self.service.gate.settings.connected_mcp
+        )
+        with signed_in_scope(AfterCheck(self.service.connected, body.url) if automatic else None):
+            document = await (
+                self.service.connected.scrape(body.url, body.options)
+                if body.browser == "connected"
+                else self.service.engine.scrape(body.url, body.options)
+            )
+        if automatic and not self.service.gate.settings.connected_any_site.enabled:
+            document = await after_login(
+                self.service.connected, body.url, body.options, document, started
+            )
+        if target and document.ok:
+            # Preserve the source document for section breadcrumbs and saved-size reporting.
+            # An unknown section writes nothing.
+            saved = await asyncio.to_thread(
+                save_section, document, body.section, target, roots, overwrite=body.overwrite
+            )
+            document = document.model_copy(update={"saved_path": saved})
+        request.state.log_fields = _document_fields(document)
+        return document
+
+    async def search(self, body: SearchRequest, request: Request) -> SearchResponse:
+        response = await self.service.search.search(body.query, body.options, fresh=body.fresh)
+        request.state.log_fields = {
+            "status": "empty"
+            if not response.results
+            else ("degraded" if response.degraded else "ok"),
+            "tier": "search",
+            "cached": response.cached,
+            "empty_search": not response.results,
+        }
+        return response
+
+    async def search_engines(self) -> tuple[str, ...]:
+        return await self.service.search.enabled_engines(fresh=True)
+
+    async def batch_search(
+        self, body: BatchSearchRequest, request: Request
+    ) -> tuple[SearchResponse, ...]:
+        responses = await self.service.search.batch_search(body.queries, body.options)
+        request.state.log_fields = {
+            "status": "ok" if all(r.results and not r.degraded for r in responses) else "degraded",
+            "tier": "search",
+            "cached": all(r.cached for r in responses),
+            "empty_search": any(not r.results for r in responses),
+        }
+        return tuple(bound_batch_response(response) for response in responses)
+
+    async def changes(self, body: ChangesRequest, request: Request) -> ChangesReport:
+        report = await self.service.engine.changes(body.target, body.since)
+        request.state.log_fields = {
+            "host": (urlsplit(report.sources[0]).hostname or "") if report.sources else "",
+            "tier": "changes",
+            "status": "error" if report.error else "ok",
+            "cached": report.cached,
+        }
+        return report
+
+    async def site_map(self, body: MapRequest, request: Request) -> tuple[str, ...]:
+        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
+        return await map_site(
+            self.service.engine, body.url, body.search, body.limit, reader=self.service.reader
+        )
+
+    async def site_map_report(self, body: MapRequest, request: Request) -> MapReport:
+        request.state.log_fields = {"host": urlsplit(body.url).hostname or "", "tier": "map"}
+        return await map_report(
+            self.service.engine, body.url, body.search, body.limit, reader=self.service.reader
+        )
+
+    async def crawl(self, body: CrawlRequest, request: Request) -> CrawlResult:
+        fields: dict[str, object] = {"host": urlsplit(body.url).hostname or "", "tier": "crawl"}
+        request.state.log_fields = fields
+        result = await self.service.jobs.wait(self.service.jobs.start(body))
+        outcome = (
+            "ok" if not result.failure and all(p.status == "ok" for p in result.pages) else "error"
+        )
+        request.state.log_fields = {
+            **fields,
+            "status": outcome if result.done else "running",
+            "words": sum(page.words for page in result.pages),
+        }
+        return result
+
+    async def crawl_report(self, body: CrawlRequest, request: Request) -> CrawlReport:
+        """`/v1/crawl` with the folder the crawl kept to; a new endpoint for new clients."""
+        result = await self.crawl(body, request)
+        return self.service.jobs.report(result.job_id)
+
+    async def job_status(self, job_id: str) -> CrawlResult:
+        try:
+            return self.service.jobs.get(job_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown or expired crawl job") from exc
+        except JobFailed as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    async def job_report(self, job_id: str) -> CrawlReport:
+        try:
+            return self.service.jobs.report(job_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown or expired crawl job") from exc
+        except JobFailed as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    async def batch(self, body: BatchRequest, request: Request) -> tuple[Document, ...]:
+        result = await batch_scrape(
+            self.service.engine,
+            body,
+            self.service.settings,
+            received=request.state.received,
+            running=self.service.batch_tasks,
+        )
+        request.state.log_fields = batch_fields(result)
+        return result
+
+
+def _document_fields(doc: Document) -> dict[str, object]:
+    return {
+        "host": urlsplit(doc.url).hostname or "",
+        "tier": doc.tier,
+        "status": doc.status,
+        "block_kind": doc.block.kind if doc.block else None,
+        "words": doc.stats.words,
+        "cached": doc.cached,
+        "connected_ip_version": doc.diagnostics.connected_ip_version,
+    }
+
+
+def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, object]:
+    return {
+        "status": "ok" if result and all(d.ok for d in result) else "error",
+        "words": sum(d.stats.words for d in result),
+        "cached": bool(result) and all(d.cached for d in result),
+        "tier": "batch",
+        "pages": len(result),
+        "pages_read": sum(d.ok for d in result),
+    }

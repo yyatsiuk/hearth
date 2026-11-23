@@ -12,6 +12,7 @@ from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.output import render_batch, render_batch_search, render_document, render_search
 from tests.support.fake_engine import page
+from tests.support.reply_service import installed_replies
 
 URL = "https://example.com/guide"
 BODY = re.compile(
@@ -69,7 +70,7 @@ def test_batch_header_cap_keeps_delimiters_and_attributions_complete() -> None:
     assert "(truncated)" in text and text.count("Repeated passages already shown in:") == 9
 
 
-async def test_query_is_client_only_section_relative_and_refused_with_offset(
+async def test_query_is_section_relative_and_refused_with_offset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     other = "Archive answer first."
@@ -80,22 +81,13 @@ async def test_query_is_client_only_section_relative_and_refused_with_offset(
     )
     calls = []
 
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def scrape(request: ScrapeRequest) -> Document:
+        calls.append(request)
+        assert request.section is None
+        assert "query" not in request.model_dump() and "query" not in request.options.model_dump()
+        return page(request.url, text=body)
 
-        async def __aexit__(self, *args: object) -> None:
-            pass
-
-        async def scrape(self, request: ScrapeRequest) -> Document:
-            calls.append(request)
-            assert request.section is None
-            assert (
-                "query" not in request.model_dump() and "query" not in request.options.model_dump()
-            )
-            return page(request.url, text=body)
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, scrape=scrape)
     args = {"url": URL, "query": "answer", "section": "Live", "max_chars": 90}
     for payload in (args, dict(args, offset=0)):
         result = await mcp_server.server.call_tool("scrape", payload)

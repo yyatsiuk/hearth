@@ -16,6 +16,7 @@ from hearth.config import Settings
 from hearth.daemon import shutdown_receipt
 from hearth.daemon.app import create_app
 from hearth.daemon.browser_shutdown import BrowserShutdown
+from hearth.daemon.legacy_notice import LocalHTTP
 from hearth.daemon.lifecycle import _startup_lock
 from hearth.daemon.logging import configure_logging
 from hearth.daemon.paths import paths
@@ -41,7 +42,7 @@ async def serve() -> None:
             app = create_app(settings, shutdown)
             browsers.watch(app)
             config = uvicorn.Config(
-                app, log_config=None, access_log=False, timeout_graceful_shutdown=10
+                app, http=LocalHTTP, log_config=None, access_log=False, timeout_graceful_shutdown=10
             )
             server = uvicorn.Server(config)
             await server.serve(sockets=[binding.listener])

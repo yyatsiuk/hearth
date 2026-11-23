@@ -7,13 +7,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hearth.config import Settings
+from hearth.config import PolicySettings, Settings
 from hearth.daemon import batch
 from hearth.daemon import client as wire
 from hearth.daemon.batch import batch_scrape
+from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import BatchRequest
 from hearth.models import Document, ScrapeOptions
 from hearth.read_timing import timing_scope
+from tests.support.fake_engine import FakeEngine
+from tests.unit.test_review_service import service_client
 
 URLS = ("https://fast.test/one", "https://slow.test/two", "https://blocked.test/three")
 QUEUED = "https://paced.test/four"
@@ -29,7 +32,7 @@ def document(url: str, *, blocked: bool = False) -> Document:
     )
 
 
-class MixedReads:
+class MixedReads(FakeEngine):
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         if url in {URLS[1], QUEUED}:
             timing = timing_scope.get()
@@ -57,6 +60,26 @@ async def test_batch_keeps_results_in_order_at_the_call_deadline(
     assert docs[1].block and docs[1].block.kind == "timeout"
     assert "reader" in docs[1].block.evidence and "site" in docs[1].block.evidence
     assert docs[3].block and docs[3].block.kind == "not_started"
+
+
+async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.15)
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    async with (
+        service_client(monkeypatch, tmp_path, MixedReads(), settings) as client,
+        asyncio.timeout(2),
+    ):
+        response = await client.post(
+            "/v1/reply/tools/batch_scrape",
+            json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS)}},
+        )
+    assert response.status_code == 200, response.text
+    reply = Reply.model_validate(response.json())
+    assert reply.failed
+    assert "The fixture's complete reading." in reply.text and "timeout" in reply.text
+    assert [reply.text.index(url) for url in URLS] == sorted(reply.text.index(url) for url in URLS)
 
 
 class PartialStream(httpx.AsyncByteStream):

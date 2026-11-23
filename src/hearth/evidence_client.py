@@ -7,13 +7,16 @@ daemon from before it, the search and then the reads (`/v1/evidence-read`).
 import asyncio
 import logging
 from datetime import UTC, datetime
+from typing import Protocol
 
 from pydantic import ValidationError
 
-from hearth.daemon.client import ServiceClient, ServiceError
+from hearth.daemon.client import ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable
 from hearth.daemon.schemas import (
+    EvidenceAnswer,
     EvidencePage,
+    EvidenceRead,
     EvidenceReadRequest,
     EvidenceRequest,
     SearchRequest,
@@ -32,16 +35,26 @@ GRACE_S = 1.0
 CANDIDATES = 10
 
 
+class EvidenceReader(Protocol):
+    async def evidence(self, request: EvidenceRequest, /) -> EvidenceAnswer: ...
+    async def evidence_read(
+        self, request: EvidenceReadRequest, /, *, enough: bool = False
+    ) -> EvidenceRead: ...
+    async def search(self, request: SearchRequest, /) -> SearchResponse: ...
+
+
 async def answer(
-    client: ServiceClient, request: SearchRequest, *, pages: int, wait_s: float, max_chars: int
+    client: EvidenceReader, request: SearchRequest, *, pages: int, wait_s: float, max_chars: int
 ) -> str:
     shown, documents = await search_and_read(client, request, pages=pages, wait_s=wait_s)
     # A spare can read a result below the fifth: every reading the daemon returned is used.
-    return render(shown, documents, request.query, max_chars, page_limit=len(documents))
+    return await asyncio.to_thread(
+        render, shown, documents, request.query, max_chars, page_limit=len(documents)
+    )
 
 
 async def search_and_read(
-    client: ServiceClient, request: SearchRequest, *, pages: int, wait_s: float
+    client: EvidenceReader, request: SearchRequest, *, pages: int, wait_s: float
 ) -> tuple[SearchResponse, tuple[Document, ...]]:
     """The results as the reply shows them and their readings, as `read_results` gives them.
 
@@ -86,7 +99,7 @@ def enough(request: SearchRequest) -> bool:
 
 
 async def answer_pages(
-    client: ServiceClient,
+    client: EvidenceReader,
     request: SearchRequest,
     urls: tuple[str, ...],
     *,
@@ -103,11 +116,11 @@ async def answer_pages(
         for result, document in zip(shown.results, documents, strict=False)
     )
     response = SearchResponse(query=request.query, results=results)
-    return render(response, documents, request.query, max_chars)
+    return await asyncio.to_thread(render, response, documents, request.query, max_chars)
 
 
 async def read_results(
-    client: ServiceClient,
+    client: EvidenceReader,
     request: SearchRequest,
     response: SearchResponse,
     *,
@@ -148,7 +161,7 @@ def _shown(
 
 
 async def _read(
-    client: ServiceClient,
+    client: EvidenceReader,
     request: SearchRequest,
     urls: tuple[str, ...],
     pages: int,

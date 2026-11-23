@@ -6,23 +6,18 @@ from mcp.types import CallToolResult
 from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.reply_service import installed_replies
 from tests.unit.test_review_service import service_client
 
 
 @pytest.mark.parametrize("tool", ["scrape", "batch_scrape", "crawl"])
-async def test_mcp_existing_file_is_refused_before_transport(
+async def test_mcp_existing_file_is_refused_before_any_read(
     tool: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     target = tmp_path / "article.md"
     target.write_text("User content")
-    calls: list[str] = []
-
-    def no_connection() -> None:
-        calls.append("transport")
-        raise ValueError("unexpected transport")
-
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(mcp_server, "ServiceClient", no_connection)
+    installed_replies(monkeypatch)
     payload: dict[str, object] = {"url": "https://example-forum.com/"}
     if tool == "scrape":
         payload["save_to"] = str(target)
@@ -31,7 +26,6 @@ async def test_mcp_existing_file_is_refused_before_transport(
         if tool == "batch_scrape":
             payload = {"urls": [payload["url"]], "out_dir": str(target)}
     result = await mcp_server.server.call_tool(tool, payload)
-    assert calls == []
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")
     assert "MCP cannot overwrite" in text and "new" in text

@@ -11,6 +11,7 @@ from hearth.cache import SQLiteCache, document_key
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document, render_outline_document
+from tests.support.reply_service import installed_replies
 
 
 def partial(*warnings: str, first: int = 1, last: int = 300, total: int = 2727) -> Document:
@@ -81,18 +82,11 @@ async def test_mcp_scrape_and_outline_pass_first_page(
 ) -> None:
     seen: list[int] = []
 
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def scrape(request: ScrapeRequest) -> Document:
+        seen.append(request.options.first_page)
+        return partial(first=301, last=600)
 
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def scrape(self, request: ScrapeRequest) -> Document:
-            seen.append(request.options.first_page)
-            return partial(first=301, last=600)
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, scrape=scrape)
     monkeypatch.chdir(tmp_path)
     for tool in ("scrape", "outline"):
         result = await mcp_server.server.call_tool(

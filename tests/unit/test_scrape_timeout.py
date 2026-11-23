@@ -5,9 +5,11 @@ from mcp.types import CallToolResult
 from typer.testing import CliRunner
 
 from hearth import cli, mcp_server
+from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document, ScrapeOptions
 from tests.support.fake_engine import page
+from tests.support.reply_service import installed_replies
 
 URL = "https://example.com/guide"
 
@@ -17,12 +19,12 @@ def test_cli_forwards_timeout_and_rejects_invalid_deadlines(
 ) -> None:
     seen: list[float | None] = []
 
-    def send(method: str, endpoint: str, request: ScrapeRequest) -> Document:
-        assert (method, endpoint, request.url) == ("POST", "/v1/scrape", URL)
-        seen.append(request.options.timeout_s)
-        return page(request.url)
+    async def send(name: str, call: ReplyCall) -> Reply:
+        assert (name, call.arguments["url"]) == ("scrape", URL)
+        seen.append(call.arguments["timeout_s"])
+        return Reply(text="fixture")
 
-    monkeypatch.setattr(cli, "request_sync", send)
+    monkeypatch.setattr(cli, "reply_once", send)
     runner = CliRunner()
     for flags in ([], ["--timeout", "1.25"]):
         result = runner.invoke(cli.app, ["scrape", URL, *flags])
@@ -38,18 +40,11 @@ async def test_mcp_forwards_timeout_and_rejects_invalid_deadlines(
 ) -> None:
     seen: list[float | None] = []
 
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def scrape(request: ScrapeRequest) -> Document:
+        seen.append(request.options.timeout_s)
+        return page(request.url)
 
-        async def __aexit__(self, *args: object) -> None:
-            pass
-
-        async def scrape(self, request: ScrapeRequest) -> Document:
-            seen.append(request.options.timeout_s)
-            return page(request.url)
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, scrape=scrape)
     for options in ({}, {"timeout_s": 1.25}):
         result = await mcp_server.server.call_tool("scrape", {"url": URL, **options})
         assert isinstance(result, CallToolResult) and not result.is_error

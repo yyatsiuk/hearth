@@ -11,6 +11,7 @@ from hearth.changes.models import ChangesReport, Release, Target
 from hearth.changes.notes import blocks
 from hearth.changes.render import render_changes
 from hearth.daemon.schemas import ChangesRequest
+from tests.support.reply_service import installed_replies
 
 FETCHED = datetime(2026, 11, 18, 22, 0, tzinfo=UTC)
 FILLER = "* Improve an internal helper so that a long description fills the line. "
@@ -201,18 +202,11 @@ def test_error_report() -> None:
 async def test_mcp_tool_validates_and_renders(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[ChangesRequest] = []
 
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def changes(request: ChangesRequest) -> ChangesReport:
+        seen.append(request)
+        return _report(_release("2.0.0", 30, "* `a` removed"))
 
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def changes(self, request: ChangesRequest) -> ChangesReport:
-            seen.append(request)
-            return _report(_release("2.0.0", 30, "* `a` removed"))
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, changes=changes)
     result = await mcp_server.server.call_tool(
         "changes", {"target": "pypi:demo", "since": "2025-06-01", "max_chars": 1500}
     )

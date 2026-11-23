@@ -14,6 +14,7 @@ from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_REPLY_TIMEOUT_S, BAT
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
+from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.schemas import (
     ENOUGH_HEADER,
     SPARES_HEADER,
@@ -31,6 +32,7 @@ from hearth.daemon.schemas import (
 )
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.policy_files import PolicyError
+from hearth.tool_sets import ToolSet
 
 _DOCUMENTS = TypeAdapter(tuple[Document, ...])
 
@@ -78,7 +80,13 @@ class ServiceClient:
         if method == "POST" and endpoint == "/v1/batch" and isinstance(body, BatchRequest):
             return await self.batch(body)
         try:
-            response = await self._request_with_retry(method, endpoint, body, headers or {})
+            response = await self._request_with_retry(
+                method,
+                endpoint,
+                body,
+                headers or {},
+                installed_reply=endpoint.startswith("/v1/reply/"),
+            )
             if response.is_error:
                 raise ServiceError(
                     f"Daemon request failed ({response.status_code}): {response.text[:1000]}",
@@ -105,17 +113,25 @@ class ServiceClient:
         headers: dict[str, str],
         *,
         stream: bool = False,
+        installed_reply: bool = False,
     ) -> httpx.Response:
         payload = body.model_dump(mode="json") if body else None
+        # Sync and refresh can contain several independently bounded mirror jobs.
+        timeout = (
+            httpx.Timeout(BATCH_REPLY_TIMEOUT_S, read=None)
+            if endpoint.endswith(("/library_sync", "/cli_library_sync", "/cli_library_refresh"))
+            else httpx.USE_CLIENT_DEFAULT
+        )
         for attempt in range(2):
             # Long-lived clients can reconnect to a daemon replaced by another policy's client.
-            await ensure_running()
-            expected = await presented_policy_hash()
+            health = await ensure_running()
+            expected = health.policy_hash if installed_reply else await presented_policy_hash()
             try:
                 request = self._http.build_request(
                     method,
                     endpoint,
                     json=payload,
+                    timeout=timeout,
                     headers={**headers, "X-Hearth-Policy": expected},
                 )
                 response = await self._http.send(request, stream=stream)
@@ -129,6 +145,18 @@ class ServiceClient:
                 if attempt:
                     raise
         raise AssertionError("Retry loop exhausted")
+
+    async def reply(self, name: str, call: ReplyCall) -> Reply:
+        if name in {"", ".", ".."} or not all(
+            char.isascii() and (char.isalnum() or char in "_-.") for char in name
+        ):
+            raise ServiceError("Invalid tool name")
+        return Reply.model_validate(await self.request("POST", f"/v1/reply/tools/{name}", call))
+
+    async def tool_catalog(self, tool_set: ToolSet) -> ToolCatalog:
+        return ToolCatalog.model_validate(
+            await self.request("GET", f"/v1/reply/catalog/{tool_set}")
+        )
 
     async def scrape(self, request: ScrapeRequest) -> Document:
         return Document.model_validate(await self.request("POST", "/v1/scrape", request))
@@ -267,3 +295,16 @@ def request_sync(method: str, endpoint: str, body: Frozen | None = None) -> obje
         return asyncio.run(_request_once(method, endpoint, body))
     except ValidationError as exc:
         raise ServiceError("Invalid daemon response") from exc
+
+
+async def reply_once(name: str, call: ReplyCall) -> Reply:
+    client = ServiceClient()
+    # The request checks the installed daemon already.
+    async with client._http:
+        return await client.reply(name, call)
+
+
+async def catalog_once(tool_set: ToolSet) -> ToolCatalog:
+    client = ServiceClient()
+    async with client._http:
+        return await client.tool_catalog(tool_set)
