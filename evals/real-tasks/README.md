@@ -48,3 +48,11 @@ For a stable question, open the original primary source with Hearth in an isolat
 Both dates use ISO calendar days in UTC. The expiry day is inclusive. To retire a case, set `expires` to its last valid day. To renew one, re-open the primary record and update the verification and expiry dates. A changed definition or verification record appears as unpaired in the diff. An expired question drops out of a full run. The fixed noise run stops if one of its IDs expires.
 
 The panel gives equal weight to questions. Multiple facts may come from one task or publisher. Results apply to the selected questions and source-bound properties. They do not estimate success on all 108 original multipart tasks.
+
+## Baseline on November 23, 2026
+
+The named checkout at `8f4d5b8` scored **88/90** under protocol 3, with 64/65 stable and 24/25 moving questions correct. The agents made 133 Hearth calls. One full run used 1,968,928 input and 41,038 output tokens across answering and grading, for a CLI-estimated $2.39. The measured answering, pacing and final grading stages took 25.12 minutes in total. The original single-grader run took 23.70 minutes. The same saved answers went through final grading after a calibration error on a BEA release. [Full baseline](baseline.json) · [Trace-checked misses](misses.jsonl)
+
+Two answers illustrate limits of source-bound grading. The grader credited an August booking.com traffic estimate even though the verified publisher page had an October estimate. It also credited the correct Docker image size and push date when the tool returned the architecture but omitted the OS for that image. Both rows retain the split votes. The GasBuddy answer received two positive votes even though the agent explicitly assumed the fuel grade. These judgments remain in the published score so subsequent runs use the same grading rule.
+
+The fixed 30-question subset scored **30/30 and 29/30** on two fresh runs of the same build. One grade changed. For the Transformer's English-to-French BLEU score, A returned the requested Table 2 value of 41.8 and B returned the prose value of 41.0. The runs made 50 and 39 Hearth calls respectively. The pair measures variability on this subset. [Repeat A](noise-a.json) · [Repeat B](noise-b.json)
