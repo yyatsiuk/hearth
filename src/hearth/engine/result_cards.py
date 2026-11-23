@@ -65,7 +65,7 @@ def display_value(node: Node, schedule: str, *, in_link: bool) -> Node | None:
         node.tag == "mark"
         and node.rect
         and {"price", "prices"}.intersection(node.attrs.get("class", "").split())
-        and all(money(part) for part in re.split(r"\s+[-–]\s+", _label(node)))
+        and all(money(part) for part in re.split(r"\s+[-\u2013]\s+", _label(node)))
     ):
         return replace(node, tag="p")
     if not node.rect or not node.rect.width or node.tag not in {"a", "i", "span", "div", "img"}:
