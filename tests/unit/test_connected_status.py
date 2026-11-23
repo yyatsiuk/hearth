@@ -136,6 +136,8 @@ async def test_connected_without_a_grant_names_same_action_in_status_and_refused
 def test_keepalive_status_uses_current_browser_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The suite's home sits under /tmp, a symlink on macOS, which the installer refuses.
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
     settings = Settings(connected_keepalive={"enabled": True})
     browser = ConnectedBrowser(PolicyGate(settings))
     layout = paths()
@@ -162,6 +164,8 @@ def test_keepalive_status_uses_current_browser_evidence(
 async def test_doctor_and_status_report_kept_profile_without_fallback_sites(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The suite's home sits under /tmp, a symlink on macOS, which the installer refuses.
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
     settings = Settings(connected_keepalive={"enabled": True})
     browser = ConnectedBrowser(PolicyGate(settings))
     chrome = tmp_path / "fixture"
