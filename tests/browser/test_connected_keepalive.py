@@ -20,7 +20,7 @@ from tests.support.connected_update import stage_variant, stop_fixture_daemon
 
 from hearth.connected_browser import install as staging
 from hearth.daemon.client import ServiceClient
-from hearth.daemon.lifecycle import ensure_running, stop_daemon
+from hearth.daemon.lifecycle import ensure_running, probe_health, stop_daemon
 from hearth.daemon.paths import paths
 
 pytestmark = pytest.mark.browser
@@ -54,16 +54,21 @@ async def profile(
     enabled: bool = True,
     startup: bool = True,
     count_starts: bool = False,
+    any_site: bool = False,
 ) -> AsyncIterator[tuple[Driver, Path]]:
     if sys.platform != "darwin" or not shutil.which("node"):
         pytest.skip("Requires macOS Chrome for Testing and Node 22+")
     with tempfile.TemporaryDirectory(prefix="hck-", dir=os.environ["TMPDIR"]) as directory:
         root = await asyncio.to_thread(Path(directory).resolve)
         patch.setenv("HEARTH_HOME", str(root / "home"))
+        paths().home.mkdir(mode=0o700)
         chrome = root / f"chrome-{root.name}"
         chrome.mkdir(mode=0o700)
-        extension = staging.install(paths(), chrome)
         configure(enabled, startup=startup)
+        if any_site:
+            with (paths().home / "config.toml").open("a") as config:
+                config.write("[connected_any_site]\nenabled = true\n")
+        extension = staging.install(paths(), chrome)
         if count_starts:
             # Record each real native launch and exec it with the same PID in this fixture.
             launcher = extension.parent / "native-host"
@@ -139,7 +144,9 @@ async def test_reconnect_after_daemon_restart_without_launching_a_daemon(
         print(f"Offline {time.monotonic() - started:.1f}s, {added} host start(s), alarm {delay}s.")
         assert added == 1 and not paths().socket.exists()
         await ensure_running()
+        ready = time.monotonic()
         state = await wait_state(connected=True, kept=True)
+        print(f"Graceful restart: connected {time.monotonic() - ready:.2f}s after daemon ready.")
         assert state["origins"] == [signed_in_site]
         assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
 
@@ -148,6 +155,48 @@ async def _worker_kept(driver: Driver) -> None:
     async with asyncio.timeout(20):
         while not (await driver.command("state")).get("kept"):  # noqa: ASYNC110 - external worker
             await asyncio.sleep(0.1)
+
+
+async def test_reconnect_when_restart_leaves_a_stale_socket(
+    signed_in_site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with profile(monkeypatch, signed_in_site, count_starts=True, any_site=True) as (
+        driver,
+        root,
+    ):
+        await wait_state(connected=True, kept=True, any_site_active=True)
+        await _worker_kept(driver)
+        starts = root / "starts"
+        before = len(starts.read_text().splitlines())
+        health = await probe_health()
+        assert health
+        daemon = psutil.Process(health.pid)
+        assert str(paths().home) in daemon.cmdline()
+        daemon.kill()
+        await asyncio.to_thread(daemon.wait, timeout=5)
+        assert paths().socket.is_socket() and await probe_health() is None
+        async with asyncio.timeout(8):
+            while len(starts.read_text().splitlines()) == before:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+        # Leave the stale socket present while the replacement host tries to connect.
+        await asyncio.sleep(2)
+        launched = starts.read_text().splitlines()[before:]
+        assert len(launched) == 1
+        print(
+            f"Stale socket, native launches: {len(launched)}, alive: "
+            f"{psutil.pid_exists(int(launched[0]))}",
+            flush=True,
+        )
+        assert psutil.pid_exists(int(launched[0]))
+        assert (await ensure_running()).pid != health.pid
+        ready = time.monotonic()
+        async with asyncio.timeout(12):
+            await wait_state(connected=True, kept=True, any_site_active=True)
+        gap = time.monotonic() - ready
+        print(f"Any-site connected {gap:.2f}s after daemon ready.", flush=True)
+        assert gap < 10
+        assert starts.read_text().splitlines()[before:] == launched
+        assert (await cli_read(signed_in_site + "/frames", connected=True)).ok
 
 
 async def test_reconnect_after_native_host_kill_with_profile_checkbox_only(
