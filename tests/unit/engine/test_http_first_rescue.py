@@ -288,7 +288,7 @@ async def test_a_rescued_page_is_cached_and_fresh_tries_chrome_again(
         # Reading on with an offset (applied by the caller) must not pay the timeout again.
         cached = await engine.scrape(HOST + "/a", ScrapeOptions())
         assert cached.cached and cached.meta["html_source"] == "http_rescue"
-        assert NOTE in render_header(cached) and "(cached," in render_header(cached)
+        assert NOTE in render_header(cached) and render_header(cached).startswith("Cached · ")
         assert site.renders == [HOST + "/a", HOST + "/b", HOST + "/c"]
         site.fail = None
         fresh = await engine.scrape(HOST + "/a", ScrapeOptions(fresh=True))
