@@ -352,14 +352,15 @@ class ChromeManager:
             async with self._lock:
                 context_ids = await self._context_ids()
                 context = await self._context(proxy) if proxy is not None else await self._context()
+                stack.push_async_callback(self._finish_context, context)
                 created = await self._context_ids() - context_ids
-            try:
-                yield await self._new_page(context, created)
-            finally:
-                try:
-                    await _finish_cleanup(self._close_context(context))
-                except Error as exc:
-                    log.debug("Context already closed: %s", exc)
+            yield await self._new_page(context, created)
+
+    async def _finish_context(self, context: BrowserContext) -> None:
+        try:
+            await _finish_cleanup(self._close_context(context))
+        except Error as exc:
+            log.debug("Context already closed: %s", exc)
 
     async def _context_ids(self) -> frozenset[str]:
         """Browser context IDs, used to address the context created under the manager lock."""
@@ -378,8 +379,9 @@ class ChromeManager:
         # Playwright's new_page raises a foreground window, which on macOS activates Chrome
         # and takes focus from the person's app. A background target opens its window
         # inactive, so the launched-hidden browser stays hidden while the page renders normally.
-        assert self._browser is not None
-        session = await self._browser.new_browser_cdp_session()
+        browser = context.browser
+        assert browser is not None
+        session = await browser.new_browser_cdp_session()
         try:
             async with context.expect_page(timeout=15000) as opened:
                 await session.send(
@@ -397,11 +399,14 @@ class ChromeManager:
 
     async def _close_context(self, context: BrowserContext) -> None:
         if not await _bounded_close(context.close(), "browser context"):
-            await self.abort()
+            await self.abort(context.browser)
 
-    async def abort(self) -> bool:
+    async def abort(self, owner: Browser | None = None) -> bool:
         """Stop the owned browser when a context cannot be closed safely."""
         async with self._lock:
+            # A cancelled sibling can finish cleanup after another read launches Chrome.
+            if owner is not None and owner is not self._browser:
+                return not self._unsafe
             headless = self._profile is None
             stopped = await self._close_browser()
             if headless and self._playwright:

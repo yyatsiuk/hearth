@@ -21,7 +21,7 @@ from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
-from hearth.egress.errors import EgressUnavailable, reader_phase
+from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
 from hearth.engine import video
 from hearth.engine.ad_hosts import listed_hosts
@@ -231,6 +231,8 @@ class Engine:
                 log.warning("Scrape failed: kind=%s", network_kind(message))
             trace = trace or RouteTrace(route, "")
             trace.record(route)
+            if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
+                return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
             error = self._error(url, message, elapsed_ms=elapsed_ms)
             return ScrapeResult(trace.stamp(error))
 
@@ -737,7 +739,7 @@ class Engine:
                 url,
                 budget=budget,
                 proxy=proxy,
-                abort=manager.abort,
+                abort=partial(manager.abort, page.context.browser),
                 prefetched=prefetched,
                 ad_hosts=ad_hosts,
             ) as reader,
@@ -783,8 +785,8 @@ class Engine:
             )
             response = await navigate(page, reader, url, options, timeout_ms)
         except Error as exc:
-            if reader.failure:
-                raise reader.failure from exc
+            if failure := reader.failure or reader.connection_refusal(exc):
+                raise failure from exc
             if reader.raw is None:
                 raise
         reader.navigation_done()
@@ -933,6 +935,21 @@ class Engine:
         if not retry_on_block or not self.unlock_available:
             return document
         return with_unlock_hint(document, url)
+
+    @staticmethod
+    def _refused(url: str, error: OriginRefused, elapsed_ms: int = 0) -> Document:
+        return Document(
+            url=url,
+            final_url=url,
+            status="blocked",
+            fetched_at=datetime.now(UTC),
+            diagnostics=Diagnostics(total_ms=elapsed_ms),
+            block=BlockInfo(
+                kind=error.kind,
+                evidence=str(error),
+                suggestion="Try the original URL again later.",
+            ),
+        )
 
     @staticmethod
     def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:

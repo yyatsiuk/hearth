@@ -4,6 +4,29 @@ import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Literal
+
+
+class OriginRefused(ConnectionError):
+    """The admitted direct destination refused or reset the socket."""
+
+    def __init__(self, reason: Literal["refused", "reset"]) -> None:
+        self.kind = f"connection_{reason}"
+        super().__init__(f"Connection {reason} by the origin")
+
+
+def origin_refusal(error: BaseException) -> OriginRefused | None:
+    while error is not None:
+        if isinstance(error, OriginRefused):
+            return error
+        if isinstance(error, ConnectionResetError):
+            return OriginRefused("reset")
+        if isinstance(error, ConnectionRefusedError):
+            return OriginRefused("refused")
+        if error.__cause__ is None:
+            break
+        error = error.__cause__
+    return None
 
 
 class EgressUnavailable(ConnectionError):
