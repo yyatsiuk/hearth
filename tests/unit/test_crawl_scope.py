@@ -15,6 +15,7 @@ from hearth.library.requests import add_request
 from hearth.models import CrawlOptions, CrawlReport, CrawlResult, Document
 from hearth.sitemaps import start_scope
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.reply_service import installed_replies
 from tests.unit.test_crawl import reader
 
 SITE = "https://docs.example/"
@@ -218,19 +219,12 @@ async def test_mcp_crawl_says_what_it_skipped_and_how_to_widen(
     result = CrawlResult(job_id="a" * 32, done=True, root=SITE + "docs/", out_dir=str(tmp_path))
     report = CrawlReport(result=result, scope="/docs/", outside=5)
 
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def crawl_report(self, request: CrawlRequest) -> CrawlReport:
-            assert request.options.include == ()
-            return report
+    async def crawl_report(request: CrawlRequest) -> CrawlReport:
+        assert request.options.include == ()
+        return report
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, crawl_report=crawl_report)
     reply = await mcp_server.server.call_tool("crawl", {"url": SITE + "docs/", "out_dir": "out"})
     assert isinstance(reply, CallToolResult) and not reply.is_error
     text = "\n".join(item.text for item in reply.content if item.type == "text")

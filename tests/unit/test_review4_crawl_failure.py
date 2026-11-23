@@ -1,5 +1,6 @@
 """Expected route failures survive the daemon boundary as readable crawl results."""
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.models import CrawlOptions, CrawlReport, CrawlResult, Document, ScrapeOptions
 from hearth.output import render_crawl
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.reply_service import installed_replies
 
 
 @pytest.mark.parametrize("first_page", [True, False])
@@ -42,6 +44,12 @@ async def test_page_egress_failure_is_a_failed_crawl_even_without_robots(
     saved = CrawlResult.model_validate_json((tmp_path / "output/index.json").read_text())
     assert saved == result
     report = CrawlReport(result=result)
-    monkeypatch.setattr(cli, "request_sync", lambda *args: report.model_dump(mode="json"))
-    command = CliRunner().invoke(cli.app, ["crawl", root, "-o", str(tmp_path / "cli")])
+
+    async def crawl_report(request: object) -> CrawlReport:
+        return report
+
+    installed_replies(monkeypatch, crawl_report=crawl_report)
+    command = await asyncio.to_thread(
+        CliRunner().invoke, cli.app, ["crawl", root, "-o", str(tmp_path / "cli")]
+    )
     assert command.exit_code == 1 and "Next step:" in command.output

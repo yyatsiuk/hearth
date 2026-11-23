@@ -1,8 +1,13 @@
 import copy
 import json
 
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
 from hearth import mcp_server
+from hearth.daemon.tool_handlers import _CONNECTED_BROWSER
 from hearth.tool_schema import lean_schema
+from tests.support.reply_service import installed_replies
 
 
 def test_annotations_go_and_what_a_validator_checks_stays() -> None:
@@ -52,7 +57,10 @@ def test_annotations_go_and_what_a_validator_checks_stays() -> None:
     assert schema == before
 
 
-async def test_listed_tools_are_lean_and_calls_still_validate_against_the_full_schema() -> None:
+async def test_listed_tools_are_lean_and_calls_still_validate_against_the_full_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed_replies(monkeypatch)
     listed = await mcp_server.server.list_tools()
 
     assert {tool.name for tool in listed} >= {"scrape", "search", "evidence", "changes", "map"}
@@ -66,16 +74,18 @@ async def test_listed_tools_are_lean_and_calls_still_validate_against_the_full_s
     assert scrape.input_schema["properties"]["max_chars"]["default"] > 0
     assert {"type": "null"} in scrape.input_schema["properties"]["save_to"]["anyOf"]
     # The schema a call is checked against is the one pydantic wrote, untouched.
-    assert mcp_server.server._tool_input_schema("scrape")["title"] == "scrapeArguments"  # type: ignore[index]
+    with pytest.raises(ToolError, match="max_chars"):
+        await mcp_server.server.call_tool("scrape", {"url": "https://example.com", "max_chars": 0})
 
 
 def test_the_signed_in_browser_is_described_only_where_it_is_switched_on() -> None:
     # Default settings: connected_browser.allow_mcp is off.
-    assert "switched off in this install" in mcp_server._CONNECTED_BROWSER
-    assert len(mcp_server._CONNECTED_BROWSER) < 100
+    assert "switched off in this install" in _CONNECTED_BROWSER
+    assert len(_CONNECTED_BROWSER) < 100
 
 
-async def test_evidence_help_names_both_read_clocks() -> None:
+async def test_evidence_help_names_both_read_clocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed_replies(monkeypatch)
     tools = await mcp_server.server.list_tools()
     help_text = next(tool.description for tool in tools if tool.name == "evidence")
     assert help_text and "after the search" in help_text

@@ -1,19 +1,21 @@
 """Read only whole, request-matched public travel offers."""
 
+import asyncio
 import re
 from datetime import UTC, timedelta
-from typing import Literal
+from typing import Literal, Protocol
 
 from hearth.availability.calendar import calendar_answer
 from hearth.availability.cars import car_offers
 from hearth.availability.compare import FareKey, google_fares
 from hearth.availability.fares import fares
 from hearth.availability.offers import Offer
-from hearth.availability.query import CarClass, Kind, Lookup, Order, same_search
+from hearth.availability.query import Lookup, same_search
 from hearth.availability.rail import STATIONS, rail_offers
 from hearth.availability.rentals import rentals
 from hearth.availability.stays import named_unavailable, stays
-from hearth.daemon.client import ServiceClient
+from hearth.availability_types import CarClass, Kind, Order
+from hearth.daemon.schemas import ScrapeRequest
 from hearth.document_output import _delimiters, render_header
 from hearth.models import Document
 
@@ -61,17 +63,19 @@ def _refusal(doc: Document) -> str:
     return ""
 
 
+class LookupReader(Protocol):
+    async def scrape(self, request: ScrapeRequest, /) -> Document: ...
+
+
+def _compare_primary(trip: Lookup, doc: Document) -> bool:
+    return _primary(trip, doc) and not _refusal(doc) and bool(_offers(trip, doc)[0])
+
+
 async def read_lookup(
-    client: ServiceClient, trip: Lookup, source: Literal["cli", "mcp"]
+    client: LookupReader, trip: Lookup, source: Literal["cli", "mcp"]
 ) -> tuple[Document, Document | None]:
     doc = await client.scrape(trip.request(source))
-    if (
-        trip.compare
-        and not trip.end
-        and _primary(trip, doc)
-        and not _refusal(doc)
-        and _offers(trip, doc)[0]
-    ):
+    if trip.compare and not trip.end and await asyncio.to_thread(_compare_primary, trip, doc):
         return doc, await client.scrape(trip.request(source, comparison=True))
     return doc, None
 

@@ -2605,11 +2605,17 @@ note = "Use the dedicated tool for this site."
 
 ## 8. Interfaces
 
-A forwarding CLI command opens a Unix-socket client and checks the daemon once on a
-successful request. Each retry checks again and presents the client policy fingerprint.
-Evidence, changes, statistics and library sync load their command-specific implementations
-on demand. A running MCP server pays its Python imports once across calls and checks policy
-when it sends a request.
+Forwarding CLI commands and the MCP server send arguments and the caller's working
+directory to the installed daemon. The daemon applies the tool's input model, reads
+or writes files, and produces the finished reply. Rendering and filesystem output
+formatting run in worker threads. The CLI prints the reply and uses the daemon's failure
+flag for its exit status. Local-only CLI commands, such as an explicitly allowed
+`file://` read, still run locally.
+
+A request verifies the daemon once per attempt and uses the fingerprint from that
+health check. A change between check and request receives the existing policy refusal
+and triggers a verified retry. An open MCP process uses the existing installed-code
+verifier to follow a daemon replacement.
 
 ### MCP tools
 
@@ -2644,6 +2650,19 @@ untouched, and `anyOf [..., null]` stays so a caller may still send an explicit 
 instructions for the signed-in browser are in `scrape`'s description only when
 `connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
 and schemas across the fourteen tools (21% less).
+
+**Tool definitions across updates.** `tools/list` makes a read-only request for the
+selected tool set. It gives a listening daemon up to 150 ms to answer and falls back to
+the packaged declarations if the daemon is missing, slow or unavailable. The same
+declarations serve the packaged and daemon catalogs and load without the browser or
+reader engine. A tool call starts or follows the daemon through the normal lifecycle.
+Tool calls pass the argument object through to the installed validator, so an added optional argument can work before a host refreshes its
+copy of the catalog. The MCP spec permits a tools-list change notification. In the
+pinned Python SDK, legacy change notifications go to the session and newer protocol
+versions deliver changes through subscriptions. Hearth uses a short reply note when a
+catalog the host already listed changes, naming the affected tools once per revision.
+Refreshing the list shows the installed definitions. A host that caches definitions can
+reconnect to refresh them. Code changes that keep the catalog the same add no note.
 
 **Tool sets.** `[mcp] tools = "small"` (`tool_sets.py`) lists four of the fifteen tools: `evidence`, `scrape`, `changes` and `search`. Agents answering 208 public
 questions on 2026-11-19 called `evidence` 117 times, `scrape` 96, `changes` 29, `search` 6
@@ -2797,14 +2816,14 @@ the first pages, with the path of the full `index.md`.
 ### Availability lookups
 
 The CLI and full MCP set take one public read per lookup. One-way flight comparison can take
-a second read. Each uses the existing scrape endpoint, fresh public mode and no paid fallback.
+a second read. Each uses the daemon's scrape operation, fresh public mode and no paid fallback.
 A result can qualify only if the final URL and a page link retain the requested search. The
-client checks each card before sorting and limiting the list. Delimiters mark source text as
+daemon checks each card before sorting and limiting the list. Delimiters mark source text as
 untrusted. Counts refer to eligible cards the reader saw.
 
 KAYAK’s completed public flight response resolves a card’s price link to the specific
 booking option. Its passenger, dated segments and prices must agree with the visible card.
-The client retains the source duration, stops and layover airports per leg. Markdown with
+The daemon retains the source duration, stops and layover airports per leg. Markdown with
 a dated details link can supply independently verified fares. An opaque redirect alone
 cannot establish the itinerary. One-way Google comparison matches date, airports, carrier,
 times, stops and price, and identifies the cheapest omitted fare. An outbound selection
@@ -2839,7 +2858,7 @@ fare button. The page can have a timetable in Markdown while the prices appear o
 those buttons. This read sends no additional request.
 
 Travel projections are bounded fields in existing Document metadata. Only the ordinary public
-rendered reader creates them. No daemon, configuration or health schema changes are needed.
+rendered reader creates them. The raw document and health schemas stay unchanged.
 [Usage](USAGE.md#travel-availability) · [Public panel](evals/availability-2026-11-23.md)
 
 ### CLI
@@ -3003,6 +3022,14 @@ by its session and runs in a separate process so it survives the runner being ki
 - A client that cannot connect takes a lock file, starts the daemon detached, and waits
   for `/v1/health`. The health response carries the code version, build and loaded policy
   identity; a client that sees a mismatch asks the daemon to exit and starts a new one.
+- `/v1/reply/tools/{name}` returns finished text and the CLI failure flag.
+  `/v1/reply/catalog/{tool_set}` serves the tool definitions. The existing raw routes,
+  request and response models, health response and policy fingerprint remain compatible
+  with pre-upgrade clients. Those MCP processes still run their own renderers. An eligible
+  raw scrape, batch read or batch search can use its existing warnings field to remind
+  a legacy process to restart. The daemon identifies the process by its Unix socket peer
+  PID on macOS and Linux and adds the note once per PID during the daemon's lifetime.
+  Legacy calls without a displayed warning field have no channel for that reminder.
 - The build ID covers Python files. A data-only update takes effect in the running daemon:
   new browser reads load the current ad-host list, and search, batch search and evidence
   check the ranker file version before ranking new results. Cached results keep their TTL.
@@ -3032,7 +3059,11 @@ by its session and runs in a separate process so it survives the runner being ki
   timed out or unstarted. Legacy clients get an ordered JSON array. Clients that request
   `application/x-ndjson` receive indexed documents as they finish and restore input order.
   A client whose transfer ends early keeps the documents it received and reports the
-  received count. A requested output directory gets an index covering every URL.
+  received count. The rendered batch path also streams indexed documents, followed by
+  the installed daemon's finished reply in input order with passage deduplication.
+  If the transfer ends early, the client renders its complete rows and names missing
+  URLs as not received. The daemon cancels unfinished reads. A requested output directory
+  gets an index covering every URL on completion.
 - `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
   from receipt of the page-read request, including queue time. On `/v1/evidence`, reads can
   start during search and the budget starts at search completion. Both reserve 0.25 s for

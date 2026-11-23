@@ -48,55 +48,65 @@ class _Answer:
 def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate, search: SearxngClient) -> None:
     @app.post("/v1/evidence")
     async def evidence(body: EvidenceRequest, request: Request) -> EvidenceAnswer:
-        loop = asyncio.get_running_loop()
-        received: float = getattr(request.state, "received", None) or loop.time()
-        settings = gate.settings
-        reads = EarlyReadSet(
-            engine,
-            pages=body.pages,
-            # Early reads end with the call at the latest; the order sets the deadline.
-            until=received + search.settings.timeout_s + body.wait_s,
-            prefer_s=settings.evidence.prefer_render_s,
-            most=settings.evidence_early.most,
-            spares=settings.evidence_spares,
-            # A search restricted to one site reads `pages` (evidence_client.enough).
-            enough=None if body.options.site else settings.evidence_enough,
-        )
-        work = asyncio.ensure_future(_answer(search, reads, body, settings))
-        gone = asyncio.ensure_future(_disconnected(request))
-        try:
-            await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            gone.cancel()
-            if not work.done():
-                # The caller went away (or this request was cancelled): stop the search and
-                # every read.
-                work.cancel()
-                await asyncio.wait({work})
-        elapsed_ms = int((loop.time() - received) * 1000)
-        if work.cancelled():
-            request.state.log_fields = {"tier": "evidence", "status": "cancelled"}
-            return EvidenceAnswer(
-                search=SearchResponse(query=body.query),
-                pages=(),
-                search_ms=0,
-                elapsed_ms=elapsed_ms,
-            )
-        answer = work.result()
-        search_ms = int((answer.search_s - received) * 1000)
-        request.state.log_fields = {
-            **_log_fields(answer.pages, reads.unwinding()),
-            **reads.counts(),
-            "search_ms": search_ms,
-            "results": len(answer.search.results),
-        }
-        loop.call_later(CHECK_AFTER_S, _check, reads)
+        return await run(engine, gate, body, request, search)
+
+
+async def run(
+    engine: ScrapeEngine,
+    gate: PolicyGate,
+    body: EvidenceRequest,
+    request: Request,
+    search: SearxngClient,
+) -> EvidenceAnswer:
+    loop = asyncio.get_running_loop()
+    received: float = getattr(request.state, "received", None) or loop.time()
+    settings = gate.settings
+    reads = EarlyReadSet(
+        engine,
+        pages=body.pages,
+        # Early reads end with the call at the latest; the order sets the deadline.
+        until=received + search.settings.timeout_s + body.wait_s,
+        prefer_s=settings.evidence.prefer_render_s,
+        most=settings.evidence_early.most,
+        spares=settings.evidence_spares,
+        # A search restricted to one site reads `pages` (evidence_client.enough).
+        enough=None if body.options.site else settings.evidence_enough,
+    )
+    work = asyncio.ensure_future(_answer(search, reads, body, settings))
+    gone = asyncio.ensure_future(_disconnected(request))
+    try:
+        await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        gone.cancel()
+        if not work.done():
+            # The caller went away (or this request was cancelled): stop the search and
+            # every read.
+            work.cancel()
+            await asyncio.wait({work})
+    elapsed_ms = int((loop.time() - received) * 1000)
+    if work.cancelled():
+        request.state.log_fields = {"tier": "evidence", "status": "cancelled"}
         return EvidenceAnswer(
-            search=answer.search,
-            pages=tuple(map(_page, answer.pages)),
-            search_ms=search_ms,
+            search=SearchResponse(query=body.query),
+            pages=(),
+            search_ms=0,
             elapsed_ms=elapsed_ms,
         )
+    answer = work.result()
+    search_ms = int((answer.search_s - received) * 1000)
+    request.state.log_fields = {
+        **_log_fields(answer.pages, reads.unwinding()),
+        **reads.counts(),
+        "search_ms": search_ms,
+        "results": len(answer.search.results),
+    }
+    loop.call_later(CHECK_AFTER_S, _check, reads)
+    return EvidenceAnswer(
+        search=answer.search,
+        pages=tuple(map(_page, answer.pages)),
+        search_ms=search_ms,
+        elapsed_ms=elapsed_ms,
+    )
 
 
 async def _answer(

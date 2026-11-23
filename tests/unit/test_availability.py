@@ -8,6 +8,7 @@ from hearth import mcp_server
 from hearth.availability import Lookup, render_lookup
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document
+from tests.support.reply_service import installed_replies
 
 
 def document(url: str, title: str, markdown: str) -> Document:
@@ -105,17 +106,13 @@ def test_room_dates_guests_current_amount_and_eligibility(
 
 
 async def test_agent_lookup_reads_one_fresh_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def ready() -> None:
-        pass
-
-    monkeypatch.setattr("hearth.daemon.client.ensure_running", ready)
     seen: list[ScrapeRequest] = []
 
-    async def scrape(_client: object, request: ScrapeRequest) -> Document:
+    async def scrape(request: ScrapeRequest) -> Document:
         seen.append(request)
         return document(request.url, "Client Challenge", "")
 
-    monkeypatch.setattr(mcp_server.ServiceClient, "scrape", scrape)
+    installed_replies(monkeypatch, scrape=scrape)
     result = await mcp_server.server.call_tool(
         "availability",
         {"kind": "flight", "origin": "SFO", "destination": "JFK", "start": "2027-02-09"},

@@ -12,7 +12,7 @@ import logging
 
 from fastapi import FastAPI, Request
 
-from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
 from hearth.daemon.schemas import (
     ENOUGH_HEADER,
     SPARES_HEADER,
@@ -35,37 +35,56 @@ CHECK_AFTER_S = 1.0
 def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
     @app.post("/v1/evidence-read")
     async def evidence_read(body: EvidenceReadRequest, request: Request) -> EvidenceRead:
-        loop = asyncio.get_running_loop()
-        # This page-only call includes the queue wait. /v1/evidence starts its read budget
-        # when its search completes (evidence_answer.py).
-        received: float = getattr(request.state, "received", None) or loop.time()
-        reads = ReadSet(
+        return await run(
             engine,
-            body.urls,
-            pages=body.pages,
-            deadline=received + body.wait_s - REPLY_S,
-            prefer_until=received + gate.settings.evidence.prefer_render_s,
+            gate.settings,
+            body,
+            request,
             spares=_spares(request, gate),
             enough=_enough(request, gate),
         )
-        reading = asyncio.ensure_future(reads.read())
-        gone = asyncio.ensure_future(_disconnected(request))
-        try:
-            await asyncio.wait({reading, gone}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            gone.cancel()
-            if not reading.done():
-                # The caller went away (or this request was cancelled): stop every read.
-                reading.cancel()
-                await asyncio.wait({reading})
-        elapsed_ms = int((loop.time() - received) * 1000)
-        if reading.cancelled():
-            request.state.log_fields = {"tier": "evidence", "status": "cancelled"}
-            return EvidenceRead(pages=(), elapsed_ms=elapsed_ms)
-        pages = reading.result()
-        request.state.log_fields = {**_log_fields(pages, reads.unwinding()), **reads.counts()}
-        loop.call_later(CHECK_AFTER_S, _check, reads)
-        return EvidenceRead(pages=tuple(map(_page, pages)), elapsed_ms=elapsed_ms)
+
+
+async def run(
+    engine: ScrapeEngine,
+    settings: Settings,
+    body: EvidenceReadRequest,
+    request: Request,
+    *,
+    spares: EvidenceSparesSettings,
+    enough: EvidenceEnoughSettings | None,
+) -> EvidenceRead:
+    loop = asyncio.get_running_loop()
+    # This page-only call includes the queue wait. /v1/evidence starts its read budget
+    # when its search completes (evidence_answer.py).
+    received: float = getattr(request.state, "received", None) or loop.time()
+    reads = ReadSet(
+        engine,
+        body.urls,
+        pages=body.pages,
+        deadline=received + body.wait_s - REPLY_S,
+        prefer_until=received + settings.evidence.prefer_render_s,
+        spares=spares,
+        enough=enough,
+    )
+    reading = asyncio.ensure_future(reads.read())
+    gone = asyncio.ensure_future(_disconnected(request))
+    try:
+        await asyncio.wait({reading, gone}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        gone.cancel()
+        if not reading.done():
+            # The caller went away (or this request was cancelled): stop every read.
+            reading.cancel()
+            await asyncio.wait({reading})
+    elapsed_ms = int((loop.time() - received) * 1000)
+    if reading.cancelled():
+        request.state.log_fields = {"tier": "evidence", "status": "cancelled"}
+        return EvidenceRead(pages=(), elapsed_ms=elapsed_ms)
+    pages = reading.result()
+    request.state.log_fields = {**_log_fields(pages, reads.unwinding()), **reads.counts()}
+    loop.call_later(CHECK_AFTER_S, _check, reads)
+    return EvidenceRead(pages=tuple(map(_page, pages)), elapsed_ms=elapsed_ms)
 
 
 def _spares(request: Request, gate: PolicyGate) -> EvidenceSparesSettings:

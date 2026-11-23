@@ -24,6 +24,7 @@ from hearth.sitemap_parse import Gunzip, SitemapCut, SitemapRead, SitemapStream
 from hearth.sitemaps import discover, scope_of, under
 from tests.support.engine_defaults import SchemeGate
 from tests.support.fake_engine import FakeEngine, page
+from tests.support.reply_service import installed_replies
 
 ROOT = "https://docs.example/"
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -357,18 +358,11 @@ async def test_mcp_map_names_the_file_with_every_url(monkeypatch: pytest.MonkeyP
         urls=urls, total=300, scope="/docs/", in_scope=120, notes=("x.xml was cut at a cap.",)
     )
 
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def map_report(request: MapRequest) -> MapReport:
+        assert request.url == ROOT + "docs/"
+        return report
 
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def map_report(self, request: MapRequest) -> MapReport:
-            assert request.url == ROOT + "docs/"
-            return report
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, site_map_report=map_report)
     result = await mcp_server.server.call_tool("map", {"url": ROOT + "docs/"})
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")

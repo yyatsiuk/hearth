@@ -5,21 +5,21 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult
 from pydantic import ValidationError
 
 from hearth import mcp_server
 from hearth.config import Settings
-from hearth.tool_schema import lean_schema
 from hearth.tool_sets import ALL_INSTRUCTIONS, SMALL_TOOLS
+from tests.support.reply_service import installed_replies
 
 server = mcp_server.server
 
 
 @pytest.fixture(autouse=True)
-def all_tools_afterwards() -> Iterator[None]:
+def with_installed_tools(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    installed_replies(monkeypatch)
     yield
     server.use_tools("all")
 
@@ -37,11 +37,6 @@ async def _text(name: str, arguments: dict[str, object]) -> str:
 async def test_off_by_default_and_switching_back_lists_every_tool_exactly_as_before() -> None:
     assert Settings().mcp.tools == "all"
     before = await _listing()
-    every = [
-        tool.model_copy(update={"input_schema": lean_schema(tool.input_schema)})
-        for tool in await MCPServer.list_tools(server)
-    ]
-    assert before == [tool.model_dump(by_alias=True) for tool in every]
     assert len(before) == 15
     assert server.instructions == ALL_INSTRUCTIONS
 
@@ -78,8 +73,6 @@ async def test_a_call_to_an_unlisted_tool_fails_as_an_unknown_tool_does() -> Non
         await server.call_tool("no_such_tool", {})
     assert type(hidden.value) is type(unknown.value)
     assert str(hidden.value) == str(unknown.value).replace("no_such_tool", "library_list")
-    assert server._tool_input_schema("library_list") is None
-    assert server._tool_input_schema("changes") is not None
 
 
 async def test_a_listed_tool_answers_the_same_in_both_sets() -> None:
