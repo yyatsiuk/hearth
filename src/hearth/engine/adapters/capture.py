@@ -18,7 +18,7 @@ from hearth.engine.adapters import (
     stackexchange,
 )
 from hearth.engine.direct import RawResource
-from hearth.models import Document, ScrapeOptions
+from hearth.models import BlockInfo, Document, ScrapeOptions
 
 
 class _Manifest(BaseModel):
@@ -30,9 +30,17 @@ class _Manifest(BaseModel):
     @field_validator("count")
     @classmethod
     def _resource_count(cls, value: int, info: ValidationInfo) -> int:
+        if info.data.get("name") in {"research_timeout", "research_unavailable"}:
+            return value
         if (value == 0) != (
             info.data.get("name")
-            in {"official_poll_wait", "official_bls_quota", "official_bls_unavailable"}
+            in {
+                "research_ondemand",
+                "official_poll_wait",
+                "official_bls_quota",
+                "official_bls_unavailable",
+                "official_ep_quota",
+            }
         ):
             raise ValueError("Only a locally deferred request has zero resources")
         return value
@@ -60,17 +68,58 @@ class AdapterCapture:
             tuple(RawResource.load(directory / str(i)) for i in range(manifest.count)),
         )
 
-    def parse(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911 - parser dispatch
+    def parse(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911, PLR0912 - capture format dispatch
+        if self.name == "research_ondemand":
+            return Document(
+                url=self.url,
+                final_url=self.url,
+                tier="adapter",
+                status="error",
+                error="This publisher offers individual record lookups. Use scrape for this URL.",
+                fetched_at=datetime.now(UTC),
+            )
+        # Older captures serialized endpoint failures. Live reads leave them to the router.
+        if self.name in {"research_timeout", "research_unavailable"}:
+            last = self.resources[-1] if self.resources else None
+            status = last.status if last and last.status != 200 else None
+            if last and status in {403, 429}:
+                return official.refusal(self.url, last, contact=False)
+            timed_out = self.name == "research_timeout"
+            return Document(
+                url=self.url,
+                final_url=self.url,
+                tier="adapter",
+                block=(
+                    BlockInfo(
+                        kind="timeout",
+                        evidence="Publisher API timed out.",
+                        suggestion="Retry this URL separately.",
+                    )
+                    if timed_out
+                    else None
+                ),
+                status="not_found" if status in {404, 410} else "error",
+                http_status=status,
+                error="Publisher API timed out."
+                if timed_out
+                else "The publisher API could not supply this record.",
+                fetched_at=last.fetched_at if last else datetime.now(UTC),
+            )
         if self.name in {"official_bls_quota", "official_bls_unavailable"}:
             return official.bls_failure(self.url, quota=self.name == "official_bls_quota")
-        if self.name == "official_poll_wait":
+        if self.name in {"official_poll_wait", "official_ep_quota"}:
             return Document(
                 url=self.url,
                 final_url=self.url,
                 tier="adapter",
                 status="error",
                 content_type="adapter",
-                error="NWS alert polling is limited to one request every 30 seconds. Retry later.",
+                error=(
+                    "The local EPO weekly download allowance is unavailable. Try later."
+                    if self.name == "official_ep_quota"
+                    else "NWS alert polling is limited to one request every 30 seconds. "
+                    "Retry later."
+                ),
                 fetched_at=datetime.now(UTC),
             )
         if self.name in {"official_contact", "official_limited"}:
@@ -81,12 +130,15 @@ class AdapterCapture:
             return official.parse(self.url, self.resources, options)
         if self.name == "github_blob":
             return github.parse_blob(self.url, self.resources[0].body, options)
-        if self.name == "npm":
-            return registries.parse_npm(self.url, self.resources, options)
-        if self.name == "arxiv":
-            return arxiv.parse(self.url, self.resources, options)
-        if self.name == "huggingface":
-            return huggingface.parse(self.url, self.resources, options)
+        parsers = {
+            "npm_record": registries.npm_record,
+            "pypi_record": registries.pypi_record,
+            "npm": registries.parse_npm,
+            "arxiv": arxiv.parse,
+            "huggingface": huggingface.parse,
+        }
+        if parser := parsers.get(self.name):
+            return parser(self.url, self.resources, options)
         payloads = tuple(json.loads(resource.body) for resource in self.resources)
         if self.name == "hackernews":
             return hackernews.parse(self.url, payloads[0], options)

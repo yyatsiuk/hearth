@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import time
@@ -22,6 +23,7 @@ from hearth.engine.adapters import (
     huggingface,
     official,
     official_urls,
+    package_stats,
     reddit,
     registries,
     stackexchange,
@@ -32,7 +34,7 @@ from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.request_budget import current_budget, request_deadline
+from hearth.request_budget import RequestBudget, current_budget, request_deadline
 
 STACK_API = "api.stackexchange.com"
 
@@ -86,6 +88,12 @@ class FetchContext:
     def deadline(self) -> float:
         return request_deadline(self._deadline)
 
+    def companion_budget(self, limit_s: float, *, reserve_s: float) -> RequestBudget:
+        """Bound optional work and inherit the enclosing request's admission accounting."""
+        parent = current_budget.get()
+        seconds = max(0.0, min(limit_s, self.deadline - time.monotonic() - reserve_s))
+        return RequestBudget(seconds, exclude_queue=bool(parent and parent.exclude_queue))
+
     async def fetch(
         self,
         url: str,
@@ -104,12 +112,13 @@ class FetchContext:
             raise type(remembered)(*remembered.args)
         try:
             # A publisher-specific identity must never follow a redirect to another origin.
-            if one_hop:
-                resource = await self.direct._request(
-                    url, max(0.01, self.deadline - time.monotonic()), max_bytes, headers or {}
-                )
-            else:
-                resource = await self._fetch(url, browser, headers, max_bytes)
+            async with self.cooldown.paced_endpoint(url):
+                if one_hop:
+                    resource = await self.direct._request(
+                        url, max(0.01, self.deadline - time.monotonic()), max_bytes, headers or {}
+                    )
+                else:
+                    resource = await self._fetch(url, browser, headers, max_bytes)
         except (httpx.TimeoutException, TimeoutError):
             self.cooldown.timed_out(host, TimeoutError(f"Adapter endpoint {host} timed out"))
             raise
@@ -287,8 +296,7 @@ async def _github(ctx: FetchContext, match: tuple[str, str]) -> str:
 PYPI_MAX_BYTES = 32 * 1024 * 1024
 
 
-async def _npm(ctx: FetchContext, endpoint: str) -> None:
-    raw = await ctx.fetch(endpoint + "/latest")
+async def _npm_readme(ctx: FetchContext, raw: RawResource) -> None:
     source = await asyncio.to_thread(registries.npm_version_source, raw.body)
     if source is None:
         return
@@ -341,6 +349,29 @@ async def _huggingface(ctx: FetchContext, card: huggingface.Card) -> bool:
     return True
 
 
+async def _registry(ctx: FetchContext, registry: tuple[str, str], options: ScrapeOptions) -> str:
+    name, endpoint = registry
+    compact = options.mode == "main" and not options.screenshots
+    if name == "npm":
+        raw = await ctx.fetch(endpoint + "/latest")
+        if not compact:
+            await _npm_readme(ctx, raw)
+        elif urlsplit(ctx.url).hostname in {"npmjs.com", "www.npmjs.com"}:
+            try:
+                async with ctx.companion_budget(5, reserve_s=1.0):
+                    await _npm_readme(ctx, raw)
+            except (ValueError, OSError, httpx.HTTPError) as exc:
+                logging.getLogger(__name__).info("npm README unavailable: %s", type(exc).__name__)
+    else:
+        await ctx.fetch(endpoint, max_bytes=PYPI_MAX_BYTES)
+    if compact:
+        await package_stats.companion(ctx, name, endpoint)
+        if name == "npm":
+            await package_stats.npm_downloads(ctx, endpoint)
+        return name + "_record"
+    return name
+
+
 async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | None:
     name: str
     if endpoint := hackernews.endpoint(ctx.url):
@@ -362,11 +393,7 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
             return None
         name = "huggingface"
     elif registry := registries.target(ctx.url):
-        name, endpoint = registry
-        if name == "npm":
-            await _npm(ctx, endpoint)
-        else:
-            await ctx.fetch(endpoint, max_bytes=PYPI_MAX_BYTES)
+        name = await _registry(ctx, registry, options)
     elif (
         options.mode == "main"
         and not options.screenshots

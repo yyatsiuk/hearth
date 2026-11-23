@@ -169,7 +169,8 @@ sources to trust and writing the answer stay with the agent.
 | PDFs, text, JSON, XML | Known file URLs and typed responses from `api.` hosts can be read directly. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
 | Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
 | GitHub | A repository homepage as its About facts, README and top-level file names; a folder page as its file names and README; a file as its raw text; issues and pull requests as whole threads. |
-| PyPI and npm | A project page, or the registry's own API address such as `pypi.org/pypi/<name>/json`, as the package's description with `Latest version:` at the top. |
+| PyPI and npm | Latest release, publish date, license, repository and weekly downloads when supplied. Project pages also include the README or description. |
+| Research records | DOI and OpenAlex citation counts, author metrics, arXiv listings, European patent claims, SEC ownership filings and Open Library edition contents. [Addresses and examples](src/hearth/engine/adapters/README.md#research-records) |
 | arXiv papers | Full text from arXiv's HTML edition with TeX math and figure captions, plus who cites the paper (OpenAlex). |
 | Hacker News, Stack Exchange, Hugging Face | The site's API instead of its HTML: whole comment threads, questions with answers by score, model and dataset cards with their metadata. |
 | Reddit | Whole threads through Reddit's API, with your own app credentials in config. Without them a Reddit page comes back `blocked`. |
@@ -445,7 +446,7 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
 - Public forecasts, alerts, drug labels, recalls, studies, filings, statistical series
   and Federal Register documents have keyless readers. Give `scrape` or `evidence` the
   record page, a supported publisher search form, or its native API address.
-  For SEC and NWS requests you can supply your email in
+  For SEC, NWS and Open Library requests you can supply your email in
   `[official_sources] contact` in the config file. [Supported pages and fields](src/hearth/engine/adapters/README.md#official-public-records)
 
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the full reference: every setting, output

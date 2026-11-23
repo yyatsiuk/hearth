@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from xml.etree.ElementTree import Element
 
 from defusedxml.ElementTree import fromstring
 
+from hearth.engine.adapters.official_queries import Summary
 from hearth.engine.adapters.official_urls import Record
 
-
-@dataclass(frozen=True)
-class Summary:
-    title: str
-    fields: tuple[str, ...]
-    outline: tuple[str, ...]
+__all__ = ["Summary", "excerpt", "flat", "label", "pubmed", "text", "treasury"]
 
 
 def flat(value: str) -> str:

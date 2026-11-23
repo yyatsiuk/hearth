@@ -2,12 +2,14 @@
 
 import re
 import textwrap
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hearth.engine.adapters.common import document
+from hearth.engine.adapters.package_stats import PyCount, npm_week, project_name
 from hearth.engine.adapters.readme_html import readme_markdown
+from hearth.engine.adapters.research_data import PackageSearch
 from hearth.engine.adapters.source import close_fences
 from hearth.engine.direct import RawResource
 from hearth.engine.markdown import fence
@@ -22,6 +24,8 @@ class _Npm(BaseModel):
     version: str | None = None
     tags: dict[str, str] = Field(default_factory=dict, alias="dist-tags")
     homepage: str | None = None
+    license: str | dict[str, object] | None = None
+    repository: str | dict[str, object] | None = None
 
 
 class _PackageFile(BaseModel):
@@ -72,8 +76,17 @@ class _Project(BaseModel):
     description_content_type: str | None = None
     project_urls: dict[str, str] | None = None
 
+    license: str | None = None
+    license_expression: str | None = None
+    classifiers: tuple[str, ...] = ()
+
+
+class _Upload(BaseModel):
+    upload_time_iso_8601: str | None = None
+
 
 class _PyPI(BaseModel):
+    urls: tuple[_Upload, ...] = ()
     info: _Project
 
 
@@ -81,6 +94,12 @@ def target(url: str) -> tuple[str, str] | None:
     parts = urlsplit(url)
     if parts.hostname in {"npmjs.com", "www.npmjs.com"}:
         match = re.match(r"^/package/((?:@[\w.-]+/)?[\w.-]+)/?$", parts.path)
+        if match:
+            return "npm", "https://registry.npmjs.org/" + quote(match[1], safe="")
+    if parts.netloc == "api.npmjs.org" and not parts.query and not parts.fragment:
+        match = re.fullmatch(
+            r"/downloads/point/last-week/((?:@[\w.-]+/)?[\w.-]+)", unquote(parts.path)
+        )
         if match:
             return "npm", "https://registry.npmjs.org/" + quote(match[1], safe="")
     # The registries' own API address of a package (its latest metadata, not one version's)
@@ -165,4 +184,122 @@ def parse(url: str, name: str, payload: object, options: ScrapeOptions) -> Docum
     body += "\n\n" + "\n".join(
         f"- [{label}]({target})" for label, target in (info.project_urls or {}).items()
     )
+    return document(url, info.name, body, options)
+
+
+def _text_field(value: str | dict[str, object] | None, key: str) -> str:
+    field = value.get(key) if isinstance(value, dict) else value
+    return field if isinstance(field, str) else ""
+
+
+def npm_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) -> Document:
+    raw = resources[0]
+    package = _Npm.model_validate_json(raw.body)
+    weekly = npm_week(resources, package.name)
+    repo = _text_field(package.repository, "url").removeprefix("git+")
+    parts = [
+        f"Latest version: {package.version or package.tags.get('latest', 'unavailable')}",
+        f"License: {_text_field(package.license, 'type') or 'not supplied'}",
+        f"Repository: {repo or 'not supplied'}",
+    ]
+    extra = "Search-index release date unavailable."
+    indexed = next((r for r in resources if urlsplit(r.url).path == "/-/v1/search"), None)
+    if indexed:
+        try:
+            rows = PackageSearch.model_validate_json(indexed.body).objects
+        except ValidationError:
+            rows = ()
+        for row in rows:
+            if row.package.name == package.name and row.package.version == package.version:
+                parts = [row.facts(weekly=weekly is None)]
+                if not row.package.license and package.license:
+                    parts.append("License: " + _text_field(package.license, "type"))
+                if not row.package.links.get("repository") and package.repository:
+                    parts.append(
+                        "Repository: " + _text_field(package.repository, "url").removeprefix("git+")
+                    )
+                extra = f"[npm search index]({indexed.url})"
+                break
+    if weekly:
+        parts.append(weekly)
+    body = "\n\n".join(
+        (
+            f"# {package.name}",
+            f"npm registry · As of {raw.fetched_at.date()} UTC",
+            " · ".join(parts),
+            package.description,
+            extra,
+            f"[Release metadata]({raw.url}) · Full view includes the README.",
+        )
+    )
+    if urlsplit(url).hostname in {"npmjs.com", "www.npmjs.com"}:
+        readme = next(
+            (
+                r.body.decode("utf-8", "replace")
+                for r in resources
+                if urlsplit(r.url).netloc == "cdn.jsdelivr.net"
+            ),
+            package.readme,
+        )
+        body += "\n\n" + readme_markdown(
+            close_fences(readme), url, include_images=options.include_images
+        )
+        if package.homepage:
+            body += f"\n\n[Homepage]({package.homepage})"
+    return document(url, package.name, body, options)
+
+
+def pypi_record(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) -> Document:
+    from hearth.engine.changes.registry import parse_pypi_metadata  # noqa: PLC0415
+
+    raw = resources[0]
+    project = _PyPI.model_validate_json(raw.body)
+    info = project.info
+    license_name = info.license_expression or next(
+        (
+            c.rsplit(" :: ", 1)[-1]
+            for c in info.classifiers
+            if c.startswith("License ::") and c.count(" :: ") >= 2
+        ),
+        None,
+    )
+    if not license_name and info.license:
+        # The legacy license field can contain the complete license text.
+        license_name = info.license.strip().splitlines()[0][:160] if info.license.strip() else None
+    published = min(
+        (f.upload_time_iso_8601 for f in project.urls if f.upload_time_iso_8601), default=None
+    )
+    repository, _ = parse_pypi_metadata(raw.body)
+    facts = [f"PyPI · As of {raw.fetched_at.date()} UTC", f"Latest version: {info.version}"]
+    facts += [
+        s
+        for s in (
+            f"Published (first file): {published}" if published else "",
+            f"License: {license_name}" if license_name else "",
+            f"Repository: {repository}" if repository else "",
+        )
+        if s
+    ]
+    count = ""
+    if len(resources) > 1:
+        try:
+            metric = PyCount.model_validate_json(resources[1].body)
+            if project_name(info.name) == project_name(metric.package):
+                count = (
+                    f"Weekly downloads: {metric.data.last_week} ([PyPI Stats]({resources[1].url}), "
+                    f"as of {resources[1].fetched_at.date()})"
+                )
+        except ValidationError:
+            count = ""
+    facts.append(count or "Weekly downloads unavailable.")
+    body = "\n\n".join(
+        (
+            f"# {info.name}",
+            " · ".join(facts),
+            f"[Project metadata]({raw.url}) · Full view includes the project description.",
+        )
+    )
+    if urlsplit(url).path.startswith("/project/"):
+        original = parse(url, "pypi", project.model_dump(), options)
+        body += "\n\n" + original.markdown.partition("Latest version: " + info.version)[2].strip()
     return document(url, info.name, body, options)
