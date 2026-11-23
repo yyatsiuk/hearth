@@ -52,13 +52,15 @@ def _narrative(node: Element) -> str:
     return "".join(parts)
 
 
-def label(record: Record, body: bytes) -> Summary:
+def label(record: Record, body: bytes, expected_version: str | None = None) -> Summary:
     root: Element = fromstring(body)
     if _attr(root, "setId", "root").lower() != record.key:
         raise ValueError("Missing matching DailyMed label")
     title = text(root.find("{*}title"))
     effective = _attr(root, "effectiveTime", "value")
     version = _attr(root, "versionNumber", "value")
+    if expected_version is not None and expected_version != version:
+        raise ValueError("The current label does not match the requested version")
     fields = [f"DailyMed SPL set ID {record.key} · version {version} · effective {effective}"]
     sections: list[str] = []
     for section in root.iterfind(".//{*}section"):
@@ -152,7 +154,8 @@ def treasury(record: Record, body: bytes) -> Summary:
     return Summary(
         "U.S. Treasury daily par yield curve",
         (
-            f"Treasury par yields · {record.key} · latest {ordered[0][0]} · {len(rows)} dates",
+            f"Treasury par yields · {record.key} · latest {ordered[0][0]} · {len(rows)} dates"
+            + (" · latest observations shown" if len(rows) > 31 else ""),
             *lines,
         ),
         tuple(terms),

@@ -30,8 +30,11 @@ class _Manifest(BaseModel):
     @field_validator("count")
     @classmethod
     def _resource_count(cls, value: int, info: ValidationInfo) -> int:
-        if (value == 0) != (info.data.get("name") == "official_poll_wait"):
-            raise ValueError("Only a locally deferred alert poll has zero resources")
+        if (value == 0) != (
+            info.data.get("name")
+            in {"official_poll_wait", "official_bls_quota", "official_bls_unavailable"}
+        ):
+            raise ValueError("Only a locally deferred request has zero resources")
         return value
 
 
@@ -58,6 +61,8 @@ class AdapterCapture:
         )
 
     def parse(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911 - parser dispatch
+        if self.name in {"official_bls_quota", "official_bls_unavailable"}:
+            return official.bls_failure(self.url, quota=self.name == "official_bls_quota")
         if self.name == "official_poll_wait":
             return Document(
                 url=self.url,
