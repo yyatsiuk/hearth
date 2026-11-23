@@ -3,6 +3,7 @@
 import re
 from dataclasses import replace
 
+from hearth.availability.public_page import with_public_travel
 from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
@@ -92,6 +93,7 @@ def from_snapshot(
     settle_ms: int | None = None,
     *,
     product_root: Node | None = None,
+    public_travel: bool = False,
 ) -> Document:
     nodes = tuple(walk(snapshot.root))
     visible = " ".join(n.text for n in nodes if n.rect is not None)
@@ -172,6 +174,8 @@ def from_snapshot(
     )
     if not document.ok:
         return document
+    if public_travel:
+        document = with_public_travel(document, snapshot)
     if product_root is not None:
         return with_product_facts(
             document, replace(snapshot, root=product_root), known_product=True
