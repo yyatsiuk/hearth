@@ -419,6 +419,10 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
   `--no-fallback` or MCP `fallback=false` refuses it for one call.
 - `[egress.*]` and `[routing]` send bulk crawls through a fixed proxy.
 - `[adapters.reddit]` holds the app credentials Reddit threads need.
+- Public forecasts, alerts, drug labels, recalls, studies, filings, statistical series
+  and Federal Register documents have keyless readers. Use the ordinary record URL with
+  `scrape` or `evidence`. For SEC and NWS requests you can supply your email in
+  `[official_sources] contact` in the config file. [Supported pages and fields](src/hearth/engine/adapters/README.md#official-public-records)
 
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the full reference: every setting, output
 paths, caching, crawl pacing, search behaviour, proxies, Firecrawl accounting, the daemon
