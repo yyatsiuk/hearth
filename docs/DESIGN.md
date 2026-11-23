@@ -509,6 +509,12 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    host, `/pdf/` path), fetch with `httpx` and route on the response content type and
    magic bytes: PDF to the PDF reader, Word, PowerPoint and Excel to the Office reader,
    text-like types returned as text. HTML here falls through to the browser.
+   After adapters, an extensionless URL on an `api.` hostname can answer from a short,
+   cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
+   and peer admission as other direct reads. Host pacing uses the caller's deadline,
+   and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
+   take the ordinary reader. A rate limit is terminal for the original site. A
+   browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
    embedded PDF viewer, fetch the bytes through the browser context and go to the PDF
@@ -2618,7 +2624,7 @@ when it sends a request.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One section per URL, with optional passages for the shared query, or an index when `out_dir` is set |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, completed reads report status and length, plus a matching page passage and available publication date |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
@@ -3002,9 +3008,9 @@ by its session and runs in a separate process so it survives the runner being ki
   Compose and SearXNG templates are read by `hearth setup`. Extension assets are staged by
   `hearth browser install`. A connected extension reloads a changed build after its current read.
 - Exits after 30 idle minutes. Nothing runs when nothing is used.
-- Health answers outside the browser lease. Every other request holds the lease for its
-  whole run, so Chrome stays up between its pages; the lease's lock is also held through
-  Chrome launches, context setup and teardown. Health reads nothing, and under the lease
+- Health answers outside the browser lease. Request leases keep Chrome up between pages.
+  Leases are counted on the event loop independently of the Chrome lock. Chrome uses the
+  lock for launches, context setup and teardown. Health previously used the same lock and
   it waited on that lock: in a local load run at load average 40-47
   (`tests/support/daemon_load.py`: a flooded host, slow pages, batches and busy loops),
   lease waits reached 4.4 s and 30 of 150 probes took over a second, the client's limit.
@@ -3012,13 +3018,28 @@ by its session and runs in a separate process so it survives the runner being ki
   With both changes, alternating the old and new code under the same load (two runs
   each, load average 40-53), probes over a second fell from 13 of 150 per run (longest
   2.5 and 3.4 s) to none (longest 0.68 and 0.48 s).
+- Pages share the browser tab pool. Within a batch, a host gets one pending initial
+  navigation inside Chrome while other pages for that host queue outside the pool.
+  As soon as the initial request has its host lease, another page may start setting up.
+  The host gate still controls network dispatch, including redirects, spacing and
+  concurrency. Timeout replies show reader wait, host wait when material, and time
+  spent in admitted HTTP transfers or Chrome navigation. Evidence receipts include these
+  timings beside started reads that ran out of time.
+- `/v1/batch` takes up to 120 seconds from daemon receipt to finish the reads, including
+  queueing. Each page still has its own active read budget. At the deadline the daemon
+  cancels unfinished reads, keeps completed documents and marks each outstanding URL as
+  timed out or unstarted. Legacy clients get an ordered JSON array. Clients that request
+  `application/x-ndjson` receive indexed documents as they finish and restore input order.
+  A client whose transfer ends early keeps the documents it received and reports the
+  received count. A requested output directory gets an index covering every URL.
 - `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
   from receipt of the page-read request, including queue time. On `/v1/evidence`, reads can
   start during search and the budget starts at search completion. Both reserve 0.25 s for
   the reply. They are the requests that watch their connection: when the caller goes away,
-  the search and the reads are cancelled (section 10, Evidence for a question). Other
-  requests run to the end after their caller leaves; a finished read is cached and answers
-  the caller's retry.
+  the search and the reads are cancelled (section 10, Evidence for a question). A
+  streamed batch also cancels unfinished reads when its connection closes. Other requests
+  can finish after their caller leaves, and a finished read can answer the caller's retry
+  from cache.
 - Logs one JSON line per request to `~/.hearth/logs/hearthd.jsonl`, rotated at 10 MB,
   three files kept: host, tier, status, block kind, milliseconds, words, cache hit.
   No page content. JSON logs, rotated backups and process stderr logs are mode 0600.

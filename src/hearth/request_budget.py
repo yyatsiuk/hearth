@@ -10,6 +10,7 @@ from types import TracebackType
 
 from hearth.policy import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
+from hearth.read_timing import ReadTiming, timing_scope
 
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
 
@@ -21,6 +22,9 @@ class RequestBudget:
         self.exclude_queue = exclude_queue
         self._timeout = asyncio.timeout(seconds)
         self._parent = current_budget.get()
+        self.timing: ReadTiming = (
+            self._parent.timing if self._parent else timing_scope.get() or ReadTiming()
+        )
         self._token: Token[RequestBudget | None] | None = None
         self._remaining = seconds
         self._paused = 0
@@ -87,6 +91,11 @@ class RequestBudget:
         finally:
             self._resume()
 
+    @contextmanager
+    def reader_queue(self) -> Iterator[None]:
+        with self.timing.reader.measure(), self.queued():
+            yield
+
     def _pause(self) -> None:
         if not self._paused:
             now = asyncio.get_running_loop().time()
@@ -120,7 +129,7 @@ async def network_slot(
         if budget is None:
             lease = await stack.enter_async_context(manager)
         else:
-            with budget.queued():
+            with budget.timing.host.measure(), budget.queued():
                 lease = await stack.enter_async_context(manager)
         yield lease
 

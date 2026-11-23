@@ -63,6 +63,7 @@ class BrowserFetch:
         abort: Callable[[], Awaitable[bool]] | None = None,
         prefetched: RawResource | None = None,
         ad_hosts: frozenset[str] = frozenset(),
+        release_turn: Callable[[], None] | None = None,
     ) -> None:
         self.page = page
         # Listed ad and tracker hosts are refused before admission (ad_hosts.txt).
@@ -74,6 +75,8 @@ class BrowserFetch:
         self._budget = budget
         self._abort = abort
         self._prefetched = prefetched
+        self._release_turn = release_turn
+        self._site_active = False
         self.rendered_prefetch = False
         self._lease: AbstractAsyncContextManager[DispatchLease] | None = None
         self._main_admission = asyncio.Lock()
@@ -146,6 +149,7 @@ class BrowserFetch:
         return self
 
     async def __aexit__(self, *exc: object) -> None:
+        self._site_done()
         if self._feedback and not self._observed and len(exc) > 1:
             self._feedback.failure(exc[1] if isinstance(exc[1], BaseException) else None)
         await _finish_cleanup(self._cleanup())
@@ -314,6 +318,7 @@ class BrowserFetch:
             await self._handle_scoped(event, session)
 
     async def _release_main(self) -> None:
+        self._site_done()
         self._dispatch = None
         lease, self._lease = self._lease, None
         if lease is not None:
@@ -333,7 +338,13 @@ class BrowserFetch:
             dispatch = await lease.__aenter__()
             self._lease = lease
             admission = dispatch.admission
+            if self._release_turn is not None:
+                self._release_turn()
+                self._release_turn = None
             if admission.allowed:
+                if self._budget is not None:
+                    self._budget.timing.site.start()
+                    self._site_active = True
                 self._navigation_url = paused.request.url
                 self._dispatch = dispatch
                 # Redirects reuse Network IDs and timing; response-stage acknowledgment is
@@ -347,8 +358,14 @@ class BrowserFetch:
         return admission
 
     def navigation_done(self) -> None:
+        self._site_done()
         if self._feedback:
             self._navigation_s = time.monotonic() - self._feedback.started
+
+    def _site_done(self) -> None:
+        if self._budget is not None and self._site_active:
+            self._budget.timing.site.stop()
+            self._site_active = False
 
     def connection_refusal(self, error: Error | None = None) -> OriginRefused | None:
         proxy = self._routing.proxy

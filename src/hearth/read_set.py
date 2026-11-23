@@ -38,6 +38,7 @@ from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
+from hearth.read_timing import ReadTiming, timing_scope
 from hearth.request_context import current_job, glancing, standing_in
 from hearth.result_copies import page_key
 
@@ -70,6 +71,7 @@ class _Page:
         self.offered: str | None = None  # the final URL of a passing plain reading
         self.offered_at: float | None = None
         self.started_at: float | None = None
+        self.timing = ReadTiming()
         self.done_at: float | None = None
         self.no_plain = False  # no passing plain reading will come (stand_in.py)
         self.spared = False  # a spare was started beside it
@@ -323,6 +325,7 @@ class ReadSet:
         context.run(current_job.set, "batch")
         context.run(glancing.set, True)
         context.run(standing_in.set, page)
+        context.run(timing_scope.set, page.timing)
         options = ScrapeOptions(timeout_s=min(left, 120), fallback=False)
         page.started_at = self.clock()
         page.task = asyncio.create_task(self._engine.scrape(page.url, options), context=context)
@@ -363,11 +366,15 @@ class ReadSet:
         task = page.task
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.
-            return PageRead(page.url, _unread(page.url, "timeout"))
+            return PageRead(page.url, _unread(page.url, "timeout", page.timing))
         if (failure := task.exception()) is not None:
             log.warning("Evidence page read failed (%s)", type(failure).__name__)
             return PageRead(page.url, _unread(page.url, "error"))
         document = task.result()
+        if document.block and document.block.kind == "timeout":
+            document = document.model_copy(
+                update={"meta": {**document.meta, "timeout_timing": page.timing.detail()}}
+            )
         stood_in = document.meta.get("html_source") == SOURCE
         at = page.offered_at if stood_in else page.done_at
         return PageRead(
@@ -375,12 +382,15 @@ class ReadSet:
         )
 
 
-def _unread(url: str, kind: str) -> Document:
+def _unread(url: str, kind: str, timing: ReadTiming | None = None) -> Document:
+    detail = timing.detail() if timing else ""
+    evidence = f"Read timed out ({detail})" if detail else kind
     return Document(
         url=url,
         final_url=url,
         status="error",
-        error=kind,
-        block=BlockInfo(kind=kind, evidence=kind, suggestion="Read this page on its own."),
+        error=evidence,
+        block=BlockInfo(kind=kind, evidence=evidence, suggestion="Read this page on its own."),
+        meta={"timeout_timing": detail} if detail else {},
         fetched_at=datetime.now(UTC),
     )

@@ -20,7 +20,7 @@ from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceClient, ServiceError
-from hearth.daemon.lifecycle import DaemonUnavailable, SessionOutdated
+from hearth.daemon.lifecycle import DaemonBusy, DaemonUnavailable, SessionOutdated
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
@@ -151,6 +151,8 @@ def _error_reason(exc: Exception) -> str:
         return "Policy configuration could not be loaded. Check the local policy files."
     if isinstance(exc, SessionOutdated):
         return str(exc)  # a fixed sentence that tells the person what to do
+    if isinstance(exc, DaemonBusy):
+        return "The local daemon is running, but its health reply timed out."
     if isinstance(exc, DaemonUnavailable):
         # Startup errors may contain raw daemon stderr, including local policy paths.
         return "Local daemon is unavailable. Check hearth daemon status and local daemon logs."
@@ -369,7 +371,8 @@ async def outline(
 @server.tool(
     description=(
         "Read public URLs. Pass query for matching passages within max_chars_each per page. "
-        "Repeated passages refer to the earlier URL. Use out_dir to save the full pages."
+        "Repeated passages refer to the earlier URL. Keeps completed pages on timeout. "
+        "Use out_dir to save the full pages."
     ),
     structured_output=False,
 )

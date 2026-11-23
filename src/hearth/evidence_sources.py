@@ -244,7 +244,8 @@ def _reason(doc: Document) -> str:
         kind == "timeout"
         or any(w in (doc.error or "").lower() for w in ("timeout", "timed out", "deadline"))
     ):
-        return "timeout"
+        timing = _short(doc.meta.get("timeout_timing", ""), 96)
+        return f"timeout ({timing})" if timing else "timeout"
     detail = kind or (f"HTTP {doc.http_status}" if doc.http_status else "")
     return f"{doc.status} ({detail})" if detail and detail != doc.status else doc.status
 

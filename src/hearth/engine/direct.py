@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -21,7 +22,7 @@ from hearth import __version__
 from hearth.egress.transport import RoutedTransport, check_response_peer
 from hearth.engine.detect import detect
 from hearth.engine.request_feedback import RequestFeedback
-from hearth.ports import Gatekeeper
+from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import current_budget, dispatch_trace, network_slot
 
 PDF_CAP = 50 * 1024 * 1024
@@ -176,9 +177,11 @@ class DirectClient:
         transport: httpx.AsyncBaseTransport | None = None,
         public_html: bool = False,
         html_cap: int = PUBLIC_HTML_CAP,
+        data_only: bool = False,
     ) -> None:
         self.gate = gate
         self._public_html = public_html
+        self._data_only = data_only
         # The static reader's structural limits set the default; the HTTP-first read
         # (engine/http_first) builds a full tree and takes larger pages.
         self._html_cap = html_cap
@@ -253,66 +256,101 @@ class DirectClient:
         raise ValueError("Too many redirects (limit 10)")
 
     async def _request(
-        self, url: str, transport_timeout: float, max_bytes: int | None, headers: Mapping[str, str]
+        self,
+        url: str,
+        transport_timeout: float,
+        max_bytes: int | None,
+        headers: Mapping[str, str],
     ) -> RawResource:
         async with network_slot(self.gate, url) as lease:
             admission = lease.admission
             if not admission.allowed:
                 raise PermissionError(admission.reason or "Redirect denied by policy")
-            feedback = RequestFeedback(self.gate, url, current_budget.get())
+            if self._data_only and not admission.retry_on_block:
+                raise UnusablePublicBody("Host policy keeps this address on its ordinary reader")
+            budget = current_budget.get()
+            feedback = RequestFeedback(self.gate, url, budget)
             try:
-                async with self.client.stream(
-                    "GET",
-                    url,
-                    timeout=transport_timeout,
-                    headers=headers,
-                    extensions={"trace": dispatch_trace(lease)},
-                ) as response:
-                    # Custom transports may omit trace events; a response also proves dispatch.
-                    await lease.acknowledge()
-                    self.check_peer(response)
-                    feedback.headers(response.headers)
-                    if response.is_redirect and response.headers.get("location"):
-                        body = b""
-                    elif self._public_html:
-                        body = await _public_body(response, max_bytes, self._html_cap)
-                    else:
-                        body = await _read_body(response, max_bytes)
-                    raw = RawResource(
+                with budget.timing.site.measure() if budget else nullcontext():
+                    raw = await self._transfer(
                         url,
-                        str(response.url),
-                        response.status_code,
-                        dict(response.headers),
-                        body,
-                        datetime.now(UTC),
-                        render_reusable=self._public_html and _may_render_response(response, body),
+                        transport_timeout,
+                        max_bytes,
+                        headers,
+                        lease,
+                        feedback,
                     )
-                judge = partial(
-                    detect,
-                    raw.status,
-                    raw.headers,
-                    raw.final_url,
-                    "",
-                    body.decode("utf-8", errors="replace")
-                    if content_kind(body, raw.headers.get("content-type", ""))
-                    not in {"pdf", "binary"}
-                    else "",
-                    "",
-                )
-                verdict = (
-                    await asyncio.to_thread(judge) if len(body) > DETECT_INLINE_BYTES else judge()
-                )
+                verdict = await _judge(raw)
                 feedback.record(
-                    "blocked" if raw.status in {401, 403, 406, 429} else verdict.status,
-                    raw.status,
+                    "blocked" if raw.status in {401, 403, 406, 429} else verdict, raw.status
                 )
                 return raw
             except BaseException as exc:
                 feedback.failure(exc)
                 raise
 
+    async def fetch_data(
+        self,
+        url: str,
+        *,
+        timeout: float,  # noqa: ASYNC109 - forwarded transport timeout
+    ) -> RawResource:
+        """One identified request; a redirect is left for the ordinary reader."""
+        return await self._request(url, timeout, None, {"Accept": "*/*"})
+
+    async def _transfer(
+        self,
+        url: str,
+        timeout_s: float,
+        max_bytes: int | None,
+        headers: Mapping[str, str],
+        lease: DispatchLease,
+        feedback: RequestFeedback,
+    ) -> RawResource:
+        async with self.client.stream(
+            "GET",
+            url,
+            timeout=timeout_s,
+            headers=headers,
+            extensions={"trace": dispatch_trace(lease)},
+        ) as response:
+            # Custom transports may omit trace events; a response also proves dispatch.
+            await lease.acknowledge()
+            self.check_peer(response)
+            feedback.headers(response.headers)
+            if response.is_redirect and response.headers.get("location"):
+                body = b""
+            elif self._data_only:
+                kind = content_kind(b"", response.headers.get("content-type", ""))
+                body = (
+                    await _read_body(response, TEXT_CAP)
+                    if response.status_code == 200 and kind in {"json", "text", "xml"}
+                    else b""
+                )
+            elif self._public_html:
+                body = await _public_body(response, max_bytes, self._html_cap)
+            else:
+                body = await _read_body(response, max_bytes)
+            return RawResource(
+                url,
+                str(response.url),
+                response.status_code,
+                dict(response.headers),
+                body,
+                datetime.now(UTC),
+                render_reusable=self._public_html and _may_render_response(response, body),
+            )
+
     def check_peer(self, response: httpx.Response) -> None:
         check_response_peer(self.gate, response)
+
+
+async def _judge(raw: RawResource) -> str:
+    kind = content_kind(raw.body, raw.headers.get("content-type", ""))
+    text = raw.body.decode("utf-8", errors="replace") if kind not in {"pdf", "binary"} else ""
+    judge = partial(detect, raw.status, raw.headers, raw.final_url, "", text, "")
+    verdict = await asyncio.to_thread(judge) if len(raw.body) > DETECT_INLINE_BYTES else judge()
+    return verdict.status
 
 
 async def _read_body(

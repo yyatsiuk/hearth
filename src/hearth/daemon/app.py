@@ -4,13 +4,14 @@ import asyncio
 import os
 import time
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import aclosing, asynccontextmanager, suppress
+from logging import Logger
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from hearth import __version__
@@ -22,7 +23,8 @@ from hearth.connected_browser.fallback import after_login
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import SiteReader, map_site
-from hearth.daemon.batch import batch_scrape
+from hearth.daemon.batch import BatchTasks, batch_pages, batch_scrape, prepare_output
+from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_ROW
 from hearth.daemon.build import build_id
 from hearth.daemon.documents import AdmittedEngine
 from hearth.daemon.engine_factory import create_engine
@@ -72,12 +74,15 @@ class Service:
         self.reader = SiteReader(gate=self.gate)
         self.search = SearxngClient(settings.search, engine=self.engine, cache=self.cache)
         self.jobs = Jobs(self.engine, self.reader, settings, operation=self.engine.operation)
+        self.batch_tasks: BatchTasks = set()
         self.last_used = time.monotonic()
         self.active_requests = 0
 
     async def close(self) -> None:
         await self.connected.close(transport_lost=True)
         await self.jobs.close()
+        if self.batch_tasks:
+            await asyncio.wait(self.batch_tasks)
         await self.search.close()
         await self.reader.close()
         await self.engine.close()
@@ -196,7 +201,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
                 request.url.path.split("/")[2] if request.url.path.startswith("/v1/") else "unknown"
             )
             fields = {"status": status, **getattr(request.state, "log_fields", {})}
-            if not native:
+            if not native and not getattr(request.state, "batch_stream", False):
                 log_request(logger, operation, int((time.monotonic() - started) * 1000), fields)
 
     @app.exception_handler(ValueError)
@@ -209,6 +214,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
         return await service.health(identity)
 
     _register_reads(app, service)
+    _register_batch(app, service, logger)
 
     @app.post("/v1/crawl")
     async def crawl(body: CrawlRequest, request: Request) -> CrawlResult:
@@ -332,17 +338,6 @@ def _register_reads(app: FastAPI, service: Service) -> None:
         request.state.log_fields = _document_fields(document)
         return document
 
-    @app.post("/v1/batch")
-    async def batch(body: BatchRequest, request: Request) -> tuple[Document, ...]:
-        result = await batch_scrape(service.engine, body, settings)
-        request.state.log_fields = {
-            "status": "ok" if all(d.ok for d in result) else "error",
-            "words": sum(d.stats.words for d in result),
-            "cached": all(d.cached for d in result),
-            "tier": "batch",
-        }
-        return tuple(result)
-
     @app.post("/v1/search")
     async def search(body: SearchRequest, request: Request) -> SearchResponse:
         response = await service.search.search(body.query, body.options, fresh=body.fresh)
@@ -397,3 +392,56 @@ def _register_reads(app: FastAPI, service: Service) -> None:
         return await map_report(
             service.engine, body.url, body.search, body.limit, reader=service.reader
         )
+
+
+def _batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, object]:
+    return {
+        "status": "ok" if result and all(d.ok for d in result) else "error",
+        "words": sum(d.stats.words for d in result),
+        "cached": bool(result) and all(d.cached for d in result),
+        "tier": "batch",
+        "pages": len(result),
+        "pages_read": sum(d.ok for d in result),
+    }
+
+
+def _register_batch(app: FastAPI, service: Service, logger: Logger) -> None:
+    @app.post("/v1/batch", response_model=tuple[Document, ...])
+    async def batch(body: BatchRequest, request: Request) -> tuple[Document, ...] | Response:
+        received: float = request.state.received
+        if request.headers.get("Accept") != BATCH_MEDIA:
+            result = await batch_scrape(
+                service.engine,
+                body,
+                service.settings,
+                received=received,
+                running=service.batch_tasks,
+            )
+            request.state.log_fields = _batch_fields(result)
+            return result
+        output = await prepare_output(body, service.settings)
+
+        async def stream() -> AsyncIterator[bytes]:
+            result: list[Document] = []
+            service.active_requests += 1
+            try:
+                async with (
+                    service.engine.operation(),
+                    aclosing(
+                        batch_pages(service.engine, body, output, received, service.batch_tasks)
+                    ) as pages,
+                ):
+                    async for item in pages:
+                        result.append(item[1])
+                        yield BATCH_ROW.dump_json(item) + b"\n"
+            finally:
+                service.active_requests -= 1
+                service.last_used = time.monotonic()
+                fields = _batch_fields(result)
+                if len(result) != len(body.urls):
+                    fields["status"] = "cancelled"
+                elapsed = int((asyncio.get_running_loop().time() - received) * 1000)
+                log_request(logger, "batch", elapsed, fields)
+
+        request.state.batch_stream = True
+        return StreamingResponse(stream(), media_type=BATCH_MEDIA)

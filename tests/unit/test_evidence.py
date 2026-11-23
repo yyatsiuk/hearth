@@ -254,6 +254,7 @@ async def test_a_page_that_does_not_answer_in_time_is_unread_and_the_reply_is_on
     assert time.monotonic() - began < 1 + evidence_client.GRACE_S + 0.4
     assert "1 page read" in text and "The lunar relay is copper." in text
     assert "timeout" in text and "error" in text
+    assert "reader wait" in text and "site" in text
 
 
 def test_engine_quotes_preserve_disagreement_and_keep_their_provenance() -> None:
