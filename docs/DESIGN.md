@@ -2214,6 +2214,21 @@ and Markdown are identical to main's on all 129 cases.
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
 
+A short browser-verification notice is a passable `waf_generic` block with an empty
+body. A check title can accompany the verification and redirect instructions, as on
+NCBI Bookshelf. A rendered page can also consist solely of the verification sentence.
+A generic loading message alone still follows the loading-placeholder rule.
+
+An article excerpt retains its Markdown and gets `possible_paywall` in the reply header.
+An explicit subscriber cutoff or a subscription offer in the restriction panel can identify
+a preview even after a long opening. Below 1,000 words, Hearth also checks for a drawn
+paywall container or a publisher-declared restriction paired with a blurred, teaser or
+unfinished article body. The declaration can come from article-tier metadata or the
+article’s JSON-LD. When only a named part is restricted, Hearth checks its class or ID
+against the clipped region. A metered article can be delivered in full, and hidden
+comment walls can appear on free wire stories. The page snapshot already carries the
+metadata and layout needed to distinguish those cases.
+
 Amazon returned HTTP 200 and a generic title with an instruction to continue shopping,
 one visible submit button and a footer. Its 18 words previously counted as an ordinary
 page. On HTTP 200 or 403 a short instruction to press, tap or click to continue, one
@@ -2240,7 +2255,7 @@ read returned the protected content.
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` needs a subscription prompt or paywall markup and fewer than 1,000 words read: complete free transcripts carry paywall markup too. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
 `article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
@@ -2666,12 +2681,22 @@ caption. A form number or other row identifier takes precedence over incidental 
 in the other cells. A selected row carries the original headers, including subordinate
 header lines, and adjacent continuation rows with empty labels. If the question names an
 unambiguous age or duration column, the reader can keep that column with its row labels.
-A specific train number can likewise narrow a wide timetable. A PDF form label and
-adjacent price lines can be selected together, with the PDF's page marker and fee labels
-where present. The same pass handles price-before-title listing cards and recurring
-field-and-value records.
+A specific train number can likewise narrow a wide timetable. When a question selects
+a station row with several train times, adjacent station rows from the same timetable
+can use spare budget. Comparison tables keep the selected field heading and every
+model's value. Grouped tables keep the subheadings that identify the row, and a latest
+value can use the dates across multiple year tables under the same topic. A PDF form
+label and adjacent price lines can be selected together, with the PDF's page marker
+and fee labels where present.
 
-When the structured selection has no confident match or exceeds the budget, the client
+The same pass keeps prices with their listing items, quantities with their labelled
+fields, and a dated statistical summary with the requested figures. It fits matched
+rows before adding their neighbors and counts omitted rows or items next to the
+`save_to` instruction. For a large table selected by its heading, the reply can retain
+link labels without their destinations unless the question asks for links, then fit
+whole rows in source order.
+
+When the structured selection has no confident match or no answer row fits, the client
 uses passage ranking. It shows a page that fits whole. On longer pages it ranks passages
 by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match

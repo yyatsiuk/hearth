@@ -9,17 +9,20 @@ from datetime import date, datetime
 from itertools import chain
 
 from hearth.passage_blocks import Block, assemble
-from hearth.passage_forms import (
-    filing_header,
-    form_headings,
-    is_fee_row,
-    is_pdf_page,
-    structured_prose,
+from hearth.passage_forms import structured_prose
+from hearth.passage_records import field_pairs, footnoted_fields, headed_prices, priced_list
+from hearth.passage_table_blocks import (
+    IMAGE,
+    LINK_TARGET,
+    NUMBER_CELL,
+    SUBHEADING,
+    Row,
+    Table,
+    cells,
+    parse_tables,
+    uniform_cells,
 )
 
-_PIPE = re.compile(r"(?<!\\)\|")
-_LINK = re.compile(r"\]\(https?://[^\s)]+\)")
-_IMAGE = re.compile(r"\[\[Image: [^\]]*\]\](?:\([^)]*\))?")
 _TOKEN = re.compile(r"\d{1,2}/\d{1,2}/\d{4}|[a-z]{1,2}-\d+[a-z]*|[^\W_]+", re.I)
 _STOP = frozenset(
     ("a", "an", "the", "of", "for", "is", "are", "was", "were", "does", "do", "did", "how",
@@ -35,17 +38,19 @@ _ALIASES = {
     "yrs": "year",
     "years": "year",
     "fees": "fee",
+    "fares": "fare",
     "rates": "rate",
+    "boxes": "box",
     "vaccines": "vaccine",
     **{short.lower(): long.lower() for short, long in zip(month_abbr, month_name, strict=True)},
 }
 _DATE = re.compile(r"\d{1,2}/\d{1,2}/\d{4}")
 _AGE = re.compile(r"\d+ (?:month|year)\b")
-_VALUE = re.compile(r"^(?:[$+\u2212-]|\\-)?\s*[\d.,]+(?:\s*[%$])?$")
 _ROW_ID = re.compile(r"(?:[a-z]{1,3}-?\d+[a-z]*|\d{1,2}/\d{1,2}/\d{4})")
 _ACRONYM = re.compile(r"\(([A-Za-z0-9-]{2,8})[: ,)]")
-_GFM_SEPARATOR = re.compile(r":?-+:?")
-_MAX_HEADER_LINES = 4
+_TIME = re.compile(r"\b\d{1,2}:\d{2}(?:[ap]m?)?\b", re.I)
+_QUALIFIER = re.compile(r"^[a-z]\.\s", re.I)
+_CODE_LIST = re.compile(r"^\d{3,}(?:/\d{3,})+$")
 _MAX_COHORT_ROWS = 12
 
 
@@ -57,7 +62,7 @@ def _published_date(value: str) -> date:
 
 
 def _words(text: str) -> tuple[str, ...]:
-    plain = _LINK.sub("]", text).lower().replace("<br>", " ")
+    plain = LINK_TARGET.sub("]", text).lower().replace("<br>", " ")
     return tuple(_ALIASES.get(w, w) for w in _TOKEN.findall(plain) if w not in _STOP)
 
 
@@ -65,185 +70,22 @@ def _phrase(tokens: tuple[str, ...], query: str) -> bool:
     return bool(tokens and (" " + " ".join(tokens) + " ") in query)
 
 
-def _cells(row: str) -> tuple[str, ...]:
-    text = row.strip().removeprefix("|").removesuffix("|")
-    return tuple(c.strip() for c in _PIPE.split(text))
-
-
-def _line(row: Sequence[str]) -> str:
-    return "| " + " | ".join(row) + " |"
-
-
-@dataclass(frozen=True, slots=True)
-class Row:
-    label: str
-    lines: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class Table:
-    block: Block
-    caption: str
-    headers: tuple[str, ...]
-    rows: tuple[Row, ...]
-    label_column: int
-    note: str
-    column_note: str
-    pdf_page: str
-
-    def render(self, rows: Sequence[Row], column: int | None) -> Block:
-        lines = (*self.headers, *(line for row in rows for line in row.lines))
-        if column is not None:
-            lines = tuple(
-                _IMAGE.sub("", _project(line, self.label_column, column)) for line in lines
-            )
-        note = self.note if any(r"\-" in line for row in rows for line in row.lines) else ""
-        if column is not None:
-            note = self.column_note or note
-        text = "\n\n".join(filter(None, (self.pdf_page, self.caption, "\n".join(lines), note)))
-        block = (
-            form_headings(self.block, [row.label for row in rows]) if self.pdf_page else self.block
-        )
-        return replace(block, text=text, source=text, words=len(text.split()))
-
-
-def _project(line: str, label: int, column: int) -> str:
-    row = _cells(line)
-    return _line([row[i] if i < len(row) else "" for i in sorted({label, column})])
-
-
-def _header_end(rows: Sequence[tuple[str, ...]]) -> int:
-    top = rows[0]
-    count = 2
-    for cells in rows[2 : 2 + _MAX_HEADER_LINES]:
-        if len(cells) != len(top) or not any(cells):
-            break
-        # Government spreadsheets and financial statements commonly place dates
-        # under a group of column names after the GFM separator.
-        if cells[0] and not (
-            cells[0] == top[0]
-            or (sum(map(bool, top)) == 1 and not any(_VALUE.match(cell) for cell in cells[1:]))
-        ):
-            break
-        count += 1
-        top = cells
-    return count
-
-
-def _data_rows(
-    lines: Sequence[str], cells: Sequence[tuple[str, ...]], label: int
-) -> tuple[Row, ...]:
-    rows: list[Row] = []
-    for line, parts in zip(lines, cells, strict=True):
-        key = parts[label] if label < len(parts) else ""
-        # An index can repeat the name of the requested table. Its cells point
-        # elsewhere in the same document and do not contain that table's values.
-        if rows and (key == rows[-1].label or not key) and any(parts) and len(rows[-1].lines) < 4:
-            last = rows[-1]
-            rows[-1] = Row(last.label, (*last.lines, line))
-        elif key and not all(
-            not cell or (cell.startswith("[") and "#" in cell.partition("](")[2]) for cell in parts
-        ):
-            rows.append(Row(key, (line,)))
-    return tuple(rows)
-
-
-def _caption(page: Sequence[Block], i: int) -> str:
-    lines = []
-    block = page[i]
-    for previous in reversed(page[max(0, i - 2) : i]):
-        text = previous.text
-        if (
-            previous.path != block.path
-            or previous.kind != "prose"
-            or not text
-            or len(text) > 130
-            or "\n" in text
-            or text.startswith(("<!--", "[", "-", "!", "$"))
-            or text.endswith((".", "?", "!"))
-        ):
-            break
-        lines.append(text)
-    return "\n\n".join(reversed(lines))
-
-
-def _missing_note(block: Block) -> str:
-    if block.kind != "code" or not block.text.startswith("```\n"):
-        return ""
-    # The BLS release explains its dash values immediately above the table.
-    for paragraph in reversed(block.text.split("\n\n")):
-        flat = " ".join(paragraph.split())
-        if "did not collect" in flat and "data" in flat:
-            return flat.split(" ----", 1)[0][:700].rstrip()
-    return ""
-
-
-def _tables(page: Sequence[Block]) -> Iterator[Table]:
-    pdf_labels: tuple[str, ...] = ()
-    pdf_page = ""
-    for i, block in enumerate(page):
-        if is_pdf_page(block.text):
-            pdf_page, pdf_labels = block.text, ()
-        elif pdf_page and (labels := filing_header(block.text)):
-            pdf_labels = labels
-        if block.kind != "table":
-            continue
-        lines = block.text.splitlines()
-        if len(lines) < 3:
-            continue
-        cells = tuple(map(_cells, lines))
-        if not all(_GFM_SEPARATOR.fullmatch(c) for c in cells[1]):
-            continue
-        end = _header_end(cells)
-        headers = tuple(lines[:end])
-        body, values = lines[end:], cells[end:]
-        if len(cells[0]) == len(pdf_labels) and is_fee_row(cells[0][0], cells[0][-1]):
-            # A ruled PDF fragment can start with a data row. Keep that row and
-            # the explicit column labels extracted earlier on the same page.
-            headers = (_line(pdf_labels), lines[1])
-            body, values = [lines[0], *lines[2:]], (cells[0], *cells[2:])
-        # Timetables may put a numeric fare zone before the station's actual label.
-        label = next((j for j, name in enumerate(cells[0][:2]) if " name" in name.lower()), 0)
-        rows = _data_rows(body, values, label)
-        if rows:
-            prior = page[i - 1] if i else None
-            # An age column can depend on the schedule's notes even when it
-            # names a dose directly (e.g. the CDC schedule's prefatory warning).
-            column_note = (
-                prior.text
-                if prior
-                and prior.path == block.path
-                and len(prior.text) < 500
-                and "must be read with" in prior.text.lower()
-                else ""
-            )
-            yield Table(
-                block,
-                _caption(page, i),
-                headers,
-                rows,
-                label,
-                _missing_note(prior) if prior else "",
-                column_note,
-                pdf_page,
-            )
-
-
 @dataclass(frozen=True, slots=True)
 class Question:
     words: frozenset[str]
     phrase: str
+    raw: str
 
     @classmethod
     def parse(cls, query: str) -> "Question":
         words = _words(query)
-        return cls(frozenset(words), " " + " ".join(words) + " ")
+        return cls(frozenset(words), " " + " ".join(words) + " ", query.lower())
 
 
 def _column(table: Table, q: Question) -> tuple[int | None, int]:
     matches: dict[int, int] = {}
     for row in (table.headers[0], *table.headers[2:]):
-        for i, cell in enumerate(_cells(row)):
+        for i, cell in enumerate(cells(row)):
             words = _words(cell)
             if i != table.label_column and _phrase(words, q.phrase):
                 matches[i] = max(matches.get(i, 0), len(set(words)))
@@ -263,12 +105,16 @@ class Match:
     table: Table | None = None
     row: Row | None = None
     column: int | None = None
+    neighbors: bool = False
 
 
 def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
-    label = _IMAGE.sub("", label)
+    label = IMAGE.sub("", label)
+    # A dotted prefix can distinguish destinations that otherwise have the same name.
     words = _words(label)
-    if not words:
+    if not words or (
+        (m := _QUALIFIER.match(label)) and m[0][0].lower() in _STOP and m[0].lower() not in q.raw
+    ):
         return 0, frozenset(), False
     terms = frozenset(words)
     shared = q.words & terms
@@ -278,11 +124,14 @@ def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
         spelled = (month_name[day.month].lower(), str(day.day), str(day.year))
         if _phrase(spelled, q.phrase):
             return 14.5, frozenset(spelled), True
-    if first in q.words and (
-        _ROW_ID.fullmatch(first) or (len(words) == 1 and len(first) > 1 and first.isdecimal())
+    ids = frozenset(label.split("/")) if _CODE_LIST.fullmatch(label) else frozenset({first})
+    if ids & q.words and (
+        len(ids) > 1
+        or _ROW_ID.fullmatch(first)
+        or (len(words) == 1 and len(first) > 1 and first.isdecimal())
     ):
         # Form and date identifiers distinguish the subject from conditions that cite it.
-        return 14 + len(shared) / 2, frozenset({first}), True
+        return 14 + len(shared) / 2, ids & q.words, True
     short = _words(label.split("<br>", 1)[0].split(" (", 1)[0])
     if exact or _phrase(short, q.phrase):
         matched = terms if exact else frozenset(short)
@@ -301,6 +150,36 @@ def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
     return (8, frozenset({acronym}), True) if acronym else (0, frozenset(), False)
 
 
+def _latest_dated(tables: Sequence[Table], q: Question) -> Iterator[Match]:
+    if not q.words & {"latest", "current"}:
+        return
+    rows = []
+    for table in tables:
+        owner = table.date_owner
+        if owner is None or _words(cells(table.headers[0])[0]) != ("date",):
+            continue
+        terms = q.words.intersection(_words(owner.title))
+        if len(terms) < 2:
+            continue
+        year = table.block.path[-1]
+        for row in table.rows:
+            label = _words(row.label)
+            if len(label) != 2:
+                continue
+            try:
+                when = datetime.strptime(f"{label[0]} {label[1]} {year.title}", "%B %d %Y").date()
+            except ValueError:
+                continue
+            rows.append((len(terms), when, table, row, terms))
+    if rows:
+        _, _, table, row, terms = max(rows, key=lambda item: item[:2])
+        owner = table.date_owner
+        assert owner is not None
+        path = (*table.block.path[:-1], owner, table.block.path[-1])
+        table = replace(table, block=replace(table.block, path=path))
+        yield Match(11 + len(terms), terms, True, table=table, row=row)
+
+
 def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     column, column_score = _column(table, q)
     headings = [h.title for h in table.block.path]
@@ -311,15 +190,42 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
         len(words := _words(name)) >= 2 and _phrase(words, q.phrase) for name in owners
     )
     score += 3 if owner_match else 0
-    headers = _cells(table.headers[0])
+    headers = cells(table.headers[0])
     age = column is not None and _AGE.fullmatch(" ".join(_words(headers[column])))
     project = column if age or len(headers) > 20 else None
     labels = []
     for row in table.rows:
         strength, terms, exact = _label_match(row.label, q)
+        if "$" in row.label and NUMBER_CELL.match(row.label.split("$")[-1].strip()):
+            # A flattened label/price cell still has a label before the currency.
+            price_terms = frozenset(_words(row.label.split("$", 1)[0]))
+            if price_terms and price_terms <= q.words:
+                strength, terms, exact = 8 + len(price_terms), price_terms, True
+        if (
+            not strength
+            and row.group
+            and SUBHEADING.match(cells(row.group)[0])
+            and any(re.search(r"\d", LINK_TARGET.sub("", line)) for line in row.lines)
+        ):
+            # A mirrored heading identifies the field even in a one-word facet query.
+            terms = q.words.intersection(_words(row.label))
+            if terms:
+                strength, exact = 8 + len(terms), True
         if strength:
+            if row.group:
+                strength += 0.7 * len(q.words.intersection(_words(row.group)))
             labels.append(
-                Match(strength + score, terms, exact, table=table, row=row, column=project)
+                Match(
+                    strength + score,
+                    terms,
+                    exact,
+                    table=table,
+                    row=row,
+                    column=project,
+                    neighbors=project is None
+                    and bool({"train", "trains"} & q.words)
+                    and len(_TIME.findall(row.lines[0])) >= 2,
+                )
             )
     if labels:
         yield from labels
@@ -330,24 +236,32 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
                 yield Match(10 + score, frozenset({row.label}), True, table=table, row=row)
         elif age:
             yield Match(9 + score, frozenset(), True, table=table, column=column)
-    elif owner_match and len(table.rows) <= _MAX_COHORT_ROWS:
+    elif owner_match and (
+        len(table.rows) <= _MAX_COHORT_ROWS
+        or (uniform_cells(headers) and any(row.group for row in table.rows))
+    ):
         yield Match(8 + score, frozenset(), True, table=table)
 
 
-def _render_matches(matches: Sequence[Match]) -> Iterator[Block]:
+def _render_matches(
+    matches: Sequence[Match], *, include_neighbors: bool = False
+) -> Iterator[Block]:
     tables: dict[tuple[Table, int | None], list[Row]] = defaultdict(list)
     for match in matches:
         if match.table:
             key = (match.table, match.column)
             if match.row:
                 tables[key].append(match.row)
+                if include_neighbors and match.neighbors:
+                    i = match.table.rows.index(match.row)
+                    tables[key].extend(match.table.rows[max(0, i - 1) : i + 2])
             elif match.column is not None:
                 tables[key] = [
                     r
                     for r in match.table.rows
                     if any(
                         match.column < len(cells) and cells[match.column]
-                        for cells in map(_cells, r.lines)
+                        for cells in map(cells, r.lines)
                     )
                 ]
             else:
@@ -363,46 +277,100 @@ def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     q = Question.parse(query)
     if not q.words:
         return ()
-    candidates = chain.from_iterable(_table_matches(table, q) for table in _tables(page))
+    tables = tuple(parse_tables(page))
+    candidates = chain(
+        _latest_dated(tables, q), chain.from_iterable(_table_matches(table, q) for table in tables)
+    )
     forms = (
         Match(
             score + bonus, terms or (q.words & set(_words(label))), exact or bonus >= 9, block=block
         )
-        for label, block, bonus in structured_prose(page, q.words)
+        for label, block, bonus in chain(
+            structured_prose(page, q.words),
+            field_pairs(page, q.words),
+            footnoted_fields(page, q.words),
+            headed_prices(page, q.words),
+        )
         for score, terms, exact in (_label_match(label, q),)
         if score or bonus >= 9
     )
     ranked = sorted(chain(candidates, forms), key=lambda m: -m.score)
     if not ranked:
-        return ()
+        priced = priced_list(page, query, q.words, limit)
+        return (priced,) if priced else ()
     best = ranked[0]
+    if (
+        best.table
+        and best.row is None
+        and best.column is None
+        and (len(best.table.rows) > _MAX_COHORT_ROWS)
+    ):
+        links = bool(q.words & {"book", "buy", "link", "links", "url", "urls"})
+        return _fit_cohort(best.table, limit, compact=not links)
     if not best.exact and best.score < 9:
         return ()
     # A second requested label is an independent answer. A repetition of the first
     # label in another table, or a longer row just mentioning it, is not.
+    return _fit_matches(ranked, limit)
+
+
+def _fit_matches(ranked: Sequence[Match], limit: int) -> tuple[Block, ...]:
+    def render(matches: Sequence[Match], *, neighbors: bool = False) -> tuple[Block, ...]:
+        return tuple(
+            sorted(
+                _render_matches(matches, include_neighbors=neighbors),
+                key=lambda b: b.start,
+            )
+        )
+
+    best = ranked[0]
     selected = [best]
+    visible = render(selected)
+    if len(assemble(visible)[0]) > limit:
+        if best.table and best.row is None and best.column is None:
+            return _fit_cohort(best.table, limit)
+        return ()
     covered = set(best.label)
     for match in ranked[1:]:
         if (
             not best.label
             or not match.exact
             or not match.label
-            or match.label & covered
+            or not (match.label - covered)
+            or (match.label & covered and (match.table is None or match.table != best.table))
             or match.score < best.score * 0.70
         ):
             continue
-        selected.append(match)
-        covered.update(match.label)
-    visible = tuple(sorted(_render_matches(selected), key=lambda b: b.start))
-    return visible if visible and len(assemble(visible)[0]) <= limit else ()
+        trial = render([*selected, match])
+        if len(assemble(trial)[0]) <= limit:
+            selected.append(match)
+            covered.update(match.label)
+            visible = trial
+    if any(m.neighbors for m in selected):
+        contextual = render(selected, neighbors=True)
+        if len(assemble(contextual)[0]) <= limit:
+            return contextual
+    return visible
+
+
+def _fit_cohort(table: Table, limit: int, *, compact: bool = False) -> tuple[Block, ...]:
+    # The same heading can cover more rows than fit at a caller's smaller budget.
+    rows: list[Row] = []
+    visible: tuple[Block, ...] = ()
+    for row in table.rows:
+        trial = (table.render([*rows, row], None, compact=compact),)
+        if len(assemble(trial)[0]) > limit:
+            break
+        rows.append(row)
+        visible = trial
+    return visible
 
 
 def row_priority(block: Block, q: Question) -> float:
     """Use row-label evidence in a multi-source reply without discarding other sources."""
     if block.kind != "table" or not block.path or not block.path[-1].table:
         return 1.0
-    cells = _cells(block.text)
-    label = next((cell for cell in cells if cell), "")
+    label = next((cell for cell in cells(block.text) if cell), "")
     score, terms, exact = _label_match(label, q)
     # One ordinary word in an infobox (for example "Children") carries too
     # little evidence to take room from another source in the same reply.

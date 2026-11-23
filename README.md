@@ -182,7 +182,7 @@ delimiters that mark it as untrusted.
 
 | Tool | What it does |
 |---|---|
-| `scrape` | Reads one URL as Markdown. `query` returns matching passages or table rows with their headers, `section` one section, `offset` the next part of a long read. `save_to` writes the whole document to a file. `screenshots` saves the page top and its figures as PNG files. |
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read, and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
 | `availability` | Reads dated flight, hotel, vacation-rental, airport car rental or London–Paris train quotes, sorted by price. Compares one-way fares or finds the cheapest days on Alaska’s monthly calendar. [Options and examples](docs/USAGE.md#travel-availability) |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
@@ -395,6 +395,7 @@ unprotected page as you while Chrome runs. Catalog product and search pages use 
 facts and card extraction without shop configuration. Explicit reads can open other shop
 pages, including your account pages. A page the public reader finds behind a login, a
 subscription preview, a visitor check or an HTTP 403 is read once through the profile.
+The public reply labels likely subscription previews above the excerpt and returns a browser-check notice as a block with an empty body.
 These automatic reads default to 30 per origin and 60 total in a rolling hour. [Any-site mode](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile)
 
 ## What hearth will not do

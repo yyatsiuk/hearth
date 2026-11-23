@@ -115,6 +115,7 @@ def from_snapshot(
         content=readable,
         button_prompt=prompt,
         requested_url=snapshot.url,
+        snapshot=snapshot,
     )
     if verdict.block and verdict.block.kind == "home_redirect":
         return Document(

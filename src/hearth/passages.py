@@ -21,6 +21,8 @@ class Excerpt:
     shown_words: int
     total_words: int
     more: tuple[str, ...]
+    omitted_rows: int = 0
+    omitted_items: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,8 +297,12 @@ def selection(
         visible, copies = previously_shown(focused, seen)
         fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
         text, shown = assemble(fresh)
+        rows = sum(b.omitted_records for b in fresh if b.kind == "table")
+        items = sum(b.omitted_records for b in fresh if b.kind == "prose")
         return Selection(
-            Excerpt(text, True, shown, total, ()), fresh, tuple(dict.fromkeys(copies.values()))
+            Excerpt(text, True, shown, total, (), rows, items),
+            fresh,
+            tuple(dict.fromkeys(copies.values())),
         )
     page, copies = previously_shown(original, seen)
     query = _phrase_plurals(query, markdown)

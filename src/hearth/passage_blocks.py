@@ -36,6 +36,7 @@ class Block:
     joiner: str = "\n\n"
     source: str = ""  # Unsplit paragraph, shared by all its pieces.
     source_word: int = 0
+    omitted_records: int = 0
 
 
 def is_list_item(text: str) -> bool:

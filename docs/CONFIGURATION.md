@@ -662,7 +662,8 @@ Set `[connected_any_site] enabled = true` and run `hearth browser install` to gi
 agents on this machine access to any unprotected HTTP(S) page as you while Chrome runs.
 This single option enables startup, keepalive and MCP, subject to an explicit
 `allow_mcp = false`. Automatic sign-in and subscription-preview reads stay on the
-requested page. A visitor check a person can pass, or a plain HTTP 403, is read once
+requested page. The public reader reports an excerpt with the `possible_paywall` warning.
+A visitor check a person can pass, or a plain HTTP 403, is read once
 through the profile and stays on its origin; rate limits stay public and nothing is
 pressed or solved. The same read follows an HTTP/2 stream the site ended and a page the
 public reader got only as a loading shell. The built-in domain and

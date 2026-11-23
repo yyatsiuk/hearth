@@ -35,10 +35,7 @@ _WARNING_NOTES = {
     "connected_subscription_preview": (
         "The signed-in browser also sees only the preview. A subscription is needed."
     ),
-    "possible_paywall": (
-        "Paywall likely: only {words:,} words were readable and the page asks for a "
-        "subscription or carries paywall markup. Treat this as a teaser, not the full article."
-    ),
+    "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
@@ -390,5 +387,15 @@ def _passage_lines(
     if excerpt.more:
         selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
         lines.append("More matching sections: " + selectors + ".")
-    lines.append("Use save_to without section (CLI: -o) to write the whole page.")
+    omitted = [
+        f"{count:,} {label}{'s' if count != 1 else ''} omitted."
+        for count, label in (
+            (excerpt.omitted_rows, "table row"),
+            (excerpt.omitted_items, "list item"),
+        )
+        if count
+    ]
+    lines.append(
+        " ".join([*omitted, "Use save_to without section (CLI: -o) to write the whole page."])
+    )
     return lines

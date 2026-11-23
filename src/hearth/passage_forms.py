@@ -165,8 +165,6 @@ def _release_paragraph(text: str, subject: frozenset[str]) -> str:
 
 
 def _releases(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[str, Block, float]]:
-    if not query.intersection({"release", "released", "embargoed"}):
-        return
     for block in page:
         if block.kind != "code" or not block.text.startswith("```\n"):
             continue
@@ -181,7 +179,10 @@ def _releases(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[st
         title = lines[title_index].strip()
         subject = query.difference(re.findall(r"\w+", title.lower()))
         paragraph = _release_paragraph("\n".join(lines[title_index + 1 :]), subject)
-        if not paragraph:
+        if not paragraph or (
+            not query.intersection({"release", "released", "embargoed"})
+            and not re.search(r"\b\d", paragraph)
+        ):
             continue
         # An untagged preformatted release can hold both the dated heading and the lead.
         # Keep their authored order, reflowing the lead's fixed-width line breaks.
