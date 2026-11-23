@@ -1003,7 +1003,8 @@ checkbox or the separate install-wide `[connected_startup] enabled` setting conn
 profile start and extension reload. Both default to false. A one-shot settings request
 uses the native launcher bound to the installation home. With an opt-in and no daemon,
 one native process waits for the socket or port closure, checking at most 15 seconds
-apart. Once the socket exists, at most five attempts open the startup session. Connections expire after
+apart. With keepalive off, at most five attempts open the startup session once the socket
+exists. By default connections expire after
 `connected_session.idle_minutes` (15 by default) without an explicit connected read.
 A live profile can resume after daemon or native-port loss with the same deadline. The
 daemon stores an install-scoped digest of the resume token and the last explicit activity
@@ -1025,6 +1026,18 @@ An interrupted read fails and its tab closes. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.
+
+With `[connected_keepalive] enabled = true`, a profile opted in at startup has no idle
+deadline. The daemon advertises support in its existing session reply. Only then does the
+worker send its profile preference. The daemon checks both opt-ins on native polls and
+again when admitting a keepalive connection. A lost native port can reclaim its slot with
+its previous lease. A disconnected worker can discover a later config change through a
+Chrome alarm. Failed checks back off from 3 to 6 to 12 minutes. If opted in while the
+daemon is stopped, one native host waits for its socket. The popup records Disconnect in
+profile-local storage so worker suspension and extension reload preserve it. Connect or
+Chrome startup releases the pause. A daemon without the keepalive endpoint refuses the
+automatic connection. The operator diagnostics use the registered Chrome process lock,
+the last extension report and the previous staged version. They never inspect page data.
 
 Each document navigation requires both a current extension grant and host admission.
 Deny rules, connected-browser vetoes, pacing and cooldowns apply; route-pinned hosts

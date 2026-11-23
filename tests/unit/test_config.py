@@ -66,3 +66,16 @@ def test_misspelled_path_restriction_still_fails_closed() -> None:
                 {"origin": "https://example-forum.com", "path_prefxies": ["/items"]}
             ]
         )
+
+
+def test_keepalive_requires_an_explicit_boolean_and_preserves_policy_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path))
+    original = Settings()
+    assert not original.connected_keepalive.enabled
+    (tmp_path / "config.toml").write_text("[connected_keepalive]\nenabled = true\n")
+    updated = Settings()
+    assert updated.connected_keepalive.enabled and updated.policy_hash == original.policy_hash
+    with pytest.raises(ValidationError):
+        Settings(connected_keepalive={"enabled": "yes"})
