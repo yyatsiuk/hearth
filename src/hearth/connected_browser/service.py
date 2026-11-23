@@ -267,7 +267,8 @@ class ConnectedBrowser:
     def _listed(self, origin: str, after: After) -> bool:
         config = self.gate.settings
         if config.connected_any_site.enabled:
-            return self._any_site() and after == "login"
+            # Any unprotected origin, after a login wall, a preview or a visitor check alike.
+            return self._any_site()
         if after == "check":
             return (
                 origin in config.connected_check_fallback.origins
@@ -296,7 +297,10 @@ class ConnectedBrowser:
 
     def _automatic_target(self, read: _Read, url: str) -> bool:
         if read.any_site:
-            return read.after == "login" and normalize_connected_url(url) == read.url
+            if read.after == "login":
+                return normalize_connected_url(url) == read.url
+            # A page behind a check may settle on its canonical address; it stays on its origin.
+            return normalize_origin(url) == normalize_origin(read.url)
         origin = normalize_origin(url)
         return origin == normalize_origin(read.url) and self._listed(origin, read.after)
 

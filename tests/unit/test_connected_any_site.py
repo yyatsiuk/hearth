@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from hearth.config import Settings
 from hearth.connected_browser import catalog, protected, quota
-from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.after_check import MET_CHECK, AfterCheck, _outcome
 from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
@@ -163,15 +163,15 @@ async def test_unconfigured_catalog_applies_to_extraction_only(
 @pytest.mark.parametrize(
     ("status", "code", "kind"),
     [
-        ("blocked", 403, "http_403"),
         ("blocked", 429, "rate_limited"),
-        ("blocked", 200, "waf_generic"),
+        ("blocked", 429, "waf_generic"),
         ("error", None, "egress_unavailable"),
     ],
 )
-async def test_site_refusals_do_not_use_the_any_site_profile(
+async def test_rate_limits_and_reader_errors_do_not_use_the_any_site_profile(
     status: str, code: int | None, kind: str
 ) -> None:
+    # A site that asked to wait is not asked again through the owner's browser.
     settings = Settings(
         connected_any_site={"enabled": True}, connected_check_fallback={"origins": [SITE]}
     )
@@ -189,6 +189,95 @@ async def test_site_refusals_do_not_use_the_any_site_profile(
         SITE, ScrapeOptions(), document, asyncio.get_running_loop().time() + 5
     )
     assert outcome is None and browser._commands.empty()
+
+
+@pytest.mark.parametrize(
+    ("code", "kind"),
+    [(403, "http_403"), (200, "waf_generic"), (403, "cloudflare_challenge")],
+)
+async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_profile(
+    monkeypatch: pytest.MonkeyPatch, code: int, kind: str
+) -> None:
+    # The origin is in no list: any-site mode is the consent. One automatic read, marked.
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    session = browser.connect(Hello(version=1, connected=True))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    calls: list[tuple[str, bool, str]] = []
+
+    async def read(url: str, options: ScrapeOptions, *, automatic: bool, after: str) -> Document:
+        calls.append((url, automatic, after))
+        return page(url, text="Session-only sentence.").model_copy(
+            update={"tier": "connected_browser"}
+        )
+
+    monkeypatch.setattr(browser, "scrape", read)
+    public = page(SITE).model_copy(
+        update={
+            "status": "blocked",
+            "http_status": code,
+            "block": BlockInfo(kind=kind, evidence="fixture", suggestion=""),
+        }
+    )
+    outcome = await AfterCheck(browser)(
+        SITE, ScrapeOptions(), public, asyncio.get_running_loop().time() + 20
+    )
+    assert calls == [(SITE, True, "check")]
+    assert outcome is not None and outcome.document is not None
+    assert "connected_check_fallback" in outcome.document.diagnostics.warnings
+
+
+@pytest.mark.parametrize(("kind", "asks"), [("waf_generic", True), ("http_403", False)])
+def test_the_profile_meeting_the_same_block_asks_for_a_pass_only_when_one_exists(
+    kind: str, asks: bool
+) -> None:
+    met = page(SITE).model_copy(
+        update={"status": "blocked", "block": BlockInfo(kind=kind, evidence="x", suggestion="")}
+    )
+    outcome = _outcome(met)
+    assert outcome.document is None and outcome.warning == MET_CHECK
+    assert ("pass it" in outcome.step) is asks
+
+
+async def test_a_check_on_a_protected_site_stays_with_the_public_reader() -> None:
+    settings = Settings(connected_any_site={"enabled": True, "also_protect": ["service.example"]})
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    public = page(SITE).model_copy(
+        update={
+            "status": "blocked",
+            "http_status": 403,
+            "block": BlockInfo(kind="cloudflare_challenge", evidence="fixture", suggestion=""),
+        }
+    )
+    outcome = await AfterCheck(browser)(
+        SITE, ScrapeOptions(), public, asyncio.get_running_loop().time() + 20
+    )
+    assert outcome is None and browser._commands.empty()
+
+
+async def test_the_automatic_read_after_a_check_stays_on_its_origin() -> None:
+    # service.py: a redirect inside the origin is the same page; another origin is not.
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    session = browser.connect(Hello(version=1, connected=True))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    read = asyncio.create_task(
+        browser.scrape(SITE + "/item", ScrapeOptions(), automatic=True, after="check")
+    )
+    command = await browser.next_command(session)
+    assert command["url"] == SITE + "/item"
+    await browser.event(
+        session,
+        Capture(
+            id=command["id"],
+            url=SITE + "/item",
+            final_url="https://elsewhere.example/item",
+            http_status=200,
+            snapshot=ARTICLE,
+        ),
+    )
+    result = await read
+    assert not result.ok and "outside the site grant" in (result.error or "")
 
 
 async def test_publisher_cutoff_retries_once_and_preserves_preview_label(
