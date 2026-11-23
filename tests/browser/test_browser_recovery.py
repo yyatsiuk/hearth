@@ -13,6 +13,9 @@ from tests.support.probe_site import serve
 from hearth import mcp_server
 from hearth.config import Settings
 from hearth.daemon.lifecycle import stop_daemon
+from hearth.document_output import render_header
+from hearth.egress.bridge import ProxyBridge
+from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser_recovery import reader
 from hearth.engine.router import Engine
 from hearth.models import ScrapeOptions
@@ -62,6 +65,32 @@ async def test_page_numbers_after_check_retain_the_original_snapshot():
             assert read.document.status == "blocked" and not read.document.markdown
             assert "browser_recovery_failed" in read.document.diagnostics.warnings
             assert read.snapshot and read.snapshot.title == "Just a moment..."
+
+
+async def test_recovery_admission_failure_preserves_public_403(monkeypatch: pytest.MonkeyPatch):
+    admissions = []
+
+    class RefusingRecoveryRelay(ProxyBridge):
+        async def validate(self, url: str) -> None:
+            admissions.append(url)
+            raise EgressUnavailable("direct")
+
+    monkeypatch.setattr(reader, "ProxyBridge", RefusingRecoveryRelay)
+    with serve() as origin:
+        origin.html["/wall"] = "<title>Just a moment...</title><p>Checking your browser</p>"
+        origin.statuses["/wall"] = 403
+        url = origin.url("/wall", host="127.0.0.1")
+        settings = Settings(settle={"challenge_max_s": 0.3})
+        async with Engine(settings) as engine:
+            read = await engine.scrape_with_artifact(url, ScrapeOptions(fresh=True, fallback=False))
+        assert admissions and len(origin.timestamps("/wall")) == 1
+        document = read.document
+        assert document.status == "blocked" and document.http_status == 403
+        assert document.block and document.block.kind == "cloudflare_challenge"
+        assert document.meta["recovery_failure_phase"] == "navigation_commit"
+        assert read.snapshot and read.snapshot.http_status == 403
+        header = render_header(document)
+        assert "browser_recovery_failed" in header and "Next step:" in header
 
 
 async def _cli_scrape(url: str, *flags: str) -> tuple[int | None, dict[str, object], str]:

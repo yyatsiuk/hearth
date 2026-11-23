@@ -34,7 +34,7 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
-from hearth.engine.browser_recovery.controller import BrowserRecovery
+from hearth.engine.browser_recovery.controller import BrowserRecovery, with_failed_recovery
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
@@ -90,6 +90,8 @@ class ScrapeResult:
     note: SignedIn | None = None
     # The public result a connected reading answered in place of; cached as on main.
     replaced: Document | None = None
+    # An exceptional failure in the optional retry must leave the original verdict in place.
+    stop_recovery: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,7 +296,7 @@ class Engine:
         else:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = reddit.explain_block(result.document)
-        if not refused_public_http(document):
+        if not result.stop_recovery and not refused_public_http(document):
             document = await self._fallback.recover(
                 document, options, budget.deadline, requested=requested_fallback
             )
@@ -356,9 +358,9 @@ class Engine:
         # A public HTTP refusal ends the public reader's reads of the origin. An independent
         # copy can still answer.
         if not refused_public_http(result.document):
-            block = result.document.block
-            with reader_phase("browser_recovery", block.kind if block else None):
-                result = await self._recover_browser(result, options, deadline)
+            result = await self._recover_browser(result, options, deadline)
+            if result.stop_recovery:
+                return result
         copied = await self._recover(url, options, deadline, result)
         return result if copied is result else replace(copied, note=result.note)
 
@@ -418,7 +420,35 @@ class Engine:
     async def _recover_browser(
         self, result: ScrapeResult, options: ScrapeOptions, deadline: float
     ) -> ScrapeResult:
-        recovered = await self._recovery.recover(result.document, options, deadline)
+        document = result.document
+        original_block = document.block.kind if document.block else None
+        try:
+            with reader_phase("browser_recovery", original_block):
+                recovered = await self._recovery.recover(document, options, deadline)
+        except Exception as error:
+            egress = error if isinstance(error, EgressUnavailable) else None
+            details = egress.diagnostics if egress else {}
+            log.warning(
+                {
+                    "operation": "diagnostic",
+                    "event": "egress_unavailable" if egress else "browser_recovery_failed",
+                    "reader_phase": "browser_recovery",
+                    "host": urlsplit(document.url).hostname,
+                    "route": egress.route if egress else None,
+                    "cause": type(error).__name__,
+                    "original_block": original_block,
+                    "retained_original": True,
+                    **details,
+                }
+            )
+            preserved = with_failed_recovery(
+                document,
+                {
+                    "recovery_failure_phase": str(details.get("inspection_phase", "attempt")),
+                    "recovery_inspection_error_class": type(error).__name__,
+                },
+            )
+            return replace(result, document=preserved, stop_recovery=True)
         if recovered is None:
             return result
         if recovered.retained_original:

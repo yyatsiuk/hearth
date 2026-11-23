@@ -967,6 +967,9 @@ default after the November 20 comparison met its rule on both halves
 ([study](evals/browser-recovery-2026-11-20.md)). `--no-browser-recovery`, MCP
 `browser_recovery=false` and `[browser_recovery] enabled = false` turn it off. A thin
 result or a page-number index retains the original wall.
+If the retry itself raises an error, including an unavailable egress route, the public
+reader's verdict stands with a `browser_recovery_failed` warning. That read ends recovery
+there. The retry still enforces admission and egress checks on every request.
 A stable HTTP 403 interstitial still showing after 31 active seconds ends an optional retry
 on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.

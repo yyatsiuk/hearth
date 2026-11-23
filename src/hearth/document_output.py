@@ -318,6 +318,8 @@ def _failure(doc: Document) -> list[str]:
     result = [status + _status_routes(doc)]
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
+    if "browser_recovery_failed" in doc.diagnostics.warnings:
+        result.append("Warnings: browser_recovery_failed")
     result.append("Next step: " + _line(doc.block.suggestion if doc.block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")

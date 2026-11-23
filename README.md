@@ -88,6 +88,7 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
   After a detected bot check hearth has already retried once in its recovery browser,
   which can add up to about 40 seconds before a blocked reply; `--no-browser-recovery`
   or `[browser_recovery] enabled = false` turns that retry off.
+  A `browser_recovery_failed` warning means the public reader's block still stands.
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper; the note gives the capture
   date for an archive. Archived product prices and availability carry that date. When

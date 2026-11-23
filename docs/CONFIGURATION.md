@@ -570,8 +570,10 @@ cards. Incomplete reads are fetched again on a later scrape.
 When a page is `blocked`, `not_found` or its host no longer resolves, hearth looks for the
 same page elsewhere before it returns the failure: an open-access copy of a paper whose URL
 carries a DOI (found through OpenAlex), then the Internet Archive's latest capture of the
-same URL. A copy comes back as `ok` with the warning `open_copy` or `archived_copy`, a
-`Read instead:` line naming the URL that was read, and a note with the capture date; it is
+same URL. An error escaping the optional browser retry ends recovery for that read and
+preserves the public reader's block. A copy comes back as `ok` with the warning `open_copy`
+or `archived_copy`, a `Read instead:` line naming the URL that was read, and a note with
+the capture date; it is
 never presented as the live page. A capture of a page that is only blocked may be at most
 `archive_max_age_days` old; a gone page takes a capture of any age.
 
