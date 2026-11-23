@@ -11,6 +11,10 @@ from hearth.connected_browser.updates import UNCONFIRMED, unconfirmed
 from hearth.daemon.paths import paths
 
 logger = logging.getLogger(__name__)
+MODES = (
+    "Hearth uses per-site grants by default. To let agents read unprotected sites in your "
+    "Chrome, set enabled = true in [connected_any_site] and run hearth browser install."
+)
 INSTALL = "Run hearth browser install."
 LOAD = "In chrome://extensions, enable Developer mode and Load unpacked from the printed directory."
 CONNECT = "Click Connect in the Hearth extension."
@@ -75,7 +79,9 @@ def _disconnected_detail(settings: Settings) -> str:
         return "Keepalive paused. The owner disconnected. " + CONNECT
     if (directory / "before-keepalive").is_file():
         return OLD_BUILD
-    if observed == "install_startup" and not settings.connected_startup.enabled:
+    if observed == "install_startup" and not (
+        settings.connected_startup.enabled or settings.connected_any_site.enabled
+    ):
         return "Keepalive needs startup opt-in. " + OPT_IN
     if observed:
         return (
@@ -88,10 +94,51 @@ def _disconnected_detail(settings: Settings) -> str:
     )
 
 
+def _any_site_details(
+    settings: Settings, state: dict[str, object], stage: str
+) -> dict[str, object]:
+    layout = paths()
+    mode = settings.connected_any_site
+    connected = bool(state["connected"])
+    if state.get("any_site_active"):
+        detail = (
+            f"Connected, reading any site except those covered by {mode.rule_count()} "
+            "protected-site rules."
+        )
+    elif stage != "staged":
+        detail = "Any-site mode needs the browser bridge. " + INSTALL
+    elif connected:
+        detail = (
+            "Any-site access unconfirmed. Run hearth browser install, then check "
+            "that Chrome grants Hearth site access on all sites."
+        )
+    else:
+        detail = _disconnected_detail(settings)
+    try:
+        used_total: int | str = sum(quota.counts(layout.home / "connected-reads.sqlite3").values())
+    except (OSError, sqlite3.Error):
+        used_total = "unknown"
+    return state | {
+        "installation": stage,
+        "extension_loaded": True if connected else None,
+        "any_site_detail": detail,
+        "keepalive_detail": detail,  # Earlier status renderers can still explain the connection.
+        "sites": [],
+        "next_step": "",
+        "per_origin_per_hour": mode.per_origin_per_hour,
+        "total_per_hour": mode.total_per_hour,
+        "used_this_hour": used_total,
+        "update_notice": UNCONFIRMED if unconfirmed(stage_path(layout)) else "",
+    }
+
+
 def details(settings: Settings, state: dict[str, object]) -> dict[str, object]:
     layout = paths()
     stage = installation_state(layout)
     connected = bool(state["connected"])
+    mode = settings.connected_any_site
+    if mode.enabled:
+        return _any_site_details(settings, state, stage)
     login = settings.connected_browser.login_fallback_origins
     check = settings.connected_check_fallback.origins
     grants = state["origins"]
@@ -171,6 +218,16 @@ def render(state: object) -> str:
         "Granted origins: "
         + ((", ".join(state["origins"]) or "none") if connected else "unknown while disconnected"),
     ]
+    if state.get("any_site_detail"):
+        lines[-1:] = [
+            state["any_site_detail"],
+            f"Automatic reads per rolling hour: {state['per_origin_per_hour']} per origin "
+            f"(lower configured caps apply), {state['total_per_hour']} total "
+            f"({state['used_this_hour']} used).",
+        ]
+        if state.get("update_notice"):
+            lines.append(state["update_notice"])
+        return "\n".join(lines)
     if state.get("keepalive_detail"):
         lines.insert(2, state["keepalive_detail"])
     if not state["sites"]:

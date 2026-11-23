@@ -1,0 +1,216 @@
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from hearth.config import Settings
+from hearth.connected_browser import catalog, protected, quota
+from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAccess
+from hearth.connected_browser.service import ConnectedBrowser
+from hearth.connected_browser.status import details, render
+from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.policy import PolicyGate
+from tests.support.fake_engine import page
+
+SITE = "https://service.example"
+OTHER = "https://unrelated.example"
+ARTICLE = json.loads(Path("tests/fixtures/own-article-cdp.json").read_text())
+
+
+@pytest.fixture
+def registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(protected, "rules", lambda: (frozenset({"service.example"}), {"portal"}))
+
+
+def test_protected_host_boundaries_and_precedence(registry: None) -> None:
+    default = protected.AnySiteSettings()
+    assert all(
+        default.protected(host)
+        for host in ("SERVICE.EXAMPLE.", "a.service.example", "portal.school.example")
+    )
+    assert not any(
+        default.protected(host)
+        for host in ("notservice.example", "service.example.net", "webportal.example")
+    )
+    overrides = protected.AnySiteSettings(
+        allow_protected=("a.service.example",), also_protect=("team.a.service.example",)
+    )
+    assert not overrides.protected("a.service.example")
+    assert overrides.protected("team.a.service.example") and overrides.protected(
+        "b.a.service.example"
+    )
+    off = overrides.model_copy(update={"protect_builtin": False})
+    assert not off.protected("service.example") and off.protected("sub.team.a.service.example")
+    with pytest.raises(ValidationError):
+        protected.AnySiteSettings(allow_protected=("*.example",))
+
+
+@pytest.mark.parametrize(
+    "fields", [{"allow_protected": ["service.example"]}, {"protect_builtin": False}]
+)
+async def test_protection_overrides_allow_one_read_but_never_override_machine_policy(
+    fields: dict, registry: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    machine = tmp_path / "machine.toml"
+    machine.write_text('[[policy]]\nhost="example-forum.com"\nconnected_browser=false\n')
+    monkeypatch.setenv("HEARTH_POLICY_FILE", str(machine))
+    settings = Settings(connected_any_site={"enabled": True, **fields})
+    assert settings.policy_hash == Settings().policy_hash
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True))
+    url = SITE + "/page"
+    old = await browser.scrape(url, ScrapeOptions())
+    assert not old.ok and browser._commands.empty()
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    denied = await browser.scrape("https://example-forum.com/page", ScrapeOptions())
+    assert not denied.ok and browser._commands.empty()
+    task = asyncio.create_task(browser.scrape(url, ScrapeOptions(), automatic=True))
+    command = await browser.next_command(session)
+    assert command["any_site"]
+    async with asyncio.timeout(2):
+        for target, allowed in (
+            (url, True),
+            (SITE + "/elsewhere", False),
+            (OTHER + "/page", False),
+        ):
+            await browser.event(
+                session, Authorize(id=command["id"], request="nav", url=target, method="GET")
+            )
+            assert (await browser.next_command(session))["allowed"] is allowed
+        await browser.event(
+            session,
+            Capture(
+                id=command["id"],
+                url=url,
+                final_url=url,
+                http_status=200,
+                snapshot=ARTICLE,
+            ),
+        )
+        assert (await task).ok
+    status = render(details(settings, browser.status()))
+    assert (
+        "Connected, reading any site" in status
+        and "30 per origin" in status
+        and "60 total" in status
+    )
+
+
+async def test_protected_host_with_preexisting_exact_grant_is_refused(registry: None) -> None:
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    session = browser.connect(Hello(version=1, connected=True, origins=(SITE,)))
+    for active in (False, True):
+        await browser.event(session, SiteAccess(type="site_access", all_hosts=active))
+        result = await browser.scrape(SITE, ScrapeOptions())
+        assert result.status == "blocked" and "Protected host" in (result.error or "")
+        assert browser._commands.empty()
+
+
+async def test_two_origins_compete_for_one_global_slot(tmp_path: Path) -> None:
+    db = tmp_path / "attempts.db"
+    results = await asyncio.gather(
+        *(
+            asyncio.to_thread(quota.reserve_attempt, db, origin, 3, 1, lambda: 600)
+            for origin in (SITE, OTHER)
+        )
+    )
+    assert results.count(None) == results.count(quota.TOTAL_CEILING) == 1
+    assert quota.reserve_attempt(db, SITE, 3, 1, lambda: 4200) is None
+
+
+def test_any_site_opts_into_mcp_and_startup_but_respects_explicit_mcp_disable() -> None:
+    assert not Settings().keepalive_for(False) and not Settings().connected_mcp
+    mode = Settings(connected_any_site={"enabled": True})
+    assert mode.keepalive_for(False) and mode.connected_mcp
+    assert not Settings(
+        connected_any_site={"enabled": True}, connected_browser={"allow_mcp": False}
+    ).connected_mcp
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/dp/B000000003", "price"),
+        ("/s?k=desk", "product cards"),
+        ("/orders", "preserves useful content"),
+    ],
+)
+async def test_unconfigured_catalog_applies_to_extraction_only(
+    path: str, expected: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No site is contacted. Feed the captured fixture article through the public catalog grammar.
+    origin = "https://www.shop.example"
+    monkeypatch.setattr(catalog, "_origins", lambda: {origin: "amazon"})
+    url = origin + path
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    session = browser.connect(Hello(version=1, connected=True))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    read = asyncio.create_task(browser.scrape(url, ScrapeOptions()))
+    command = await browser.next_command(session)
+    assert command["url"] == url
+    await browser.event(
+        session,
+        Capture(id=command["id"], url=url, final_url=url, http_status=200, snapshot=ARTICLE),
+    )
+    result = await read
+    assert result.ok and expected.lower() in result.markdown.lower()
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "kind"),
+    [
+        ("blocked", 403, "http_403"),
+        ("blocked", 429, "rate_limited"),
+        ("blocked", 200, "waf_generic"),
+        ("error", None, "egress_unavailable"),
+    ],
+)
+async def test_site_refusals_do_not_use_the_any_site_profile(
+    status: str, code: int | None, kind: str
+) -> None:
+    settings = Settings(
+        connected_any_site={"enabled": True}, connected_check_fallback={"origins": [SITE]}
+    )
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True, origins=(SITE,)))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    document = page(SITE).model_copy(
+        update={
+            "status": status,
+            "http_status": code,
+            "block": BlockInfo(kind=kind, evidence="fixture", suggestion=""),
+        }
+    )
+    outcome = await AfterCheck(browser)(
+        SITE, ScrapeOptions(), document, asyncio.get_running_loop().time() + 5
+    )
+    assert outcome is None and browser._commands.empty()
+
+
+async def test_publisher_cutoff_retries_once_and_preserves_preview_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = SITE + "/story"
+    public = page(url, text="First paragraph.\n\nThis story continues for subscribers.").model_copy(
+        update={"http_status": 200}
+    )
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    reads = []
+
+    async def read(target: str, options: ScrapeOptions, *, automatic: bool) -> Document:
+        reads.append((target, automatic))
+        return public.model_copy(update={"tier": "connected_browser"})
+
+    monkeypatch.setattr(browser, "scrape", read)
+    after = await AfterCheck(browser)(
+        url, ScrapeOptions(), public, asyncio.get_running_loop().time() + 5
+    )
+    assert reads == [(url, True)]
+    assert (
+        after
+        and after.document
+        and "connected_subscription_preview" in after.document.diagnostics.warnings
+    )

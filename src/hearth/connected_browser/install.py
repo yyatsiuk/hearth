@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from hearth.config import Settings
 from hearth.connected_browser.protocol import EXTENSION_ID
 from hearth.daemon.paths import DaemonPaths
 
@@ -136,10 +137,13 @@ def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], st
         if item.is_file()
     }
     assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
-    # Include every shipped byte, including the manifest and imported worker modules.
-    build = _digest(json.dumps(sorted((p.name, _digest(b)) for p, b in assets.items())).encode())
     manifest = extension / "manifest.json"
     metadata = json.loads(assets[manifest])
+    if Settings().connected_any_site.enabled:
+        metadata["host_permissions"] = metadata.pop("optional_host_permissions")
+        assets[manifest] = json.dumps(metadata).encode()
+    # Include every shipped byte, including the manifest and imported worker modules.
+    build = _digest(json.dumps(sorted((p.name, _digest(b)) for p, b in assets.items())).encode())
     worker = extension / metadata["background"]["service_worker"]
     assets[worker] = assets[worker].replace(b"'HEARTH_STAGED_BUILD'", repr(build).encode())
     assets[manifest] = json.dumps(metadata | {"version_name": build}).encode()

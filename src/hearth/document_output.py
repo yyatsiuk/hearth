@@ -32,6 +32,9 @@ _WARNING_NOTES = {
     "product_price_mismatch": (
         "The displayed price and the declared offer differ. Both appear in the product facts."
     ),
+    "connected_subscription_preview": (
+        "The signed-in browser also sees only the preview. A subscription is needed."
+    ),
     "possible_paywall": (
         "Paywall likely: only {words:,} words were readable and the page asks for a "
         "subscription or carries paywall markup. Treat this as a teaser, not the full article."

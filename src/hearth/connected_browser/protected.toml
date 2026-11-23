@@ -1,0 +1,29 @@
+# Curated first-party service and sign-in domains. Each entry includes its subdomains.
+# Source references for restricted namespace entries:
+# https://www.iana.org/domains/root/db/gov.html and https://www.iana.org/domains/root/db/bank.html
+# The service entries below are first-party hostnames, hand selected, without a live feed.
+# Shared providers are scoped to the particular service when it has a distinct host.
+finance = [
+  "bankofamerica.com", "chase.com", "wellsfargo.com", "citi.com", "capitalone.com",
+  "schwab.com", "fidelity.com", "vanguard.com", "robinhood.com", "coinbase.com",
+  "paypal.com", "venmo.com", "cash.app", "dashboard.stripe.com", "americanexpress.com",
+]
+mail_and_messages = [
+  "mail.google.com", "outlook.com", "outlook.live.com", "outlook.office.com",
+  "outlook.office365.com", "mail.yahoo.com", "mail.proton.me", "chat.google.com",
+  "messages.google.com", "web.whatsapp.com", "web.telegram.org", "slack.com",
+  "discord.com", "messenger.com", "teams.microsoft.com", "teams.cloud.microsoft",
+]
+identity_and_admin = [
+  "accounts.google.com", "myaccount.google.com", "admin.google.com",
+  "console.cloud.google.com", "console.aws.amazon.com", "signin.aws.amazon.com",
+  "awsapps.com", "portal.azure.com", "entra.microsoft.com", "admin.microsoft.com",
+  "account.microsoft.com", "login.microsoftonline.com", "account.live.com", "login.live.com",
+  "account.apple.com", "appleid.apple.com", "icloud.com", "okta.com", "auth0.com",
+]
+passwords = ["1password.com", "bitwarden.com", "bitwarden.eu", "lastpass.com", "passwords.google.com"]
+health = ["mychart.com", "myhealthonline.sutterhealth.org", "kp.org", "athenahealth.com"]
+tax = ["turbotax.intuit.com", "hrblock.com"]
+# Restricted government/banking namespaces and the exact portal label on provider domains.
+namespaces = ["gov", "mil", "gov.uk", "gov.au", "gc.ca", "bank"]
+portal_labels = ["mychart"]
