@@ -1,7 +1,6 @@
 """Thin HTTP-over-UDS clients; no engine, browser or server imports."""
 
 import asyncio
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
@@ -10,7 +9,14 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.changes.models import ChangesReport
-from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_REPLY_TIMEOUT_S, BATCH_ROW
+from hearth.daemon.batch_protocol import (
+    BATCH_MEDIA,
+    BATCH_REPLY_MEDIA,
+    BATCH_REPLY_TIMEOUT_S,
+    BATCH_ROW,
+    batch_lines,
+)
+from hearth.daemon.batch_recovery import read_rendered_batch
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
@@ -35,6 +41,7 @@ from hearth.policy_files import PolicyError
 from hearth.tool_sets import ToolSet
 
 _DOCUMENTS = TypeAdapter(tuple[Document, ...])
+CATALOG_WAIT_S = 0.15
 
 
 class ServiceError(RuntimeError):
@@ -151,12 +158,50 @@ class ServiceClient:
             char.isascii() and (char.isalnum() or char in "_-.") for char in name
         ):
             raise ServiceError("Invalid tool name")
-        return Reply.model_validate(await self.request("POST", f"/v1/reply/tools/{name}", call))
+        endpoint = f"/v1/reply/tools/{name}"
+        if name == "batch_scrape":
+            return await self._rendered_batch(endpoint, call)
+        return Reply.model_validate(await self.request("POST", endpoint, call))
+
+    async def _rendered_batch(self, endpoint: str, call: ReplyCall) -> Reply:
+        try:
+            response = await self._request_with_retry(
+                "POST",
+                endpoint,
+                call,
+                {"Accept": BATCH_REPLY_MEDIA},
+                stream=True,
+                installed_reply=True,
+            )
+            try:
+                if response.is_error:
+                    await response.aread()
+                    raise ServiceError(
+                        f"Daemon request failed ({response.status_code}): {response.text[:1000]}",
+                        response.status_code,
+                    )
+                if response.headers.get("Content-Type", "").partition(";")[0] == BATCH_REPLY_MEDIA:
+                    return await read_rendered_batch(response)
+                # A daemon from before this stream can still answer in one JSON frame.
+                return Reply.model_validate_json(await response.aread())
+            finally:
+                await response.aclose()
+        except PolicyError:
+            raise
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise DaemonUnavailable("Could not connect to the local daemon.") from exc
+        except (httpx.HTTPError, ValueError, TimeoutError) as exc:
+            raise ServiceError(f"Daemon batch reply failed ({type(exc).__name__}).") from exc
 
     async def tool_catalog(self, tool_set: ToolSet) -> ToolCatalog:
-        return ToolCatalog.model_validate(
-            await self.request("GET", f"/v1/reply/catalog/{tool_set}")
-        )
+        # Discovery is read-only. Only a tool call can start or replace the daemon.
+        try:
+            async with asyncio.timeout(CATALOG_WAIT_S):
+                response = await self._http.get(f"/v1/reply/catalog/{tool_set}")
+                response.raise_for_status()
+                return ToolCatalog.model_validate_json(response.content)
+        except httpx.HTTPError as exc:
+            raise ServiceError(f"Daemon catalog unavailable ({type(exc).__name__}).") from exc
 
     async def scrape(self, request: ScrapeRequest) -> Document:
         return Document.model_validate(await self.request("POST", "/v1/scrape", request))
@@ -199,7 +244,7 @@ class ServiceClient:
             if response.headers.get("Content-Type", "").partition(";")[0] != BATCH_MEDIA:
                 # Older daemons answer with the original ordered JSON array.
                 return _DOCUMENTS.validate_json(await response.aread())
-            async for line in _batch_lines(response):
+            async for line in batch_lines(response):
                 index, document = BATCH_ROW.validate_json(line)
                 if index in received or not 0 <= index < len(request.urls):
                     raise ServiceError("Invalid batch page index in the daemon reply.")
@@ -265,21 +310,6 @@ def _job_path(job_id: str) -> str:
     if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
         raise ValueError("Invalid crawl job id")
     return f"/v1/jobs/{job_id}"
-
-
-async def _batch_lines(response: httpx.Response) -> AsyncIterator[bytes | bytearray]:
-    # Only LF frames NDJSON. Text line splitters also split Unicode separators in Markdown.
-    pending = bytearray()
-    async for chunk in response.aiter_bytes():
-        first, *tail = chunk.split(b"\n")
-        pending.extend(first)
-        if tail:
-            yield pending
-            for line in tail[:-1]:
-                yield line
-            pending = bytearray(tail[-1])
-    if pending:
-        raise httpx.RemoteProtocolError("Incomplete batch row")
 
 
 async def _request_once(method: str, endpoint: str, body: Frozen | None) -> object:

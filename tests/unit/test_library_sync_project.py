@@ -6,7 +6,7 @@ import pytest
 from mcp.types import CallToolResult
 
 from hearth import mcp_server
-from hearth.daemon import library_tools
+from hearth.library import sync
 from hearth.library.lockfiles import Dependency
 from hearth.library.sync import Plan, render_plan
 from tests.support.reply_service import installed_replies
@@ -36,7 +36,7 @@ async def test_mcp_sync_reads_the_named_project_not_the_server_folder(
         seen.append(folder)
         return []
 
-    monkeypatch.setattr(library_tools, "plan_sync", plan)
+    monkeypatch.setattr(sync, "plan", plan)
     installed_replies(monkeypatch)
     monkeypatch.chdir(tmp_path)
     named = {"dry_run": True, "project": str(project)}
@@ -52,7 +52,7 @@ async def test_mcp_sync_refuses_a_folder_that_does_not_exist(
     async def plan(folder: Path, settings: object) -> list[Plan]:
         raise AssertionError("planned from a missing folder")
 
-    monkeypatch.setattr(library_tools, "plan_sync", plan)
+    monkeypatch.setattr(sync, "plan", plan)
     installed_replies(monkeypatch)
     result = await mcp_server.server.call_tool(
         "library_sync", {"dry_run": True, "project": str(tmp_path / "missing")}

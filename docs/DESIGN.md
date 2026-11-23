@@ -2650,9 +2650,12 @@ instructions for the signed-in browser are in `scrape`'s description only when
 `connected_browser.allow_mcp` is on. Together: 14,526 to 11,525 characters of descriptions
 and schemas across the fourteen tools (21% less).
 
-**Tool definitions across updates.** `tools/list` reads the installed daemon's catalog
-for the session's selected tool set. Tool calls pass the argument object through to the
-installed validator, so an added optional argument can work before a host refreshes its
+**Tool definitions across updates.** `tools/list` makes a read-only request for the
+selected tool set. It gives a listening daemon up to 150 ms to answer and falls back to
+the packaged declarations if the daemon is missing, slow or unavailable. The same
+declarations serve the packaged and daemon catalogs and load without the browser or
+reader engine. A tool call starts or follows the daemon through the normal lifecycle.
+Tool calls pass the argument object through to the installed validator, so an added optional argument can work before a host refreshes its
 copy of the catalog. The MCP spec permits a tools-list change notification. In the
 pinned Python SDK, legacy change notifications go to the session and newer protocol
 versions deliver changes through subscriptions. Hearth uses a short reply note when a
@@ -3055,11 +3058,11 @@ by its session and runs in a separate process so it survives the runner being ki
   timed out or unstarted. Legacy clients get an ordered JSON array. Clients that request
   `application/x-ndjson` receive indexed documents as they finish and restore input order.
   A client whose transfer ends early keeps the documents it received and reports the
-  received count. The rendered batch path keeps every outcome on the daemon's read
-  deadline and returns one formatted reply, preserving ordering and passage deduplication.
-  If that connection is lost before the reply arrives, the new path cancels unfinished
-  reads and cannot deliver a partial reply. A requested output directory gets an index
-  covering every URL on completion.
+  received count. The rendered batch path also streams indexed documents, followed by
+  the installed daemon's finished reply in input order with passage deduplication.
+  If the transfer ends early, the client renders its complete rows and names missing
+  URLs as not received. The daemon cancels unfinished reads. A requested output directory
+  gets an index covering every URL on completion.
 - `/v1/evidence-read` reads an `evidence` call's pages with one wall-clock deadline counted
   from receipt of the page-read request, including queue time. On `/v1/evidence`, reads can
   start during search and the budget starts at search completion. Both reserve 0.25 s for

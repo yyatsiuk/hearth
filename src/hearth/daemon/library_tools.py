@@ -13,9 +13,6 @@ from hearth.daemon.tool_support import current
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
 from hearth.library.requests import add_request
-from hearth.library.sync import plan as plan_sync
-from hearth.library.sync import record as record_sync
-from hearth.library.sync import render_plan
 from hearth.models import CrawlResult
 from hearth.output import CRAWL_INLINE, render_crawl
 
@@ -57,10 +54,12 @@ async def mirror(url: str, limit: int | None, depth: int | None) -> Reply:
 
 
 async def sync_library(folder: Path, limit: int, depth: int, *, dry_run: bool) -> Reply:
+    from hearth.library import sync  # noqa: PLC0415 - registry reads are execution only
+
     call = current.get()
     settings = call.reads.service.gate.settings
-    plans = await plan_sync(folder, settings)
-    lines = [await asyncio.to_thread(render_plan, plans, folder)]
+    plans = await sync.plan(folder, settings)
+    lines = [await asyncio.to_thread(sync.render_plan, plans, folder)]
     if dry_run:
         return Reply(text=lines[0])
     chosen = []
@@ -79,7 +78,7 @@ async def sync_library(folder: Path, limit: int, depth: int, *, dry_run: bool) -
                 )
                 break
             await asyncio.to_thread(remove_mirror, library, url)
-    await asyncio.to_thread(record_sync, library, folder, chosen)
+    await asyncio.to_thread(sync.record, library, folder, chosen)
     lines.append(await asyncio.to_thread(_mirrors))
     return Reply(text="\n".join(lines))
 

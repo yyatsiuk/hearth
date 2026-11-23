@@ -5,12 +5,14 @@ from datetime import date
 from typing import Annotated
 
 from pydantic import Field, TypeAdapter
+from starlette.responses import StreamingResponse
 
-from hearth.availability import CarClass, Kind, Lookup, Order, read_lookup, render_lookup
+from hearth.availability_types import CarClass, Kind, Order
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
-from hearth.config import Settings
+from hearth.config import OutputSettings, Settings
+from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
 from hearth.daemon.client import _job_path
 from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import (
@@ -25,7 +27,6 @@ from hearth.daemon.schemas import (
 from hearth.daemon.tool_registry import tool
 from hearth.daemon.tool_support import current
 from hearth.document_output import validate_offset
-from hearth.evidence_client import answer, answer_pages
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
@@ -52,8 +53,15 @@ from hearth.output import (
     write_confined,
 )
 
-_SETTINGS = Settings()
-DEFAULT_MAX_CHARS = _SETTINGS.output.default_max_chars
+try:
+    _SETTINGS: Settings | None = Settings()
+except (ValueError, OSError):
+    # The stdio catalog must remain available even with a broken daemon configuration.
+    _SETTINGS = None
+
+DEFAULT_MAX_CHARS = (
+    _SETTINGS.output.default_max_chars if _SETTINGS else OutputSettings().default_max_chars
+)
 _SEARCH_RESPONSES = TypeAdapter(tuple[SearchResponse, ...])
 _URLS = TypeAdapter(tuple[str, ...])
 
@@ -68,7 +76,7 @@ async def _crawl_reply(report: CrawlReport) -> Reply:
 _CONNECTED_BROWSER = (
     "browser='connected' reads an unprotected HTML page in the owner's Chrome. "
     "Auto may use it for sign-in and subscription previews. Use browser='public' for public only."
-    if _SETTINGS.connected_any_site.enabled and _SETTINGS.connected_mcp
+    if _SETTINGS and _SETTINGS.connected_any_site.enabled and _SETTINGS.connected_mcp
     else (
         "browser='connected' explicitly uses the granted signed-in browser session. This "
         "experimental HTML read is uncached. Default auto mode tries the public reader first. "
@@ -78,7 +86,7 @@ _CONNECTED_BROWSER = (
         "are omitted; files and screenshots are unsupported. Page scripts run normally. "
         "Each offset re-reads the live page; use save_to for a stable long-document copy."
     )
-    if _SETTINGS.connected_mcp
+    if _SETTINGS and _SETTINGS.connected_mcp
     else "browser='connected' (a signed-in session) is switched off in this install."
 )
 
@@ -112,7 +120,10 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     dropoff_hour: int = 12,
     car_class: CarClass | None = None,
 ) -> Reply:
-    trip = Lookup.model_validate(locals())
+    values = locals()
+    from hearth.availability import Lookup, read_lookup, render_lookup  # noqa: PLC0415
+
+    trip = Lookup.model_validate(values)
     call = current.get()
     if trip.unsupported:
         return Reply(text=trip.unsupported)
@@ -245,7 +256,7 @@ async def batch_scrape(
     out_dir: str | None = None,
     fallback: bool | None = None,
     query: str | None = None,
-) -> Reply:
+) -> Reply | StreamingResponse:
     call = current.get()
     request = await asyncio.to_thread(
         BatchRequest,
@@ -256,6 +267,10 @@ async def batch_scrape(
         out_dir=out_dir,
         overwrite=call.body.overwrite,
     )
+    if call.request.headers.get("Accept") == BATCH_REPLY_MEDIA:
+        from hearth.daemon.rendered_batch import stream_batch  # noqa: PLC0415 - execution only
+
+        return await stream_batch(call, request, max_chars_each, query)
     docs = await call.reads.batch(request, call.request)
     text = await asyncio.to_thread(render_batch, docs, max_chars_each, query)
     return Reply(text=text, failed=any(not doc.ok for doc in docs))
@@ -324,6 +339,8 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
     lang: str | None = None,
     urls: Annotated[list[str], Field(min_length=1, max_length=5)] | None = None,
 ) -> Reply:
+    from hearth.evidence_client import answer, answer_pages  # noqa: PLC0415 - execution only
+
     call = current.get()
     request = SearchRequest(
         cwd=call.body.cwd,

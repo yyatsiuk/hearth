@@ -1,18 +1,22 @@
 """A single slow member must not swallow the rest of a batch."""
 
 import asyncio
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
 
+from hearth import mcp_server
 from hearth.config import PolicySettings, Settings
 from hearth.daemon import batch
 from hearth.daemon import client as wire
 from hearth.daemon.batch import batch_scrape
+from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW
+from hearth.daemon.batch_recovery import read_rendered_batch
 from hearth.daemon.reply_protocol import Reply
-from hearth.daemon.schemas import BatchRequest
+from hearth.daemon.schemas import BatchRequest, Health
 from hearth.models import Document, ScrapeOptions
 from hearth.read_timing import timing_scope
 from tests.support.fake_engine import FakeEngine
@@ -62,8 +66,9 @@ async def test_batch_keeps_results_in_order_at_the_call_deadline(
     assert docs[3].block and docs[3].block.kind == "not_started"
 
 
+@pytest.mark.parametrize("stream", [False, True])
 async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stream: bool
 ) -> None:
     monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.15)
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
@@ -74,9 +79,15 @@ async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
         response = await client.post(
             "/v1/reply/tools/batch_scrape",
             json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS)}},
+            headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
         )
     assert response.status_code == 200, response.text
-    reply = Reply.model_validate(response.json())
+    if stream:
+        assert response.headers.get("Content-Type") == BATCH_REPLY_MEDIA
+        reply = await read_rendered_batch(response)
+        assert "transfer ended" not in reply.text
+    else:
+        reply = Reply.model_validate(response.json())
     assert reply.failed
     assert "The fixture's complete reading." in reply.text and "timeout" in reply.text
     assert [reply.text.index(url) for url in URLS] == sorted(reply.text.index(url) for url in URLS)
@@ -136,3 +147,40 @@ async def test_new_batch_client_accepts_the_older_json_array(
     ) as client:
         service._http = client
         assert await service.batch(BatchRequest(cwd=str(tmp_path), urls=URLS)) == expected
+
+
+async def test_mcp_batch_recovers_two_complete_pages_after_the_wire_is_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class CutReply(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            header = {"urls": URLS, "max_chars_each": 8000, "query": None}
+            yield json.dumps(header).encode() + b"\n"
+            for index in (2, 0):
+                doc = document(URLS[index]).model_copy(update={"markdown": f"Reading {index}."})
+                yield BATCH_ROW.dump_json((index, doc)) + b"\n"
+            yield b"[1,"
+            raise httpx.RemoteProtocolError("fixture transport cut")
+
+    def response(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/reply/tools/batch_scrape"
+        media = BATCH_REPLY_MEDIA
+        assert request.headers["Accept"] == media
+        return httpx.Response(200, headers={"Content-Type": media}, stream=CutReply())
+
+    async def ready() -> Health:
+        return Health(version="test", build_id="fixture", pid=1)
+
+    def local_http(self: wire.ServiceClient) -> None:
+        self._http = httpx.AsyncClient(
+            transport=httpx.MockTransport(response), base_url="http://test"
+        )
+
+    monkeypatch.setattr(wire, "ensure_running", ready)
+    monkeypatch.setattr(wire.ServiceClient, "__init__", local_http)
+    call = await mcp_server.server.call_tool("batch_scrape", {"urls": list(URLS)})
+    assert not call.is_error
+    text = "\n".join(part.text for part in call.content if part.type == "text")
+    first, missing, last = [text.index(url) for url in URLS]
+    assert "Reading 0." in text[first:missing] and "Reading 2." in text[last:]
+    assert "not received" in text[missing:last] and "2 of 3" in text[missing:last]

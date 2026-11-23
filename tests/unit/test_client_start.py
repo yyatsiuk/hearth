@@ -35,3 +35,21 @@ def test_the_engine_is_still_importable_from_its_package() -> None:
     from hearth.engine.router import Engine as RouterEngine  # noqa: PLC0415
 
     assert Engine is RouterEngine
+
+
+def test_packaged_catalog_does_not_load_engine_readers() -> None:
+    watch = (
+        "playwright",
+        "hearth.engine.router",
+        "hearth.engine.snapshot",
+        "hearth.engine.direct",
+        "hearth.daemon.app",
+        "hearth.daemon.reads",
+        "hearth.evidence_client",
+    )
+    code = (
+        "import sys; from hearth.daemon.tool_registry import catalog; "
+        "assert len(catalog('all').tools) == 15; "
+        f"assert not set(sys.modules).intersection({watch!r})"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=15)

@@ -1,19 +1,20 @@
 """Keep the old raw routes intact and offer installed rendering on a separate wire."""
 
 import asyncio
-import importlib
 import json
 import logging
 
 from fastapi import FastAPI, HTTPException, Request
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from pydantic import ValidationError
+from starlette.responses import StreamingResponse
 
 from hearth.daemon import tool_registry
 from hearth.daemon.evidence import _disconnected
 from hearth.daemon.jobs import JobFailed
 from hearth.daemon.reads import Reads
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
+from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import ToolCall, current
 from hearth.output import OutputPathError
 from hearth.tool_errors import could_not_complete, output_refusal
@@ -23,7 +24,7 @@ log = logging.getLogger(__name__)
 _DISCONNECT_SENSITIVE = {"batch_scrape", "library_sync", "cli_library_sync", "cli_library_refresh"}
 
 
-async def _run(name: str, body: ReplyCall) -> Reply:
+async def _run(name: str, body: ReplyCall) -> ToolResult:
     try:
         return await tool_registry.run(name, body)
     except ToolError as error:
@@ -50,7 +51,7 @@ async def _run(name: str, body: ReplyCall) -> Reply:
         return Reply(text=str(error), tool_error=True)
 
 
-async def _while_connected(name: str, body: ReplyCall, request: Request) -> Reply:
+async def _while_connected(name: str, body: ReplyCall, request: Request) -> ToolResult:
     # Cancel pending batch reads or stop scheduling new library jobs when the caller leaves.
     work = asyncio.create_task(_run(name, body))
     gone = asyncio.create_task(_disconnected(request))
@@ -66,15 +67,14 @@ async def _while_connected(name: str, body: ReplyCall, request: Request) -> Repl
 
 def register(app: FastAPI, reads: Reads) -> None:
     # Build the catalog with the daemon's environment, after --home has been applied.
-    importlib.import_module("hearth.daemon.tool_handlers")
-    importlib.import_module("hearth.daemon.library_tools")
+    tool_registry.load_tools()
 
     @app.get("/v1/reply/catalog/{tool_set}")
     async def tool_catalog(tool_set: ToolSet) -> ToolCatalog:
         return tool_registry.catalog(tool_set)
 
-    @app.post("/v1/reply/tools/{name}")
-    async def tool_reply(name: str, body: ReplyCall, request: Request) -> Reply:
+    @app.post("/v1/reply/tools/{name}", response_model=Reply)
+    async def tool_reply(name: str, body: ReplyCall, request: Request) -> ToolResult:
         token = current.set(ToolCall(body, request, reads))
         try:
             reply = await (
@@ -84,6 +84,8 @@ def register(app: FastAPI, reads: Reads) -> None:
             )
         finally:
             current.reset(token)
+        if isinstance(reply, StreamingResponse):
+            return reply
         if body.source == "mcp":
             reply = reply.model_copy(
                 update={"catalog": tool_registry.catalog(body.tool_set).revision}

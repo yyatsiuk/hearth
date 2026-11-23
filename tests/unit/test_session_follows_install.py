@@ -6,10 +6,12 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 import hearth
+from hearth.daemon.lifecycle import probe_health, stop_daemon
 
 
 async def _list(session: ClientSession, **args: bool) -> list[str]:
@@ -87,3 +89,42 @@ async def test_the_next_reply_and_tool_list_use_the_installed_daemon(tmp_path: P
             env=env,
         )
         assert await asyncio.wait_for(stop.wait(), 30) == 0
+
+
+@pytest.mark.parametrize("broken_at_start", [False, True])
+async def test_catalog_and_recovery_when_daemon_is_unavailable(
+    tmp_path: Path, broken_at_start: bool
+) -> None:
+    config = Path(os.environ["HEARTH_HOME"]) / "config.toml"
+    bad_config = "[output]\ndefault_max_chars = 'not an integer'\n"
+    if broken_at_start:
+        config.write_text(bad_config)
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "hearth.mcp_server"], cwd=tmp_path, env=dict(os.environ)
+    )
+    try:
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            before = (await session.list_tools()).tools
+            assert len(before) == 15
+            assert await probe_health() is None
+            old = next(tool for tool in before if tool.name == "scrape")
+
+            config.write_text(bad_config)
+            failure = await _list(session)
+            assert len(failure) == 1
+            assert failure[0].startswith("Hearth could not complete this request:")
+            assert await probe_health() is None
+
+            config.write_text("[output]\ndefault_max_chars = 18000\n")
+            updated = await _list(session)
+            assert "Library" in updated[0]
+            assert len(updated) == 2 and "updated Hearth tools: scrape" in updated[1]
+            assert await _list(session) == updated[:1]
+
+            current = next(t for t in (await session.list_tools()).tools if t.name == "scrape")
+            prop = "max_chars"
+            assert old.input_schema["properties"][prop]["default"] == 30000
+            assert current.input_schema["properties"][prop]["default"] == 18000
+    finally:
+        await stop_daemon()

@@ -337,7 +337,8 @@ uv run python evals/tools/search_eval.py --backend hearth
   after 30 idle minutes.
 - **Updates reach open sessions.** The installed daemon produces the tool replies, so
   a session using this version picks up later rendering changes on its next call.
-  Refresh the tool list if the host caches definitions.
+  The packaged tool list is available while the daemon is offline. Refresh the list if
+  the host caches definitions.
 - **Real Chrome.** Pages render in Google Chrome running hidden in the background, and the
   ordinary reader keeps Chrome's automation flag on. After a detected bot check, the
   [recovery tier](docs/BROWSER_RECOVERY.md) retries the page once in a separate browser

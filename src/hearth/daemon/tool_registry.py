@@ -1,5 +1,6 @@
 """Build the installed tool catalog and validate calls with the pinned MCP SDK."""
 
+import importlib
 from collections.abc import Awaitable, Callable
 from functools import cache
 from hashlib import sha256
@@ -9,10 +10,13 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.mcpserver.tools.tool_manager import ToolManager
 from mcp.types import Tool
 from pydantic import TypeAdapter
+from starlette.responses import StreamingResponse
 
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.tool_schema import lean_schema
 from hearth.tool_sets import ToolSet, listed
+
+type ToolResult = Reply | StreamingResponse
 
 _tools = ToolManager()
 _cli_tools = ToolManager()
@@ -21,8 +25,8 @@ _tool_list = TypeAdapter(tuple[Tool, ...])
 
 def tool[**P](
     *, description: str, name: str | None = None
-) -> Callable[[Callable[P, Awaitable[Reply]]], Callable[P, Awaitable[Reply]]]:
-    def register(fn: Callable[P, Awaitable[Reply]]) -> Callable[P, Awaitable[Reply]]:
+) -> Callable[[Callable[P, Awaitable[ToolResult]]], Callable[P, Awaitable[ToolResult]]]:
+    def register(fn: Callable[P, Awaitable[ToolResult]]) -> Callable[P, Awaitable[ToolResult]]:
         _tools.add_tool(fn, name=name, description=description, structured_output=False)
         return fn
 
@@ -35,7 +39,15 @@ def cli_tool[**P](fn: Callable[P, Awaitable[Reply]]) -> Callable[P, Awaitable[Re
 
 
 @cache
+def load_tools() -> None:
+    # Keep catalog order stable. These modules register without loading the engine.
+    importlib.import_module("hearth.daemon.tool_handlers")
+    importlib.import_module("hearth.daemon.library_tools")
+
+
+@cache
 def catalog(tool_set: ToolSet) -> ToolCatalog:
+    load_tools()
     names = listed(tool_set)
     tools = tuple(
         Tool(
@@ -52,7 +64,7 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
     )
 
 
-async def run(name: str, body: ReplyCall) -> Reply:
+async def run(name: str, body: ReplyCall) -> ToolResult:
     if body.source == "mcp":
         names = listed(body.tool_set)
         if names is not None and name not in names:
@@ -60,6 +72,6 @@ async def run(name: str, body: ReplyCall) -> Reply:
     manager = _cli_tools if body.source == "cli" and _cli_tools.get_tool(name) else _tools
     context: Context[None, None] = Context()
     result = await manager.call_tool(name, body.arguments, context)
-    if not isinstance(result, Reply):
+    if not isinstance(result, (Reply, StreamingResponse)):
         raise UnexpectedToolError(f"Error executing tool {name}")
     return result

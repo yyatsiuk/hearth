@@ -13,6 +13,7 @@ from hearth.config import Settings
 from hearth.daemon.client import ServiceError, catalog_once, reply_once
 from hearth.daemon.lifecycle import DaemonUnavailable
 from hearth.daemon.reply_protocol import ReplyCall, ToolCatalog
+from hearth.daemon.tool_registry import catalog as packaged_catalog
 from hearth.tool_errors import could_not_complete
 from hearth.tool_sets import ToolSet, instructions
 
@@ -32,8 +33,9 @@ class _Server(MCPServer[None]):
         try:
             catalog = await catalog_once(self._tool_set)
             tools = [Tool.model_validate(item) for item in catalog.tools]
-        except (DaemonUnavailable, ServiceError, ValueError, OSError) as exc:
-            raise ToolError(could_not_complete(exc)) from exc
+        except (DaemonUnavailable, ServiceError, ValueError, OSError):
+            catalog = packaged_catalog(self._tool_set)
+            tools = [Tool.model_validate(item) for item in catalog.tools]
         self._seen = catalog
         return tools
 
@@ -78,7 +80,12 @@ server = _Server(
 
 def main(tool_set: ToolSet | None = None) -> None:
     """Serve over stdio; `tool_set` (the `--tools` argument) overrides `[mcp] tools`."""
-    server.use_tools(tool_set or Settings().mcp.tools)
+    if tool_set is None:
+        try:
+            tool_set = Settings().mcp.tools
+        except (ValueError, OSError):
+            tool_set = "all"  # Calls report the config error through their normal reply path.
+    server.use_tools(tool_set)
     server.run(transport="stdio")
 
 

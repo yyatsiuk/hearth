@@ -5,7 +5,6 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager, suppress
-from logging import Logger
 from typing import Annotated
 
 from fastapi import FastAPI, Query, Request, Response
@@ -18,7 +17,7 @@ from hearth.config import Settings, paths
 from hearth.connected_browser.routes import register as register_browser
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import SiteReader
-from hearth.daemon.batch import BatchTasks, batch_pages, prepare_output
+from hearth.daemon.batch import BatchTasks, prepare_output
 from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_ROW
 from hearth.daemon.build import build_id
 from hearth.daemon.documents import AdmittedEngine
@@ -28,7 +27,7 @@ from hearth.daemon.evidence_answer import register as register_evidence_answer
 from hearth.daemon.jobs import JobFailed, Jobs
 from hearth.daemon.legacy_notice import LegacyNotices
 from hearth.daemon.logging import configure_logging, log_request
-from hearth.daemon.reads import Reads, batch_fields
+from hearth.daemon.reads import Reads
 from hearth.daemon.replies import register as register_replies
 from hearth.daemon.schemas import (
     BatchRequest,
@@ -205,7 +204,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     async def health() -> Health:
         return await service.health(identity)
 
-    reads = Reads(service)
+    reads = Reads(service, logger)
     register_browser(app, service.connected)
     register_evidence(app, service.engine, service.gate)
     register_evidence_answer(app, service.engine, service.gate, service.search)
@@ -237,7 +236,7 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     app.post("/v1/crawl/report")(reads.crawl_report)
     app.get("/v1/jobs/{job_id}")(reads.job_status)
     app.get("/v1/jobs/{job_id}/report")(reads.job_report)
-    _register_batch(app, reads, logger, notices)
+    _register_batch(app, reads, notices)
     register_replies(app, reads)
 
     @app.exception_handler(JobFailed)
@@ -275,40 +274,21 @@ def create_app(  # noqa: PLR0915 - one registration boundary for the daemon rout
     return app
 
 
-def _register_batch(app: FastAPI, reads: Reads, logger: Logger, notices: LegacyNotices) -> None:
+def _register_batch(app: FastAPI, reads: Reads, notices: LegacyNotices) -> None:
     service = reads.service
 
     @app.post("/v1/batch", response_model=tuple[Document, ...])
     async def batch(body: BatchRequest, request: Request) -> tuple[Document, ...] | Response:
-        received: float = request.state.received
         if request.headers.get("Accept") != BATCH_MEDIA:
             docs = await reads.batch(body, request)
             return tuple(notices.document(doc, request, body.source) for doc in docs)
         output = await prepare_output(body, service.settings)
 
         async def stream() -> AsyncIterator[bytes]:
-            result: list[Document] = []
-            service.active_requests += 1
-            try:
-                async with (
-                    service.engine.operation(),
-                    aclosing(
-                        batch_pages(service.engine, body, output, received, service.batch_tasks)
-                    ) as pages,
-                ):
-                    async for item in pages:
-                        result.append(item[1])
-                        index, doc = item
-                        shown = notices.document(doc, request, body.source)
-                        yield BATCH_ROW.dump_json((index, shown)) + b"\n"
-            finally:
-                service.active_requests -= 1
-                service.last_used = time.monotonic()
-                fields = batch_fields(result)
-                if len(result) != len(body.urls):
-                    fields["status"] = "cancelled"
-                elapsed = int((asyncio.get_running_loop().time() - received) * 1000)
-                log_request(logger, "batch", elapsed, fields)
+            async with aclosing(reads.batch_stream(body, request, output)) as pages:
+                async for index, doc in pages:
+                    shown = notices.document(doc, request, body.source)
+                    yield BATCH_ROW.dump_json((index, shown)) + b"\n"
 
         request.state.batch_stream = True
         return StreamingResponse(stream(), media_type=BATCH_MEDIA)

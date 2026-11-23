@@ -1,6 +1,10 @@
 """Read operations shared by the raw-data and rendered daemon endpoints."""
 
 import asyncio
+import time
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from logging import Logger
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -11,8 +15,9 @@ from hearth.changes.models import ChangesReport
 from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import after_login
 from hearth.crawl import map_site
-from hearth.daemon.batch import batch_scrape
+from hearth.daemon.batch import BatchOutput, batch_pages, batch_scrape
 from hearth.daemon.jobs import JobFailed
+from hearth.daemon.logging import log_request
 from hearth.daemon.schemas import (
     BatchRequest,
     BatchSearchRequest,
@@ -33,8 +38,9 @@ if TYPE_CHECKING:
 
 
 class Reads:
-    def __init__(self, service: "Service") -> None:
+    def __init__(self, service: "Service", logger: Logger) -> None:
         self.service = service
+        self.logger = logger
 
     async def scrape(self, body: ScrapeRequest, request: Request) -> Document:
         if (
@@ -171,6 +177,32 @@ class Reads:
         )
         request.state.log_fields = batch_fields(result)
         return result
+
+    async def batch_stream(
+        self, body: BatchRequest, request: Request, output: BatchOutput | None
+    ) -> AsyncGenerator[tuple[int, Document]]:
+        service = self.service
+        received: float = request.state.received
+        result: list[Document] = []
+        service.active_requests += 1
+        try:
+            async with (
+                service.engine.operation(),
+                aclosing(
+                    batch_pages(service.engine, body, output, received, service.batch_tasks)
+                ) as pages,
+            ):
+                async for item in pages:
+                    result.append(item[1])
+                    yield item
+        finally:
+            service.active_requests -= 1
+            service.last_used = time.monotonic()
+            fields = batch_fields(result)
+            if len(result) != len(body.urls):
+                fields["status"] = "cancelled"
+            elapsed = int((asyncio.get_running_loop().time() - received) * 1000)
+            log_request(self.logger, "batch", elapsed, fields)
 
 
 def _document_fields(doc: Document) -> dict[str, object]:
