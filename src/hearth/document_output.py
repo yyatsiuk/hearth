@@ -125,6 +125,14 @@ def _note_fields(doc: Document) -> dict[str, object]:
     return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
+def _warning_notes(doc: Document) -> list[str]:
+    notes = set(doc.diagnostics.warnings)
+    if "connected_subscription_preview" in notes:
+        notes.discard("possible_paywall")
+    fields = _note_fields(doc)
+    return [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
+
+
 def _head(doc: Document) -> list[str]:
     lines = [f"URL: {_line(doc.url)}"]
     if doc.title:
@@ -168,12 +176,7 @@ def _head(doc: Document) -> list[str]:
         lines.append(_PLAIN_HTTP_NOTE)
     if doc.diagnostics.warnings:
         lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
-        fields = _note_fields(doc)
-        lines.extend(
-            note.format(**fields)
-            for warning, note in _WARNING_NOTES.items()
-            if warning in doc.diagnostics.warnings
-        )
+        lines.extend(_warning_notes(doc))
     if "archived_copy" in doc.diagnostics.warnings and (command := doc.meta.get("live_unlock")):
         lines.append(f"To read the live page, ask the user to run `{_line(command)}`.")
     return lines

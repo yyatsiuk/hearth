@@ -11,6 +11,7 @@ from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.protocol import Authorize, Capture, Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import details, render
+from hearth.document_output import render_header
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from tests.support.fake_engine import page
@@ -202,7 +203,8 @@ async def test_publisher_cutoff_retries_once_and_preserves_preview_label(
 
     async def read(target: str, options: ScrapeOptions, *, automatic: bool) -> Document:
         reads.append((target, automatic))
-        return public.model_copy(update={"tier": "connected_browser"})
+        diagnostics = public.diagnostics.model_copy(update={"warnings": ("possible_paywall",)})
+        return public.model_copy(update={"tier": "connected_browser", "diagnostics": diagnostics})
 
     monkeypatch.setattr(browser, "scrape", read)
     after = await AfterCheck(browser)(
@@ -214,3 +216,6 @@ async def test_publisher_cutoff_retries_once_and_preserves_preview_label(
         and after.document
         and "connected_subscription_preview" in after.document.diagnostics.warnings
     )
+    header = render_header(after.document)
+    assert "The signed-in browser also sees only the preview" in header
+    assert "Paywall likely" not in header
