@@ -228,22 +228,24 @@ def test_room_json_binds_to_rendered_room_price_dates_and_location() -> None:
         return read(request, f"Search results: {request.location_query}.", md, root)
 
     result = answer(query)
-    assert "- 200.10" in result and "100.05/night" in result and "8.7/10 (43)" in result
+    assert "- 210.40" in result and "105.20/night" in result and "8.7/10 (43)" in result
     assert (
-        "10.30 excluded" in result and "5.00 included" in result and "0.2 miles from Park" in result
+        "200.10 quote + 10.30 charges" in result
+        and "5.00 already included" in result
+        and "0.2 miles from Park" in result
     )
     assert "free cancellation until 2027-01-20" in result and "breakfast included" in result
-    assert "- 200" not in answer(query, markdown.replace("Price $200", "Price $199"))
-    assert "- 200" not in answer(query, markdown.replace("#### Twin", "#### King"))
-    assert "- 200" not in answer(query, markdown.replace("**Free cancellation**", "Non-refundable"))
-    assert "- 200" not in answer(query, request=trip.model_copy(update={"min_rating": 9}))
-    assert "- 200" not in answer(query, request=trip.model_copy(update={"max_price": 100}))
-    assert "- 200" not in answer(query, request=trip.model_copy(update={"distance_m": 100}))
-    assert "- 200" not in answer(
+    assert "- 210" not in answer(query, markdown.replace("Price $200", "Price $199"))
+    assert "- 210" not in answer(query, markdown.replace("#### Twin", "#### King"))
+    assert "- 210" not in answer(query, markdown.replace("**Free cancellation**", "Non-refundable"))
+    assert "- 210" not in answer(query, request=trip.model_copy(update={"min_rating": 9}))
+    assert "- 210" not in answer(query, request=trip.model_copy(update={"max_price": 103}))
+    assert "- 210" not in answer(query, request=trip.model_copy(update={"distance_m": 100}))
+    assert "- 210" not in answer(
         query, request=trip.model_copy(update={"property_name": "Other Inn"})
     )
     other = room_json() | {"displayName": {"text": "Other Inn"}}
-    assert "- 200" not in answer(query | {"results": [other]})
+    assert "- 210" not in answer(query | {"results": [other]})
 
     # The source card and store still identify the quote if Markdown loses the room listing.
     def field(key: str, value: str = "", **attrs: str) -> Node:
@@ -285,6 +287,6 @@ def test_room_json_binds_to_rendered_room_price_dates_and_location() -> None:
             Node("main", children=(card, store)),
         )
 
-    assert "100.05/night" in structured(card)
+    assert "105.20/night" in structured(card)
     wrong = field("availability-cta-btn", href=url.replace("42_3_2", "42_6_2"))
-    assert "100.05/night" not in structured(replace(card, children=(*card.children[:-1], wrong)))
+    assert "105.20/night" not in structured(replace(card, children=(*card.children[:-1], wrong)))

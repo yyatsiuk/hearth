@@ -13,6 +13,12 @@ from hearth.availability.offers import at
 from hearth.engine.snapshot import Node, text_content, walk
 
 
+class Charges(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    included: Decimal
+    excluded: Decimal
+
+
 class RoomFact(BaseModel):
     model_config = ConfigDict(frozen=True, str_max_length=300)
     path: str
@@ -25,7 +31,7 @@ class RoomFact(BaseModel):
     distance: str = ""
     cancellation: str = ""
     meal: str = ""
-    taxes: str = ""
+    charges: Charges | None = None
 
 
 class RoomState(BaseModel):
@@ -59,10 +65,10 @@ def dollars(value: object) -> Decimal | None:
     return None
 
 
-def _charges(price: object) -> str:
+def _charges(price: object) -> Charges | None:
     items = at(price, "excludedCharges", "excludeChargesList")
-    if not isinstance(items, list):
-        return ""
+    if not isinstance(items, list) or not items:
+        return None
     sums: dict[str, Decimal] = {}
     for charge in items:
         how = at(charge, "chargeInclusion")
@@ -72,10 +78,12 @@ def _charges(price: object) -> str:
             or amount is None
             or at(charge, "amountPerStay", "currency") != "USD"
         ):
-            return ""
+            return None
         label = str(how).lower()
         sums[label] = sums.get(label, Decimal(0)) + amount
-    return ", ".join(f"{value} {label}" for label, value in sums.items() if value)
+    return Charges(
+        included=sums.get("included", Decimal(0)), excluded=sums.get("excluded", Decimal(0))
+    )
 
 
 def _block_id(block: object) -> str:
@@ -127,7 +135,7 @@ def _room(item: dict[str, object]) -> RoomFact | None:
         distance=short(at(item, "location", "mainDistance")),
         cancellation=short(at(block, "freeCancellationUntil")),
         meal=short(at(block, "mealPlanIncluded", "text")),
-        taxes=_charges(price),
+        charges=_charges(price),
     )
 
 

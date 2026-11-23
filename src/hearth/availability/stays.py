@@ -191,7 +191,21 @@ def _offer(
         trip, place.name, place.location, place.distance
     ):
         return None
-    total = fact.total if fact else quote.amount
+    base = fact.total if fact else quote.amount
+    total = base
+    if fact and fact.charges:
+        charges = fact.charges
+        if charges.excluded:
+            total += charges.excluded
+            tax = f"{base} quote + {charges.excluded} charges"
+            if charges.included:
+                tax += f" ({charges.included} already included)"
+        elif charges.included:
+            tax = f"{charges.included} charges included"
+    elif added := re.fullmatch(rf"\+ \$({_AMOUNT}) taxes and (?:fees|charges)", tax):
+        extra = Decimal(added[1].replace(",", ""))
+        total += extra
+        tax = f"{base} quote + {extra} charges"
     meal = quote.meal or bool(fact and fact.meal == "Breakfast included")
     if (
         (trip.max_price and total > trip.max_price * nights)
@@ -222,7 +236,7 @@ def _offer(
     return Offer(
         total,
         " · ".join(filter(None, detail)),
-        "listed charges " + fact.taxes if fact and fact.taxes else tax,
+        tax,
     )
 
 
