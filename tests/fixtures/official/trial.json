@@ -1,0 +1,41 @@
+{
+  "protocolSection": {
+    "identificationModule": {
+      "nctId": "NCT07372144",
+      "briefTitle": "Creatine and Cognitive Health in Patients With Early-stage Breast Cancer During and After Chemotherapy Treatment"
+    },
+    "statusModule": {
+      "lastUpdatePostDateStruct": {
+        "date": "2026-01-28",
+        "type": "ACTUAL"
+      },
+      "statusVerifiedDate": "2026-01",
+      "overallStatus": "NOT_YET_RECRUITING",
+      "primaryCompletionDateStruct": {
+        "date": "2028-06-01",
+        "type": "ESTIMATED"
+      }
+    },
+    "designModule": {
+      "studyType": "INTERVENTIONAL",
+      "phases": [
+        "PHASE3"
+      ],
+      "enrollmentInfo": {
+        "count": 227,
+        "type": "ESTIMATED"
+      }
+    },
+    "sponsorCollaboratorsModule": {
+      "leadSponsor": {
+        "name": "D'Or Institute for Research and Education",
+        "class": "OTHER"
+      }
+    }
+  },
+  "derivedSection": {
+    "miscInfoModule": {
+      "versionHolder": "2026-11-23"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "properties": {
+    "forecast": "https://api.weather.gov/gridpoints/REV/34,81/forecast",
+    "gridId": "REV",
+    "gridX": 34,
+    "gridY": 81,
+    "relativeLocation": {
+      "properties": {
+        "city": "South Lake Tahoe",
+        "state": "CA"
+      }
+    }
+  }
+}

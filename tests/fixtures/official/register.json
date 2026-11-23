@@ -1,0 +1,23 @@
+{
+  "action": "Final rule.",
+  "agencies": [
+    {
+      "raw_name": "DEPARTMENT OF HOMELAND SECURITY",
+      "name": "Homeland Security Department",
+      "id": 227,
+      "url": "https://www.federalregister.gov/agencies/homeland-security-department",
+      "json_url": "https://www.federalregister.gov/api/v1/agencies/227",
+      "parent_id": null,
+      "slug": "homeland-security-department"
+    }
+  ],
+  "citation": "89 FR 6194",
+  "document_number": "2024-01427",
+  "effective_on": "2024-04-01",
+  "publication_date": "2024-01-31",
+  "title": "U.S. Citizenship and Immigration Services Fee Schedule and Changes to Certain Other Immigration Benefit Request Requirements",
+  "type": "Rule",
+  "start_page": 6194,
+  "end_page": 6400,
+  "html_url": "https://www.federalregister.gov/documents/2024/01/31/2024-01427/us-citizenship-and-immigration-services-fee-schedule-and-changes-to-certain-other-immigration"
+}

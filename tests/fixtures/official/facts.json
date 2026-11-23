@@ -1,0 +1,35 @@
+{
+  "cik": 1559720,
+  "entityName": "Airbnb, Inc.",
+  "facts": {
+    "us-gaap": {
+      "NetIncomeLoss": {
+        "label": "Net Income (Loss) Attributable to Parent",
+        "units": {
+          "USD": [
+            {
+              "start": "2024-01-01",
+              "end": "2024-12-31",
+              "val": 2648000000,
+              "accn": "0001559720-26-000004",
+              "fy": 2025,
+              "fp": "FY",
+              "form": "10-K",
+              "filed": "2026-02-12"
+            },
+            {
+              "start": "2025-01-01",
+              "end": "2025-12-31",
+              "val": 2511000000,
+              "accn": "0001559720-26-000004",
+              "fy": 2025,
+              "fp": "FY",
+              "form": "10-K",
+              "filed": "2026-02-12"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

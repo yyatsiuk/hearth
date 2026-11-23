@@ -1,0 +1,17 @@
+{
+  "updated": "2026-11-23T16:08:35+00:00",
+  "features": [
+    {
+      "properties": {
+        "headline": "Coastal Flood Advisory issued November 23 at 6:10AM PST until November 26 at 4:00PM PST by NWS San Francisco CA",
+        "areaDesc": "Coastal North Bay Including Point Reyes National Seashore; San Francisco Peninsula Coast; Northern Monterey Bay; Southern Monterey Bay and Big Sur Coast",
+        "sent": "2026-11-23T06:10:00-08:00",
+        "expires": "2026-11-23T13:00:00-08:00",
+        "id": "urn:oid:2.49.0.1.840.0.60190a38381687c6e1da1cb730d6cc165eba2bc3.003.2",
+        "event": "Coastal Flood Advisory",
+        "description": "* WHAT...For the Coastal Flood Advisory, Up to 2.7 ft of\ninundation above ground level is possible in low-lying areas\nnear shorelines and tidal waterways. For the High Surf\nWarning, Dangerously large breaking waves of 20 to 30 feet.\n\n* WHERE...Pacific Ocean Coast.\n\n* WHEN...For the Coastal Flood Advisory, until 4 PM PST\nThursday. For the High Surf Warning, from midnight Tuesday\nnight to midnight PST Wednesday night.\n\n* IMPACTS...High tides will result in flooding of low-lying\ninfrastructure, isolated road closures, and coastal erosion.\nRising tides will bring water and waves farther up the beach\nthan normal, restricting escape from beaches and coastal\nareas. Dangerously large breaking waves can overpower\nswimmers, pulling people into the sea from beaches, jetties,\nand rocks resulting in significant physical injury and\nincreasing the risk of drowning.\n\n* ADDITIONAL DETAILS...These predictions are approaching the\nhighest tide ever recorded. At the San Francisco tide gauge,\nhigh tide is expected to be 2.0 ft above normal (7.8 ft MLLW) at\n9:25 AM Monday, 2.4 ft above normal (8.2 ft MLLW) at 10:05 AM\nTuesday, 2.7 ft above normal (8.5 ft MLLW) at 10:49 AM\nWednesday, and 2.2 ft above normal (8.0 ft MLLW) at 11:38 AM\nThursday. These predictions include up to 1.5 ft of surge that\nwill enhance the astronomical tide and flooding threat. High\ntide varies up to 90 minutes earlier or later along the Pacific\nCoast and through the San Francisco Bay, respectively.",
+        "instruction": "If travel is required, allow extra time as some roads may be\nclosed. Do not drive around barricades or through water of\nunknown depth. Take the necessary actions to protect flood-prone\nproperty.\n\nEveryone should remain out of the water due to life-threatening\nsurf conditions. Stay off of jetties, piers, and other waterside\ninfrastructure."
+      }
+    }
+  ]
+}
