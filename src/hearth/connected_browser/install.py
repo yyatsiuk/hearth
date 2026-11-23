@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from hearth.config import Settings
 from hearth.connected_browser.protocol import EXTENSION_ID
 from hearth.daemon.paths import DaemonPaths
 
@@ -67,7 +68,7 @@ def installation_state(paths: DaemonPaths) -> str:
     return "incomplete"
 
 
-def _chrome_directory(stage: Path) -> Path:
+def registered_directory(stage: Path) -> Path | None:
     # Reinstall into the previously selected browser, including custom data roots.
     record = stage / "installation.json"
     if record.exists():
@@ -80,6 +81,12 @@ def _chrome_directory(stage: Path) -> Path:
             ):
                 return path.parent.parent
 
+    return None
+
+
+def _chrome_directory(stage: Path) -> Path:
+    if previous := registered_directory(stage):
+        return previous
     if sys.platform == "darwin":
         base = Path.home() / "Library/Application Support"
         names = (
@@ -115,6 +122,14 @@ def _chrome_directory(stage: Path) -> Path:
     )
 
 
+def predates_keepalive(manifest: Path) -> bool:
+    try:
+        metadata = json.loads(manifest.read_bytes())
+        return isinstance(metadata, dict) and metadata.get("version") in ("1.0.0", "1.1.0")
+    except (OSError, ValueError):
+        return False
+
+
 def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], str]:
     assets = {
         extension / item.name: item.read_bytes()
@@ -122,10 +137,13 @@ def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], st
         if item.is_file()
     }
     assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
-    # Include every shipped byte, including the manifest and imported worker modules.
-    build = _digest(json.dumps(sorted((p.name, _digest(b)) for p, b in assets.items())).encode())
     manifest = extension / "manifest.json"
     metadata = json.loads(assets[manifest])
+    if Settings().connected_any_site.enabled:
+        metadata["host_permissions"] = metadata.pop("optional_host_permissions")
+        assets[manifest] = json.dumps(metadata).encode()
+    # Include every shipped byte, including the manifest and imported worker modules.
+    build = _digest(json.dumps(sorted((p.name, _digest(b)) for p, b in assets.items())).encode())
     worker = extension / metadata["background"]["service_worker"]
     assets[worker] = assets[worker].replace(b"'HEARTH_STAGED_BUILD'", repr(build).encode())
     assets[manifest] = json.dumps(metadata | {"version_name": build}).encode()
@@ -227,6 +245,11 @@ def _publish(
                 raise ValueError(
                     "An installation file was modified; refusing to replace or remove it"
                 )
+    # A disconnected 1.1 worker cannot report its version. Preserve the migration
+    # hint through repeated installs until a capable worker checks in.
+    manifest = extension / "manifest.json"
+    if str(manifest) in previous and manifest.is_file() and predates_keepalive(manifest):
+        _write(extension.parent / "before-keepalive", b"1")
     _write(record, json.dumps(pending).encode())
     marker.unlink(missing_ok=True)
     for path, body in assets.items():
@@ -259,4 +282,6 @@ def _uninstall(stage: Path) -> None:
     for name in record:
         Path(name).unlink(missing_ok=True)
     (stage / "reload-requested").unlink(missing_ok=True)
+    (stage / "profile-state").unlink(missing_ok=True)
+    (stage / "before-keepalive").unlink(missing_ok=True)
     record_path.unlink()

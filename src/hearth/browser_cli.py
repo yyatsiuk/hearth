@@ -1,4 +1,4 @@
-"""Explicit local setup; reading through the browser is always opt-in per scrape."""
+"""Install and inspect the owner-selected connected browser."""
 
 import asyncio
 from pathlib import Path
@@ -6,8 +6,9 @@ from typing import Annotated
 
 import typer
 
+from hearth.config import Settings
 from hearth.connected_browser.install import install, uninstall
-from hearth.connected_browser.status import render
+from hearth.connected_browser.status import MODES, render
 from hearth.daemon.client import request_sync
 from hearth.daemon.lifecycle import DaemonBusy, ensure_running, probe_health
 from hearth.daemon.paths import paths
@@ -42,23 +43,30 @@ def install_browser(
         asyncio.run(_start_if_absent())
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from None
+    steps = (
+        "Any-site mode is enabled. Once loaded, Hearth connects automatically. "
+        "Check hearth browser status."
+        if Settings().connected_any_site.enabled
+        else "In per-site mode, click Connect or enable Connect when Chrome starts "
+        "and grant the sites you want Hearth to read."
+    )
     typer.echo(
         f"Staged Hearth extension in {extension}\n"
         "First load: open chrome://extensions in the intended profile, enable Developer mode, "
         "click Load unpacked and choose the folder above.\n"
         "Upgrading from before self-update: restart Chrome, or click the reload arrow on the "
         "Hearth card in chrome://extensions. Do this once.\n"
-        "With [connected_startup] enabled = true or Connect when Chrome starts selected, "
-        "the profile connects automatically. Otherwise click Connect in the popup. "
-        "Click Allow for each new site and approve Chrome's request if prompted.\n"
+        f"{MODES}\n"
+        f"{steps}\n"
+        "For a disconnected 1.1.0 extension, restart Chrome once after staging.\n"
         "Later installs: a connected profile finishes its read, reloads a changed build "
-        "and reconnects automatically with its existing grants and idle deadline."
+        "and reconnects automatically with its existing grants."
     )
 
 
 @app.command()
 def status() -> None:
-    """Show connection state and exact site grants, without opening a page."""
+    """Show connection state, the active access mode and automatic read limits."""
     typer.echo(render(request_sync("GET", "/v1/browser/status")))
 
 

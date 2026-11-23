@@ -3,8 +3,9 @@
 from urllib.parse import urljoin, urlsplit
 
 from hearth.connected_browser.catalog import product_target
-from hearth.engine.product_price import money
+from hearth.engine.product_price import money, split_price
 from hearth.engine.products import literal
+from hearth.engine.result_cards import rating_label
 from hearth.engine.shop_fulfillment import label, location_line, shown
 from hearth.engine.snapshot import Node, text_content
 
@@ -64,6 +65,7 @@ def _card(card: Node, origin: str, layout: str) -> tuple[str, str] | None:
     if not title:
         return None
     price = ""
+    ratings: list[str] = []
     promises = []
     for n in nodes:
         markers = {
@@ -86,9 +88,12 @@ def _card(card: Node, origin: str, layout: str) -> tuple[str, str] | None:
                 ),
                 "",
             )
-            candidate = accessible or label(n)
+            split = split_price(n)
+            candidate = split.text if split else accessible or label(n)
             if money(candidate):
                 price = candidate
+        if rating := rating_label(n):
+            ratings.append(rating)
         if markers & {
             "delivery-block",
             "badgeTagComponent",
@@ -97,7 +102,7 @@ def _card(card: Node, origin: str, layout: str) -> tuple[str, str] | None:
             "shipping-message",
         } and (promise := label(n)):
             promises.append(promise)
-    details = [price, *dict.fromkeys(promises)]
+    details = [price, *dict.fromkeys(ratings), *dict.fromkeys(promises)]
     line = f"- [{literal(title, 160)}]({url})" + "".join(
         f" · {literal(d, 180)}" for d in details[:4] if d
     )

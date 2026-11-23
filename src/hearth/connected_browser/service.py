@@ -8,14 +8,30 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from hearth.config import hearth_home
-from hearth.connected_browser import lease, quota
-from hearth.connected_browser.catalog import product_target, search_target
+from hearth.connected_browser import lease, presence, quota
+from hearth.connected_browser.catalog import (
+    product_target,
+    public_listing,
+    public_product,
+    public_shop,
+    search_target,
+)
 from hearth.connected_browser.limits import ConnectedShop, ProductPages
 from hearth.connected_browser.origins import normalize_connected_url, normalize_origin
-from hearth.connected_browser.protocol import Authorize, BuildReport, Capture, Event, Failure, Hello
+from hearth.connected_browser.protocol import (
+    Authorize,
+    BuildReport,
+    Capture,
+    Event,
+    Failure,
+    Hello,
+    Profile,
+    SiteAccess,
+)
 from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
@@ -38,6 +54,7 @@ class _Read:
     used: set[str] = field(default_factory=set)
     invalidated: bool = False
     automatic: bool = False
+    any_site: bool = False
     after: After = "login"
 
 
@@ -58,8 +75,10 @@ class ConnectedBrowser:
         self._session: str | None = None
         self._resume: str | None = None
         self._activity_epoch = 0.0
-        self._announced_expiry = 0
+        self._all_hosts = False
+        self._announced: tuple[int, bool, int | None] | None = None
         self.update = ExtensionUpdate()
+        self._profile_startup: bool | None = None
         self._connected = False
         self._origins: tuple[str, ...] = ()
         self._suggested_sites: tuple[str, ...] | None = None
@@ -79,8 +98,11 @@ class ConnectedBrowser:
             "idle_expires_at": (datetime.now(UTC) + timedelta(seconds=remaining)).isoformat(
                 timespec="seconds"
             )
-            if connected
+            if connected and not self._kept()
             else None,
+            "kept": connected and self._kept(),
+            "profile_startup": self._profile_startup,
+            "any_site_active": connected and self._any_site(),
             "origins": self._origins,
             "busy": self._read is not None,
         }
@@ -91,7 +113,15 @@ class ConnectedBrowser:
             self._session
             and self._connected
             and now - self._last_poll < 30
-            and (self._read is not None or now - self._last_read < self._idle_s())
+            and (self._kept() or self._read is not None or now - self._last_read < self._idle_s())
+        )
+
+    def _kept(self) -> bool:
+        settings = self.gate.settings
+        return (
+            not self.gate.policy_error
+            and self._profile_startup is not None
+            and settings.keepalive_for(self._profile_startup)
         )
 
     def _idle_s(self) -> float:
@@ -99,15 +129,25 @@ class ConnectedBrowser:
         # a profile is connected, and the gate reloads config.toml when the file changes.
         return self.gate.settings.connected_session.idle_minutes * 60
 
-    def connect(self, hello: Hello, *, resumable: bool = False) -> str:
+    def connect(
+        self, hello: Hello, *, resumable: bool = False, keepalive_profile: bool | None = None
+    ) -> str:
         if self._session and time.monotonic() - self._last_poll < 30:
-            raise ValueError("One browser profile is already connected")
+            # A killed native host cannot post /gone. Only its acknowledged lease may
+            # replace this live slot; stale events still fail the IPC session check.
+            if keepalive_profile is None or not hello.resume or hello.resume != self._resume:
+                raise ValueError("One browser profile is already connected")
+            self._send({"type": "disconnect", "reason": "transport"})
         # A new native port has a new IPC session, even when it resumes the same lease.
         # A delayed event or /gone from its predecessor must fail check_session.
+        last = None
         if hello.resume:
-            last = lease.recover(hello.resume, self._idle_s())
-            if not resumable or last is None or not hello.connected:
+            last = lease.recover(
+                hello.resume, self._idle_s() if keepalive_profile is None else None
+            )
+            if not resumable or not hello.connected or (last is None and keepalive_profile is None):
                 raise lease.Ended("Connection ended or idle limit expired")
+        if last is not None:
             self._resume, self._activity_epoch = hello.resume, last
         elif resumable and hello.connected:
             token = uuid4().hex
@@ -122,9 +162,11 @@ class ConnectedBrowser:
         self._suggested_sites = None
         self._connected, self._origins = hello.connected, hello.origins
         self._commands = asyncio.Queue(maxsize=8)
-        self._announced_expiry = 0
+        self._announced = None
+        self._all_hosts = False
+        self._profile_startup = keepalive_profile
         self._last_poll = self._last_read = time.monotonic()
-        if hello.resume:
+        if last is not None:
             self._last_read -= max(0.0, time.time() - self._activity_epoch)
         return self._session
 
@@ -139,19 +181,24 @@ class ConnectedBrowser:
 
     async def next_command(self, session: str, *, suggest_sites: bool = False) -> dict[str, object]:
         self.check_session(session)
-        if not self._read and time.monotonic() - self._last_read >= self._idle_s():
+        kept = self._kept()
+        if not kept and not self._read and time.monotonic() - self._last_read >= self._idle_s():
             await self.close()
             return {"type": "disconnect", "reason": "idle"}
         self._last_poll = time.monotonic()
         if self._resume:
             expiry = int((self._activity_epoch + self._idle_s()) * 1000)
-            if expiry != self._announced_expiry:
-                self._announced_expiry = expiry
+            mode = self.gate.settings.connected_any_site
+            protected = mode.rule_count() if mode.enabled else None
+            if (expiry, kept, protected) != self._announced:
+                self._announced = (expiry, kept, protected)
                 return {
                     "type": "session",
                     "resume": self._resume,
                     "expires": expiry,
                     "updates": True,
+                    "keepalive": kept,
+                    "protected_rules": protected,
                     "staged": staged_build(),
                 }
             if not self._read and (build := self.update.next_build()):
@@ -181,9 +228,20 @@ class ConnectedBrowser:
             if not self._read.result.done():
                 self._read.result.set_result(result)
 
+    def _any_site(self) -> bool:
+        return self._all_hosts and self.gate.settings.connected_any_site.enabled
+
+    def _protected(self, url: str) -> bool:
+        mode = self.gate.settings.connected_any_site
+        return mode.enabled and mode.protected(urlsplit(normalize_origin(url)).hostname or "")
+
     def _granted(self, url: str) -> bool:
         try:
-            return self._available() and normalize_origin(url) in self._origins
+            return (
+                self._available()
+                and not self._protected(url)
+                and (self._any_site() or normalize_origin(url) in self._origins)
+            )
         except ValueError:
             return False
 
@@ -193,17 +251,24 @@ class ConnectedBrowser:
             return True
         origin = normalize_origin(url)
         source = settings.connected_limit(normalize_origin(start))
-        if (
-            source
-            and origin != source.origin
-            and (isinstance(source, ProductPages) or source.path_prefixes)
-        ):
-            return False
+        if source and origin != source.origin:
+            if isinstance(source, ProductPages):
+                if not self._any_site():
+                    return False
+            elif source.path_prefixes:
+                return False
         entry = settings.connected_limit(origin)
-        return entry is None or entry.permits(url)
+        return (
+            entry is None
+            or (self._any_site() and isinstance(entry, ProductPages))
+            or entry.permits(url)
+        )
 
     def _listed(self, origin: str, after: After) -> bool:
         config = self.gate.settings
+        if config.connected_any_site.enabled:
+            # Any unprotected origin, after a login wall, a preview or a visitor check alike.
+            return self._any_site()
         if after == "check":
             return (
                 origin in config.connected_check_fallback.origins
@@ -213,7 +278,7 @@ class ConnectedBrowser:
 
     def _shop_navigation(self, read: _Read, url: str) -> bool:
         entry = self.gate.settings.connected_limit(normalize_origin(read.url))
-        if not isinstance(entry, ConnectedShop):
+        if read.any_site or not isinstance(entry, ConnectedShop):
             return True
         listing = search_target(entry.origin, entry.layout_name, read.url)
         if listing is None:
@@ -223,17 +288,21 @@ class ConnectedBrowser:
 
     def _permitted_origin(self, read: _Read, url: str) -> bool:
         return (
-            self._granted(url)
+            read.any_site == self._any_site()
+            and self._granted(url)
             and self._path_allowed(read.url, url)
             and self._shop_navigation(read, url)
-            and (
-                not read.automatic
-                or (
-                    normalize_origin(url) == normalize_origin(read.url)
-                    and self._listed(normalize_origin(url), read.after)
-                )
-            )
+            and (not read.automatic or self._automatic_target(read, url))
         )
+
+    def _automatic_target(self, read: _Read, url: str) -> bool:
+        if read.any_site:
+            if read.after == "login":
+                return normalize_connected_url(url) == read.url
+            # A page behind a check may settle on its canonical address; it stays on its origin.
+            return normalize_origin(url) == normalize_origin(read.url)
+        origin = normalize_origin(url)
+        return origin == normalize_origin(read.url) and self._listed(origin, read.after)
 
     async def event(self, session: str, event: Event) -> None:
         self.check_session(session)
@@ -244,6 +313,18 @@ class ConnectedBrowser:
             self._connected, self._origins = event.connected, event.origins
             if self._read and not all(self._granted(url) for url in self._read.used):
                 self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+        elif isinstance(event, SiteAccess):
+            self._all_hosts = event.all_hosts
+            if self._read and self._read.any_site and not self._any_site():
+                self._finish(Failure(id=self._read.id, reason="origin_not_granted"))
+        elif isinstance(event, Profile):
+            previous = self._kept()
+            self._profile_startup = event.startup
+            if previous != self._kept() and self._commands.empty():
+                self._send({"type": "idle"})  # Wake a poll made before the preference arrived.
+            await asyncio.to_thread(
+                presence.record, "ready" if event.startup else "install_startup"
+            )
         elif isinstance(event, BuildReport):
             self.update.observe(event)
         elif self._read and self._read.id == event.id:
@@ -293,6 +374,15 @@ class ConnectedBrowser:
             {"type": "decision", "id": event.id, "request": event.request, "allowed": allowed}
         )
 
+    def _access_error(self, url: str) -> str | None:
+        if self._protected(url):
+            return "Protected host excluded from connected reads"
+        if self._granted(url):
+            return None
+        if self.gate.settings.connected_any_site.enabled:
+            return "Any-site access unconfirmed. Check hearth browser status."
+        return f"{normalize_origin(url)} is not allowed. {ALLOW}"
+
     async def _preflight(
         self, url: str, options: ScrapeOptions, automatic: bool, after: After
     ) -> Document | None:
@@ -304,8 +394,8 @@ class ConnectedBrowser:
             )
         if not self._available():
             return _failure(url, CONNECT)
-        if not self._granted(url):
-            return _failure(url, f"{normalize_origin(url)} is not allowed. {ALLOW}", "blocked")
+        if error := self._access_error(url):
+            return _failure(url, error, "blocked")
         admission = await self.gate.allows_connected(url)
         if not admission.allowed or (
             automatic
@@ -324,19 +414,23 @@ class ConnectedBrowser:
 
     async def _limit_warning(self, url: str) -> str | None:
         entry = self.gate.settings.connected_limit(normalize_origin(url))
-        if entry is None:
+        mode = self.gate.settings.connected_any_site
+        if entry is None and not mode.enabled:
             return None
+        limit = entry.automatic_reads_per_hour if entry else mode.per_origin_per_hour
+        if mode.enabled:
+            limit = min(limit, mode.per_origin_per_hour)
         try:
-            reserved = await asyncio.to_thread(
-                quota.reserve,
+            return await asyncio.to_thread(
+                quota.reserve_attempt,
                 hearth_home() / "connected-reads.sqlite3",
-                entry.origin,
-                entry.automatic_reads_per_hour,
+                normalize_origin(url),
+                limit,
+                mode.total_per_hour if mode.enabled else None,
             )
         except (OSError, sqlite3.Error) as exc:
             logger.warning("Connected read accounting unavailable: %s", type(exc).__name__)
             return quota.UNAVAILABLE
-        return None if reserved else quota.CEILING
 
     async def scrape(
         self, url: str, options: ScrapeOptions, *, automatic: bool = False, after: After = "login"
@@ -346,7 +440,7 @@ class ConnectedBrowser:
         try:
             normalized = normalize_connected_url(url)
             entry = self.gate.settings.connected_limit(normalize_origin(normalized))
-            if isinstance(entry, ProductPages):
+            if isinstance(entry, ProductPages) and not self._any_site():
                 # Match caller-supplied bytes before Chrome normalizes the URL. Dispatch
                 # only the catalog's rebuilt product link or explicit search.
                 target = entry.target(url)
@@ -366,6 +460,7 @@ class ConnectedBrowser:
             asyncio.get_running_loop().create_future(),
             url,
             automatic=automatic,
+            any_site=self._any_site(),
             after=after,
         )
         read.used.add(url)
@@ -399,6 +494,7 @@ class ConnectedBrowser:
                 "type": "read",
                 "id": read.id,
                 "url": read.url,
+                **({"any_site": True} if read.any_site else {}),
                 "timeout_ms": int(options.budget_s * 1000),
             }
         )
@@ -448,11 +544,16 @@ class ConnectedBrowser:
             and search_target(entry.origin, entry.layout_name, read.url)
             else None
         )
+        product = isinstance(entry, ProductPages) and listing is None
+        if read.any_site:
+            layout = public_shop(capture.final_url)
+            product = bool(layout and public_product(capture.final_url, layout))
+            listing = layout if layout and public_listing(capture.final_url, layout) else None
         document = await asyncio.to_thread(
             document_from_capture,
             capture,
             options,
-            product_page=isinstance(entry, ProductPages) and listing is None,
+            product_page=product,
             listing=listing,
         )
         # Extraction runs off-loop. A disconnect or grant removal can happen meanwhile.

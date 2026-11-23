@@ -9,7 +9,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.egress.bridge_http import MAX_HEADERS, read_head
-from hearth.egress.errors import EgressUnavailable
+from hearth.egress.errors import EgressUnavailable, origin_refusal
 from hearth.egress.selection import ResolvedRoute
 from hearth.ports import Gatekeeper
 
@@ -51,6 +51,8 @@ async def open_tunnel(
             writer.close()
             with suppress(OSError):
                 await writer.wait_closed()
+        if route.proxy is None and phase == "connect" and (refusal := origin_refusal(exc)):
+            raise refusal from exc
         failure = EgressUnavailable(route.name)
         failure.diagnostics.update(tunnel_phase=phase, cause=type(exc).__name__)
         raise failure from exc

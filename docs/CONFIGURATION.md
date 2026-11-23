@@ -73,8 +73,16 @@ enabled = true               # refuse requests to listed ad and tracker hosts in
 tools = "all"                # all | small (evidence, scrape, changes, search); see MCP tool sets
 
 [connected_browser]
-allow_mcp = false            # permit signed-in reads through MCP
+# allow_mcp = false          # explicitly disable signed-in MCP reads in either mode
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
+
+[connected_any_site]
+enabled = false              # stage the corresponding Chrome manifest with hearth browser install
+protect_builtin = true       # protected.toml host, suffix and portal rules
+also_protect = []            # additional domains including their subdomains
+allow_protected = []         # exact host exceptions to built-in rules only
+per_origin_per_hour = 30     # automatic attempts, lower site-specific caps still apply
+total_per_hour = 60          # automatic attempts across all origins in a rolling hour
 
 [connected_check_fallback]
 origins = []                 # exact origins read through the profile after a visitor check
@@ -98,6 +106,9 @@ origins = []                 # exact origins read through the profile after a vi
 
 [connected_startup]
 enabled = false              # connect a loaded extension on Chrome startup or extension reload
+
+[connected_keepalive]
+enabled = false              # keep a startup-opted-in profile connected while Chrome runs
 
 [connected_session]
 idle_minutes = 15            # minutes a connected profile stays connected without an explicit connected read (1 to 1440)
@@ -174,6 +185,12 @@ log_backups = 3
 # token_env = "GITHUB_TOKEN"  # the name of an environment variable holding a token
 [adapters.stackexchange]
 # api_key = "..."
+
+# Optional email address to include in the User-Agent sent to SEC and NWS endpoints.
+# With the setting absent, both receive just hearth/<version>. Only this file supplies it.
+[official_sources]
+# contact = "reader@example.org"
+
 [recovery]
 open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
 archive = true                # a blocked or gone page is read from the Internet Archive
@@ -548,19 +565,32 @@ Unknown routes, unavailable proxies and rejected credentials return `egress_unav
 never a direct retry. Diagnostics name every route a read used. Cached results keep their
 routes and are partitioned by routing configuration.
 
+A refused or reset connection to an admitted direct destination returns a block with the
+connection error. When the origin responds with HTTP 403, the reply carries that status.
+
 Routing covers Chrome navigation and subresources, direct reads, adapters, robots,
 sitemaps and provider API calls. SearXNG traffic leaves its container and is outside this
 setting. A daemon-owned loopback relay lets Chrome use authenticated SOCKS5 and applies
 destination pins; HTTPS stays encrypted through CONNECT, with no TLS interception. There is
 no route rotation.
 
+## Scripted pages
+
+`[settle]` controls how long Chrome observes a page for updates. A visible loading
+placeholder or a clearly empty result, price or time slot can keep the observation open
+within that budget. The reply identifies fields still missing when Hearth captures the
+page. Hearth reads the current view and preserves visible schedule labels and result
+cards. Incomplete reads are fetched again on a later scrape.
+
 ## Copies of blocked and gone pages
 
 When a page is `blocked`, `not_found` or its host no longer resolves, hearth looks for the
 same page elsewhere before it returns the failure: an open-access copy of a paper whose URL
 carries a DOI (found through OpenAlex), then the Internet Archive's latest capture of the
-same URL. A copy comes back as `ok` with the warning `open_copy` or `archived_copy`, a
-`Read instead:` line naming the URL that was read, and a note with the capture date; it is
+same URL. An error escaping the optional browser retry ends recovery for that read and
+preserves the public reader's block. A copy comes back as `ok` with the warning `open_copy`
+or `archived_copy`, a `Read instead:` line naming the URL that was read, and a note with
+the capture date; it is
 never presented as the live page. A capture of a page that is only blocked may be at most
 `archive_max_age_days` old; a gone page takes a capture of any age.
 
@@ -626,7 +656,25 @@ mode 0600. `hearth stats --days 7` summarises them.
 ## Connected browser
 
 `hearth scrape URL --browser connected` uses an explicitly connected Chrome profile.
-MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
+In per-site mode, MCP additionally requires `[connected_browser] allow_mcp = true`.
+
+Set `[connected_any_site] enabled = true` and run `hearth browser install` to give
+agents on this machine access to any unprotected HTTP(S) page as you while Chrome runs.
+This single option enables startup, keepalive and MCP, subject to an explicit
+`allow_mcp = false`. Automatic sign-in and subscription-preview reads stay on the
+requested page. A visitor check a person can pass, or a plain HTTP 403, is read once
+through the profile and stays on its origin; rate limits stay public and nothing is
+pressed or solved. The same read follows an HTTP/2 stream the site ended and a page the
+public reader got only as a loading shell. The built-in domain and
+portal rules cover common financial, identity, mail, messaging, cloud, password and health
+sites and government account hosts. The list is incomplete. Add domains with `also_protect`, exempt
+exact hosts with `allow_protected`, or disable the built-ins with `protect_builtin = false`.
+Machine policy and literal path limits still apply. Content is delimited as untrusted.
+Product and search URLs use the shop catalog. Automatic reads default to 30 per origin
+and 60 total per rolling hour. **Disconnect** pauses reads until Connect or a Chrome
+restart. [Connected browser setup](CONNECTED_BROWSER.md#read-any-site-in-your-profile)
+
+The remaining settings in this section describe the default per-site mode.
 When connected, the extension offers an **Allow** button for each distinct origin in
 `login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
 and the two product tables `[[connected_shops]]` and `[[connected_product_pages]]`.
@@ -636,9 +684,18 @@ profile checkbox **Connect when Chrome starts** and the install-wide
 start or extension reload. Both default to off. For a pre-self-update extension, run
 `hearth browser install` and restart Chrome once to apply the setting. The native host reads the configuration
 from the home that staged it. An opted-in profile can wait for the daemon to start. Its
-session uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
+session normally uses the same `[connected_session] idle_minutes` limit. When Hearth restarts,
 a connected profile resumes automatically until its existing idle deadline, with either
 checkbox setting. Only an explicit connected read renews the deadline.
+
+Set `[connected_keepalive] enabled = true` to keep a startup-opted-in profile connected
+while Chrome runs with the extension loaded. Agents on this machine can read the listed
+and granted sites as you whenever Chrome runs. Path rules, the product and search catalog,
+and hourly caps on automatic reads still apply. Keepalive skips idle expiry and restores
+the connection automatically. **Disconnect** pauses it until your next **Connect** or
+Chrome start. Removing a site grant stops reads of that site immediately. Keepalive is
+off by default.
+
 Signed-in reads bypass the page cache. Add an exact origin to
 `login_fallback_origins` to allow one signed-in retry after its public login wall.
 For a visitor check, list the origin in `[connected_check_fallback] origins` and add
@@ -646,7 +703,7 @@ a matching path limit or product entry. Without
 that entry the visitor check stays public. With it, a qualifying check can trigger one
 signed-in read before browser recovery, an archived copy and paid recovery.
 `[connected_check_fallback]`, `[[connected_read_limits]]`, `[[connected_product_pages]]`,
-`[[connected_shops]]`, `[connected_session]` and `[connected_startup]` are outside the policy fingerprint.
+`[[connected_shops]]`, `[connected_session]`, `[connected_keepalive]` and `[connected_startup]` are outside the policy fingerprint.
 Older clients ignore top-level tables they do not recognize. Set them in `config.toml` so the daemon and native
 host see them. The startup setting applies on the next Chrome startup or extension reload.
 Catalog search requires an explicit connected read and the catalog table. Amazon accepts

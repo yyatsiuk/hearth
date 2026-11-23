@@ -32,6 +32,9 @@ _WARNING_NOTES = {
     "product_price_mismatch": (
         "The displayed price and the declared offer differ. Both appear in the product facts."
     ),
+    "connected_subscription_preview": (
+        "The signed-in browser also sees only the preview. A subscription is needed."
+    ),
     "possible_paywall": (
         "Paywall likely: only {words:,} words were readable and the page asks for a "
         "subscription or carries paywall markup. Treat this as a teaser, not the full article."
@@ -122,6 +125,14 @@ def _note_fields(doc: Document) -> dict[str, object]:
     return fields | {"first": first, "last": last, "total": total, "why": why}
 
 
+def _warning_notes(doc: Document) -> list[str]:
+    notes = set(doc.diagnostics.warnings)
+    if "connected_subscription_preview" in notes:
+        notes.discard("possible_paywall")
+    fields = _note_fields(doc)
+    return [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
+
+
 def _head(doc: Document) -> list[str]:
     lines = [f"URL: {_line(doc.url)}"]
     if doc.title:
@@ -165,12 +176,7 @@ def _head(doc: Document) -> list[str]:
         lines.append(_PLAIN_HTTP_NOTE)
     if doc.diagnostics.warnings:
         lines.append("Warnings: " + ", ".join(_line(w) for w in doc.diagnostics.warnings))
-        fields = _note_fields(doc)
-        lines.extend(
-            note.format(**fields)
-            for warning, note in _WARNING_NOTES.items()
-            if warning in doc.diagnostics.warnings
-        )
+        lines.extend(_warning_notes(doc))
     if "archived_copy" in doc.diagnostics.warnings and (command := doc.meta.get("live_unlock")):
         lines.append(f"To read the live page, ask the user to run `{_line(command)}`.")
     return lines
@@ -318,6 +324,8 @@ def _failure(doc: Document) -> list[str]:
     result = [status + _status_routes(doc)]
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
+    if "browser_recovery_failed" in doc.diagnostics.warnings:
+        result.append("Warnings: browser_recovery_failed")
     result.append("Next step: " + _line(doc.block.suggestion if doc.block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")

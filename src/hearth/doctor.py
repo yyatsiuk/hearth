@@ -17,7 +17,7 @@ from hearth.cache import SQLiteCache
 from hearth.chrome import chrome_executable, discover_chrome
 from hearth.config import Settings
 from hearth.connected_browser.install import installation_state
-from hearth.connected_browser.status import setup_step
+from hearth.connected_browser.status import keepalive_detail, setup_step
 from hearth.daemon.client import ServiceClient, ServiceError
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running
 from hearth.daemon.paths import paths
@@ -126,20 +126,58 @@ def _loaded_policy_checks(health: Health | None) -> list[Check]:
     ]
 
 
-async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | None:
+async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | None:  # noqa: PLR0911
     sites = set(settings.connected_check_fallback.origins)
     sites.update(settings.connected_browser.login_fallback_origins)
-    if not sites:
+    keepalive = settings.connected_keepalive.enabled
+    any_site = settings.connected_any_site.enabled
+    if not sites and not keepalive and not any_site:
         return None
     stage = await asyncio.to_thread(installation_state, paths())
     if daemon_ok and stage == "staged":
         try:
             async with ServiceClient() as client:
                 state = await client.request("GET", "/v1/browser/status")
+            if any_site and isinstance(state, dict):
+                return Check(
+                    name="Connected browser",
+                    passed=True,
+                    warning=not state.get("any_site_active"),
+                    detail=str(
+                        state.get("any_site_detail")
+                        or "Restart the updated Hearth daemon for any-site mode."
+                    ),
+                )
+            if keepalive and isinstance(state, dict):
+                detail = state.get("keepalive_detail") or (
+                    "The daemon has not confirmed keepalive. Restart the updated Hearth daemon."
+                )
+                return Check(
+                    name="Connected browser",
+                    passed=True,
+                    warning=not state.get("kept"),
+                    detail=str(detail),
+                )
             if isinstance(state, dict) and state.get("connected"):
                 return None
         except (DaemonUnavailable, ServiceError, OSError, ValueError):
             pass  # The daemon check above has the failure; show the offline setup step.
+    if any_site:
+        return Check(
+            name="Connected browser",
+            passed=True,
+            warning=True,
+            detail="Any-site mode needs the daemon. Start Hearth."
+            if stage == "staged"
+            else "Any-site mode needs the browser bridge. Run hearth browser install.",
+        )
+    if keepalive:
+        detail = (
+            "Keepalive is on. Start the Hearth daemon."
+            if stage == "staged"
+            else keepalive_detail(settings, {"connected": False}, stage)
+        )
+        return Check(name="Connected browser", passed=True, warning=True, detail=detail)
     return Check(
         name="Connected browser",
         passed=True,

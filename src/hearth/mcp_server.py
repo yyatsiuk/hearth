@@ -123,7 +123,10 @@ server = _Server(
 # The signed-in browser is opt-in (connected_browser.allow_mcp). An install without it does
 # not pay for its instructions on every turn of every session.
 _CONNECTED_BROWSER = (
-    (
+    "browser='connected' reads an unprotected HTML page in the owner's Chrome. "
+    "Auto may use it for sign-in and subscription previews. Use browser='public' for public only."
+    if _SETTINGS.connected_any_site.enabled and _SETTINGS.connected_mcp
+    else (
         "browser='connected' explicitly uses the granted signed-in browser session. This "
         "experimental HTML read is uncached. Default auto mode tries the public reader first. "
         "A login page at a configured login_fallback_origins site, or a visitor check at a "
@@ -132,7 +135,7 @@ _CONNECTED_BROWSER = (
         "are omitted; files and screenshots are unsupported. Page scripts run normally. "
         "Each offset re-reads the live page; use save_to for a stable long-document copy."
     )
-    if _SETTINGS.connected_browser.allow_mcp
+    if _SETTINGS.connected_mcp
     else "browser='connected' (a signed-in session) is switched off in this install."
 )
 

@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "updateTime": "2026-11-23T11:30:53+00:00",
+    "periods": [
+      {
+        "name": "Today",
+        "startTime": "2026-11-23T08:00:00-08:00",
+        "detailedForecast": "Mostly sunny, with a high near 40. Southeast wind around 0 mph."
+      }
+    ]
+  }
+}

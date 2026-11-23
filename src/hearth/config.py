@@ -34,6 +34,7 @@ from hearth.connected_browser.limits import (
     ConnectedShop,
     SiteLimit,
 )
+from hearth.connected_browser.protected import AnySiteSettings
 from hearth.egress.settings import EgressRouteSettings, RouteName, RoutingSettings
 from hearth.fallback.settings import FallbackSettings
 from hearth.policy_files import (
@@ -278,6 +279,12 @@ class ConnectedStartupSettings(_Section):
     enabled: bool = Field(default=False, strict=True)
 
 
+class ConnectedKeepaliveSettings(_Section):
+    """Keep a startup-opted-in profile available between reads."""
+
+    enabled: bool = Field(default=False, strict=True)
+
+
 class ConnectedSessionSettings(_Section):
     """How long a connected profile stays connected without an explicit connected read.
 
@@ -461,6 +468,8 @@ class Settings(BaseSettings):
     connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
     connected_shops: tuple[ConnectedShop, ...] = Field(default=(), max_length=100)
     connected_startup: ConnectedStartupSettings = ConnectedStartupSettings()
+    connected_any_site: AnySiteSettings = AnySiteSettings()
+    connected_keepalive: ConnectedKeepaliveSettings = ConnectedKeepaliveSettings()
     connected_session: ConnectedSessionSettings = ConnectedSessionSettings()
     settle: SettleSettings = SettleSettings()
     cache: CacheSettings = CacheSettings()
@@ -477,6 +486,17 @@ class Settings(BaseSettings):
     unlock: UnlockSettings = UnlockSettings()
     adapters: AdapterSettings = AdapterSettings()
     recovery: RecoverySettings = RecoverySettings()
+
+    @property
+    def connected_mcp(self) -> bool:
+        if "allow_mcp" in self.connected_browser.model_fields_set:
+            return self.connected_browser.allow_mcp
+        return self.connected_any_site.enabled
+
+    def keepalive_for(self, profile_startup: bool) -> bool:
+        return self.connected_any_site.enabled or (
+            self.connected_keepalive.enabled and (profile_startup or self.connected_startup.enabled)
+        )
 
     @property
     def connected_limits(self) -> tuple[SiteLimit, ...]:

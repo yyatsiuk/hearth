@@ -10,6 +10,7 @@ from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
 from hearth.passage_ranking import Candidate, Evidence, Terms, choose, rank
+from hearth.passage_tables import focus
 from hearth.sections import fence_after_line, section_names
 
 
@@ -221,6 +222,63 @@ def _prefix_blocks(
     return tuple(result)
 
 
+def _phrase_plurals(query: str, markdown: str) -> str:
+    # A search for "industrial zone" missed the zoning rule written as "industrial zones".
+    # Recover a missing query term without giving an already-matched noun a second vote.
+    if '"' in query or "`" in query:
+        return query
+    pairs = re.findall(r"(?=\b([a-z]{3,})\s+([a-z]{3,})\b)", query.lower())
+    if not pairs:
+        return query
+    page = markdown.lower()
+    plurals: dict[str, None] = {}
+    for lead, noun in pairs:
+        phrase = f"{lead} {noun}s"
+        if (
+            not noun.endswith("s")
+            and phrase in page
+            and re.search(rf"\b{phrase}\b", page)
+            and not re.search(rf"\b{noun}\b", page)
+        ):
+            plurals[noun + "s"] = None
+    return " ".join((query, *plurals)) if plurals else query
+
+
+_PARAGRAPH = re.compile(r"[^\r\n]+(?:\r?\n(?![ \t]*\r?$)[^\r\n]+)*", re.M)
+_PROSE_SENTENCE = re.compile(r"\b(?:[^\W\d_]+\s+){4}[^\W\d_]+[.!?](?:\s|$)")
+
+
+def transcript_paragraphs(block: Block, limit: int) -> tuple[Block, ...]:
+    """Find standalone paragraphs in a preformatted transcript too large to quote whole."""
+    if block.kind != "code" or len(block.text) <= limit:
+        return ()
+    opening, _, rest = block.text.partition("\n")
+    body, _, closing = rest.rpartition("\n")
+    marker = fence_after_line(None, opening)
+    if not marker or opening.strip() != marker or fence_after_line(marker, closing):
+        return ()
+    paragraphs = []
+    word_start = block.word_start + 1
+    for match in _PARAGRAPH.finditer(body):
+        paragraph = match[0]
+        words = len(paragraph.split())
+        if len(paragraph) + len(marker) * 2 + 2 <= limit and _PROSE_SENTENCE.search(paragraph):
+            text = f"{marker}\n{paragraph}\n{marker}"
+            paragraphs.append(
+                Block(
+                    text,
+                    "code",
+                    block.start + len(opening) + 1 + match.start(),
+                    word_start,
+                    words,
+                    block.path,
+                    source=text,
+                )
+            )
+        word_start += words
+    return tuple(paragraphs)
+
+
 def selection(
     markdown: str,
     query: str,
@@ -232,9 +290,17 @@ def selection(
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
     original = blocks(markdown, max_chars)
-    page, copies = previously_shown(original, seen)
-    ranked, evidence = rank(page, query, max_chars, copies)
     total = len(markdown.split())
+    if focused := focus(original, query, max_chars):
+        visible, copies = previously_shown(focused, seen)
+        fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
+        text, shown = assemble(fresh)
+        return Selection(
+            Excerpt(text, True, shown, total, ()), fresh, tuple(dict.fromkeys(copies.values()))
+        )
+    page, copies = previously_shown(original, seen)
+    query = _phrase_plurals(query, markdown)
+    ranked, evidence = rank(page, query, max_chars, copies)
     matched = bool(ranked)
     received = None
     if len(markdown) <= max_chars:
@@ -256,6 +322,17 @@ def selection(
         earlier = tuple(dict.fromkeys(copies.values()))
     else:
         chosen, omitted, neighbors_seen = _choose(page, ranked, evidence, max_chars, copies)
+        if not chosen and not copies:
+            # The archive viewer matched the query, but its single fence held the whole volume.
+            excerpts = tuple(
+                part for block in page for part in transcript_paragraphs(block, max_chars)
+            )
+            if excerpts:
+                paragraphs, owners = previously_shown(excerpts, seen)
+                alternatives, hits = rank(paragraphs, query, max_chars, owners)
+                if alternatives:
+                    page, copies, ranked = paragraphs, owners, alternatives
+                    chosen, omitted, neighbors_seen = _choose(page, ranked, hits, max_chars, copies)
         more = _more(page, ranked, omitted, names) if omitted else ()
         ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
         earlier = tuple(dict.fromkeys(chain(ranked_copies, neighbors_seen)))

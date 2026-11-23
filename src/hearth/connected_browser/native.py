@@ -13,10 +13,18 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.config import Settings
-from hearth.connected_browser.protocol import EXTENSION_ID, MAX_WIRE_BYTES, Hello, StartupProbe
+from hearth.connected_browser import presence
+from hearth.connected_browser.protocol import (
+    EXTENSION_ID,
+    MAX_WIRE_BYTES,
+    Hello,
+    KeepaliveProbe,
+    Pause,
+    StartupProbe,
+)
 
 logger = logging.getLogger(__name__)
-_GREETING = TypeAdapter(Hello | StartupProbe)
+_GREETING = TypeAdapter(Hello | StartupProbe | KeepaliveProbe | Pause)
 
 
 async def read_frame(reader: asyncio.StreamReader) -> bytes:
@@ -54,27 +62,37 @@ async def _outgoing(client: httpx.AsyncClient) -> None:
             await asyncio.to_thread(_write_frame, response.content)
 
 
+async def _wait_for_socket(reader: asyncio.StreamReader, socket: Path) -> bool:
+    # One native process waits for Hearth use. Closing the Chrome port cancels it.
+    if await asyncio.to_thread(socket.is_socket):
+        return True
+    await asyncio.to_thread(_write_frame, b'{"type":"startup_waiting"}')
+    closed = asyncio.create_task(reader.read(1))
+    delay = 0.5
+    try:
+        while not await asyncio.to_thread(socket.is_socket):
+            done, _ = await asyncio.wait({closed}, timeout=delay)
+            if done:
+                return False
+            delay = min(delay * 2, 15)
+        return True
+    finally:
+        closed.cancel()
+        await asyncio.gather(closed, return_exceptions=True)
+
+
 async def _startup(reader: asyncio.StreamReader, socket: Path, profile: bool) -> None:
-    # Wait for next use of Hearth without starting it, opening a read session, or
-    # launching a stream of native processes while the daemon is absent.
-    enabled = Settings().connected_startup.enabled
-    if (enabled or profile) and not await asyncio.to_thread(socket.is_socket):
-        await asyncio.to_thread(_write_frame, b'{"type":"startup_waiting"}')
-        closed = asyncio.create_task(reader.read(1))
-        delay = 0.5
-        try:
-            while not await asyncio.to_thread(socket.is_socket):
-                done, _ = await asyncio.wait({closed}, timeout=delay)
-                if done:
-                    return
-                delay = min(delay * 2, 15)
-        finally:
-            closed.cancel()
-            await asyncio.gather(closed, return_exceptions=True)
-        enabled = Settings().connected_startup.enabled
-    await asyncio.to_thread(
-        _write_frame, json.dumps({"type": "startup_ready", "enabled": enabled}).encode()
-    )
+    settings = Settings()
+    if settings.connected_any_site.enabled or settings.connected_startup.enabled or profile:
+        if not await _wait_for_socket(reader, socket):
+            return
+        settings = Settings()
+    reply = {
+        "type": "startup_ready",
+        "enabled": settings.connected_any_site.enabled or settings.connected_startup.enabled,
+        "keepalive": settings.connected_any_site.enabled or settings.connected_keepalive.enabled,
+    }
+    await asyncio.to_thread(_write_frame, json.dumps(reply).encode())
 
 
 async def relay(socket: Path) -> None:
@@ -94,15 +112,42 @@ async def relay(socket: Path) -> None:
         if isinstance(greeting, StartupProbe):
             await _startup(reader, socket, greeting.profile)
             return
+        if isinstance(greeting, Pause):
+            await asyncio.to_thread(presence.record, "paused")
+            await asyncio.to_thread(_write_frame, b'{"type":"paused"}')
+            return
+        route = "/v1/browser/connect"
+        headers = {"X-Hearth-Resumable": "1"}
+        if isinstance(greeting, KeepaliveProbe):
+            settings = Settings()
+            if not settings.keepalive_for(greeting.profile):
+                await asyncio.to_thread(
+                    presence.record, "ready" if greeting.profile else "install_startup"
+                )
+                await asyncio.to_thread(
+                    _write_frame, b'{"type":"disconnect","reason":"keepalive_off"}'
+                )
+                return
+            if not await _wait_for_socket(reader, socket):
+                return
+            # An old daemon answers 404. Never upgrade this into an ordinary Connect.
+            route = "/v1/browser/keepalive"
+            headers["X-Hearth-Profile-Startup"] = "1" if greeting.profile else "0"
+            greeting = greeting.hello
+            hello = greeting.model_dump_json(exclude_none=True).encode()
         async with httpx.AsyncClient(
             transport=httpx.AsyncHTTPTransport(uds=str(socket)),
             base_url="http://hearth",
             trust_env=False,
             timeout=125,
         ) as client:
-            response = await client.post(
-                "/v1/browser/connect", content=hello, headers={"X-Hearth-Resumable": "1"}
-            )
+            response = await client.post(route, content=hello, headers=headers)
+            if route.endswith("/keepalive") and response.status_code in {403, 404, 410}:
+                reason = "owner" if response.status_code == 410 else "keepalive_off"
+                await asyncio.to_thread(
+                    _write_frame, json.dumps({"type": "disconnect", "reason": reason}).encode()
+                )
+                return
             if greeting.resume and response.status_code in {400, 410}:
                 await asyncio.to_thread(_write_frame, b'{"type":"disconnect","reason":"ended"}')
                 return

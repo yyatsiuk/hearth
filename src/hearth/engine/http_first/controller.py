@@ -45,6 +45,7 @@ from hearth.engine.http_first.rescue import (
     wait_for_browser,
 )
 from hearth.engine.http_first.stand_in import race, stood_in
+from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import render_required
 from hearth.models import Document, ScrapeOptions
@@ -109,6 +110,7 @@ def comparable(document: Document, url: str) -> bool:
         and document.stats.words >= MIN_WORDS
         # A served reading in place of a rendered error screen is not a browser reading.
         and not warnings & {"thin_content", "archived_copy", "open_copy", "script_error_screen"}
+        and not any(w.startswith(INCOMPLETE) for w in warnings)
         and host_of(document.final_url) == host_of(url)
     )
 

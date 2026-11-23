@@ -1,18 +1,22 @@
-"""Read a site the person listed once through his own browser after a visitor check.
+"""Read a page once through the person's own browser after a visitor check.
 
 The public reader is a separate Chrome with an empty profile. A check a person can pass
 there is often not shown to the person's own Chrome, which carries the site's cookies.
 For an origin listed with a connected read limit or product rule, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
+In any-site mode the same holds for every unprotected origin, and for a plain HTTP 403,
+an HTTP/2 stream the site ended and a page the public reader got only as a loading shell.
 """
 
 import asyncio
 import logging
+from urllib.parse import urlsplit
 
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.catalog import product_target
+from hearth.connected_browser.fallback import account_page
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.origins import normalize_origin
@@ -20,6 +24,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import setup_step
 from hearth.daemon.paths import paths
 from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.request_budget import current_budget, request_deadline
@@ -40,6 +45,29 @@ _READ_S = 12.0
 _MARGIN_S = 0.5
 
 
+def loading_shell(public: Document) -> bool:
+    """The public reader returned a page whose main content had not arrived."""
+    return public.ok and any(w.startswith(INCOMPLETE) for w in public.diagnostics.warnings)
+
+
+def _qualifies(public: Document, any_site: bool) -> bool:
+    """Whether the public result is one the owner's own browser may answer."""
+    block = public.block
+    if public.status == "blocked" and block is not None:
+        # Checks a person passes in a moment; not a rate limit or a gone page (and a bare
+        # 403 only in any-site mode).
+        return block.kind in (PASSABLE_KINDS | {"http_403"} if any_site else PASSABLE_KINDS)
+    if not any_site:
+        return False
+    if public.status == "error" and block is not None:
+        # A shop ended this reader's HTTP/2 stream on every product page and served the
+        # same pages to the owner's Chrome (2026-11-23).
+        return block.kind == "network" and "err_http2_protocol_error" in block.evidence.lower()
+    # An airline page gave the public reader 6 words of a loading shell and the owner's
+    # Chrome 1,681 words (2026-11-23).
+    return loading_shell(public)
+
+
 def listed_origin(
     url: str,
     options: ScrapeOptions,
@@ -47,14 +75,17 @@ def listed_origin(
     settings: Settings,
     requested_url: str | None = None,
 ) -> str:
-    """The listed origin for a matching check, including one still missing its limit entry."""
+    """The listed origin for a matching check, including one still missing its limit entry.
+
+    In any-site mode every unprotected origin counts as listed, and three more public
+    results qualify: a plain HTTP 403, an HTTP/2 stream the site ended, and a page returned
+    as a loading shell. A rate limit never does: the site asked to wait.
+    """
+    mode = settings.connected_any_site
     listed = settings.connected_check_fallback.origins
     if (
-        not listed
-        or public.status != "blocked"
-        or public.block is None
-        # Checks a person passes in a moment; not a rate limit, a bare 403 or a gone page.
-        or public.block.kind not in PASSABLE_KINDS
+        not (listed or mode.enabled)
+        or not _qualifies(public, mode.enabled)
         or public.http_status == 429
         # By value: a failed recovery attempt leaves an empty `retry_after` on the result.
         or public.meta.get("retry_after")
@@ -67,9 +98,15 @@ def listed_origin(
         return ""
     try:
         origin = normalize_origin(url)
-        if origin not in listed or normalize_origin(public.final_url) != origin:
-            return ""
+        same = normalize_origin(public.final_url) == origin
     except ValueError:
+        return ""
+    if mode.enabled:
+        # The protected list is the only site rule in this mode; path rules of the per-site
+        # mode do not narrow it (docs/CONNECTED_BROWSER.md).
+        protected = mode.protected(urlsplit(origin).hostname or "")
+        return origin if same and not protected else ""
+    if not same or origin not in listed:
         return ""
     entry = settings.connected_limit(origin)
     # Public URL cleanup can strip tracking fields. Check the bytes the caller supplied, and
@@ -94,7 +131,15 @@ class AfterCheck:
     async def __call__(  # noqa: PLR0911 - each refusal preserves the public result
         self, url: str, options: ScrapeOptions, public: Document, deadline: float
     ) -> SignedIn | None:
-        origin = listed_origin(url, options, public, self.browser.gate.settings, self.requested_url)
+        settings = self.browser.gate.settings
+        any_site = settings.connected_any_site.enabled
+        if any_site:
+            account = await account_page(
+                self.browser, self.requested_url or url, options, public, deadline
+            )
+            if account is not None:
+                return account
+        origin = listed_origin(url, options, public, settings, self.requested_url)
         if not origin:
             return None
         admission = await self.browser.gate.allows_connected(url)
@@ -102,11 +147,16 @@ class AfterCheck:
             # A host rule (deny, connected_browser = false, retry_on_block = false, an egress
             # pin) keeps this page on the public reader; connecting would not change that.
             return None
-        if self.browser.gate.settings.connected_limit(origin) is None:
+        if not any_site and settings.connected_limit(origin) is None:
             return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {CHECK_LIMIT_STEP}")
         state = self.browser.status()
         origins = state.get("origins")
-        if not state.get("connected") or not isinstance(origins, tuple) or origin not in origins:
+        ready = (
+            bool(state.get("any_site_active"))
+            if any_site
+            else isinstance(origins, tuple) and origin in origins
+        )
+        if not state.get("connected") or not ready:
             stage = await asyncio.to_thread(installation_state, paths())
             step = setup_step(stage, connected=bool(state.get("connected")))
             return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step} Then retry once.")
@@ -128,7 +178,16 @@ class AfterCheck:
             # Keep the public result when the optional bridge fails. Never log request data.
             logger.info("Connected check fallback failed: %s", type(exc).__name__)
             return SignedIn(warning=UNAVAILABLE)
-        return _outcome(candidate)
+        outcome = _outcome(candidate)
+        if (
+            loading_shell(public)
+            and outcome.document is not None
+            and outcome.document.ok
+            and len(outcome.document.markdown.split()) <= len(public.markdown.split())
+        ):
+            # The owner's browser showed no more than the shell: the public reading stands.
+            return None
+        return outcome
 
 
 # Why the public result stands, by what the connected tab showed; each with the next step.
@@ -138,6 +197,11 @@ _MET_CHECK = SignedIn(
         "The user's own Chrome met a check on this page too: ask the user to open the page "
         "in Chrome and pass it, then retry once."
     ),
+)
+# A refusal with no check to pass (a bare 403, an Akamai denial): nothing for the person to do.
+_MET_REFUSAL = SignedIn(
+    warning=MET_CHECK,
+    step="The user's own Chrome was refused on this page too; no check was offered to pass.",
 )
 _MET_LOGIN = SignedIn(
     warning=MET_LOGIN,
@@ -169,7 +233,7 @@ def _outcome(candidate: Document) -> SignedIn:
     # The connected reader reports a recognized check as blocked with no error (reader.py);
     # its own refusals (grant, policy, path, ceiling) carry an error and no block.
     if candidate.status == "blocked" and candidate.block is not None and not candidate.error:
-        return _MET_CHECK
+        return _MET_CHECK if candidate.block.kind in PASSABLE_KINDS else _MET_REFUSAL
     if candidate.status == "login_wall":
         return _MET_LOGIN
     return _REFUSED.get(candidate.error or "", SignedIn(warning=UNAVAILABLE))

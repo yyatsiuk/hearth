@@ -207,3 +207,18 @@ async def test_legacy_home_landing_is_not_served(tmp_path: Path) -> None:
     opts = ScrapeOptions()
     cache._write("documents", document_key(url, opts), old.model_dump_json(), 1000, 86400)
     assert await cache.get(url, opts) is None
+
+
+@pytest.mark.parametrize(("kind", "ttl"), [("alerts", 30), ("forecast", 300)])
+async def test_official_weather_expires_before_ordinary_pages(
+    tmp_path: Path, kind: str, ttl: int
+) -> None:
+    now = [1000.0]
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: now[0])
+    doc = document(tier="adapter", meta={"official_weather": kind})
+    options = ScrapeOptions()
+    await cache.put(doc.url, options, doc)
+    now[0] += ttl - 1
+    assert await cache.get(doc.url, options)
+    now[0] += 2
+    assert await cache.get(doc.url, options) is None

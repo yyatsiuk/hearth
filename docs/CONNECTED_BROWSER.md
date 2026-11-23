@@ -3,7 +3,7 @@
 `hearth scrape URL --browser connected` reads one HTML page using a Chrome profile's
 existing sign-in. The extension opens an inactive tab, lets JavaScript render, captures
 the document, closes its tab, and sends the snapshot through Hearth's existing extractor.
-The MCP `scrape` tool accepts `browser="connected"` after the operator enables
+In the default per-site mode, the MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
 
 The default setup requires an explicit read request. The owner connects the profile
@@ -12,7 +12,84 @@ opt-in lists, empty by default, let an ordinary scrape use the profile on its ow
 a login wall and after a visitor check. A site may still present a login or
 human-verification challenge. Hearth does not click it.
 
+## Read any site in your profile
+
+Set `enabled = true` in `[connected_any_site]` and run `hearth browser install`. Any local
+agent that can call Hearth can then read any unprotected HTTP(S) page as you while Chrome
+runs with the extension loaded. This includes account-specific text on ordinary sites.
+Hearth connects automatically, including after sleep and updates. **Disconnect** pauses
+access until you click **Connect** or restart Chrome. Any-site mode includes MCP access
+unless you explicitly set `connected_browser.allow_mcp = false`. The default is per-site
+access because loading the extension alone should not open the whole profile to agents.
+
+An explicit connected scrape opens the requested page. An ordinary single scrape tries
+the public reader first. A genuine login wall or a subscription preview, including an explicit subscriber-only cutoff, can
+trigger one read of that same URL before public recovery. A redirect to another page ends
+the automatic read. A preview that persists in Chrome is labelled.
+
+A visitor check a person can pass (Cloudflare, DataDome, PerimeterX or a press-to-proceed
+page) and a plain HTTP 403 refusal of the public reader trigger the same single read,
+before browser recovery. The public reader is a separate Chrome with an empty profile;
+your own Chrome, which carries the site's cookies, is often shown the page instead. That
+read may settle on another address of the same origin and never on another origin. If
+your Chrome is shown the check too, the public result stands and says so. Hearth presses
+and solves nothing.
+
+Two more public results get the same single read, both measured on 2026-11-23. A site
+that ends the public reader's HTTP/2 stream (`net::ERR_HTTP2_PROTOCOL_ERROR`): a shop did
+so on every product page and served the same pages to the owner's Chrome. And a page the
+public reader could only return as a loading shell (an `incomplete:` warning): an airline
+page held 6 words there and 1,681 through the owner's Chrome. For a loading shell the
+reading from your Chrome replaces the public one only when it holds more words. Other
+network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
+stay on the public route: the site asked to wait. Each automatic read takes one slot of
+the hourly limits below, and when they are used up the public ladder continues as
+before. Bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
+apply and returned page content is delimited as untrusted. Page scripts run as you and
+visits can appear in your history.
+
+The [protected rules](../src/hearth/connected_browser/protected.toml) cover selected
+financial institutions and payments, mail and messaging, identity and cloud consoles,
+password managers, patient portals and tax services. They include the government hosts
+where a person signs in to an account or files something (login.gov, my.uscis.gov, the
+IRS account hosts, GOV.UK accounts and others), the `.mil` and `.bank` namespaces and a
+patient-portal hostname label. Public government information sites are not protected:
+they hold no personal records, and the public reader meets a bot check on several of
+them. A domain entry covers its subdomains. The number in the popup counts rules, including patterns covering many hosts.
+This is a seatbelt. An unfamiliar provider, a custom domain, or a sensitive path on a
+shared host can fall outside the list. The rules apply to pages and redirects. Page
+scripts may fetch resources from other hosts. Add your own domains where needed.
+
+```toml
+[connected_any_site]
+enabled = true
+also_protect = ["private.example"]
+allow_protected = []       # exact host exceptions to built-in rules
+protect_builtin = true     # false disables only the shipped rules
+per_origin_per_hour = 30
+total_per_hour = 60
+```
+
+An entry in `also_protect` always wins, including over an exact exception. Machine
+policy still applies. Automatic attempts share a rolling hour across daemons using the
+same Hearth home. Each attempt takes one slot before the tab opens, including failed
+reads. Thirty per origin keeps the existing shop allowance, and sixty total bounds
+an agent cycling through sites to twice that allowance. A lower configured site cap
+still applies. Explicit reads do not spend these slots. Literal path-prefix limits still
+apply. Catalog paths select product facts and search cards automatically, and an explicit
+request can open other pages on the shop.
+
+The installer asks Chrome for HTTP and HTTPS host access in the unpacked manifest.
+First-time users load the printed folder once. A previously connected 1.1.0 or 1.2.0
+worker can reload that folder itself. In the macOS fixture Chrome, neither update needed
+a permission prompt or a per-site click. If access is withheld in your browser, check
+the Hearth extension's **Site access**. Chrome management restrictions still apply.
+Set `enabled = false` to return to saved exact grants, and rerun `hearth browser install`
+to stage the per-site manifest.
+
 ## Set up a shop
+
+In per-site mode, use the following setup.
 
 1. If the shop is already configured, start at step 2. Otherwise add it to
    `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
@@ -114,7 +191,7 @@ page and is never supplied by Hearth as a request parameter. Connected replies b
 the cache.
 
 A product rule grants no automatic reads by itself. The existing fallback lists and
-hourly allowance apply independently. The connection lapses after
+hourly allowance apply independently. By default the connection lapses after
 `[connected_session] idle_minutes` without an explicit connected read: 15 by default, up
 to 1440. Automatic attempts do not renew it. With the default an automatic fallback works
 for a quarter of an hour after connecting. A longer limit, for example
@@ -132,10 +209,23 @@ enabled = true
 
 If Chrome starts first, one opted-in native host waits for the installation's socket.
 It checks at intervals up to 15 seconds. The next use of Hearth starts the daemon.
-Once the socket appears, the extension makes at most five connection attempts.
+With keepalive off, the extension makes at most five startup attempts once the socket appears.
 **Disconnect** in the popup cancels the wait. An already connected profile resumes after a Hearth
 restart while its idle deadline is still in the future. Resuming keeps that deadline.
-After idle expiry, click **Connect** again.
+With keepalive off, click **Connect** after idle expiry.
+
+Set `[connected_keepalive] enabled = true` to keep a startup-opted-in profile connected
+whenever Chrome runs with Hearth loaded. Agents on this machine can then read the listed
+and granted sites as you at any time. Exact grants, path rules, the product and search
+catalog, and hourly caps on automatic reads still apply. The extension skips idle expiry
+and reconnects after a restart, sleep or update. **Disconnect** pauses this until you
+click **Connect** or start Chrome again. Removing a site grant stops access to that site
+immediately. Keepalive defaults to off.
+
+A disconnected extension checks the option through its native host so it can notice a
+later config edit. Failed checks back off to one every 12 minutes. While an opted-in
+host waits for the daemon, Chrome reuses that single waiting process. An owner pause
+stops these checks.
 
 ## What you will see
 
@@ -167,7 +257,7 @@ Cancel button. We measured two disposable windows against the same local fixture
 
 The site receives each visit as you. A shop can record it in your account's browsing
 history, update recommendations, or mark something as read. Hearth allows one connected
-read at a time. The connection lapses after the idle limit (15 minutes by default,
+read at a time. With keepalive off, the connection lapses after the idle limit (15 minutes by default,
 `[connected_session] idle_minutes`). Only an explicit connected read renews that timer. To stop now, click **Disconnect** in the extension or run
 `hearth browser disconnect`. To remove the connection permanently, run
 `hearth browser uninstall` and remove the extension from Chrome.
@@ -211,6 +301,10 @@ reader cannot reach its address, or when a login uses an external identity provi
 Bulk operations, outline and search use the public reader.
 
 ## Automatic read after a visitor check
+
+This section describes the per-site mode. In any-site mode the lists below are not
+needed: every unprotected origin qualifies, a plain HTTP 403 qualifies too, and the
+mode's hourly limits apply ([Read any site in your profile](#read-any-site-in-your-profile)).
 
 The public reader is a separate hidden Chrome with an empty profile. A shop can show it
 a check ("Press the button to proceed", a Cloudflare or DataDome challenge) that your
@@ -289,7 +383,7 @@ renew the connection's idle timer.
 To switch it off, remove the origin from `[connected_check_fallback] origins`. Setting
 `automatic_reads_per_hour = 0` stops every automatic read of that origin, after a login
 wall too. `hearth browser disconnect` or Disconnect in the extension stops all reads
-until you connect again; `--browser public` or MCP `browser="public"` keeps one call
+until you connect again or restart opted-in Chrome. `--browser public` or MCP `browser="public"` keeps one call
 public.
 
 ## Limit a connected site to product pages
@@ -342,7 +436,7 @@ preserves the count. An empty limits list is the installation default.
 2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
    the extension directory printed by the command. Managed installations may prohibit
    unpacked extensions or debugger access; Hearth does not override those settings.
-3. In **Extensions → Hearth connected reader**, click **Connect** if disconnected, then **Allow** beside
+3. In per-site mode, open **Extensions → Hearth connected reader** and click **Connect** if disconnected, then **Allow** beside
    a configured site or **Allow all configured sites** for the listed group. For another site, enter its origin and click **Add site**. You can
    add a site before connecting. Approve Chrome's request if prompted. The grant covers
    only that scheme, hostname and port.
@@ -351,16 +445,16 @@ preserves the count. An empty limits list is the installation default.
 Only one profile and one read can be connected to a daemon at a time. Use
 `hearth browser status` to inspect the connection, or `hearth browser disconnect` to stop
 it. Status shows the local bridge installation, whether the extension is connected, its
-idle deadline, current grants, both automatic fallback lists, the path rule and the
+idle deadline or keepalive state, current grants, both automatic fallback lists, the path rule and the
 reads remaining in the rolling hour. While disconnected, the extension popup is the
 source for its saved grants. Staged files alone cannot establish whether Chrome has
 loaded the extension. Polling does not extend the connection.
 If Hearth restarts, the extension reconnects automatically within the existing idle
-limit. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
+limit, or at any time with keepalive. No tab opens for a reconnect. An interrupted read fails, its tab closes and the
 caller can request the page again. During an outage, **Disconnect** in the popup cancels
 the pending reconnect. If Hearth is stopped, `hearth browser status` starts it. After
-idle expiry, click **Connect**. Either startup opt-in starts a fresh connection on
-the next Chrome startup or manual extension reload.
+idle expiry with keepalive off, click **Connect**. A startup opt-in starts a fresh
+connection when Chrome starts. An owner pause takes precedence over a keepalive reload.
 
 **Upgrade an existing installation.** Run `hearth browser install`. For a copy loaded
 before self-update support, **restart Chrome, or click the reload arrow** on the Hearth
@@ -368,11 +462,15 @@ card in `chrome://extensions`. Do this once. For the restart option, quit Chrome
 and reopen it. With `[connected_startup] enabled = true` or the profile checkbox selected,
 either action also connects. Otherwise click **Connect** once to start the session.
 
+A disconnected 1.1.0 extension cannot learn about keepalive until it talks to Hearth.
+After installing the update, click **Connect** once or fully restart Chrome once with
+startup enabled. Check `hearth browser status` for **Kept connected**.
+
 On later installs, a connected profile picks up a changed build without clicks. Hearth
 publishes its identity after staging all files. The daemon checks on native command
 polls (up to 15 seconds while idle), waits for the complete read including extraction,
 and reserves the connection for reload. Chrome reloads the extension and its manifest.
-The new worker resumes the same idle deadline and exact grants. Reinstalling identical
+The new worker resumes with the same exact grants and connection settings. Reinstalling identical
 assets leaves the worker running. If a reload leaves a different build running, the
 popup and `hearth browser status` show the mismatch. Hearth tries once for that build.
 If Chrome disables the extension, use the CLI status and the errors on its Chrome card.
@@ -395,8 +493,7 @@ run on macOS with Chrome for Testing 156; Linux has not been live-verified.
 ## Chrome Web Store distribution
 
 A Store listing would replace Developer mode and **Load unpacked** with **Add to Chrome**.
-It would still require a local Hearth installation, a running daemon and the user's
-exact site grants. Chrome looks for a native-host executable and manifest on the
+It would still require a local Hearth installation, a running daemon and the access mode selected by the owner. Chrome looks for a native-host executable and manifest on the
 computer. The manifest must name each allowed extension ID explicitly.
 [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 
@@ -436,7 +533,7 @@ would need to work with extension and host versions arriving in either order.
   visible/focused semantics so animation frames and intersection-based rendering work,
   while keeping the actual Chrome tab inactive. Chrome displays its debugger banner;
   the person can cancel it.
-- Applies exact grants, host deny rules, `connected_browser=false`, pacing and cooldowns
+- Applies the selected mode’s grants or protected rules, host deny rules, `connected_browser=false`, pacing and cooldowns
   before each document navigation, including redirects. URL queries and SPA fragments
   are preserved. Egress-pinned hosts are refused because the extension cannot enforce
   Hearth's transport pins on an existing browser.

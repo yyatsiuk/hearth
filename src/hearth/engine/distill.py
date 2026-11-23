@@ -11,6 +11,7 @@ from hearth.engine.article_tail import prune_article_tail
 from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
 from hearth.engine.gallery_captions import prune_gallery_captions
+from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.side_lists import prune_side_lists
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
 from hearth.engine.story_lists import prune_story_lists
@@ -289,7 +290,11 @@ def _disclosure(node: Node, heading: bool) -> bool:
 
 
 def _visible_tree(
-    node: Node, reveal: bool = False, deferred_layout: bool = False, heading: bool = False
+    node: Node,
+    reveal: bool = False,
+    deferred_layout: bool = False,
+    heading: bool = False,
+    in_link: bool = False,
 ) -> tuple[Node | None, int]:
     reveal = reveal or _revealable(node)
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
@@ -297,7 +302,8 @@ def _visible_tree(
     heading = heading or re.fullmatch(r"h[1-6]", node.tag) is not None
     if node.tag == "svg":
         return _diagram(node), 1
-    dropped = node.tag in _DROP and not _disclosure(node, heading)
+    schedule = schedule_label(node, in_link)
+    dropped = node.tag in _DROP and not (_disclosure(node, heading) or schedule)
     if dropped or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
         return None, 1
     # Math annotations and checkbox state carry meaning without their own layout boxes.
@@ -309,10 +315,14 @@ def _visible_tree(
     )
     if hidden and not reveal and not semantic:
         return None, 1
+    if not hidden and (value := display_value(node, schedule, in_link=in_link)):
+        return value, 0
     children: list[Node] = []
     removed = 0
     for child in node.children:
-        kept, count = _visible_tree(child, reveal or semantic, deferred_layout, heading)
+        kept, count = _visible_tree(
+            child, reveal or semantic, deferred_layout, heading, in_link or node.tag == "a"
+        )
         removed += count
         if kept:
             children.append(kept)
@@ -343,6 +353,8 @@ def _reading_flow(node: Node, snapshot: PageSnapshot, flow: _Flow) -> tuple[_Flo
 def _prune_chrome(
     node: Node, snapshot: PageSnapshot, flow: _Flow = _Flow()
 ) -> tuple[Node | None, int]:
+    if node.attrs.get(CARD_LIST) == "true":
+        return node, 0
     if _boilerplate(node, snapshot, flow.state == "anchored", flow.rect):
         return None, 1
     flow, principal = _reading_flow(node, snapshot, flow)
@@ -477,12 +489,15 @@ def _links(root: Node, base: str) -> tuple[str, ...]:
     return tuple(result)
 
 
-def distill(snapshot: PageSnapshot, mode: Mode = "main") -> DistillResult:
+def distill(
+    snapshot: PageSnapshot, mode: Mode = "main", *, include_images: bool = False
+) -> DistillResult:
     base = _base(snapshot.root, snapshot.final_url)
     links = _links(snapshot.root, base)
     # Choose content only after hidden and noncontent subtrees have been removed.
     root, removed = _visible_tree(snapshot.root)
     root = root or Node("body")
+    root = bind_result_cards(root, base, include_images)
     appended = 0
     if mode == "main":
         # Stories an infinite scroll appended below the page asked for (news-techcrunch-k8s).

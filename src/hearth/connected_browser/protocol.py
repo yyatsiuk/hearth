@@ -43,6 +43,26 @@ class StartupProbe(Message):
     profile: bool = Field(strict=True)
 
 
+class KeepaliveProbe(Message):
+    type: Literal["keepalive"]
+    profile: bool = Field(strict=True)
+    hello: Hello
+
+
+class Pause(Message):
+    type: Literal["pause"]
+
+
+class SiteAccess(Message):
+    type: Literal["site_access"]
+    all_hosts: bool = Field(strict=True)
+
+
+class Profile(Message):
+    type: Literal["profile"]
+    startup: bool = Field(strict=True)
+
+
 BUILD_PATTERN = r"^[0-9a-f]{64}$"
 BuildId = Annotated[str, Field(pattern=BUILD_PATTERN)]
 
@@ -115,5 +135,8 @@ class Failure(Message):
     ]
 
 
-Event = Annotated[Hello | BuildReport | Authorize | Capture | Failure, Field(discriminator="type")]
+Event = Annotated[
+    Hello | Profile | SiteAccess | BuildReport | Authorize | Capture | Failure,
+    Field(discriminator="type"),
+]
 EVENT = TypeAdapter(Event)

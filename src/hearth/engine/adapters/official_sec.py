@@ -1,0 +1,100 @@
+"""SEC financial facts keep accession, unit, duration and filing date together."""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Any
+
+from hearth.engine.adapters.official_data import obj
+from hearth.engine.adapters.official_text import Summary
+from hearth.engine.adapters.official_urls import Record
+
+
+def filings(record: Record, body: bytes) -> Summary:
+    data = obj(body)
+    if str(data["cik"]).zfill(10) != record.key:
+        raise ValueError("No matching SEC filer")
+    recent = data["filings"]["recent"]
+    rows = list(
+        zip(
+            recent["form"],
+            recent["accessionNumber"],
+            recent["filingDate"],
+            recent["reportDate"],
+            strict=True,
+        )
+    )
+    if not rows:
+        raise ValueError("No SEC filings")
+    featured = [
+        next((row for row in rows if row[0] == kind), None)
+        for kind in ("10-K", "10-Q", "8-K", "20-F", "40-F", "6-K")
+    ]
+    fields = [f"SEC EDGAR CIK {record.key} · " + ", ".join(data["tickers"])]
+    for row in dict.fromkeys([*featured, *rows[:8]]):
+        if not row:
+            continue
+        form, acc, filed, end = row
+        if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", acc):
+            raise ValueError("Malformed SEC accession")
+        directory = f"https://www.sec.gov/Archives/edgar/data/{int(record.key)}"
+        index = f"{directory}/{acc.replace('-', '')}/{acc}-index.htm"
+        fields.append(
+            f"Form {form} · filed {filed} · period {end or 'unspecified'} · [{acc}]({index})"
+        )
+    fields.append(
+        f"[Company facts (XBRL)](https://data.sec.gov/api/xbrl/companyfacts/CIK{record.key}.json)"
+    )
+    return Summary(
+        data["name"] + " filings", tuple(fields), tuple(dict.fromkeys(row[0] for row in rows))
+    )
+
+
+_TAGS = (
+    ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    ("us-gaap", "Revenues"),
+    ("us-gaap", "NetIncomeLoss"),
+    ("us-gaap", "OperatingIncomeLoss"),
+    ("us-gaap", "Assets"),
+    ("ifrs-full", "Revenue"),
+    ("ifrs-full", "ProfitLoss"),
+    ("ifrs-full", "Assets"),
+)
+
+
+def _annual(row: dict[str, Any]) -> bool:
+    if row.get("form") not in {"10-K", "20-F", "40-F"} or row.get("fp") != "FY":
+        return False
+    return (
+        not row.get("start")
+        or 330 <= (date.fromisoformat(row["end"]) - date.fromisoformat(row["start"])).days <= 380
+    )
+
+
+def facts(record: Record, body: bytes) -> Summary:
+    data = obj(body)
+    if str(data["cik"]).zfill(10) != record.key:
+        raise ValueError("No matching SEC company facts")
+    fields = []
+    for namespace, tag in _TAGS:
+        if fact := data["facts"].get(namespace, {}).get(tag):
+            for unit, observations in fact["units"].items():
+                if not re.fullmatch("[A-Z]{3}", unit):
+                    continue
+                rows = [r for r in observations if _annual(r)]
+                if not rows:
+                    continue
+                row = max(rows, key=lambda r: (r["end"], r["filed"]))
+                period = f"{row['start']} to {row['end']}" if row.get("start") else row["end"]
+                fields.append(
+                    f"{fact['label']} ({tag}): {row['val']:,} {unit} · {period} "
+                    f"· {row['form']} filed {row['filed']} · accession {row['accn']}"
+                )
+    if not fields:
+        raise ValueError("No matching annual XBRL facts")
+    return Summary(
+        data["entityName"] + " annual financial facts",
+        (f"SEC EDGAR CIK {record.key}", *fields),
+        tuple(f"{n} ({len(tags)} concepts)" for n, tags in data["facts"].items()),
+    )

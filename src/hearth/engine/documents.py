@@ -12,6 +12,7 @@ from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
+from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
@@ -98,7 +99,7 @@ def from_snapshot(
     nodes = tuple(walk(snapshot.root))
     visible = " ".join(n.text for n in nodes if n.rect is not None)
     markers = " ".join(" ".join(n.attrs.values()) for n in nodes)
-    result = distill(snapshot, options.mode)
+    result = distill(snapshot, options.mode, include_images=options.include_images)
     readable = readable_text(result.tree.root)
     read = content_units(readable)
     prompt = visitor_check_prompt(snapshot, visible)
@@ -126,9 +127,11 @@ def from_snapshot(
         )
     markdown = to_markdown(result.tree, options)
     words = read if verdict.status == "ok" else 0
+    missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
         dict.fromkeys(
-            result.warnings
+            ((INCOMPLETE + missing,) if missing else ())
+            + result.warnings
             + verdict.warnings
             + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
         )

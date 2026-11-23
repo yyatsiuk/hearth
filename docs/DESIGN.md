@@ -967,6 +967,9 @@ default after the November 20 comparison met its rule on both halves
 ([study](evals/browser-recovery-2026-11-20.md)). `--no-browser-recovery`, MCP
 `browser_recovery=false` and `[browser_recovery] enabled = false` turn it off. A thin
 result or a page-number index retains the original wall.
+If the retry itself raises an error, including an unavailable egress route, the public
+reader's verdict stands with a `browser_recovery_failed` warning. That read ends recovery
+there. The retry still enforces admission and egress checks on every request.
 A stable HTTP 403 interstitial still showing after 31 active seconds ends an optional retry
 on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
@@ -990,7 +993,20 @@ default. `hearth recovery reset` removes idle kept profiles; active readers are 
 ### Explicit connected browser
 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
-HTML reader outside the public fetch ladder. MCP requires `connected_browser.allow_mcp`
+HTML reader outside the public fetch ladder. With `[connected_any_site] enabled = true`,
+`hearth browser install` stages required HTTP(S) host permissions. The daemon advertises the
+mode on its native session and the worker confirms broad Chrome host access. Both must agree
+before a read can use that access. Per-site journals survive mode changes. A domain/label
+registry, operator exceptions, machine policy and any literal path limits govern each
+document navigation and capture. A public login wall or subscription preview can trigger one
+read of the requested page before public recovery. So can a visitor check a person can pass
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. An HTTP/2
+stream the site ended and a page returned as a loading shell are sent the same way (the
+router offers a network failure of the ladder to the same hook before raising it). The signed-in result stays out of the
+cache. A single SQLite transaction reserves each automatic attempt under the origin and
+total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
+
+In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
 one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
 or discovers a single standard Chrome data directory. With several candidates it asks
@@ -1003,7 +1019,8 @@ checkbox or the separate install-wide `[connected_startup] enabled` setting conn
 profile start and extension reload. Both default to false. A one-shot settings request
 uses the native launcher bound to the installation home. With an opt-in and no daemon,
 one native process waits for the socket or port closure, checking at most 15 seconds
-apart. Once the socket exists, at most five attempts open the startup session. Connections expire after
+apart. With keepalive off, at most five attempts open the startup session once the socket
+exists. By default connections expire after
 `connected_session.idle_minutes` (15 by default) without an explicit connected read.
 A live profile can resume after daemon or native-port loss with the same deadline. The
 daemon stores an install-scoped digest of the resume token and the last explicit activity
@@ -1025,6 +1042,18 @@ An interrupted read fails and its tab closes. The extension creates
 and closes one inactive owned tab, navigates with
 that profile's existing session, and sends a bounded DOM snapshot through the shared
 extractor. Cookies never leave Chrome; captures/results bypass the page cache.
+
+With `[connected_keepalive] enabled = true`, a profile opted in at startup has no idle
+deadline. The daemon advertises support in its existing session reply. Only then does the
+worker send its profile preference. The daemon checks both opt-ins on native polls and
+again when admitting a keepalive connection. A lost native port can reclaim its slot with
+its previous lease. A disconnected worker can discover a later config change through a
+Chrome alarm. Failed checks back off from 3 to 6 to 12 minutes. If opted in while the
+daemon is stopped, one native host waits for its socket. The popup records Disconnect in
+profile-local storage so worker suspension and extension reload preserve it. Connect or
+Chrome startup releases the pause. A daemon without the keepalive endpoint refuses the
+automatic connection. The operator diagnostics use the registered Chrome process lock,
+the last extension report and the previous staged version. They never inspect page data.
 
 Each document navigation requires both a current extension grant and host admission.
 Deny rules, connected-browser vetoes, pacing and cooldowns apply; route-pinned hosts
@@ -1233,6 +1262,10 @@ relay yet, and a pin must never fall back to direct.
   read. Where Chrome does quit with the operation, the teardown adds to the wall time but
   is excluded from a page's `diagnostics.total_ms`; bulk jobs share the final teardown.
   Lease release and context cleanup finish even if cancellation repeats during shutdown.
+  A context can abort the Chrome instance that created it if that context cannot be
+  closed. Cleanup from an old instance has no authority over its replacement. This
+  prevents two timed-out reads in a batch from successively stopping the initial
+  browser and the browser that a retry has acquired.
   The daemon can reuse the Playwright driver; the browser and its profile are closed.
   Orphaned instances from a dead daemon are reaped at start (parent PID 1 and our
   profile prefix).
@@ -1551,6 +1584,12 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - A visible main region containing only navigation, breadcrumbs or punctuation stays
   pending within that cap. Readable headings and Unicode prose keep the short static
   path. This prevents a stable SPA shell from being captured before its article arrives.
+- A visible in-progress result message, main-content skeleton, or explicitly named
+  empty live list, price or time slot keeps sampling within the same window. An explicit
+  empty result can finish normally. The captured DOM determines a short `incomplete:`
+  warning that names the missing content in the reply header. Partial text remains
+  available. Incomplete reads are kept out of the page cache and are ineligible as
+  reference reads for HTTP first.
 - A spinner with no role, label or text keeps a page pending within the 8 s cap too: a
   displayed element of at most 160×160 px that animates without end (`document.
   getAnimations()`, iterations infinite), outside page chrome and dialogs, while the main
@@ -1725,6 +1764,12 @@ skips steps 3 to 7.
    cases. Swagger's model names are bare labels too and are not read.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
+   A ticket link's displayed time and a dated hours tab's time or closure are content.
+   Explicit split-price parts and accessible amounts that agree with the visible digits
+   keep their decimal point. A graphical star rating can use the control's rating label.
+   Repeated cards with independent title links and price, rating, address or time evidence
+   are grouped as separate Markdown items in document order. Each item keeps the facts
+   from its own DOM subtree and any explicit sponsorship label.
 3. Score each block for boilerplate from independent signals and remove blocks over the
    threshold: landmark tags and ARIA roles (nav, banner, contentinfo, complementary,
    dialog, menu); `position: fixed|sticky`; geometry (narrow side columns, top bars,
@@ -2270,6 +2315,15 @@ the product document already served to the ordinary reader.
 | PyPI projects (`pypi.org/project/<name>/`, and the JSON API's own `pypi.org/pypi/<name>/json`) | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
+| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
+
+Official readers take over the main view of a matching record. A missing API record,
+including HTTP 404/410, leaves the ordinary page eligible. Full-page reads, screenshots,
+specialized views and unrecognized filters keep their ordinary behavior. A 429 starts
+the shared endpoint cooldown. If the original page is on that same host, the reader
+returns the refusal immediately. An anonymous SEC or NWS authorization refusal identifies
+the optional file setting `[official_sources] contact`. Forecasts are cached for at most
+five minutes and active alerts for at most thirty seconds.
 
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
 with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page
@@ -2606,16 +2660,29 @@ Headings inside code fences are not sections (a fence closes only on a run of th
 character at least as long, as in CommonMark); link and bold syntax is removed from titles.
 Sizes are characters / 4. Video transcripts outline by chapter.
 
-**Passages for a question.** The client shows a page that fits whole. On longer pages it
-ranks passages by words and quoted phrases in their bodies, including parts of identifiers.
+**Passages for a question.** The client first checks whether the question identifies a
+table row. It compares the query to the row label, column labels and local section or
+caption. A form number or other row identifier takes precedence over incidental mentions
+in the other cells. A selected row carries the original headers, including subordinate
+header lines, and adjacent continuation rows with empty labels. If the question names an
+unambiguous age or duration column, the reader can keep that column with its row labels.
+A specific train number can likewise narrow a wide timetable. A PDF form label and
+adjacent price lines can be selected together, with the PDF's page marker and fee labels
+where present. The same pass handles price-before-title listing cards and recurring
+field-and-value records.
+
+When the structured selection has no confident match or exceeds the budget, the client
+uses passage ranking. It shows a page that fits whole. On longer pages it ranks passages
+by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
 blocks gives no credit. A body match at the start can receive twice its lexical score for
 selection. The multiplier falls to 1.05 at 3,000 characters. A passage cannot use this
 bonus to pass a higher intrinsic score covering at least 25% more weighted query evidence.
 
-Short related blocks compete together. Introductions stay with examples, fences and tables
-stay intact, and a short connecting sentence can join two matches. The next passage earns
+Short related blocks compete together. Introductions stay with examples, fences and
+unfocused tables stay intact, and a short connecting sentence can join two matches.
+The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
 over another mention in one already shown. The floor for weak repeats uses the original
 lexical scores. After direct matches have had their turn, a prose match can use spare
@@ -3146,6 +3213,11 @@ every source speaks through its passages. Every listing can supply an engine sni
 including listings below the page limit. Source numbers follow the listings as shown, so a
 failure in the reading receipt refers to the same number as a quotation.
 
+With one supplied URL, evidence uses the same compact structured selection as query
+scrape when the row and its context fit the whole-reply limit. In multi-source evidence,
+an exact identifier or multi-word row label raises that row's priority. Each source's
+passages and snippets still compete for room.
+
 The shared passage selector builds candidates in each page. Evidence weights each distinct
 question term by how few matching blocks across the result set contain it. A year, number
 or edition can distinguish the requested row in a list of similar entries. The source title
@@ -3164,6 +3236,15 @@ a few more connectives) is offered with the paragraph before it in the same sect
 room for both it is shown alone (Small replies, below).
 When a long sentence splits at a word boundary, its preceding piece can supply the actor
 for the selected action. Both pieces must come from the same paragraph.
+
+Focused scrape and evidence can quote a paragraph from an oversized, unlabelled fenced
+transcript. The paragraph stays fenced and keeps its heading. This recovered a sentence
+from the archival viewer of an 1898 state entomologist report. Focused scrape tries the
+transcript paragraphs when the matching original blocks cannot fit. A full-date request
+can match a Spanish day–month–year date, as on the Segovia municipal page. Focused scrape
+can match the regular plural of a term in an unquoted phrase when that page has the plural
+phrase but lacks the singular term. The table and form selector still gets the first
+opportunity to return an exact requested row.
 
 When several of the first five results describe a topic feed, dictionary lookup or
 crossword index, their titles can repeat the question almost verbatim. Their passages
