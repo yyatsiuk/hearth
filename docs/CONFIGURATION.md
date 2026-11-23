@@ -188,6 +188,7 @@ log_backups = 3
 
 # Optional email address to include in the User-Agent sent to SEC and NWS endpoints.
 # With the setting absent, both receive just hearth/<version>. Only this file supplies it.
+# The same contact applies when a public search form resolves to one of these endpoints.
 [official_sources]
 # contact = "reader@example.org"
 
@@ -260,6 +261,11 @@ starts, so a change applies to sessions started afterwards. The section is outsi
 fingerprint and new; a process started before it ignores it.
 
 ## Output files
+
+The text reply's content budget comes from `[output] default_max_chars` unless
+the call supplies its own limit. Titles and other header fields have separate
+display caps. Large JSON and XML previews use the content budget for the shape
+or requested fields. Raw paging and saved files retain access to the source.
 
 `scrape` and `outline` return at most `default_max_chars` characters per call. A truncated
 result says so at the top and bottom and gives the next `offset`. Follow the returned

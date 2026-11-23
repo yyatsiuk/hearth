@@ -58,6 +58,10 @@ _VERIFICATION_TEXT = re.compile(
     r"\bhuman(?:ity)?\b|captcha|security\s+(?:check|verification)"
     r"|(?:checking|verifying)\s+your\s+browser"
 )
+_HUMAN_TITLE = re.compile(
+    r"(?:let(?:'|\u2019)?s )?(?:confirm|verify)(?: that)? you(?:'re|\u2019re| are)"
+    r" (?:a )?human[.!]?"
+)
 # A browser check that redirects when finished (NCBI Bookshelf). Match the notice
 # itself, including the optional destination, rather than a mention in a help article.
 _BROWSER_CHECK = re.compile(
@@ -264,10 +268,15 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         _TITLE_PARTS.split(heading.strip())[0] == "security measure"
         and "please verify yourself" in text
     )
+    # A check page whose title is the request itself ("Let's confirm you are human"); a
+    # traffic-statistics site served it to the public reader as a 29-word 200 page that was
+    # returned as content, while a person's browser got the page (2026-11-23).
+    human_title = _HUMAN_TITLE.fullmatch(_TITLE_PARTS.split(heading.strip())[0]) is not None
     if short and (
         (button_prompt and http_status in {200, 403})
         or "prove your humanity" in text
         or verify_yourself
+        or (human_title and units < 80)
         or (security_heading and "verify you are human" in text)
         or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
         or standalone_verification(heading, text, rendered=rendered)

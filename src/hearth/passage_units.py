@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from hearth.passage_blocks import Block, is_list_item
+from hearth.passage_facts import bindings
 
 # Some extractors emit the filename and line-number gutter as paragraphs before the code.
 _GUTTER = re.compile(r"(?:\d+|[\w.-]+\.\w+)")
@@ -78,13 +79,20 @@ def _example(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
 
 
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
+    facts = bindings(page)
     i = 0
     while i < len(page):
+        if indices := facts.get(i):
+            yield Unit(indices)
+            i = indices[-1] + 1
+            continue
         if i + 1 == len(page) or page[i].path != page[i + 1].path:
             yield Unit((i,))
             i += 1
             continue
         unit = _example(page, i, limit)
+        if unit and any(j in facts for j in unit.indices[1:]):
+            unit = None
         if unit is None:
             end = i + 1
             if _line_kind(page[i]) == "statement":

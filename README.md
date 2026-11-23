@@ -226,6 +226,10 @@ hearth doctor
 [docs/USAGE.md](docs/USAGE.md) has every command with examples. `hearth --help` and
 `hearth <command> --help` list every option.
 
+`scrape --query` keeps numeric labels with their values and can select JSON or XML
+fields by path, name, value, pattern or date. Large data replies open with their
+shape. Use `--offset 0` for raw paging or `-o` for the full document.
+
 ## How well it works
 
 Every number below has a date, and the commands and files to reproduce it are in this
@@ -435,8 +439,9 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
 - `[egress.*]` and `[routing]` send bulk crawls through a fixed proxy.
 - `[adapters.reddit]` holds the app credentials Reddit threads need.
 - Public forecasts, alerts, drug labels, recalls, studies, filings, statistical series
-  and Federal Register documents have keyless readers. Use the ordinary record URL with
-  `scrape` or `evidence`. For SEC and NWS requests you can supply your email in
+  and Federal Register documents have keyless readers. Give `scrape` or `evidence` the
+  record page, a supported publisher search form, or its native API address.
+  For SEC and NWS requests you can supply your email in
   `[official_sources] contact` in the config file. [Supported pages and fields](src/hearth/engine/adapters/README.md#official-public-records)
 
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the full reference: every setting, output

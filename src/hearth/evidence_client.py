@@ -19,6 +19,7 @@ from hearth.daemon.schemas import (
     SearchRequest,
 )
 from hearth.evidence import render
+from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.result_copies import collapse
 
@@ -60,7 +61,7 @@ async def search_and_read(
         if exc.status != 404:
             raise
         # A daemon from before `/v1/evidence`.
-        response = await client.search(request)
+        response = with_companion(await client.search(request), request.options)
         return await read_results(
             client, request, response, pages=pages, wait_s=wait_s, enough=enough(request)
         )

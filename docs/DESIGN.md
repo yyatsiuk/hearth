@@ -2614,7 +2614,7 @@ when it sends a request.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. An Alaska calendar lookup compares dates from one grid. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -2712,8 +2712,12 @@ label and adjacent price lines can be selected together, with the PDF's page mar
 and fee labels where present.
 
 The same pass keeps prices with their listing items, quantities with their labelled
-fields, and a dated statistical summary with the requested figures. It fits matched
-rows before adding their neighbors and counts omitted rows or items next to the
+fields, and a dated statistical summary with the requested figures. Short definition
+labels and their measures, ranges and units compete as one passage. Recurring plan
+cards can return each name with its displayed price and billing period. Figure
+captions can carry the adjacent diagram text, and a chart that labels multiple
+requested percentages can take precedence over a table with weaker matches.
+It fits matched rows before adding their neighbors and counts omitted rows or items next to the
 `save_to` instruction. For a large table selected by its heading, the reply can retain
 link labels without their destinations unless the question asks for links, then fit
 whole rows in source order.
@@ -2742,6 +2746,22 @@ enclosing the entire outline, and points to `save_to`. Later pages in the reply 
 earlier URL for repeated passages. With no match the reply labels the page start. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
+
+**Structured reads.** For JSON and XML, `query` matches field names and values.
+A quoted value can identify a record. A glob such as `17.*-bookworm` matches a
+string field. The reply shows selected fields with zero-based source paths, and
+arrays report how many items are shown out of those received. Nested arrays keep
+their own counts and remain attached to their parent record. A relative date
+window uses the document's fetch time. When a collection has comparable dates,
+`newest` selects one record by default, or the requested count, and the reply
+names the date field used. Selected records appear in source order. XML uses
+element paths with repeated sibling elements shown as arrays. Without a question,
+a large typed document shows its shape and samples. `offset=0` starts raw paging
+and `save_to` writes the full document. Malformed data keeps its text rendering.
+
+The text reply bounds the document title, search result descriptions, and other
+header lines separately from the content budget. A shortened field ends in
+`(truncated)`. File output and raw CLI JSON retain the full metadata.
 
 Measured 2026-11-18 on pairs the selector was not developed on: a query, a stored page
 longer than the budget, and the text a search engine quoted from that page for that query
@@ -3284,6 +3304,15 @@ the same way, their given order stands in for the search rank, and no snippets e
 every source speaks through its passages. Every listing can supply an engine snippet,
 including listings below the page limit. Source numbers follow the listings as shown, so a
 failure in the reading receipt refers to the same number as a quotation.
+
+When a listing identifies a publisher record, evidence can read a distinct address for the
+same subject in the second slot. An EDGAR filing document identifies an exact accession.
+If several issuers appear, a single issuer landing page must agree with the filing's CIK.
+A single NHTSA vehicle overview identifies its model-year recall lookup. Both preserve the
+first listing and the source limit. A site restriction also applies to the new address.
+Language, category and time filters keep the engine's original list. Explicit URL lists
+keep the caller's selections. The [official reader reference](../src/hearth/engine/adapters/README.md#search-pages-and-data-addresses)
+lists the supported record, form and native API addresses.
 
 With one supplied URL, evidence uses the same compact structured selection as query
 scrape when the row and its context fit the whole-reply limit. In multi-source evidence,

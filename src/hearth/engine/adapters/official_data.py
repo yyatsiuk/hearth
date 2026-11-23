@@ -94,21 +94,38 @@ def product(record: Record, body: bytes) -> Summary:
     rows = json.loads(body)
     if not isinstance(rows, list):
         raise ValueError("Invalid recall records")
-    row = next(
-        (r for r in rows if r["URL"].rstrip("/").casefold() == record.key.rstrip("/").casefold()),
-        None,
-    )
+    if record.kind == "product_number":
+        rows = [r for r in rows if r["RecallNumber"] == record.key]
+        if len(rows) != 1:
+            raise ValueError("No unique CPSC recall number")
+        row = rows[0]
+    else:
+        row = next(
+            (
+                r
+                for r in rows
+                if r["URL"].rstrip("/").casefold() == record.key.rstrip("/").casefold()
+            ),
+            None,
+        )
     if not row:
         raise ValueError("No exact CPSC recall URL")
     fields = [
         f"CPSC recall {row['RecallNumber']} · recall date {row['RecallDate'][:10]} "
         f"· last published {row['LastPublishDate'][:10]}"
     ]
+    options = ", ".join(
+        item["Option"] for item in row.get("RemedyOptions", []) if item.get("Option")
+    )
+    if description := row.get("Description"):
+        fields.append(excerpt(description, 800))
     for group in ("Products", "Hazards", "Injuries", "Remedies"):
         for item in row[group][:4]:
             fields.append(f"{group}: {excerpt(item['Name'], 680)}")
             if units := item.get("NumberOfUnits"):
-                fields.append("Units: " + excerpt(units, 150))
+                fields.append(
+                    "Units: " + excerpt(units, 150) + (f" · Remedy: {options}" if options else "")
+                )
     return Summary(
         row["Title"], tuple(fields), tuple(k for k, v in row.items() if v and isinstance(v, list))
     )
@@ -119,7 +136,21 @@ def forecast(record: Record, body: bytes) -> Summary:
     periods = p["periods"]
     if not periods:
         raise ValueError("No forecast periods")
-    fields = [f"National Weather Service · point {record.key} · forecast issued {p['updateTime']}"]
+    if record.kind == "zone":
+        if p["zone"] != record.endpoint.removesuffix("/forecast"):
+            raise ValueError("Forecast zone differs from the requested zone")
+        return Summary(
+            f"NWS zone forecast · {record.key}",
+            (
+                f"National Weather Service · forecast updated {p['updated']}",
+                *(f"**{v['name']}**: {excerpt(v['detailedForecast'], 450)}" for v in periods[:14]),
+            ),
+            tuple(v["name"] for v in periods[:14]),
+        )
+    place = "grid" if record.kind == "grid" else "point"
+    fields = [
+        f"National Weather Service · {place} {record.key} · forecast issued {p['updateTime']}"
+    ]
     for period in periods[:14]:
         fields.append(
             f"**{period['name']}** ({period['startTime']}): "
@@ -198,11 +229,14 @@ def bls(record: Record, body: bytes) -> Summary:
     )
 
 
-def register(record: Record, body: bytes) -> Summary:
+def register(record: Record, body: bytes, url: str = "") -> Summary:
     d = obj(body)
     if d["document_number"] != record.key:
         raise ValueError("Mismatched Federal Register document")
     date = d["publication_date"]
+    path = urlsplit(url).path
+    if path.startswith("/documents/") and path.split("/")[2:5] != date.split("-"):
+        raise ValueError("Federal Register issue date does not match the page")
     if urlsplit(d["html_url"]).path.split("/")[2:5] != date.split("-"):
         raise ValueError("Invalid Federal Register publication date")
     fields = [

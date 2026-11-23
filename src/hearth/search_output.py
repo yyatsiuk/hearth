@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from hearth.document_output import _delimiters, _line, aggregate_document
+from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
@@ -39,10 +39,10 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
         details.append(_page_read(result.page))
     return "\n".join(
         (
-            f"{index}. {_line(result.title)}",
-            f"   {_line(result.url)}",
-            f"   {_line(result.snippet)}",
-            "   " + " · ".join(details),
+            f"{index}. {_bounded(_line(result.title), 320)}",
+            f"   {_bounded(_line(result.url))}",
+            f"   {_bounded(_line(result.snippet), 600)}",
+            "   " + _bounded(" · ".join(details)),
         )
     )
 
@@ -51,8 +51,10 @@ def _header(response: SearchResponse, bounded: bool) -> str:
     lines: list[str] = []
     if response.degraded:
         lines.append("WARNING: search is degraded; at least half the requested engines failed.")
-    lines.extend(f"Warning: {_line(w)}" for w in response.warnings)
-    lines.append(f"Search: {_line(response.query)}" + (" (cached)" if response.cached else ""))
+    lines.extend(_bounded(f"Warning: {_line(w)}") for w in response.warnings)
+    lines.append(
+        f"Search: {_bounded(_line(response.query), 320)}" + (" (cached)" if response.cached else "")
+    )
     if not response.results:
         lines.append("Zero results.")
     header = "\n".join(lines)
@@ -104,9 +106,9 @@ def _render(response: SearchResponse, limit: int, seen: History, budget: int | N
     header = _header(response, budget is not None)
     opening, closing = _delimiters("search results")
     health = "; ".join(_line(e.name) + _health(e) for e in response.engines)
-    health = "Engine health: " + (health or "unknown; no engine inventory available")
-    if budget is not None and len(health) > 1000:
-        health = health[:980] + "… (health truncated)"
+    health = _bounded(
+        "Engine health: " + (health or "unknown; no engine inventory available"), 1000
+    )
     room = budget - sum(map(len, (header, opening, closing, health))) - 3 if budget else None
     return "\n".join((header, opening, *_body(response, limit, seen, room), closing, health))
 
