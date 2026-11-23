@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
 
+from hearth.availability.ready import wait_for_results
+from hearth.availability.responses import OfferResponses
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
@@ -787,7 +789,13 @@ class Engine:
                 used = await self.passes.apply(page.context, url)
             else:
                 used = ()
-            result = await self._read_page(page, reader, url, options, deadline)
+            offers = OfferResponses.observe(reader.session, url) if not used else None
+            result = await self._read_page(page, reader, url, options, deadline, public=not used)
+            if offers and result.snapshot:
+                document = await offers.enrich(
+                    result.document, result.snapshot, request_deadline(deadline)
+                )
+                result = replace(result, document=document)
             if (
                 prefetched
                 and reader.rendered_prefetch
@@ -809,7 +817,14 @@ class Engine:
             return result
 
     async def _read_page(
-        self, page: Page, reader: BrowserFetch, url: str, options: ScrapeOptions, deadline: float
+        self,
+        page: Page,
+        reader: BrowserFetch,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        *,
+        public: bool,
     ) -> ScrapeResult:
         budget = current_budget.get()
         navigation_start = budget.active_s if budget else time.monotonic()
@@ -827,8 +842,9 @@ class Engine:
             if reader.raw is None:
                 raise
         reader.navigation_done()
-        navigation_end = budget.active_s if budget else time.monotonic()
-        navigation_ms = int((navigation_end - navigation_start) * 1000)
+        navigation_ms = int(
+            ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
+        )
         if isinstance(response, PendingCheck):
             return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
         if reader.raw:
@@ -853,6 +869,7 @@ class Engine:
                     mode=options.mode,
                     glance=glancing.get(),
                 )
+                await wait_for_results(page, url, request_deadline(deadline), public=public)
                 snapshot_start = time.monotonic()
                 remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
                 diagrams = await svg_labels(page, page.url, remaining_ms / 4)
@@ -883,7 +900,11 @@ class Engine:
             )
         extraction_start = time.monotonic()
         document = await asyncio.to_thread(
-            from_snapshot, snapshot, options, settled.elapsed_ms - settled.scroll_ms
+            from_snapshot,
+            snapshot,
+            options,
+            settled.elapsed_ms - settled.scroll_ms,
+            public_travel=public,
         )
         extraction_ms = int((time.monotonic() - extraction_start) * 1000)
         document = document.model_copy(

@@ -2600,7 +2600,7 @@ when it sends a request.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Header (URL, title, the URL read instead for an open or archived copy, status, tier, words, age, warnings) then Markdown, with passages for the optional question in `query`; `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind="flight"\|"hotel"`, `destination`, ISO `start`, optional `end`, `origin`, `adults=1`, `compare=false` | Up to five dated, source-labelled USD offers. Reads a fresh public results URL. One-way compare also reads Google Flights. Flight takes two airport codes and one adult. Hotel takes a city, checkout and one or two adults in one room. Full tool set only. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. An Alaska calendar lookup compares dates from one grid. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
@@ -2760,37 +2760,51 @@ the first pages, with the path of the full `index.md`.
 
 ### Availability lookups
 
-The new full-set tool adds 731 characters to the serialized tool listing (name, description and
-input schema, omitting null fields). The CLI and full MCP set build dated URLs and call the existing daemon scrape
-endpoint. KAYAK supplied complete outward and return flight cards. Booking.com supplied
-room links that repeated the dates, occupancy and room count next to the price. Both
-readings fit a compact list. Requiring the agent to extract a price from a search snippet
-or a city guide gave wrong dates in the public panel. Google Hotels ignored plain check-in
-and check-out parameters. Its encoded calendar restored the requested dates but the cards
-omitted the room and stay total. [Lookup panel and results](evals/availability-2026-11-20.md)
+The CLI and full MCP set take one public read per lookup. One-way flight comparison can take
+a second read. Each uses the existing scrape endpoint, fresh public mode and no paid fallback.
+A result can qualify only if the final URL and a page link retain the requested search. The
+client checks each card before sorting and limiting the list. Delimiters mark source text as
+untrusted. Counts refer to eligible cards the reader saw.
 
-For KAYAK and Booking.com the final search and a link on the page must
-retain the requested parameters, including USD. The client checks the title and each offer.
-A flight needs the requested airport pair in order, local times, carrier, and one linked
-fare immediately after all legs. A room needs the selected hotel filter, a dated property link, room type, guest
-and night counts, and the current price in the same card. Members-only room rates are
-omitted. Hotel prices come from the whole stay. A nightly average is calculated and
-labelled. Tax inclusion comes from the individual offer. The reply includes the read time,
-the number of readable offers and the source URL. A refusal carries the ordinary reader's
-next step. The client discards archived, substituted and cached documents.
+KAYAK’s completed public flight response resolves a card’s price link to the specific
+booking option. Its passenger, dated segments and prices must agree with the visible card.
+The client retains the source duration, stops and layover airports per leg. Markdown with
+a dated details link can supply independently verified fares. An opaque redirect alone
+cannot establish the itinerary. One-way Google comparison matches date, airports, carrier,
+times, stops and price, and identifies the cheapest omitted fare. An outbound selection
+screen cannot establish a paired return price.
 
-For a one-way flight the caller can require two-source agreement. A public Google Flights
-share URL encodes the same date, party and airports. A readable Google card must retain
-the exact travel date, airports, local times, carrier, stops and price. The comparison
-omits different amounts and ambiguous codeshare labels. Two Google return searches showed the
-departure-choice stage and two returned an empty search screen. None established a paired return itinerary.
+For airport car rentals the source response contains the pickup and return hours, result
+ID, agency, desks and seller-specific vehicle quotes. The selected seller and whole-rental
+USD total must match the same visible card. When the total is followed by a daily rate,
+both amounts must match the same seller. Seat count and SUV class are checked locally.
+KAYAK can discard its SUV URL filter. Availability gives KAYAK up to 70 seconds, reserving
+time for capture within that deadline. A remaining result-list progress indicator withholds
+all quotes. A completed list can coexist with a loading price-tracking widget.
 
-The page types measured here expose the priced association in rendered cards. The
-existing product reader can use JSON-LD for a single shop item. The public scrape contract
-has no typed airline or lodging state, and this implementation adds no fields to it. A
-supplier-specific adapter would need a dated offer, currency, price basis, fees and party
-identity before it could replace the public read. There is no form interaction, booking
-or payment operation. See [dated lookup examples](USAGE.md#travel-availability).
+Booking.com’s public Apollo search state supplies room amounts, cancellation deadlines and
+individually classified charges. A property path, block ID, room label and current displayed
+amount tie these fields to a rendered card. Its heading and availability button must also
+agree on dates and occupancy. The card’s location, guest review score and distance can survive
+in the DOM when the Markdown omits them. Rendered Markdown remains the fallback for a
+dated, located offer. The total, average, price sort and cap include explicitly priced extra
+charges. Amounts already in the displayed quote are counted once. Named properties match exactly, including a possible city suffix. A named search omits the generic hotel category and can
+report explicit unavailability only from that property’s own dated card.
+
+Airbnb’s rendered ListItem microdata identifies the listing. Its visible card supplies
+the property type, location and stay total. A dated room link confirms the party. Alaska’s
+loaded calendar grid supplies a labelled day and price per cell. Its month-navigation links
+repeat the route, date and party. The minimum is returned only for a fully priced interval.
+
+For Eurostar between London and Paris, the public reader observes the page’s own completed
+journey response. Each direct leg must contain one adult product whose price agrees with the
+adult and total fare. Its train, date, times, travel class and GBP price must match an enabled
+fare button. The page can have a timetable in Markdown while the prices appear only on
+those buttons. This read sends no additional request.
+
+Travel projections are bounded fields in existing Document metadata. Only the ordinary public
+rendered reader creates them. No daemon, configuration or health schema changes are needed.
+[Usage](USAGE.md#travel-availability) · [Public panel](evals/availability-2026-11-23.md)
 
 ### CLI
 
