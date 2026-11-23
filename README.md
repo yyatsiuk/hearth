@@ -180,7 +180,7 @@ delimiters that mark it as untrusted.
 
 | Tool | What it does |
 |---|---|
-| `scrape` | Reads one URL as Markdown. `query` returns the passages that match a question, `section` one section, `offset` the next part of a long read; `save_to` writes the whole document to a file; `screenshots` saves the page top and its figures as PNG files. |
+| `scrape` | Reads one URL as Markdown. `query` returns matching passages or table rows with their headers, `section` one section, `offset` the next part of a long read. `save_to` writes the whole document to a file. `screenshots` saves the page top and its figures as PNG files. |
 | `availability` | Reads dated KAYAK flight fares or Booking.com room offers for a city. Shows up to five offers with source and read time. One-way flights can require price agreement with Google Flights. |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. |
