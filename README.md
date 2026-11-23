@@ -88,6 +88,7 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
   After a detected bot check hearth has already retried once in its recovery browser,
   which can add up to about 40 seconds before a blocked reply; `--no-browser-recovery`
   or `[browser_recovery] enabled = false` turns that retry off.
+  A `browser_recovery_failed` warning means the public reader's block still stands.
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper; the note gives the capture
   date for an archive. Archived product prices and availability carry that date. When
@@ -162,6 +163,7 @@ writing the answer stay with the agent.
 | Input | What the agent gets |
 |---|---|
 | Web pages | Rendered in real Google Chrome, hidden in the background (it never takes focus), then cut down to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. A site whose pages read the same without a browser is read over plain HTTP. |
+| Scripted pages and result lists | The reader waits within its page budget for visible loading placeholders and empty named slots. An incomplete read names the missing content in the reply header. Recognized result cards keep their own name, price, rating, details and link in one Markdown item. |
 | Product pages | The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
 | PDFs, text, JSON, XML | Read directly, without a browser. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
 | Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
@@ -369,8 +371,8 @@ and your profile connected, an ordinary scrape can then read the page once more 
 your own Chrome. That read
 comes right after the public read, before browser recovery, an archived copy or paid
 recovery, loads the page as you, and opens one background tab. Real shop pages can hold
-the tab for seconds. If Hearth restarts, a connected profile resumes within its existing
-idle limit. A listed shop without a path rule stays
+the tab for seconds. By default a connected profile resumes after a Hearth restart
+until its idle deadline. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
@@ -383,7 +385,8 @@ location where available. Public stock-bearing reads have a 60-second cache ceil
 Run
 `hearth browser install`, load the extension in your profile and choose **Allow** beside
 one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
-or click **Connect** for a session. For a pre-self-update extension, restart Chrome once
+or click **Connect** for a session. With startup enabled, adding
+`[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 
 ## What hearth will not do

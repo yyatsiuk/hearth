@@ -21,7 +21,7 @@ from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
-from hearth.egress.errors import EgressUnavailable, reader_phase
+from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
 from hearth.engine import video
 from hearth.engine.ad_hosts import listed_hosts
@@ -34,7 +34,7 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
-from hearth.engine.browser_recovery.controller import BrowserRecovery
+from hearth.engine.browser_recovery.controller import BrowserRecovery, with_failed_recovery
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
@@ -46,6 +46,7 @@ from hearth.engine.fallback import FallbackProvider, FallbackRouter
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.navigation_check import PendingCheck, navigate
+from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
@@ -89,6 +90,8 @@ class ScrapeResult:
     note: SignedIn | None = None
     # The public result a connected reading answered in place of; cached as on main.
     replaced: Document | None = None
+    # An exceptional failure in the optional retry must leave the original verdict in place.
+    stop_recovery: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +234,8 @@ class Engine:
                 log.warning("Scrape failed: kind=%s", network_kind(message))
             trace = trace or RouteTrace(route, "")
             trace.record(route)
+            if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
+                return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
             error = self._error(url, message, elapsed_ms=elapsed_ms)
             return ScrapeResult(trace.stamp(error))
 
@@ -291,7 +296,7 @@ class Engine:
         else:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = reddit.explain_block(result.document)
-        if not refused_public_http(document):
+        if not result.stop_recovery and not refused_public_http(document):
             document = await self._fallback.recover(
                 document, options, budget.deadline, requested=requested_fallback
             )
@@ -310,6 +315,7 @@ class Engine:
             not options.screenshots
             and not partial
             and not remembered.cached
+            and not any(w.startswith(INCOMPLETE) for w in remembered.diagnostics.warnings)
             and remembered.tier != "connected_browser"
         ):
             await self.cache.put(
@@ -352,9 +358,9 @@ class Engine:
         # A public HTTP refusal ends the public reader's reads of the origin. An independent
         # copy can still answer.
         if not refused_public_http(result.document):
-            block = result.document.block
-            with reader_phase("browser_recovery", block.kind if block else None):
-                result = await self._recover_browser(result, options, deadline)
+            result = await self._recover_browser(result, options, deadline)
+            if result.stop_recovery:
+                return result
         copied = await self._recover(url, options, deadline, result)
         return result if copied is result else replace(copied, note=result.note)
 
@@ -414,7 +420,35 @@ class Engine:
     async def _recover_browser(
         self, result: ScrapeResult, options: ScrapeOptions, deadline: float
     ) -> ScrapeResult:
-        recovered = await self._recovery.recover(result.document, options, deadline)
+        document = result.document
+        original_block = document.block.kind if document.block else None
+        try:
+            with reader_phase("browser_recovery", original_block):
+                recovered = await self._recovery.recover(document, options, deadline)
+        except Exception as error:
+            egress = error if isinstance(error, EgressUnavailable) else None
+            details = egress.diagnostics if egress else {}
+            log.warning(
+                {
+                    "operation": "diagnostic",
+                    "event": "egress_unavailable" if egress else "browser_recovery_failed",
+                    "reader_phase": "browser_recovery",
+                    "host": urlsplit(document.url).hostname,
+                    "route": egress.route if egress else None,
+                    "cause": type(error).__name__,
+                    "original_block": original_block,
+                    "retained_original": True,
+                    **details,
+                }
+            )
+            preserved = with_failed_recovery(
+                document,
+                {
+                    "recovery_failure_phase": str(details.get("inspection_phase", "attempt")),
+                    "recovery_inspection_error_class": type(error).__name__,
+                },
+            )
+            return replace(result, document=preserved, stop_recovery=True)
         if recovered is None:
             return result
         if recovered.retained_original:
@@ -737,7 +771,7 @@ class Engine:
                 url,
                 budget=budget,
                 proxy=proxy,
-                abort=manager.abort,
+                abort=partial(manager.abort, page.context.browser),
                 prefetched=prefetched,
                 ad_hosts=ad_hosts,
             ) as reader,
@@ -783,8 +817,8 @@ class Engine:
             )
             response = await navigate(page, reader, url, options, timeout_ms)
         except Error as exc:
-            if reader.failure:
-                raise reader.failure from exc
+            if failure := reader.failure or reader.connection_refusal(exc):
+                raise failure from exc
             if reader.raw is None:
                 raise
         reader.navigation_done()
@@ -808,7 +842,8 @@ class Engine:
                 settled = await settle(
                     page,
                     self.settings.settle,
-                    deadline=request_deadline(deadline),
+                    # Leave time to capture the observed shell if it stays pending.
+                    deadline=max(time.monotonic(), request_deadline(deadline) - 0.5),
                     wait_for=options.wait_for,
                     mode=options.mode,
                     glance=glancing.get(),
@@ -933,6 +968,21 @@ class Engine:
         if not retry_on_block or not self.unlock_available:
             return document
         return with_unlock_hint(document, url)
+
+    @staticmethod
+    def _refused(url: str, error: OriginRefused, elapsed_ms: int = 0) -> Document:
+        return Document(
+            url=url,
+            final_url=url,
+            status="blocked",
+            fetched_at=datetime.now(UTC),
+            diagnostics=Diagnostics(total_ms=elapsed_ms),
+            block=BlockInfo(
+                kind=error.kind,
+                evidence=str(error),
+                suggestion="Try the original URL again later.",
+            ),
+        )
 
     @staticmethod
     def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:

@@ -4,11 +4,16 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal
 
-from hearth.engine.snapshot import Node
+from hearth.engine.snapshot import Node, text_content, walk
 
 _NUMBER = r"\d+(?:,\d{3})*(?:\.\d+)?"
 _MONEY = re.compile(rf"(?:([$€£¥]|[A-Z]{{3}})\s*({_NUMBER})|({_NUMBER})\s*([€£¥]|[A-Z]{{3}}))")
 _LABEL = re.compile(r"(?:sale|current) price|price", re.I)
+_PRICE_PART = re.compile(r"(?:^|[-_])price[-_](symbol|whole|fraction)$", re.I)
+_PRICE_MODULE = re.compile(r"product[-_]?detail[-_]?price", re.I)
+_LABELLED_AMOUNT = re.compile(
+    rf"current price(?:\s+now)?\s+([$£€]{_NUMBER})(?:,\s*was\s+([$£€]{_NUMBER}))?", re.I
+)
 _SKIP = {
     "a",
     "aside",
@@ -55,6 +60,69 @@ def different(left: Price, right: Price) -> bool:
     return left.number != right.number or (len(one) == len(two) == 3 and one != two)
 
 
+def split_price(node: Node) -> Price | None:
+    """Use explicitly marked currency, major and minor units from one displayed amount."""
+    if not (
+        node.rect is not None
+        and node.tag in {"span", "div"}
+        and re.search(r"(?:^|[-_\s])price(?:$|\s)", node.attrs.get("class", ""), re.I)
+    ):
+        return None
+    parts = {}
+    for child in _shown_text_elements(node):
+        for name in child.attrs.get("class", "").split():
+            if match := _PRICE_PART.search(name):
+                if match[1] in parts:
+                    return None
+                parts[match[1]] = text_content(child).strip()
+    whole, cents = parts.get("whole", "").rstrip(".,"), parts.get("fraction", "")
+    symbol = parts.get("symbol", "")
+    if not (re.fullmatch(r"\d{2}", cents) and symbol in {"$", "£"} and whole):
+        return None
+    inferred = money(f"{symbol}{whole}.{cents}")
+    if inferred is not None:
+        # When the page supplies the exact written amount, preserve its formatting.
+        for child in walk(node):
+            text = child.text if child.tag == "#text" else child.attrs.get("aria-label", "")
+            if (label := money(text)) and not different(inferred, label):
+                return label
+    return inferred
+
+
+def _module_price(node: Node) -> Price | None:
+    # A dedicated product price component can put a sale price immediately before a
+    # regular-price label (Target). A second unlabelled amount is ambiguous.
+    if not node.rect or not any(
+        _PRICE_MODULE.search(node.attrs.get(key, ""))
+        for key in ("data-module-type", "data-test", "data-testid")
+    ):
+        return None
+    displayed = " ".join(n.text.strip() for n in _shown_text(node))
+    if amount := money(displayed):
+        return amount
+    match = re.match(r"^([$£€¥]" + _NUMBER + r")\s+reg(?:ular)?\b", displayed, re.I)
+    return money(match[1]) if match else None
+
+
+def labelled_price(node: Node) -> str:
+    """Prefer the card's accessible amount when it agrees with its split visible digits."""
+    if not any(
+        node.attrs.get(key) in {"product-price", "current-price", "price"}
+        for key in ("data-automation-id", "data-testid", "data-test", "itemprop")
+    ):
+        return ""
+    parts = [n.text.strip() for n in _shown_text(node) if n.text.strip()]
+    witnesses = [(part, match) for part in parts if (match := _LABELLED_AMOUNT.fullmatch(part))]
+    if len(witnesses) != 1:
+        return ""
+    text, match = witnesses[0]
+    visible_parts = "".join(p for p in parts if p != text)
+    current, prior = match.groups()
+    if current.replace(".", "") not in visible_parts:
+        return ""
+    return f"{current} · Was {prior}" if prior else current
+
+
 def visible_price(root: Node, headings: tuple[Node, ...]) -> Price | None:
     """Only a labelled price beside the item, before recommendations or another heading."""
     targets = {id(n) for n in headings}
@@ -79,6 +147,8 @@ def visible_price(root: Node, headings: tuple[Node, ...]) -> Price | None:
         if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and node.rect:
             active, labelled = id(node) in targets, False
         if active:
+            if price := _module_price(node):
+                result.add(price)
             attrs = node.attrs
             price_tag = (
                 attrs.get("itemprop") == "price"
@@ -87,7 +157,7 @@ def visible_price(root: Node, headings: tuple[Node, ...]) -> Price | None:
             if price_tag and node.rect:
                 # WooCommerce splits the currency and amount across inline nodes.
                 shown = "".join(n.text for n in _shown_text(node))
-                if found := money(shown):
+                if found := split_price(node) or money(shown):
                     result.add(found)
             in_price |= price_tag
             if node.tag == "#text" and node.rect and (text := node.text.strip()):
@@ -98,8 +168,8 @@ def visible_price(root: Node, headings: tuple[Node, ...]) -> Price | None:
     return next(iter(result)) if len(result) == 1 else None
 
 
-def _shown_text(node: Node) -> list[Node]:
-    result = []
+def _shown_text_elements(node: Node) -> list[Node]:
+    result: list[Node] = []
     stack = [node]
     while stack:
         child = stack.pop()
@@ -110,7 +180,10 @@ def _shown_text(node: Node) -> list[Node]:
             or child.styles.get("opacity") == "0"
         ):
             continue
-        if child.tag == "#text":
-            result.append(child)
+        result.append(child)
         stack.extend(reversed(child.children))
     return result
+
+
+def _shown_text(node: Node) -> list[Node]:
+    return [child for child in _shown_text_elements(node) if child.tag == "#text"]

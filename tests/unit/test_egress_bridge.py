@@ -14,6 +14,7 @@ import pytest
 from pydantic import SecretStr
 
 from hearth.config import HostPolicy, PolicySettings, Settings
+from hearth.egress import tunnel
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.credentials import ProxyCredentials
 from hearth.egress.errors import EgressUnavailable
@@ -181,3 +182,25 @@ async def test_policy_change_cancels_inflight_upstream_setup(
         finally:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
+
+
+async def test_refused_direct_destination_does_not_poison_the_bridge(monkeypatch) -> None:
+    connect = tunnel._connect
+
+    async def refuse_one(route, target_ip, target_port):
+        if target_port == 1:
+            raise ConnectionRefusedError()
+        return await connect(route, target_ip, target_port)
+
+    monkeypatch.setattr(tunnel, "_connect", refuse_one)
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    url = "http://127.0.0.1:1/page"
+    async with (
+        origin() as (good, _),
+        ProxyBridge(gate) as bridge,
+        httpx.AsyncClient(proxy=proxy(bridge), trust_env=False) as client,
+    ):
+        assert (await client.get(url)).status_code == 502
+        bridge.check()
+        assert (failure := bridge.refusal(url)) and failure.kind == "connection_refused"
+        assert (await client.get(good)).text == "owned response"
