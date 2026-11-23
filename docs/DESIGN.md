@@ -993,7 +993,18 @@ default. `hearth recovery reset` removes idle kept profiles; active readers are 
 ### Explicit connected browser
 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
-HTML reader outside the public fetch ladder. MCP requires `connected_browser.allow_mcp`
+HTML reader outside the public fetch ladder. With `[connected_any_site] enabled = true`,
+`hearth browser install` stages required HTTP(S) host permissions. The daemon advertises the
+mode on its native session and the worker confirms broad Chrome host access. Both must agree
+before a read can use that access. Per-site journals survive mode changes. A domain/label
+registry, operator exceptions, machine policy and any literal path limits govern each
+document navigation and capture. A public login wall or subscription preview can trigger one
+read of the requested page before public recovery. So can a visitor check a person can pass
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. The signed-in result stays out of the
+cache. A single SQLite transaction reserves each automatic attempt under the origin and
+total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
+
+In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
 one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
 or discovers a single standard Chrome data directory. With several candidates it asks
@@ -2302,6 +2313,15 @@ the product document already served to the ordinary reader.
 | PyPI projects (`pypi.org/project/<name>/`, and the JSON API's own `pypi.org/pypi/<name>/json`) | JSON API `pypi.org/pypi/<name>/json` | Project description, latest version, links |
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
+| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
+
+Official readers take over the main view of a matching record. A missing API record,
+including HTTP 404/410, leaves the ordinary page eligible. Full-page reads, screenshots,
+specialized views and unrecognized filters keep their ordinary behavior. A 429 starts
+the shared endpoint cooldown. If the original page is on that same host, the reader
+returns the refusal immediately. An anonymous SEC or NWS authorization refusal identifies
+the optional file setting `[official_sources] contact`. Forecasts are cached for at most
+five minutes and active alerts for at most thirty seconds.
 
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
 with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page

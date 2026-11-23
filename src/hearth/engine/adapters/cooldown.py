@@ -9,11 +9,13 @@ the refusal per endpoint host lets later pages go straight to the page tiers.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
@@ -51,6 +53,23 @@ class EndpointCooldown:
         self._clock, self._wall = clock, wall
         self._cooling: dict[str, _Cooling] = {}
         self._timeouts: dict[str, int] = {}
+        self._alerts = asyncio.Lock()
+        self._next_alert_poll = 0.0
+
+    @asynccontextmanager
+    async def nws_alert_poll(self, deadline: float) -> AsyncIterator[bool]:
+        """NWS recommends 30 seconds between CAP polls, including different alert filters."""
+        if self._alerts.locked() or self._next_alert_poll >= deadline:
+            yield False
+            return
+        async with self._alerts:
+            if (wait := self._next_alert_poll - self._clock()) > 0:
+                await asyncio.sleep(wait)
+            try:
+                yield True
+            finally:
+                # Count from completion so admission delays cannot bunch dispatches together.
+                self._next_alert_poll = self._clock() + 30.0
 
     def remembered(self, host: str) -> RawResource | Exception | None:
         """The failure to repeat for ``host`` while it cools down, else None."""

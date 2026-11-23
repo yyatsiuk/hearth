@@ -188,3 +188,15 @@ async def test_doctor_and_status_report_kept_profile_without_fallback_sites(
     assert note and note.passed and not note.warning
     assert "Kept connected by [connected_keepalive]" in note.detail
     assert note.detail in render(state) and state["idle_expires_at"] is None
+
+
+def test_disconnected_any_site_status_names_the_selected_mode_and_remedy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "home"))
+    settings = Settings(connected_any_site={"enabled": True})
+    chrome = tmp_path / "fixture"
+    chrome.mkdir(mode=0o700)
+    install(paths(), chrome)
+    line = render(details(settings, ConnectedBrowser(PolicyGate(settings)).status()))
+    assert "Any-site mode is on. Chrome is not running" in line and "Start Chrome" in line

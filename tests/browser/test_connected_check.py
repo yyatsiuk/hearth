@@ -22,14 +22,16 @@ from urllib.parse import urlsplit
 
 import pytest
 from mcp.types import CallToolResult
+from tests.browser.test_connected_any_site import wait_broad
 from tests.browser.test_connected_read import browser_driver, cli_read, wait_connected
+from tests.support.connected_update import stop_fixture_daemon
 from tests.support.shop_page import FORM, PROMPT
 
 from hearth import mcp_server
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE
 from hearth.connected_browser.install import install
 from hearth.connected_browser.quota import CEILING
-from hearth.daemon.lifecycle import ensure_running, stop_daemon
+from hearth.daemon.lifecycle import ensure_running
 from hearth.daemon.paths import paths
 
 pytestmark = pytest.mark.browser
@@ -133,7 +135,49 @@ async def test_visitor_check_is_read_through_the_connected_browser(
                     if file.is_file():
                         assert b"weighted base" not in file.read_bytes(), file
         finally:
-            await stop_daemon()
+            await stop_fixture_daemon()
+
+
+async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
+    shop: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Any-site mode is the consent: no origin list, no grant, no path rule, one read."""
+    if sys.platform != "darwin" or not shutil.which("node"):
+        pytest.skip("Fixture driver currently requires macOS, Chrome for Testing and Node 22+")
+    with tempfile.TemporaryDirectory(prefix="hcc-", dir=os.environ["TMPDIR"]) as directory:
+        root = await asyncio.to_thread(Path(directory).resolve)
+        monkeypatch.setenv("HEARTH_HOME", str(root / "hearth"))
+        profile = root / f"chrome-{root.name}"
+        profile.mkdir(mode=0o700)
+        (root / "hearth").mkdir(mode=0o700)
+        (root / "hearth" / "config.toml").write_text(
+            "[connected_any_site]\nenabled = true\nper_origin_per_hour = 2\n"
+        )
+        extension = install(paths(), profile)
+        await ensure_running()
+        try:
+            async with browser_driver(extension, profile, shop) as driver:
+                await driver.command("seed", url=shop + "/seed")
+                await wait_broad((extension.parent / "build").read_text())
+                tabs = await driver.command("tabs")
+                url = shop + "/products/lamp"
+                result = await cli_read(url, connected=False)
+                assert result.ok and result.tier == "connected_browser", result.model_dump()
+                assert READ in result.diagnostics.warnings and "weighted base" in result.markdown
+                seen = requests("/products/lamp")
+                assert seen.count(True) == 1 and seen[-1] is True and not any(seen[:-1]), seen
+                # The profile is shown the check too: the public result stands, nothing pressed.
+                met = await cli_read(shop + "/products/always-check", connected=False)
+                assert met.status == "blocked", met.model_dump()
+                assert MET_CHECK in met.diagnostics.warnings, met.model_dump()
+                assert "/visitor/challenge" not in {path for path, _ in Shop.log}
+                # The per-origin hourly ceiling of the mode applies to these reads.
+                third = await cli_read(shop + "/products/shade", connected=False)
+                assert third.status == "blocked" and CEILING in third.diagnostics.warnings
+                assert not any(requests("/products/shade"))
+                assert await driver.command("tabs") == tabs
+        finally:
+            await stop_fixture_daemon()
 
 
 async def _not_connected(shop: str) -> None:

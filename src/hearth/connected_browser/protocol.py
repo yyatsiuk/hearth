@@ -53,6 +53,11 @@ class Pause(Message):
     type: Literal["pause"]
 
 
+class SiteAccess(Message):
+    type: Literal["site_access"]
+    all_hosts: bool = Field(strict=True)
+
+
 class Profile(Message):
     type: Literal["profile"]
     startup: bool = Field(strict=True)
@@ -131,6 +136,7 @@ class Failure(Message):
 
 
 Event = Annotated[
-    Hello | Profile | BuildReport | Authorize | Capture | Failure, Field(discriminator="type")
+    Hello | Profile | SiteAccess | BuildReport | Authorize | Capture | Failure,
+    Field(discriminator="type"),
 ]
 EVENT = TypeAdapter(Event)

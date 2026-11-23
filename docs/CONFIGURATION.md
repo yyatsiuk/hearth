@@ -73,8 +73,16 @@ enabled = true               # refuse requests to listed ad and tracker hosts in
 tools = "all"                # all | small (evidence, scrape, changes, search); see MCP tool sets
 
 [connected_browser]
-allow_mcp = false            # permit signed-in reads through MCP
+# allow_mcp = false          # explicitly disable signed-in MCP reads in either mode
 login_fallback_origins = []  # exact origins eligible for automatic sign-in fallback
+
+[connected_any_site]
+enabled = false              # stage the corresponding Chrome manifest with hearth browser install
+protect_builtin = true       # protected.toml host, suffix and portal rules
+also_protect = []            # additional domains including their subdomains
+allow_protected = []         # exact host exceptions to built-in rules only
+per_origin_per_hour = 30     # automatic attempts, lower site-specific caps still apply
+total_per_hour = 60          # automatic attempts across all origins in a rolling hour
 
 [connected_check_fallback]
 origins = []                 # exact origins read through the profile after a visitor check
@@ -177,6 +185,12 @@ log_backups = 3
 # token_env = "GITHUB_TOKEN"  # the name of an environment variable holding a token
 [adapters.stackexchange]
 # api_key = "..."
+
+# Optional email address to include in the User-Agent sent to SEC and NWS endpoints.
+# With the setting absent, both receive just hearth/<version>. Only this file supplies it.
+[official_sources]
+# contact = "reader@example.org"
+
 [recovery]
 open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
 archive = true                # a blocked or gone page is read from the Internet Archive
@@ -642,7 +656,24 @@ mode 0600. `hearth stats --days 7` summarises them.
 ## Connected browser
 
 `hearth scrape URL --browser connected` uses an explicitly connected Chrome profile.
-MCP additionally requires `[connected_browser] allow_mcp = true`; it is off by default.
+In per-site mode, MCP additionally requires `[connected_browser] allow_mcp = true`.
+
+Set `[connected_any_site] enabled = true` and run `hearth browser install` to give
+agents on this machine access to any unprotected HTTP(S) page as you while Chrome runs.
+This single option enables startup, keepalive and MCP, subject to an explicit
+`allow_mcp = false`. Automatic sign-in and subscription-preview reads stay on the
+requested page. A visitor check a person can pass, or a plain HTTP 403, is read once
+through the profile and stays on its origin; rate limits stay public and nothing is
+pressed or solved. The built-in domain and
+portal rules cover common financial, identity, mail, messaging, cloud, password and health
+sites and government account hosts. The list is incomplete. Add domains with `also_protect`, exempt
+exact hosts with `allow_protected`, or disable the built-ins with `protect_builtin = false`.
+Machine policy and literal path limits still apply. Content is delimited as untrusted.
+Product and search URLs use the shop catalog. Automatic reads default to 30 per origin
+and 60 total per rolling hour. **Disconnect** pauses reads until Connect or a Chrome
+restart. [Connected browser setup](CONNECTED_BROWSER.md#read-any-site-in-your-profile)
+
+The remaining settings in this section describe the default per-site mode.
 When connected, the extension offers an **Allow** button for each distinct origin in
 `login_fallback_origins`, `[connected_check_fallback]`, `[[connected_read_limits]]`
 and the two product tables `[[connected_shops]]` and `[[connected_product_pages]]`.

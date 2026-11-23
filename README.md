@@ -164,7 +164,7 @@ writing the answer stay with the agent.
 |---|---|
 | Web pages | Rendered in real Google Chrome, hidden in the background (it never takes focus), then cut down to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. A site whose pages read the same without a browser is read over plain HTTP. |
 | Scripted pages and result lists | The reader waits within its page budget for visible loading placeholders and empty named slots. An incomplete read names the missing content in the reply header. Recognized result cards keep their own name, price, rating, details and link in one Markdown item. |
-| Product pages | The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
+| Product pages | Public and any-site connected reads recognize catalog product paths automatically. The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
 | PDFs, text, JSON, XML | Read directly, without a browser. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
 | Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |
 | GitHub | A repository homepage as its About facts, README and top-level file names; a folder page as its file names and README; a file as its raw text; issues and pull requests as whole threads. |
@@ -363,7 +363,7 @@ way; later reads of that site carry the pass while the site honours it. `hearth 
 lists the passes and forgets them. [docs/USAGE.md](docs/USAGE.md#pages-behind-a-check) has
 the details.
 
-To enable a signed-in read after a visitor check, list the shop in
+In the default per-site mode, to enable a signed-in read after a visitor check, list the shop in
 `[connected_check_fallback] origins` and give it a matching `[[connected_shops]]`, legacy
 `[[connected_product_pages]]` or literal `[[connected_read_limits]]` entry. With the site granted in the
 [connected-browser extension](docs/CONNECTED_BROWSER.md#automatic-read-after-a-visitor-check)
@@ -376,7 +376,7 @@ until its idle deadline. A listed shop without a path rule stays
 on the public reader. If your Chrome is
 shown a check too, the result stays blocked and says so.
 
-Catalog product links open on their bare product paths. Explicit connected searches on
+In per-site mode, catalog product links open on their bare product paths. Explicit connected searches on
 Amazon, Walmart and Target return up to ten product links with the price and fulfilment
 details each card shows. An automatic read after a visitor check still requires a product
 link for these catalog shops. Product reads quote the item's own delivery, pickup and
@@ -389,20 +389,28 @@ or click **Connect** for a session. With startup enabled, adding
 `[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 
+For access without per-site grants, set `[connected_any_site] enabled = true` and run
+`hearth browser install`. Any local agent that can call Hearth can then read an
+unprotected page as you while Chrome runs. Catalog product and search pages use the same
+facts and card extraction without shop configuration. Explicit reads can open other shop
+pages, including your account pages. A page the public reader finds behind a login, a
+subscription preview, a visitor check or an HTTP 403 is read once through the profile.
+These automatic reads default to 30 per origin and 60 total in a rolling hour. [Any-site mode](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile)
+
 ## What hearth will not do
 
 - Click CAPTCHA controls or rotate proxies. Pages the recovery tier cannot read stay
-  blocked unless your connected Chrome reads a site you listed for it or another source
+  blocked unless your connected Chrome reads the page (a site you listed, or any
+  unprotected site in any-site mode) or another source
   supplies a labelled copy. For a check a person can pass, the reply names
   `hearth unlock` for the live page.
 - Click, type or accept dialogs on a page.
-- Use a signed-in browser profile unless you install the
-  [connected-browser extension](docs/CONNECTED_BROWSER.md) and grant exact sites. An
-  ordinary scrape reads a login wall or a visitor check there again only for origins you
-  list in config (one list for each), and MCP use needs a separate opt-in. A shop grant
-  can be limited to product paths and its automatic reads capped per hour. These visits
-  use the profile's DNS, VPN and sign-in and can appear in the site's account history.
-  [What you will see](docs/CONNECTED_BROWSER.md#what-you-will-see)
+- Use your signed-in profile without an installed extension and an owner-selected
+  grant or access mode. Per-site grants are the default. Any-site mode excludes common
+  financial, mail, messaging, account, cloud, password, patient and government hosts.
+  That list is incomplete and you can extend it. The profile may supply an ordinary
+  login or subscription page. Returned content is delimited as untrusted, and visits
+  can appear in your account history. [Connected browser](docs/CONNECTED_BROWSER.md)
 - Reach private network addresses through the public reader, unless config allows it.
 
 Video is the one exception to the browser rules: platforms withhold captions from automated
@@ -422,6 +430,10 @@ overridden with `HEARTH_*` environment variables. The ones most people touch:
   `--no-fallback` or MCP `fallback=false` refuses it for one call.
 - `[egress.*]` and `[routing]` send bulk crawls through a fixed proxy.
 - `[adapters.reddit]` holds the app credentials Reddit threads need.
+- Public forecasts, alerts, drug labels, recalls, studies, filings, statistical series
+  and Federal Register documents have keyless readers. Use the ordinary record URL with
+  `scrape` or `evidence`. For SEC and NWS requests you can supply your email in
+  `[official_sources] contact` in the config file. [Supported pages and fields](src/hearth/engine/adapters/README.md#official-public-records)
 
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) is the full reference: every setting, output
 paths, caching, crawl pacing, search behaviour, proxies, Firecrawl accounting, the daemon

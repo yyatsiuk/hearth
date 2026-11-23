@@ -2,15 +2,17 @@
 
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from hearth.engine.adapters import (
     arxiv,
     github,
     hackernews,
     huggingface,
+    official,
     reddit,
     registries,
     stackexchange,
@@ -23,7 +25,14 @@ class _Manifest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     url: str
-    count: int = Field(ge=1, le=1000)
+    count: int = Field(ge=0, le=1000)
+
+    @field_validator("count")
+    @classmethod
+    def _resource_count(cls, value: int, info: ValidationInfo) -> int:
+        if (value == 0) != (info.data.get("name") == "official_poll_wait"):
+            raise ValueError("Only a locally deferred alert poll has zero resources")
+        return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +58,22 @@ class AdapterCapture:
         )
 
     def parse(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911 - parser dispatch
+        if self.name == "official_poll_wait":
+            return Document(
+                url=self.url,
+                final_url=self.url,
+                tier="adapter",
+                status="error",
+                content_type="adapter",
+                error="NWS alert polling is limited to one request every 30 seconds. Retry later.",
+                fetched_at=datetime.now(UTC),
+            )
+        if self.name in {"official_contact", "official_limited"}:
+            return official.refusal(
+                self.url, self.resources[-1], contact=self.name == "official_contact"
+            )
+        if self.name == "official":
+            return official.parse(self.url, self.resources, options)
         if self.name == "github_blob":
             return github.parse_blob(self.url, self.resources[0].body, options)
         if self.name == "npm":

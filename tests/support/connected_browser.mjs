@@ -245,6 +245,10 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
   const handle = async request => {
     switch (request.cmd) {
       case 'grant': return grant(request.origin);
+      case 'unansweredGrant': {
+        const pending = 'http://127.0.0.2:18081';
+        return popup.evaluate(`chrome.runtime.sendMessage({type:'pending', sites:[${JSON.stringify(pending)}]})`);
+      }
       case 'lostPopup': return lostPopup();
       case 'lostBatchPopup': return lostBatchPopup();
       case 'allowSuggested': {
@@ -313,6 +317,7 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
             const manifest = chrome.runtime.getManifest();
             const registration = await navigator.serviceWorker.getRegistration();
             return {version: manifest.version, build: manifest.version_name,
+              hostAccess: (await chrome.permissions.getAll()).origins,
               declared: manifest.background.service_worker, active: registration?.active?.scriptURL,
               waiting: registration?.waiting?.scriptURL,
               origins: (await chrome.storage.local.get('origins')).origins,

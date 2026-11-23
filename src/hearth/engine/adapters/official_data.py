@@ -1,0 +1,233 @@
+"""Fields from the public JSON contracts, with scope and record identity checked before use."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from urllib.parse import urlsplit
+
+from hearth.engine.adapters.official_text import Summary, excerpt
+from hearth.engine.adapters.official_urls import Record
+
+
+def obj(body: bytes) -> dict[str, Any]:
+    value = json.loads(body)
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON record")
+    return value
+
+
+def trial(record: Record, body: bytes) -> Summary:
+    source = obj(body)
+    p = source["protocolSection"]
+    ident, status, design = p["identificationModule"], p["statusModule"], p["designModule"]
+    if ident["nctId"] != record.key:
+        raise ValueError("Mismatched study")
+    posted = status["lastUpdatePostDateStruct"]["date"]
+    verified = status.get("statusVerifiedDate", "date unavailable")
+    processed = source["derivedSection"]["miscInfoModule"]["versionHolder"]
+    state = status["overallStatus"]
+    fields = [
+        f"ClinicalTrials.gov study {record.key} · {state.replace('_', ' ').capitalize()} "
+        f"({state}, verified {verified}) · last update posted {posted} · processed {processed}",
+    ]
+    for name, key in (
+        ("Start", "startDateStruct"),
+        ("Primary completion", "primaryCompletionDateStruct"),
+        ("Study completion", "completionDateStruct"),
+    ):
+        if when := status.get(key):
+            fields.append(f"{name}: {when['date']} {when.get('type', '')}")
+    fields.append("Lead sponsor: " + p["sponsorCollaboratorsModule"]["leadSponsor"]["name"])
+    fields.append("Study design: " + " · ".join([design["studyType"], *design.get("phases", [])]))
+    if n := design.get("enrollmentInfo"):
+        fields.append(f"Enrollment: {n['count']} {n.get('type', '')}")
+    if isinstance(source.get("hasResults"), bool):
+        fields.append("Study results posted: " + ("yes" if source["hasResults"] else "no"))
+    for outcome in p.get("outcomesModule", {}).get("primaryOutcomes", [])[:4]:
+        fields.append(
+            "Primary outcome: "
+            + excerpt(outcome["measure"], 180)
+            + " · "
+            + excerpt(outcome.get("timeFrame", ""), 160)
+        )
+    if abstract := p.get("descriptionModule", {}).get("briefSummary"):
+        fields.append(excerpt(abstract, 900))
+    fields.append(
+        "Selected registry fields. Long descriptions shortened. Check the study record for updates."
+    )
+    return Summary(ident["briefTitle"], tuple(fields), tuple(k.removesuffix("Module") for k in p))
+
+
+def vehicle(record: Record, body: bytes) -> Summary:
+    data = obj(body)
+    campaigns = data["results"]
+    if not campaigns or len(campaigns) != data["Count"]:
+        raise ValueError("No complete vehicle recall list")
+    fields = [
+        f"NHTSA lists {len(campaigns)} model-year campaigns. Unrepaired status requires a VIN."
+    ]
+    ids = []
+    for c in sorted(
+        campaigns,
+        key=lambda c: datetime.strptime(c["ReportReceivedDate"], "%d/%m/%Y"),
+        reverse=True,
+    ):
+        if " ".join([c["ModelYear"], c["Make"], c["Model"]]).upper() != record.key:
+            raise ValueError("Vehicle does not match")
+        number = c["NHTSACampaignNumber"]
+        ids.append(number)
+        if len(ids) <= 8:
+            fields.append(
+                f"## {number} · {c['Component']}\n"
+                f"Received (DD/MM/YYYY): {c['ReportReceivedDate']}\n"
+                f"{excerpt(c['Summary'], 210)}\n"
+                f"Consequence: {excerpt(c['Consequence'], 160)}\n"
+                f"Remedy: {excerpt(c['Remedy'], 235)}"
+            )
+    return Summary(record.key + " recalls", tuple(fields), tuple(ids))
+
+
+def product(record: Record, body: bytes) -> Summary:
+    rows = json.loads(body)
+    if not isinstance(rows, list):
+        raise ValueError("Invalid recall records")
+    row = next(
+        (r for r in rows if r["URL"].rstrip("/").casefold() == record.key.rstrip("/").casefold()),
+        None,
+    )
+    if not row:
+        raise ValueError("No exact CPSC recall URL")
+    fields = [
+        f"CPSC recall {row['RecallNumber']} · recall date {row['RecallDate'][:10]} "
+        f"· last published {row['LastPublishDate'][:10]}"
+    ]
+    for group in ("Products", "Hazards", "Injuries", "Remedies"):
+        for item in row[group][:4]:
+            fields.append(f"{group}: {excerpt(item['Name'], 680)}")
+            if units := item.get("NumberOfUnits"):
+                fields.append("Units: " + excerpt(units, 150))
+    return Summary(
+        row["Title"], tuple(fields), tuple(k for k, v in row.items() if v and isinstance(v, list))
+    )
+
+
+def forecast(record: Record, body: bytes) -> Summary:
+    p = obj(body)["properties"]
+    periods = p["periods"]
+    if not periods:
+        raise ValueError("No forecast periods")
+    fields = [f"National Weather Service · point {record.key} · forecast issued {p['updateTime']}"]
+    for period in periods[:14]:
+        fields.append(
+            f"**{period['name']}** ({period['startTime']}): "
+            f"{excerpt(period['detailedForecast'], 450)}"
+        )
+    return Summary("NWS point forecast", tuple(fields), tuple(t["name"] for t in periods[:14]))
+
+
+def alerts(record: Record, body: bytes) -> Summary:
+    data = obj(body)
+    events = data["features"]
+    # The native area feed itself reports zero active alerts with an update time.
+    # An event selected on the ordinary website can still have its own page text.
+    if not events and not record.endpoint.startswith("https://api.weather.gov/alerts/active?area="):
+        raise ValueError("No active alerts")
+    fields = [
+        f"National Weather Service · {record.key} · feed updated {data['updated']} "
+        f"· {len(events)} alerts"
+    ]
+    for item in events[:8]:
+        p = item["properties"]
+        alert = (
+            f"## {p['event']}\n{excerpt(p['headline'], 250)}\n"
+            f"{excerpt(p['areaDesc'], 140)} · sent {p['sent']} · expires {p['expires']}\n"
+            f"Alert ID: {p['id']}"
+        )
+        for key in ("description", "instruction"):
+            if p.get(key):
+                alert += f"\n{key.capitalize()}: {excerpt(p[key], 320)}"
+        fields.append(alert)
+    return Summary(
+        "NWS active alerts for " + record.key,
+        tuple(fields),
+        tuple(dict.fromkeys(i["properties"]["event"] for i in events)) or ("Active alert count",),
+    )
+
+
+def _cpi_changes(rows: list[dict[str, Any]]) -> list[str]:
+    monthly = [r for r in rows if r["period"] in {f"M{i:02d}" for i in range(1, 13)}]
+    by_month = {(int(r["year"]), r["period"]): r["value"] for r in monthly}
+    fields = []
+    for row in monthly:
+        date = f"{row['periodName']} {row['year']}"
+        prior = by_month.get((int(row["year"]) - 1, row["period"]))
+        current = row["value"]
+        if prior and prior != "-" and current != "-" and Decimal(prior) > 0:
+            change = 100 * (Decimal(current) / Decimal(prior) - 1)
+            fields.append(f"{date} 12-month change: {change:.1f}% (calculated from index levels).")
+            break
+        if not fields:
+            fields.append(f"{date} 12-month change unavailable from the published index levels.")
+    return fields
+
+
+def bls(record: Record, body: bytes) -> Summary:
+    data = obj(body)
+    if data.get("status") != "REQUEST_SUCCEEDED":
+        raise ValueError("BLS did not return the series")
+    series = data["Results"]["series"][0]
+    if series["seriesID"] != record.key or not series["data"]:
+        raise ValueError("No matching BLS observations")
+    fields = [f"Bureau of Labor Statistics series {record.key}"]
+    if record.key == "CUUR0000SA0":
+        fields.append("CPI-U, all items, U.S. city average (index, not seasonally adjusted).")
+        fields.extend(_cpi_changes(series["data"]))
+    elif record.key == "LNS14000000":
+        fields.append("U.S. unemployment rate (percent, seasonally adjusted).")
+    for row in series["data"][:40]:
+        notes = " ".join(f.get("text", "") for f in row.get("footnotes", []))
+        period = f"{row['year']} {row['periodName']} ({row['period']})"
+        fields.append(f"{period}: **{row['value']}** {notes}".rstrip())
+    return Summary(
+        "BLS series " + record.key,
+        tuple(fields),
+        tuple(dict.fromkeys(r["year"] for r in series["data"])),
+    )
+
+
+def register(record: Record, body: bytes) -> Summary:
+    d = obj(body)
+    if d["document_number"] != record.key:
+        raise ValueError("Mismatched Federal Register document")
+    date = d["publication_date"]
+    if urlsplit(d["html_url"]).path.split("/")[2:5] != date.split("-"):
+        raise ValueError("Invalid Federal Register publication date")
+    fields = [
+        f"Federal Register document {record.key} · published {date} · {d['citation']}",
+        f"{d['type']} · {', '.join(a['name'] for a in d['agencies'] if a.get('name'))}",
+        f"Pages {d['start_page']}-{d['end_page']}",
+    ]
+    for field in ("action", "dates", "effective_on", "comments_close_on", "abstract"):
+        if d.get(field):
+            fields.append(field.replace("_", " ").capitalize() + ": " + excerpt(d[field], 1400))
+    if d.get("pdf_url"):
+        fields.append(f"[Official published PDF]({d['pdf_url']})")
+    return Summary(
+        d["title"],
+        tuple(fields),
+        tuple(
+            k
+            for k in (
+                "dates",
+                "abstract",
+                "cfr_references",
+                "docket_ids",
+                "regulation_id_numbers",
+                "full_text_xml_url",
+            )
+            if d.get(k)
+        ),
+    )
