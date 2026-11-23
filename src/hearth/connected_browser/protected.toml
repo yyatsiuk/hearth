@@ -2,10 +2,13 @@
 # The entries are first-party hostnames, hand selected, without a live feed. Shared providers
 # are scoped to the particular service when it has a distinct host. This is a seatbelt, not a
 # complete list: add your own bank, clinic or employer portal with `also_protect`.
+# Financial accounts and payments, scoped to the account host when it is separate.
 finance = [
   "bankofamerica.com", "chase.com", "wellsfargo.com", "citi.com", "capitalone.com",
   "schwab.com", "fidelity.com", "vanguard.com", "robinhood.com", "coinbase.com",
   "paypal.com", "venmo.com", "cash.app", "dashboard.stripe.com", "americanexpress.com",
+  "portal.discover.com", "card.discover.com", "bank.discover.com", "www.sofi.com",
+  "secure.ally.com", "wise.com", "app.mercury.com",
 ]
 mail_and_messages = [
   "mail.google.com", "outlook.com", "outlook.live.com", "outlook.office.com",
@@ -21,8 +24,26 @@ identity_and_admin = [
   "account.apple.com", "appleid.apple.com", "icloud.com", "okta.com", "auth0.com",
 ]
 passwords = ["1password.com", "bitwarden.com", "bitwarden.eu", "lastpass.com", "passwords.google.com"]
-health = ["mychart.com", "myhealthonline.sutterhealth.org", "kp.org", "athenahealth.com"]
+# Patient portals, including providers that do not use the MyChart hostname label.
+health = [
+  "mychart.com", "myhealthonline.sutterhealth.org", "kp.org", "athenahealth.com",
+  "healthy.kaiserpermanente.org", "www.onemedical.com",
+]
 tax = ["turbotax.intuit.com", "hrblock.com"]
+# Personal documents, storage, photos, calendars, contacts and notes.
+personal_workspaces = [
+  "docs.google.com", "drive.google.com", "photos.google.com", "calendar.google.com",
+  "contacts.google.com", "keep.google.com", "www.dropbox.com", "app.box.com",
+  "account.box.com", "onedrive.live.com", "sharepoint.com", "notion.so",
+]
+# Assistant web apps that hold private chat histories.
+assistant_chats = ["claude.ai", "chatgpt.com", "gemini.google.com"]
+# Payroll, employee records and equity accounts.
+employee_accounts = [
+  "myworkday.com", "my.adp.com", "workforcenow.adp.com", "runpayroll.adp.com",
+  "app.gusto.com", "app.rippling.com", "app.carta.com", "shareworks.solium.com",
+  "us.etrade.com",
+]
 # Government: the hosts where a person signs in to an account or files something, not the
 # public information sites. Protecting every .gov host kept an agent from the pages people ask
 # about most (travel.state.gov passport times and uscis.gov fees met a bot check in the public
