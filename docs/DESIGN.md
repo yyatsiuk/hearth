@@ -2681,12 +2681,22 @@ caption. A form number or other row identifier takes precedence over incidental 
 in the other cells. A selected row carries the original headers, including subordinate
 header lines, and adjacent continuation rows with empty labels. If the question names an
 unambiguous age or duration column, the reader can keep that column with its row labels.
-A specific train number can likewise narrow a wide timetable. A PDF form label and
-adjacent price lines can be selected together, with the PDF's page marker and fee labels
-where present. The same pass handles price-before-title listing cards and recurring
-field-and-value records.
+A specific train number can likewise narrow a wide timetable. When a question selects
+a station row with several train times, adjacent station rows from the same timetable
+can use spare budget. Comparison tables keep the selected field heading and every
+model's value. Grouped tables keep the subheadings that identify the row, and a latest
+value can use the dates across multiple year tables under the same topic. A PDF form
+label and adjacent price lines can be selected together, with the PDF's page marker
+and fee labels where present.
 
-When the structured selection has no confident match or exceeds the budget, the client
+The same pass keeps prices with their listing items, quantities with their labelled
+fields, and a dated statistical summary with the requested figures. It fits matched
+rows before adding their neighbors and counts omitted rows or items next to the
+`save_to` instruction. For a large table selected by its heading, the reply can retain
+link labels without their destinations unless the question asks for links, then fit
+whole rows in source order.
+
+When the structured selection has no confident match or no answer row fits, the client
 uses passage ranking. It shows a page that fits whole. On longer pages it ranks passages
 by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match

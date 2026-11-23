@@ -167,3 +167,282 @@ def test_explicit_date_selects_the_requested_day_before_latest() -> None:
     for reply in replies(page, question):
         assert "| 11/19/2026 | 5.04 |" in reply
         assert "| 11/20/2026 |" not in reply
+
+
+def test_comparison_table_selects_field_headings_with_both_models_values() -> None:
+    page = """## Compare models
+
+| ## Model A | ## Model B |
+| --- | --- |
+| ### Finish | ### Finish |
+| Dark green | Bright blue |
+| ### Dimensions and weight | ### Dimensions and weight |
+| 190 g | 212 g |
+| ### Power and battery | ### Power and battery |
+| 4,700 mAh | 5,000 mAh |
+| ### Memory and storage | ### Memory and storage |
+| 128 GB | 256 GB |
+"""
+    for reply in replies(page, "Compare battery, weight and storage"):
+        assert "Model A" in reply and "Model B" in reply
+        assert "| 4,700 mAh | 5,000 mAh |" in reply
+        assert "| 190 g | 212 g |" in reply
+        assert "| 128 GB | 256 GB |" in reply
+        assert "Bright blue" not in reply
+
+
+def test_owned_schedule_keeps_distinct_rows_after_an_empty_first_column() -> None:
+    page = """## Showtimes on Monday
+
+| Programs | Programs | Programs |
+| --- | --- | --- |
+| | Clockwork | 12:15 |
+| | Cardinal | 13:00 |
+| | Golden Hour | 15:25 |
+| Classics | Classics | Classics |
+| | Old School | 18:45 |
+| | Last Light | 19:40 |
+"""
+    excerpt = select(page, "Showtimes on Monday", 180)
+    assert "| | Clockwork | 12:15 |" in excerpt.text
+    assert "| | Cardinal | 13:00 |" in excerpt.text
+    assert "| Programs | Programs | Programs |" in excerpt.text
+    assert excerpt.omitted_rows > 0 and len(excerpt.text) <= 180
+
+
+def test_schedule_scope_keeps_requested_station_and_its_neighbors() -> None:
+    page = """## Southbound weekday
+
+| Station | Train 3 | Train 5 |
+| --- | --- | --- |
+| Lake Town | 6:20 | 6:40 |
+| S. Lake Town | 6:25 | 6:45 |
+
+## Northbound weekday morning
+
+| Station | Train 4 | Train 6 |
+| --- | --- | --- |
+| S. Lake Town | 7:11 | 7:26 |
+| Lake Town | 7:15 | 7:30 |
+| Riverside | 7:19 | 7:34 |
+"""
+    # Source rows must remain intact, including the neighbors within the same timetable.
+    reply = select(page, "Northbound weekday morning trains from Lake Town", 500).text
+    assert "| Lake Town | 7:15 | 7:30 |" in reply
+    assert "| Riverside | 7:19 | 7:34 |" in reply
+    assert "6:40" not in reply
+
+
+def test_label_and_value_stay_together_in_plain_field_pairs() -> None:
+    page = (
+        """# Product stock
+
+Ships from
+
+Warehouse Three
+
+Sold by
+
+[Independent Books](https://example.com/books)
+
+Returns
+
+30 days
+"""
+        + "\nUnrelated item questions.\n" * 80
+    )
+    result = select(page, "Who ships from and who is it sold by?", 350)
+    assert "Ships from\n\nWarehouse Three" in result.text
+    assert "Sold by\n\n[Independent Books]" in result.text
+
+
+def test_price_list_preserves_indented_details_and_reports_omitted_items() -> None:
+    page = """# Cheap fuel prices in Lake Town
+
+- North Bay
+
+  121 Park St
+
+  $4.10
+
+  Cash
+- Sun Stop
+
+  98 Hill Rd
+
+  $4.30
+- Motor Shop
+
+  10 Lake Ave
+
+  $4.55
+- Quick Pump
+
+  55 Lake Ave
+
+  $4.80
+"""
+    result = select(page, "Where is the cheapest fuel in Lake Town?", 190)
+    assert "North Bay\n\n  121 Park St\n\n  $4.10\n\n  Cash" in result.text
+    assert "Sun Stop\n\n  98 Hill Rd\n\n  $4.30" in result.text
+    assert result.omitted_items > 0 and len(result.text) <= 190
+
+
+def test_preformatted_release_lead_can_answer_without_release_in_query() -> None:
+    page = """# Employment bulletin
+
+```
+Transmission embargo
+
+9:00 a.m. Friday, November 6, 2026
+
+Contact: 555-0100
+Contact: 555-0100
+Contact: 555-0100
+Contact: 555-0100
+
+                   THE EMPLOYMENT SITUATION - OCTOBER 2026
+
+The unemployment rate fell to 4.1 percent, the office reported.
+```
+"""
+    result = select(page, "What was the October unemployment rate?", 175)
+    assert "unemployment rate fell to 4.1 percent" in result.text
+
+
+def test_code_list_row_keeps_the_column_names_below_the_caption() -> None:
+    page = """## Application charges
+
+| New permits | New permits | New permits | Back to top |
+| --- | --- | --- | --- |
+| **Codes** | **Description** | **Standard charge** | **Reduced charge** |
+| 1300/2300/3300 | Paper copy | 100.00 | 20.00 |
+| 1350/2350/3350 | Certified copy | 200.00 | 40.00 |
+"""
+    excerpt = select(page, "What is the standard charge for code 2300?", 300)
+    assert (
+        "| **Codes** | **Description** | **Standard charge** | **Reduced charge** |" in excerpt.text
+    )
+    assert "| 1300/2300/3300 | Paper copy | 100.00 | 20.00 |" in excerpt.text
+    assert "Certified copy" not in excerpt.text
+
+
+def test_rate_row_includes_qualifying_headers_from_its_group() -> None:
+    page = """# Deposit rates
+
+| Product | Monday | Tuesday |
+| --- | --- | --- |
+| Regional accounts | | |
+| Standard | | |
+| 6-month | 2.30 | 2.40 |
+| 1-year | 3.20 | 3.35 |
+| Commercial | | |
+| 6-month | 1.90 | 2.10 |
+| 1-year | 2.65 | 2.75 |
+"""
+    excerpt = select(page, "What is the regional standard 1-year rate on Tuesday?", 350)
+    assert "| Regional accounts | | |\n| Standard | | |" in excerpt.text
+    assert "| 1-year | 3.20 | 3.35 |" in excerpt.text
+    assert "2.65" not in excerpt.text
+
+
+def test_latest_dated_row_uses_year_and_keeps_the_topic() -> None:
+    page = """# Service prices
+
+## Standard transfer charge
+
+## 2024
+
+| Date | Charge |
+| --- | --- |
+| December 12 | $14 |
+
+## 2025
+
+| Date | Charge |
+| --- | --- |
+| January 5 | $15 |
+| May 9 | $16 |
+
+## Unrelated permit charge
+
+## 2026
+
+| Date | Charge |
+| --- | --- |
+| January 1 | $55 |
+"""
+    excerpt = select(page, "What is the current standard transfer charge?", 220)
+    assert "Standard transfer charge" in excerpt.text and "## 2025" in excerpt.text
+    assert "| May 9 | $16 |" in excerpt.text
+    assert "January 5" not in excerpt.text and "$55" not in excerpt.text
+
+
+def test_price_heading_keeps_adjacent_numeric_detail_and_sentence_joiner() -> None:
+    page = """# Plans
+
+## Premium
+
+More for teams
+
+$45
+
+per month
+
+MPG Est. City/Hwy Rating
+
+- Shared account
+
+## Included features:
+
+- 12,000 compute minutes
+
+## Advanced
+
+$65
+
+- 30,000 compute minutes
+"""
+    excerpt = select(page, "Premium plan cost and compute allowance", 280)
+    assert "## Premium" in excerpt.text and "$45" in excerpt.text
+    assert "MPG Est. City/Hwy Rating" in excerpt.text
+    assert "12,000 compute minutes" in excerpt.text and "30,000" not in excerpt.text
+
+
+def test_footnoted_product_fields_can_keep_multiple_options() -> None:
+    page = (
+        """# Product specifications
+
+Capacity[1](https://example.com/guide#note-1)
+
+**Basic**
+- 128GB
+
+**Plus**
+- 256GB
+
+Display
+
+**Basic**
+- Large screen
+
+Power and Battery[2](https://example.com/guide#note-2)
+
+**Basic**
+
+**Playback**
+Up to 10 hours
+
+**Plus**
+
+**Playback**
+Up to 12 hours
+
+Service
+"""
+        + "\nThis is a long supplementary specification.\n" * 80
+    )
+    excerpt = select(page, "Compare storage and battery for both product models", 400)
+    for value in ("- 128GB", "- 256GB", "Up to 10 hours", "Up to 12 hours"):
+        assert value in excerpt.text
+    assert "Large screen" not in excerpt.text
