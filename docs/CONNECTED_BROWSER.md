@@ -3,7 +3,7 @@
 `hearth scrape URL --browser connected` reads one HTML page using a Chrome profile's
 existing sign-in. The extension opens an inactive tab, lets JavaScript render, captures
 the document, closes its tab, and sends the snapshot through Hearth's existing extractor.
-The MCP `scrape` tool accepts `browser="connected"` after the operator enables
+In the default per-site mode, the MCP `scrape` tool accepts `browser="connected"` after the operator enables
 `[connected_browser] allow_mcp = true` in configuration (default false).
 
 The default setup requires an explicit read request. The owner connects the profile
@@ -12,7 +12,64 @@ opt-in lists, empty by default, let an ordinary scrape use the profile on its ow
 a login wall and after a visitor check. A site may still present a login or
 human-verification challenge. Hearth does not click it.
 
+## Read any site in your profile
+
+Set `enabled = true` in `[connected_any_site]` and run `hearth browser install`. Any local
+agent that can call Hearth can then read any unprotected HTTP(S) page as you while Chrome
+runs with the extension loaded. This includes account-specific text on ordinary sites.
+Hearth connects automatically, including after sleep and updates. **Disconnect** pauses
+access until you click **Connect** or restart Chrome. Any-site mode includes MCP access
+unless you explicitly set `connected_browser.allow_mcp = false`. The default is per-site
+access because loading the extension alone should not open the whole profile to agents.
+
+An explicit connected scrape opens the requested page. An ordinary single scrape tries
+the public reader first. A genuine login wall or a subscription preview, including an explicit subscriber-only cutoff, can
+trigger one read of that same URL before public recovery. A redirect to another page ends
+the automatic read. A preview that persists in Chrome is labelled. A bot check, HTTP
+refusal, rate limit or failed connection stays on the public route. Bulk jobs and
+`browser="public"` use the public profile. The usual input, draft and frame omissions
+apply and returned page content is delimited as untrusted. Page scripts run as you and
+visits can appear in your history.
+
+The [protected rules](../src/hearth/connected_browser/protected.toml) cover selected
+financial institutions and payments, mail and messaging, identity and cloud consoles,
+password managers, patient portals and tax services. They include restricted government
+and banking suffixes and a patient-portal hostname label. A domain entry covers its
+subdomains. The number in the popup counts rules, including patterns covering many hosts.
+This is a seatbelt. An unfamiliar provider, a custom domain, or a sensitive path on a
+shared host can fall outside the list. The rules apply to pages and redirects. Page
+scripts may fetch resources from other hosts. Add your own domains where needed.
+
+```toml
+[connected_any_site]
+enabled = true
+also_protect = ["private.example"]
+allow_protected = []       # exact host exceptions to built-in rules
+protect_builtin = true     # false disables only the shipped rules
+per_origin_per_hour = 30
+total_per_hour = 60
+```
+
+An entry in `also_protect` always wins, including over an exact exception. Machine
+policy still applies. Automatic attempts share a rolling hour across daemons using the
+same Hearth home. Each attempt takes one slot before the tab opens, including failed
+reads. Thirty per origin keeps the existing shop allowance, and sixty total bounds
+an agent cycling through sites to twice that allowance. A lower configured site cap
+still applies. Explicit reads do not spend these slots. Literal path-prefix limits still
+apply. Catalog paths select product facts and search cards automatically, and an explicit
+request can open other pages on the shop.
+
+The installer asks Chrome for HTTP and HTTPS host access in the unpacked manifest.
+First-time users load the printed folder once. A previously connected 1.1.0 or 1.2.0
+worker can reload that folder itself. In the macOS fixture Chrome, neither update needed
+a permission prompt or a per-site click. If access is withheld in your browser, check
+the Hearth extension's **Site access**. Chrome management restrictions still apply.
+Set `enabled = false` to return to saved exact grants, and rerun `hearth browser install`
+to stage the per-site manifest.
+
 ## Set up a shop
+
+In per-site mode, use the following setup.
 
 1. If the shop is already configured, start at step 2. Otherwise add it to
    `$HEARTH_HOME/config.toml` (normally `~/.hearth/config.toml`).
@@ -355,7 +412,7 @@ preserves the count. An empty limits list is the installation default.
 2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select
    the extension directory printed by the command. Managed installations may prohibit
    unpacked extensions or debugger access; Hearth does not override those settings.
-3. In **Extensions → Hearth connected reader**, click **Connect** if disconnected, then **Allow** beside
+3. In per-site mode, open **Extensions → Hearth connected reader** and click **Connect** if disconnected, then **Allow** beside
    a configured site or **Allow all configured sites** for the listed group. For another site, enter its origin and click **Add site**. You can
    add a site before connecting. Approve Chrome's request if prompted. The grant covers
    only that scheme, hostname and port.
@@ -412,8 +469,7 @@ run on macOS with Chrome for Testing 156; Linux has not been live-verified.
 ## Chrome Web Store distribution
 
 A Store listing would replace Developer mode and **Load unpacked** with **Add to Chrome**.
-It would still require a local Hearth installation, a running daemon and the user's
-exact site grants. Chrome looks for a native-host executable and manifest on the
+It would still require a local Hearth installation, a running daemon and the access mode selected by the owner. Chrome looks for a native-host executable and manifest on the
 computer. The manifest must name each allowed extension ID explicitly.
 [Chrome native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 
@@ -453,7 +509,7 @@ would need to work with extension and host versions arriving in either order.
   visible/focused semantics so animation frames and intersection-based rendering work,
   while keeping the actual Chrome tab inactive. Chrome displays its debugger banner;
   the person can cancel it.
-- Applies exact grants, host deny rules, `connected_browser=false`, pacing and cooldowns
+- Applies the selected mode’s grants or protected rules, host deny rules, `connected_browser=false`, pacing and cooldowns
   before each document navigation, including redirects. URL queries and SPA fragments
   are preserved. Egress-pinned hosts are refused because the extension cannot enforce
   Hearth's transport pins on an existing browser.
