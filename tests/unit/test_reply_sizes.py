@@ -9,6 +9,7 @@ from hearth import mcp_server
 from hearth.models import CrawlPage, CrawlResult, SearchResponse, SearchResult
 from hearth.output import render_crawl, render_document, render_search
 from tests.support.fake_engine import page
+from tests.support.reply_service import installed_replies
 
 
 def _crawl(count: int) -> CrawlResult:
@@ -65,17 +66,10 @@ def test_search_page_reads_honour_a_per_page_cap() -> None:
 
 
 async def test_mcp_search_passes_the_per_page_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Client:
-        async def __aenter__(self) -> "Client":
-            return self
+    async def search(request: object) -> SearchResponse:
+        return _response()
 
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def search(self, request: object) -> SearchResponse:
-            return _response()
-
-    monkeypatch.setattr(mcp_server, "ServiceClient", Client)
+    installed_replies(monkeypatch, search=search)
     monkeypatch.chdir(Path("/tmp"))
     result = await mcp_server.server.call_tool(
         "search", {"query": "q", "scrape_top": 1, "max_chars_each": 1000}

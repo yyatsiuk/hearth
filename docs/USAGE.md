@@ -18,6 +18,11 @@ Use `hearth setup --dry-run` to see the files and commands. Use `hearth setup --
 check the search service without querying upstream engines. See the
 [requirements and troubleshooting](../README.md#requirements).
 
+MCP tool discovery works with the daemon offline. The first tool call can start it. An open
+session using daemon-rendered replies picks up rendering changes on its next call after
+the upgrade. If hearth reports updated tool definitions, refresh the host's
+tool list or reconnect. Sessions from before daemon-rendered replies need one restart.
+
 ### Linux setup
 
 On minimal Debian 13, install Git, uv and these system packages. Run Playwright from

@@ -12,12 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hearth.availability.compare import google_url
 from hearth.availability.rail import STATIONS
+from hearth.availability_types import CarClass, Kind, Order
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
-
-Kind = Literal["flight", "hotel", "rental", "car", "calendar", "train"]
-CarClass = Literal["suv"]
-Order = Literal["price", "site"]
 
 
 class Lookup(BaseModel):
