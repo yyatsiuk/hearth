@@ -88,6 +88,7 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
   After a detected bot check hearth has already retried once in its recovery browser,
   which can add up to about 40 seconds before a blocked reply; `--no-browser-recovery`
   or `[browser_recovery] enabled = false` turns that retry off.
+  A `browser_recovery_failed` warning means the public reader's block still stands.
 - **The header says `Read instead:`.** The page was blocked or gone, and hearth read the
   Internet Archive's copy or an open-access copy of the paper; the note gives the capture
   date for an archive. Archived product prices and availability carry that date. When
@@ -162,6 +163,7 @@ writing the answer stay with the agent.
 | Input | What the agent gets |
 |---|---|
 | Web pages | Rendered in real Google Chrome, hidden in the background (it never takes focus), then cut down to the main content as Markdown with headings, tables, code and links. SVG diagrams keep their text labels. A site whose pages read the same without a browser is read over plain HTTP. |
+| Scripted pages and result lists | The reader waits within its page budget for visible loading placeholders and empty named slots. An incomplete read names the missing content in the reply header. Recognized result cards keep their own name, price, rating, details and link in one Markdown item. |
 | Product pages | Public and any-site connected reads recognize catalog product paths automatically. The item's name, price and currency, availability, brand, seller, rating, counts and description when the page supplies them, followed by the page text. The reading names its sources and flags a missing price or a disagreement with the displayed price. |
 | PDFs, text, JSON, XML | Read directly, without a browser. A long PDF is read a window of pages at a time, and the reply names the page to continue from. Scanned pages are read by OCR on the machine (Apple's Vision framework, macOS only) and marked as OCR text. |
 | Word, PowerPoint, Excel | Headings and lists, slides with their speaker notes, sheets as tables of at most 200 rows. |

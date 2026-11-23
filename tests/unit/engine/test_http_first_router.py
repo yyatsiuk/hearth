@@ -13,7 +13,7 @@ from hearth.engine.browser import _finish_cleanup
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first import client as client_module
 from hearth.engine.http_first.agreement import agreement
-from hearth.engine.http_first.controller import EARN, KEEP, HTTPFirst
+from hearth.engine.http_first.controller import EARN, KEEP, HTTPFirst, comparable
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
@@ -50,6 +50,15 @@ def browser_document(url: str, html: str = ARTICLE) -> Document:
     )
     plain = read_plain(raw, ScrapeOptions())
     return plain.model_copy(update={"tier": "browser", "meta": {"lang": "en"}})
+
+
+def test_incomplete_browser_capture_is_not_a_reference_for_http_first() -> None:
+    document = browser_document(HOST + "/article")
+    assert comparable(document, document.url)
+    diagnostics = document.diagnostics.model_copy(
+        update={"warnings": ("incomplete: the list has not loaded",)}
+    )
+    assert not comparable(document.model_copy(update={"diagnostics": diagnostics}), document.url)
 
 
 class Site:

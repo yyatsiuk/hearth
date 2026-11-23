@@ -967,6 +967,9 @@ default after the November 20 comparison met its rule on both halves
 ([study](evals/browser-recovery-2026-11-20.md)). `--no-browser-recovery`, MCP
 `browser_recovery=false` and `[browser_recovery] enabled = false` turn it off. A thin
 result or a page-number index retains the original wall.
+If the retry itself raises an error, including an unavailable egress route, the public
+reader's verdict stands with a `browser_recovery_failed` warning. That read ends recovery
+there. The retry still enforces admission and egress checks on every request.
 A stable HTTP 403 interstitial still showing after 31 active seconds ends an optional retry
 on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
@@ -1257,6 +1260,10 @@ relay yet, and a pin must never fall back to direct.
   read. Where Chrome does quit with the operation, the teardown adds to the wall time but
   is excluded from a page's `diagnostics.total_ms`; bulk jobs share the final teardown.
   Lease release and context cleanup finish even if cancellation repeats during shutdown.
+  A context can abort the Chrome instance that created it if that context cannot be
+  closed. Cleanup from an old instance has no authority over its replacement. This
+  prevents two timed-out reads in a batch from successively stopping the initial
+  browser and the browser that a retry has acquired.
   The daemon can reuse the Playwright driver; the browser and its profile are closed.
   Orphaned instances from a dead daemon are reaped at start (parent PID 1 and our
   profile prefix).
@@ -1575,6 +1582,12 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - A visible main region containing only navigation, breadcrumbs or punctuation stays
   pending within that cap. Readable headings and Unicode prose keep the short static
   path. This prevents a stable SPA shell from being captured before its article arrives.
+- A visible in-progress result message, main-content skeleton, or explicitly named
+  empty live list, price or time slot keeps sampling within the same window. An explicit
+  empty result can finish normally. The captured DOM determines a short `incomplete:`
+  warning that names the missing content in the reply header. Partial text remains
+  available. Incomplete reads are kept out of the page cache and are ineligible as
+  reference reads for HTTP first.
 - A spinner with no role, label or text keeps a page pending within the 8 s cap too: a
   displayed element of at most 160×160 px that animates without end (`document.
   getAnimations()`, iterations infinite), outside page chrome and dialogs, while the main
@@ -1749,6 +1762,12 @@ skips steps 3 to 7.
    cases. Swagger's model names are bare labels too and are not read.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
+   A ticket link's displayed time and a dated hours tab's time or closure are content.
+   Explicit split-price parts and accessible amounts that agree with the visible digits
+   keep their decimal point. A graphical star rating can use the control's rating label.
+   Repeated cards with independent title links and price, rating, address or time evidence
+   are grouped as separate Markdown items in document order. Each item keeps the facts
+   from its own DOM subtree and any explicit sponsorship label.
 3. Score each block for boilerplate from independent signals and remove blocks over the
    threshold: landmark tags and ARIA roles (nav, banner, contentinfo, complementary,
    dialog, menu); `position: fixed|sticky`; geometry (narrow side columns, top bars,
