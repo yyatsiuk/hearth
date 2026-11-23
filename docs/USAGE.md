@@ -64,35 +64,37 @@ at page N.
 
 ## Travel availability
 
-Use airport codes for flights. Omit `--end` for one way. A return fare covers both legs for
-one adult. Use a city and both dates for lodging. The lookup checks that Booking.com applied the hotel property
-filter. Each result covers one room for the requested one or two adults.
+The CLI and full MCP set use the same `availability` arguments. Dates are local ISO dates.
+The default shows the five lowest **readable, request-matched quotes** in USD (GBP for Eurostar). Use
+`--limit 12` for more (maximum 20) or `--sort site` to preserve the site's order.
+The source URL and UTC observation time apply to every row.
 
 ```bash
-hearth availability flight JFK --origin SFO --start 2027-02-09 --compare
-hearth availability flight ORD --origin LAX --start 2027-02-09 --end 2027-02-16
-hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
+hearth availability flight JFK --origin SFO --start 2027-01-15 --max-stops 0 --compare
+hearth availability flight LHR --origin SFO --start 2027-02-10 --end 2027-02-17 --max-stops 1
+hearth availability train Paris --origin London --start 2027-02-12
+hearth availability calendar SEA --origin SFO --start 2027-01-11 --end 2027-01-17
+hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2 --free-cancellation --min-rating 8 --max-price 150
+hearth availability hotel 'Louvre, Paris' --start 2027-03-05 --end 2027-03-07 --adults 2 --breakfast --distance-m 805
+hearth availability hotel 'San Francisco' --property-name 'Hotel Zephyr' --start 2027-01-22 --end 2027-01-24 --adults 2
+hearth availability car LAX --start 2027-01-15 --end 2027-01-18 --pickup-hour 10 --dropoff-hour 10 --car-class suv
+hearth availability rental 'South Lake Tahoe' --start 2027-01-29 --end 2027-02-01 --adults 4 --max-price 400
 ```
 
-In the full MCP set, call `availability` with the same fields, for example
-`{"kind":"hotel","destination":"Lisbon","start":"2027-02-09","end":"2027-02-12","adults":2}`.
-The reply shows up to five offers in source order. Flight times are local and preserve
-next-day arrivals. Each room price is the quoted stay amount, with a calculated average
-per night. An unspecified tax treatment needs a check before comparing two quotes.
+| Kind | What you can decide |
+|---|---|
+| `flight` | KAYAK itinerary price per person for one adult. Both legs of a return must match. `max_stops` applies to **each** leg. `max_price` caps the whole itinerary. One-way `compare` keeps price and schedule matches on Google and identifies the cheapest omitted quote. |
+| `calendar` | Alaska Airlines’ one-way low for each requested date in one month. The reply names all dates tied for the minimum. A missing date makes the result partial. The airline calendar gives no itinerary or stop guarantee. |
+| `hotel` | One room, explicit adult count, current stay price, calculated nightly average and available terms. `max_price` caps the nightly average after adding separately priced taxes and fees. Each row shows the quote and extras when available. Individual nights can vary, and a property can leave charges unspecified. `distance_m` uses Booking.com’s displayed distance and its source filter. A distance from a landmark does not establish walking time. |
+| `rental` | Airbnb entire-home search for the requested party. Each listing link must repeat the dates and adults and the card must identify the place. The cap applies to the quoted stay total divided by nights. Open the listing for the final breakdown. |
+| `train` | Direct Eurostar, one adult, one way between London and Paris in either direction. Each row gives local times, duration, train number, class and GBP price. `max_price` is in GBP. |
+| `car` | One vehicle, pickup and return at the same airport. Hours use local 24-hour time and default to noon. `adults` specifies seats needed. Optional `car_class=suv` and the USD total cap are checked against the selected seller’s vehicle. Rows show the agency, seller, desk and available mileage or deposit terms. Driver age and taxes can be unspecified. |
 
-For one-way flights, `--compare` or MCP `compare=true` reads Google Flights as well as
-KAYAK. It keeps only offers with matching airports, date, local times, carrier label,
-stop count and USD fare. Each source has its own read time. Fare brands come from KAYAK.
-The two sites may quote different prices, so this mode can return fewer than five matches.
-For hotels, the comparison table includes dated Trip.com URLs that show a quoted stay total
-including taxes and fees for Lisbon, London and New York. [Measured results](evals/availability-2026-11-20.md)
-
-To inspect the complete results page, copy the source URL into
-`hearth scrape "$url" --fresh --browser public --no-browser-recovery --no-fallback`. An empty or partial reading
-leaves availability unknown. On a visitor check, use the reader's suggested next step.
-If the owner has already connected Chrome and granted that exact origin,
-`hearth scrape "$url" --fresh --browser connected --no-fallback` reads the same URL. A path-limited
-grant may refuse its query parameters. [Connected reader](CONNECTED_BROWSER.md)
+For MCP, use underscores in field names. For example,
+`availability({"kind":"hotel","destination":"Lisbon","start":"2027-02-09","end":"2027-02-12","adults":2,"free_cancellation":true,"min_rating":8,"max_price":150})`.
+The source can have further offers beyond those it renders. A partial page, a missing rate or
+an unmatched property leaves availability unknown. When the exact dated card says the property is unavailable on Booking.com, the reply reports that finding. An independent comparison requires the same
+itinerary or room and comparable terms. [Measurements and limits](evals/availability-2026-11-23.md)
 
 ## Search and answers
 
