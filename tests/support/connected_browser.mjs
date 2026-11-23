@@ -276,6 +276,13 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
       }
       case 'revoke': return popup.evaluate(`chrome.runtime.sendMessage({type:'revoke',origin:${JSON.stringify(request.origin ?? origin.origin)}})`);
       case 'tabs': return tabs();
+      case 'watchTabs': return popup.evaluate(`{
+        globalThis.fixtureTabs = {created: [], activated: []};
+        chrome.tabs.onCreated.addListener(({id, active}) => fixtureTabs.created.push({id, active}));
+        chrome.tabs.onActivated.addListener(({tabId}) => fixtureTabs.activated.push(tabId));
+        true;
+      }`);
+      case 'tabEvents': return popup.evaluate('fixtureTabs');
       case 'seed': {
         const url = new URL(request.url);
         assert.equal(url.origin, origin.origin);

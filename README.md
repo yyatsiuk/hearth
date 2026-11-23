@@ -373,8 +373,8 @@ comes right after the public read, before browser recovery, an archived copy or 
 recovery, loads the page as you, and opens one background tab. Real shop pages can hold
 the tab for seconds. By default a connected profile resumes after a Hearth restart
 until its idle deadline. A listed shop without a path rule stays
-on the public reader. If your Chrome is
-shown a check too, the result stays blocked and says so.
+on the public reader. If your Chrome sees a recognized check, Hearth waits within the
+read deadline for the page to navigate or reload itself. A persistent check stays blocked.
 
 In per-site mode, catalog product links open on their bare product paths. Explicit connected searches on
 Amazon, Walmart and Target return up to ten product links with the price and fulfilment
@@ -386,12 +386,14 @@ Run
 `hearth browser install`, load the extension in your profile and choose **Allow** beside
 one shop or **Allow all configured sites** for the remaining group. Set `[connected_startup] enabled = true` to connect at Chrome startup,
 or click **Connect** for a session. With startup enabled, adding
-`[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs. For a pre-self-update extension, restart Chrome once
+`[connected_keepalive] enabled = true` keeps the granted profile available while Chrome runs,
+including reconnecting automatically after a Hearth restart. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 
 For access without per-site grants, set `[connected_any_site] enabled = true` and run
 `hearth browser install`. Any local agent that can call Hearth can then read an
-unprotected page as you while Chrome runs. Catalog product and search pages use the same
+unprotected page as you while Chrome runs. Built-in protections include common private
+workspaces, chat histories and employee portals. Catalog product and search pages use the same
 facts and card extraction without shop configuration. Explicit reads can open other shop
 pages, including your account pages. A page the public reader finds behind a login, a
 subscription preview, a visitor check or an HTTP 403 is read once through the profile.

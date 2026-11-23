@@ -49,6 +49,60 @@ def test_protected_host_boundaries_and_precedence(registry: None) -> None:
         protected.AnySiteSettings(allow_protected=("*.example",))
 
 
+def test_builtin_rules_cover_private_services_without_blocking_public_domains() -> None:
+    mode = protected.AnySiteSettings()
+    assert all(
+        mode.protected(host)
+        for host in (
+            "docs.google.com",
+            "drive.google.com",
+            "photos.google.com",
+            "calendar.google.com",
+            "contacts.google.com",
+            "keep.google.com",
+            "www.dropbox.com",
+            "team.app.box.com",
+            "onedrive.live.com",
+            "tenant-my.sharepoint.com",
+            "www.notion.so",
+            "claude.ai",
+            "chatgpt.com",
+            "gemini.google.com",
+            "wd5.myworkday.com",
+            "my.adp.com",
+            "app.gusto.com",
+            "app.rippling.com",
+            "app.carta.com",
+            "shareworks.solium.com",
+            "us.etrade.com",
+            "portal.discover.com",
+            "www.sofi.com",
+            "secure.ally.com",
+            "wise.com",
+            "app.mercury.com",
+            "healthy.kaiserpermanente.org",
+            "www.onemedical.com",
+        )
+    )
+    assert not any(
+        mode.protected(host)
+        for host in (
+            "www.google.com",
+            "support.google.com",
+            "help.dropbox.com",
+            "www.box.com",
+            "www.notion.com",
+            "www.workday.com",
+            "www.adp.com",
+            "www.discover.com",
+            "www.ally.com",
+            "mercury.com",
+            "percy.notion.site",
+            "www.uscis.gov",
+        )
+    )
+
+
 @pytest.mark.parametrize(
     "fields", [{"allow_protected": ["service.example"]}, {"protect_builtin": False}]
 )

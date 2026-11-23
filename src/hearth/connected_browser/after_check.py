@@ -38,8 +38,8 @@ MET_LOGIN = "connected_check_fallback_met_login"
 # Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
 _MIN_READ_S = 3.0
 # A public read that met a check can use up the deadline (a challenge is waited out for up
-# to 15 s). The read is given this much: the extension settles a page for at most 8 s,
-# plus the tab, the navigation and the capture. An explicit caller timeout still caps it.
+# to 15 s). Reserve time for tab setup, navigation, settling and capture, including a
+# page-initiated reload after a check. An explicit caller timeout still caps it.
 _READ_S = 12.0
 # Kept back so the public result can still be returned inside the request's deadline.
 _MARGIN_S = 0.5

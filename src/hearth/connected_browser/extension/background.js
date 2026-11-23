@@ -262,6 +262,9 @@ async function receive(source, message) {
     return;
   }
   if (typeof message?.id !== 'string') return;
+  if (message.type === 'capture_review' && read?.id === message.id) {
+    read.reviewed?.(message.wait === true);
+  }
   if (message.type === 'decision' && read?.id === message.id) {
     const current = read;
     current.decision(message).catch(() => current.cancel('navigation_failed'));
