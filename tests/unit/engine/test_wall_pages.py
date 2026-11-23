@@ -193,3 +193,36 @@ def test_paid_part_must_name_the_clipped_story_region() -> None:
     for cls, want in (("articleBlur members", True), ("articleBlur", False)):
         doc = read(head, f'<article class="{cls}">{OPEN}</article>')
         assert ("possible_paywall" in doc.diagnostics.warnings) is want
+
+
+VERIFY = (
+    "<main><h1>Please verify yourself to continue</h1><p>To keep this marketplace a safe "
+    "place to buy and sell, we will occasionally ask you to verify yourself. This helps us "
+    "to block unauthorized users from entering our site.</p><p>Please verify yourself</p>"
+    "<p>View accessibility options for this verification page.</p></main>"
+)
+
+
+def test_a_security_measure_page_asking_to_verify_yourself_is_a_check() -> None:
+    doc = read("<title>Security Measure | Marketplace</title>", VERIFY)
+    assert doc.status == "blocked" and doc.block and doc.block.kind == "waf_generic"
+    assert passable(doc) and not doc.markdown
+
+
+@pytest.mark.parametrize(
+    ("title", "body"),
+    [
+        # The same words under an ordinary title: a help article, not the check itself.
+        ("How we protect accounts | Marketplace", VERIFY),
+        # The security title on a page that does not ask the visitor for anything.
+        (
+            "Security Measure | Marketplace",
+            "<article><h1>Security measures we take</h1><p>We encrypt every payment and "
+            "review listings before they appear. This page lists the measures that protect "
+            "buyers and sellers.</p></article>",
+        ),
+    ],
+)
+def test_the_title_or_the_request_alone_is_not_a_check(title: str, body: str) -> None:
+    doc = read(f"<title>{title}</title>", body)
+    assert doc.status == "ok" and doc.markdown

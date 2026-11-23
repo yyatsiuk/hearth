@@ -257,9 +257,17 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 suggestion="Check the URL or use an archive.",
             ),
         )
+    # A site's own check page, titled as a security measure and asking the visitor to verify
+    # themselves; a marketplace served it to a signed-in browser as an ordinary 200 page
+    # and it was returned as content (2026-11-23).
+    verify_yourself = (
+        _TITLE_PARTS.split(heading.strip())[0] == "security measure"
+        and "please verify yourself" in text
+    )
     if short and (
         (button_prompt and http_status in {200, 403})
         or "prove your humanity" in text
+        or verify_yourself
         or (security_heading and "verify you are human" in text)
         or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
         or standalone_verification(heading, text, rendered=rendered)
