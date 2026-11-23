@@ -341,9 +341,14 @@ class Engine:
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
-            if network_kind(message) != "dns":
-                raise
             failed = ScrapeResult(self._error(url, message))
+            if network_kind(message) != "dns":
+                # The person's own browser may answer where the site ended this reader's
+                # connection; connected_browser/after_check.py decides which failures.
+                answered = await self._signed_in(url, options, deadline, failed, retry_on_block)
+                if answered.replaced is not None:
+                    return answered
+                raise
             recovered = await self._recover(url, options, deadline, failed)
             if recovered is failed:
                 raise

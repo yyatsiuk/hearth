@@ -14,13 +14,14 @@ import pytest
 
 from hearth.config import RecoverySettings, Settings
 from hearth.connected_browser.after_check import MET_CHECK, READ, UNAVAILABLE, AfterCheck
-from hearth.connected_browser.protocol import Hello
+from hearth.connected_browser.protocol import Hello, SiteAccess
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine import Engine
 from hearth.engine.browser_recovery.reader import RecoveryRead
 from hearth.engine.direct import DirectClient
+from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import signed_in_scope
-from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.output import render_document
 from hearth.policy import PolicyGate
 from hearth.request_context import glance, live_only, request_scope
@@ -323,3 +324,81 @@ async def test_other_reads_stay_public_even_inside_the_scope(
 async def test_no_scope_no_connected_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     result = await scrape(monkeypatch, FakeBrowser({PAGE: blocked()}), None)
     assert result.status == "blocked" and result.tier == "browser"
+
+
+STREAM_ENDED = RuntimeError(f"Page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at {PAGE}")
+
+
+async def any_site_browser(monkeypatch: pytest.MonkeyPatch, spy: Spy) -> ConnectedBrowser:
+    """Any-site mode with the profile connected: no origin list, no limits entry."""
+    browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
+    session = browser.connect(Hello(version=1, connected=True))
+    await browser.event(session, SiteAccess(type="site_access", all_hosts=True))
+    monkeypatch.setattr(browser, "scrape", spy)
+    return browser
+
+
+def shell() -> Document:
+    warnings = (INCOMPLETE + "main content is still loading",)
+    return _doc(PAGE, markdown="Loading").model_copy(
+        update={"diagnostics": Diagnostics(warnings=warnings)}
+    )
+
+
+async def test_any_site_reads_a_page_whose_http2_stream_the_site_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 2026-11-23: a shop ended the public reader's HTTP/2 stream on every product page and
+    # served the same pages to the owner's Chrome.
+    spy, cache = Spy(), StoreCache()
+    result = await scrape(
+        monkeypatch,
+        FakeBrowser({PAGE: STREAM_ENDED}),
+        await any_site_browser(monkeypatch, spy),
+        cache=cache,
+    )
+    assert result.ok and result.tier == "connected_browser" and SIGNED_IN_TEXT in result.markdown
+    assert READ in result.diagnostics.warnings and spy.calls == [PAGE]
+    # Only the public error is offered to the cache, which stores no error results.
+    assert [doc.status for doc in cache.puts] == ["error"]
+    assert SIGNED_IN_TEXT not in cache.puts[0].model_dump_json()
+
+
+@pytest.mark.parametrize("any_site", [False, True])
+async def test_other_network_failures_and_per_site_mode_stay_errors(
+    monkeypatch: pytest.MonkeyPatch, any_site: bool
+) -> None:
+    spy = Spy()
+    failure = RuntimeError(f"Page.goto: net::ERR_CONNECTION_TIMED_OUT at {PAGE}")
+    connected = (
+        await any_site_browser(monkeypatch, spy)
+        if any_site
+        else connected_browser(monkeypatch, spy)
+    )
+    result = await scrape(
+        monkeypatch, FakeBrowser({PAGE: failure if any_site else STREAM_ENDED}), connected
+    )
+    assert result.status == "error" and spy.calls == []
+
+
+async def test_any_site_reads_a_loading_shell_once_and_keeps_the_fuller_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 2026-11-23: an airline page gave the public reader 6 words and the owner's Chrome 1,681.
+    spy = Spy()
+    result = await scrape(
+        monkeypatch, FakeBrowser({PAGE: shell()}), await any_site_browser(monkeypatch, spy)
+    )
+    assert result.tier == "connected_browser" and SIGNED_IN_TEXT in result.markdown
+    assert spy.calls == [PAGE]
+    # The owner's browser showing no more than the shell leaves the public reading as it was.
+    thin = Spy(shell().model_copy(update={"tier": "connected_browser"}))
+    stands = await scrape(
+        monkeypatch, FakeBrowser({PAGE: shell()}), await any_site_browser(monkeypatch, thin)
+    )
+    assert stands.tier == "browser" and stands.markdown == "Loading" and thin.calls == [PAGE]
+    assert any(w.startswith(INCOMPLETE) for w in stands.diagnostics.warnings)
+    # Per-site mode never sends a page that was read, however thin, to the profile.
+    listed = Spy()
+    await scrape(monkeypatch, FakeBrowser({PAGE: shell()}), connected_browser(monkeypatch, listed))
+    assert listed.calls == []
