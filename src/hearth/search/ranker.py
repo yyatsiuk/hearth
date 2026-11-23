@@ -15,6 +15,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from hearth.search.features import PageText, listing_features, page_features, query_terms
+from hearth.search.freshness import prefer_period
 from hearth.search.fusion import FusedResult
 from hearth.search.trees import ModelPayload, TreeModel
 
@@ -77,6 +78,18 @@ def rank(
     formula's order stands and pages that turned out unreadable move below the rest.
     """
     read = pages or {}
+    ordered = _base_rank(query, fused, requested, failed, read, model)
+    return prefer_period(query, ordered, read)
+
+
+def _base_rank(
+    query: str,
+    fused: Sequence[FusedResult],
+    requested: Sequence[str],
+    failed: frozenset[str],
+    read: Mapping[str, PageText],
+    model: TreeModel | None,
+) -> tuple[FusedResult, ...]:
     # A query the tokenizer finds no word in (another script) gives the model nothing to
     # match on, and it was never trained on one.
     if model is None or not model_applies(model, requested, failed) or not query_terms(query):

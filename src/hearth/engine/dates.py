@@ -75,7 +75,7 @@ class When:
         return self.earliest <= other.latest and other.earliest <= self.latest
 
 
-def _month(word: str) -> int | None:
+def month_number(word: str) -> int | None:
     word = word.lower()
     for number, name in enumerate(_MONTH_NAMES, 1):
         if word in {name, name[:3]} or (number == 9 and word == "sept"):
@@ -140,9 +140,9 @@ def _parse(value: str) -> When | None:
     if match := _REDUCED.fullmatch(value):
         month = int(match[2]) if match[2] else None
         return _period(int(match[1]), month, int(match[3]) if match[3] else None)
-    if (match := _PUBMED.fullmatch(value)) and (month := _month(match[2])):
+    if (match := _PUBMED.fullmatch(value)) and (month := month_number(match[2])):
         return _period(int(match[1]), month, int(match[3]) if match[3] else None)
-    if (match := _JS_DATE.fullmatch(value)) and (month := _month(match[1])):
+    if (match := _JS_DATE.fullmatch(value)) and (month := month_number(match[1])):
         hour, minute, second = (int(part) for part in match.group(4, 5, 6))
         moment = datetime(int(match[3]), month, int(match[2]), hour, minute, second)
         return _instant(moment.replace(tzinfo=_offset(match[7])))

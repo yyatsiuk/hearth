@@ -409,7 +409,7 @@ async def test_the_header_says_the_page_was_read_over_plain_http(
         assert "html via plain HTTP" in header
         assert "Read over plain HTTP, not rendered in Chrome" in header
         assert "browser_http=false" in header
-    assert cached.cached and "(cached," in render_header(cached)
+    assert cached.cached and render_header(cached).startswith("Cached · ")
     assert "plain HTTP" not in render_header(rendered)
 
 

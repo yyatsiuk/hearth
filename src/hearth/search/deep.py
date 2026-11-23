@@ -14,6 +14,7 @@ from hearth.models import Document, PageRead, ScrapeOptions, SearchResult
 from hearth.ports import ScrapeEngine
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
+from hearth.temporal import document_dates, document_period, requested_period
 
 logger = logging.getLogger(__name__)
 # Failures that say more about the moment than about the page: a rate limit, a timeout.
@@ -82,11 +83,14 @@ def page_text(document: Document) -> PageText | None:
         return None
     if document.status != "ok" or document.stats.words < READABLE_WORDS:
         return PageText(readable=False)
+    dates = document_dates(document)
     return PageText(
         readable=True,
         title=document.title or "",
         text=document.markdown[:PAGE_CHARS],
         words=document.stats.words,
+        period=document_period(dates),
+        dated=next((d for d in reversed(dates) if d.kind in {"Published", "Updated"}), None),
     )
 
 
@@ -147,8 +151,20 @@ def annotate(
             if excerpt.matched and passage and passage not in snippet:
                 snippet = (snippet + "\nPage passage: " + passage).lstrip()
             when = parse_when(doc.meta.get("published_time", ""))
-            if not published and when and plausible(when, doc.fetched_at):
+            if when and plausible(when, doc.fetched_at):
                 published = when.day
+            dates = [value.label for value in (page.dated, page.period) if value]
+            if page.dated and page.dated.kind == "Published":
+                published = page.dated.period.label
+                dates.pop(0)
+            if (
+                page.period
+                and (ask := requested_period(question))
+                and (stale := ask.note(page.period))
+            ):
+                dates.append(stale)
+            if dates:
+                snippet += "\nPage dates: " + " · ".join(dates)
         annotated.append(
             result.model_copy(update={"page": note, "snippet": snippet, "published": published})
         )

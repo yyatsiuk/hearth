@@ -5,17 +5,23 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime
 from urllib.parse import urlsplit
 
-from hearth.document_output import _line, _source
-from hearth.models import Document, SearchResponse
+from hearth.document_output import _line, _source, cache_age
+from hearth.models import Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, Heading, blocks
 from hearth.passages import transcript_paragraphs
 from hearth.policy import normalize_url
 from hearth.search.features import tokens
 from hearth.search_output import _health
 from hearth.sections import fence_after_line
+from hearth.temporal import (
+    RequestPeriod,
+    document_dates,
+    document_period,
+    listing_dates,
+    requested_period,
+)
 
 
 def _short(text: str, size: int) -> str:
@@ -31,9 +37,10 @@ def _method(doc: Document | None) -> str:
         method = "rendered"
     if doc.meta.get("read_instead"):
         method += " · copy " + _line(doc.meta["read_instead"])
-    return ("cached · " if doc.cached and method != "cache" else "") + (
-        "cached" if method == "cache" else method
-    )
+    if doc.cached:
+        age = f"cached {cache_age(doc)}"
+        return age if method == "cache" else age + " · " + method
+    return method
 
 
 def _rows(block: Block) -> Iterator[Block]:
@@ -178,33 +185,39 @@ class Source:
     url: str = ""
 
 
-def _date(value: str) -> str:
-    try:
-        return datetime.fromisoformat(value).date().isoformat()
-    except ValueError:
-        return ""
-
-
-def _dates(doc: Document | None, listing: str | None) -> str:
-    meta = doc.meta if doc and doc.ok else {}
-    published = _date(meta.get("published_time", ""))
-    modified = _date(meta.get("modified_time", ""))
-    dates = [published] if published else []
-    if modified:
-        dates.append("updated " + modified)
-    if listing and (_date(listing) or listing) not in (published, modified):
-        dates.append(("listing " if dates else "") + _short(listing, 40))
-    return " · " + ", ".join(dates) if dates else ""
+def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | None) -> str:
+    dates = document_dates(doc) if doc and doc.ok else ()
+    parts = [
+        value.period.label
+        if value.kind == "Published"
+        else value.label.replace("Updated:", "updated", 1)
+        for value in dates
+    ]
+    listed_period, listed_date = listing_dates(item)
+    if listed_date and all(d.period.label != listed_date.period.label for d in dates):
+        value = listed_date.period.label
+        parts.append("listing " + value if parts else value)
+    period = document_period(dates)
+    if not period and listed_period and listed_period.explicit:
+        parts.append(listed_period.label)
+    if (
+        request
+        and (stated := period or listed_period or listed_date)
+        and (note := request.note(stated))
+    ):
+        parts.append(note)
+    return " · " + ", ".join(parts) if parts else ""
 
 
 def sources(
     response: SearchResponse, docs: Sequence[Document], limit: int, *, max_chars: int = 30_000
 ) -> list[Source]:
     result = []
+    request = requested_period(response.query)
     for i, item in enumerate(response.results):
         doc = docs[i] if i < len(docs) else None
         markdown = doc.markdown if doc and doc.ok else ""
-        date = _dates(doc, item.published)
+        date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
         doc_title = doc.title if doc and doc.ok else ""

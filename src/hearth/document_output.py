@@ -5,13 +5,13 @@ import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from hearth.engine.dates import parse_when, plausible
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
 from hearth.passages import selection
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
+from hearth.temporal import document_dates, document_period, requested_period
 
 
 def _line(value: str) -> str:
@@ -130,8 +130,18 @@ def _warning_notes(doc: Document) -> list[str]:
     return [note.format(**fields) for warning, note in _WARNING_NOTES.items() if warning in notes]
 
 
-def _head(doc: Document) -> list[str]:
-    lines = [f"URL: {_line(doc.url)}"]
+def cache_age(doc: Document) -> str:
+    age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
+    if age >= 3600:
+        return f"{age // 3600} h"
+    if age >= 60:
+        return f"{age // 60} min"
+    return f"{age} s"
+
+
+def _head(doc: Document, query: str | None = None) -> list[str]:
+    lines = [f"Cached · {cache_age(doc)} old"] if doc.ok and doc.cached else []
+    lines.append(f"URL: {_line(doc.url)}")
     if doc.title:
         lines.append(f"Title: {_line(doc.title)}")
     if doc.ok and (instead := doc.meta.get("read_instead")):
@@ -157,18 +167,18 @@ def _head(doc: Document) -> list[str]:
     status = (
         f"Status: ok · {kind} via {_source(doc)} · {doc.stats.words:,} words · fetched {fetched}"
     )
-    if doc.cached:
-        age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
-        if age >= 3600:
-            elapsed = f"{age // 3600} h"
-        elif age >= 60:
-            elapsed = f"{age // 60} min"
-        else:
-            elapsed = f"{age} s"
-        status += f" (cached, {elapsed} old)"
     lines.append(status + _status_routes(doc))
-    if dates := _dates_line(doc):
-        lines.append(dates)
+    dates = document_dates(doc)
+    if dates:
+        parts = [value.label for value in dates]
+        if (
+            query
+            and (period := document_period(dates))
+            and (request := requested_period(query))
+            and (note := request.note(period))
+        ):
+            parts.append(note)
+        lines.append(" · ".join(parts))
     if doc.meta.get("html_source") == "http_first":
         lines.append(_PLAIN_HTTP_NOTE)
     if doc.diagnostics.warnings:
@@ -177,22 +187,6 @@ def _head(doc: Document) -> list[str]:
     if "archived_copy" in doc.diagnostics.warnings and (command := doc.meta.get("live_unlock")):
         lines.append(f"To read the live page, ask the user to run `{_line(command)}`.")
     return lines
-
-
-def _dates_line(doc: Document) -> str:
-    """The page's own dates, day only: "Published: 2024-05-01 · Updated: 2026-11-02"."""
-    days = {}
-    for key in ("published_time", "modified_time"):
-        # Parsed again: a document cached before dates were normalised holds the raw tag.
-        when = parse_when(doc.meta.get(key, ""))
-        if when is not None and plausible(when, doc.fetched_at):
-            days[key] = when.day
-    published, modified = days.get("published_time"), days.get("modified_time")
-    parts = [f"Published: {published}"] if published else []
-    # Most news pages state their publication again as the change; the day says it once.
-    if modified and modified != published:
-        parts.append(f"Updated: {modified}")
-    return " · ".join(parts)
 
 
 def render_header(doc: Document) -> str:
@@ -221,7 +215,7 @@ def render_document(
     seen: History | None = None,
 ) -> str:
     validate_offset(query, offset)
-    lines = _head(doc)
+    lines = _head(doc, query)
     if not doc.ok:
         return "\n".join(lines)
     saved_path = doc.saved_path
