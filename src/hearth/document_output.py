@@ -35,10 +35,7 @@ _WARNING_NOTES = {
     "connected_subscription_preview": (
         "The signed-in browser also sees only the preview. A subscription is needed."
     ),
-    "possible_paywall": (
-        "Paywall likely: only {words:,} words were readable and the page asks for a "
-        "subscription or carries paywall markup. Treat this as a teaser, not the full article."
-    ),
+    "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."

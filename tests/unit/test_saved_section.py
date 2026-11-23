@@ -86,5 +86,4 @@ def test_a_paywall_warning_says_what_it_means_in_plain_words() -> None:
     )
     text = render_document(doc)
     assert "Warnings: possible_paywall" in text
-    assert "Paywall likely: only 447 words were readable" in text
-    assert "teaser, not the full article" in text
+    assert "Likely subscription preview" in text.partition("--- page content")[0]

@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
 from hearth.engine.adapters.common import _Fragment
+from hearth.engine.article_preview import subscription_preview
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
 from hearth.engine.detect import Verdict, detect, standalone_verification
 from hearth.engine.direct import PUBLIC_HTML_CAP, RawResource
@@ -301,7 +302,7 @@ def _document(
     nodes: tuple[ContentNode, ...],
     body: ContentNode,
     title: str,
-) -> Document:
+) -> Document | None:
     base_href = next((n.attrs["href"] for n in nodes if n.tag == "base" and "href" in n.attrs), "")
     base = clean_url(base_href, raw.final_url) or raw.final_url
     markdown = to_markdown(ContentTree(body, base), options)
@@ -321,6 +322,9 @@ def _document(
     except ValueError:  # Too large or unparsable for the layout-free reader.
         snapshot = None
     if snapshot:
+        # Like the other preview warnings above, leave this page to the rendered reader.
+        if subscription_preview(snapshot, content_units(plain(body))):
+            return None
         meta.update(
             page_dates(snapshot.root, raw.headers, raw.fetched_at, (raw.url, raw.final_url)).meta()
         )

@@ -397,6 +397,7 @@ workspaces, chat histories and employee portals. Catalog product and search page
 facts and card extraction without shop configuration. Explicit reads can open other shop
 pages, including your account pages. A page the public reader finds behind a login, a
 subscription preview, a visitor check or an HTTP 403 is read once through the profile.
+The public reply labels likely subscription previews above the excerpt and returns a browser-check notice as a block with an empty body.
 These automatic reads default to 30 per origin and 60 total in a rolling hour. [Any-site mode](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile)
 
 ## What hearth will not do
