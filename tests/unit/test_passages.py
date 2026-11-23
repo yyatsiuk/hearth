@@ -61,3 +61,26 @@ def test_late_answer_on_a_60000_character_page() -> None:
     assert len(page) == 60_000
     excerpt = select(page, "consumer checkpoint", 1500)
     assert excerpt.text == answer.strip() and excerpt.matched
+
+
+def test_selects_the_plural_spelling_of_a_queried_phrase() -> None:
+    story = "\n\n".join(
+        f"The delivery committee met on day {n} to discuss planning." for n in range(12)
+    )
+    rule = "Freight vehicles weighing over eight tons must use delivery lanes."
+    result = select(story + "\n\n" + rule, "delivery lane", 100)
+    assert rule in result.text
+
+
+def test_oversized_preformatted_transcript_returns_matching_paragraph() -> None:
+    intro = "The next entry describes another day of work in the hills."
+    answer = "The botanist recorded a yellow iris as the first flower of spring."
+    body = "\n\n".join([intro] * 18 + [answer] + [intro] * 18)
+    text = f"# Field notes\n\n```\n{body}\n```"
+    excerpt = select(text, "first flower of spring", 160)
+    assert answer in excerpt.text
+    assert len(excerpt.text) <= 160
+    assert excerpt.text.count("```") == 2
+    assert excerpt.shown_words == len(("# Field notes " + answer).split())
+    typed = text.replace("```\n", "```python\n", 1)
+    assert answer not in select(typed, "first flower of spring", 160).text

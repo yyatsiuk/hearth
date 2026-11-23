@@ -1,0 +1,232 @@
+# Additional two-source questions. The original 64-question panel is in cases.yaml.
+
+- id: photoelectric-birth
+  kind: two-step
+  panel: two-step-extension
+  question: Who won the 1921 Nobel Prize in Physics for the law of the photoelectric effect, and in which
+    city was he born?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/1921/summary/
+    pattern: Albert Einstein
+  - urls:
+    - https://www.nobelprize.org/prizes/physics/1921/einstein/facts/
+    pattern: Born.{0,80}Ulm
+- id: polonium-birth
+  kind: two-step
+  panel: two-step-extension
+  question: Who received the 1911 Nobel Prize in Chemistry for discovering radium and polonium, and in which
+    city was she born?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/chemistry/1911/summary/
+    pattern: Marie Curie
+  - urls:
+    - https://www.nobelprize.org/prizes/chemistry/1911/marie-curie/facts/
+    pattern: Born.{0,80}Warsaw
+- id: buckminster-affiliation
+  kind: two-step
+  panel: two-step-extension
+  question: Who shared the 1996 Chemistry Nobel with Robert Curl and Richard Smalley for the discovery of
+    fullerenes, and at which university was he based when he received the prize?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/chemistry/1996/summary/
+    pattern: Harold W. Kroto
+  - urls:
+    - https://www.nobelprize.org/prizes/chemistry/1996/kroto/facts/
+    pattern: University of Sussex
+- id: penicillin-birth
+  kind: two-step
+  panel: two-step-extension
+  question: Who shared the 1945 medicine Nobel with Ernst Chain and Howard Florey, and in which Scottish locality
+    was he born?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/1945/summary/
+    pattern: Alexander Fleming
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/1945/fleming/facts/
+    pattern: Born.{0,80}Lochfield
+- id: rnai-affiliation
+  kind: two-step
+  panel: two-step-extension
+  question: Who shared the 2006 medicine Nobel with Andrew Fire for RNA interference, and which institution
+    employed him when he won?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/2006/summary/
+    pattern: Craig C. Mello
+  - urls:
+    - https://www.nobelprize.org/prizes/medicine/2006/mello/facts/
+    pattern: University of Massachusetts Medical School
+- id: webb-mirror
+  kind: two-step
+  panel: two-step-extension
+  question: Which space telescope launched on Christmas Day 2021, and how many hexagonal segments make up
+    its primary mirror?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/webb/
+    pattern: James Webb Space Telescope
+  - urls:
+    - https://science.nasa.gov/mission/webb/webbs-mirrors/
+    pattern: \b18\b.{0,100}segments
+- id: voyager-moon
+  kind: two-step
+  panel: two-step-extension
+  question: Which spacecraft was first to visit Neptune, and what surface temperature did it find on Neptune’s
+    moon Triton?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/voyager/voyager-2/
+    pattern: Voyager 2
+  - urls:
+    - https://science.nasa.gov/neptune/moons/triton/
+    pattern: -391\s*degrees Fahrenheit
+- id: demeter-diameter
+  kind: two-step
+  panel: two-step-extension
+  question: Which dwarf planet did Dawn orbit in 2015, and what radius in kilometers does NASA give for it?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/dawn/
+    pattern: Ceres
+  - urls:
+    - https://science.nasa.gov/dwarf-planets/ceres/facts/
+    pattern: \b476\b.{0,15}kilometers
+- id: asteroid-width
+  kind: two-step
+  panel: two-step-extension
+  question: Which asteroid did OSIRIS-REx collect its sample from, and how wide is it at its equator?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://science.nasa.gov/mission/osiris-rex/
+    pattern: Bennu
+  - urls:
+    - https://science.nasa.gov/solar-system/asteroids/101955-bennu/
+    pattern: one-third of a mile wide at its equator
+- id: python-generics-author
+  kind: two-step
+  panel: two-step-extension
+  question: Which PEP introduced Python 3.12’s type parameter syntax for generics, and who is listed as its
+    author?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://docs.python.org/3.12/whatsnew/3.12.html
+    pattern: PEP 695
+  - urls:
+    - https://peps.python.org/pep-0695/
+    pattern: Eric Traut
+- id: python-toml-author
+  kind: two-step
+  panel: two-step-extension
+  question: Which PEP added the tomllib module to Python 3.11, and who are its two authors?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://docs.python.org/3.11/whatsnew/3.11.html
+    pattern: PEP 680
+  - urls:
+    - https://peps.python.org/pep-0680/
+    pattern: Taneli Hukkinen[\s\S]{0,350}Shantanu Jain
+- id: python-free-threading-author
+  kind: two-step
+  panel: two-step-extension
+  question: Which PEP introduced experimental free threading in Python 3.13, and who wrote the PEP?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://docs.python.org/3.13/whatsnew/3.13.html
+    pattern: PEP 703
+  - urls:
+    - https://peps.python.org/pep-0703/
+    pattern: Sam Gross
+- id: web-rfc-idempotent
+  kind: two-step
+  panel: two-step-extension
+  question: Which RFC obsoleted RFC 7231, and which definition does its section 9.2.2 give for an idempotent
+    request method?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.rfc-editor.org/info/rfc7231
+    pattern: '9110'
+  - urls:
+    - https://www.rfc-editor.org/rfc/rfc9110.html
+    pattern: intended effect on the server of multiple identical requests
+- id: web-rfc-early
+  kind: two-step
+  panel: two-step-extension
+  question: Which code does IANA assign to the HTTP status Early Hints, and what example header field does
+    its defining RFC give for that status?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml
+    pattern: 103.{0,18}Early Hints
+  - urls:
+    - https://www.rfc-editor.org/rfc/rfc8297.html
+    pattern: Link:.*rel=preload
+- id: us-park-electors
+  kind: two-step
+  panel: two-step-extension
+  question: In which state is Acadia National Park, and how many presidential electors did the National Archives
+    allocate to that state for the 2024 election?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nps.gov/acad/planyourvisit/directions.htm
+    pattern: Maine
+  - urls:
+    - https://www.archives.gov/electoral-college/allocation
+    pattern: Maine\s*[-–]\s*4 votes
+- id: apollo-pilot-first-launch
+  kind: two-step
+  panel: two-step-extension
+  question: Which Apollo 11 astronaut flew the command module while the other two landed, and on what date
+    did his first spaceflight launch?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://www.nasa.gov/mission/apollo-11/
+    pattern: Collins served as command module pilot
+  - urls:
+    - https://www.nasa.gov/former-astronaut-michael-collins/
+    pattern: Gemini X mission, launched July 18, 1966
+- id: git-switch-description
+  kind: two-step
+  panel: two-step-extension
+  question: Which command did Git 2.23 introduce specifically for switching branches, and what option does
+    its manual give for switching back to the previous branch?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://github.blog/open-source/git/highlights-from-git-2-23/
+    pattern: git switch
+  - urls:
+    - https://git-scm.com/docs/git-switch
+    pattern: '@\{-1\}'
+- id: mit-license-notice
+  kind: two-step
+  panel: two-step-extension
+  question: Which license does the pytest project use, and what notice does the Open Source Initiative’s text
+    require including in all copies or substantial portions of the software?
+  checked: '2026-11-23'
+  facts:
+  - urls:
+    - https://docs.pytest.org/en/stable/license.html
+    pattern: MIT License
+  - urls:
+    - https://opensource.org/license/mit
+    pattern: copyright notice and this permission notice

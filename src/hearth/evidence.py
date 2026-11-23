@@ -282,7 +282,7 @@ def render(
     docs = documents[: min(page_limit, len(response.results))]
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
-    items = sources(response, docs, limit)
+    items = sources(response, docs, limit, max_chars=max_chars)
     total = sum(s.words for s in items)
     read = receipt(response, docs)
     indexes = lookup_pages(items, question)
