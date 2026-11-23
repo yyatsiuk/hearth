@@ -68,6 +68,8 @@ export class OwnedTab {
 
   cancel(reason) {
     this.reason ??= reason;
+    this.reviewed?.(false);
+    this.navigationChanged?.();
     if (this.tabId !== undefined && !this.closing) {
       // Closing wakes a Page.navigate blocked waiting for headers or a host decision.
       this.startClose().catch(() => {}); // run() also awaits this promise before replying.
@@ -143,6 +145,7 @@ export class OwnedTab {
     if (!await this.granted(origin)) return this.cancel('origin_not_granted');
     if (this.reason) return;
     this.navigation++;
+    this.navigationChanged?.();
     this.loadedAt = 0;
     this.domAt = 0;
     this.contentRequests.clear();
@@ -190,13 +193,12 @@ export class OwnedTab {
     if (method === 'Page.loadEventFired' && this.response) this.loadedAt = Date.now();
   }
 
-  async capture() {
-    const navigation = await this.command('Page.navigate', {url: this.url});
-    if (navigation.errorText || navigation.isDownload) return this.cancel('navigation_failed');
+  async settledCapture(afterCheck) {
     let previous;
     let sampledNavigation;
     let sampleTime;
     while (!this.reason) {
+      if (afterCheck && Date.now() >= this.captureDeadline) return;
       if (!this.domAt) { await sleep(50); continue; }
       const version = this.navigation;
       const snapshot = await this.command('DOMSnapshot.captureSnapshot', {computedStyles: STYLES});
@@ -251,11 +253,49 @@ export class OwnedTab {
       }
       const result = {type: 'result', id: this.id, url: this.url, final_url: finalUrl,
         title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status, headers, snapshot, incomplete: !settled || waitingForData, frames_omitted: extra.length > 0};
-      if (new TextEncoder().encode(JSON.stringify(result)).length > 16 * 1024 * 1024) {
-        return this.cancel('too_large');
-      }
-      return result;
+      return {result, version};
     }
+  }
+
+  async review(result) {
+    const message = {type: 'capture_candidate', capture: result};
+    if (new TextEncoder().encode(JSON.stringify(message)).length > 16 * 1024 * 1024) {
+      this.cancel('too_large');
+      return false;
+    }
+    try {
+      return await new Promise(resolve => {
+        this.reviewed = resolve;
+        this.port.postMessage(message);
+      });
+    } finally {
+      this.reviewed = null;
+    }
+  }
+
+  async nextNavigation(version) {
+    if (this.navigation === version && !this.reason && Date.now() < this.captureDeadline) {
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, this.captureDeadline - Date.now());
+        this.navigationChanged = () => { clearTimeout(timer); resolve(); };
+      });
+      this.navigationChanged = null;
+    }
+    return this.navigation !== version;
+  }
+
+  async capture() {
+    const navigation = await this.command('Page.navigate', {url: this.url});
+    if (navigation.errorText || navigation.isDownload) return this.cancel('navigation_failed');
+    let sawCheck = false;
+    while (!this.reason) {
+      const capture = await this.settledCapture(sawCheck);
+      if (!capture || !await this.review(capture.result)) break;
+      sawCheck = true;
+      // Watch only for a new main-frame document request. The site owns any reload.
+      if (!await this.nextNavigation(capture.version)) break;
+    }
+    return {type: 'capture_ready', id: this.id};
   }
 
   async run() {

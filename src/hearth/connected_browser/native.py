@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import struct
@@ -95,6 +96,37 @@ async def _startup(reader: asyncio.StreamReader, socket: Path, profile: bool) ->
     await asyncio.to_thread(_write_frame, json.dumps(reply).encode())
 
 
+def _no_listener(error: httpx.ConnectError) -> bool:
+    cause: BaseException | None = error
+    while cause is not None:
+        if isinstance(cause, OSError) and cause.errno in {errno.ENOENT, errno.ECONNREFUSED}:
+            return True
+        cause = cause.__cause__ or cause.__context__
+    return False
+
+
+async def _connect_kept(
+    reader: asyncio.StreamReader, client: httpx.AsyncClient, hello: bytes, headers: dict[str, str]
+) -> httpx.Response | None:
+    # A stopped daemon can leave a socket node behind. Wait in this one host for an
+    # actual listener, so Chrome never has to launch a new process for each retry.
+    closed = asyncio.create_task(reader.read(1))
+    delay = 0.5
+    try:
+        while not closed.done():
+            try:
+                return await client.post("/v1/browser/keepalive", content=hello, headers=headers)
+            except httpx.ConnectError as exc:
+                if not _no_listener(exc):
+                    raise
+            await asyncio.wait({closed}, timeout=delay)
+            delay = min(delay * 2, 5)
+        return None
+    finally:
+        closed.cancel()
+        await asyncio.gather(closed, return_exceptions=True)
+
+
 async def relay(socket: Path) -> None:
     reader = asyncio.StreamReader(limit=MAX_WIRE_BYTES)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
@@ -128,8 +160,6 @@ async def relay(socket: Path) -> None:
                     _write_frame, b'{"type":"disconnect","reason":"keepalive_off"}'
                 )
                 return
-            if not await _wait_for_socket(reader, socket):
-                return
             # An old daemon answers 404. Never upgrade this into an ordinary Connect.
             route = "/v1/browser/keepalive"
             headers["X-Hearth-Profile-Startup"] = "1" if greeting.profile else "0"
@@ -141,7 +171,13 @@ async def relay(socket: Path) -> None:
             trust_env=False,
             timeout=125,
         ) as client:
-            response = await client.post(route, content=hello, headers=headers)
+            response = (
+                await _connect_kept(reader, client, hello, headers)
+                if route.endswith("/keepalive")
+                else await client.post(route, content=hello, headers=headers)
+            )
+            if response is None:
+                return
             if route.endswith("/keepalive") and response.status_code in {403, 404, 410}:
                 reason = "owner" if response.status_code == 410 else "keepalive_off"
                 await asyncio.to_thread(
