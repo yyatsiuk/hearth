@@ -112,6 +112,15 @@ Combining the two replies completed 4/12, including the physics laureate’s bir
 the medicine laureate’s laboratory. The score requires an actual passage or listing under
 each accepted URL. The table above uses evidence and deep search for its 2/12 combined score.
 
+## Additional two-step questions
+
+[Two-step extension](two-step-extension.yaml) adds 18 questions to the 12 in the original
+research set. Each question identifies an entity from one source and asks for a second
+fact supported by another. The added cases cover biography, missions, standards, release
+notes, licensing and electoral votes. All 36 source–answer pairs were checked by opening
+both sources with Hearth on November 23, 2026. The [verification log](two-step-gold.jsonl)
+records the reads. The 64-question panel stays in [cases.yaml](cases.yaml).
+
 ## Reproduction
 
 Run from the checkout containing these eval scripts after `uv sync`. This command recounts the published observations without a daemon or network access.
