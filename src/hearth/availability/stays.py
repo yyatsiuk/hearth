@@ -240,23 +240,40 @@ def _offer(
     )
 
 
+def _places(doc: Document) -> dict[str, CardPlace]:
+    try:
+        return TypeAdapter(dict[str, CardPlace]).validate_json(doc.meta.get("travel_places", "{}"))
+    except ValidationError:
+        return {}
+
+
+def named_unavailable(trip: Lookup, doc: Document) -> bool:
+    if not trip.property_name:
+        return False
+    requested = [str(trip.start), str(trip.end), str(trip.adults), "0", "1"]
+    matches = [
+        place
+        for key, place in _places(doc).items()
+        if key.split("|")[1:-1] == requested
+        and _place(trip, place.name, place.location, place.distance)
+    ]
+    return bool(matches) and all(place.unavailable and not place.quote for place in matches)
+
+
 def stays(trip: Lookup, doc: Document) -> list[Offer]:
     title = unquote_plus(doc.title or "").casefold()
     if not trip.end or f"search results: {trip.location_query.casefold()}." not in title:
         return []
-    if not re.search(r"(?im)^## Property Type\n\n\[x\]\n\nHotels$", doc.markdown):
+    if not trip.property_name and not re.search(
+        r"(?im)^## Property Type\n\n\[x\]\n\nHotels$", doc.markdown
+    ):
         return []
     nights = (trip.end - trip.start).days
     duration = f"{nights} night{'s' if nights != 1 else ''}"
     occupancy = f"{duration}, {trip.adults} adult{'s' if trip.adults != 1 else ''}"
     state = _state(trip, doc)
     facts = {(r.path, r.block_id): r for r in state.offers} if state else {}
-    try:
-        places = TypeAdapter(dict[str, CardPlace]).validate_json(
-            doc.meta.get("travel_places", "{}")
-        )
-    except ValidationError:
-        places = {}
+    places = _places(doc)
 
     ordered: dict[str, Offer | None] = dict.fromkeys(places)
     verified: set[str] = set()

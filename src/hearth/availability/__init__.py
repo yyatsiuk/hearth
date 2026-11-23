@@ -12,7 +12,7 @@ from hearth.availability.offers import Offer
 from hearth.availability.query import CarClass, Kind, Lookup, Order, same_search
 from hearth.availability.rail import STATIONS, rail_offers
 from hearth.availability.rentals import rentals
-from hearth.availability.stays import stays
+from hearth.availability.stays import named_unavailable, stays
 from hearth.daemon.client import ServiceClient
 from hearth.document_output import _delimiters, render_header
 from hearth.models import Document
@@ -156,7 +156,6 @@ def render_lookup(trip: Lookup, doc: Document, other: Document | None = None) ->
     rows, basis = _offers(trip, doc)
     dates = str(trip.start) + (f" to {trip.end}" if trip.end else " one way")
     header.append(f"{dates} · {basis}")
-    scope = "readable offers"
     notes = []
     if trip.compare and trip.end:
         notes.append(
@@ -164,7 +163,6 @@ def render_lookup(trip: Lookup, doc: Document, other: Document | None = None) ->
             "no independent paired fare source verified."
         )
     elif trip.compare:
-        scope = "matching fares on both sources"
         if other is None:
             return "\n".join(
                 [*header, "No comparable fares on the primary page. Second source unread."]
@@ -181,18 +179,25 @@ def render_lookup(trip: Lookup, doc: Document, other: Document | None = None) ->
         header.append(
             issue or "Google includes required taxes and fees. Fare brand and bags from KAYAK."
         )
-    return _rows_reply(trip, header, rows, scope, notes)
+    return _rows_reply(trip, doc, header, rows, notes)
 
 
 def _rows_reply(
-    trip: Lookup, header: list[str], rows: list[Offer], scope: str, notes: list[str]
+    trip: Lookup, doc: Document, header: list[str], rows: list[Offer], notes: list[str]
 ) -> str:
     if trip.sort == "price":
         rows = sorted(rows, key=lambda row: row.price)
     show = rows[: trip.limit]
     if show:
+        scope = (
+            "matching fares on both sources" if trip.compare and not trip.end else "readable offers"
+        )
         order = "lowest price first" if trip.sort == "price" else "site order"
         header.append(f"Showing {len(show)} of {len(rows)} {scope}, {order}.")
+    elif trip.kind == "hotel" and named_unavailable(trip, doc):
+        header.append(
+            "Booking.com marks this property unavailable on its site for this stay and party."
+        )
     else:
         header.append(
             "No independently matched fares."

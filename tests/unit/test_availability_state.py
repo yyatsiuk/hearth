@@ -304,3 +304,35 @@ def test_room_json_binds_to_rendered_room_price_dates_and_location() -> None:
     assert "105.20/night" in structured(card)
     wrong = field("availability-cta-btn", href=url.replace("42_3_2", "42_6_2"))
     assert "105.20/night" not in structured(replace(card, children=(*card.children[:-1], wrong)))
+
+
+def test_named_hotel_reports_only_its_own_dated_unavailability() -> None:
+    trip = Lookup(
+        kind="hotel",
+        destination="Lisbon",
+        property_name="Sample Inn",
+        start="2027-02-09",
+        end="2027-02-12",
+        adults=2,
+    )
+    assert "nflt=" not in trip.url and "order=" not in trip.url
+    link = "https://www.booking.com/hotel/pt/sample.html?checkin=2027-02-09&checkout=2027-02-12&group_adults=2&no_rooms=1&group_children=0"
+
+    def result(name: str, href: str) -> str:
+        card = Node(
+            "article",
+            {"data-testid": "property-card"},
+            children=(
+                Node("a", {"data-testid": "title-link", "href": href}),
+                Node("span", {"data-testid": "title"}, text=name),
+                Node("span", {"data-testid": "address-link"}, text="Lisbon"),
+                text("This property is unavailable on our site for your dates"),
+            ),
+        )
+        return read(trip, f"Search results: {trip.location_query}.", "Similar properties", card)
+
+    assert "marks this property unavailable" in result("Sample Inn", link)
+    assert "marks this property unavailable" not in result("Other Inn", link)
+    assert "marks this property unavailable" not in result(
+        "Sample Inn", link.replace("02-09", "02-08")
+    )

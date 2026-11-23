@@ -8,6 +8,7 @@ from hearth.availability import Lookup, render_lookup
 from hearth.availability.cars import car_state
 from hearth.availability.flight_state import flight_state
 from hearth.availability.public_page import with_public_travel
+from hearth.availability.query import same_search
 from hearth.engine.snapshot import Node, PageSnapshot
 from hearth.models import Document
 
@@ -127,6 +128,9 @@ def test_only_completed_flight_page_can_ignore_an_unfinished_price_alert() -> No
         max_price=180.10,
     )
     assert parse_qs(urlsplit(trip.url).query)["fs"] == ["stops=0;price=-181"]
+    reordered = trip.url.replace("stops%3D0%3Bprice%3D-181", "price%3D-181%3Bstops%3D0")
+    assert same_search(reordered, trip.url)
+    assert not same_search(reordered.replace("181", "182"), trip.url)
     data = flight_poll(urlsplit(trip.url).path)
     card = flight_card("/book/flight?code=fiction", 150, 1)
     widget = Node("div", {"role": "region"}, children=(text("Loading"), text("Track prices")))
@@ -154,6 +158,7 @@ def car_poll(path: str) -> dict[str, Any]:
         "pickupLocationId": "desk",
         "currencyCode": "USD",
         "totalPrice": {"currency": "USD", "price": 78},
+        "dayPrice": {"currency": "USD", "price": 26, "localizedPrice": "$26"},
         "isOpaque": False,
         "isInlineAdOption": False,
         "carRateType": "bestAvailable",
@@ -235,6 +240,15 @@ def test_cars_bind_vehicle_price_supplier_party_and_both_times() -> None:
     assert "- 78" not in answer(data | {"status": "pending"}, root)
     assert "- 78" not in answer(data, card("correct", "Alternate", 78))
     assert "- 48" not in answer(data, card("correct", "Seller", 48))
+
+    # The selected seller's larger amount is now followed by a labelled daily price.
+    def daily(s: str) -> Node:
+        return Node(
+            "article", good.attrs, children=(*good.children[:-1], text(s), text("View deal"))
+        )
+
+    assert "- 78" in answer(data, daily("$26 per day"))
+    assert "- 78" not in answer(data, daily("$48 per day"))
     row = data["combinedResults"][0]
     assert "- 78" not in answer(data | {"combinedResults": [row | {"isAd": True}]}, root)
     assert "- 78" not in answer(

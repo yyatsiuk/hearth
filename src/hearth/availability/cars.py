@@ -50,19 +50,27 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
         or row.get("isP2P") is not False
     ):
         return None
-    # The main seller precedes "$… Total"; alternate sellers list only their own amounts.
+    # KAYAK alternates "Total" and "$N per day" after the primary amount.
+    # Require the same provider's dayPrice as well as its total in the second layout.
     words = [n.text.strip() for n in walk(node) if n.tag == "#text" and n.text.strip()]
     quotes = [
-        (words[i - 2], m[1].replace(",", ""))
+        (words[i - 2], m[1].replace(",", ""), w)
         for i, w in enumerate(words)
-        if w == "Total" and i >= 2 and (m := _MONEY.fullmatch(words[i - 1]))
+        if i >= 2
+        and (w == "Total" or (w.endswith(" per day") and words[i + 1 : i + 2] == ["View deal"]))
+        and (m := _MONEY.fullmatch(words[i - 1]))
     ]
     if len(quotes) != 1:
         return None
-    seller, amount = quotes[0]
+    seller, amount, label = quotes[0]
     for provider in providers[:30]:
         code = at(provider, "code")
         if not isinstance(code, str) or at(data, "providerMap", code, "name") != seller:
+            continue
+        if label != "Total" and (
+            at(provider, "dayPrice", "currency") != "USD"
+            or label.removesuffix(" per day") != at(provider, "dayPrice", "localizedPrice")
+        ):
             continue
         loc = at(data, "carLocationMap", str(at(provider, "pickupLocationId")))
         if (

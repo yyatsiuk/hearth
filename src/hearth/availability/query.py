@@ -196,7 +196,7 @@ class Lookup(BaseModel):
         return self._hotel_url()
 
     def _hotel_url(self) -> str:
-        filters = ["ht_id=204"]
+        filters = [] if self.property_name else ["ht_id=204"]
         if self.free_cancellation:
             filters.append("fc=2")
         # Booking publishes whole score buckets; check fractional cutoffs on each card.
@@ -216,9 +216,10 @@ class Lookup(BaseModel):
             "no_rooms": "1",
             "group_children": "0",
             "selected_currency": "USD",
-            "nflt": ";".join(filters),
         }
-        if self.sort == "price":
+        if filters:
+            hotel_args["nflt"] = ";".join(filters)
+        if self.sort == "price" and not self.property_name:
             hotel_args["order"] = "price"
         return "https://www.booking.com/searchresults.html?" + urlencode(hotel_args)
 
@@ -249,9 +250,21 @@ def same_search(url: str, expected: str) -> bool:
         actual, wanted = urlsplit(url), urlsplit(expected)
     except ValueError:
         return False
+    if (actual.scheme, actual.netloc, actual.path) != (wanted.scheme, wanted.netloc, wanted.path):
+        return False
     query = parse_qs(actual.query, keep_blank_values=True)
-    return (actual.scheme, actual.netloc, actual.path) == (
-        wanted.scheme,
-        wanted.netloc,
-        wanted.path,
-    ) and all(query.get(k) == v for k, v in parse_qs(wanted.query).items())
+    required = parse_qs(wanted.query, keep_blank_values=True)
+    if (
+        actual.netloc == "www.kayak.com"
+        and actual.path.startswith("/flights/")
+        and "fs" in required
+    ):
+        # The finalized KAYAK URL can reorder the semicolon-separated filter clauses.
+        left, right = query.pop("fs", []), required.pop("fs")
+        if (
+            len(left) != 1
+            or len(right) != 1
+            or sorted(left[0].split(";")) != sorted(right[0].split(";"))
+        ):
+            return False
+    return all(query.get(k) == v for k, v in required.items())

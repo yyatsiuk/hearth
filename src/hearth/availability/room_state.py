@@ -191,6 +191,7 @@ class CardPlace(BaseModel):
     score: str
     count: str
     quote: CardQuote | None = None
+    unavailable: bool = False
 
 
 def place_key(url: str) -> str:
@@ -278,6 +279,11 @@ def card_places(root: Node) -> dict[str, CardPlace]:
             score=score[1] if score else "",
             count=score[2] if score else "",
             quote=_card_quote(node, key),
+            unavailable=any(
+                n.tag == "#text"
+                and n.text.strip() == "This property is unavailable on our site for your dates"
+                for n in walk(node)
+            ),
         )
         if len(places) >= 100:
             break
