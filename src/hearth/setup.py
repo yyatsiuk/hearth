@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hearth.config import Settings, hearth_home
+from hearth.connected_browser.status import MODES
 from hearth.doctor import _chrome_check, diagnose, render_doctor
 from hearth.setup_files import SearchPlan, apply_plan, plan_search, setup_lock
 
@@ -129,6 +130,7 @@ def run_setup(*, dry_run: bool, quick: bool, emit: Callable[[str], None]) -> int
             "Hidden Chrome, scanned-PDF OCR and hearth unlock require macOS."
         )
     doctor = "hearth doctor --quick" if quick else "hearth doctor"
+    emit(MODES)
     if dry_run:
         _preview(emit, doctor)
         _registration(emit)

@@ -148,6 +148,16 @@ class Handler(BaseHTTPRequestHandler):
                     b"<p>You must log in to read this page.</p></main>"
                 )
             )
+        elif path in {"/subscription", "/preview", "/refused"}:
+            signed_in = "hearth_fixture=synthetic" in self.headers.get("Cookie", "")
+            self.hits.append(f"{path} {'profile' if signed_in else 'public'}")
+            self.send_response(403 if path == "/refused" else 200)
+            body = (
+                b"<title>Fixture note</title><main>" + DATA + b"</main>"
+                if path == "/subscription" and signed_in
+                else b"<title>Fixture note</title><main><h1>Fixture report</h1><p>First paragraph "
+                b"of the fixture report.</p><p>Subscribe to continue reading.</p></main>"
+            )
         elif path == "/visitor-prompt":
             self.send_response(200)
             body = ("<title>Fixture shop</title><main>" + PROMPT + FORM + "</main>").encode()
@@ -495,7 +505,7 @@ async def test_real_signed_in_read_through_cli_and_mcp(
                 assert state["connected"] and state["origins"] == [signed_in_site]
                 await wait_connected()
         finally:
-            await stop_daemon()
+            await connected_update.stop_fixture_daemon()
 
 
 async def _settling(client: ServiceClient, origin: str) -> None:
@@ -657,7 +667,7 @@ async def test_staged_update_and_configured_startup(
                     driver, extension, signed_in_site, Handler, wait_connected
                 )
         finally:
-            await stop_daemon()
+            await connected_update.stop_fixture_daemon()
 
 
 async def test_full_restart_replaces_legacy_registration_before_the_first_read(
@@ -701,7 +711,7 @@ async def test_full_restart_replaces_legacy_registration_before_the_first_read(
                 current = await driver.command("registration")
                 assert current["active"].endswith("/background.js") and not current.get("waiting")
         finally:
-            await stop_daemon()
+            await connected_update.stop_fixture_daemon()
 
 
 async def test_catalog_search_navigation_and_chrome_capture(
