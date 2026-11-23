@@ -390,5 +390,15 @@ def _passage_lines(
     if excerpt.more:
         selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
         lines.append("More matching sections: " + selectors + ".")
-    lines.append("Use save_to without section (CLI: -o) to write the whole page.")
+    omitted = [
+        f"{count:,} {label}{'s' if count != 1 else ''} omitted."
+        for count, label in (
+            (excerpt.omitted_rows, "table row"),
+            (excerpt.omitted_items, "list item"),
+        )
+        if count
+    ]
+    lines.append(
+        " ".join([*omitted, "Use save_to without section (CLI: -o) to write the whole page."])
+    )
     return lines

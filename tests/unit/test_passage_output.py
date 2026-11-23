@@ -137,3 +137,22 @@ def test_no_query_keeps_the_sequential_reply_and_save_receipt(
     assert render_document(saved, query="beta") == render_document(saved)
     miss = render_document(doc, 6, query="rainbow")
     assert "Nothing matched" in miss and BODY.findall(miss)[0][1] == "alpha "
+
+
+def test_query_lists_the_omitted_rows_and_the_existing_continuation() -> None:
+    doc = page(
+        URL,
+        text="""# Service prices
+
+| Service | Price |
+| --- | --- |
+| Replacement | $45 |
+| Renewal | $21 |
+| Duplicate | $18 |
+""",
+    )
+    reply = render_document(doc, 110, query="What is the renewal price?")
+    excerpt = BODY.findall(reply)[0][1]
+    assert "Service | Price" in excerpt and "Renewal | $21" in excerpt
+    assert len(excerpt) <= 110
+    assert "2 table rows omitted. Use save_to without section" in reply
