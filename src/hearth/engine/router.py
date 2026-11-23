@@ -7,7 +7,7 @@ import logging
 import sys
 import time
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from functools import partial
@@ -25,7 +25,7 @@ from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
 from hearth.egress.selection import selected_route_name
-from hearth.engine import video
+from hearth.engine import api_data, video
 from hearth.engine.ad_hosts import listed_hosts
 from hearth.engine.ad_notice import ad_block_notice
 from hearth.engine.adapters import reddit
@@ -36,6 +36,7 @@ from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
+from hearth.engine.browser_queue import BrowserQueue
 from hearth.engine.browser_recovery.controller import BrowserRecovery, with_failed_recovery
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
@@ -123,9 +124,11 @@ class Engine:
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self.gate = gate if gate is not None else PolicyGate(self.settings)
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
+        self._browser_queue = BrowserQueue()
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
+        self._api_data = api_data.APIData(self.gate, self.passes)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
         self.changes_reader = ChangesReader()
@@ -155,6 +158,7 @@ class Engine:
         await self.browser.close()
         await self.proxy_browser.close()
         await self.direct.close()
+        await self._api_data.close()
         await self._public_html.close()
         await self._fallback.close()
 
@@ -201,10 +205,11 @@ class Engine:
             return ScrapeResult(self._error(url, "Invalid HTTP(S) URL"))
         trace: RouteTrace | None = None
         route = "direct"
+        budget = RequestBudget(
+            options.budget_s, exclude_queue=bulk, ceiling_s=options.timeout_s or 120
+        )
         try:
-            async with RequestBudget(
-                options.budget_s, exclude_queue=bulk, ceiling_s=options.timeout_s or 120
-            ) as budget:
+            async with budget:
                 admission = await self.gate.allows(normalized)
                 route = admission.egress
                 if not admission.allowed:
@@ -219,6 +224,11 @@ class Engine:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
             message = str(exc).splitlines()[0] if str(exc) else "timeout"
+            if (
+                isinstance(exc, (TimeoutError, httpx.TimeoutException))
+                or network_kind(message) == "timeout"
+            ):
+                message = budget.timing.describe(message if str(exc) else "Read timed out")
             elapsed_ms = int((time.monotonic() - start) * 1000)
             if isinstance(exc, EgressUnavailable):
                 route = exc.route
@@ -269,7 +279,11 @@ class Engine:
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
             and await self._browser_http.can_reuse(cached, options)
-            and await self._public_html.can_reuse(cached, options)
+            and (
+                retry_on_block and await self._api_data.can_reuse(cached, options)
+                if cached.meta.get("api_http") == "true"
+                else await self._public_html.can_reuse(cached, options)
+            )
             and await self.http_first.can_reuse(cached, options)
         ):
             tier = (
@@ -550,6 +564,12 @@ class Engine:
         if video.handles(url):
             return ScrapeResult(await video.read(url, self.gate, deadline))
         adapted = await self._adapter(url, options, deadline)
+        if adapted is None and retry_on_block and api_data.eligible(url, options):
+            data = await self._api_data.read(url, options, deadline)
+            if data is not None and data.document is not None:
+                if (slot := standing_in.get()) is not None:
+                    slot.declined()
+                return ScrapeResult(data.document, raw=data.raw)
         if adapted is None and retry_on_block:
             # The page itself: a copy is read with retry_on_block=False (`_recover`), an
             # adapter URL never gets here, and a host rule against second attempts keeps
@@ -770,7 +790,10 @@ class Engine:
         ad_hosts: frozenset[str],
     ) -> ScrapeResult:
         budget = current_budget.get()
+        host = (urlsplit(url).hostname or "").rstrip(".")
+        paced = bool(host and current_job.get() == "batch" and prefetched is None)
         async with (
+            self._browser_queue.turn(host) if paced else nullcontext() as release_turn,
             self._browser_page() as (page, proxy, manager),
             BrowserFetch(
                 page,
@@ -781,6 +804,7 @@ class Engine:
                 abort=partial(manager.abort, page.context.browser),
                 prefetched=prefetched,
                 ad_hosts=ad_hosts,
+                release_turn=release_turn,
             ) as reader,
         ):
             # A pass was made from this machine's own address in real Chrome; a relayed or
@@ -1025,6 +1049,10 @@ class Engine:
                 evidence=error,
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
                 if kind == "private_address"
-                else "Check the URL and network connection.",
+                else (
+                    "Retry this URL separately if you still need it."
+                    if kind == "timeout"
+                    else "Check the URL and network connection."
+                ),
             ),
         )

@@ -116,6 +116,7 @@ async def test_a_page_that_never_finishes_ends_at_the_deadline_and_leaves_nothin
     assert [p.document.status for p in pages if p.document] == ["ok", "error", "ok"]
     stuck = pages[1].document
     assert stuck is not None and stuck.block is not None and stuck.block.kind == "timeout"
+    assert "reader wait" in stuck.block.evidence and "site" in stuck.block.evidence
     # Cancelled at the deadline; its page closes within a moment of the reply.
     assert reads.unwinding() == 1
     await asyncio.sleep(0.1)

@@ -216,7 +216,7 @@ async def test_stateful_request_is_not_replayed_after_ambiguous_response_drop(
         transport=httpx.MockTransport(transport), base_url="http://hearth"
     )
     try:
-        with pytest.raises(lifecycle.DaemonUnavailable):
+        with pytest.raises(client_module.ServiceError, match="RemoteProtocolError"):
             await service.request("POST", "/v1/crawl")
         assert attempts == 1
     finally:

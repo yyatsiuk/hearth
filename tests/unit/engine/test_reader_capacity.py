@@ -1,0 +1,148 @@
+"""Keep a held Chrome lock and a JSON request independent."""
+
+import asyncio
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from hearth.engine import api_data
+from hearth.engine.browser import ChromeManager
+from hearth.engine.browser_queue import BrowserQueue
+from hearth.engine.direct import DirectClient
+from hearth.engine.router import Engine, ScrapeResult
+from hearth.models import Document, ScrapeOptions
+from hearth.ports import Admission
+from tests.support.engine_defaults import SchemeGate
+
+URL = "https://api.example.test/v1/measurements"
+
+
+async def test_browser_operation_can_start_while_another_read_sets_up_its_context() -> None:
+    manager = ChromeManager()
+    async with manager._lock, asyncio.timeout(0.1), manager.operation():
+        pass
+    await manager.close()
+
+
+async def test_extensionless_api_json_uses_direct_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == URL
+        return httpx.Response(200, json={"latest": 42}, headers={"x-ratelimit-remaining": "0"})
+
+    async def browser(*args: object, **kwargs: object) -> None:
+        pytest.fail("An admitted JSON response needs no Chrome context")
+
+    async with Engine(gate=SchemeGate()) as engine:
+        await engine._api_data.client.close()
+        engine._api_data.client = DirectClient(
+            engine.gate, transport=httpx.MockTransport(answer), public_html=True, data_only=True
+        )
+        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        result = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False))
+    assert result.ok and result.tier == "direct"
+    assert result.content_type == "json" and result.markdown == '{"latest":42}'
+
+
+async def test_batch_navigation_wait_is_local_to_host() -> None:
+    queue = BrowserQueue()
+    queued = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def next_on_host() -> None:
+        queued.set()
+        async with queue.turn("paced.test"):
+            finished.set()
+
+    async with queue.turn("paced.test") as handoff:
+        next_page = asyncio.create_task(next_on_host())
+        try:
+            await queued.wait()
+            async with asyncio.timeout(0.1), queue.turn("other.test"):
+                assert not finished.is_set()
+            handoff()
+            async with asyncio.timeout(0.1):
+                await finished.wait()
+        finally:
+            next_page.cancel()
+            await asyncio.gather(next_page, return_exceptions=True)
+
+
+async def test_api_probe_leaves_redirects_and_browser_override_to_chrome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://elsewhere.test/redirect"})
+
+    async def browser(url: str, *args: object, **kwargs: object) -> ScrapeResult:
+        doc = Document(
+            url=url, final_url=url, status="ok", markdown="Rendered", fetched_at=datetime.now(UTC)
+        )
+        return ScrapeResult(doc)
+
+    async with Engine(gate=SchemeGate()) as engine:
+        await engine._api_data.client.close()
+        engine._api_data.client = DirectClient(
+            engine.gate, transport=httpx.MockTransport(answer), public_html=True, data_only=True
+        )
+        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        redirected = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False))
+        forced = await engine.scrape(
+            URL, ScrapeOptions(fresh=True, fallback=False, browser_http=False)
+        )
+    assert requests == [URL]
+    assert redirected.markdown == forced.markdown == "Rendered"
+
+
+async def test_timeout_reports_reader_and_site_times() -> None:
+    sent = asyncio.Event()
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        sent.set()
+        await asyncio.sleep(2)
+        return httpx.Response(200, text="too late")
+
+    async with Engine(gate=SchemeGate()) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(slow))
+        result = await engine.scrape(
+            "https://fixture.test/slow.txt",
+            ScrapeOptions(fresh=True, fallback=False, timeout_s=0.2),
+        )
+    assert sent.is_set()
+    assert result.block and result.block.kind == "timeout"
+    times = re.search(r"reader wait 0\.0 s, site ([0-9.]+) s", result.block.evidence)
+    assert times and float(times[1]) > 0
+
+
+async def test_paced_api_does_not_fall_back_while_waiting_for_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class PacedGate(SchemeGate):
+        @asynccontextmanager
+        async def slot(self, url: str) -> AsyncIterator[Admission]:
+            await asyncio.sleep(0.15)
+            yield await self.allows(url)
+
+    monkeypatch.setattr(api_data, "PROBE_S", 0.1)
+
+    async def browser(*args: object, **kwargs: object) -> None:
+        pytest.fail("Waiting for host pacing does not require Chrome")
+
+    async with Engine(gate=PacedGate()) as engine:
+        await engine._api_data.client.close()
+        engine._api_data.client = DirectClient(
+            engine.gate,
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"latest": 42})),
+            public_html=True,
+            data_only=True,
+        )
+        monkeypatch.setattr(engine, "_browser_scrape", browser)
+        result = await engine.scrape(URL, ScrapeOptions(fresh=True, fallback=False, timeout_s=1))
+    assert result.ok and result.tier == "direct"

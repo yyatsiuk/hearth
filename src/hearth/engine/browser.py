@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 from collections.abc import AsyncIterator, Coroutine
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from pathlib import Path
 
 from playwright.async_api import (
@@ -321,39 +321,42 @@ class ChromeManager:
     @asynccontextmanager
     async def operation(self) -> AsyncIterator[None]:
         """Hold the browser through an operation, including gaps between pages."""
-        async with self._lock:
-            if self._idle_task:
-                self._idle_task.cancel()
-                self._idle_task = None
-            self._active += 1
+        # Reference counts are event-loop local. Chrome can be starting or creating a
+        # context under _lock without delaying unrelated HTTP-only requests.
+        if self._idle_task:
+            self._idle_task.cancel()
+            self._idle_task = None
+        self._active += 1
         try:
             yield
         finally:
             await _finish_cleanup(self._release())
 
     async def _release(self) -> None:
-        async with self._lock:
-            self._active -= 1
-            if not self._active:
-                if self.settings.idle_close_s:
-                    self._idle_task = asyncio.create_task(self._close_when_idle())
-                else:
+        self._active -= 1
+        if self._active:
+            return
+        if self.settings.idle_close_s:
+            self._idle_task = asyncio.create_task(self._close_when_idle())
+        else:
+            async with self._lock:
+                if not self._active:
                     await self._close_browser()
 
     @asynccontextmanager
     async def page(self, *, proxy: ProxySettings | None = None) -> AsyncIterator[Page]:
         async with self.operation(), AsyncExitStack() as stack:
             budget = current_budget.get()
-            if budget:
-                with budget.queued():
-                    await stack.enter_async_context(self._slots)
-            else:
+            with budget.reader_queue() if budget else nullcontext():
                 await stack.enter_async_context(self._slots)
-            async with self._lock:
+                await self._lock.acquire()
+            try:
                 context_ids = await self._context_ids()
                 context = await self._context(proxy) if proxy is not None else await self._context()
                 stack.push_async_callback(self._finish_context, context)
                 created = await self._context_ids() - context_ids
+            finally:
+                self._lock.release()
             yield await self._new_page(context, created)
 
     async def _finish_context(self, context: BrowserContext) -> None:
@@ -417,9 +420,10 @@ class ChromeManager:
     async def _close_when_idle(self) -> None:
         await asyncio.sleep(self.settings.idle_close_s)
         async with self._lock:
+            # A newly arriving operation must not cancel teardown once it has started.
+            self._idle_task = None
             if not self._active:
                 await self._close_browser()
-            self._idle_task = None
 
     async def _close_browser(self) -> bool:
         stopped = self._browser is None and self._profile is None and not self._unsafe

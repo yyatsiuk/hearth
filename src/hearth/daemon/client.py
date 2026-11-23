@@ -1,6 +1,8 @@
 """Thin HTTP-over-UDS clients; no engine, browser or server imports."""
 
 import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
 
@@ -8,6 +10,7 @@ import httpx
 from pydantic import TypeAdapter, ValidationError
 
 from hearth.changes.models import ChangesReport
+from hearth.daemon.batch_protocol import BATCH_MEDIA, BATCH_REPLY_TIMEOUT_S, BATCH_ROW
 from hearth.daemon.http import MAX_SERVICE_BYTES, BoundedTransport
 from hearth.daemon.lifecycle import DaemonUnavailable, ensure_running, presented_policy_hash
 from hearth.daemon.paths import paths
@@ -29,6 +32,8 @@ from hearth.daemon.schemas import (
 from hearth.models import CrawlReport, CrawlResult, Document, Frozen, MapReport, SearchResponse
 from hearth.policy_files import PolicyError
 
+_DOCUMENTS = TypeAdapter(tuple[Document, ...])
+
 
 class ServiceError(RuntimeError):
     def __init__(self, message: str, status: int | None = None) -> None:
@@ -44,7 +49,7 @@ class ServiceClient:
                 httpx.AsyncHTTPTransport(uds=str(paths().socket)), MAX_SERVICE_BYTES
             ),
             base_url="http://hearth",
-            timeout=130,
+            timeout=BATCH_REPLY_TIMEOUT_S,
         )
 
     async def __aenter__(self) -> Self:
@@ -70,6 +75,8 @@ class ServiceClient:
         body: Frozen | None = None,
         headers: dict[str, str] | None = None,
     ) -> object:
+        if method == "POST" and endpoint == "/v1/batch" and isinstance(body, BatchRequest):
+            return await self.batch(body)
         try:
             response = await self._request_with_retry(method, endpoint, body, headers or {})
             if response.is_error:
@@ -81,11 +88,23 @@ class ServiceClient:
             return data
         except PolicyError:
             raise
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
             raise DaemonUnavailable(f"Daemon connection failed: {type(exc).__name__}") from exc
+        except httpx.TimeoutException as exc:
+            raise ServiceError(
+                "The daemon reply did not finish before the client deadline."
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ServiceError(f"Daemon reply failed ({type(exc).__name__}).") from exc
 
     async def _request_with_retry(
-        self, method: str, endpoint: str, body: Frozen | None, headers: dict[str, str]
+        self,
+        method: str,
+        endpoint: str,
+        body: Frozen | None,
+        headers: dict[str, str],
+        *,
+        stream: bool = False,
     ) -> httpx.Response:
         payload = body.model_dump(mode="json") if body else None
         for attempt in range(2):
@@ -93,13 +112,15 @@ class ServiceClient:
             await ensure_running()
             expected = await presented_policy_hash()
             try:
-                response = await self._http.request(
+                request = self._http.build_request(
                     method,
                     endpoint,
                     json=payload,
                     headers={**headers, "X-Hearth-Policy": expected},
                 )
+                response = await self._http.send(request, stream=stream)
                 if response.headers.get("X-Hearth-Policy-Mismatch") == "1" and not attempt:
+                    await response.aclose()
                     continue  # Explicit refusal happened before any side effect; safe to retry.
                 return response
             except (httpx.ConnectError, httpx.ConnectTimeout):
@@ -113,9 +134,53 @@ class ServiceClient:
         return Document.model_validate(await self.request("POST", "/v1/scrape", request))
 
     async def batch(self, request: BatchRequest) -> tuple[Document, ...]:
-        return TypeAdapter(tuple[Document, ...]).validate_python(
-            await self.request("POST", "/v1/batch", request)
+        received: dict[int, Document] = {}
+        try:
+            async with asyncio.timeout(BATCH_REPLY_TIMEOUT_S):
+                return await self._batch_reply(request, received)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise DaemonUnavailable("Could not connect to the local daemon.") from exc
+        except (TimeoutError, httpx.TimeoutException):
+            reason = f"The batch reply did not finish in {BATCH_REPLY_TIMEOUT_S:g} s."
+        except httpx.HTTPError as exc:
+            reason = f"The batch reply ended early ({type(exc).__name__})."
+        count = sum(doc.ok for doc in received.values())
+        message = f"{reason} Received {count} of {len(request.urls)} page readings."
+        return tuple(
+            received[i]
+            if i in received
+            else Document(
+                url=url, final_url=url, status="error", error=message, fetched_at=datetime.now(UTC)
+            )
+            for i, url in enumerate(request.urls)
         )
+
+    async def _batch_reply(
+        self, request: BatchRequest, received: dict[int, Document]
+    ) -> tuple[Document, ...]:
+        response = await self._request_with_retry(
+            "POST", "/v1/batch", request, {"Accept": BATCH_MEDIA}, stream=True
+        )
+        try:
+            if response.is_error:
+                await response.aread()
+                raise ServiceError(
+                    f"Daemon request failed ({response.status_code}): {response.text[:1000]}",
+                    response.status_code,
+                )
+            if response.headers.get("Content-Type", "").partition(";")[0] != BATCH_MEDIA:
+                # Older daemons answer with the original ordered JSON array.
+                return _DOCUMENTS.validate_json(await response.aread())
+            async for line in _batch_lines(response):
+                index, document = BATCH_ROW.validate_json(line)
+                if index in received or not 0 <= index < len(request.urls):
+                    raise ServiceError("Invalid batch page index in the daemon reply.")
+                received[index] = document
+            if len(received) < len(request.urls):
+                raise httpx.RemoteProtocolError("Incomplete batch reply")
+            return tuple(received[i] for i in range(len(request.urls)))
+        finally:
+            await response.aclose()
 
     async def evidence_read(
         self, request: EvidenceReadRequest, *, enough: bool = False
@@ -172,6 +237,21 @@ def _job_path(job_id: str) -> str:
     if len(job_id) != 32 or any(char not in "0123456789abcdef" for char in job_id):
         raise ValueError("Invalid crawl job id")
     return f"/v1/jobs/{job_id}"
+
+
+async def _batch_lines(response: httpx.Response) -> AsyncIterator[bytes | bytearray]:
+    # Only LF frames NDJSON. Text line splitters also split Unicode separators in Markdown.
+    pending = bytearray()
+    async for chunk in response.aiter_bytes():
+        first, *tail = chunk.split(b"\n")
+        pending.extend(first)
+        if tail:
+            yield pending
+            for line in tail[:-1]:
+                yield line
+            pending = bytearray(tail[-1])
+    if pending:
+        raise httpx.RemoteProtocolError("Incomplete batch row")
 
 
 async def _request_once(method: str, endpoint: str, body: Frozen | None) -> object:

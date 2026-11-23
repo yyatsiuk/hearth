@@ -275,6 +275,8 @@ components, and `save_to` requires `.md`, `.markdown`, `.txt` or `.json`. Existi
 kept by default. Crawl and batch output reserves `index.json` and `index.md` before fetching;
 reusing a directory requires the CLI's `--overwrite` (MCP cannot overwrite). Successful pages
 are numbered Markdown files with front matter; failed pages appear only in the indexes.
+The daemon gives a batch up to 120 seconds of elapsed read time, including queueing.
+It keeps completed pages and records the outcome of every URL in the index.
 
 ## Passes
 
