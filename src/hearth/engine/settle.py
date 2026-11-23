@@ -10,6 +10,7 @@ from playwright.async_api import Page
 
 from hearth.config import SettleSettings
 from hearth.engine.detect import LOADING_TEXT
+from hearth.engine.page_completeness import PENDING_MAIN
 from hearth.engine.scroll_activity import ScrollActivity
 from hearth.engine.snapshot_articles import ArticleHistory
 from hearth.engine.visibility import RevealTracker
@@ -148,6 +149,7 @@ _SAMPLE = """() => {
         // loader that never clears below it (a comments or feed widget) must not be held to
         // the cap. A screen-reader-only status (a 1 px box) does not hold the read either.
         pending: document.body === null || loading || spinning
+            || (__PENDING_MAIN__)(root, isDisplayed, readableLength)
             || (main !== null && !hasReadableText(main))
             || [text, main?.innerText || '', ...(text.trim().length >= 500 ? []
                 : [...document.querySelectorAll('[role="status"]')].filter(element => {
@@ -160,7 +162,9 @@ _SAMPLE = """() => {
     };
 }"""
 
-_SAMPLE = _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT))
+_SAMPLE = _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT)).replace(
+    "__PENDING_MAIN__", PENDING_MAIN
+)
 
 _VIRTUAL_STREAM = """() => {
     const articles = [...document.querySelectorAll('article[id]')];

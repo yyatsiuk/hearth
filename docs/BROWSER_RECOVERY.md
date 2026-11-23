@@ -54,7 +54,10 @@ Host admission, `retry_on_block`, pacing, private-address checks and selected eg
 routes apply to both attempts. Rate limits and retained `Retry-After` stop all further
 recovery. Successful documents report `tier=browser_recovery` and retain their actual
 snapshot. Thin results, readings with fewer than 50 alphabetic text units after stripping URL
-targets, and failed attempts retain the original wall. The browser skips explicit
+targets, and failed attempts retain the original wall.
+An exception during the optional retry preserves the original status, evidence and next
+step, records `browser_recovery_failed`, and ends recovery for that read.
+The browser skips explicit
 human-verification forms and firewall reference pages. With the default request timeout,
 a retry still showing a stable HTTP 403 interstitial after 31 active seconds gives up. Cache identity separates
 enabled and disabled reads; cached blocks do not start another browser attempt. An
