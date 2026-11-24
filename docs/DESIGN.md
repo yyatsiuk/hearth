@@ -2648,7 +2648,7 @@ verifier to follow a daemon replacement.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. An Alaska calendar lookup compares dates from one grid. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Hotel Zephyr supports a direct-rate check. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
@@ -2847,19 +2847,26 @@ the first pages, with the path of the full `index.md`.
 
 ### Availability lookups
 
-The CLI and full MCP set take one public read per lookup. One-way flight comparison can take
-a second read. Each uses the daemon's scrape operation, fresh public mode and no paid fallback.
-A result can qualify only if the final URL and a page link retain the requested search. The
-daemon checks each card before sorting and limiting the list. Delimiters mark source text as
-untrusted. Counts refer to eligible cards the reader saw.
+The CLI and full MCP set use the daemon’s fresh public scrape with paid fallback disabled. A flight
+with no usable primary fare, a flight comparison or a supported named-hotel comparison can read
+two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each calendar month can use two carrier sources. The final URL and the source’s links, active search controls
+or completed search state must establish the request. The daemon checks each card before sorting
+and limiting the list.
+Delimiters mark source text as untrusted. Counts refer to eligible cards the reader saw.
 
-KAYAK’s completed public flight response resolves a card’s price link to the specific
-booking option. Its passenger, dated segments and prices must agree with the visible card.
-The daemon retains the source duration, stops and layover airports per leg. Markdown with
-a dated details link can supply independently verified fares. An opaque redirect alone
-cannot establish the itinerary. One-way Google comparison matches date, airports, carrier,
-times, stops and price, and identifies the cheapest omitted fare. An outbound selection
-screen cannot establish a paired return price.
+KAYAK’s completed public flight response resolves a card’s price link to the specific booking
+option. Its passenger, dated segments and prices must agree with the visible card. The daemon
+retains the source duration, stops and layover airports per leg. Markdown with a dated details link
+can supply independently verified fares. An opaque redirect alone cannot establish the itinerary.
+When KAYAK cannot supply a matching card, the reader tries Google Flights. A requested comparison
+reads both sources. An unfinished result list, rate limit or timeout pauses that flight source for
+ten minutes in this daemon. The reader stores only the retry time. Google requires a finished result
+count, the active dates, one adult and a visible itinerary price matching the same card’s
+flight-selection label. One-way agreement requires matching airports, times, carrier, stops and
+price. A return price on an outbound-selection card is identified as a round-trip quote with the
+return leg unselected. It cannot establish a stop limit on both legs. KAYAK metro membership comes
+from the active search’s dated, non-nearby endpoints. Each metro offer identifies its actual
+airports.
 
 For airport car rentals the source response contains the pickup and return hours, result
 ID, agency, desks and seller-specific vehicle quotes. The selected seller and whole-rental
@@ -2870,18 +2877,31 @@ time for capture within that deadline. A remaining result-list progress indicato
 all quotes. A completed list can coexist with a loading price-tracking widget.
 
 Booking.com’s public Apollo search state supplies room amounts, cancellation deadlines and
-individually classified charges. A property path, block ID, room label and current displayed
-amount tie these fields to a rendered card. Its heading and availability button must also
-agree on dates and occupancy. The card’s location, guest review score and distance can survive
-in the DOM when the Markdown omits them. Rendered Markdown remains the fallback for a
-dated, located offer. The total, average, price sort and cap include explicitly priced extra
-charges. Amounts already in the displayed quote are counted once. Named properties match exactly, including a possible city suffix. A named search omits the generic hotel category and can
-report explicit unavailability only from that property’s own dated card.
+individually classified charges. A property path, block ID, room label and current displayed amount
+tie these fields to a rendered card. Its heading and availability button must also agree on dates
+and occupancy. The card’s location, guest review score and distance can survive in the DOM when the
+Markdown omits them. Rendered Markdown remains the fallback for a dated, located offer. The total,
+average, price sort and cap include explicitly priced extra charges. Amounts already in the
+displayed quote are counted once. Named properties match exactly, including a possible city suffix.
+A named search omits the generic hotel category and can report explicit unavailability only from
+that property’s own dated card. Hotel Zephyr’s official reservation link identifies its SynXis
+property. A direct room’s public rate link must repeat the property, check-in, checkout, room count,
+party and currency. The source labels these quotes per night, including fees and excluding taxes.
+The reader omits restricted rates and reports when the comparison lacks matching price terms.
 
-Airbnb’s rendered ListItem microdata identifies the listing. Its visible card supplies
-the property type, location and stay total. A dated room link confirms the party. Alaska’s
-loaded calendar grid supplies a labelled day and price per cell. Its month-navigation links
-repeat the route, date and party. The minimum is returned only for a fully priced interval.
+Airbnb’s rendered ListItem microdata identifies the listing. Its visible card supplies the property
+type, location and stay total. A dated room link confirms the party. Alaska’s loaded calendar grid
+supplies a labelled day and price per cell. Its month-navigation links repeat the route, date and
+party. When Alaska lacks a requested day, the reader also checks Ryanair’s public one-way calendar
+for the exact airport pair and month. An available Ryanair day must repeat the departure date,
+identify USD, agree with its decimal price fields and belong to a calendar whose repeated minimum
+and maximum agree with its day records. Each requested month gets its own carrier search.
+For a seven-day interval, KAYAK’s completed public flexible-date grid can add fares across airlines.
+The active search must confirm both endpoints, the central date, the three-day window on either side
+and one adult. Each visible price must belong to the cell that names its full date and points to
+the matching day header. An unfinished grid supplies no fares. The reply gives each observed daily low for up to 31 consecutive days. It
+reports the minimum and all ties when every requested day has a quote. The winning price is scoped
+to the sources that supplied completed day prices.
 
 For Eurostar between London and Paris, the public reader observes the page’s own completed
 journey response. Each direct leg must contain one adult product whose price agrees with the
@@ -2891,7 +2911,7 @@ those buttons. This read sends no additional request.
 
 Travel projections are bounded fields in existing Document metadata. Only the ordinary public
 rendered reader creates them. The raw document and health schemas stay unchanged.
-[Usage](USAGE.md#travel-availability) · [Public panel](evals/availability-2026-11-23.md)
+[Usage](USAGE.md#travel-availability) · [November 23 panel](evals/availability-2026-11-23.md) · [Round 3 measurements](evals/availability-round3.md)
 
 ### CLI
 
