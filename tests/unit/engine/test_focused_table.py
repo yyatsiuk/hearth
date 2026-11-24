@@ -168,3 +168,15 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
         else:
             doc = await read()
             assert doc and doc.markdown == "complete"
+
+
+def test_an_oversized_table_read_without_a_query_says_how_to_look_rows_up() -> None:
+    cap = "Response exceeds size cap of 5242880 bytes"
+    table = Engine._error("https://data.example/rates.xlsx", cap)
+    page = Engine._error("https://data.example/report.html", cap)
+    beyond = Engine._error(
+        "https://data.example/rates.csv", "Table exceeds size cap of 100663296 bytes"
+    )
+    assert table.block and "query" in table.block.suggestion
+    assert page.block and "query" not in page.block.suggestion
+    assert beyond.block and "query" not in beyond.block.suggestion

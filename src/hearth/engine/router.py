@@ -60,7 +60,7 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
-from hearth.engine.table_read import fetch_table
+from hearth.engine.table_read import fetch_table, table_url
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
@@ -1076,6 +1076,9 @@ class Engine:
                 else (
                     "Retry this URL separately if you still need it."
                     if kind == "timeout"
+                    # The inline cap refused the whole file; a focused read scans it on disk.
+                    else "Pass query with the row values and column names you need."
+                    if error.startswith("Response exceeds size cap") and table_url(url)
                     else "Check the URL and network connection."
                 ),
             ),
