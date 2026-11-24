@@ -3501,8 +3501,10 @@ announcement. Selecting its press-release exhibit would also require reading the
 exhibit references and establishing the period in the release.
 
 The native lookup runs alongside the engines with a four-second deadline and at most
-0.85 seconds of waiting after the engine response, including on a cache hit. All reads
-and any fiscal-label confirmation share those bounds.
+2.5 seconds of waiting after the engine response, including on a cache hit. All reads
+and any fiscal-label confirmation share those bounds. Cold, the two or three paced reads
+took 0.5 to 2.2 s on seven issuers and periods (2026-11-24); with the earlier 0.85 s the
+filing was listed or not depending on how fast the engines happened to answer.
 
 Search also uses the listing-based evidence companions below. These derive a link from
 the results without querying a publisher. A company mention alone cannot start a native

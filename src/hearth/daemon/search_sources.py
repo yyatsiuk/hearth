@@ -21,7 +21,11 @@ from hearth.policy import PolicyGate
 from hearth.search.parsing import on_site
 
 log = logging.getLogger(__name__)
-_GRACE_S = 0.85
+# How long a finished search waits for the filing. The lookup is two or three paced reads of
+# one host: cold it took 0.5, 1.3, 1.6, 1.8, 1.9, 1.9 and 2.2 s (2026-11-24, seven issuers and
+# periods). At 0.85 s the filing lost the race whenever the engines answered within about a
+# second or from cache, so the same query listed it on one call and not on the next.
+_GRACE_S = 2.5
 _LOOKUP_S = 4.0
 # The same windows the engines apply to a time filter, to the day.
 _WINDOW_DAYS = {"day": 1, "week": 7, "month": 31, "year": 366}
