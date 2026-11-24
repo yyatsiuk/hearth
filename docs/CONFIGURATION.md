@@ -602,6 +602,13 @@ within that budget. The reply identifies fields still missing when Hearth captur
 page. Hearth reads the current view and preserves visible schedule labels and result
 cards. Incomplete reads are fetched again on a later scrape.
 
+The public browser reader uses the existing `scroll_max_s` and
+`virtual_scroll_max_steps` limits for indexed tables, within the overall read deadline.
+The reply header gives the available row count and the captured count when the page
+supplies both. For other confirmed partial tables, it reports the captured count and
+points to the source controls. Use the publisher's pager or filter when it serves
+additional rows only after changing the view.
+
 ## Copies of blocked and gone pages
 
 When a page is `blocked`, `not_found` or its host no longer resolves, hearth looks for the

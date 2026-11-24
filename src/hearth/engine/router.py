@@ -38,6 +38,7 @@ from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_queue import BrowserQueue
 from hearth.engine.browser_recovery.controller import BrowserRecovery, with_failed_recovery
+from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
@@ -840,7 +841,7 @@ class Engine:
                 result = replace(result, document=settled)
             return result
 
-    async def _read_page(
+    async def _read_page(  # noqa: PLR0915 - ordered navigation, capture and result checks
         self,
         page: Page,
         reader: BrowserFetch,
@@ -904,6 +905,13 @@ class Engine:
                     seen_visible=settled.visible_nodes,
                     observed_articles=settled.articles,
                     diagrams=diagrams,
+                )
+                snapshot = await capture_table_rows(
+                    page,
+                    snapshot,
+                    self.settings.settle,
+                    request_deadline(deadline),
+                    enabled=public and not glancing.get(),
                 )
                 snapshot_ms = int((time.monotonic() - snapshot_start) * 1000)
                 break
