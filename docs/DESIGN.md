@@ -776,7 +776,7 @@ per host, the record survives a daemon restart, and `hearth cache clear`, which 
 the page and search tables, does not reset trust that took several reads to earn. At most
 5,000 hosts are kept, the longest unchanged dropped first. An unreadable database never
 makes a host trusted; a demotion that cannot be written still distrusts the host for the
-rest of the process. `hearth doctor` has an `HTTP first` line: off, or how many of the
+rest of the process. `hearth doctor --verbose` has an `HTTP first` line: off, or how many of the
 recorded hosts are read over plain HTTP. The daemon log keeps no message text, so the
 record is where a host's state is seen.
 
@@ -997,6 +997,12 @@ and after shutdown; expiry, count and size bounds limit retained state. Fresh is
 default. `hearth recovery reset` removes idle kept profiles; active readers are skipped.
 
 ### Explicit connected browser
+
+`hearth browser access on` stages the any-site manifest and changes only the existing
+`connected_any_site.enabled` setting. Chrome requires the person to load the unpacked
+extension in the intended profile. `hearth browser access off` disables this mode,
+removes the native bridge and closes the connection. This setting remains outside the
+policy fingerprint, so setup leaves older agent clients compatible.
 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
 HTML reader outside the public fetch ladder. With `[connected_any_site] enabled = true`,
@@ -2916,7 +2922,7 @@ rendered reader creates them. The raw document and health schemas stay unchanged
 ### CLI
 
 `hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | unlock | passes | browser | mcp |
-daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
+daemon start|stop|status | setup | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and
 passes); `passes [--forget SITE | --forget-all]` lists or removes stored passes. Neither has
@@ -3131,9 +3137,9 @@ by its session and runs in a separate process so it survives the runner being ki
   searches. `hearth doctor` checks Chrome, the daemon, the cache, a fresh daemon scrape of
   `https://example.com` (tier, status, milliseconds), PDF OCR (a sample line recognised in a
   fresh process; informational, it never changes the exit code), HTTP first (off, or how many
-  recorded hosts are read over plain HTTP; informational), and every search engine with
-  a canary query. It exits non-zero when the scrape is not `ok` or general search has fewer than
-  two working engines.
+  recorded hosts are read over plain HTTP; informational), and one ordinary search query.
+  `--verbose` adds the policy, routing and engine details and checks each engine individually.
+  `--quick` lists configured engines without a query.
 
 ## 10. Search
 
@@ -3196,7 +3202,7 @@ by its session and runs in a separate process so it survives the runner being ki
   default general engines) and got an answer from at least two. Any other search (other
   categories, the CJK engines, an `engines=` list) keeps the formula's order, as does a
   query with no word the tokenizer can match (another script) and a hearth whose model
-  file is missing. `hearth doctor` says which order default searches get, so a changed
+  file is missing. `hearth doctor --verbose` says which order default searches get, so a changed
   engine list does not switch the model off silently. The model sees the query as the
   engines did, with the `site:` prefix the `site` option adds, and the lists are fused
   in the model's engine order, both as in training.
@@ -4254,9 +4260,14 @@ The wheel contains both Compose inputs. The CLI copies them to `$HEARTH_HOME/sea
 a private secret once, and uses a Compose project derived from that directory. The digest
 of the engine settings is a service label: Compose recreates the container when its
 bind-mounted settings change, including on a retry after an interrupted upgrade.
-Setup checks Chrome before provisioning search, waits for container health and runs doctor.
-Without Docker or Compose it checks the reader and reports the missing local search service.
-Agent registration is a command printed for the person to run. Debian 13 arm64 and
+Setup selects an unused loopback port when a fresh home cannot use 8081, waits for
+container health, and tests one reader URL and ordinary search query. A configured
+SearXNG instance can serve search without local Docker. Without a backend, setup reports
+the repair for optional search. `hearth doctor` shows the failing checks and next action.
+`hearth doctor --verbose` includes system details and probes engines individually.
+Interactive setup shows each detected client's Hearth entry and target path before
+asking to write it. Existing Hearth entries and unrelated values are retained.
+Debian 13 arm64 and
 emulated amd64 passed reader-only setup with sandboxed headless Chromium. Scanned-PDF
 OCR, hidden windows and interactive unlock require macOS. The live comparison and Linux
 fixture failures are recorded in the [platform measurements](evals/linux-2026-11-20.md).
@@ -4265,11 +4276,9 @@ against the installed Python files before a client reuses it.
 
 #### Development checkout
 
-`scripts/setup-mac.sh` checks uv, Docker and Chrome, installs the locked Python 3.12
-environment, creates a private ignored `.env` secret when absent, and starts a
-checkout-specific SearXNG Compose project. It waits for health before doctor. Existing
-secrets and configuration are preserved; an alternate port is persisted for a new
-configuration, while an existing endpoint mismatch is reported for deliberate correction.
+`scripts/setup-mac.sh` verifies macOS and uv, installs the locked environment and
+invokes the same setup command as the wheel. Set a separate `HEARTH_HOME` if the
+checkout should have its own search service and runtime state.
 Chrome discovery checks system and user Applications and Playwright's installed browser.
 `browser.chrome_app` can select an explicit bundle or executable; invalid overrides fail.
 Doctor and launch use the same discovery. Optional provider/proxy credentials belong to

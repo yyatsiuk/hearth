@@ -64,9 +64,9 @@ TRUNCATED at 29,975 of 59,304 characters. Call scrape again with offset=29975, o
 uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup
 ```
 
-Setup checks Chrome and starts a local SearXNG search service when Docker is running.
-It runs `hearth doctor` and prints the Claude Code and Codex commands for you to run.
-To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged search settings.
+Setup checks that you can read pages and starts local web search when Docker is running.
+It shows the exact configuration it can add for each agent it finds and asks before saving.
+Open a new agent session after registering. To update, run `uv tool upgrade hearth && hearth setup`.
 
 ## Requirements
 
@@ -78,9 +78,14 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
 
 - **GitHub denies access.** Authenticate Git over HTTPS with an account that can read this repository, then repeat the install.
 - **Your shell cannot find hearth.** Run `uv tool update-shell`, open a new shell, then run `hearth setup`.
-- **Docker is missing or stopped.** Scrape, map, crawl and library work without local search. Start Docker with Compose and rerun `hearth setup` to add search.
-- **Port 8081 is taken.** On a fresh home, run `HEARTH_SEARXNG_PORT=8888 hearth setup` with a free port. If setup already created `~/.hearth/search/.env`, change its port and set `searxng_url = "http://127.0.0.1:8888"` under `[search]` in `~/.hearth/config.toml`.
-- **A diagnostic fails.** Run `hearth doctor` for per-engine canaries, or `hearth doctor --quick` to check the engine list without sending search queries.
+- **Docker is missing or stopped.** Open Docker Desktop and wait for it to start, then run
+  `hearth setup`. On Linux, start your Docker Engine with Compose. The reader works without
+  Docker. For search without local Docker, configure a SearXNG server you already run.
+  [Search configuration](docs/CONFIGURATION.md#search)
+- **Port 8081 is taken.** Fresh setup picks a free port and saves it. For an existing
+  setup, see [Search configuration](docs/CONFIGURATION.md#search).
+- **A diagnostic fails.** Run `hearth doctor` for the repair steps, or
+  `hearth doctor --verbose` for individual engine canaries. `--quick` skips search queries.
 - **Search is degraded.** Some engines block some networks, and `hearth doctor` shows which.
   General search needs at least two working engines; hearth enables five.
 - **A page is `blocked`.** Do not retry in a loop. If the result names `hearth unlock`, run
@@ -105,7 +110,10 @@ To update, run `uv tool upgrade hearth && hearth setup` to refresh the packaged 
 
 ## Connect an agent
 
-Run the registration line printed by `hearth setup` for your client. To preview the commands and the files setup manages, use `hearth setup --dry-run`.
+Run `hearth setup --register` in a terminal to connect Claude Code, Codex, Cursor or
+Claude Desktop after setup. Approve each entry you want to add. If a client already has
+a Hearth entry, setup leaves it in place. `hearth setup --dry-run` previews the local
+search plan and prints manual registration commands.
 
 <details>
 <summary>Codex, Cursor and Claude Desktop</summary>
@@ -400,9 +408,10 @@ or click **Connect** for a session. With startup enabled, adding
 including reconnecting automatically after a Hearth restart. For a pre-self-update extension, restart Chrome once
 after staging. Later installs update a connected profile automatically. [Set up a shop](docs/CONNECTED_BROWSER.md#set-up-a-shop)
 
-For access without per-site grants, set `[connected_any_site] enabled = true` and run
-`hearth browser install`. Any local agent that can call Hearth can then read an
-unprotected page as you while Chrome runs. Built-in protections include common private
+Run `hearth browser access on` to use your own Chrome without per-site grants. Follow
+the two printed lines to load the extension once. Any local agent that can call Hearth
+can then read an unprotected page as you while Chrome runs. `hearth browser access off`
+disconnects Chrome and removes the bridge. Built-in protections include common private
 workspaces, chat histories and employee portals. Catalog product and search pages use the same
 facts and card extraction without shop configuration. Explicit reads can open other shop
 pages, including your account pages. A page the public reader finds behind a login, a
@@ -465,7 +474,7 @@ cd hearth
 uv run hearth --help
 ```
 
-The script uses the checkout’s `.env` and Compose project. Each checkout’s `.venv/bin/hearth` connects to its own daemon.
+The script uses the same setup as the wheel. Set `HEARTH_HOME` to give a development checkout its own search service. Each checkout’s `.venv/bin/hearth` connects to its own daemon.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the test suites, the eval loop and the rules every
 change follows. [AGENTS.md](AGENTS.md) has the code map and the traps already hit, for

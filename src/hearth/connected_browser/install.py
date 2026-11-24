@@ -130,7 +130,9 @@ def predates_keepalive(manifest: Path) -> bool:
         return False
 
 
-def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], str]:
+def _extension_assets(
+    extension: Path, host: str, *, any_site: bool
+) -> tuple[dict[Path, bytes], str]:
     assets = {
         extension / item.name: item.read_bytes()
         for item in EXTENSION_ASSETS.iterdir()
@@ -139,7 +141,7 @@ def _extension_assets(extension: Path, host: str) -> tuple[dict[Path, bytes], st
     assets[extension / "binding.json"] = json.dumps({"host": host}).encode()
     manifest = extension / "manifest.json"
     metadata = json.loads(assets[manifest])
-    if Settings().connected_any_site.enabled:
+    if any_site:
         metadata["host_permissions"] = metadata.pop("optional_host_permissions")
         assets[manifest] = json.dumps(metadata).encode()
     # Include every shipped byte, including the manifest and imported worker modules.
@@ -161,16 +163,25 @@ def _locked_stage(stage: Path) -> Iterator[None]:
         os.close(fd)
 
 
-def install(paths: DaemonPaths, chrome_user_data_dir: Path | None = None) -> Path:
+def install(
+    paths: DaemonPaths,
+    chrome_user_data_dir: Path | None = None,
+    *,
+    any_site: bool | None = None,
+) -> Path:
     if sys.platform not in {"darwin", "linux"}:
         raise ValueError("Connected browser installation currently supports macOS and Linux")
     stage = stage_path(paths)
     stage.mkdir(parents=True, mode=0o700, exist_ok=True)
     with _locked_stage(stage):
-        return _stage(paths, stage, chrome_user_data_dir)
+        if any_site is None:
+            any_site = Settings().connected_any_site.enabled
+        return _stage(paths, stage, chrome_user_data_dir, any_site=any_site)
 
 
-def _stage(paths: DaemonPaths, stage: Path, chrome_user_data_dir: Path | None) -> Path:
+def _stage(
+    paths: DaemonPaths, stage: Path, chrome_user_data_dir: Path | None, *, any_site: bool
+) -> Path:
     if chrome_user_data_dir is None:
         chrome_user_data_dir = _chrome_directory(stage)
     chrome_user_data_dir = chrome_user_data_dir.expanduser().absolute()
@@ -188,7 +199,7 @@ def _stage(paths: DaemonPaths, stage: Path, chrome_user_data_dir: Path | None) -
     if record_path.exists():
         _safe(record_path)
         previous = json.loads(record_path.read_text())
-    assets, build = _extension_assets(extension, host)
+    assets, build = _extension_assets(extension, host, any_site=any_site)
     command = [
         sys.executable,
         "-P",  # Chrome may have been started in an untrusted working directory.

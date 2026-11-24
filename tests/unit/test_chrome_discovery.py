@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from playwright import async_api
 
 from hearth import doctor
 from hearth.chrome import discover_chrome
@@ -98,7 +99,7 @@ async def test_headless_doctor_checks_actual_launch_when_full_chromium_is_absent
         async def __aexit__(self, *_args):
             return None
 
-    monkeypatch.setattr(doctor, "async_playwright", PlaywrightContext)
+    monkeypatch.setattr(async_api, "async_playwright", PlaywrightContext)
     check = await doctor._chrome_check(Settings(browser=BrowserSettings(mode="headless")))
     assert check.passed
     chromium.launch.assert_awaited_once()
@@ -114,7 +115,7 @@ async def test_linux_driver_missing_shared_library_gives_install_remedy(monkeypa
             pass
 
     monkeypatch.setattr(doctor.sys, "platform", "linux")
-    monkeypatch.setattr(doctor, "async_playwright", BrokenDriver)
+    monkeypatch.setattr(async_api, "async_playwright", BrokenDriver)
     check = await doctor._chrome_check(Settings())
     assert not check.passed
     assert "libatomic1" in check.detail and "install --with-deps chromium" in check.detail

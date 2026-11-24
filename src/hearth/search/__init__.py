@@ -481,8 +481,8 @@ def _failed_search(
     """Every request failed: the backend, not one engine, is the problem."""
     if all(f.connection_failed for f in failures):
         warning = (
-            "Search backend connection failed. Start it with docker compose up -d "
-            "in the hearth repository; check search.searxng_url."
+            "Search backend unavailable. For local search, start Docker Desktop or Docker Engine"
+            " and run hearth setup. For your own SearXNG, start that server."
         )
     else:
         reason = next(f.reason for f in failures if not f.connection_failed)
