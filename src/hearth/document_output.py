@@ -289,11 +289,15 @@ def render_document(
         return "\n".join(
             [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]
         )
-    body_lines = (
-        ["", *_record_content(record.navigation(max_chars), record)]
-        if record and record.body and section is None and offset is None
-        else _sequential(doc.markdown, max_chars, offset or 0)
-    )
+    if record and record.body and section is None and offset is None:
+        body_lines = ["", *_record_content(record.navigation(max_chars), record)]
+    else:
+        markdown = doc.markdown
+        if not offset and doc.meta.get("table_lookup") == "true" and len(markdown) > max_chars:
+            from hearth.engine.table_excerpt import excerpt  # noqa: PLC0415 - table output only
+
+            markdown = excerpt(markdown, max_chars)
+        body_lines = _sequential(markdown, max_chars, offset or 0)
     return "\n".join([*lines, *body_lines])
 
 

@@ -62,7 +62,7 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
-from hearth.engine.table_read import fetch_table, needs_source, table_url
+from hearth.engine.table_read import fetch_table, needs_source, table_failure
 from hearth.engine.urls import clean_url
 from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
@@ -135,6 +135,8 @@ class Engine:
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
+        # Each table worker may use 256 MiB. A batch can name a hundred files.
+        self._table_slots = asyncio.Semaphore(2)
         self._api_data = api_data.APIData(self.gate, self.passes)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
@@ -657,6 +659,7 @@ class Engine:
                 options,
                 request_deadline(deadline),
                 self.settings.cache,
+                slots=self._table_slots,
             )
             if isinstance(download, Document):
                 return ScrapeResult(download)
@@ -1084,7 +1087,8 @@ class Engine:
     def _error(
         url: str, error: str, *, elapsed_ms: int = 0, timing: ReadTiming | None = None
     ) -> Document:
-        kind = network_kind(error)
+        failure = table_failure(url, error)
+        kind = failure.kind if failure else network_kind(error)
         return Document(
             url=url,
             final_url=url,
@@ -1092,7 +1096,8 @@ class Engine:
             error=error,
             fetched_at=datetime.now(UTC),
             diagnostics=Diagnostics(total_ms=elapsed_ms),
-            block=BlockInfo(
+            block=failure
+            or BlockInfo(
                 kind=kind,
                 evidence=error,
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
@@ -1100,12 +1105,6 @@ class Engine:
                 else (
                     timeout_step(timing)
                     if kind == "timeout"
-                    # The inline cap refused the whole file; a focused read scans it on disk.
-                    else (
-                        "Pass query with row values and an exact column name. "
-                        "For this lookup, omit save_to and section."
-                    )
-                    if error.startswith("Response exceeds size cap") and table_url(url)
                     else "Check the URL and network connection."
                 ),
             ),

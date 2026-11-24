@@ -162,6 +162,7 @@ class Source:
     adapter: bool
     url: str = ""
     partial_record: bool = False
+    lookup: str = ""
 
 
 def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | None) -> str:
@@ -208,17 +209,19 @@ def sources(
         doc_title = doc.title if doc and doc.ok else ""
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
+        lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
         result.append(
             Source(
                 head,
                 subject,
-                _page(markdown, limit, max_chars),
+                () if lookup else _page(markdown, limit, max_chars),
                 _line(item.snippet),
                 len(markdown.split()),
                 bool(doc and doc.ok),
                 bool(doc and doc.ok and doc.tier == "adapter"),
                 item.url,
                 partial_record,
+                lookup,
             )
         )
     return result
