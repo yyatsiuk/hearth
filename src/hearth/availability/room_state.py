@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, ValidationError
 
 from hearth.availability.dom import text_content, walk
-from hearth.availability.offers import at
+from hearth.availability.offers import at, stated_taxes
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import Node
@@ -187,6 +187,7 @@ class CardQuote(BaseModel):
     nonrefundable: bool
     missing_filters: bool
     sponsored: bool
+    tax: str = "taxes/fees not stated"
 
 
 class CardPlace(BaseModel):
@@ -256,6 +257,7 @@ def _card_quote(node: Node, key: str) -> CardQuote | None:
         prepay="no prepayment needed" in terms,
         nonrefundable="non-refundable" in terms,
         missing_filters="missing filters:" in body.casefold(),
+        tax=stated_taxes(n.text for n in walk(node) if n.tag == "#text"),
         sponsored=any(n.text.strip() == "Ad" for n in walk(node)),
     )
 

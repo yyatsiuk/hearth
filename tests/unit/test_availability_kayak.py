@@ -233,6 +233,14 @@ def test_cars_bind_vehicle_price_supplier_party_and_both_times() -> None:
     out = answer(data, root)
     assert "- 78" in out and "- 45" not in out and "- 48" not in out
     assert "Rental Co via Seller" in out and "5 seats" in out and "security deposit excluded" in out
+    other_terms = (*good.children[:4], text("includes taxes and fees"), *good.children[4:])
+    assert "taxes/fees not stated" in answer(
+        data, Node("article", good.attrs, children=other_terms)
+    )
+    primary_terms = (*good.children, text("includes taxes and fees"))
+    assert "includes taxes and fees" in answer(
+        data, Node("article", good.attrs, children=primary_terms)
+    )
     assert "- 78" not in answer(data, root, trip.model_copy(update={"adults": 6}))
     assert "- 78" not in answer(data, root, trip.model_copy(update={"max_price": 77}))
     assert "- 78" not in answer(data, root, trip.model_copy(update={"dropoff_hour": 10}))

@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
 from hearth.availability.dom import text_content, walk
-from hearth.availability.offers import Offer, average
+from hearth.availability.offers import Offer, average, stated_taxes
 from hearth.availability.query import Lookup, same_search
 from hearth.models import Document
 
@@ -103,6 +103,7 @@ def _rent(node: Node) -> Rental | None:
             el.text.strip(),
         )
     )
+    stated = stated_taxes(price.splitlines())
     try:
         return Rental(
             name=name,
@@ -112,7 +113,13 @@ def _rent(node: Node) -> Rental | None:
             nights=int(nights.pop()),
             rating=f"{rating[1]}/5 ({rating[2]})" if rating else "",
             cancellation="Free cancellation" in price,
-            tax="before taxes" if "total before taxes" in price else "taxes unspecified",
+            tax=(
+                "before taxes"
+                if "total before taxes" in price
+                else "taxes not stated"
+                if stated == "taxes/fees not stated"
+                else stated
+            ),
             layout=", ".join(layout),
         )
     except (ValidationError, ValueError):
