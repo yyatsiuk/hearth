@@ -2669,7 +2669,9 @@ note = "Use the dedicated tool for this site."
   another source or come back after the reset. It sends no request and stores no new
   page-cache entry for that refusal. Shorter pauses wait at host admission. A new
   Retry-After also wakes requests already waiting there so they can check their deadlines.
-  Ordinary pacing, including a robots crawl delay, still queues normally.
+  Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
+  took at least 90% of a timed-out read and site work at most 10%, the next step is to
+  use another source or wait for the host queue to clear.
 - Single page reads use the page deadline. Evidence uses the call's remaining wall time.
   Batch pages can wait until the batch's wall-clock deadline because their page budgets
   exclude queue time. A crawl has no such batch deadline, so each page uses its own

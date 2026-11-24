@@ -67,6 +67,7 @@ from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import current_focus
+from hearth.read_timing import ReadTiming, timeout_step
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
@@ -255,7 +256,7 @@ class Engine:
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
                 return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
-            error = self._error(url, message, elapsed_ms=elapsed_ms)
+            error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
             return ScrapeResult(trace.stamp(error))
 
     async def _read_admitted(
@@ -1075,7 +1076,9 @@ class Engine:
         )
 
     @staticmethod
-    def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:
+    def _error(
+        url: str, error: str, *, elapsed_ms: int = 0, timing: ReadTiming | None = None
+    ) -> Document:
         kind = network_kind(error)
         return Document(
             url=url,
@@ -1090,7 +1093,7 @@ class Engine:
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
                 if kind == "private_address"
                 else (
-                    "Retry this URL separately if you still need it."
+                    timeout_step(timing)
                     if kind == "timeout"
                     # The inline cap refused the whole file; a focused read scans it on disk.
                     else (
