@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
+from hearth.engine.adapters.official_view import record_view
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, blocks, table_rows
 from hearth.passage_preformatted import preformatted_parts
@@ -159,6 +160,7 @@ class Source:
     read: bool
     adapter: bool
     url: str = ""
+    partial_record: bool = False
 
 
 def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | None) -> str:
@@ -196,6 +198,12 @@ def sources(
         date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
+        record = record_view(doc) if doc and doc.ok else None
+        partial_record = record is not None and not record.body
+        if record:
+            head += "\n" + record.reference
+        if partial_record:
+            head += "\nFull text was not read."
         doc_title = doc.title if doc and doc.ok else ""
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
@@ -209,6 +217,7 @@ def sources(
                 bool(doc and doc.ok),
                 bool(doc and doc.ok and doc.tier == "adapter"),
                 item.url,
+                partial_record,
             )
         )
     return result

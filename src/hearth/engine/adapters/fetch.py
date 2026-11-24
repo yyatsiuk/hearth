@@ -395,9 +395,9 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
     elif registry := registries.target(ctx.url):
         name = await _registry(ctx, registry, options)
     elif (
-        options.mode == "main"
-        and not options.screenshots
+        not options.screenshots
         and (record := official_urls.target(ctx.url))
+        and (options.mode == "main" or record.kind == "register")
     ):
         if not (kind := await official.read(ctx, record)):
             return None
