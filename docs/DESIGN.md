@@ -686,7 +686,18 @@ heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 
 fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
-within the file cache lifetime. The focused result belongs to its caller.
+within the file cache lifetime. The retained file contains the original bytes. Each
+workbook lookup reopens the ZIP and decodes worksheet XML in its own worker.
+
+Batch reads use the shared query or a positional table query. A batch output directory
+requests whole files, like a single-page save. Evidence uses its question for supplied
+and discovered tables. It starts table scans once the read deadline is known, and quotes
+the row count, including a partial count at the time limit, with the source rows.
+A question without a matching selector gets a source-specific hint. A top search result
+uses the search query for its table lookup after the final result order is known.
+Deep ranking skips whole-file reads of those tables. Table projections stay out of the
+whole-page and search-listing caches. At most two table lookups can download and scan
+at once per daemon. Waiting counts toward the enclosing batch or evidence deadline.
 
 ### Optional HTTP reading
 
@@ -2709,9 +2720,9 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `row_queries`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or CSV/XLSX rows. `row_queries` overrides the shared query for tables by URL position (CLI repeated `--row-query`, empty uses `query`). `out_dir` saves whole pages and an index |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |

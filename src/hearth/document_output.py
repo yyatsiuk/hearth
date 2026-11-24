@@ -271,7 +271,12 @@ def render_document(
             )
     if query is not None and doc.meta.get("focused_read") != "true":
         return "\n".join([*lines, *_passage_lines(doc, query, max_chars, seen, names)])
-    return "\n".join([*lines, *_sequential(doc.markdown, max_chars, offset or 0)])
+    markdown = doc.markdown
+    if not offset and doc.meta.get("table_lookup") == "true" and len(markdown) > max_chars:
+        from hearth.engine.table_excerpt import excerpt  # noqa: PLC0415 - table output only
+
+        markdown = excerpt(markdown, max_chars)
+    return "\n".join([*lines, *_sequential(markdown, max_chars, offset or 0)])
 
 
 def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:

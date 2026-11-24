@@ -314,7 +314,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
         typer.Option(
             min=200,
             max=30_000,
-            help="Maximum characters of query-relevant passages per --scrape page",
+            help="Maximum characters of passages or matching CSV/XLSX rows per --scrape page",
         ),
     ] = 6000,
     deep: Annotated[
@@ -355,7 +355,7 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
         typer.Option("--url", help="Ask these pages instead of searching (up to five)"),
     ] = None,
 ) -> None:
-    """Answer a question from the web: the passages that bear on it, with their sources."""
+    """Quote source passages. For CSV/XLSX, include row values and the exact column name."""
     if url and len(url) > 5:
         raise typer.BadParameter("At most five --url values", param_hint="--url")
     _reply(
@@ -387,7 +387,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
         typer.Option(
             min=200,
             max=30_000,
-            help="Maximum characters of query-relevant passages per --scrape page",
+            help="Maximum characters of passages or matching CSV/XLSX rows per --scrape page",
         ),
     ] = 6000,
     deep: Annotated[
@@ -423,15 +423,23 @@ def batch_scrape(
     overwrite: bool = False,
     fallback: Fallback = None,
     query: Annotated[
-        str | None, typer.Option(help="Show passages for this question from each page.")
+        str | None, typer.Option(help="Select passages or CSV/XLSX rows from each URL.")
     ] = None,
     max_chars_each: Annotated[int, typer.Option(min=1, help="Character budget per page")] = 8000,
+    row_queries: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--row-query",
+            help=("One CSV/XLSX lookup per URL, in order. Repeat the option. Empty uses --query."),
+        ),
+    ] = None,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(
         "batch_scrape",
         {
             "urls": urls,
+            "row_queries": row_queries,
             "out_dir": str(output) if output else None,
             "fallback": fallback,
             "query": query,

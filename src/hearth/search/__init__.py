@@ -20,6 +20,7 @@ from hearth.models import (
     SearchResult,
 )
 from hearth.ports import ScrapeEngine
+from hearth.read_focus import TABLE_RESULT_LIMIT, focused, table_url
 from hearth.search import comparison
 from hearth.search.deep import annotate, page_evidence, read_pages
 from hearth.search.fusion import EngineList, FusedResult, fuse
@@ -128,13 +129,11 @@ class SearxngClient:
         """`on_answer` sees the engines' lists so far each time one answers (agreement.py)."""
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
         search = self._search(query, options, fresh=fresh, on_answer=on_answer)
-        if self._augment is None:
-            return await search
-        response = await self._augment(query, options, search)
+        response = await self._augment(query, options, search) if self._augment else await search
         if not options.scrape_top or self._engine is None:
             return response
         # A primary listing can have entered the requested top pages after the engine search.
-        results, _ = await self._scrape_top(response.results, options.scrape_top)
+        results, _ = await self._scrape_top(response.results, options.scrape_top, table_query=query)
         return response.model_copy(update={"results": results})
 
     async def _search(
@@ -148,7 +147,12 @@ class SearxngClient:
         sent = engine_query(query, options)
         if self._cache and not fresh:
             cached = await self._cache.get_search(query, options)
-            if cached is not None:
+            # Older deep listings used a whole-file refusal to rank and annotate tables.
+            if cached is not None and not (
+                options.deep
+                and options.scrape_top
+                and any(r.page and table_url(r.url) for r in cached.results)
+            ):
                 return cached
         if row_queries := comparison.comparison_queries(query):
             listings = options.model_copy(update={"deep": False, "scrape_top": 0})
@@ -205,7 +209,11 @@ class SearxngClient:
         ]
         ordered = comparison.interleave(groups)
         if options.deep and self._engine is not None:
-            first = [r.url for r in ordered[: self.settings.deep_results]]
+            first = [
+                r.url
+                for r in ordered[: self.settings.deep_results]
+                if not (options.scrape_top and table_url(r.url))
+            ]
             async with self._deep_slots:
                 docs = await read_pages(self._engine, first, self.settings.deep_timeout_s)
             pages, notes = page_evidence(docs, len(first))
@@ -265,9 +273,7 @@ class SearxngClient:
         fused = fuse(lists, None, options.site)
         # The ranker sees the query as the engines did, with the site: prefix the site
         # option adds: that is how a site-restricted query looked in training.
-        ordered, unread = await self._ordered(
-            sent, fused, requested, frozenset(failed), options.deep
-        )
+        ordered, unread = await self._ordered(sent, fused, requested, frozenset(failed), options)
         results, warnings = await self._scrape_top(
             ordered[: options.max_results], options.scrape_top
         )
@@ -281,16 +287,20 @@ class SearxngClient:
         fused: tuple[FusedResult, ...],
         requested: tuple[str, ...],
         failed: frozenset[str],
-        deep: bool,
+        options: SearchOptions,
     ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
         """Every result, best first; a deep search reads its first results to decide."""
         model = self._model()
         ordered = rank(query, fused, requested, failed, model=model)
-        if not deep:
+        if not options.deep:
             return tuple(f.result for f in ordered), ()
         if self._engine is None:
             return tuple(f.result for f in ordered), ("deep requires a configured scrape engine.",)
-        first = [f.result.url for f in ordered[: self.settings.deep_results]]
+        first = [
+            f.result.url
+            for f in ordered[: self.settings.deep_results]
+            if not (options.scrape_top and table_url(f.result.url))
+        ]
         async with self._deep_slots:
             documents = await read_pages(self._engine, first, self.settings.deep_timeout_s)
         # A read that timed out or met a rate limit says nothing about the page.
@@ -300,18 +310,23 @@ class SearxngClient:
         return await asyncio.to_thread(annotate, results, documents, pages, query), warnings
 
     async def _scrape_top(
-        self, results: tuple[SearchResult, ...], count: int
+        self, results: tuple[SearchResult, ...], count: int, *, table_query: str | None = None
     ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
         if not count:
             return results, ()
         if self._engine is None:
             return results, ("scrape_top requires a configured scrape engine.",)
         engine = self._engine
-        tasks = {
-            i: asyncio.create_task(engine.scrape(r.url))
-            for i, r in enumerate(results[:count])
-            if r.document is None
-        }
+        tasks = {}
+        for i, r in enumerate(results[:count]):
+            if table_url(r.url):
+                # Attach rows only after cache retrieval and final ranking. Old cached
+                # listings may still carry a whole file or a size refusal.
+                if table_query:
+                    with focused(table_query, TABLE_RESULT_LIMIT):
+                        tasks[i] = asyncio.create_task(engine.scrape(r.url))
+            elif r.document is None:
+                tasks[i] = asyncio.create_task(engine.scrape(r.url))
         try:
             await asyncio.gather(*tasks.values())
         finally:

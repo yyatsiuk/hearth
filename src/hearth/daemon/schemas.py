@@ -85,6 +85,19 @@ class BatchRequest(ClientRequest):
     overwrite: bool = False
 
 
+class BatchRowRequest(BatchRequest):
+    """Installed tool inputs for the read tasks. The raw batch wire stays unchanged."""
+
+    row_queries: tuple[str, ...]
+    max_chars_each: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def queries_align(self) -> Self:
+        if len(self.row_queries) != len(self.urls):
+            raise ValueError("Pass one row_queries entry per URL (empty uses the shared query).")
+        return self
+
+
 class SearchRequest(ClientRequest):
     query: str = Field(min_length=1, max_length=4096)
     options: SearchOptions = SearchOptions()
