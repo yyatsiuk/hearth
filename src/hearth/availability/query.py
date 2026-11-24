@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hearth.availability.airports import airports, search_place
 from hearth.availability.compare import google_url
-from hearth.availability.direct_hotel import direct_url
 from hearth.availability.rail import STATIONS
 from hearth.availability_types import CarClass, Kind, Order
 from hearth.daemon.schemas import ScrapeRequest
@@ -233,8 +232,6 @@ class Lookup(BaseModel):
                 f"{self.origin.upper()}/{self.destination.upper()}/cheapestPerDay?"
                 + urlencode({"outboundMonthOfDate": self.start.replace(day=1), "currency": "USD"})
             )
-        if self.kind == "hotel" and (url := direct_url(self)):
-            return url
         if self.kind != "flight" or not self.origin:
             raise ValueError("Google fare lookup requires a flight")
         if (

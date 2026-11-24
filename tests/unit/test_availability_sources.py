@@ -114,42 +114,6 @@ def test_google_requires_visible_card_amount_dates_route_and_trip_basis() -> Non
     assert "- 219" not in render_lookup(trip.model_copy(update={"max_stops": 0}), None, doc)
 
 
-def test_direct_hotel_excludes_member_rates_wrong_party_and_wrong_currency() -> None:
-    trip = Lookup(
-        kind="hotel",
-        destination="San Francisco",
-        start="2027-01-22",
-        end="2027-01-24",
-        property_name="Hotel Zephyr",
-        adults=2,
-        compare=True,
-    )
-    stamp = datetime(2026, 12, 1, tzinfo=UTC)
-    ota = Document(url=trip.url, final_url=trip.url, status="error", fetched_at=stamp)
-    url = trip.comparison_url
-    card_url = url + "&child=0&productcurrency=USD"
-    body = (
-        f"## Sample King\n\n[Room Details]({card_url})\n\n"
-        f"### [Best Flexible Rate]({card_url})\n\nBest Flexible Rate\n\n$201\n\n"
-        "Per Night\n\nIncluding all fees - Excluding Taxes\n\n"
-    )
-    direct = Document(
-        url=url,
-        final_url=url,
-        status="ok",
-        fetched_at=stamp,
-        title="Hotel Zephyr - Fisherman's Wharf - Reservations - Room Availability",
-        markdown=body + body.replace("Best Flexible Rate", "Member rate").replace("201", "99"),
-    )
-    output = render_lookup(trip, ota, direct)
-    assert "- 201" in output and "- 99" not in output and "taxes excluded" in output
-    for bad in ("adult=1", "adult=2&currency=EUR", "adult=2&promo=MEMBER"):
-        assert "- 201" not in render_lookup(
-            trip, ota, direct.model_copy(update={"markdown": body.replace("adult=2", bad)})
-        )
-    assert "- 201" not in render_lookup(trip.model_copy(update={"breakfast": True}), ota, direct)
-
-
 def test_availability_import_stays_light() -> None:
     assert loaded("hearth.availability") == set()
 

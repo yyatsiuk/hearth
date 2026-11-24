@@ -2654,7 +2654,7 @@ verifier to follow a daemon replacement.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Hotel Zephyr supports a direct-rate check. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
@@ -2890,10 +2890,13 @@ Markdown omits them. Rendered Markdown remains the fallback for a dated, located
 average, price sort and cap include explicitly priced extra charges. Amounts already in the
 displayed quote are counted once. Named properties match exactly, including a possible city suffix.
 A named search omits the generic hotel category and can report explicit unavailability only from
-that property’s own dated card. Hotel Zephyr’s official reservation link identifies its SynXis
-property. A direct room’s public rate link must repeat the property, check-in, checkout, room count,
-party and currency. The source labels these quotes per night, including fees and excluding taxes.
-The reader omits restricted rates and reports when the comparison lacks matching price terms.
+that property’s own dated card.
+For a named comparison, search identifies candidate official sites. The publisher’s domain and
+hotel metadata must match the name, city and page URL. Its visible booking link supplies the
+reservation property identifier. SynXis rate links must match the stay, occupancy and USD on
+the dated room card. A SiteMinder card must agree with the active dates, party and visible stay
+total. The reply labels the price basis and source-stated tax and fee terms and omits restricted
+rates. If a direct rate or comparable terms cannot be verified, the reply says so.
 
 Airbnb’s rendered ListItem microdata identifies the listing. Its visible card supplies the property
 type, location and stay total. A dated room link confirms the party. Alaska’s loaded calendar grid

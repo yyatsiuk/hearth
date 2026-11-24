@@ -91,7 +91,7 @@ hearth availability calendar SEA --origin SFO --start 2027-01-11 --end 2027-01-1
 hearth availability calendar STN --origin DUB --start 2027-03-01 --end 2027-03-31
 hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2 --free-cancellation --min-rating 8 --max-price 150
 hearth availability hotel 'Louvre, Paris' --start 2027-03-05 --end 2027-03-07 --adults 2 --breakfast --distance-m 805
-hearth availability hotel 'San Francisco' --property-name 'Hotel Zephyr' --start 2027-01-22 --end 2027-01-24 --adults 2 --compare
+hearth availability hotel 'CITY' --property-name 'PROPERTY NAME' --start 2027-01-22 --end 2027-01-24 --adults 2 --compare
 hearth availability car LAX --start 2027-01-15 --end 2027-01-18 --pickup-hour 10 --dropoff-hour 10 --car-class suv
 hearth availability rental 'South Lake Tahoe' --start 2027-01-29 --end 2027-02-01 --adults 4 --max-price 400
 ```
@@ -108,7 +108,7 @@ hearth availability rental 'South Lake Tahoe' --start 2027-01-29 --end 2027-02-0
 For MCP, use underscores in field names. For example,
 `availability({"kind":"hotel","destination":"Lisbon","start":"2027-02-09","end":"2027-02-12","adults":2,"free_cancellation":true,"min_rating":8,"max_price":150})`.
 The source can have further offers beyond those it renders. A partial page, a missing rate or
-an unmatched property leaves availability unknown. When the exact dated card says the property is unavailable on Booking.com, the reply reports that finding. For Hotel Zephyr in San Francisco, `--property-name 'Hotel Zephyr' --compare` also reads the public reservation provider linked by the hotel. A nightly direct price before taxes and an unavailable Booking.com rate leave the difference unknown. Other named hotels report when the direct source is unread. [Measurements and limits](evals/availability-round3.md)
+an unmatched property leaves availability unknown. When the exact dated card says the property is unavailable on Booking.com, the reply reports that finding. With `--property-name` and `--compare`, hearth searches for the named hotel’s official site and follows its booking link. Supported SynXis cards show a nightly rate. Supported SiteMinder cards show the stay total. The reply gives each amount’s stated tax and fee terms and reports when either source lacks a verified rate. Different room or price terms leave the difference unknown. [Measurements and limits](evals/availability-round3.md)
 
 ## Search and answers
 

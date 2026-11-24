@@ -11,16 +11,16 @@ from hearth.availability.calendar import (
     calendar_months,
 )
 from hearth.availability.cars import car_offers
-from hearth.availability.direct_hotel import direct_rates, direct_url
+from hearth.availability.direct_hotel import HotelReader, comparison, read_direct
 from hearth.availability.flight_results import flight_reply, kayak_offers
 from hearth.availability.offers import Offer
 from hearth.availability.query import Lookup
 from hearth.availability.rail import STATIONS, rail_offers
 from hearth.availability.rentals import rentals
-from hearth.availability.result import current, refusal, rows_reply
 from hearth.availability.result import primary as verified_primary
+from hearth.availability.result import refusal, rows_reply
 from hearth.availability.result import source as source_line
-from hearth.availability.stays import named_unavailable, stays
+from hearth.availability.stays import stays
 from hearth.availability_types import CarClass, Kind, Order
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import Document
@@ -93,8 +93,8 @@ async def read_lookup(
         return await _read_calendar(client, trip, source)
     if trip.kind != "flight":
         doc = await client.scrape(trip.request(source))
-        if trip.kind == "hotel" and trip.compare and direct_url(trip):
-            return doc, await client.scrape(trip.request(source, comparison=True))
+        if trip.kind == "hotel" and trip.compare and isinstance(client, HotelReader):
+            return doc, *await read_direct(client, trip, source)
         return doc, None
     primary = other = None
     if _ready("KAYAK"):
@@ -158,7 +158,7 @@ def render_lookup(
     if trip.kind == "calendar":
         return calendar_answer(trip, doc, other, *extra)
     if trip.kind == "hotel" and trip.compare:
-        return _hotel_comparison(trip, doc, other)
+        return comparison(trip, doc, _primary_reply(trip, doc), other, extra[0] if extra else None)
     return _primary_reply(trip, doc)
 
 
@@ -173,25 +173,3 @@ def _primary_reply(trip: Lookup, doc: Document) -> str:
         (f"{trip.start} to {trip.end}" if trip.end else f"{trip.start} one way") + f" · {basis}"
     )
     return rows_reply(trip, doc, header, rows, [])
-
-
-def _hotel_comparison(trip: Lookup, doc: Document, other: Document | None) -> str:
-    booking = _primary_reply(trip, doc)
-    if not (url := direct_url(trip)) or other is None:
-        return booking + "\nDirect site unread. No verified reservation source for this property."
-    header = [booking, source_line(url, other)]
-    if issue := refusal(other):
-        header.append(issue)
-    elif current(trip, other, url):
-        rows = direct_rates(trip, other, url)
-        if rows:
-            header.append("Hotel Zephyr direct · USD per night · all fees included, taxes excluded")
-            header.append(rows_reply(trip, other, [], rows, [], source="Hotel Zephyr"))
-            header.append(
-                "Difference unavailable: Booking.com lists no rate for this stay."
-                if verified_primary(trip, doc) and not refusal(doc) and named_unavailable(trip, doc)
-                else "No comparable difference: direct rates exclude taxes and quote per night."
-            )
-            return "\n".join(header)
-    header.append("Direct site supplied no verified matching rate. Difference unavailable.")
-    return "\n".join(header)
