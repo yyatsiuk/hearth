@@ -75,4 +75,6 @@ def timeout_step(timing: ReadTiming | None) -> str:
     return "Retry this URL separately if you still need it."
 
 
+# Bound just the wait to enter a transport's existing network_slot(url) context manager.
+host_wait_deadline: ContextVar[float | None] = ContextVar("hearth_host_wait_deadline", default=None)
 timing_scope: ContextVar[ReadTiming | None] = ContextVar("hearth_read_timing", default=None)

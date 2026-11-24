@@ -10,7 +10,7 @@ from types import TracebackType
 
 from hearth.policy import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
-from hearth.read_timing import ReadTiming, timing_scope
+from hearth.read_timing import ReadTiming, host_wait_deadline, timing_scope
 from hearth.request_context import standing_in
 
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
@@ -144,20 +144,17 @@ async def network_slot(
         deadline = (
             min(deadline, budget.host_deadline) if deadline is not None else budget.host_deadline
         )
-    if isinstance(gate, PolicyGate):
-        manager = (
-            gate.network_slot(url)
-            if deadline is None
-            else gate.network_slot(url, deadline=deadline)
-        )
-    else:
-        manager = _plain_slot(gate, url)
+    manager = gate.network_slot(url) if isinstance(gate, PolicyGate) else _plain_slot(gate, url)
     async with AsyncExitStack() as stack:
-        if budget is None:
-            lease = await stack.enter_async_context(manager)
-        else:
-            with budget.timing.host.measure(), budget.queued():
+        token = host_wait_deadline.set(deadline)
+        try:
+            if budget is None:
                 lease = await stack.enter_async_context(manager)
+            else:
+                with budget.timing.host.measure(), budget.queued():
+                    lease = await stack.enter_async_context(manager)
+        finally:
+            host_wait_deadline.reset(token)
         yield lease
 
 

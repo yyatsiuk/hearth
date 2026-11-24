@@ -14,6 +14,7 @@ from urllib.parse import unquote_plus, urlsplit, urlunsplit
 from hearth.config import HostPolicy, Settings
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
+from hearth.read_timing import host_wait_deadline
 from hearth.request_context import copy_excluded_hosts, current_job, discovery_file, urgent
 from hearth.throttle import AdaptiveThrottle, HostCooldown
 
@@ -545,6 +546,7 @@ class PolicyGate:
         host = urlsplit(normalize_url(url)).hostname
         assert host is not None
         condition = self._conditions.setdefault(host, asyncio.Condition())
+        deadline = deadline if deadline is not None else host_wait_deadline.get()
         admission = await self._start(url, host, condition, connected=connected, deadline=deadline)
         try:
             yield admission
@@ -565,15 +567,13 @@ class PolicyGate:
                 self._conditions[host].notify_all()
 
     @asynccontextmanager
-    async def network_slot(
-        self, url: str, *, deadline: float | None = None
-    ) -> AsyncIterator[DispatchLease]:
+    async def network_slot(self, url: str) -> AsyncIterator[DispatchLease]:
         """Reserve one start until the transport confirms handoff; share normal capacity."""
         dispatch = object()
         async with AsyncExitStack() as stack:
             token = _dispatch_token.set(dispatch)
             try:
-                admission = await stack.enter_async_context(self.slot(url, deadline=deadline))
+                admission = await stack.enter_async_context(self.slot(url))
             finally:
                 _dispatch_token.reset(token)
 
