@@ -8,6 +8,8 @@ import pytest
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
 from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.schemas import ENOUGH_HEADER, SPARES_HEADER
+from hearth.evidence_sources import receipt
+from hearth.models import SearchResponse, SearchResult
 from hearth.read_set import ReadSet
 from tests.unit.test_read_set import Engine, Script, urls
 from tests.unit.test_read_set_spares import words
@@ -42,7 +44,13 @@ async def test_the_call_returns_with_three_readings_once_the_first_two_have_ende
     took = time.monotonic() - began
     # Three readings at 0.05 s: the call does not wait for the two slow pages.
     assert took < 0.4, took
-    assert words(pages) == ["Rendered", "Rendered", "Rendered", "timeout", "timeout"]
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "enough_sources", "enough_sources"]
+    response = SearchResponse(
+        query="fixture", results=tuple(SearchResult(url=url, title=url) for url in names)
+    )
+    footer = receipt(response, [p.document for p in pages if p.document is not None])
+    assert "not waited for" in footer
+    assert "timeout" not in footer and "reader wait" not in footer
 
 
 async def test_without_enough_the_call_waits_for_five_readings() -> None:
@@ -70,7 +78,7 @@ async def test_enough_readings_still_wait_for_the_first_two_results() -> None:
     pages = await call(engine, names, enough=3).read()
     took = time.monotonic() - began
     assert 0.4 <= took < 0.8, took
-    assert words(pages) == ["Rendered", "Rendered", "Rendered", "Rendered", "timeout"]
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "Rendered", "enough_sources"]
 
 
 async def test_plain_readings_in_hand_after_the_window_count_toward_enough() -> None:
@@ -82,7 +90,7 @@ async def test_plain_readings_in_hand_after_the_window_count_toward_enough() -> 
     began = time.monotonic()
     pages = await call(engine, names, enough=3).read()
     assert time.monotonic() - began < 0.4
-    assert words(pages) == ["Plain", "Plain", "Plain", "timeout", "timeout"]
+    assert words(pages) == ["Plain", "Plain", "Plain", "enough_sources", "enough_sources"]
 
 
 async def test_the_second_result_is_kept_only_for_later_kept_s_once_enough_are_read() -> None:
@@ -95,7 +103,7 @@ async def test_the_second_result_is_kept_only_for_later_kept_s_once_enough_are_r
     # Four readings at 0.05 s; the second result is given up 0.3 s into its read, not
     # waited for to 1 s.
     assert 0.3 <= took < 0.6, took
-    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "Rendered"]
+    assert words(pages) == ["Rendered", "enough_sources", "Rendered", "Rendered", "Rendered"]
 
 
 async def test_the_first_result_is_waited_for_until_the_deadline() -> None:

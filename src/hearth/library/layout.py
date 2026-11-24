@@ -21,6 +21,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
+from hearth.engine.urls import with_https
+
 GUIDE = "AGENTS.md"
 META = "mirror.json"
 
@@ -189,15 +191,22 @@ def keep_root(directory: Path) -> str:
         return ""
 
 
+def select_mirrors(available: list[Mirror], name: str | None) -> list[Mirror]:
+    if name is None:
+        return available
+    key = name.rstrip("/")
+    matches = [m for m in available if key in {m.host, f"{m.host}/{m.name}", m.root.rstrip("/")}]
+    # An existing host/name selector keeps precedence over an inferred URL.
+    url = with_https(key)
+    return matches or [m for m in available if url == m.root.rstrip("/")]
+
+
 def remove(library: Path, name: str) -> list[Mirror]:
     """Delete mirrors by host, by host/mirror name, or by the root URL they were added with."""
-    removed = []
-    for mirror in mirrors(library):
-        labels = {mirror.host, f"{mirror.host}/{mirror.name}", mirror.root}
-        if name.rstrip("/") in {label.rstrip("/") for label in labels}:
-            _delete(library, mirror)
-            removed.append(mirror)
-    return removed
+    chosen = select_mirrors(mirrors(library), name)
+    for mirror in chosen:
+        _delete(library, mirror)
+    return chosen
 
 
 def _age(seconds: float) -> str:

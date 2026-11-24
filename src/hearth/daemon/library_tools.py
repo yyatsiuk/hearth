@@ -12,6 +12,7 @@ from hearth.daemon.tool_registry import cli_tool, tool
 from hearth.daemon.tool_support import current
 from hearth.library import LibraryIndex, maintain, render_hits, render_mirrors
 from hearth.library.layout import remove as remove_mirror
+from hearth.library.layout import select_mirrors
 from hearth.library.requests import add_request
 from hearth.models import CrawlResult
 from hearth.output import CRAWL_INLINE, render_crawl
@@ -159,11 +160,7 @@ async def cli_library_refresh(name: str | None = None) -> Reply:
     call = current.get()
     settings = call.reads.service.gate.settings.library
     live = await asyncio.to_thread(maintain, paths().library, settings)
-    chosen = [
-        m
-        for m in live
-        if name is None or name.rstrip("/") in {m.host, f"{m.host}/{m.name}", m.root.rstrip("/")}
-    ]
+    chosen = select_mirrors(live, name)
     if not chosen:
         raise ValueError(f"No mirror matches {name!r}; see `hearth library list`.")
     lines = []

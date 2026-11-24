@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from hearth.config import paths
 from hearth.daemon.schemas import CrawlRequest
+from hearth.engine.urls import with_https
 from hearth.library.layout import generation_dir, include_for, write_meta
 from hearth.models import CrawlOptions
 
 
 def add_request(url: str, limit: int, max_depth: int, *, cwd: str, source: str) -> CrawlRequest:
+    url = with_https(url)
     directory = generation_dir(paths().library, url)
     write_meta(directory, url, limit, max_depth)
     return CrawlRequest(

@@ -7,10 +7,11 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
 
 from hearth.changes.models import Target
 from hearth.config import Settings
+from hearth.engine.urls import with_https
 from hearth.models import (
     BrowserChoice,
     CrawlOptions,
@@ -63,8 +64,12 @@ class ClientRequest(Frozen):
         return value
 
 
+_WebAddress = Annotated[str, AfterValidator(with_https)]
+_ReadURL = Annotated[_WebAddress, Field(min_length=1, max_length=8192)]
+
+
 class ScrapeRequest(ClientRequest):
-    url: str = Field(min_length=1, max_length=8192)
+    url: _ReadURL
     browser: BrowserChoice = "public"
     options: ScrapeOptions = ScrapeOptions()
     save_to: str | None = None
@@ -74,7 +79,7 @@ class ScrapeRequest(ClientRequest):
 
 
 class BatchRequest(ClientRequest):
-    urls: tuple[str, ...] = Field(min_length=1, max_length=100)
+    urls: tuple[_WebAddress, ...] = Field(min_length=1, max_length=100)
     options: ScrapeOptions = ScrapeOptions()
     out_dir: str | None = None
     overwrite: bool = False
@@ -101,13 +106,13 @@ class BatchSearchRequest(ClientRequest):
 
 
 class MapRequest(ClientRequest):
-    url: str = Field(min_length=1, max_length=8192)
+    url: _ReadURL
     search: str | None = None
     limit: int = Field(default=500, ge=1, le=50_000)
 
 
 class CrawlRequest(ClientRequest):
-    url: str = Field(min_length=1, max_length=8192)
+    url: _ReadURL
     out_dir: str = Field(min_length=1)
     options: CrawlOptions = CrawlOptions()
     overwrite: bool = False
@@ -129,9 +134,7 @@ class EvidenceReadRequest(ClientRequest):
 
     # The results in rank order; the first `pages` distinct pages are read, and the next
     # result takes the slot of one that turns out to be another result's page.
-    urls: tuple[Annotated[str, Field(min_length=1, max_length=8192)], ...] = Field(
-        min_length=1, max_length=10
-    )
+    urls: tuple[_ReadURL, ...] = Field(min_length=1, max_length=10)
     pages: int = Field(default=5, ge=1, le=5)
     # Wall clock from when the daemon received the call, queue time included.
     wait_s: float = Field(default=6, ge=1, le=30)
