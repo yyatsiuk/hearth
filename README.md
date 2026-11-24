@@ -193,7 +193,7 @@ delimiters that mark it as untrusted.
 | Tool | What it does |
 |---|---|
 | `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read, and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
-| `availability` | Reads dated flight, hotel, vacation-rental, airport car rental or London–Paris train quotes, sorted by price. Compares one-way fares or finds the cheapest days on Alaska’s monthly calendar. [Options and examples](docs/USAGE.md#travel-availability) |
+| `availability` | Reads dated flight, hotel, vacation-rental, airport car rental or London–Paris train quotes, sorted by price. Compares public flight fares, lists daily lows across a week or month, and checks Hotel Zephyr’s direct rates against Booking.com. [Options and examples](docs/USAGE.md#travel-availability) |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |
@@ -311,7 +311,7 @@ uv run python evals/tools/search_eval.py --backend hearth
 
 ### Where hearth is worse
 
-- **Travel lookups.** Quotes cover readable cards for the requested dates, place and guests. A property name, cancellation, breakfast, guest scores, distance, maximum price and stops can narrow a lookup. The reply identifies the source and known extra charges. In the November 23 panel, all 109 displayed prices matched their source cards across 39 lookups. Eight unfinished historical flight pages yielded zero confirmed fares. [Live panel and remaining gaps](docs/evals/availability-2026-11-23.md).
+- **Travel lookups.** Quotes cover readable cards for the requested dates, place and guests. A property name, cancellation, breakfast, guest scores, distance, maximum price and stops can narrow a lookup. The reply identifies the source and known extra charges. In the November 23 panel, all 109 displayed prices matched their source cards across 39 lookups. Eight unfinished historical flight pages yielded zero confirmed fares. [November 23 panel](docs/evals/availability-2026-11-23.md) · [Round 3 measurements](docs/evals/availability-round3.md).
 
 - **Research coverage.** The available calls left 33 of 64 questions short of at least one required fact. Evidence often misses the second primary source, many pages carry no publication date, and a large PDF can require an explicit page window. [Per-source results](evals/research/README.md).
 - **Speed.** In the 2026-11-17 comparison hearth's median read took 3.0 s, against 0.9 s

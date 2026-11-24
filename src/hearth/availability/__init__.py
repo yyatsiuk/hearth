@@ -1,107 +1,115 @@
 """Read only whole, request-matched public travel offers."""
 
 import asyncio
-import re
-from datetime import UTC, timedelta
+import time
 from typing import Literal, Protocol
 
-from hearth.availability.calendar import calendar_answer
+from hearth.availability.calendar import (
+    alaska_prices,
+    calendar_answer,
+    calendar_dates,
+    calendar_months,
+)
 from hearth.availability.cars import car_offers
-from hearth.availability.compare import FareKey, google_fares
-from hearth.availability.fares import fares
+from hearth.availability.direct_hotel import direct_rates, direct_url
+from hearth.availability.flight_results import flight_reply, kayak_offers
 from hearth.availability.offers import Offer
-from hearth.availability.query import Lookup, same_search
+from hearth.availability.query import Lookup
 from hearth.availability.rail import STATIONS, rail_offers
 from hearth.availability.rentals import rentals
+from hearth.availability.result import current, refusal, rows_reply
+from hearth.availability.result import primary as verified_primary
+from hearth.availability.result import source as source_line
 from hearth.availability.stays import named_unavailable, stays
 from hearth.availability_types import CarClass, Kind, Order
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.document_output import _delimiters, render_header
 from hearth.models import Document
 
 __all__ = ["CarClass", "Kind", "Lookup", "Order", "read_lookup", "render_lookup"]
-
-_PENDING = re.compile(
-    r"\b(?:\d{1,2}% complete\b|0 partners\b|finding train times\b)"
-    r"|^\s*spinner\s*$",
-    re.I | re.M,
-)
-
-
-def _current(trip: Lookup, doc: Document, url: str) -> bool:
-    return (
-        doc.ok
-        and trip.start >= doc.fetched_at.date() - timedelta(days=1)
-        and not doc.cached
-        and not doc.meta.get("read_instead")
-        and doc.tier in {"browser", "direct"}
-        and same_search(doc.final_url, url)
-    )
-
-
-def _primary(trip: Lookup, doc: Document) -> bool:
-    return _current(trip, doc, trip.url) and any(same_search(link, trip.url) for link in doc.links)
-
-
-def _refusal(doc: Document) -> str:
-    if doc.http_status == 429 or (doc.block and doc.block.kind == "rate_limited"):
-        return "Rate limited. Stop lookups on this site."
-    if doc.block and doc.block.kind == "not_rendered":
-        return "Partial page: the source did not finish rendering. No prices confirmed."
-    if not doc.ok:
-        return render_header(doc)
-    loading = re.search(r"^\s*loading[. …]*\s*$", doc.markdown, re.I | re.M)
-    alert_only = doc.meta.get("travel_loading_widget") == "price_alert" and (
-        doc.meta.get("travel_flights") or doc.meta.get("travel_cars")
-    )
-    if (
-        _PENDING.search(doc.markdown)
-        or doc.meta.get("travel_pending") == "true"
-        or (loading and not alert_only)
-    ):
-        return "Partial page: the source was still loading. No prices confirmed."
-    return ""
 
 
 class LookupReader(Protocol):
     async def scrape(self, request: ScrapeRequest, /) -> Document: ...
 
 
-def _compare_primary(trip: Lookup, doc: Document) -> bool:
-    return _primary(trip, doc) and not _refusal(doc) and bool(_offers(trip, doc)[0])
+# After the first unfinished poll, repeated JFK searches spent another 67 seconds each.
+# Remember the source, never a quote. The next attempt after expiry is a fresh public read.
+_cool_until: dict[str, float] = {}
+
+
+def _unfinished(doc: Document) -> bool:
+    return (
+        doc.http_status == 429
+        or bool(doc.block and doc.block.kind in {"rate_limited", "not_rendered", "timeout"})
+        or refusal(doc).startswith("Partial page:")
+    )
+
+
+def _ready(site: str) -> bool:
+    return time.monotonic() >= _cool_until.get(site, 0)
+
+
+def _back_off(site: str, page: Document) -> None:
+    if _unfinished(page):
+        _cool_until[site] = time.monotonic() + 600
+
+
+async def _read_calendar(
+    client: LookupReader, trip: Lookup, source: Literal["cli", "mcp"]
+) -> tuple[Document | None, ...]:
+    pages: list[Document | None] = []
+    starts: dict[bool, float] = {}
+    blocked: set[bool] = set()
+    for month in calendar_months(trip):
+        for alternate in (False, True):
+            if alternate in blocked:
+                continue
+            # A cross-month range can require a second page from the same airline.
+            if alternate in starts:
+                await asyncio.sleep(max(0, starts[alternate] + 10 - time.monotonic()))
+            starts[alternate] = time.monotonic()
+            doc = await client.scrape(month.request(source, comparison=alternate))
+            pages.append(doc)
+            if doc.http_status == 429 or (doc.block and doc.block.kind == "rate_limited"):
+                blocked.add(alternate)
+            if not alternate and set(calendar_dates(month)).issubset(alaska_prices(month, doc)):
+                break
+    if (url := trip.flexible_week_url) and _ready("KAYAK"):
+        request = trip.request(source)
+        page = await client.scrape(
+            request.model_copy(
+                update={"url": url, "options": request.options.model_copy(update={"timeout_s": 70})}
+            )
+        )
+        _back_off("KAYAK", page)
+        pages.append(page)
+    return tuple(pages) if len(pages) > 1 else (pages[0], None)
 
 
 async def read_lookup(
     client: LookupReader, trip: Lookup, source: Literal["cli", "mcp"]
-) -> tuple[Document, Document | None]:
-    doc = await client.scrape(trip.request(source))
-    if trip.compare and not trip.end and await asyncio.to_thread(_compare_primary, trip, doc):
-        return doc, await client.scrape(trip.request(source, comparison=True))
-    return doc, None
-
-
-def _source(url: str, doc: Document) -> str:
-    stamp = doc.fetched_at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-    return f"{url} · {stamp}"
-
-
-def _comparison(
-    options: list[Offer], matches: set[FareKey], *, unavailable: bool
-) -> tuple[list[Offer], str]:
-    kept = [row for row in options if row.key in matches]
-    dropped = [row for row in options if row.key not in matches]
-    if not dropped:
-        return kept, "Dropped 0."
-    low = min(dropped, key=lambda row: row.price)
-    assert low.key
-    prices = sorted({key.usd for key in matches if key[:-1] == low.key[:-1]})
-    google = "/".join(str(v) for v in prices) or (
-        "unavailable" if unavailable else "no matching schedule price"
-    )
-    return kept, (
-        f"Dropped {len(dropped)}. Cheapest: {low.carrier or low.key.carrier} {low.key.times}, "
-        f"{low.key.stops} · KAYAK {low.price}, Google {google}."
-    )
+) -> tuple[Document | None, ...]:
+    if trip.kind == "calendar":
+        return await _read_calendar(client, trip, source)
+    if trip.kind != "flight":
+        doc = await client.scrape(trip.request(source))
+        if trip.kind == "hotel" and trip.compare and direct_url(trip):
+            return doc, await client.scrape(trip.request(source, comparison=True))
+        return doc, None
+    primary = other = None
+    if _ready("KAYAK"):
+        primary = await client.scrape(trip.request(source))
+        _back_off("KAYAK", primary)
+    if _ready("Google Flights") and (
+        trip.compare
+        or primary is None
+        or refusal(primary)
+        or not verified_primary(trip, primary)
+        or not (await asyncio.to_thread(kayak_offers, trip, primary))[0]
+    ):
+        other = await client.scrape(trip.request(source, comparison=True))
+        _back_off("Google Flights", other)
+    return primary, other
 
 
 def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
@@ -112,7 +120,8 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
         basis = (
             f"{trip.destination.upper()} pickup {trip.pickup_hour:02}:00"
             f" / return {trip.dropoff_hour:02}:00 local"
-            f" · USD vehicle total · seats for {trip.adults} · driver age and taxes unspecified"
+            f" · USD vehicle total · seats for {trip.adults}"
+            " · driver age unspecified"
         )
     elif trip.kind == "train":
         rows = rail_offers(
@@ -121,18 +130,7 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
             STATIONS[trip.destination.lower()],
             trip.start,
         )
-        basis = (
-            f"{trip.origin}→{trip.destination} · direct · GBP per adult · 1 adult"
-            " · local times · fees unspecified"
-        )
-    elif trip.kind == "flight":
-        rows = fares(trip, doc)
-        route = f"{str(trip.origin).upper()}→{trip.destination.upper()}"
-        if trip.end:
-            route += f" / {trip.destination.upper()}→{str(trip.origin).upper()}"
-        basis = f"{route} · USD per person · 1 adult · local times · KAYAK taxes unspecified"
-        if "do not include baggage fees" in doc.markdown:
-            basis += " · bag fees extra unless shown"
+        basis = f"{trip.origin}→{trip.destination} · direct · GBP per adult · 1 adult · local times"
     else:
         rows = rentals(trip, doc) if trip.kind == "rental" else stays(trip, doc)
         total = "stay incl. known extras" if trip.kind == "hotel" else "stay total"
@@ -140,89 +138,60 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
             "s" if trip.adults > 1 else ""
         )
         basis += " · one room" if trip.kind == "hotel" else " · entire home"
-        if trip.kind == "rental" and "Prices include all fees" in doc.markdown:
+        if trip.kind == "rental" and "Prices include all fees" in doc.markdown.splitlines():
             basis += " · fees included"
-    if trip.kind in {"flight", "car", "train"} and trip.max_price is not None:
+        elif trip.kind == "rental":
+            basis += " · fees not stated"
+    if trip.kind in {"car", "train"} and trip.max_price is not None:
         rows = [r for r in rows if r.price <= trip.max_price]
     return rows, basis
 
 
-def render_lookup(trip: Lookup, doc: Document, other: Document | None = None) -> str:
+def render_lookup(
+    trip: Lookup, doc: Document | None, other: Document | None = None, *extra: Document | None
+) -> str:
     if trip.unsupported:
         return trip.unsupported
-    header = [_source(trip.url, doc)]
-    if why := _refusal(doc):
-        return "\n".join([*header, "No confirmed options.", why])
-    if not _primary(trip, doc):
-        return "\n".join([*header, "No confirmed options for the requested search."])
+    if trip.kind == "flight":
+        return flight_reply(trip, doc, other)
+    assert doc is not None
     if trip.kind == "calendar":
-        return "\n".join([*header, calendar_answer(trip, doc)])
+        return calendar_answer(trip, doc, other, *extra)
+    if trip.kind == "hotel" and trip.compare:
+        return _hotel_comparison(trip, doc, other)
+    return _primary_reply(trip, doc)
+
+
+def _primary_reply(trip: Lookup, doc: Document) -> str:
+    header = [source_line(trip.url, doc)]
+    if why := refusal(doc):
+        return "\n".join([*header, "No confirmed options.", why])
+    if not verified_primary(trip, doc):
+        return "\n".join([*header, "No confirmed options for the requested search."])
     rows, basis = _offers(trip, doc)
-    dates = str(trip.start) + (f" to {trip.end}" if trip.end else " one way")
-    header.append(f"{dates} · {basis}")
-    notes = []
-    if trip.compare and trip.end:
-        notes.append(
-            "KAYAK only. Round-trip comparison unsupported: "
-            "no independent paired fare source verified."
-        )
-    elif trip.compare:
-        if other is None:
-            return "\n".join(
-                [*header, "No comparable fares on the primary page. Second source unread."]
-            )
-        header.append(_source(trip.comparison_url, other))
-        issue = _refusal(other)
-        if not issue and not _current(trip, other, trip.comparison_url):
-            issue = "Second source did not confirm the requested search."
-        matches = set() if issue else google_fares(other, trip.start)
-        if not matches and not issue:
-            issue = "Google supplied no dated, comparable fares for one adult."
-        rows, note = _comparison(rows, matches, unavailable=bool(issue))
-        notes.append(note)
-        header.append(
-            issue or "Google includes required taxes and fees. Fare brand and bags from KAYAK."
-        )
-    return _rows_reply(trip, doc, header, rows, notes)
-
-
-def _rows_reply(
-    trip: Lookup, doc: Document, header: list[str], rows: list[Offer], notes: list[str]
-) -> str:
-    if trip.sort == "price":
-        rows = sorted(rows, key=lambda row: row.price)
-    show = rows[: trip.limit]
-    if show:
-        scope = (
-            "matching fares on both sources" if trip.compare and not trip.end else "readable offers"
-        )
-        order = "lowest price first" if trip.sort == "price" else "site order"
-        header.append(f"Showing {len(show)} of {len(rows)} {scope}, {order}.")
-    elif trip.kind == "hotel" and named_unavailable(trip, doc):
-        header.append(
-            "Booking.com marks this property unavailable on its site for this stay and party."
-        )
-    else:
-        header.append(
-            "No independently matched fares."
-            if trip.compare and not trip.end
-            else "No confirmed options matched the dates, party, place and filters."
-        )
-    shared_tax = show[0].tax if show and all(r.tax == show[0].tax for r in show) else ""
-    if not show and not notes:
-        return "\n".join(header)
-    begin, end = _delimiters("offer details")
-    return "\n".join(
-        [
-            *header,
-            begin,
-            *([shared_tax] if shared_tax else []),
-            *notes,
-            *(
-                f"- {r.price} · {' '.join(r.details.split())}"
-                + (f" · {r.tax}" if r.tax and not shared_tax else "")
-                for r in show
-            ),
-            end,
-        ]
+    header.append(
+        (f"{trip.start} to {trip.end}" if trip.end else f"{trip.start} one way") + f" · {basis}"
     )
+    return rows_reply(trip, doc, header, rows, [])
+
+
+def _hotel_comparison(trip: Lookup, doc: Document, other: Document | None) -> str:
+    booking = _primary_reply(trip, doc)
+    if not (url := direct_url(trip)) or other is None:
+        return booking + "\nDirect site unread. No verified reservation source for this property."
+    header = [booking, source_line(url, other)]
+    if issue := refusal(other):
+        header.append(issue)
+    elif current(trip, other, url):
+        rows = direct_rates(trip, other, url)
+        if rows:
+            header.append("Hotel Zephyr direct · USD per night · all fees included, taxes excluded")
+            header.append(rows_reply(trip, other, [], rows, [], source="Hotel Zephyr"))
+            header.append(
+                "Difference unavailable: Booking.com lists no rate for this stay."
+                if verified_primary(trip, doc) and not refusal(doc) and named_unavailable(trip, doc)
+                else "No comparable difference: direct rates exclude taxes and quote per night."
+            )
+            return "\n".join(header)
+    header.append("Direct site supplied no verified matching rate. Difference unavailable.")
+    return "\n".join(header)

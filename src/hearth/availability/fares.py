@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
+from hearth.availability.airports import selected_airports
 from hearth.availability.compare import fare_key
 from hearth.availability.flight_state import structured_fares
 from hearth.availability.offers import Offer
@@ -32,22 +33,31 @@ def _short(day: date) -> str:
 
 def fares(trip: Lookup, doc: Document) -> list[Offer]:
     origin, dest = str(trip.origin).upper(), trip.destination.upper()
-    itinerary = [(origin, dest, trip.start)]
+    from_airports = selected_airports(origin, doc.meta)
+    to_airports = selected_airports(dest, doc.meta)
+    metro = from_airports != (origin,) or to_airports != (dest,)
+    itinerary = [(from_airports, to_airports, trip.start)]
     if trip.end:
-        itinerary.append((dest, origin, trip.end))
-    ranked = structured_fares(doc.meta.get("travel_flights", ""), itinerary, trip.max_stops)
+        itinerary.append((to_airports, from_airports, trip.end))
+    ranked = structured_fares(
+        doc.meta.get("travel_flights", ""), itinerary, trip.max_stops, show_airports=metro
+    )
     known = {(identifier, row.price) for _, identifier, row in ranked if identifier}
     dates = _short(trip.start) + (f" \u2013 {_short(trip.end)}" if trip.end else "")
     if doc.title == f"{origin} to {dest}, {dates}" and "Prices are per person" in doc.markdown:
         routes = [(o, d) for o, d, _ in itinerary]
-        for rank, identifier, row in _dated_cards(trip, doc, routes):
+        for rank, identifier, row in _dated_cards(trip, doc, routes, show_airports=metro):
             if (identifier, row.price) not in known:
                 ranked.append((rank, identifier, row))
     return list(dict.fromkeys(row for _, _, row in sorted(ranked, key=lambda item: item[0])))
 
 
 def _dated_cards(
-    trip: Lookup, doc: Document, routes: list[tuple[str, str]]
+    trip: Lookup,
+    doc: Document,
+    routes: list[tuple[tuple[str, ...], tuple[str, ...]]],
+    *,
+    show_airports: bool,
 ) -> list[tuple[int, str, Offer]]:
     path = urlsplit(trip.url).path
     found = []
@@ -59,7 +69,8 @@ def _dated_cards(
             if (
                 not leg
                 or leg["number"] != str(index)
-                or leg.group("origin", "destination") != route
+                or leg["origin"] not in route[0]
+                or leg["destination"] not in route[1]
             ):
                 break
             if (
@@ -70,13 +81,26 @@ def _dated_cards(
             legs.append(leg)
             rest = rest[leg.end() :]
         else:
-            if row := _offer(legs, rest, path, doc, index_in_page):
+            if row := _offer(
+                legs,
+                rest,
+                path,
+                doc,
+                index_in_page,
+                show_airports=show_airports,
+            ):
                 found.append(row)
     return found
 
 
 def _offer(
-    legs: list[re.Match[str]], rest: str, path: str, doc: Document, index_in_page: int
+    legs: list[re.Match[str]],
+    rest: str,
+    path: str,
+    doc: Document,
+    index_in_page: int,
+    *,
+    show_airports: bool,
 ) -> tuple[int, str, Offer] | None:
     price = _PRICE.match(rest)
     if not price:
@@ -104,7 +128,8 @@ def _offer(
         stops = leg["stops"] + (
             " via " + ", ".join(" ".join(filter(None, x)) for x in via) if via else ""
         )
-        parts.append(f"{leg['times']} {leg['duration']} {stops} {leg['carrier']}")
+        route = f"{leg['origin']}→{leg['destination']} " if show_airports else ""
+        parts.append(f"{route}{leg['times']} {leg['duration']} {stops} {leg['carrier']}")
     first = legs[0]
     key = fare_key(
         first["origin"],
