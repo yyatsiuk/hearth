@@ -75,6 +75,11 @@ and array counts, including the match count when only some matches fit. A large 
 document opens with keys, lengths and samples. Use `--offset 0` to page through
 the raw text, or `-o` to save the full document.
 
+For a CSV or XLSX download above 5 MiB, give `--query` the row labels and column names,
+for example `--query 'East Bay 2022 weekly_rate'`. The reply shows the column headings,
+the best whole-cell matches, and the number of matching rows omitted. Use `--timeout`
+to give a large sheet more time to scan.
+
 ## Travel availability
 
 The CLI and full MCP set use the same `availability` arguments. Dates are local ISO dates.

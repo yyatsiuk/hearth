@@ -60,6 +60,7 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.table_read import fetch_table
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
@@ -637,7 +638,11 @@ class Engine:
         warnings: tuple[str, ...] = ()
         prefetched: RawResource | None = None
         if looks_direct(url):
-            raw = await self.direct.fetch(url, timeout=options.budget_s)
+            raw, selected = await fetch_table(
+                self.direct, url, current_focus.get(), options.budget_s, request_deadline(deadline)
+            )
+            if selected is not None:
+                return ScrapeResult(selected)
             document = await asyncio.to_thread(
                 from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
             )

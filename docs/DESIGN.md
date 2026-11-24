@@ -669,6 +669,16 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
+A focused read of a direct CSV or XLSX download can cross the ordinary 5 MiB inline cap.
+The direct reader admits each redirect, counts bytes while streaming to a private temporary
+file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimited records under
+the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
+`max_chars` and 2,400 characters. Rows with the most whole-cell label matches rank first,
+then matches in other cells. The first nonempty row supplies the column names. The count
+includes ties that exceed the reply budget. A named column takes priority over incidental
+matches when choosing what fits. A focused result is scoped to its call. The temporary file
+is removed when the read ends.
+
 ### Optional HTTP reading
 
 For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, or
@@ -2653,7 +2663,7 @@ verifier to follow a daemon replacement.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from large CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |

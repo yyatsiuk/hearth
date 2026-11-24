@@ -165,7 +165,9 @@ are the ones each kind of work leans on.
 
 Dated searches favor listings for the requested period when their dates are comparable.
 Use `scrape` with `query` for a fact on a URL you already have. For JSON and XML, a query
-such as `$.results[0]` selects that exact source path.
+such as `$.results[0]` selects that exact source path. A top-level JSON key selects its value.
+For a large CSV or XLSX, give whole cell values and a column name, such as
+`East Bay 2022 weekly_rate`. The reply includes the matching rows and their headers.
 Reads show the page's stated dates and open with the age of a cached copy. Choosing which
 sources to trust and writing the answer stay with the agent.
 

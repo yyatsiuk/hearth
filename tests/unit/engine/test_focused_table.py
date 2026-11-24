@@ -1,0 +1,131 @@
+"""A focused table lookup scans past the inline limit and keeps source columns together."""
+
+import io
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+from mcp.types import CallToolResult
+from openpyxl import Workbook
+
+from hearth import mcp_server
+from hearth.config import Settings, hearth_home
+from hearth.daemon.schemas import ScrapeRequest
+from hearth.engine.direct import BodyTooLarge, DirectClient
+from hearth.engine.router import Engine
+from hearth.engine.table_read import fetch_table
+from hearth.engine.table_scan import scan
+from hearth.models import Document
+from hearth.read_focus import Focus
+from tests.support.engine_defaults import SchemeGate
+from tests.support.reply_service import installed_replies
+
+
+@pytest.mark.parametrize("extension", ["csv", "xlsx"])
+async def test_lookup_beyond_inline_cap(extension: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 512)
+    labels = ["place", "year", *[f"col_{i}" for i in range(36)], "weekly_rate"]
+    rows = [
+        labels,
+        *[["Other", 2011, *([3] * 36), 2.34]] * 220,
+        ["East Bay", 2011, *([3] * 36), 123.45],
+        ["East Bay", 2012, *([3] * 36), 234.56],
+    ]
+    if extension == "csv":
+        body = "\n".join(",".join(map(str, row)) for row in rows).encode()
+    else:
+        workbook = Workbook()
+        for row in rows:
+            workbook.active.append(row)
+        stream = io.BytesIO()
+        workbook.save(stream)
+        body = stream.getvalue()
+    engine = Engine(Settings(), gate=SchemeGate())
+    url = "https://data.example/export." + extension
+    await engine.direct.close()
+
+    def response(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == url
+        return httpx.Response(200, content=body)
+
+    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(response))
+    try:
+
+        async def scrape(body: ScrapeRequest) -> Document:
+            return await engine.scrape(body.url, body.options)
+
+        installed_replies(monkeypatch, scrape=scrape)
+        reply = await mcp_server.server.call_tool(
+            "scrape",
+            {"url": url, "query": "East Bay 2012 weekly_rate", "max_chars": 350, "fallback": False},
+        )
+        assert isinstance(reply, CallToolResult) and not reply.is_error
+        text = "\n".join(item.text for item in reply.content if item.type == "text")
+        assert "1 matched" in text and "0 omitted" in text
+        assert "weekly_rate" in text and "234.56" in text
+        assert "123.45" not in text and "Other" not in text
+        second = await mcp_server.server.call_tool(
+            "scrape",
+            {"url": url, "query": "East Bay 2011 weekly_rate", "max_chars": 350, "fallback": False},
+        )
+        assert isinstance(second, CallToolResult) and not second.is_error
+        next_text = "\n".join(item.text for item in second.content if item.type == "text")
+        assert "123.45" in next_text and "234.56" not in next_text
+    finally:
+        await engine.close()
+
+
+def test_count_includes_matching_rows_beyond_the_reply_budget(tmp_path: Path) -> None:
+    path = tmp_path / "inventory.csv"
+    path.write_text("label,year,units\n" + "Alpha,2020,99\n" * 25 + "Alpha,2019,13\n")
+    text = scan(path, "Alpha 2020 units", 400)
+    shown = text.count("| Alpha | 2020 | 99 |")
+    assert 0 < shown < 25
+    assert f"25 matched · {25 - shown} omitted" in text
+    assert "| 13 |" not in text and len(text) <= 400
+
+
+def test_no_matching_rows_keeps_the_requested_header(tmp_path: Path) -> None:
+    path = tmp_path / "inventory.csv"
+    path.write_text(
+        ",".join(["district", *[f"item_{i}" for i in range(20)], "net_cost"])
+        + "\n"
+        + ",".join(["West", *(["6"] * 20), "12.19"])
+        + "\n"
+    )
+    text = scan(path, "East net_cost", 240)
+    assert "0 matched" in text and "net_cost" in text and "12.19" not in text
+
+
+def test_long_series_identifies_the_first_and_last_matching_period(tmp_path: Path) -> None:
+    path = tmp_path / "history.csv"
+    path.write_text(
+        "label,period,reading\n" + "".join(f"South,{n},{n + 10}.12\n" for n in range(2000, 2030))
+    )
+    text = scan(path, "South reading", 360)
+    assert "period" in text and "| South | 2000 | 2010.12 |" in text
+    assert "| South | 2029 | 2039.12 |" in text and "30 matched" in text
+    assert len(text) <= 360
+
+
+@pytest.mark.parametrize("status", [200, 429])
+async def test_transfer_cap_and_refusal_remove_the_temporary_file(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    url = "https://data.example/export.csv"
+    asked = []
+
+    def response(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url)
+        return httpx.Response(status, headers={"content-type": "text/csv"}, content=b"a,b\n" * 100)
+
+    monkeypatch.setattr("hearth.engine.table_read.TRANSFER_LIMIT", 100)
+    async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
+        if status == 200:
+            with pytest.raises(BodyTooLarge, match="size cap"):
+                await fetch_table(client, url, Focus("a", 120), 3, time.monotonic() + 3)
+        else:
+            raw, doc = await fetch_table(client, url, Focus("a", 120), 3, time.monotonic() + 3)
+            assert raw.status == 429 and doc is None
+    assert len(asked) == 1 and not list((hearth_home() / "run" / "tables").iterdir())

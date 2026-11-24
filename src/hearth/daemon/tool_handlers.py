@@ -136,9 +136,9 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
 
 @tool(
     description=(
-        "Read one absolute HTTP(S) URL. For a fact on a known page, pass query with the exact "
-        "row, column, date or surrounding terms. JSON/XML: query matches fields or selects an "
-        "exact path from $ (e.g. $.results[0]). Use section for a heading, offset without "
+        "Read one absolute HTTP(S) URL. query selects passages, JSON/XML fields or an exact "
+        "path ($.results[0]). For tables, including large CSV/XLSX, name row values and columns. "
+        "Use section for a heading, offset without "
         "query for paging, or save_to for the full text. Long PDFs: first_page starts the next "
         "window. Video reads include timestamped transcripts. fresh=true bypasses cache. "
         "mode='full' includes surrounding page content. images=true lists links; "
