@@ -78,7 +78,7 @@ class Hit:
 _EMPTY = Hit(frozenset(), 0.0, ())
 
 
-def _matcher(query: str) -> Callable[[str], Hit]:
+def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
     pattern = _pattern(query)
     phrases = {
@@ -91,14 +91,15 @@ def _matcher(query: str) -> Callable[[str], Hit]:
 
     @cache
     def match(text: str) -> Hit:
+        references = tuple(m[0].casefold() for m in required.finditer(text)) if required else ()
+        if required and not references:
+            return _EMPTY
         plain = _plain(text)
         found = list(pattern.finditer(plain))
-        if not found and not phrases:
-            return _EMPTY
         quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
-        if not found and not quoted:
+        if not found and not references and not quoted:
             return _EMPTY
-        occurrences = tuple(m[0] for m in found) + quoted
+        occurrences = tuple(m[0] for m in found) + quoted + references
         # Nearby terms in the caller's order distinguish an explanation of a concept
         # from unrelated mentions scattered down a long list of links.
         pairs = {(a[0], b[0]) for a, b in pairwise(found) if b.start() - a.end() <= 24}
@@ -126,11 +127,7 @@ def _table_pointer_only(block: Block, query_words: set[str]) -> bool:
 
 
 def competing_passages(
-    page: tuple[Block, ...],
-    focused: tuple[Block, ...],
-    query: str,
-    limit: int,
-    ranked_page: tuple[Block, ...] | None,
+    page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
 ) -> tuple[Block, ...]:
     """Return rankable source blocks when they offer stronger evidence than a focused table."""
     if not any(b.kind == "table" for b in focused):
@@ -141,9 +138,8 @@ def competing_passages(
     missing = asked - covered
     if not missing:
         return ()
-    if ranked_page is None:
-        # A long table can contain a stronger individual row even when it cannot fit whole.
-        ranked_page = tuple(split_oversized_tables(page, limit))
+    # A long table can contain a stronger individual row even when it cannot fit whole.
+    ranked_page = tuple(split_oversized_tables(page, limit))
     query_words = _pointer_words(query)
     elsewhere: set[str] = set()
     for block in ranked_page:
@@ -276,9 +272,14 @@ def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Uni
 
 
 def rank(
-    page: tuple[Block, ...], query: str, limit: int, copies: dict[int, str]
+    page: tuple[Block, ...],
+    query: str,
+    limit: int,
+    copies: dict[int, str],
+    *,
+    required: re.Pattern[str] | None = None,
 ) -> tuple[list[Candidate], Evidence]:
-    return _rank(page, _evidence(page, _matcher(query)), limit, copies)
+    return _rank(page, _evidence(page, _matcher(query, required)), limit, copies)
 
 
 def rank_collection(
@@ -365,13 +366,18 @@ def _opening_priorities(ranked: Sequence[Candidate]) -> list[float]:
 
 
 def choose[T: Candidate](
-    ranked: list[T], weights: dict[str, float], take: Callable[[T], Terms], *, novelty: float = 0.75
+    ranked: list[T],
+    weights: dict[str, float],
+    take: Callable[[T], Terms],
+    *,
+    novelty: float = 0.75,
+    answered: Iterable[str] = (),
 ) -> None:
     """Lazy greedy: coverage can only decrease a candidate's priority after a successful fit."""
     priorities = _opening_priorities(ranked)
     heap = [(-priorities[i], c.unit.indices[0], i) for i, c in enumerate(ranked)]
     heapify(heap)
-    covered: set[str] = set()
+    covered: set[str] = set(answered)
     sections: set[int] = set()
     best_shown = 0.0
     while heap:
