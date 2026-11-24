@@ -2422,6 +2422,11 @@ returns the refusal immediately. An anonymous SEC, NWS or Open Library authoriza
 the optional file setting `[official_sources] contact`. Forecasts are cached for at most
 five minutes and active alerts for at most thirty seconds.
 
+For periodic SEC filings, search reads the issuer directory and the issuer's recent
+submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
+label when the calendar alone leaves it uncertain (section 10, Primary records in search).
+All three reads use the same identified SEC adapter and host pacing.
+
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
 with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page
 shows "Prove your humanity", and `www`, `old` and `api` `.json` routes return 403 to an
@@ -3450,13 +3455,34 @@ by its session and runs in a separate process so it survives the runner being ki
 
 ### Primary records in search
 
-An explicit annual SEC form (10-K, 20-F or 40-F), report year and exact issuer name or
-ticker can identify the primary filing document. Search and evidence share this path.
-The SEC adapter resolves the issuer and uses the matching report period and form in its
-native submissions data. An unresolved issuer, ambiguous filing or failed lookup keeps the
-web results. Early-year closes can use the prior fiscal-year label and are left to the
-engine results. The native lookup runs alongside the engines and can hold the reply at most
-0.85 seconds after they finish. Cached web results can still gain a primary record.
+Search and evidence can list an SEC filing document first. The query must lead with an
+exact issuer name or ticker and identify one period. A year repeated in quoted figures
+or an end date still counts once. Different years, forecasts, comparisons to another
+issuer, mixed forms and unrecognized subject wording leave the order to the engines.
+
+An explicit annual form (10-K, 20-F or 40-F) selects that original form by report year.
+A bare report year leaves January through March closes to the engines, since an early
+close may carry the prior year's label. Full-year financial results, including a combined
+fourth-quarter and full-year announcement, can select whichever annual form the issuer filed.
+A standalone fourth quarter has no ordinary 10-Q. A quarter-ended date must match the
+10-Q's report date exactly. Both month and day count when the query supplies them.
+
+For a numbered fiscal quarter, count back from the issuer's fiscal year-end month and
+day. Allow seven days around the nominal close for 52/53-week calendars. A December 31
+calendar with a nearby annual filing corroborating it can resolve a fiscal label from
+submissions alone. For other calendars, start-year and end-year labels are both possible.
+Numbered quarters, inferred full-year results and explicit fiscal-year labels can use
+one additional SEC request for a single XBRL concept, Assets. Its observations must agree
+on the fiscal year and period for each candidate's accession, form, report date and filing date. Missing evidence or
+multiple matches leave the engine results first. Related searches reuse a confirmed
+label for up to the search-cache lifetime only if the fresh submissions still contain
+the same candidate filings. A results 8-K's event date and Item 2.02 identify an
+announcement. Selecting its press-release exhibit would also require reading the filing's
+exhibit references and establishing the period in the release.
+
+The native lookup runs alongside the engines with a four-second deadline and at most
+0.85 seconds of waiting after the engine response, including on a cache hit. All reads
+and any fiscal-label confirmation share those bounds.
 
 Search also uses the listing-based evidence companions below. These derive a link from
 the results without querying a publisher. A company mention alone cannot start a native
