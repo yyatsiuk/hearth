@@ -130,6 +130,7 @@ class Failure(Message):
         "busy",
         "navigation_failed",
         "unsupported_document",
+        "frame_isolation_failed",
         "capture_failed",
         "too_large",
     ]
