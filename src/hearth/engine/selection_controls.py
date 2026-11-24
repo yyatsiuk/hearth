@@ -14,6 +14,7 @@ from hearth.engine.selection_values import (
 from hearth.engine.snapshot import Node, walk
 
 _PICK = re.compile(r"^(?:select|choose)\s+", re.I)
+_LABEL_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _CHROME_TAGS = {
     "nav",
     "footer",
@@ -136,12 +137,12 @@ def control(node: Node) -> bool:
     )
 
 
-def _text(node: Node) -> str:
+def _text(node: Node, *, label_only: bool = False) -> str:
     # Text inherits visibility from a collapsed option. Its own hidden descendants
     # are not part of the display value; a referenced hidden label is still a name.
     inherited = node.styles.get("visibility")
     pending = [node]
-    text = []
+    text: list[str] = []
     while pending:
         current = pending.pop()
         if current.tag == "#comment" or (
@@ -159,7 +160,12 @@ def _text(node: Node) -> str:
             )
         ):
             continue
-        text.append(current.text)
+        if label_only and current.tag in {"br", "p", "div", "li", "hr"} and current is not node:
+            return ""
+        if part := current.text:
+            if label_only and text and text[-1][-1].isalnum() and part[0].isalnum():
+                return ""
+            text.append(part)
         pending.extend(reversed(current.children))
     return " ".join("".join(text).split())
 
@@ -180,20 +186,23 @@ class Labels:
 
     def name(self, node: Node, parents: tuple[Node, ...] = (), *, fallback: str = "") -> str:
         a = node.attrs
-        names = [self.ids.get(key) for key in a.get("aria-labelledby", "").split()]
-        if names and all(n is not None for n in names):
-            return " ".join(_text(n) for n in names if n is not None)
+        references = a.get("aria-labelledby", "").split()
+        if references:
+            named = self.ids.get(references[0]) if len(references) == 1 else None
+            return _text(named, label_only=True) if named is not None else ""
         if label := a.get("aria-label", "").strip():
             return label
         if linked := self.element(node, parents):
-            return _text(linked)
+            return _text(linked, label_only=True)
         return a.get("title", "") or fallback
 
 
 def _choice(label: str, value: str, *, target: str = "") -> Choice | None:
     name = short_text(_PICK.sub("", label.strip()).rstrip(":").strip())
     value = short_text(value)
-    if not name or private_field(name) or not value or name.casefold() == value.casefold():
+    if not name or private_field(name) or not value:
+        return None
+    if re.search(rf"(?<!\w){re.escape(value)}(?!\w)", _LABEL_BOUNDARY.sub(" ", name), re.I):
         return None
     if re.fullmatch(
         r"(?:please )?(?:select|choose|pick)(?: an? (?:item|option))?|[-\u2013\u2014]+",
@@ -221,16 +230,23 @@ def _selected(
     )
 
 
-def _group(node: Node, labels: Labels) -> Choice | None:
+def _group(node: Node, labels: Labels, *, collapsed: bool = False) -> Choice | None:
     def members(parent: Node, parents: tuple[Node, ...]) -> Iterator[tuple[Node, tuple[Node, ...]]]:
         for child in parent.children:
             if child.tag == "fieldset" or role(child) == "radiogroup" or chrome(child):
+                continue
+            if collapsed and (
+                "hidden" in child.attrs
+                or "inert" in child.attrs
+                or child.attrs.get("aria-hidden") == "true"
+                or child.styles.get("display") == "none"
+            ):
                 continue
             if (child.tag == "input" and child.attrs.get("type", "").lower() == "radio") or role(
                 child
             ) == "radio":
                 yield child, parents
-            elif not hidden(child):
+            elif collapsed or not hidden(child):
                 yield from members(child, (*parents, child))
 
     radios = tuple(members(node, (node,)))
@@ -245,10 +261,10 @@ def _group(node: Node, labels: Labels) -> Choice | None:
         return None
     radio, parents = checked[0]
     member_label = labels.element(radio, parents)
-    if not (visible(radio) or (member_label and visible(member_label))):
+    if not (collapsed or visible(radio) or (member_label and visible(member_label))):
         return None
     legend = next((child for child in node.children if child.tag == "legend"), None)
-    name = labels.name(node, fallback=_text(legend) if legend else "")
+    name = labels.name(node, fallback=_text(legend, label_only=True) if legend else "")
     value = labels.name(radio, parents, fallback=_text(radio))
     picked = _choice(name, value)
     if not picked:
@@ -333,7 +349,7 @@ def _input(node: Node, label: str, target: str) -> Choice | None:
 def _custom(node: Node, label: str, target: str) -> Choice | None:
     a = node.attrs
     if a.get("aria-pressed") == "true":
-        picked = _choice(label or _text(node), "On")
+        picked = _choice(label or _text(node, label_only=True), "On")
         if picked and (target or _LOCAL_TOGGLE.search(picked.label)):
             return replace(picked, target=target, remove=(node,), needs_target=bool(target))
         return None

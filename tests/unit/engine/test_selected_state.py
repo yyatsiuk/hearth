@@ -223,3 +223,110 @@ def test_prices_in_native_pickers_are_not_independent_results() -> None:
     markdown = _read(markup)
     assert "Current selections:" not in markdown
     assert "$18" in markdown and "$20" in markdown
+
+
+@pytest.mark.parametrize("card_tag", ["li", "div", "article"])
+def test_item_picker_cannot_scope_repeated_results(card_tag: str) -> None:
+    list_tag = "ul" if card_tag == "li" else "div"
+    item_role = ' role="listitem"' if card_tag == "div" else ""
+    badge = "<span>Sale</span>" if card_tag == "article" else ""
+    markdown = _read(f"""
+    <main><h1>Equipment</h1>
+      <label>Sort by
+        <select aria-controls="results"><option selected>Price ascending</option></select>
+      </label>
+      <{list_tag} id="results" role="list">
+        <{card_tag} id="first-item"{item_role}>
+          {badge}<h2><a href="mailto:river-desk">River desk</a></h2><p>$18</p>
+          <div role="combobox" aria-label="Finish" aria-valuetext="Walnut"
+            aria-controls="results"></div>
+        </{card_tag}>
+        <{card_tag}{item_role}><h2><a href="mailto:forest-desk">Forest desk</a></h2>
+          <p>$20</p>
+        </{card_tag}>
+        <{card_tag}{item_role}><h2><a href="mailto:hill-desk">Hill desk</a></h2>
+          <p>$23</p>
+        </{card_tag}>
+      </{list_tag}>
+    </main>""")
+    assert "Current selections: Sort by: Price ascending" in markdown
+    assert "Finish: Walnut" not in markdown
+
+
+def test_detached_picker_bound_to_an_item_cannot_scope_the_list() -> None:
+    markdown = _read(f"""
+    <main><h1>Equipment</h1>
+      <ul><li><span id="finish">Finish</span> River desk</li><li>Forest desk</li></ul>
+      <div role="combobox" aria-labelledby="finish" aria-valuetext="Walnut"
+        aria-controls="rates"></div>
+      {_TABLE}
+    </main>""")
+    assert "Current selections:" not in markdown
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "<span>More options</span><span>Walnut</span>",
+        "<span>Finish</span><br><span>Walnut</span>",
+        "Selected finish Walnut",
+        "More optionsWalnut",
+    ],
+)
+def test_a_label_cannot_be_glued_to_another_label_or_to_the_value(label: str) -> None:
+    markdown = _read(f"""
+    <main><h1>Equipment</h1>
+      <span id="finish">{label}</span>
+      <div role="combobox" aria-labelledby="finish" aria-valuetext="Walnut"></div>
+      {_TABLE}
+    </main>""")
+    assert "Current selections:" not in markdown
+
+
+def test_linked_closed_sort_panel_scopes_its_results_section() -> None:
+    markup = f"""
+    <main><h1>Equipment</h1><div>
+      <div><a href="#results">Skip to results</a><ul>
+        <li><h2><button aria-controls="sort-panel" aria-expanded="false">Sort</button></h2>
+          <div role="region" id="sort-panel" hidden>
+            <fieldset><legend>Sort</legend>
+              <label><input type="radio" name="sort">Best match</label>
+              <label><input type="radio" name="sort" checked>Price ascending</label>
+            </fieldset>
+          </div>
+        </li>
+        <li><h2><button aria-controls="filter-panel" aria-expanded="false">Condition</button></h2>
+          <div role="region" id="filter-panel" hidden></div>
+        </li>
+      </ul></div>
+      <section id="results">{_TABLE}</section>
+    </div></main>"""
+    markdown = _read(markup)
+    assert "Current selections: Sort: Price ascending\n\n| Route | Rate |" in markdown
+    assert "Best match" not in markdown
+    assert "Current selections:" not in _read(markup.replace('href="#results"', 'href="#other"'))
+    assert "Current selections:" not in _read(markup.replace("<legend>Sort", "<legend>Period"))
+    assert "Current selections:" not in _read(
+        markup.replace(
+            '<label><input type="radio" name="sort" checked>',
+            '<label hidden><input type="radio" name="sort" checked>',
+        )
+    )
+    assert "Current selections:" not in _read(
+        markup.replace(
+            '<h2><button aria-controls="sort-panel"',
+            '<h2><a href="mailto:river-desk">River desk</a><button aria-controls="sort-panel"',
+        )
+    )
+
+
+def test_item_owns_popup_wrapper_with_no_control_role() -> None:
+    markdown = _read(f"""
+    <main><h1>Equipment</h1>
+      <ul><li>River desk <button aria-controls="popup">More options</button></li>
+          <li>Forest desk</li></ul>
+      <div id="popup"><div role="combobox" aria-label="Finish" aria-valuetext="Walnut"
+        aria-controls="rates"></div></div>
+      {_TABLE}
+    </main>""")
+    assert "Current selections:" not in markdown

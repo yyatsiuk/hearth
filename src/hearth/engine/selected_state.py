@@ -18,6 +18,8 @@ from hearth.engine.selection_controls import (
     role,
     visible,
 )
+from hearth.engine.selection_disclosure import disclosed_choice
+from hearth.engine.selection_items import ItemScopes, disclosure_button
 from hearth.engine.snapshot import Node, PageSnapshot, _with_children, text_content, walk
 
 _PREFIX = "Current selections: "
@@ -38,7 +40,7 @@ def _key(node: Node) -> _Key:
     if node.backend_node_id:
         return node.backend_node_id
     if identifier := node.attrs.get("id"):
-        return node.tag, identifier
+        return "id", identifier
     # The layout-free reader has no backend IDs. Pruning can rebuild an element
     # and retain the same text leaf, including a label whose input was dropped.
     leaf = next((n for n in walk(node) if n.tag == "#text" and n.text.strip()), node)
@@ -49,6 +51,7 @@ def _key(node: Node) -> _Key:
 class _Anchor:
     source: _Key
     insert_before: Node
+    list_start: bool = False
 
 
 def _anchors(root: Node) -> Iterator[_Anchor]:
@@ -64,7 +67,7 @@ def _anchors(root: Node) -> Iterator[_Anchor]:
 def _data_anchor(position: Position) -> _Anchor | None:
     n = position.node
     if n.attrs.get(CARD_LIST) and n.children:
-        return _Anchor(_key(n.children[0]), n)
+        return _Anchor(_key(n.children[0]), n, list_start=True)
     if n.tag in {"ul", "ol"} and sum(c.attrs.get(CARD_ITEM) == "true" for c in n.children) >= 2:
         return _Anchor(_key(n), n)
     if is_table(n):
@@ -136,10 +139,47 @@ class _ResultIndex:
             if index == len(results):
                 continue
             anchor, at = results[index]
-            a, b = place.node.rect, at.node.rect
-            if a and b and -a.height <= b.y - a.y <= max(400, viewport_height * 0.65):
+            if _near(place, at, viewport_height):
                 return anchor
         return None
+
+    def for_disclosure(self, place: Position, viewport_height: int) -> _Anchor | None:
+        # A link in the filter column can explicitly name the neighbouring results
+        # region, even when the local content boundary prevents an implicit match.
+        parents = {
+            id(node): parent for parent, node in zip(place.parents, place.parents[1:], strict=False)
+        }
+        for branch in _local_containers(place):
+            parent = parents.get(id(branch))
+            if parent is None:
+                continue
+            links = {
+                href[1:]
+                for child in branch.children
+                if child.tag == "a"
+                and visible(child)
+                and (href := child.attrs.get("href", "")).startswith("#")
+            }
+            matches = []
+            for identifier in links:
+                result = self.by_id.get(identifier)
+                if result is None:
+                    continue
+                anchor, at = result
+                if (
+                    any(n is parent for n in at.parents)
+                    and all(n is not branch for n in at.parents)
+                    and _near(place, at, viewport_height)
+                ):
+                    matches.append(anchor)
+            if matches:
+                return matches[0] if len(matches) == 1 else None
+        return None
+
+
+def _near(source: Position, target: Position, viewport_height: int) -> bool:
+    a, b = source.node.rect, target.node.rect
+    return bool(a and b and -a.height <= b.y - a.y <= max(400, viewport_height * 0.65))
 
 
 def _apply(root: Node, before: dict[int, list[str]], omit: dict[str, set[_Key]]) -> Node:
@@ -157,15 +197,38 @@ def _resolved_choices(
     candidates: list[Position],
     labels: Labels,
     anchors: list[_Result],
+    items: ItemScopes,
     viewport_height: int,
 ) -> dict[tuple[int, str], Choice | None]:
     results = _ResultIndex.build(anchors, labels)
     choices: dict[tuple[int, str], Choice | None] = {}
     for candidate in candidates:
-        if not (reading := read_choice(candidate, labels)):
+        is_disclosure = disclosure_button(candidate.node)
+        if items.within(candidate, disclosure=is_disclosure):
+            continue
+        reading = read_choice(candidate, labels)
+        from_panel = False
+        if reading is None and is_disclosure and (value := disclosed_choice(candidate, labels)):
+            reading = value, candidate
+            from_panel = True
+        if reading is None:
             continue
         picked, place = reading
-        if not (anchor := results.find(picked, place, labels, viewport_height)):
+        if items.within(place, disclosure=from_panel) or items.refers_to_item(
+            place,
+            labels.ids,
+            labels.element(place.node, place.parents),
+            picked.target,
+            results.by_id,
+            disclosure=from_panel,
+        ):
+            continue
+        anchor = (
+            results.for_disclosure(place, viewport_height)
+            if from_panel
+            else results.find(picked, place, labels, viewport_height)
+        )
+        if anchor is None:
             continue
         key = id(anchor.insert_before), picked.label.casefold()
         if key not in choices:
@@ -209,9 +272,11 @@ def with_selected_state(snapshot: PageSnapshot, retained: Node) -> Node:
     anchors = []
     ids: dict[str, Node | None] = {}
     targets: dict[str, Node | None] = {}
+    items = ItemScopes()
     # Nodes with backend IDs match in constant time. For the static reader,
     # look for stable text leaves only on elements that could be an anchor.
     static_tags = {key[0] for key in destinations if isinstance(key, tuple)}
+    rendered_items = {_key(n) for n in walk(retained) if n.attrs.get(CARD_ITEM) == "true"}
     for p in positions(snapshot.root):
         node = p.node
         if node.tag == "#text":
@@ -219,16 +284,25 @@ def with_selected_state(snapshot: PageSnapshot, retained: Node) -> Node:
         _record(ids, node.attrs.get("id", ""), node)
         if node.tag == "label":
             _record(targets, node.attrs.get("for", ""), node)
-        if control(node):
+        items.record(p)
+        if control(node) or disclosure_button(node):
             candidates.append(p)
-        if node.backend_node_id or node.tag in static_tags:
-            anchor = destinations.get(_key(node))
+        if node.backend_node_id or node.attrs.get("id") or node.tag in static_tags:
+            key = _key(node)
+            if key in rendered_items and (
+                node.backend_node_id or ids.get(node.attrs.get("id", "")) is node
+            ):
+                items.rendered_items.add(id(node))
+            anchor = destinations.get(key)
             if anchor and visible(node) and not any(hidden(n) for n in p.parents):
                 anchors.append((anchor, p))
     anchors = [
         (anchor, p)
         for anchor, p in anchors
-        if not p.node.attrs.get("id") or ids[p.node.attrs["id"]] is p.node
+        if (not p.node.attrs.get("id") or ids[p.node.attrs["id"]] is p.node)
+        and (anchor.list_start or not items.within(p))
     ]
-    choices = _resolved_choices(candidates, Labels(ids, targets), anchors, snapshot.viewport[1])
+    choices = _resolved_choices(
+        candidates, Labels(ids, targets), anchors, items, snapshot.viewport[1]
+    )
     return _annotate(retained, choices)

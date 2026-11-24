@@ -1824,8 +1824,12 @@ skips steps 3 to 7.
    Public reads can add up to five labelled current selections before the data they
    scope in either mode. A displayed table, result list or price must be retained.
    The control must point to that data or share its local container. A collapsed
-   listbox also needs a visible trigger that shows the selected option. Search fields,
-   account forms, chrome, and hidden or unlabelled fields contribute no values.
+   listbox also needs a visible trigger that shows the selected option. A collapsed
+   radio group can supply its checked choice when its visible disclosure names the
+   panel and agrees with the group's label. A link in the filter column must point
+   to the neighbouring results region. Controls in or bound to an individual
+   result item stay with that item. Search fields, account forms, chrome, and fields
+   without a distinct label contribute no selections.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
    A ticket link's displayed time and a dated hours tab's time or closure are content.
