@@ -3,6 +3,7 @@
 import re
 from bisect import bisect_left
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from itertools import chain
 
@@ -112,35 +113,75 @@ def _add_neighbors(budget: _Budget, evidence: Evidence, copies: dict[int, str]) 
     return tuple(earlier)
 
 
+@dataclass(frozen=True, slots=True)
+class _Topic:
+    """Ordinary matches for a query whose reference has already been placed."""
+
+    ranked: list[Candidate]
+    evidence: Evidence
+    reference: frozenset[str]  # Query terms that are the reference or parts of it.
+
+
 def _choose(
     page: tuple[Block, ...],
     ranked: list[Candidate],
     evidence: Evidence,
     limit: int,
     copies: dict[int, str],
+    topic: _Topic | None = None,
 ) -> tuple[list[int], set[int], tuple[str, ...]]:
     budget = _Budget(page, limit)
     omitted: set[int] = set()
 
-    def take(candidate: Candidate) -> Terms:
-        unit = candidate.unit
-        if not copies and budget.add(*unit.indices):
-            return frozenset(candidate.terms)
-        options = (unit.indices, *unit.alternatives) if copies else unit.alternatives
-        for piece in options:
-            option = tuple(i for i in piece if i not in copies)
-            terms: Terms = frozenset().union(*(evidence.body[i] for i in option))
-            if terms and budget.add(*option):
-                if any(evidence.body[i] for i in set(unit.indices).difference(option, copies)):
-                    omitted.add(unit.indices[0])
-                return terms
-        if not copies or any(i not in copies and evidence.body[i] for i in unit.indices):
-            omitted.add(unit.indices[0])
-        return frozenset()
+    def taker(evidence: Evidence, omitted: set[int]) -> Callable[[Candidate], Terms]:
+        def take(candidate: Candidate) -> Terms:
+            unit = candidate.unit
+            if not copies and budget.add(*unit.indices):
+                return frozenset(candidate.terms)
+            options = (unit.indices, *unit.alternatives) if copies else unit.alternatives
+            for piece in options:
+                option = tuple(i for i in piece if i not in copies)
+                terms: Terms = frozenset().union(*(evidence.body[i] for i in option))
+                if terms and budget.add(*option):
+                    if any(evidence.body[i] for i in set(unit.indices).difference(option, copies)):
+                        omitted.add(unit.indices[0])
+                    return terms
+            if not copies or any(i not in copies and evidence.body[i] for i in unit.indices):
+                omitted.add(unit.indices[0])
+            return frozenset()
 
-    choose(ranked, evidence.weights, take)
+        return take
+
+    choose(ranked, evidence.weights, taker(evidence, omitted))
+    if topic and budget.chosen:
+        # The lines that hold the reference come first. The room left goes to the rest of
+        # the question; a passage sharing only fragments of the reference adds nothing.
+        shown = set(budget.chosen)
+        answered = topic.reference.union(*(topic.evidence.body[i] for i in shown))
+        rest = [
+            c
+            for c in topic.ranked
+            if not answered.issuperset(c.terms) and shown.isdisjoint(c.unit.indices)
+        ]
+        # Passages that do not fit here were never promised; do not report them as omitted.
+        choose(rest, topic.evidence.weights, taker(topic.evidence, set()), answered=answered)
     earlier = _add_neighbors(budget, evidence, copies)
     return budget.chosen, omitted, earlier
+
+
+def _topic(
+    page: tuple[Block, ...],
+    query: str,
+    limit: int,
+    copies: dict[int, str],
+    required: re.Pattern[str] | None,
+) -> _Topic | None:
+    if required is None:
+        return None
+    ranked, evidence = rank(page, query, limit, copies)
+    named = " ".join(m[0].casefold() for m in required.finditer(query))
+    parts = frozenset(w for c in ranked for w in c.terms if w in named)
+    return _Topic(ranked, evidence, parts)
 
 
 def _more(
@@ -307,6 +348,10 @@ def selection(
     page, copies = previously_shown(page, seen)
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required)
+    if required is not None and not ranked:
+        # Every line holding the reference was already shown in this conversation.
+        required = None
+        ranked, evidence = rank(page, query, max_chars, copies)
     matched = bool(ranked)
     if len(markdown) <= max_chars:
         return _unseen_selection(
@@ -318,7 +363,9 @@ def selection(
         prefix_blocks = _prefix_blocks(markdown, start, end, original, max_chars, seen)
         page, copies = previously_shown(prefix_blocks, seen)
         return _unseen_selection(received, page, copies, max_chars)
-    chosen, omitted, neighbors_seen = _choose(page, ranked, evidence, max_chars, copies)
+    chosen, omitted, neighbors_seen = _choose(
+        page, ranked, evidence, max_chars, copies, _topic(page, query, max_chars, copies, required)
+    )
     more = _more(page, ranked, omitted, names) if omitted else ()
     ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
     earlier = tuple(dict.fromkeys(chain(ranked_copies, neighbors_seen)))

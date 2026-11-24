@@ -365,13 +365,18 @@ def _opening_priorities(ranked: Sequence[Candidate]) -> list[float]:
 
 
 def choose[T: Candidate](
-    ranked: list[T], weights: dict[str, float], take: Callable[[T], Terms], *, novelty: float = 0.75
+    ranked: list[T],
+    weights: dict[str, float],
+    take: Callable[[T], Terms],
+    *,
+    novelty: float = 0.75,
+    answered: Iterable[str] = (),
 ) -> None:
     """Lazy greedy: coverage can only decrease a candidate's priority after a successful fit."""
     priorities = _opening_priorities(ranked)
     heap = [(-priorities[i], c.unit.indices[0], i) for i, c in enumerate(ranked)]
     heapify(heap)
-    covered: set[str] = set()
+    covered: set[str] = set(answered)
     sections: set[int] = set()
     best_shown = 0.0
     while heap:

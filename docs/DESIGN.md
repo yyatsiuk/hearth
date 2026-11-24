@@ -2830,8 +2830,10 @@ When an unlabelled plain-text fence is too large to quote with its heading, the 
 ranks passages from inside it. Blank lines separate prose paragraphs. Nearby short fields can form one
 header, and an internal title can carry the opening lines below it. A printed table
 or list can supply a row with its header. Matching a complete numeric or alphanumeric
-reference takes priority over matches on its components. A reference prefix can also
-identify a passage when the complete reference is absent. Excerpts retain the original
+reference takes priority over matches on its components: the lines that hold the
+reference are placed first, the room left goes to passages that answer the rest of the
+question, and a passage sharing only parts of the reference is not added. A reference
+prefix can also identify a passage when the complete reference is absent. Excerpts retain the original
 word positions for skipped-word counts. Tagged fences stay whole.
 
 Short related blocks compete together. Introductions stay with examples and a short

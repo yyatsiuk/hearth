@@ -113,3 +113,16 @@ def test_a_row_of_symbols_does_not_become_a_column_heading() -> None:
     entries = [f"%{n:02}     Indicator {n}" for n in range(30)] + ["%99     Battery depleted"]
     result = select("```\n" + "\n".join(entries) + "\n```", "Battery depleted", 120)
     assert entries[-1] in result.text and entries[0] not in result.text
+
+
+TIDES = "Tide readings resume when the northern channel reopens to small craft."
+
+
+def test_a_reference_with_a_topic_returns_its_lines_and_then_the_topic() -> None:
+    record = RECORD.replace(HEADER, HEADER + "\n\n" + TIDES + "\n\n" + NOISE)
+    both = select(record, "BAY-42-071 tide readings resume", 600)
+    assert HEADER in both.text and TIDES in both.text
+    assert both.text.index(HEADER) < both.text.index(TIDES) and len(both.text) <= 600
+    # The reference alone stays short: fragments of it elsewhere are not a second topic.
+    alone = select(record, "BAY-42-071", 600)
+    assert HEADER in alone.text and NOISE not in alone.text and TIDES not in alone.text
