@@ -5,10 +5,15 @@ import hashlib
 import os
 import re
 import secrets
+import shutil
+import socket
+import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from errno import EADDRINUSE
 from importlib.resources import files
 from pathlib import Path
 
@@ -93,18 +98,49 @@ def _asset(directory: Path, name: str) -> Asset:
     return Asset(path, content, "Keep" if path.read_bytes() == content else "Refresh")
 
 
+def docker_problem() -> str | None:
+    engine = "Docker Desktop" if sys.platform == "darwin" else "Docker Engine"
+    if not shutil.which("docker"):
+        return f"Install and start {engine} with Docker Compose, then run hearth setup."
+    for args, remedy in (
+        (["docker", "compose", "version"], "Install the Docker Compose plugin"),
+        (["docker", "info"], f"Start {engine}"),
+    ):
+        try:
+            result = subprocess.run(args, capture_output=True, timeout=15, check=False)  # noqa: S603
+        except (OSError, subprocess.TimeoutExpired):
+            return f"{remedy}, then run hearth setup."
+        if result.returncode:
+            return f"{remedy}, then run hearth setup."
+    return None
+
+
+def _available_port() -> int:
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", _DEFAULT_PORT))
+        except OSError as exc:
+            if exc.errno != EADDRINUSE:
+                raise
+            sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
 def plan_search(home: Path, requested_port: str | None, env_url: str | None) -> SearchPlan:
     """Read only. Check the on-disk endpoint even when the caller's env masks it."""
     directory = home.resolve() / "search"
     env = directory / ".env"
     saved = _saved_port(env)
-    port = _port(requested_port) if requested_port is not None else saved or _DEFAULT_PORT
+    config = home / "config.toml"
+    port = _port(requested_port) if requested_port is not None else saved
+    if port is None:
+        # Preserve configured endpoints. Pick a free port only for a fresh configuration.
+        port = _DEFAULT_PORT if config.exists() or env_url is not None else _available_port()
     if saved is not None and saved != port:
         raise ValueError(f"HEARTH_SEARXNG_PORT differs from {env}. Unset it or update that file.")
     expected = f"http://127.0.0.1:{port}"
     if env_url is not None and env_url.rstrip("/") != expected:
         raise ValueError(f"Unset HEARTH_SEARCH__SEARXNG_URL or set it to {expected}.")
-    config = home / "config.toml"
     if config.exists():
         data, _, _ = policy_document(config, "home", required=True)
         current = SearchSettings.model_validate(data.get("search", {})).searxng_url

@@ -1,0 +1,111 @@
+"""Shared rules for a current public search and bounded, source-labelled rows."""
+
+import re
+from datetime import UTC, timedelta
+
+from hearth.availability.offers import Offer
+from hearth.availability.query import Lookup, same_search
+from hearth.availability.stays import named_unavailable
+from hearth.document_output import _delimiters, render_header
+from hearth.models import Document
+
+_PENDING = re.compile(
+    r"\b(?:\d{1,2}% complete\b|0 partners\b|finding train times\b)"
+    r"|^\s*spinner\s*$",
+    re.I | re.M,
+)
+
+
+def current(trip: Lookup, doc: Document, url: str) -> bool:
+    return (
+        doc.ok
+        and trip.start >= doc.fetched_at.date() - timedelta(days=1)
+        and not doc.cached
+        and not doc.meta.get("read_instead")
+        and doc.tier in {"browser", "direct"}
+        and same_search(doc.final_url, url)
+    )
+
+
+def primary(trip: Lookup, doc: Document) -> bool:
+    return current(trip, doc, trip.url) and any(same_search(link, trip.url) for link in doc.links)
+
+
+def refusal(doc: Document) -> str:
+    if doc.http_status == 429 or (doc.block and doc.block.kind == "rate_limited"):
+        return "Rate limited. Stop lookups on this site."
+    if doc.block and doc.block.kind == "not_rendered":
+        return "Partial page: the source did not finish rendering. No prices confirmed."
+    if not doc.ok:
+        return render_header(doc)
+    loading = re.search(r"^\s*loading[. …]*\s*$", doc.markdown, re.I | re.M)
+    alert_only = doc.meta.get("travel_loading_widget") == "price_alert" and (
+        doc.meta.get("travel_flights") or doc.meta.get("travel_cars")
+    )
+    if (
+        _PENDING.search(doc.markdown)
+        or (
+            doc.url.startswith("https://www.google.com/travel/flights")
+            and "Fetching results" in doc.markdown.splitlines()
+        )
+        or doc.meta.get("travel_pending") == "true"
+        or (loading and not alert_only)
+    ):
+        return "Partial page: the source was still loading. No prices confirmed."
+    return ""
+
+
+def source(url: str, doc: Document) -> str:
+    stamp = doc.fetched_at.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return f"{url} · {stamp}"
+
+
+def rows_reply(
+    trip: Lookup,
+    doc: Document | None,
+    header: list[str],
+    rows: list[Offer],
+    notes: list[str],
+    *,
+    source: str = "",
+    matched: bool = False,
+) -> str:
+    if trip.sort == "price":
+        rows = sorted(rows, key=lambda row: row.price)
+    show = rows[: trip.limit]
+    if show:
+        scope = "matching fares on both sources" if matched else "readable offers"
+        order = "lowest price first" if trip.sort == "price" else "site order"
+        header = [*header, f"Showing {len(show)} of {len(rows)} {scope}, {order}."]
+    elif trip.kind == "hotel" and doc is not None and named_unavailable(trip, doc):
+        header = [
+            *header,
+            "Booking.com marks this property unavailable on its site for this stay and party.",
+        ]
+    else:
+        header = [
+            *header,
+            "No independently matched fares."
+            if trip.compare and not trip.end
+            else "No confirmed options matched the dates, party, place and filters.",
+        ]
+    shared_tax = show[0].tax if show and all(r.tax == show[0].tax for r in show) else ""
+    if not show and not notes:
+        return "\n".join(header)
+    begin, end = _delimiters("offer details")
+    return "\n".join(
+        [
+            *header,
+            begin,
+            *([shared_tax] if shared_tax else []),
+            *notes,
+            *(
+                f"- {r.price} · "
+                + (f"{source} · " if source else "")
+                + " ".join(r.details.split())
+                + (f" · {r.tax}" if r.tax and not shared_tax else "")
+                for r in show
+            ),
+            end,
+        ]
+    )

@@ -1,7 +1,7 @@
 """A dated public URL and the options that can be verified on its result cards."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from math import ceil
 from pathlib import Path
@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from hearth.availability.airports import airports, search_place
 from hearth.availability.compare import google_url
 from hearth.availability.rail import STATIONS
 from hearth.availability_types import CarClass, Kind, Order
@@ -72,22 +73,25 @@ class Lookup(BaseModel):
                 )
                 or (self.origin or "").upper() == self.destination.upper()
             ):
-                raise ValueError("Flights take two different airport codes and one adult")
+                raise ValueError("Flights take two different airport or metro codes and one adult")
         elif self.kind != "train" and (
-            self.origin or not self.end or self.max_stops is not None or self.compare
+            self.origin
+            or not self.end
+            or self.max_stops is not None
+            or (self.compare and not (self.kind == "hotel" and self.property_name))
         ):
             raise ValueError(
-                "Stays take a destination and checkout. Stops and compare are for flights."
+                "Stays need a destination and checkout. Hotel comparison needs a property name."
             )
         return self
 
     @property
     def unsupported(self) -> str:
         if self.kind == "calendar":
-            if not self.end or self.start.strftime("%Y-%m") != self.end.strftime("%Y-%m"):
-                return "Calendar lookup needs a start and end in one month."
+            if not self.end or (self.end - self.start).days >= 31:
+                return "Calendar needs a start and end covering at most 31 consecutive days."
             if self.compare or self.max_stops is not None or self.max_price is not None:
-                return "Calendar supports Alaska one-way lows without itinerary filters."
+                return "Calendar supports one-way daily lows without itinerary filters."
             if self.limit != 5 or self.sort != "price":
                 return "Calendar returns every date tied for the lowest fare in the interval."
         if self.kind == "train" and (
@@ -222,9 +226,37 @@ class Lookup(BaseModel):
 
     @property
     def comparison_url(self) -> str:
-        if not self.compare or not self.origin or self.end:
-            raise ValueError("Independent comparison requires a one-way flight")
-        return google_url(self.origin, self.destination, self.start)
+        if self.kind == "calendar" and self.origin:
+            return (
+                "https://www.ryanair.com/api/farfnd/v4/oneWayFares/"
+                f"{self.origin.upper()}/{self.destination.upper()}/cheapestPerDay?"
+                + urlencode({"outboundMonthOfDate": self.start.replace(day=1), "currency": "USD"})
+            )
+        if self.kind != "flight" or not self.origin:
+            raise ValueError("Google fare lookup requires a flight")
+        if (
+            self.compare
+            and not self.end
+            and self.max_stops is None
+            and len(airports(self.origin)) == len(airports(self.destination)) == 1
+        ):
+            return google_url(self.origin, self.destination, self.start)
+        route = f"to {search_place(self.destination)} from {search_place(self.origin)}"
+        query = ("Nonstop flights " if self.max_stops == 0 else "Flights ") + route
+        dates = f" on {self.start}" + (f" through {self.end}" if self.end else " one way")
+        return "https://www.google.com/travel/flights?" + urlencode(
+            {"q": query + dates, "hl": "en", "curr": "USD"}
+        )
+
+    @property
+    def flexible_week_url(self) -> str | None:
+        if self.kind != "calendar" or not self.end or (self.end - self.start).days != 6:
+            return None
+        center = self.start + timedelta(days=3)
+        return (
+            f"https://www.kayak.com/flights/{str(self.origin).upper()}-{self.destination.upper()}/"
+            f"{center}-flexible-3days?sort=price_a&currency=USD"
+        )
 
     def request(self, source: Literal["cli", "mcp"], *, comparison: bool = False) -> ScrapeRequest:
         return ScrapeRequest(
@@ -237,7 +269,13 @@ class Lookup(BaseModel):
                 fallback=False,
                 browser_recovery=False,
                 browser_http=False,
-                timeout_s=70 if self.kind in {"flight", "car"} and not comparison else 40,
+                timeout_s=(
+                    70
+                    if self.kind in {"flight", "car"} and not comparison
+                    else 20
+                    if self.kind == "calendar" and comparison
+                    else 40
+                ),
             ),
         )
 

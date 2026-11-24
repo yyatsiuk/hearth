@@ -15,9 +15,11 @@ from hearth.data_tree import (
     Path,
     address,
     compact,
+    exact_path,
     fields,
     parse,
     project,
+    resolve_path,
 )
 from hearth.search.features import tokens
 
@@ -439,16 +441,43 @@ def _shape(value: Data, path: Path, limit: int) -> Iterator[str]:
         yield line
 
 
-def _preview(value: Data, limit: int) -> str:
+def _preview(value: Data, limit: int, path: Path = ()) -> str:
     limit = min(limit, _PREVIEW_CHARS)
     lines = []
-    for line in _shape(value, (), limit):
+    for line in _shape(value, path, limit):
         if len(line) <= limit:
             lines.append(line)
             limit -= len(line) + 1
         if limit <= 0:
             break
     return "\n".join(lines)
+
+
+def _at_path(value: Data, path: Path, limit: int) -> tuple[str, str]:
+    found = resolve_path(value, path)
+    if found is None:
+        return "Path not found. Data shape:", _preview(value, limit)
+    (cell,) = found
+    line = f"{address(path)} {compact(cell)}"
+    if len(line) <= limit:
+        return "Value at requested path.", line
+    return "Requested value exceeds the budget. Data shape:", _preview(cell, limit, path)
+
+
+def _matching(value: Data, query: str, limit: int, fetched_at: datetime) -> tuple[str, str]:
+    if path := exact_path(query):
+        return _at_path(value, path, limit)
+    q = Question.parse(query, fetched_at, value)
+    leaves, arrays = fields(value, ())
+    row = _row((), leaves, arrays, q)
+    required = {key for key in q.identifiers if not _ISO_DAY.fullmatch(key)}
+    if (
+        (not q.patterns or row.match.globs)
+        and (not required or row.match.exact & required)
+        and (focused := _row_text(row, q, limit, None, broad=False))
+    ):
+        return "Matching fields and records.", focused
+    return "No matching fields or records. Data shape:", _preview(value, limit)
 
 
 def render_data(
@@ -464,18 +493,10 @@ def render_data(
         return None
     (value,) = parsed
     try:
-        if query:
-            q = Question.parse(query, fetched_at, value)
-            leaves, arrays = fields(value, ())
-            row = _row((), leaves, arrays, q)
-            required = {key for key in q.identifiers if not _ISO_DAY.fullmatch(key)}
-            if (
-                (not q.patterns or row.match.globs)
-                and (not required or row.match.exact & required)
-                and (focused := _row_text(row, q, limit, None, broad=False))
-            ):
-                return ("Matching fields and records.", focused)
-            return "No matching fields or records. Data shape:", _preview(value, limit)
-        return "Data shape:", _preview(value, limit)
+        return (
+            _matching(value, query, limit, fetched_at)
+            if query
+            else ("Data shape:", _preview(value, limit))
+        )
     except (ValueError, RecursionError):
         return None

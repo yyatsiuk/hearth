@@ -4,38 +4,16 @@ import asyncio
 import hashlib
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
 from hearth.config import Settings, hearth_home
-from hearth.connected_browser.status import MODES
-from hearth.doctor import _chrome_check, diagnose, render_doctor
-from hearth.setup_files import SearchPlan, apply_plan, plan_search, setup_lock
-
-
-def docker_problem() -> str | None:
-    if not shutil.which("docker"):
-        return "Install Docker with Compose and rerun hearth setup to enable search."
-    for args, remedy in (
-        (["docker", "compose", "version"], "Install the Docker Compose plugin"),
-        (["docker", "info"], "Start Docker and check that 'docker info' succeeds"),
-    ):
-        try:
-            result = subprocess.run(args, capture_output=True, timeout=15, check=False)  # noqa: S603
-        except (OSError, subprocess.TimeoutExpired):
-            return f"{remedy}, then rerun hearth setup."
-        if result.returncode:
-            return f"{remedy}, then rerun hearth setup."
-    return None
-
-
-def check_chrome() -> None:
-    check = asyncio.run(_chrome_check(Settings()))
-    if not check.passed:
-        raise ValueError(f"Chrome check failed: {check.detail}")
+from hearth.daemon.lifecycle import DaemonUnavailable, stop_daemon
+from hearth.doctor import diagnose, render_doctor
+from hearth.setup_agents import offer_registration
+from hearth.setup_files import SearchPlan, apply_plan, docker_problem, plan_search, setup_lock
 
 
 def _registration(emit: Callable[[str], None]) -> None:
@@ -72,17 +50,18 @@ def _compose(plan: SearchPlan) -> list[str]:
     ]
 
 
-def _start_search(emit: Callable[[str], None]) -> None:
+def _start_search() -> None:
     home = hearth_home()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with setup_lock(home / "search"):
+    with setup_lock(home.resolve()):
         plan = _plan()
         apply_plan(plan)
-        for line in plan.changes:
-            emit(line)
-        if not plan.changes:
-            emit("Setup files already current; no files changed.")
-        emit(f"Check SearXNG at {plan.url} (Compose project {plan.project})")
+        if plan.create_config:
+            # An earlier reader-only setup may already have started the daemon.
+            try:
+                asyncio.run(stop_daemon())
+            except DaemonUnavailable as exc:
+                raise ValueError("Run hearth daemon stop, then run hearth setup.") from exc
         env = os.environ.copy()
         env.pop("SEARXNG_SECRET", None)
         env["HEARTH_SEARXNG_PORT"] = str(plan.port)
@@ -92,7 +71,12 @@ def _start_search(emit: Callable[[str], None]) -> None:
         env["HEARTH_SETTINGS_SHA256"] = hashlib.sha256(settings.read_bytes()).hexdigest()
         try:
             subprocess.run(  # noqa: S603
-                _compose(plan), cwd=plan.directory, env=env, check=True, timeout=180
+                _compose(plan),
+                cwd=plan.directory,
+                env=env,
+                check=True,
+                timeout=145,
+                capture_output=True,
             )
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError(
@@ -103,7 +87,11 @@ def _start_search(emit: Callable[[str], None]) -> None:
 
 
 def _preview(emit: Callable[[str], None], doctor: str) -> None:
-    emit("Check Chrome, docker compose version and docker info.")
+    if _configured_backend():
+        emit("Use the configured SearXNG. Docker is not needed on this machine.")
+        emit(f"Run {doctor}.")
+        return
+    emit("Check Chrome, Docker Compose and Docker Engine.")
     emit("Without running Docker and Compose: skip the local search service and check the reader.")
     plan = _plan()
     emit(f"With Docker: prepare {plan.directory} for {plan.url}")
@@ -120,33 +108,54 @@ def _preview(emit: Callable[[str], None], doctor: str) -> None:
     emit(f"Run {doctor} (daemon, cache, test read, PDF OCR and search checks).")
 
 
-def run_setup(*, dry_run: bool, quick: bool, emit: Callable[[str], None]) -> int:
+def _configured_backend() -> bool:
+    return (
+        not (hearth_home() / "search/.env").exists()
+        and os.getenv("HEARTH_SEARXNG_PORT") is None
+        and (
+            os.getenv("HEARTH_SEARCH__SEARXNG_URL") is not None
+            or Settings().search.searxng_url.rstrip("/") != "http://127.0.0.1:8081"
+        )
+    )
+
+
+def _offer(emit: Callable[[str], None], *, dry_run: bool) -> None:
+    if dry_run:
+        _registration(emit)
+    elif sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            offer_registration(Path.home(), emit, input)
+        except KeyboardInterrupt:
+            emit("Agent registration cancelled.")
+    else:
+        emit("Connect an agent by running hearth setup --register in a terminal.")
+
+
+def run_setup(
+    *, dry_run: bool, quick: bool, emit: Callable[[str], None], register: bool = False
+) -> int:
+    if register:
+        _offer(emit, dry_run=dry_run)
+        return 0
     if sys.platform not in {"darwin", "linux"}:
         raise ValueError("Run hearth on macOS or try the experimental Linux installation.")
-    if sys.platform == "linux":
-        emit(
-            "Linux uses sandboxed headless Chromium (Debian 13 arm64 and amd64 setup tested). "
-            "Minimal Debian needs procps and libatomic1. "
-            "Hidden Chrome, scanned-PDF OCR and hearth unlock require macOS."
-        )
     doctor = "hearth doctor --quick" if quick else "hearth doctor"
-    emit(MODES)
     if dry_run:
         _preview(emit, doctor)
-        _registration(emit)
+        _offer(emit, dry_run=True)
         return 0
-    check_chrome()
-    problem = docker_problem()
-    if problem is None:
-        _start_search(emit)
-    else:
-        emit(f"Skipping local search. {problem}")
-    emit(f"Run {doctor}")
+    problem = None
+    if not _configured_backend():
+        problem = docker_problem()
+        if problem is None:
+            emit("Starting local web search (SearXNG).")
+            try:
+                _start_search()
+            except ValueError as exc:
+                problem = str(exc)
     report = asyncio.run(diagnose(quick=quick, optional_search=problem))
-    emit(render_doctor(report))
-    if report.exit_code:
-        emit("Correct the failed checks above and rerun hearth setup.")
-    elif problem and any(c.name == "SearXNG" and not c.passed for c in report.checks):
-        emit(f"Reader ready for scrape, map, crawl and library. Search unavailable. {problem}")
-    _registration(emit)
+    emit(render_doctor(report, compact=True))
+    emit("Optional: hearth browser access on enables signed-in reads through your Chrome.")
+    if not report.exit_code:
+        _offer(emit, dry_run=False)
     return report.exit_code

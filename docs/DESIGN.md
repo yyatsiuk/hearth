@@ -776,7 +776,7 @@ per host, the record survives a daemon restart, and `hearth cache clear`, which 
 the page and search tables, does not reset trust that took several reads to earn. At most
 5,000 hosts are kept, the longest unchanged dropped first. An unreadable database never
 makes a host trusted; a demotion that cannot be written still distrusts the host for the
-rest of the process. `hearth doctor` has an `HTTP first` line: off, or how many of the
+rest of the process. `hearth doctor --verbose` has an `HTTP first` line: off, or how many of the
 recorded hosts are read over plain HTTP. The daemon log keeps no message text, so the
 record is where a host's state is seen.
 
@@ -997,6 +997,12 @@ and after shutdown; expiry, count and size bounds limit retained state. Fresh is
 default. `hearth recovery reset` removes idle kept profiles; active readers are skipped.
 
 ### Explicit connected browser
+
+`hearth browser access on` stages the any-site manifest and changes only the existing
+`connected_any_site.enabled` setting. Chrome requires the person to load the unpacked
+extension in the intended profile. `hearth browser access off` disables this mode,
+removes the native bridge and closes the connection. This setting remains outside the
+policy fingerprint, so setup leaves older agent clients compatible.
 
 CLI `scrape --browser connected` and MCP `browser="connected"` choose an experimental
 HTML reader outside the public fetch ladder. With `[connected_any_site] enabled = true`,
@@ -2648,7 +2654,7 @@ verifier to follow a daemon replacement.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. An Alaska calendar lookup compares dates from one grid. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
 | `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
@@ -2658,7 +2664,7 @@ verifier to follow a daemon replacement.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, completed reads report status and length, plus a matching page passage and available publication date |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
@@ -2756,6 +2762,9 @@ model's value. Grouped tables keep the subheadings that identify the row, and a 
 value can use the dates across multiple year tables under the same topic. A PDF form
 label and adjacent price lines can be selected together, with the PDF's page marker
 and fee labels where present.
+When a PDF has a two-column exception table immediately after a form's general fee,
+a query naming that form and matching specific conditions can return the exception
+rows with the form name and page marker.
 
 The same pass keeps prices with their listing items, quantities with their labelled
 fields, and a dated statistical summary with the requested figures. Short definition
@@ -2807,7 +2816,10 @@ a record family in the data. A supplied date field takes precedence over the
 record's chronology, which favors dates such as publication, updates and
 pushes over access dates. The reply names the date field used. Selected records
 appear in source order. XML uses
-element paths with repeated sibling elements shown as arrays. Without a question,
+element paths with repeated sibling elements shown as arrays. A `query` consisting
+of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
+exact value within the character budget. If it is missing or too large, the reply
+labels the issue and shows the available data shape. Without a question,
 a large typed document shows its shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
@@ -2838,6 +2850,9 @@ furniture and returned little but the page start on some pages, so this build wa
 its rules. That small gap is open.
 
 Web content in a tool result is delimited and labelled as untrusted page content.
+Evidence replies lead with the relevant follow-up and put source passages inside
+the delimiters. When a page was read and more detail is needed, use its URL with
+`scrape(query=…)`.
 Sequential paging states truncation at the top and bottom with the next `offset`. `save_to` and
 `out_dir` must resolve inside an allowed root: the client's working directory, the
 system temp directories, `~/.hearth/out`, or roots added in config. `save_to` with
@@ -2847,19 +2862,26 @@ the first pages, with the path of the full `index.md`.
 
 ### Availability lookups
 
-The CLI and full MCP set take one public read per lookup. One-way flight comparison can take
-a second read. Each uses the daemon's scrape operation, fresh public mode and no paid fallback.
-A result can qualify only if the final URL and a page link retain the requested search. The
-daemon checks each card before sorting and limiting the list. Delimiters mark source text as
-untrusted. Counts refer to eligible cards the reader saw.
+The CLI and full MCP set use the daemon’s fresh public scrape with paid fallback disabled. A flight
+with no usable primary fare, a flight comparison or a supported named-hotel comparison can read
+two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each calendar month can use two carrier sources. The final URL and the source’s links, active search controls
+or completed search state must establish the request. The daemon checks each card before sorting
+and limiting the list.
+Delimiters mark source text as untrusted. Counts refer to eligible cards the reader saw.
 
-KAYAK’s completed public flight response resolves a card’s price link to the specific
-booking option. Its passenger, dated segments and prices must agree with the visible card.
-The daemon retains the source duration, stops and layover airports per leg. Markdown with
-a dated details link can supply independently verified fares. An opaque redirect alone
-cannot establish the itinerary. One-way Google comparison matches date, airports, carrier,
-times, stops and price, and identifies the cheapest omitted fare. An outbound selection
-screen cannot establish a paired return price.
+KAYAK’s completed public flight response resolves a card’s price link to the specific booking
+option. Its passenger, dated segments and prices must agree with the visible card. The daemon
+retains the source duration, stops and layover airports per leg. Markdown with a dated details link
+can supply independently verified fares. An opaque redirect alone cannot establish the itinerary.
+When KAYAK cannot supply a matching card, the reader tries Google Flights. A requested comparison
+reads both sources. An unfinished result list, rate limit or timeout pauses that flight source for
+ten minutes in this daemon. The reader stores only the retry time. Google requires a finished result
+count, the active dates, one adult and a visible itinerary price matching the same card’s
+flight-selection label. One-way agreement requires matching airports, times, carrier, stops and
+price. A return price on an outbound-selection card is identified as a round-trip quote with the
+return leg unselected. It cannot establish a stop limit on both legs. KAYAK metro membership comes
+from the active search’s dated, non-nearby endpoints. Each metro offer identifies its actual
+airports.
 
 For airport car rentals the source response contains the pickup and return hours, result
 ID, agency, desks and seller-specific vehicle quotes. The selected seller and whole-rental
@@ -2870,18 +2892,34 @@ time for capture within that deadline. A remaining result-list progress indicato
 all quotes. A completed list can coexist with a loading price-tracking widget.
 
 Booking.com’s public Apollo search state supplies room amounts, cancellation deadlines and
-individually classified charges. A property path, block ID, room label and current displayed
-amount tie these fields to a rendered card. Its heading and availability button must also
-agree on dates and occupancy. The card’s location, guest review score and distance can survive
-in the DOM when the Markdown omits them. Rendered Markdown remains the fallback for a
-dated, located offer. The total, average, price sort and cap include explicitly priced extra
-charges. Amounts already in the displayed quote are counted once. Named properties match exactly, including a possible city suffix. A named search omits the generic hotel category and can
-report explicit unavailability only from that property’s own dated card.
+individually classified charges. A property path, block ID, room label and current displayed amount
+tie these fields to a rendered card. Its heading and availability button must also agree on dates
+and occupancy. The card’s location, guest review score and distance can survive in the DOM when the
+Markdown omits them. Rendered Markdown remains the fallback for a dated, located offer. The total,
+average, price sort and cap include explicitly priced extra charges. Amounts already in the
+displayed quote are counted once. Named properties match exactly, including a possible city suffix.
+A named search omits the generic hotel category and can report explicit unavailability only from
+that property’s own dated card.
+For a named comparison, search identifies candidate official sites. The publisher’s domain and
+hotel metadata must match the name, city and page URL. Its visible booking link supplies the
+reservation property identifier. SynXis rate links must match the stay, occupancy and USD on
+the dated room card. A SiteMinder card must agree with the active dates, party and visible stay
+total. The reply labels the price basis and source-stated tax and fee terms and omits restricted
+rates. If a direct rate or comparable terms cannot be verified, the reply says so.
 
-Airbnb’s rendered ListItem microdata identifies the listing. Its visible card supplies
-the property type, location and stay total. A dated room link confirms the party. Alaska’s
-loaded calendar grid supplies a labelled day and price per cell. Its month-navigation links
-repeat the route, date and party. The minimum is returned only for a fully priced interval.
+Airbnb’s rendered ListItem microdata identifies the listing. Its visible card supplies the property
+type, location and stay total. A dated room link confirms the party. Alaska’s loaded calendar grid
+supplies a labelled day and price per cell. Its month-navigation links repeat the route, date and
+party. When Alaska lacks a requested day, the reader also checks Ryanair’s public one-way calendar
+for the exact airport pair and month. An available Ryanair day must repeat the departure date,
+identify USD, agree with its decimal price fields and belong to a calendar whose repeated minimum
+and maximum agree with its day records. Each requested month gets its own carrier search.
+For a seven-day interval, KAYAK’s completed public flexible-date grid can add fares across airlines.
+The active search must confirm both endpoints, the central date, the three-day window on either side
+and one adult. Each visible price must belong to the cell that names its full date and points to
+the matching day header. An unfinished grid supplies no fares. The reply gives each observed daily low for up to 31 consecutive days. It
+reports the minimum and all ties when every requested day has a quote. The winning price is scoped
+to the sources that supplied completed day prices.
 
 For Eurostar between London and Paris, the public reader observes the page’s own completed
 journey response. Each direct leg must contain one adult product whose price agrees with the
@@ -2891,12 +2929,12 @@ those buttons. This read sends no additional request.
 
 Travel projections are bounded fields in existing Document metadata. Only the ordinary public
 rendered reader creates them. The raw document and health schemas stay unchanged.
-[Usage](USAGE.md#travel-availability) · [Public panel](evals/availability-2026-11-23.md)
+[Usage](USAGE.md#travel-availability) · [November 23 panel](evals/availability-2026-11-23.md) · [Round 3 measurements](evals/availability-round3.md)
 
 ### CLI
 
 `hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | unlock | passes | browser | mcp |
-daemon start|stop|status | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
+daemon start|stop|status | setup | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and
 passes); `passes [--forget SITE | --forget-all]` lists or removes stored passes. Neither has
@@ -3111,9 +3149,9 @@ by its session and runs in a separate process so it survives the runner being ki
   searches. `hearth doctor` checks Chrome, the daemon, the cache, a fresh daemon scrape of
   `https://example.com` (tier, status, milliseconds), PDF OCR (a sample line recognised in a
   fresh process; informational, it never changes the exit code), HTTP first (off, or how many
-  recorded hosts are read over plain HTTP; informational), and every search engine with
-  a canary query. It exits non-zero when the scrape is not `ok` or general search has fewer than
-  two working engines.
+  recorded hosts are read over plain HTTP; informational), and one ordinary search query.
+  `--verbose` adds the policy, routing and engine details and checks each engine individually.
+  `--quick` lists configured engines without a query.
 
 ## 10. Search
 
@@ -3176,7 +3214,7 @@ by its session and runs in a separate process so it survives the runner being ki
   default general engines) and got an answer from at least two. Any other search (other
   categories, the CJK engines, an `engines=` list) keeps the formula's order, as does a
   query with no word the tokenizer can match (another script) and a hearth whose model
-  file is missing. `hearth doctor` says which order default searches get, so a changed
+  file is missing. `hearth doctor --verbose` says which order default searches get, so a changed
   engine list does not switch the model off silently. The model sees the query as the
   engines did, with the `site:` prefix the `site` option adds, and the lists are fused
   in the model's engine order, both as in training.
@@ -4234,9 +4272,14 @@ The wheel contains both Compose inputs. The CLI copies them to `$HEARTH_HOME/sea
 a private secret once, and uses a Compose project derived from that directory. The digest
 of the engine settings is a service label: Compose recreates the container when its
 bind-mounted settings change, including on a retry after an interrupted upgrade.
-Setup checks Chrome before provisioning search, waits for container health and runs doctor.
-Without Docker or Compose it checks the reader and reports the missing local search service.
-Agent registration is a command printed for the person to run. Debian 13 arm64 and
+Setup selects an unused loopback port when a fresh home cannot use 8081, waits for
+container health, and tests one reader URL and ordinary search query. A configured
+SearXNG instance can serve search without local Docker. Without a backend, setup reports
+the repair for optional search. `hearth doctor` shows the failing checks and next action.
+`hearth doctor --verbose` includes system details and probes engines individually.
+Interactive setup shows each detected client's Hearth entry and target path before
+asking to write it. Existing Hearth entries and unrelated values are retained.
+Debian 13 arm64 and
 emulated amd64 passed reader-only setup with sandboxed headless Chromium. Scanned-PDF
 OCR, hidden windows and interactive unlock require macOS. The live comparison and Linux
 fixture failures are recorded in the [platform measurements](evals/linux-2026-11-20.md).
@@ -4245,11 +4288,9 @@ against the installed Python files before a client reuses it.
 
 #### Development checkout
 
-`scripts/setup-mac.sh` checks uv, Docker and Chrome, installs the locked Python 3.12
-environment, creates a private ignored `.env` secret when absent, and starts a
-checkout-specific SearXNG Compose project. It waits for health before doctor. Existing
-secrets and configuration are preserved; an alternate port is persisted for a new
-configuration, while an existing endpoint mismatch is reported for deliberate correction.
+`scripts/setup-mac.sh` verifies macOS and uv, installs the locked environment and
+invokes the same setup command as the wheel. Set a separate `HEARTH_HOME` if the
+checkout should have its own search service and runtime state.
 Chrome discovery checks system and user Applications and Playwright's installed browser.
 `browser.chrome_app` can select an explicit bundle or executable; invalid overrides fail.
 Doctor and launch use the same discovery. Optional provider/proxy credentials belong to

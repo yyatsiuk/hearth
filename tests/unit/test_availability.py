@@ -76,9 +76,13 @@ def test_room_dates_guests_current_amount_and_eligibility(
     assert ("- 299 ·" in out) == ok
     assert ("99.67/night" in out) == ok
     if ok:
-        assert "taxes/fees unspecified" in out
+        assert "taxes/fees not stated" in out
         with_tax = body.replace(
             "\n[See availability]", "\nIncludes taxes and fees\n[See availability]"
+        )
+        tax_only = with_tax.replace("Includes taxes and fees", "Taxes included")
+        assert "taxes included · fees not stated" in render_lookup(
+            trip, doc.model_copy(update={"markdown": tax_only})
         )
         assert "includes taxes and fees" in render_lookup(
             trip, doc.model_copy(update={"markdown": with_tax})
@@ -105,7 +109,7 @@ def test_room_dates_guests_current_amount_and_eligibility(
     )
 
 
-async def test_agent_lookup_reads_one_fresh_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_empty_primary_tries_two_fresh_public_urls(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[ScrapeRequest] = []
 
     async def scrape(request: ScrapeRequest) -> Document:
@@ -118,7 +122,7 @@ async def test_agent_lookup_reads_one_fresh_public_url(monkeypatch: pytest.Monke
         {"kind": "flight", "origin": "SFO", "destination": "JFK", "start": "2027-02-09"},
     )
     assert isinstance(result, CallToolResult)
-    assert len(seen) == 1
+    assert len(seen) == 2
     req = seen[0]
     assert req.browser == "public" and req.options.fresh and req.options.fallback is False
     assert Path(req.cwd).is_absolute()

@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
-from hearth.availability.offers import Offer, average
+from hearth.availability.offers import Offer, average, stated_taxes
 from hearth.availability.query import Lookup
 from hearth.availability.room_state import CardPlace, CardQuote, RoomFact, RoomState, place_key
 from hearth.models import Document
@@ -145,11 +145,10 @@ def _rate(
     cancel = bool(re.search(r"(?im)^- (?:\*\*)?free cancellation\b", terms))
     meal = "Breakfast included" in terms or bool(fact and fact.meal == "Breakfast included")
     tax_line = re.search(
-        r"(?im)^(?:includes taxes and fees|excludes taxes and fees|"
-        rf"\+ [$]{_AMOUNT} taxes and (?:fees|charges))$",
+        rf"(?im)^\+ [$]{_AMOUNT} taxes and (?:fees|charges)$",
         after,
     )
-    tax = tax_line[0].lower() if tax_line else "taxes/fees unspecified"
+    tax = tax_line[0].lower() if tax_line else stated_taxes(after.splitlines())
     stated = re.search(
         r"(?im)^- (?:\*\*)?(free cancellation(?: (?:until|before) [^\n*]{1,65})?)", terms
     )
@@ -164,11 +163,12 @@ def _rate(
         nonrefundable="non-refundable" in terms.casefold(),
         missing_filters="Missing filters:" in before,
         sponsored=heading.endswith(" Ad"),
+        tax=tax,
     )
     card_place = CardPlace(
         name=name, location=location, distance=distance, score=score, count=count
     )
-    return _offer(trip, nights, card_place, quote, fact, policy=policy, tax=tax)
+    return _offer(trip, nights, card_place, quote, fact, policy=policy)
 
 
 def _offer(
@@ -179,7 +179,6 @@ def _offer(
     fact: RoomFact | None,
     *,
     policy: str = "",
-    tax: str = "taxes/fees unspecified",
 ) -> Offer | None:
     if fact and (
         fact.name != place.name
@@ -193,6 +192,7 @@ def _offer(
         return None
     base = fact.total if fact else quote.amount
     total = base
+    tax = quote.tax
     if fact and fact.charges:
         charges = fact.charges
         if charges.excluded:
@@ -202,10 +202,15 @@ def _offer(
                 tax += f" ({charges.included} already included)"
         elif charges.included:
             tax = f"{charges.included} charges included"
+        if charges.included or charges.excluded:
+            if quote.tax != "taxes/fees not stated" and not quote.tax.startswith("+"):
+                tax += f" · quote {quote.tax}"
+            else:
+                tax += " · tax breakdown not stated"
     elif added := re.fullmatch(rf"\+ \$({_AMOUNT}) taxes and (?:fees|charges)", tax):
         extra = Decimal(added[1].replace(",", ""))
         total += extra
-        tax = f"{base} quote + {extra} charges"
+        tax = f"{base} quote + {extra} taxes/fees"
     meal = quote.meal or bool(fact and fact.meal == "Breakfast included")
     if (
         (trip.max_price and total > trip.max_price * nights)

@@ -252,7 +252,7 @@ all tools the server costs about 5,700 input tokens a turn, with the small set a
 set lost no answer and read about 6,100 fewer input tokens a question (16,843 against
 10,751; [DESIGN.md](DESIGN.md) section 8, Tool sets). Use the small set for an
 agent that only answers questions. Crawling, maps, outlines, availability lookups and the docs library need `all`.
-The CLI also provides `hearth availability`. Each source uses a fresh public scrape with paid fallback off. One-way `--compare` reads KAYAK and Google Flights. Calendar mode reads one Alaska Airlines monthly grid. London–Paris train lookups use the public Eurostar search. Airport car lookups use KAYAK’s completed vehicle totals. KAYAK flight and car lookups have a 70-second scrape deadline. Other availability sources have 40 seconds. Sort order and filters are per request. Host policy and pacing apply.
+The CLI also provides `hearth availability`. Each source uses a fresh public scrape with paid fallback off. Flight lookups try Google Flights if KAYAK cannot supply a matching fare. `--compare` requests both. A source that times out, rate-limits or still shows an unfinished search cools down for ten minutes in the running daemon. Calendar mode reads Alaska Airlines and tries Ryanair for an incomplete calendar month. A seven-day lookup also checks KAYAK’s flexible grid. A named hotel comparison also searches for the property’s official site and follows its public booking link when the reservation engine is supported. London–Paris train lookups use the public Eurostar search. Airport car lookups use KAYAK’s completed vehicle totals. KAYAK flights, flexible weeks and car lookups have a 70-second scrape deadline. Ryanair’s calendar has 20 seconds. Other availability sources have 40 seconds. Sort order and filters are per request. Host policy and pacing apply.
 
 To choose per agent configuration instead of per home, pass `hearth mcp --tools small` (or
 `--tools all`) as the server's arguments, or set `HEARTH_MCP__TOOLS=small` in its
@@ -493,14 +493,23 @@ and end if the daemon stops.
 ## Search
 
 `hearth setup` copies the packaged `compose.yaml` and `searxng/settings.yml` into
-`$HEARTH_HOME/search/` (by default `~/.hearth/search/`). Setup owns these two copies and
-refreshes them from the installed version. Its private `.env` stores the service secret and
-`HEARTH_SEARXNG_PORT`, initially 8081 unless selected in the environment. Only loopback
-is published. Setup creates a new `config.toml` for an alternate port and preserves existing
-configurations. Use `hearth setup --dry-run` to see the project name and paths.
-The development script uses the checkout’s files instead.
+`$HEARTH_HOME/search/` (by default `~/.hearth/search/`). Setup refreshes these copies
+from the installed version. Its private `.env` stores the service secret and port.
+On a fresh setup, Hearth picks a free loopback port if 8081 is occupied. Set
+`HEARTH_SEARXNG_PORT` before the first setup to choose it yourself. To change an
+existing managed port, set `HEARTH_SEARXNG_PORT` in `search/.env` and
+`search.searxng_url` in `config.toml` to match, then run `hearth setup`.
+Use `hearth setup --dry-run` to see the planned paths and Compose project name.
 
-Search goes to this local SearXNG container. Every response lists the engines asked and the reasons any
+To search without Docker on the Hearth machine, set `[search] searxng_url` to a
+reachable SearXNG instance you manage, with JSON search enabled. For a first setup,
+`HEARTH_SEARCH__SEARXNG_URL` can also select that endpoint. This uses the same
+Hearth client, engine routing and ranking. The server controls which engines are
+available. The wheel supplies the Docker service for a local installation.
+`hearth doctor --verbose` tests engines individually. `hearth doctor --quick` skips
+querying them.
+
+Every response lists the engines asked and the reasons any
 failed; a search with at least half its engines failing carries a visible warning. Results
 are canonicalised, deduplicated and sorted by score. `site` restrictions are enforced by
 hearth as well as passed to the engines, because some engines ignore them. Queries use the
@@ -685,8 +694,9 @@ mode 0600. `hearth stats --days 7` summarises them.
 `hearth scrape URL --browser connected` uses an explicitly connected Chrome profile.
 In per-site mode, MCP additionally requires `[connected_browser] allow_mcp = true`.
 
-Set `[connected_any_site] enabled = true` and run `hearth browser install` to give
-agents on this machine access to any unprotected HTTP(S) page as you while Chrome runs.
+`hearth browser access on` sets `[connected_any_site] enabled = true` and stages
+the Chrome extension. After you load it, agents on this machine can access
+unprotected HTTP(S) pages as you while Chrome runs.
 This single option enables startup, keepalive and MCP, subject to an explicit
 `allow_mcp = false`. Automatic sign-in and subscription-preview reads stay on the
 requested page. The public reader reports an excerpt with the `possible_paywall` warning.

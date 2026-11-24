@@ -104,7 +104,9 @@ async def test_connection_failure_is_a_value() -> None:
     try:
         result = await client.search("q", SearchOptions(engines="a"))
         assert not result.results
-        assert "docker compose up -d" in " ".join(result.warnings)
+        warning = " ".join(result.warnings)
+        assert "start Docker Desktop or Docker Engine and run hearth setup" in warning
+        assert "SearXNG, start that server" in warning
     finally:
         await client.close()
 
