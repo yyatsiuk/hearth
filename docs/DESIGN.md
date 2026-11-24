@@ -555,6 +555,12 @@ hung parse and the native library never shares a thread:
   the parent heading in its own Markdown column. Ambiguous layouts keep their text.
   Smaller type displaced from its baseline retains its superscript or subscript in prose
   and cells.
+- In open financial statements, printed dates and period labels locate the columns even
+  when the row-label column is unnamed. Centered or right-aligned period groups qualify
+  their children as `parent / child`. Recurring amount positions must agree with the dates
+  and each figure must fit one column. Keep printed accounting marks, blank cells and
+  section rows, with the caption and units immediately before the table. Ambiguous periods
+  or amount positions leave the region to the ordinary PDF reader.
 - A password-protected file is `unsupported` (`pdf_encrypted`), as are files with no text
   in the pages read, from the text layer or from OCR (`pdf_no_text_layer`; the evidence says
   whether OCR was unavailable, and why, or found nothing). Bytes that are not a PDF, or a file cut off

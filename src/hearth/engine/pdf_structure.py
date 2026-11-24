@@ -30,6 +30,8 @@ class Line(_Value):
     spans: tuple[Span, ...]
     numeric_fields: tuple[tuple[float, float, str], ...] = ()  # Positioned parts of a tight row.
 
+    figure_words: tuple[tuple[float, float, str], ...] = ()
+
     @property
     def text(self) -> str:
         return "".join(span.text for span in self.spans).strip()
