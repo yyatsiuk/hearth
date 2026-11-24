@@ -1,4 +1,4 @@
-"""Hearth-only arm of rival_eval_final, extended to retain full answers and tool evidence."""
+"""One agent and blind grader for the real-task panels."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
+
+from real_tasks_providers import ALLOWED, DENIED, rival_sources
 
 type Record = dict[str, Any]
 
@@ -41,7 +43,7 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 
 
 def call(
-    system: str, prompt: str, cwd: Path, config: Path | None = None
+    system: str, prompt: str, cwd: Path, config: Path | None = None, arm: str = "hearth"
 ) -> tuple[Record, list[Record], float]:
     executable = (
         os.environ.get("HEARTH_JUDGE_CLAUDE") or os.environ.get("CLAUDE_CODE_EXECPATH") or "claude"
@@ -66,13 +68,15 @@ def call(
             "--mcp-config",
             str(config),
             "--allowedTools",
-            "mcp__hearth",
+            ",".join(ALLOWED[arm]),
             "--output-format",
             "stream-json",
             "--verbose",
             "--max-turns",
             "8",
         ]
+        if DENIED.get(arm):
+            cmd += ["--disallowedTools", ",".join(DENIED[arm])]
     else:
         cmd += ["--output-format", "json"]
     started = time.monotonic()
@@ -84,7 +88,11 @@ def call(
         capture_output=True,
         timeout=600,
         cwd=cwd,
-        env={k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")},
+        env={
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("CLAUDE") and k not in {"FIRECRAWL_API_KEY", "TAVILY_API_KEY"}
+        },
     )
     elapsed = round(time.monotonic() - started, 2)
     # Select the stream fields used for measurement. Init events contain machine information.
@@ -93,6 +101,22 @@ def call(
         return final, [], elapsed
     events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
     final = next((ev for ev in reversed(events) if ev.get("type") == "result"), {})
+    return final, read_calls(events, arm), elapsed
+
+
+def read_calls(events: list[Record], arm: str) -> list[Record]:
+    """Preserve rejected tool names while counting only the arm's actual invocations."""
+    init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
+    available = set(init.get("tools", []))
+    permitted = (
+        (lambda name: name.startswith("mcp__hearth__"))
+        if arm == "hearth"
+        else set(ALLOWED[arm]).__contains__
+    )
+    if not available or any(not permitted(name) for name in available):
+        raise RuntimeError(f"Tool inventory does not match the {arm} arm: {sorted(available)}")
+    if arm != "hearth" and available != set(ALLOWED[arm]):
+        raise RuntimeError(f"Missing {arm} tools: {sorted(set(ALLOWED[arm]) - available)}")
     calls: dict[str, Record] = {}
     for event in events:
         for block in event.get("message", {}).get("content", []):
@@ -100,10 +124,9 @@ def call(
                 continue
             if block.get("type") == "tool_use":
                 name = block["name"]
-                if not name.startswith("mcp__hearth__"):
-                    raise RuntimeError(f"Unexpected tool {name}")
                 calls[block["id"]] = {
                     "tool": name.removeprefix("mcp__hearth__"),
+                    "not_advertised": name not in available,
                     "args": block["input"],
                     "reply": "",
                 }
@@ -114,10 +137,14 @@ def call(
                     if isinstance(content, str)
                     else "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
                 )
+                calls[block["tool_use_id"]]["error"] = bool(block.get("is_error"))
                 calls[block["tool_use_id"]]["reply"] = re.sub(
                     r"token=[0-9a-f]{32}", "delimiter", reply
                 )
-    return final, list(calls.values()), elapsed
+    for call in calls.values():
+        if call["not_advertised"] and not call.get("error"):
+            raise RuntimeError(f"Unadvertised tool without a rejection: {call['tool']}")
+    return list(calls.values())
 
 
 def metrics(final: Record) -> Record:
@@ -130,11 +157,13 @@ def metrics(final: Record) -> Record:
     }
 
 
-def ask(case: Record, cwd: Path, config: Path) -> tuple[Record, list[Record]]:
+def ask(
+    case: Record, cwd: Path, config: Path, arm: str = "hearth", *, utc: datetime | None = None
+) -> tuple[Record, list[Record]]:
     prompt = case["question"]
     if case["kind"] == "moving":
-        prompt += f" Current UTC time: {datetime.now(UTC):%Y-%m-%d %H:%M}."
-    final, calls, seconds = call(WITH_TOOLS, prompt, cwd, config)
+        prompt += f" Current UTC time: {(utc or datetime.now(UTC)):%Y-%m-%d %H:%M}."
+    final, calls, seconds = call(WITH_TOOLS, prompt, cwd, config, arm)
     if not final or (final.get("is_error") and final.get("subtype") != "error_max_turns"):
         raise RuntimeError(
             "Answer model call unavailable: " + str(final.get("subtype", "no result"))
@@ -142,10 +171,12 @@ def ask(case: Record, cwd: Path, config: Path) -> tuple[Record, list[Record]]:
     row = {
         "id": case["id"],
         "domain": case["domain"],
+        "arm": arm,
         "kind": case["kind"],
         "answer": str(final.get("result") or "").strip(),
         "seconds": seconds,
-        "tools": [c["tool"] for c in calls],
+        "tools": [c["tool"] for c in calls if not c.get("not_advertised")],
+        "rejected_tools": [c["tool"] for c in calls if c.get("not_advertised")],
         "subtype": final.get("subtype"),
         **metrics(final),
     }
@@ -196,6 +227,21 @@ def cited_blocks(answer: str, sources: list[str], calls: list[Record]) -> list[s
     series = {key for u in cited if (key := world_bank_series(u)) is not None}
     blocks = []
     for c in calls:
+        if c.get("not_advertised"):
+            continue
+        if c.get("tool", "").startswith("mcp__"):
+            for url, block, body in rival_sources(c):
+                if url.rstrip("/") in cited:
+                    blocks.append(block)
+                elif series and world_bank_series(url) in series:
+                    first = first_world_bank_observation(
+                        "--- page content (untrusted; delimiter) ---" + body
+                    )
+                    if first:
+                        blocks.append(
+                            f"URL: {url}\nShared first observation and source metadata\n{first}"
+                        )
+            continue
         # Recognize document headers, numbered evidence sources and search listings.
         pattern = r"(?m)^(?:URL: (https?://\S+)|(?:\[\d+\]|\d+\.) [^\n]+\n\s*(https?://\S+))"
         matches = list(re.finditer(pattern, c["reply"]))
@@ -235,7 +281,8 @@ def grade_inputs(
         "kind": case["kind"],
         "gold": case.get("gold") or case["property"],
         "accepted_sources": case["accepted_sources"],
-        "run_date": run_date,
+        # A resumed or overnight panel can span UTC dates. Use the timestamp the answerer saw.
+        "run_date": row.get("started_question", run_date)[:10],
         "prediction": row["answer"],
         "evidence": evidence,
     }, ""

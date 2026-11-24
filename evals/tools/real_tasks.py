@@ -1,4 +1,4 @@
-"""Run the fixed real-task questions through the comparison harness's Hearth-only arm."""
+"""Run the fixed real-task questions through interleaved web-tool arms."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 from statistics import mean
 
 from real_tasks_agent import MODEL, Record, ask, grade, grade_inputs
+from real_tasks_providers import ALLOWED, rival_config, tavily_meter
 
 HERE = Path(__file__).resolve().parents[1] / "real-tasks"
 HARD = HERE.with_name("hard-tasks")
@@ -76,7 +78,7 @@ def score_table(rows: list[Record]) -> None:
     group_key = "cause" if hard else "domain"
     output_header = " Output tokens/Q |" if hard else ""
     print(
-        f"| {group_key.title()} | Correct | Hearth calls/Q | Input tokens/Q |{output_header} Seconds/Q |"
+        f"| {group_key.title()} | Correct | Tool calls/Q | Input tokens/Q |{output_header} Seconds/Q |"
     )
     print("|---|" + "---:|" * (5 if hard else 4))
     for label in [*sorted({r[group_key] for r in rows}), "All"]:
@@ -96,7 +98,7 @@ def summary(run: Record, before: Record | None = None) -> None:
         grades = run["grader_calls"]
         print(
             f"\n{len(rows)} answering agents, {sum(r['turns'] for r in rows)} answer turns, "
-            f"{sum(len(r['tools']) for r in rows)} Hearth calls, {len(grades)} grader calls"
+            f"{sum(len(r['tools']) for r in rows)} tool calls, {len(grades)} grader calls"
         )
         for name, records in (("Answerers", rows), ("Grader", grades)):
             print(
@@ -134,6 +136,8 @@ def setup_server(checkout: Path, out: Path) -> tuple[Path, dict[str, str], str]:
         "HEARTH_HOME": str(out / "home"),
         "PYTHONPATH": str(checkout / "src"),
         "HEARTH_FALLBACK": '{"firecrawl":{"enabled":false,"monthly_credit_cap":0,"credentials":"env:HEARTH_EVAL_UNUSED_CREDENTIAL"}}',
+        "HEARTH_CONNECTED_STARTUP": '{"enabled":false}',
+        "HEARTH_CONNECTED_KEEPALIVE": '{"enabled":false}',
         "HEARTH_CONNECTED_ANY_SITE": '{"enabled":false}',
         "HEARTH_CONNECTED_BROWSER": '{"allow_mcp":false}',
         "HEARTH_CONNECTED_CHECK_FALLBACK": '{"origins":[]}',
@@ -145,7 +149,8 @@ from hearth.config import Settings
 settings = Settings()
 assert not settings.fallback.firecrawl.enabled
 assert settings.fallback.firecrawl.monthly_credit_cap == 0
-assert not settings.connected_mcp
+assert not settings.connected_mcp and not settings.connected_startup.enabled
+assert not settings.connected_any_site.enabled and not settings.connected_keepalive.enabled
 print(Path(hearth.__file__).resolve())
 """
     target = subprocess.check_output(
@@ -223,7 +228,43 @@ def grade_rows(
     return [{**row, **verdicts[row["id"]]} for row in rows], calls
 
 
-def run(args: argparse.Namespace) -> Record:
+def resume_prefix(
+    source: Path, dirs: dict[str, Path], active: list[Record], manifest: Record
+) -> dict[str, list[Record]]:
+    """Keep only groups with one saved answer and trace per arm. Preserve the original files."""
+    old = json.loads((source / "manifest.json").read_text())
+    if any(old[k] != v for k, v in manifest.items() if k != "started"):
+        raise ValueError("Resume source has a different panel, revision, protocol or arm order")
+    prior = {a: source / a if len(dirs) > 1 else source for a in dirs}
+    logs = {
+        a: read_rows(p / "answers.jsonl") if (p / "answers.jsonl").exists() else []
+        for a, p in prior.items()
+    }
+    n = min(len(log) for log in logs.values())
+    result = {}
+    for arm, log in logs.items():
+        if len(log) > len(active):
+            raise ValueError("Unexpected extra checkpoint rows")
+        for row, case in zip(log, active[: len(log)], strict=True):
+            if (
+                row["arm"] != arm
+                or row["id"] != case["id"]
+                or row["question_hash"] != digest(json.dumps(case, sort_keys=True).encode())
+            ):
+                raise ValueError("Checkpoint contains an unpaired question")
+        result[arm] = log[:n]
+        for row in result[arm]:
+            filename = Path("traces") / (row["id"] + ".json")
+            shutil.copyfile(prior[arm] / filename, dirs[arm] / filename)
+        (dirs[arm] / "answers.jsonl").write_text("".join(json.dumps(r) + "\n" for r in result[arm]))
+    for group in zip(*result.values(), strict=True):
+        if len({r["started_question"] for r in group}) != 1:
+            raise ValueError("Arms did not share a question timestamp")
+    print(f"Recovered {n} complete groups from {source}", flush=True)
+    return result
+
+
+def run(args: argparse.Namespace) -> list[Record]:
     checkout, out = args.checkout.resolve(), args.out.resolve()
     hearth = checkout / ".venv/bin/hearth"
     git = ["git", "-C", str(checkout)]
@@ -237,54 +278,111 @@ def run(args: argparse.Namespace) -> Record:
     active = panel(now.date(), args.noise, hard=args.hard)
     # Fresh directory per invocation isolates the daemon, profile, answerer and cache.
     out.mkdir(parents=True, exist_ok=False, mode=0o700)
-    home, neutral, traces = out / "home", out / "agent-cwd", out / "traces"
-    for p in (home, neutral, traces):
-        p.mkdir(mode=0o700)
-    config, server_env, target = setup_server(checkout, out)
-    print(f"{revision} {len(active)} questions · {MODEL} · {target}", flush=True)
-    rows = []
+    arms: list[str] = args.arms
+    dirs = {a: out / a if len(arms) > 1 else out for a in arms}
+    configs = {}
+    server_env: dict[str, str] = {}
+    key_file = args.tavily_key_file.expanduser().resolve()
+    for arm, directory in dirs.items():
+        directory.mkdir(exist_ok=True, mode=0o700)
+        for name in ("agent-cwd", "traces"):
+            (directory / name).mkdir(mode=0o700)
+        if arm == "hearth":
+            (directory / "home").mkdir(mode=0o700)
+            configs[arm], server_env, target = setup_server(checkout, directory)
+            print(f"Hearth from {target}", flush=True)
+        else:
+            configs[arm] = rival_config(arm, key_file, directory)
+    print(f"{revision} · {len(active)} questions · {MODEL} · {arms}", flush=True)
+    manifest = {
+        "revision": revision,
+        "panel_sha256": panel_hash,
+        "protocol": 3,
+        "model": MODEL,
+        "arms": arms,
+        "repeat": args.noise,
+        "started": now.isoformat(),
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    by_arm: dict[str, list[Record]] = {a: [] for a in arms}
+    if args.resume_from:
+        by_arm = resume_prefix(args.resume_from, dirs, active, manifest)
+    offset = len(by_arm[arms[0]])
+    billing: list[Record] = []
     started = time.monotonic()
+    if "tavily" in arms:
+        if args.resume_from:
+            prior = args.resume_from / "tavily" if len(arms) > 1 else args.resume_from
+            billing.append(json.loads((prior / "billing.json").read_text())[0])
+        else:
+            billing.append(tavily_meter(key_file))
+        (dirs["tavily"] / "billing.json").write_text(json.dumps(billing, indent=2))
     try:
-        for case in active:
-            row, trace = ask(case, neutral, config)
-            if args.hard:
-                row["cause"] = case["cause"]
-            row["question_hash"] = digest(json.dumps(case, sort_keys=True).encode())
-            rows.append(row)
-            (traces / f"{case['id']}.json").write_text(json.dumps(trace))
-            with (out / "answers.jsonl").open("a") as f:
-                f.write(json.dumps(row) + "\n")
-            print(case["id"], row["subtype"], len(trace), row["seconds"], flush=True)
-            time.sleep(4)
+        for i, case in enumerate(active[offset:], offset):
+            utc = datetime.now(UTC)
+            # Rotate the first provider, including a different starting arm on the repeat.
+            k = (i + int(args.noise)) % len(arms)
+            for arm in arms[k:] + arms[:k]:
+                directory = dirs[arm]
+                row, trace = ask(case, directory / "agent-cwd", configs[arm], arm, utc=utc)
+                row.update(
+                    started_question=utc.isoformat(),
+                    question_hash=digest(json.dumps(case, sort_keys=True).encode()),
+                )
+                if args.hard:
+                    row["cause"] = case["cause"]
+                (directory / "traces" / f"{case['id']}.json").write_text(json.dumps(trace))
+                by_arm[arm].append(row)
+                with (directory / "answers.jsonl").open("a") as f:
+                    f.write(json.dumps(row) + "\n")
+                print(
+                    case["id"], arm, row["subtype"], len(row["tools"]), row["seconds"], flush=True
+                )
+                time.sleep(4 if arm == "hearth" else 1)
     finally:
-        subprocess.run(
-            [hearth, "daemon", "stop"],
-            env={**os.environ, **server_env},
-            cwd=neutral,
-            capture_output=True,
-            timeout=45,
-            check=True,
-        )
+        if "hearth" in arms:
+            subprocess.run(
+                [hearth, "daemon", "stop"],
+                env={**os.environ, **server_env},
+                cwd=dirs["hearth"] / "agent-cwd",
+                capture_output=True,
+                timeout=45,
+                check=True,
+            )
     if subprocess.check_output(
         [*git, "rev-parse", "HEAD"], text=True
     ).strip() != revision or subprocess.check_output(
         [*git, "status", "--porcelain", "--", "src", "uv.lock", "pyproject.toml"]
     ):
         raise ValueError("Target changed during the run")
-    rows, grader_calls = grade_rows(rows, active, out, now.date().isoformat())
-    result = {
-        "revision": revision,
-        "protocol": 3,
-        "model": MODEL,
-        "grader": MODEL,
-        "started": now.isoformat(),
-        "panel_sha256": panel_hash,
-        "elapsed_s": round(time.monotonic() - started, 2),
-        "grader_calls": grader_calls,
-        "rows": rows,
-    }
-    (out / "run.json").write_text(json.dumps(result, indent=2) + "\n")
-    return result
+    if "tavily" in arms:
+        billing.append(tavily_meter(key_file))
+        (dirs["tavily"] / "billing.json").write_text(json.dumps(billing, indent=2))
+    results: list[Record] = []
+    for arm, directory in dirs.items():
+        rows, grader_calls = grade_rows(by_arm[arm], active, directory, now.date().isoformat())
+        result: Record = {
+            "arm": arm,
+            "revision": revision,
+            "protocol": 3,
+            "model": MODEL,
+            "grader": MODEL,
+            "started": now.isoformat(),
+            "panel_sha256": panel_hash,
+            "grader_calls": grader_calls,
+            "rows": rows,
+            "resumed_groups": offset,
+        }
+        results.append(result)
+    elapsed = round(time.monotonic() - started, 2)
+    for result in results:
+        result["elapsed_s"] = elapsed
+        result["timing_basis"] = (
+            "Wall time of this invocation, shared by all arms, including pacing and grading."
+            + (f" Excludes the earlier collection of {offset} retained groups." if offset else "")
+        )
+        (dirs[result["arm"]] / "run.json").write_text(json.dumps(result, indent=2) + "\n")
+    return results
 
 
 def main() -> None:
@@ -296,13 +394,24 @@ def main() -> None:
         "--hard", action="store_true", help="Use the hard panel and its 20-question noise subset"
     )
     parser.add_argument("--noise", action="store_true")
+    parser.add_argument(
+        "--resume-from",
+        type=Path,
+        help="Recover completed question groups from an interrupted run into a fresh output directory",
+    )
+    parser.add_argument("--arms", nargs="+", choices=tuple(ALLOWED), default=["hearth"])
+    parser.add_argument(
+        "--tavily-key-file", type=Path, default=Path.home() / ".hearth/evals/answers/tavily.key"
+    )
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--show", type=Path, help="Print a stored run offline")
     parser.add_argument("--under-lock", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if len(set(args.arms)) != len(args.arms):
+        parser.error("Each arm must occur once")
     previous = json.loads(args.compare.read_text()) if args.compare else None
     if args.show:
-        result = json.loads(args.show.read_text())
+        results = [json.loads(args.show.read_text())]
     else:
         if not all((args.checkout, args.out, args.lock_runner)):
             parser.error("A live run needs --checkout, --out and --lock-runner")
@@ -318,8 +427,10 @@ def main() -> None:
                 "--under-lock",
             ]
             raise SystemExit(subprocess.call(cmd))
-        result = run(args)
-    summary(result, previous)
+        results = run(args)
+    for result in results:
+        print(result.get("arm", "hearth"))
+        summary(result, previous)
 
 
 if __name__ == "__main__":
