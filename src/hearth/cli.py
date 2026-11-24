@@ -194,7 +194,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     query: Annotated[
         str | None,
         typer.Option(
-            help="Find passages or JSON/XML fields. For large CSV/XLSX, give row values and "
+            help="Find passages or JSON/XML fields. For CSV/XLSX, give row values and "
             "the exact column name. Omit --offset."
         ),
     ] = None,

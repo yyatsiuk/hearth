@@ -56,3 +56,14 @@ async def test_caller_age_and_stored_file_expiry_limit_reuse(
         await reopened.pin(tmp_path / "opened", ScrapeOptions(max_age_s=max_age), time.time())
         is None
     )
+
+
+async def test_missing_cached_body_is_a_download_miss(tmp_path: Path) -> None:
+    url = "https://data.example/readings.csv"
+    store = TableStore(url, CacheSettings())
+    path = tmp_path / "source"
+    path.write_bytes(b"site,rate\nElm,27")
+    await store.publish(path, source(url))
+    (store.entry / "body").unlink()
+    assert await store.pin(tmp_path / "opened", ScrapeOptions(), time.time()) is None
+    assert not store.entry.exists()

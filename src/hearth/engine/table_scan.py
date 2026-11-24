@@ -38,6 +38,7 @@ class Selection:
     sample: list[Match] = field(default_factory=list)
     first_header: str = ""
     partial: bool = False
+    column_only: bool = False
 
     def scan(self, name: str, rows: Iterator[Sequence[object]]) -> None:
         header = next((row for row in rows if any(v not in (None, "") for v in row)), ())
@@ -47,13 +48,22 @@ class Selection:
             raise ValueError("Too many columns")
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
         columns = Columns.infer(header, first, self.query)
+        # A named column takes precedence over a row mentioning its name on another sheet.
+        if self.column_only and not columns.only_header:
+            return
+        if columns.only_header and not self.column_only:
+            self.column_only = True
+            self.best, self.matches = (0, 0, 0), 0
+            self.sample.clear()
         if not self.first_header or columns.selected:
             fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
             self.first_header = table([[header[i] for i in fields]])[: self.limit]
         for row in chain((first,), rows) if first else rows:
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
-            rank, labels = columns.match(row, self.query)
+            rank, labels = (
+                ((0, 0, 0), []) if columns.only_header else columns.match(row, self.query)
+            )
             if rank < self.best or (not any(rank) and not columns.only_header):
                 continue
             if rank > self.best:
@@ -126,27 +136,39 @@ def _discovery(names: tuple[str, ...], room: int) -> str:
     return message if labels and len(message) <= room else ""
 
 
-def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str:
-    selection = Selection(Query.parse(query), limit)
-    if is_zipfile(path):
-        from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
+def _scan_csv(path: Path, query: Query, limit: int, encoding: str) -> str:
+    selection = Selection(query, limit)
+    with path.open(encoding=encoding, newline="") as source:
+        sample = source.read(8192)
+        if "\x00" in sample or sample.lstrip().startswith("<"):
+            raise ValueError("Expected delimited text")
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
+        except csv.Error:
+            dialect = csv.excel
+        source.seek(0)
+        reader = csv.reader(source, dialect, strict=True)
+        selection.scan("", reader)
+    return selection.result()
 
-        for name, rows in sheets(path, selection.query, lambda: selection.best[0]):
-            selection.scan(name, iter(rows))
-            if selection.partial:
-                break
-    else:
-        with path.open(encoding=encoding, newline="") as source:
-            sample = source.read(8192)
-            if "\x00" in sample or sample.lstrip().startswith("<"):
-                raise ValueError("Expected delimited text")
-            try:
-                dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
-            except csv.Error:
-                dialect = csv.excel
-            source.seek(0)
-            reader = csv.reader(source, dialect, strict=True)
-            selection.scan("", reader)
+
+def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str:
+    parsed = Query.parse(query)
+    if not is_zipfile(path):
+        try:
+            return _scan_csv(path, parsed, limit, encoding)
+        except UnicodeDecodeError:
+            if encoding != "utf-8-sig":
+                raise
+            # Legacy spreadsheet exports can omit a charset. Restart so all rows use one codec.
+            return _scan_csv(path, parsed, limit, "cp1252")
+    from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
+
+    selection = Selection(parsed, limit)
+    for name, rows in sheets(path, parsed, lambda: selection.best[0]):
+        selection.scan(name, iter(rows))
+        if selection.partial:
+            break
     return selection.result()
 
 

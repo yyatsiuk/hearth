@@ -49,6 +49,25 @@ class Query:
         return cls(phrases, label, frozenset(re.findall(r"\d+", query)), " ".join(words))
 
 
+def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int], set[int]]:
+    # A zero-padded integer is a code. Earlier numeric fields give context, not row matches.
+    padded: set[int] = set()
+    for i, value in enumerate(first):
+        digits = str(value)
+        if not digits.isdecimal():
+            break
+        if len(digits) > 1 and digits.startswith("0"):
+            padded.add(i)
+    ids = ids.union(padded)
+    keys = set(ids).union(range(max(padded, default=-1)))
+    for i, cell in enumerate(first):
+        if i not in keys and not (isinstance(cell, str) and any(c.isalpha() for c in cell)):
+            break
+        keys.add(i)
+    keys.add(0)
+    return ids, keys
+
+
 @dataclass(frozen=True)
 class Columns:
     width: int
@@ -62,12 +81,7 @@ class Columns:
     def infer(cls, header: Sequence[object], first: Sequence[object], query: Query) -> "Columns":
         names = [" ".join(_words(str(v))) if v is not None else "" for v in header]
         ids = frozenset(i for i, k in enumerate(names) if _KEY.search(k) or k.endswith("year"))
-        keys = set(ids)
-        for i, cell in enumerate(first[: len(header)]):
-            if i not in ids and not (isinstance(cell, str) and any(c.isalpha() for c in cell)):
-                break
-            keys.add(i)
-        keys.add(0)
+        ids, keys = _keys(first[: len(header)], ids)
         selected = [i for i, key in enumerate(names) if key and key in query.phrases]
         # Only an unambiguous alphanumeric code prefix can abbreviate a measure.
         for word in query.phrases:

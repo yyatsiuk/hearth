@@ -18,15 +18,15 @@ from hearth.engine.router import Engine
 from hearth.engine.table_read import fetch_table
 from hearth.engine.table_scan import scan
 from hearth.models import Document, ScrapeOptions
+from hearth.ports import Admission
 from hearth.read_focus import Focus, current_focus, focused
 from hearth.request_budget import RequestBudget
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
+from tests.unit.engine.test_office import _deck
 
 
-@pytest.mark.parametrize("extension", ["csv", "xlsx"])
-async def test_lookup_beyond_inline_cap(extension: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 512)
+def _readings(extension: str) -> bytes:
     labels = ["place", "year", *[f"col_{i}" for i in range(36)], "weekly_rate"]
     rows = [
         labels,
@@ -35,21 +35,31 @@ async def test_lookup_beyond_inline_cap(extension: str, monkeypatch: pytest.Monk
         ["East Bay", 2012, *([3] * 36), 234.56],
     ]
     if extension == "csv":
-        body = "\n".join(",".join(map(str, row)) for row in rows).encode()
-    else:
-        workbook = Workbook()
-        for row in rows:
-            workbook.active.append(row)
-        stream = io.BytesIO()
-        workbook.save(stream)
-        body = stream.getvalue()
+        return "\n".join(",".join(map(str, row)) for row in rows).encode()
+    workbook = Workbook()
+    for row in rows:
+        workbook.active.append(row)
+    stream = io.BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize("extension", ["csv", "xlsx"])
+@pytest.mark.parametrize("small", [False, True])
+async def test_lookup_at_either_size(
+    extension: str, small: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not small:
+        monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 512)
+    body = _readings(extension)
     engine = Engine(Settings(), gate=SchemeGate())
     url = "https://data.example/export." + extension
     await engine.direct.close()
 
     def response(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == url
-        return httpx.Response(200, content=body)
+        mime = "text/csv" if extension == "csv" else "application/octet-stream"
+        return httpx.Response(200, content=body, headers={"Content-Type": mime})
 
     engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(response))
     try:
@@ -57,6 +67,10 @@ async def test_lookup_beyond_inline_cap(extension: str, monkeypatch: pytest.Monk
         async def scrape(body: ScrapeRequest) -> Document:
             return await engine.scrape(body.url, body.options)
 
+        if small:
+            # A cached full read has raw lines or a truncated worksheet, not a row lookup.
+            full = await engine.scrape(url, ScrapeOptions(fallback=False))
+            assert full.ok and "Other" in full.markdown
         installed_replies(monkeypatch, scrape=scrape)
         reply = await mcp_server.server.call_tool(
             "scrape",
@@ -250,7 +264,7 @@ async def test_oversized_full_save_with_query_names_the_option_to_drop(
         await engine.close()
 
 
-async def test_small_focused_file_uses_the_ordinary_reader() -> None:
+async def test_small_file_without_focus_uses_the_ordinary_reader() -> None:
     body = b"site,price\nBirch,12\n"
     url = "https://data.example/small.csv"
 
@@ -259,8 +273,110 @@ async def test_small_focused_file_uses_the_ordinary_reader() -> None:
         return httpx.Response(200, content=body, headers={"content-type": "text/csv"})
 
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(respond)) as client:
-        raw = await fetch_table(
-            client, url, Focus("Birch", 300), ScrapeOptions(), time.monotonic() + 5
-        )
+        raw = await fetch_table(client, url, None, ScrapeOptions(), time.monotonic() + 5)
     assert isinstance(raw, RawResource) and raw.body == body
-    assert not list((hearth_home() / "cache" / "tables").glob("*/body"))
+
+
+async def test_fresh_table_replaces_both_ordinary_and_focused_views() -> None:
+    url = "https://data.example/rates.csv"
+    value = 13
+    calls = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            200, text=f"site,rate\nElm,{value}\n", headers={"Content-Type": "text/csv"}
+        )
+
+    async with Engine(Settings(), gate=SchemeGate()) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+        with focused("Elm rate", 300):
+            first = await engine.scrape(url)
+            assert not first.cached and "| Elm | 13 |" in first.markdown
+        value = 27
+        assert "Elm,27" in (await engine.scrape(url, ScrapeOptions(fresh=True))).markdown
+        with focused("Elm rate", 300):
+            assert "| Elm | 27 |" in (await engine.scrape(url)).markdown
+            value = 48
+            assert "| Elm | 48 |" in (await engine.scrape(url, ScrapeOptions(fresh=True))).markdown
+        assert "Elm,48" in (await engine.scrape(url)).markdown
+    assert calls == 3
+
+
+async def test_new_table_download_supersedes_cached_not_found() -> None:
+    url = "https://data.example/later.csv"
+    status = 404
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status, text="site,rate\nElm,27\n", headers={"Content-Type": "text/csv"}
+        )
+
+    async with Engine(Settings(), gate=SchemeGate()) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+        assert (await engine.scrape(url)).status == "not_found"
+        status = 200
+        with focused("Elm rate", 300):
+            assert "| Elm | 27 |" in (await engine.scrape(url, ScrapeOptions(fresh=True))).markdown
+        assert "Elm,27" in (await engine.scrape(url)).markdown
+
+
+async def test_whole_and_focused_cache_hits_check_intermediate_redirects() -> None:
+    url = "https://data.example/older.csv"
+    hop = "https://example-forum.com/moved"
+    final = "https://data.example/current.csv"
+
+    class Gate(SchemeGate):
+        deny_hop = False
+
+        async def allows(self, url: str) -> Admission:
+            if self.deny_hop and url == hop:
+                return Admission(allowed=False, reason="redirect denied")
+            return await super().allows(url)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == final:
+            return httpx.Response(
+                200, text="site,rate\nElm,27\n", headers={"Content-Type": "text/csv"}
+            )
+        return httpx.Response(302, headers={"Location": {url: hop, hop: final}[str(request.url)]})
+
+    gate = Gate()
+    async with Engine(Settings(), gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+        assert (await engine.scrape(url)).ok
+        gate.deny_hop = True
+        for query in (None, "Elm rate"):
+            with focused(query, 300):
+                denied = await engine.scrape(url)
+                assert not denied.ok and "Elm" not in denied.markdown
+
+
+@pytest.mark.parametrize(
+    "mime",
+    [
+        "application/octet-stream",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+)
+async def test_non_workbook_at_a_table_url_keeps_its_reader_and_cache(mime: str) -> None:
+    url = "https://data.example/export.xlsx"
+    deck = _deck()
+    calls = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, content=deck, headers={"Content-Type": mime})
+
+    async with Engine(Settings(), gate=SchemeGate()) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+        for query in (None, None, "Quarterly plan"):
+            with focused(query, 300):
+                assert "## Slide 1: Quarterly plan" in (await engine.scrape(url)).markdown
+    assert calls == 1

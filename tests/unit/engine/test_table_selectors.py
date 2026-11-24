@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from openpyxl import Workbook
 
 from hearth.engine.table_scan import scan
 
@@ -83,3 +84,44 @@ def test_column_name_alone_shows_first_rows_without_scanning_the_file(tmp_path: 
     text = scan(path, "rate", 600)
     assert "first 12 shown" in text and "Add row values" in text
     assert "| S0 | 0 |" in text and "S499" not in text
+
+
+def test_unlabelled_legacy_csv_keeps_padded_keys_and_adjacent_place_names(tmp_path: Path) -> None:
+    path = tmp_path / "places.csv"
+    path.write_bytes(
+        "level,zone,area,district,territory,place,volume\n"
+        "001,4,03,000,Mesa,Mesa,81\n"
+        "002,4,03,017,Mesa,Peña District,42\n".encode("cp1252")
+    )
+    lookup = scan(path, "Peña District", 500)
+    assert "| 002 | 4 | 03 | 017 | Mesa | Peña District |" in lookup
+    assert "Columns: volume" in lookup
+    assert "| 002 | 4 | 03 | 017 | Mesa | Peña District | 42 |" in scan(
+        path, "03 017 Peña District volume", 500
+    )
+
+
+def test_column_only_query_with_a_name_also_found_in_data_shows_first_rows(tmp_path: Path) -> None:
+    path = tmp_path / "results.csv"
+    path.write_text("site,score\nOther,5\nScore,7\n")
+    assert "| Other | 5 |" in scan(path, "score", 500)
+
+
+def test_padded_code_keeps_preceding_context_out_of_numeric_matches(tmp_path: Path) -> None:
+    path = tmp_path / "branches.csv"
+    path.write_text("count,branch_code,site,total\n5,001,Hill,42\n17,002,Bay,84\n")
+    assert "0 matched" in scan(path, "17 total", 500)
+
+
+def test_workbook_column_takes_precedence_over_a_word_in_another_sheet(tmp_path: Path) -> None:
+    path = tmp_path / "scores.xlsx"
+    workbook = Workbook()
+    legend = workbook.active
+    legend.append(["section", "description"])
+    legend.append(["score", "how to read the chart"])
+    results = workbook.create_sheet("Results")
+    results.append(["name", "score"])
+    results.append(["Elm", 94])
+    workbook.save(path)
+    reply = scan(path, "score", 400)
+    assert "Results" in reply and "| Elm | 94 |" in reply and "chart" not in reply

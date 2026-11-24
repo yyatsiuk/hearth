@@ -20,6 +20,7 @@ from hearth.config import CacheSettings, hearth_home
 from hearth.egress.context import cache_partition
 from hearth.models import ScrapeOptions
 from hearth.policy import normalize_url
+from hearth.ports import Gatekeeper
 
 log = logging.getLogger(__name__)
 
@@ -29,8 +30,15 @@ class TableSource(BaseModel):
     final_url: str
     hops: tuple[str, ...]
     fetched_at: datetime
+    mime: str = ""  # Older manifests came only from files above the inline cap.
     encoding: str
-    kind: Literal["office", "text"]
+    kind: Literal["office", "text", "other_office"]
+
+    async def check_hops(self, gate: Gatekeeper) -> None:
+        for hop in self.hops:
+            admission = await gate.allows(hop)
+            if not admission.allowed:
+                raise PermissionError(admission.reason or "Cached source denied by policy")
 
 
 class _Entry(BaseModel):
@@ -65,22 +73,39 @@ class TableStore:
         async with _locked(self.root / (self.key[:2] + ".lock")):
             yield
 
+    def _manifest(self) -> _Entry | None:
+        try:
+            return _Entry.model_validate_json((self.entry / "meta").read_bytes())
+        except FileNotFoundError:
+            return None
+        except ValidationError as exc:
+            log.warning("Invalid table manifest (%s)", type(exc).__name__)
+            return None
+
+    async def since(self, fetched_at: datetime) -> TableSource | None:
+        """An older client can cache a new full document without refreshing the source file."""
+        async with _locked(self.root / "index.lock"):
+            entry = self._manifest()
+            if entry is None:
+                return None
+            if entry.source.fetched_at >= fetched_at and time.time() < entry.expires:
+                return entry.source
+            shutil.rmtree(self.entry)
+            return None
+
     async def pin(self, path: Path, options: ScrapeOptions, started: float) -> TableSource | None:
         async with _locked(self.root / "index.lock"):
             self._make_room(self.settings.max_bytes)
-            try:
-                manifest = (self.entry / "meta").read_bytes()
-                entry = _Entry.model_validate_json(manifest)
+            entry = self._manifest()
+            if entry is not None:
                 created = entry.source.fetched_at.timestamp()
                 now = time.time()
                 young = options.max_age_s is None or now - created < options.max_age_s
                 if now < entry.expires and (created >= started or (young and not options.fresh)):
-                    os.link(self.entry / "body", path)
-                    return entry.source
-            except FileNotFoundError:
-                pass  # A cache miss, including an interrupted publication.
-            except ValidationError as exc:
-                log.warning("Discarding invalid table manifest (%s)", type(exc).__name__)
+                    # An interrupted eviction can leave metadata after its body is gone.
+                    with suppress(FileNotFoundError):
+                        os.link(self.entry / "body", path)
+                        return entry.source
             with suppress(FileNotFoundError):
                 shutil.rmtree(self.entry)
             return None
