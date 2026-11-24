@@ -2435,9 +2435,9 @@ the product document already served to the ordinary reader.
 | Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
 
 Official readers take over the main view of a matching record. A missing API record,
-including HTTP 404/410, leaves the ordinary page eligible. Full-page reads, screenshots,
-specialized views and unrecognized filters keep their ordinary behavior. A 429 starts
-the shared endpoint cooldown. If the original page is on that same host, the reader
+including HTTP 404/410, leaves the ordinary page eligible. The Federal Register also uses
+its adapter for full-page reads. Screenshots, specialized views and unrecognized filters
+keep their ordinary behavior. A 429 starts the shared endpoint cooldown. If the original page is on that same host, the reader
 returns the refusal immediately. An anonymous SEC, NWS or Open Library authorization refusal identifies
 the optional file setting `[official_sources] contact`. Forecasts are cached for at most
 five minutes and active alerts for at most thirty seconds.
@@ -2446,6 +2446,23 @@ For periodic SEC filings, search reads the issuer directory and the issuer's rec
 submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
 label when the calendar alone leaves it uncertain (section 10, Primary records in search).
 All three reads use the same identified SEC adapter and host pacing.
+
+**Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
+references wherever the API supplies them. Its `body_html_url` points to the document's
+HTML fragment. The fragment provides standard headings, paragraphs and table cells, with
+numbered and linked footnotes. The source XML uses Federal Register-specific tags for
+headings, table grids and note references. The HTML can use hearth's Markdown emitter
+directly after removing presentation controls and joining codified section numbers to
+their titles. The record retains the official published PDF link.
+
+The second request uses the same publisher host, document number and publication date
+with the same admission, pacing, deadline and user agent as the first. The reader keeps a
+successful body with the record and caches the combined Markdown. A record with no body
+says that the full text was unavailable and remains eligible for a later read. An inline
+read with no query gives the text length and the first headings. An identifier lookup can
+answer from the record, and other queries select passages from the document with the record's
+citation in front. Section numbers and offsets address the combined Markdown, and
+`save_to` writes it in full.
 
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
 with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page

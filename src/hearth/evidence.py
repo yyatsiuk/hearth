@@ -211,6 +211,18 @@ class _Pack:
                 if len(shown) == 2:
                     break
 
+    def complete(self, ranked: Sequence[Offer]) -> None:
+        # The selector may credit a shared paragraph to another source. This source
+        # can still supply its own relevant listing without repeating a read passage.
+        for candidate in ranked:
+            view = self.views.get(candidate.source)
+            if candidate.snippet and view and view.also and not (view.pieces or view.snippet):
+                self.snippet(candidate.source, candidate.score)
+        # A source still has its record and PDF when the companion could not be read.
+        for i, item in enumerate(self.items):
+            if item.partial_record and i not in self.views:
+                self._put(i, View())
+
     def cited(self, attr: Target) -> list[Citation]:
         return [
             claim
@@ -320,12 +332,7 @@ def render(
             pack.follow_up(followups)
             pack.room = room
         choose(ranked, weights, pack.take, novelty=0.45)
-        # The selector may credit a shared paragraph to another source. This source
-        # can still supply its own relevant listing without repeating a read passage.
-        for c in ranked:
-            view = pack.views.get(c.source)
-            if c.snippet and view and view.also and not (view.pieces or view.snippet):
-                pack.snippet(c.source, c.score)
+        pack.complete(ranked)
         return pack
 
     pack = select_passages(room)

@@ -33,6 +33,8 @@ from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
+from hearth.engine.adapters.official_register import stale_cached_read
+from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
@@ -283,7 +285,11 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
-            and not await needs_source(cached, url, self.settings.cache, self.gate)
+            and not stale_cached_read(cached, options)
+            and (
+                SUMMARY_CHARS in cached.meta
+                or not await needs_source(cached, url, self.settings.cache, self.gate)
+            )
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
@@ -746,7 +752,7 @@ class Engine:
                 captured = await fetch_adapter(context, options)
                 if captured is None:
                     return None
-                document = await asyncio.to_thread(captured.parse, options)
+                document, captured = await captured.read(context, options)
                 return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
         except AdapterEndpointError as exc:
             failed_document = await asyncio.to_thread(

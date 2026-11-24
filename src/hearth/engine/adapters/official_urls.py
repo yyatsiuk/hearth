@@ -16,6 +16,7 @@ CPSC = "https://www.saferproducts.gov/RestWebServices/Recall?"
 NHTSA = "https://api.nhtsa.gov/recalls/recallsByVehicle?"
 SEC = "https://data.sec.gov/"
 NWS = "https://api.weather.gov"
+REGISTER = "https://www.federalregister.gov"
 
 
 def _weather(path: str, q: dict[str, str]) -> Record | None:
@@ -342,9 +343,7 @@ def _register(host: str, path: str, q: dict[str, str], url: str) -> Record | Non
             m := re.fullmatch(r"/documents/(\d{4})/(\d\d)/(\d\d)/(\d{4}-\d{4,6})(?:/[\w-]+)?", path)
         )
     ):
-        return Record(
-            "register", m[4], f"https://www.federalregister.gov/api/v1/documents/{m[4]}.json"
-        )
+        return Record("register", m[4], f"{REGISTER}/api/v1/documents/{m[4]}.json")
     return None
 
 
