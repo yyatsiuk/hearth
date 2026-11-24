@@ -23,7 +23,8 @@ from hearth.policy import normalize_url
 from hearth.shopping import STOCK_TTL_S, stock_bearing
 
 type Table = Literal["documents", "searches"]
-CACHE_SCHEMA_VERSION = 3  # Invalidate provider walls previously cached as successful content.
+# 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
+CACHE_SCHEMA_VERSION = 4
 logger = logging.getLogger(__name__)
 
 
