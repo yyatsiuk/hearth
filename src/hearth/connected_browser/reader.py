@@ -163,7 +163,12 @@ def document_from_capture(
     document = _challenge(snapshot, root)
     if document is None:
         product_root = _redact(snapshot.root, product=True)[0] if product_page else None
-        document = from_snapshot(replace(snapshot, root=root), options, product_root=product_root)
+        document = from_snapshot(
+            replace(snapshot, root=root),
+            options,
+            product_root=product_root,
+            include_selections=False,
+        )
         if listing and document.ok:
             cards_root = _redact(snapshot.root, product=True)[0]
             markdown, links = listing_text(cards_root, normalize_origin(capture.final_url), listing)

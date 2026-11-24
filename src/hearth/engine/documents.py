@@ -96,11 +96,17 @@ def from_snapshot(
     *,
     product_root: Node | None = None,
     public_travel: bool = False,
+    include_selections: bool = True,
 ) -> Document:
     nodes = tuple(walk(snapshot.root))
     visible = " ".join(n.text for n in nodes if n.rect is not None)
     markers = " ".join(" ".join(n.attrs.values()) for n in nodes)
-    result = distill(snapshot, options.mode, include_images=options.include_images)
+    result = distill(
+        snapshot,
+        options.mode,
+        include_images=options.include_images,
+        include_selections=include_selections,
+    )
     readable = readable_text(result.tree.root)
     read = content_units(readable)
     prompt = visitor_check_prompt(snapshot, visible)
