@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from itertools import takewhile
 
 from hearth.engine.content import ContentNode
+from hearth.engine.table_columns import Cell, compact_rows
 
 # Bound both sparse storage and the rectangular output, including duplicated long cells.
 _MAX_GRID_CELLS = 4096
@@ -17,9 +18,22 @@ def _rows(node: ContentNode) -> list[ContentNode]:
     return [row for child in node.children if child.tag != "table" for row in _rows(child)]
 
 
-def _span(value: str) -> int:
+def _row_groups(node: ContentNode) -> Iterator[list[ContentNode]]:
+    implicit: list[ContentNode] = []
+    for child in node.children:
+        if child.tag in {"thead", "tbody", "tfoot"}:
+            yield implicit
+            implicit = []
+            yield _rows(child)
+        elif child.tag != "table":
+            implicit.extend(_rows(child))
+    yield implicit
+
+
+def _span(value: str, maximum: int, *, zero: int = 1) -> int:
     try:
-        return max(1, min(100, int(value)))
+        number = int(value)
+        return zero if number == 0 else max(1, min(maximum, number))
     except ValueError:
         return 1
 
@@ -48,15 +62,10 @@ def _text_rows(rows: list[ContentNode], render: Callable[[ContentNode], str]) ->
     )
 
 
-def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
-    rows = _rows(node)
-    if not rows:
-        return ""
-    if _layout(node, rows):
-        return "\n\n".join(
-            text for row in rows for c in row.children if (text := render(c).strip())
-        )
-    grid: dict[tuple[int, int], str] = {}
+def _grid(
+    rows: list[ContentNode], remaining: list[int], render: Callable[[ContentNode], str]
+) -> list[list[Cell | None]] | None:
+    grid: dict[tuple[int, int], Cell | None] = {}
     width = expanded_chars = 0
     for y, row in enumerate(rows):
         x = 0
@@ -66,23 +75,45 @@ def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
             while (y, x) in grid:
                 x += 1
             value = re.sub(r"(?<!\\)\|", r"\\|", render(cell).strip()).replace("\n", "<br>")
-            cols = _span(cell.attrs.get("colspan", "1"))
-            row_span = min(_span(cell.attrs.get("rowspan", "1")), len(rows) - y)
+            cols = _span(cell.attrs.get("colspan", "1"), 1000)  # HTML's maximum colspan.
+            # HTML rowspan zero covers the rest of this row group.
+            row_span = _span(cell.attrs.get("rowspan", "1"), remaining[y], zero=remaining[y])
             width = max(width, x + cols)
             expanded_chars += len(value) * cols * row_span
             if width * len(rows) > _MAX_GRID_CELLS or expanded_chars > _MAX_EXPANDED_CHARS:
-                return _text_rows(rows, render)
+                return None
+            heading = cell.tag == "th" or cell.attrs.get("role") in {"rowheader", "columnheader"}
+            entry = Cell(value, y, y + row_span, heading) if value else None
             for dy in range(row_span):
                 for dx in range(cols):
-                    grid[y + dy, x + dx] = value
+                    slot = y + dy, x + dx
+                    # Malformed overlapping spans have no unambiguous column; keep the source rows.
+                    if slot in grid:
+                        return None
+                    grid[slot] = entry
             x += cols
-    if not grid:
+    return [[grid.get((y, x)) for x in range(width)] for y in range(len(rows))]
+
+
+def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
+    groups = list(_row_groups(node))
+    rows = [row for group in groups for row in group]
+    if not rows:
         return ""
-    width = max(x for _, x in grid) + 1
-    height = max(y for y, _ in grid) + 1
-    cells = [[grid.get((y, x), "") for x in range(width)] for y in range(height)]
+    if _layout(node, rows):
+        return "\n\n".join(
+            text for row in rows for c in row.children if (text := render(c).strip())
+        )
+    remaining = [count for group in groups for count in range(len(group), 0, -1)]
+    grid = _grid(rows, remaining, render)
+    if grid is None:
+        return _text_rows(rows, render)
+    cells = compact_rows(grid)
+    if not cells:
+        return ""
     depth = _header_depth(node, rows, cells)
-    header = [_joined([row[x] for row in cells[:depth]]) for x in range(width)]
+    width = len(cells[0])
+    header = [" / ".join(filter(None, column)) for column in zip(*cells[:depth], strict=True)]
     # A side-by-side diff pads the shorter side with one blank row per line (Hugging Face
     # commit pages: 202 blank rows for an added LICENSE); a blank row says nothing.
     body = [row for row in cells[depth:] if any(row)]
@@ -134,7 +165,3 @@ def _header_depth(node: ContentNode, rows: list[ContentNode], cells: list[list[s
     partial = any(not value for row in head for value in row) or len(set(head[0])) < len(head[0])
     labels = not any(_number(value) for row in head[1:] for value in row)
     return first if partial and labels else 1
-
-
-def _joined(values: list[str]) -> str:
-    return " / ".join(dict.fromkeys(value for value in values if value))

@@ -179,7 +179,7 @@ def test_column_groups_keep_the_subheadings_over_their_values() -> None:
         el("div", el("div", "$12", role="gridcell"), el("div", "$8", role="gridcell"), role="row"),
         role="grid",
     )
-    assert "| Rates / Fixed | Rates / Spot |\n| --- | --- |\n| $12 | $8 |" in read(grid)
+    assert "| Rates (columns 1-2) / Fixed | Spot |\n| --- | --- |\n| $12 | $8 |" in read(grid)
 
 
 def test_bottom_of_fetched_window_is_not_the_end_of_the_table() -> None:

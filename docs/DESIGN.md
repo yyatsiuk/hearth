@@ -1967,8 +1967,12 @@ Rules the emitter must satisfy (each has unit tests):
   one that ends a line block, which a browser does not draw either (Slate's empty-line
   placeholder). On the eval captures this also split the run-on code of React, Stripe,
   Tailwind, FastAPI and habr.com pages into their lines; no case's scores fell.
-- GFM tables; colspan and rowspan expanded; layout tables unwrapped; rows with no text
-  omitted (a side-by-side diff pads an added file with one blank row per line). In a
+- GFM tables keep one copy of each source cell. A column can go when every occupied slot
+  belongs to the same source cell in an adjacent column. Empty columns go too. A cell
+  covering several remaining columns names their one-based range. A rowspan reserves
+  its column on subsequent rows. A dedicated symbol column joins its numbers when the
+  cells share their vertical extent and no heading or value needs that column separately.
+  Layout tables are unwrapped. Rows with no text are omitted. In a
   LaTeXML table the rows above the first rule that spans the table are the header and
   are joined per column (`BM25 / DL 19`); LaTeXML's own `<thead>` guess is not used,
   because it takes a first data row for a header.

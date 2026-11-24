@@ -64,7 +64,7 @@ def test_slate_code_lines_preserve_indentation_and_empty_lines() -> None:
     assert output == "```\nclass Example:\n    return 1\n\n    return 2\n```"
 
 
-def test_tables_expand_spans_and_unwrap_layout() -> None:
+def test_rowspan_reserves_its_column_and_layout_is_unwrapped() -> None:
     output = md(
         n(
             "table",
@@ -74,7 +74,7 @@ def test_tables_expand_spans_and_unwrap_layout() -> None:
             n("tr", "", n("td", "b")),
         )
     )
-    assert "| x | a |" in output and "| x | b |" in output
+    assert "| x | a |" in output and "|  | b |" in output
     assert "| --- | --- |" in output
     assert md(n("table", "", n("tr", "", n("td", "layout")), role="presentation")) == "layout"
 
