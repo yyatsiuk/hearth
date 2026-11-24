@@ -7,6 +7,7 @@ from datetime import date
 from urllib.parse import unquote, urlsplit
 
 from hearth.changes.models import Target
+from hearth.engine.urls import with_https
 
 ACCEPTED_FORMS = (
     "pypi:<name> (pypi:fastapi), npm:<name> (npm:react, npm:@playwright/test), "
@@ -24,7 +25,7 @@ MIN_MAX_CHARS, DEFAULT_MAX_CHARS, MAX_MAX_CHARS = 1500, 6000, 30_000
 
 def parse_target(text: str) -> Target:
     """A target from `ecosystem:name` or a project URL; anything else is refused."""
-    value = text.strip()
+    value = with_https(text.strip())
     if value.lower().startswith(("http://", "https://")):
         return _from_url(value)
     prefix, separator, name = value.partition(":")

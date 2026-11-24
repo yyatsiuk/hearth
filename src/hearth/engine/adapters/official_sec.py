@@ -3,14 +3,74 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from hearth.engine.adapters.official_data import obj
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import SEC, Record
+from hearth.engine.adapters.ownership import ARCHIVE
+from hearth.models import SearchResult
+
+# An explicit annual form and report year establish filing intent from the query.
+_ANNUAL_FORM = re.compile(r"\b(?:10-K|20-F|40-F)\b(?!/)", re.I)
+_YEAR = re.compile(r"\b(?:FY\s*)?((?:19|20)\d{2})\b", re.I)
+
+
+@dataclass(frozen=True, slots=True)
+class AnnualQuery:
+    issuer_url: str
+    form: str
+    year: int
+
+
+def annual_query(query: str) -> AnnualQuery | None:
+    forms, years = list(_ANNUAL_FORM.finditer(query)), list(_YEAR.finditer(query))
+    if len(forms) != 1 or len(years) != 1:
+        return None
+    form, year = forms[0], years[0]
+    # Issuer-first wording gives an exact name/ticker boundary; free text can name peers.
+    name = query[: min(form.start(), year.start())].strip()
+    name = re.sub(r"^(?:what (?:is|was)|find|show me)\s+", "", name, flags=re.I)
+    name = re.sub(r"\s+(?:fiscal(?: year)?|form|for)$", "", name, flags=re.I)
+    name = re.sub(r"['\u2019]s$", "", name, flags=re.I).strip('"')
+    if not re.fullmatch(r"[\w .,&'()-]{1,100}", name):
+        return None
+    url = "https://www.sec.gov/edgar/browse/?" + urlencode({"CIK": name})
+    return AnnualQuery(url, form[0].upper(), int(year[1]))
+
+
+def annual_filing(query: AnnualQuery, issuer: Record, body: bytes) -> SearchResult | None:
+    data = obj(body)
+    cik = str(data["cik"]).zfill(10)
+    if cik != issuer.key:
+        return None
+    recent = data["filings"]["recent"]
+    keys = ("form", "accessionNumber", "filingDate", "reportDate", "primaryDocument")
+    matches = {
+        (acc, date.fromisoformat(filed), end, document)
+        for form, acc, filed, period, document in zip(*(recent[k] for k in keys), strict=True)
+        if form == query.form and period and (end := date.fromisoformat(period)).year == query.year
+    }
+    if len(matches) != 1:
+        return None
+    acc, filed, end, document = matches.pop()
+    # Some early-year closes are labeled for the preceding fiscal year by the issuer.
+    if end.month <= 3:
+        return None
+    if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", acc) or not re.fullmatch(
+        r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:html?|txt)", document
+    ):
+        return None
+    name = data["name"]
+    return SearchResult(
+        url=f"{ARCHIVE}{int(cik)}/{acc.replace('-', '')}/{document}",
+        title=f"{name} · Form {query.form}",
+        snippet=f"Fiscal year ended {end.isoformat()}.",
+        published=filed.isoformat(),
+    )
 
 
 def issuer(record: Record, body: bytes) -> Record:

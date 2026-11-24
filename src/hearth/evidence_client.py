@@ -21,6 +21,7 @@ from hearth.daemon.schemas import (
     EvidenceRequest,
     SearchRequest,
 )
+from hearth.engine.urls import with_https
 from hearth.evidence import render
 from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
@@ -108,7 +109,8 @@ async def answer_pages(
 ) -> str:
     """The same reply for pages the caller names: no search, the given order is the rank."""
     named = SearchResponse(
-        query=request.query, results=tuple(SearchResult(title=url, url=url) for url in urls)
+        query=request.query,
+        results=tuple(SearchResult(title=url, url=url) for url in map(with_https, urls)),
     )
     shown, documents = await read_results(client, request, named, pages=len(urls), wait_s=wait_s)
     results = tuple(

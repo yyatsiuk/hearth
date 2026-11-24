@@ -15,6 +15,9 @@ def test_company_landing_and_filing_agree_despite_a_different_company_at_rank_on
     assert sources.results[0] == response.results[0]
     assert sources.results[1].url == right.replace("report.htm", "0000000001-26-000003-index.htm")
     assert with_companion(sources, site) == sources
+    search = with_companion(response, site, primary=True)
+    assert search.results[1].url == sources.results[1].url
+    assert search.results[1].title.startswith("[Primary source] SEC filing index")
     flat = SearchResult(
         url="https://www.sec.gov/Archives/edgar/data/1/0000000001-26-000003-index.html",
         title="Filing detail",
@@ -37,3 +40,6 @@ def test_vehicle_overview_kept_alongside_distinct_recall_endpoint() -> None:
         "make=FORD&model=ESCAPE&modelYear=2018"
     )
     assert with_companion(response, SearchOptions(site="www.nhtsa.gov")) == response
+    search = with_companion(response, SearchOptions(), primary=True)
+    assert search.results[1].url == pair.results[1].url
+    assert search.results[1].title.startswith("[Primary source] NHTSA recall campaigns")

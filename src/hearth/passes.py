@@ -25,6 +25,7 @@ from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
 from hearth.config import paths
+from hearth.engine.urls import with_https
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,8 @@ def _is_ip(host: str) -> bool:
 
 def site_of(target: str) -> str:
     """The site a pass is stored under: the URL's host, lower case, or a bare host as given."""
-    host = urlsplit(target).hostname if "://" in target else target.split("/", 1)[0]
+    url = with_https(target)
+    host = urlsplit(url).hostname if "://" in url else target.split("/", 1)[0]
     return (host or "").lower().rstrip(".")
 
 

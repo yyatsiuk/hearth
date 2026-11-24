@@ -14,7 +14,7 @@ import typer
 from hearth.config import Settings
 from hearth.daemon.client import request_sync
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.urls import clean_url
+from hearth.engine.urls import clean_url, with_https
 from hearth.models import Document, ScrapeOptions
 from hearth.passes import Pass, PassStore
 from hearth.policy import PolicyGate
@@ -79,7 +79,7 @@ def register(app: typer.Typer, guard: Guard) -> None:
     ) -> None:
         """Open a page in an ordinary Chrome window so you can pass its check; hearth keeps it."""
         settings = guard(Settings)
-        target = clean_url(url)
+        target = clean_url(with_https(url))
         if not target or not target.startswith(("http://", "https://")):
             raise typer.BadParameter("unlock needs an http(s) URL")
         from hearth.unlock import display_problem  # noqa: PLC0415
