@@ -40,6 +40,7 @@ class Selection:
     sample: list[Match] = field(default_factory=list)
     first_header: str = ""
     partial: bool = False
+    named_column: bool = False
     column_only: bool = False
     stop_at: float = math.inf
     timed_out: bool = False
@@ -58,6 +59,7 @@ class Selection:
             raise ValueError("Too many columns")
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
         columns = Columns.infer(header, first, self.query)
+        self.named_column |= bool(columns.selected)
         # A named column takes precedence over a row mentioning its name on another sheet.
         if self.column_only and not columns.only_header:
             return
@@ -117,6 +119,8 @@ class Selection:
             if len(result) <= self.limit and not catalog:
                 return result
             rows.pop(-2 if len(rows) > 1 else -1)
+        if not self.matches and not self.named_column and not self.timed_out:
+            return self.counts(0)[: self.limit]
         result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
         if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
             return result + "\n" + addition
@@ -126,10 +130,19 @@ class Selection:
         if self.timed_out:
             # A query with no row label makes every row a candidate, and a large file cannot
             # be decoded whole inside one read.
+            step = "Allow more scan time for a complete count."
+            if not self.best[0]:
+                step += " Add a row label if the query has none."
             return (
-                f"Rows: {self.matches:,} matched so far; the scan stopped at the time limit. "
-                "Add a row label (a name) to narrow it, or pass a longer timeout."
+                f"Rows: {self.matches:,} matched so far; the scan stopped at the time limit. {step}"
             )
+        if not self.matches:
+            step = (
+                "Try a different row value."
+                if self.named_column
+                else ("Use a row value from the file or an exact column name.")
+            )
+            return f"Rows: 0 matched. {step}"
         if self.partial:
             return (
                 f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
