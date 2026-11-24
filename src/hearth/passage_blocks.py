@@ -44,7 +44,7 @@ def is_list_item(text: str) -> bool:
     return bool(text and (text[0] in " -*+" or text[0].isdecimal()) and _LIST_ITEM.match(text))
 
 
-def _prose(text: str, limit: int) -> Iterator[tuple[int, str]]:
+def prose_parts(text: str, limit: int) -> Iterator[tuple[int, str]]:
     """Subdivide oversized prose at sentence, then word boundaries."""
     start = 0
     while len(text) - start > limit:
@@ -74,10 +74,10 @@ def _parts(text: str, limit: int, before_example: bool) -> Iterator[tuple[int, s
     # An example needs its introduction even when the preceding paragraph is too long.
     if before_example and (ends := list(_SENTENCE.finditer(text))):
         last = ends[-1]
-        yield from _prose(text[: last.start()], limit)
+        yield from prose_parts(text[: last.start()], limit)
         yield last.end(), text[last.end() :]
     else:
-        yield from _prose(text, limit)
+        yield from prose_parts(text, limit)
 
 
 def _table_at(lines: list[str], i: int) -> bool:
