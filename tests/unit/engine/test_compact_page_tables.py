@@ -18,9 +18,9 @@ def test_shared_headings_units_and_equal_but_independent_figures() -> None:
         '<td>Count</td><td colspan="3"></td><td></td><td colspan="3">14</td>',
     )
     assert rows == [
-        "| Item | Window (columns 2-3) |  |",
+        "| Item | Window | Window |",
         "| --- | --- | --- |",
-        "|  | Early | Late |",
+        "| Item | Early | Late |",
         "| Cost | €18 | €18 |",
         "| Share | 6.5% | 9.0% |",
         "| Count |  | 14 |",
@@ -34,7 +34,7 @@ def test_staggered_spans_keep_every_overlapping_header_and_separate_unit() -> No
         "<td></td><td>7</td><td>7</td><td></td><td>12</td>",
     )
     assert rows == [
-        "| Upper (columns 1-2) |  | Lower | Unit | Reading |",
+        "| Upper | Upper | Lower | Unit | Reading |",
         "| --- | --- | --- | --- | --- |",
         "| 7 | 8 (columns 2-3) |  | $ | 23 |",
         "|  | 7 | 7 |  | 12 |",
@@ -66,6 +66,49 @@ def test_rowspan_to_end_stops_at_the_next_row_group() -> None:
     )
     assert html_markdown(page, "").splitlines()[2:] == [
         "| North | 5 |",
-        "|  | 9 |",
+        "| North | 9 |",
         "| South | 3 |",
     ]
+
+
+def test_a_figure_spanning_rows_is_written_once_and_a_label_on_every_row() -> None:
+    rows = render(
+        "<th>Region</th><th>Site</th><th>Budget</th>",
+        '<td rowspan="2">North</td><td>Pine</td><td rowspan="2">500</td>',
+        "<td>Birch</td>",
+    )
+    assert rows[2:] == ["| North | Pine | 500 |", "| North | Birch |  |"]
+
+
+def test_period_rows_over_an_empty_stub_become_the_column_headings() -> None:
+    rows = render(
+        "<td></td><td></td><td></td><td></td><td></td>",
+        '<td></td><td colspan="4">Years ended</td>',
+        "<td></td><td></td><td>June 30, 2031</td><td></td><td>June 30, 2030</td>",
+        "<td>Sales</td><td>$</td><td>120</td><td>$</td><td>95</td>",
+        "<td>Costs</td><td></td><td>80</td><td></td><td>70</td>",
+    )
+    assert rows == [
+        "|  | Years ended / June 30, 2031 | Years ended / June 30, 2030 |",
+        "| --- | --- | --- |",
+        "| Sales | $120 | $95 |",
+        "| Costs | 80 | 70 |",
+    ]
+
+
+def test_first_rows_without_labels_stay_data_when_no_labelled_row_follows() -> None:
+    rows = render(
+        "<td></td><td>Name</td><td>Role</td>",
+        "<td></td><td>Ada</td><td>Owner</td>",
+        "<td></td><td>Bo</td><td>Guest</td>",
+    )
+    assert rows == ["| Name | Role |", "| --- | --- |", "| Ada | Owner |", "| Bo | Guest |"]
+
+
+def test_a_section_line_across_the_whole_table_carries_no_column_range() -> None:
+    rows = render(
+        "<th>Item</th><th>Now</th><th>Before</th>",
+        '<td colspan="3">Assets:</td>',
+        "<td>Cash</td><td>5</td><td>4</td>",
+    )
+    assert rows[2:] == ["| Assets: |  |  |", "| Cash | 5 | 4 |"]

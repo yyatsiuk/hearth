@@ -70,7 +70,10 @@ def _join_units(columns: list[Column]) -> list[Column]:
         neighbors = [
             (i, pairs)
             for i in (x - 1, x + 1)
-            if 0 <= i < len(columns) and (pairs := _pairs(column, columns[i]))
+            if 0 <= i < len(columns)
+            and (pairs := _pairs(column, columns[i]))
+            # A figure that already took the sign on its other side cannot take this one.
+            and not any(amount in replacements for amount in pairs.values())
         ]
         # Either position is legitimate for a currency symbol; a two-sided match is ambiguous.
         if len(neighbors) != 1:
@@ -88,18 +91,44 @@ def _join_units(columns: list[Column]) -> list[Column]:
     )
 
 
-def compact_rows(grid: list[list[Cell | None]]) -> list[list[str]]:
+@dataclass(frozen=True, slots=True)
+class Projection:
+    """Three readings of one grid, for finding the header, naming columns and writing rows."""
+
+    once: list[list[str]]  # Each cell at its first slot only.
+    headings: list[list[str]]  # Each cell in every slot it covers.
+    body: list[list[str]]  # Each cell once per row it covers.
+
+
+def _figure(text: str) -> bool:
+    core = "".join(ch for ch in text if not (_unit(ch) or ch in "* "))
+    return bool(core) and bool(_AMOUNT.fullmatch(core))
+
+
+def project(grid: list[list[Cell | None]]) -> Projection:
     columns = _join_units(_occupied(list(zip(*grid, strict=True))))
-    rows: list[list[str]] = []
+    once: list[list[str]] = []
+    headings: list[list[str]] = []
+    body: list[list[str]] = []
     for y, row in enumerate(zip(*columns, strict=True)):
-        values = [""] * len(row)
+        first, every, repeated = [""] * len(row), [""] * len(row), [""] * len(row)
         start = 0
         for cell, slots in groupby(row):
             stop = start + sum(1 for _ in slots)
-            if cell and cell.top == y:
+            if cell:
                 # GFM has no colspan: name a range when distinct output columns still share it.
-                scope = f" (columns {start + 1}-{stop})" if stop > start + 1 else ""
-                values[start] = cell.text + scope
+                # A cell across the whole table is a section line and needs no range.
+                partial = stop > start + 1 and stop - start < len(row)
+                scope = f" (columns {start + 1}-{stop})" if partial else ""
+                every[start:stop] = [cell.text] * (stop - start)
+                if cell.top == y:
+                    first[start] = cell.text + scope
+                # A label repeated down its rows keeps a row readable when it is quoted alone.
+                # A figure repeated would read as several figures.
+                if cell.top == y or not _figure(cell.text):
+                    repeated[start] = cell.text + scope
             start = stop
-        rows.append(values)
-    return rows
+        once.append(first)
+        headings.append(every)
+        body.append(repeated)
+    return Projection(once, headings, body)

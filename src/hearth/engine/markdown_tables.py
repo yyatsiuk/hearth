@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from itertools import takewhile
 
 from hearth.engine.content import ContentNode
-from hearth.engine.table_columns import Cell, compact_rows
+from hearth.engine.table_columns import Cell, project
 
 # Bound both sparse storage and the rectangular output, including duplicated long cells.
 _MAX_GRID_CELLS = 4096
@@ -108,15 +108,20 @@ def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
     grid = _grid(rows, remaining, render)
     if grid is None:
         return _text_rows(rows, render)
-    cells = compact_rows(grid)
-    if not cells:
+    view = project(grid)
+    if not view.once:
         return ""
-    depth = _header_depth(node, rows, cells)
-    width = len(cells[0])
-    header = [" / ".join(filter(None, column)) for column in zip(*cells[:depth], strict=True)]
+    depth = _header_depth(node, rows, view.once)
+    top = 0
+    if depth == 1:
+        top, depth = _stub_header(view.once)
+    width = len(view.once[0])
+    # A column heading names its parents ("Group / Child"); a parent's column range alone
+    # would leave two children with the same name indistinguishable.
+    header = [_joined(column) for column in zip(*view.headings[top : top + depth], strict=True)]
     # A side-by-side diff pads the shorter side with one blank row per line (Hugging Face
     # commit pages: 202 blank rows for an added LICENSE); a blank row says nothing.
-    body = [row for row in cells[depth:] if any(row)]
+    body = [row for row in view.body[top + depth :] if any(row)]
     lines = [header, ["---"] * width, *body]
     return "\n".join("| " + " | ".join(line) + " |" for line in lines)
 
@@ -165,3 +170,29 @@ def _header_depth(node: ContentNode, rows: list[ContentNode], cells: list[list[s
     partial = any(not value for row in head for value in row) or len(set(head[0])) < len(head[0])
     labels = not any(_number(value) for row in head[1:] for value in row)
     return first if partial and labels else 1
+
+
+_YEAR = re.compile(r"(?:19|20)\d{2}")
+
+
+def _stub_header(cells: list[list[str]]) -> tuple[int, int]:
+    """Where the header starts and how many rows it has, in a table without marked headings.
+
+    A statement sets its periods in rows over an empty stub column, above the first labelled
+    row. Read as body rows they leave a figure quoted alone without its period. A leading
+    blank row is a spacer, not a heading.
+    """
+    top = next((y for y, row in enumerate(cells) if any(row)), 0)
+    depth = 0
+    for row in cells[top : top + _MAX_HEADER_ROWS]:
+        # A year is a period label; any other number makes the row data.
+        if row[0] or any(_number(v) and not _YEAR.fullmatch(v) for v in row):
+            break
+        depth += 1
+    below = cells[top + depth] if top + depth < len(cells) else None
+    # Without a labelled row underneath, the unlabelled rows may simply be the data.
+    return (top, depth) if depth and below and below[0] else (top, 1)
+
+
+def _joined(values: tuple[str, ...]) -> str:
+    return " / ".join(dict.fromkeys(value for value in values if value))

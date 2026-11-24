@@ -148,7 +148,7 @@ def test_latexml_two_row_header_becomes_one_header_row() -> None:
     )
 
     assert output == (
-        "| Model | BM25 (columns 2-3) / DL 19 | DL 20 | ColBERTv2 (columns 4-5) / DL 19 | DL 20 |\n"
+        "| Model | BM25 / DL 19 | BM25 / DL 20 | ColBERTv2 / DL 19 | ColBERTv2 / DL 20 |\n"
         "| --- | --- | --- | --- | --- |\n"
         "| First Stage | 0.480 | 0.494 | 0.732 | 0.724 |\n"
         "| RankGPT-4 | 0.713 | 0.713 | 0.766 | 0.793 |"
