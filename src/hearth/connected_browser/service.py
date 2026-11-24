@@ -39,6 +39,7 @@ from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser import _finish_cleanup
 from hearth.engine.checks import PASSABLE_KINDS
+from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
 
@@ -57,9 +58,10 @@ class _Reviewed:
 class _Read:
     id: str
     url: str
-    result: asyncio.Future[Capture | Failure | _Reviewed]
+    result: asyncio.Future[Capture | Failure | _Reviewed | HostCooldown]
     current_url: str
     options: ScrapeOptions
+    deadline: float
     reviewed: _Reviewed | None = None
     lease: AsyncExitStack = field(default_factory=AsyncExitStack)
     used: set[str] = field(default_factory=set)
@@ -375,7 +377,9 @@ class ConnectedBrowser:
         lease = AsyncExitStack()
         if self._permitted_origin(read, event.url) and not read.result.done():
             admission_task = asyncio.create_task(
-                lease.enter_async_context(self.gate.slot(event.url, connected=True))
+                lease.enter_async_context(
+                    self.gate.slot(event.url, connected=True, deadline=read.deadline)
+                )
             )
             try:
                 await asyncio.wait(
@@ -388,6 +392,8 @@ class ConnectedBrowser:
                         and (not read.automatic or admission.retry_on_block)
                         and self._permitted_origin(read, event.url)
                     )
+            except HostCooldown as pause:
+                read.result.set_result(pause)
             except BaseException:
                 await lease.aclose()
                 raise
@@ -483,6 +489,7 @@ class ConnectedBrowser:
             url = normalized
         except ValueError:
             return _failure(url, "Connected browser requires an absolute HTTP(S) URL")
+        deadline = asyncio.get_running_loop().time() + options.budget_s
         if refused := await self._preflight(url, options, automatic, after):
             return refused
         read = _Read(
@@ -491,6 +498,7 @@ class ConnectedBrowser:
             asyncio.get_running_loop().create_future(),
             url,
             options,
+            deadline,
             automatic=automatic,
             any_site=self._any_site(),
             after=after,
@@ -517,6 +525,8 @@ class ConnectedBrowser:
                     self._explicit_activity()
 
     async def _dispatch(self, read: _Read, options: ScrapeOptions) -> Document:
+        if pause := self.gate.cooldown_past(read.url, read.deadline):
+            return pause.document(read.url).model_copy(update={"tier": "connected_browser"})
         if read.automatic and (warning := await self._limit_warning(read.url)):
             return _failure(read.url, warning, "blocked")
         if read.invalidated or not self._permitted_origin(read, read.url):
@@ -532,7 +542,7 @@ class ConnectedBrowser:
         )
         try:
             result = await read.result
-            if isinstance(result, Failure):
+            if isinstance(result, (HostCooldown, Failure)):
                 return self._failure_document(read, result)
             if isinstance(result, _Reviewed):
                 # Only release the reviewed document after the tab has closed.
@@ -541,8 +551,10 @@ class ConnectedBrowser:
         finally:
             self._send({"type": "cancel", "id": read.id})
 
-    def _failure_document(self, read: _Read, result: Failure) -> Document:
+    def _failure_document(self, read: _Read, result: Failure | HostCooldown) -> Document:
         url = read.url
+        if isinstance(result, HostCooldown):
+            return result.document(url).model_copy(update={"tier": "connected_browser"})
         if result.reason == "rate_limited":
             self.gate.record_cooldown(read.current_url, result.retry_after)
             return _failure(url, "Connected browser received a rate limit", "blocked").model_copy(

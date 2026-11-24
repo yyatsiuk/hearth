@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
+from hearth.host_pause import pause_receipt
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, blocks, table_rows
 from hearth.passage_preformatted import preformatted_parts
@@ -235,12 +236,17 @@ def receipt(response: SearchResponse, docs: Sequence[Document]) -> str:
     groups: dict[str, list[str]] = defaultdict(list)
     for i, doc in enumerate(docs, 1):
         if not doc.ok:
-            try:
-                host = urlsplit(response.results[i - 1].url).hostname
-            except ValueError:
-                host = None
+            host: str | None
+            if pause := pause_receipt(doc):
+                host, reason = pause
+            else:
+                try:
+                    host = urlsplit(response.results[i - 1].url).hostname
+                except ValueError:
+                    host = None
+                reason = _reason(doc)
             label = f"[{i}]" + (" " + _short(host, 26) if host else "")
-            groups[_reason(doc)].append(label)
+            groups[reason].append(label)
     unread = [f"{', '.join(ids)} {reason}" for reason, ids in groups.items()]
     if total > len(docs):
         last = f"-[{total}]" if total > len(docs) + 1 else ""

@@ -44,7 +44,9 @@ class Span:
 
 
 class ReadTiming:
-    def __init__(self) -> None:
+    def __init__(self, *, call_deadline: float | None = None) -> None:
+        self.call_deadline = call_deadline
+        self.started_at = time.monotonic()
         self.reader = Span()
         self.host = Span()
         self.site = Span()
@@ -59,4 +61,20 @@ class ReadTiming:
         return f"{text}, site {self.site.seconds:.1f} s"
 
 
+def timeout_step(timing: ReadTiming | None) -> str:
+    if timing is not None:
+        elapsed = time.monotonic() - timing.started_at
+        # Concurrent attempts can overlap. Give queue advice only when the host wait took
+        # almost the entire wall clock and little of it was spent talking to the site.
+        if (
+            elapsed > 0
+            and timing.host.seconds >= 0.9 * elapsed
+            and timing.site.seconds <= 0.1 * elapsed
+        ):
+            return "Use another source or wait for this host's queue to clear."
+    return "Retry this URL separately if you still need it."
+
+
+# Bound just the wait to enter a transport's existing network_slot(url) context manager.
+host_wait_deadline: ContextVar[float | None] = ContextVar("hearth_host_wait_deadline", default=None)
 timing_scope: ContextVar[ReadTiming | None] = ContextVar("hearth_read_timing", default=None)

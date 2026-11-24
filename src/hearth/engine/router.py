@@ -62,12 +62,14 @@ from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.table_read import fetch_table, needs_source, table_url
 from hearth.engine.urls import clean_url
+from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import current_focus
-from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.read_timing import ReadTiming, timeout_step
+from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
     copy_host_scope,
@@ -223,6 +225,9 @@ class Engine:
                     return await self._read_admitted(
                         normalized, options, budget, start, admission.retry_on_block, trace
                     )
+        except HostCooldown as pause:
+            trace = trace or RouteTrace(route, "")
+            return ScrapeResult(self._stamped(trace, pause.document(url), start))
         except Exception as exc:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
@@ -251,7 +256,7 @@ class Engine:
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
                 return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
-            error = self._error(url, message, elapsed_ms=elapsed_ms)
+            error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
             return ScrapeResult(trace.stamp(error))
 
     async def _read_admitted(
@@ -298,6 +303,14 @@ class Engine:
             reused = ScrapeResult(
                 mark_remote_shopping(cached.model_copy(update={"cached": True, "tier": tier}))
             )
+            if (
+                cached.block
+                and cached.block.kind == "rate_limited"
+                and isinstance(self.gate, PolicyGate)
+                and (pause := self.gate.cooldown_past(cached.final_url, budget.host_deadline))
+            ):
+                # Keep the original HTTP response and its age, with the current reset time.
+                return ScrapeResult(pause.describe(reused.document))
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
             recovered = (
@@ -357,7 +370,7 @@ class Engine:
         try:
             with reader_phase("ordinary"):
                 result = await self._ladder(url, options, deadline, retry_on_block)
-        except (EgressUnavailable, asyncio.CancelledError):
+        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
@@ -605,7 +618,7 @@ class Engine:
         """Read the page itself; keep the endpoint's failure unless that read is ok."""
         try:
             result = await self._page_tiers(url, options, deadline, retry_on_block)
-        except (EgressUnavailable, asyncio.CancelledError):
+        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
             # The endpoint's reason (quota, outage) is the more accurate report than ours.
@@ -753,7 +766,7 @@ class Engine:
             # 404/410 is the site's answer about the page (detect.py: not_found); any other
             # status is about the endpoint (quota, outage, refusal), so the page is still read.
             return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
-        except EgressUnavailable:
+        except (HostCooldown, EgressUnavailable):
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
             log.info("Public adapter failed (%s)", type(exc).__name__)
@@ -773,6 +786,10 @@ class Engine:
         use_passes: bool = False,
         prefetched: RawResource | None = None,
     ) -> ScrapeResult:
+        # Before reserving Chrome, check the navigation that would contact this host.
+        # A prefetched response is already in hand; any subsequent hop checks at dispatch.
+        if prefetched is None:
+            check_host_pause(self.gate, url, deadline)
         attempt = partial(
             self._browser_attempt,
             url,
@@ -1058,7 +1075,9 @@ class Engine:
         )
 
     @staticmethod
-    def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:
+    def _error(
+        url: str, error: str, *, elapsed_ms: int = 0, timing: ReadTiming | None = None
+    ) -> Document:
         kind = network_kind(error)
         return Document(
             url=url,
@@ -1073,7 +1092,7 @@ class Engine:
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
                 if kind == "private_address"
                 else (
-                    "Retry this URL separately if you still need it."
+                    timeout_step(timing)
                     if kind == "timeout"
                     # The inline cap refused the whole file; a focused read scans it on disk.
                     else (

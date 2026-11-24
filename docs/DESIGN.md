@@ -2676,6 +2676,26 @@ note = "Use the dedicated tool for this site."
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
+- A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
+  reaches or exceeds the time left to contact that host, hearth immediately returns
+  `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
+  another source or come back after the reset. It sends no request and stores no new
+  page-cache entry for that refusal. An adapter can still read from a different host.
+  Shorter pauses wait at host admission. A new
+  Retry-After also wakes requests already waiting there so they can check their deadlines.
+  Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
+  took at least 90% of a timed-out read and site work at most 10%, the next step is to
+  use another source or wait for the host queue to clear.
+- Single page reads use the page deadline. Evidence uses the call's remaining wall time.
+  Batch pages can wait until the batch's wall-clock deadline because their page budgets
+  exclude queue time. A crawl has no such batch deadline, so each page uses its own
+  remaining fetch budget to decide whether to wait. Discovery files use their own read
+  limits. A crawl that cannot read robots.txt ends before fetching pages. A map can
+  still return links from its start page when discovery is paused.
+- Existing cache and admission rules apply. An eligible document or retained table file
+  can answer during a pause. Fresh reads, screenshots and explicit connected-browser
+  reads follow their usual cache rules. Crawl consults robots.txt before the page cache,
+  and discovery files have no document-cache lookup.
 - A request marked urgent (an `evidence` call's plain request beside a render; section 10,
   Evidence for a question) starts before requests queued for the same host that are not.
   Concurrency and spacing still apply to it; it only goes first in the queue.
@@ -3544,7 +3564,9 @@ one, and has the daemon read the first `pages` of the rest with one deadline, in
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt says `timeout` for a read that
 ran out of time and `not waited for` for an unfinished read dropped once enough pages
-were in hand. Only timeouts show phase timings. Only successful reads supply page text. With
+were in hand. When a host's pause prevented a read, the receipt names that host and its
+UTC reset time. The hint points to another source or a read after the reset.
+Only timeouts show phase timings. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
 every source speaks through its passages. Every listing can supply an engine snippet,
@@ -3702,7 +3724,8 @@ adapter's cap (fixed before the second run). The tool descriptions were not chan
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
 attributes repeated text to the source that displayed it. The receipt counts omitted
-sources and page words, groups unread pages by reason, and names `scrape` for a full read.
+sources and page words and groups unread pages by reason. The usual hint names `scrape`
+for a full read.
 
 Offline development measurements use the same captured inputs for each renderer. The
 SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for
