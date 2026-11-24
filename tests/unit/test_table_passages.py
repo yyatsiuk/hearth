@@ -218,6 +218,49 @@ def test_comparison_table_selects_field_headings_with_both_models_values() -> No
         assert "Bright blue" not in reply
 
 
+def test_comparison_table_accepts_a_field_heading_written_once() -> None:
+    # A heading cell across the whole table is written in its first column only.
+    page = """## Compare models
+
+| ## Model A | ## Model B |
+| --- | --- |
+| ### Finish |  |
+| Dark green | Bright blue |
+| ### Dimensions and weight |  |
+| 190 g | 212 g |
+| ### Power and battery |  |
+| 4,700 mAh | 5,000 mAh |
+"""
+    for reply in replies(page, "Model A weight"):
+        assert "### Dimensions and weight" in reply
+        assert "| 190 g | 212 g |" in reply
+        assert "Bright blue" not in reply and "mAh" not in reply
+
+
+@pytest.mark.parametrize(
+    "second", ["", "### Dimensions and weight[4](https://example.com/specs#note-4)"]
+)
+def test_a_note_mark_on_a_field_heading_does_not_hide_the_field(second: str) -> None:
+    heading = "### Dimensions and weight[4](https://example.com/specs#note-4)"
+    notes = "\n\n".join(
+        f"- {n}\n\n  Recycled material is at least {n}% of the part by weight."
+        for n in range(5, 12)
+    )
+    page = f"""## Compare models
+
+| ## Model A | ## Model B |
+| --- | --- |
+| ### Finish |  |
+| Dark green | Bright blue |
+| {heading} | {second} |
+| 6 in (height) x 2.8 in (width)<br>7.2 oz | 6.4 in (height) x 3 in (width)<br>8 oz |
+
+{notes}
+"""
+    excerpt = select(page, "weight ounces", 600)
+    assert "7.2 oz" in excerpt.text and "8 oz" in excerpt.text
+
+
 def test_owned_schedule_keeps_distinct_rows_after_an_empty_first_column() -> None:
     page = """## Showtimes on Monday
 

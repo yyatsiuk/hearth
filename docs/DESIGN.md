@@ -673,13 +673,17 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
-A focused read of a direct CSV or XLSX download can cross the ordinary 5 MiB inline cap.
+A focused read of a direct CSV or XLSX download scans the source records at every size.
+A whole read keeps its ordinary format and 5 MiB inline cap.
 The direct reader admits each redirect, counts bytes while streaming to a private temporary
 file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimited records under
 the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
 `max_chars` and 2,400 characters. Whole-word label coverage ranks rows, with exact labels breaking ties. Numeric
 selectors count in identifier and period columns. Each matching row keeps leading keys,
-and a lookup without a named measure lists source column names within the reply budget.
+including zero-padded codes. A lookup without a named measure lists source column names
+within the reply budget. A column name alone returns the first rows from sheets with that
+heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
+fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
 within the file cache lifetime. The focused result belongs to its caller.
@@ -1979,8 +1983,12 @@ Rules the emitter must satisfy (each has unit tests):
   one that ends a line block, which a browser does not draw either (Slate's empty-line
   placeholder). On the eval captures this also split the run-on code of React, Stripe,
   Tailwind, FastAPI and habr.com pages into their lines; no case's scores fell.
-- GFM tables; colspan and rowspan expanded; layout tables unwrapped; rows with no text
-  omitted (a side-by-side diff pads an added file with one blank row per line). In a
+- GFM tables keep one copy of each source cell. A column can go when every occupied slot
+  belongs to the same source cell in an adjacent column. Empty columns go too. A cell
+  covering several remaining columns names their one-based range. A rowspan reserves
+  its column on subsequent rows. A dedicated symbol column joins its numbers when the
+  cells share their vertical extent and no heading or value needs that column separately.
+  Layout tables are unwrapped. Rows with no text are omitted. In a
   LaTeXML table the rows above the first rule that spans the table are the header and
   are joined per column (`BM25 / DL 19`); LaTeXML's own `<thead>` guess is not used,
   because it takes a first data row for a header.
@@ -2690,7 +2698,7 @@ that site. A host with a port and no scheme is also left alone.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from large CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |

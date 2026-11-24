@@ -120,9 +120,12 @@ def _data_rows(
     group = ""
     after_group = False
     for line, parts in zip(lines, cells, strict=True):
-        if uniform_cells(parts) and (indented or SUBHEADING.match(parts[0])):
+        heading = SUBHEADING.match(parts[0])
+        # A field heading across the table is mirrored in every column or written once.
+        once = bool(heading) and len(parts) > 1 and not any(parts[1:])
+        if once or (uniform_cells(parts) and (indented or heading)):
             group = line
-            if match := SUBHEADING.match(parts[0]):
+            if match := heading:
                 rows.append(Row(parts[0][match.end() :], (), group))
             continue
         if grouped and _group_label(parts):
