@@ -16,7 +16,7 @@ from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document
 from hearth.output import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import focused, table_url
-from hearth.read_timing import ReadTiming, timing_scope
+from hearth.read_timing import ReadTiming, timeout_step, timing_scope
 from hearth.request_context import request_scope
 
 BatchTasks = set[asyncio.Task[Document]]
@@ -65,7 +65,7 @@ async def batch_pages(
 ) -> AsyncGenerator[tuple[int, Document]]:
     loop = asyncio.get_running_loop()
     deadline = received + BATCH_LIMIT_S
-    timings = [ReadTiming() for _ in request.urls]
+    timings = [ReadTiming(call_deadline=deadline) for _ in request.urls]
     tasks = _start(engine, request, timings, deadline, running) if loop.time() < deadline else {}
     pending = set(tasks)
     documents: dict[int, Document] = {}
@@ -192,7 +192,7 @@ def _expired(url: str, timing: ReadTiming, *, started: bool) -> Document:
         block=BlockInfo(
             kind="not_started" if not_started else "timeout",
             evidence=evidence,
-            suggestion="Retry this URL separately if you still need it.",
+            suggestion=timeout_step(timing),
         ),
     )
 

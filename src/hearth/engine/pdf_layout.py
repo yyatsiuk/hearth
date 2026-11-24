@@ -260,6 +260,17 @@ def _numeric_fields(glyphs: list[Glyph], text: str) -> tuple[tuple[float, float,
     )
 
 
+def _figure_words(glyphs: list[Glyph], text: str) -> tuple[tuple[float, float, str], ...]:
+    # Accounting prefixes and percentages sometimes land in the previous extracted line.
+    if not re.match(r"\s*[$€£¥(\d.+\u2212\u2013\u2014-]", text) or not any(
+        c.isspace() for c in text.strip()
+    ):
+        return ()
+    return tuple(
+        (glyphs[m.start()].x0, glyphs[m.end() - 1].x1, m[0]) for m in re.finditer(r"\S+", text)
+    )
+
+
 def _line(glyphs: list[Glyph], styles: Sequence[Style]) -> Line:
     spans: list[Span] = []
     cuts = _cuts(glyphs)
@@ -290,7 +301,10 @@ def _line(glyphs: list[Glyph], styles: Sequence[Style]) -> Line:
     # Markup can change text offsets; only use character positions for an unmodified run.
     fields = _numeric_fields(glyphs, text) if len(text) == len(glyphs) else ()
     return Line.model_construct(
-        bbox=_union(s.bbox for s in spans), spans=tuple(spans), numeric_fields=fields
+        bbox=_union(s.bbox for s in spans),
+        spans=tuple(spans),
+        numeric_fields=fields,
+        figure_words=_figure_words(glyphs, text) if len(text) == len(glyphs) else (),
     )
 
 

@@ -23,6 +23,9 @@ from hearth.passage_table_blocks import (
     parse_tables,
     uniform_cells,
 )
+from hearth.period_text import DATE as _PERIOD_DATE
+from hearth.period_text import DAY as _PERIOD_DAY
+from hearth.period_text import QUALIFIER as _PERIOD_QUALIFIER
 
 _TOKEN = re.compile(r"\d{1,2}/\d{1,2}/\d{4}|[a-z]{1,2}-\d+[a-z]*|[^\W_]+", re.I)
 _STOP = frozenset(
@@ -53,6 +56,8 @@ _TIME = re.compile(r"\b\d{1,2}:\d{2}(?:[ap]m?)?\b", re.I)
 _QUALIFIER = re.compile(r"^[a-z]\.\s", re.I)
 _CODE_LIST = re.compile(r"^\d{3,}(?:/\d{3,})+$")
 _MAX_COHORT_ROWS = 12
+_PERIOD_YEARS = re.compile(r"(?:19|20)\d{2}(?:\s+(?:19|20)\d{2})*")
+_YEAR_FIRST = re.compile(rf"(?:19|20)\d{{2}}\s+{_PERIOD_DAY.pattern}", re.I)
 
 
 def _published_date(value: str) -> date:
@@ -273,6 +278,29 @@ def _render_matches(
         yield table.render(tuple(row for row in table.rows if row in rows), column)
 
 
+def _field_pairs_with_values(
+    page: Sequence[Block], query: frozenset[str]
+) -> Iterator[tuple[str, Block, float]]:
+    for label, block, bonus in field_pairs(page, query):
+        # Flattened PDF headings can alternate just like label/value pairs.
+        lines = [line.strip() for line in block.text.splitlines() if line.strip()]
+        if any(_PERIOD_QUALIFIER.fullmatch(line) for line in lines) and all(
+            any(
+                pattern.fullmatch(line)
+                for pattern in (
+                    _PERIOD_QUALIFIER,
+                    _PERIOD_DATE,
+                    _PERIOD_DAY,
+                    _PERIOD_YEARS,
+                    _YEAR_FIRST,
+                )
+            )
+            for line in lines
+        ):
+            continue
+        yield label, block, bonus
+
+
 def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     """Prefer a bounded, citable extract when a question identifies a structured answer."""
     q = Question.parse(query)
@@ -288,7 +316,7 @@ def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block,
         )
         for label, block, bonus in chain(
             structured_prose(page, q.words),
-            field_pairs(page, q.words),
+            _field_pairs_with_values(page, q.words),
             footnoted_fields(page, q.words),
             headed_prices(page, q.words),
         )

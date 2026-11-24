@@ -34,7 +34,7 @@ from hearth.engine.adapters.reddit_auth import application_token
 from hearth.engine.direct import DirectClient, RawResource, content_kind
 from hearth.models import ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 
 STACK_API = "api.stackexchange.com"
 
@@ -110,6 +110,7 @@ class FetchContext:
         if remembered is not None:
             # A new exception for each page: one instance must not be raised in several tasks.
             raise type(remembered)(*remembered.args)
+        check_host_pause(self.gate, url, self.deadline)
         try:
             # A publisher-specific identity must never follow a redirect to another origin.
             async with self.cooldown.paced_endpoint(url):
@@ -395,9 +396,9 @@ async def fetch(ctx: FetchContext, options: ScrapeOptions) -> AdapterCapture | N
     elif registry := registries.target(ctx.url):
         name = await _registry(ctx, registry, options)
     elif (
-        options.mode == "main"
-        and not options.screenshots
+        not options.screenshots
         and (record := official_urls.target(ctx.url))
+        and (options.mode == "main" or record.kind == "register")
     ):
         if not (kind := await official.read(ctx, record)):
             return None

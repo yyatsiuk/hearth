@@ -164,3 +164,38 @@ def test_note_with_a_table_reference_can_still_supply_an_exception() -> None:
         + f"## Notes\n\n{note}"
     )
     assert note in select(source, "Maple night fare during repairs", 100).text
+
+
+def test_a_glossary_entry_yields_to_the_passage_that_answers() -> None:
+    # Four short lines in a row read as label, value, label, value. A list of
+    # abbreviations has that shape, and two of its entries can name words of the question.
+    answer = (
+        "The clerk must set the holding period of a kiln permit determination, "
+        "which may not be shorter than 30 days."
+    )
+    source = (
+        "## Abbreviations\n\n"
+        "HOLD Heritage Order Ledger Docket\n\nJRB Joint Review Board\n\n"
+        "KPD Kiln Permit Determination\n\nLRA Ledger Review Act\n\n"
+        + "The committee met on a regular schedule.\n\n" * 40
+        + f"## Permits\n\n{answer}"
+    )
+    question = "What holding period does the HOLD rule set for a kiln permit determination?"
+
+    excerpt = select(source, question, 600)
+
+    assert answer in excerpt.text
+    assert len(excerpt.text) <= 600
+
+
+def test_a_requested_field_keeps_its_focused_answer() -> None:
+    source = (
+        "## Details\n\nWeight\n\n7.2 ounces\n\nBattery\n\n4,700 mAh\n\n"
+        + "The case ships in recycled packaging.\n\n" * 40
+        + "## Reviews\n\nOwners mention the weight and the battery in passing."
+    )
+
+    excerpt = select(source, "weight battery", 200)
+
+    assert "7.2 ounces" in excerpt.text and "4,700 mAh" in excerpt.text
+    assert "Owners mention" not in excerpt.text

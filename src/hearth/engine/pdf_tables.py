@@ -14,6 +14,7 @@ from itertools import pairwise
 from hearth.engine.pdf_frame import Bbox
 from hearth.engine.pdf_open_tables import divided_header, open_grid
 from hearth.engine.pdf_shapes import Shape
+from hearth.engine.pdf_statements import statements
 from hearth.engine.pdf_structure import Line, TextBlock, clean_text
 from hearth.engine.pdf_table_regions import caption_kind, captions, text_regions
 
@@ -206,8 +207,12 @@ def _inside(line: Line, box: Bbox) -> bool:
     return box[0] <= x <= box[2] and box[1] < y < box[3]
 
 
-def _without(block: TextBlock, boxes: list[Bbox]) -> TextBlock | None:
-    kept = tuple(line for line in block.lines if not any(_inside(line, b) for b in boxes))
+def _without(block: TextBlock, boxes: list[Bbox], claimed: set[int]) -> TextBlock | None:
+    kept = tuple(
+        line
+        for line in block.lines
+        if id(line) not in claimed and not any(_inside(line, b) for b in boxes)
+    )
     if len(kept) == len(block.lines):
         return block
     if not kept:
@@ -303,12 +308,20 @@ def page_tables(
     """Tables found on the page, and the page's text blocks with the table text removed."""
     flat, verticals = _segments(drawings)
     labels = captions(blocks)
+    financial = tuple(
+        statement
+        for statement in statements(blocks, body)
+        if not caption_kind(statement.bbox, labels, body).startswith("fig")
+    )
     tables: list[PdfTable] = []
     rules = _rules(flat)
     occupied = [s.bbox for s in drawings if s.bbox[3] - s.bbox[1] > _THIN]
+    occupied.extend(statement.bbox for statement in financial)
     for stack in _stacks(rules, body):
         edges = _columns(stack, verticals)
         box = (stack[0].x0, stack[0].y, stack[0].x1, stack[-1].y)
+        if any(_overlaps(box, statement.bbox) for statement in financial):
+            continue
         lines = [line for block in blocks for line in block.lines if _inside(line, box)]
         if not edges:
             # When text columns start immediately above the first rule, it separates rows
@@ -329,5 +342,10 @@ def page_tables(
             tables.append(PdfTable(box, rows))
     tables.extend(_unruled(blocks, occupied, rules, labels, body))
     boxes = [table.bbox for table in tables]
-    kept = tuple(part for block in blocks if (part := _without(block, boxes)) is not None)
+    claimed = {id(line) for statement in financial for line in statement.lines}
+    kept = tuple(part for block in blocks if (part := _without(block, boxes, claimed)) is not None)
+    # Captions and units can share the date baseline. Order the table at its first body row.
+    tables.extend(
+        PdfTable((s.bbox[0], s.body_top, s.bbox[2], s.bbox[3]), s.rows) for s in financial
+    )
     return tuple(tables), kept

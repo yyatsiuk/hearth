@@ -1,9 +1,14 @@
 """An adapter capture retains the inputs, so offline runs exercise today's parsers."""
 
+from __future__ import annotations
+
+import asyncio
 import json
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
@@ -14,14 +19,20 @@ from hearth.engine.adapters import (
     hackernews,
     huggingface,
     official,
+    official_output,
+    official_register,
     reddit,
     registries,
     stackexchange,
 )
+from hearth.engine.adapters.official_view import SUMMARY_CHARS, record_view
 from hearth.engine.direct import RawResource
 from hearth.engine.documents import stats
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.read_focus import current_focus
+
+if TYPE_CHECKING:
+    from hearth.engine.adapters.fetch import FetchContext
 
 
 class _Manifest(BaseModel):
@@ -63,13 +74,31 @@ class AdapterCapture:
             resource.save(directory / str(index))
 
     @classmethod
-    def load(cls, directory: Path) -> "AdapterCapture":
+    def load(cls, directory: Path) -> AdapterCapture:
         manifest = _Manifest.model_validate_json((directory / "manifest.json").read_text())
         return cls(
             manifest.name,
             manifest.url,
             tuple(RawResource.load(directory / str(i)) for i in range(manifest.count)),
         )
+
+    async def read(
+        self, ctx: FetchContext, options: ScrapeOptions
+    ) -> tuple[Document, AdapterCapture]:
+        # Leave enough time to render a useful record if parsing its companion runs long.
+        capture = self
+        if (
+            self.name == "official"
+            and len(self.resources) == 2
+            and official_register.matches(self.url)
+        ):
+            try:
+                async with ctx.companion_budget(float("inf"), reserve_s=0.2):
+                    return await asyncio.to_thread(self.parse, options), self
+            except TimeoutError:
+                logging.getLogger(__name__).info("Federal Register full text exceeded parse budget")
+                capture = replace(self, resources=self.resources[:1])
+        return await asyncio.to_thread(capture.parse, options), capture
 
     def parse(self, options: ScrapeOptions) -> Document:
         doc = self._summary(options)
@@ -85,14 +114,12 @@ class AdapterCapture:
             ):
                 continue
             focus = current_focus.get()
-            if focus and (value := named_value(raw.body, focus.query, focus.limit)):
-                return doc.model_copy(
-                    update={
-                        "markdown": value,
-                        "stats": stats(value),
-                        "meta": {**doc.meta, "focused_read": "true"},
-                    }
-                )
+            view = record_view(doc)
+            if focus and not (view and view.identifier(focus.query)):
+                room = focus.limit - (len(view.reference) + 2 if view else 0)
+                if room > 0 and (value := named_value(raw.body, focus.query, room)):
+                    return _focused_document(doc, value)
+
             return doc.model_copy(update={"meta": {**doc.meta, "native_record": "true"}})
         return doc
 
@@ -111,7 +138,7 @@ class AdapterCapture:
             last = self.resources[-1] if self.resources else None
             status = last.status if last and last.status != 200 else None
             if last and status in {403, 429}:
-                return official.refusal(self.url, last, contact=False)
+                return official_output.refusal(self.url, last, contact=False)
             timed_out = self.name == "research_timeout"
             return Document(
                 url=self.url,
@@ -134,7 +161,7 @@ class AdapterCapture:
                 fetched_at=last.fetched_at if last else datetime.now(UTC),
             )
         if self.name in {"official_bls_quota", "official_bls_unavailable"}:
-            return official.bls_failure(self.url, quota=self.name == "official_bls_quota")
+            return official_output.bls_failure(self.url, quota=self.name == "official_bls_quota")
         if self.name in {"official_poll_wait", "official_ep_quota"}:
             return Document(
                 url=self.url,
@@ -151,7 +178,7 @@ class AdapterCapture:
                 fetched_at=datetime.now(UTC),
             )
         if self.name in {"official_contact", "official_limited"}:
-            return official.refusal(
+            return official_output.refusal(
                 self.url, self.resources[-1], contact=self.name == "official_contact"
             )
         if self.name == "official":
@@ -182,3 +209,11 @@ class AdapterCapture:
         if self.name in {"npm", "pypi"}:
             return registries.parse(self.url, self.name, payloads[0], options)
         raise ValueError(f"Unknown adapter capture kind: {self.name}")
+
+
+def _focused_document(doc: Document, value: str) -> Document:
+    meta = {**doc.meta, "focused_read": "true"}
+    if view := record_view(doc):
+        value = view.reference + "\n\n" + value
+        meta[SUMMARY_CHARS] = str(len(value))
+    return doc.model_copy(update={"markdown": value, "stats": stats(value), "meta": meta})

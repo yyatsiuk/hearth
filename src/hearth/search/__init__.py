@@ -153,7 +153,7 @@ class SearxngClient:
                 and options.scrape_top
                 and any(r.page and table_url(r.url) for r in cached.results)
             ):
-                return cached
+                return await self._refresh_cached_pages(cached, options.scrape_top)
         if row_queries := comparison.comparison_queries(query):
             listings = options.model_copy(update={"deep": False, "scrape_top": 0})
             # Started together: the shared slots and start pacing still space them for the
@@ -308,6 +308,27 @@ class SearxngClient:
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
         results = tuple(f.result for f in ordered)
         return await asyncio.to_thread(annotate, results, documents, pages, query), warnings
+
+    async def _refresh_cached_pages(self, response: SearchResponse, count: int) -> SearchResponse:
+        if not count or self._engine is None:
+            return response
+        from hearth.engine.adapters.official_register import (  # noqa: PLC0415
+            refresh_search_attachment,
+        )
+
+        stale = {
+            i
+            for i, result in enumerate(response.results[:count])
+            if result.document is not None and refresh_search_attachment(result.document)
+        }
+        if not stale:
+            return response
+        pending = tuple(
+            result.model_copy(update={"document": None}) if i in stale else result
+            for i, result in enumerate(response.results)
+        )
+        results, _ = await self._scrape_top(pending, count)
+        return response.model_copy(update={"results": results})
 
     async def _scrape_top(
         self, results: tuple[SearchResult, ...], count: int, *, table_query: str | None = None

@@ -6,7 +6,8 @@ For an origin listed with a connected read limit or product rule, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
 In any-site mode the same holds for every unprotected origin, and for a plain HTTP 403,
-an HTTP/2 stream the site ended and a page the public reader got only as a loading shell.
+a bare HTTP 503, a vendor's check served with status 429, an HTTP/2 stream the site ended
+and a page the public reader got only as a loading shell.
 """
 
 import asyncio
@@ -59,12 +60,28 @@ def _qualifies(public: Document, any_site: bool) -> bool:
     if not any_site:
         return False
     if public.status == "error" and block is not None:
+        # A shop answered this reader's listing page with a bare 503 and served the owner's
+        # Chrome the same page, 2,081 words (2026-11-24). A 503 that asks to wait carries
+        # rate headers and is a rate limit, not this error (detect.py).
+        if block.kind == "http_error" and public.http_status == 503:
+            return True
         # A shop ended this reader's HTTP/2 stream on every product page and served the
         # same pages to the owner's Chrome (2026-11-23).
         return block.kind == "network" and "err_http2_protocol_error" in block.evidence.lower()
     # An airline page gave the public reader 6 words of a loading shell and the owner's
     # Chrome 1,681 words (2026-11-23).
     return loading_shell(public)
+
+
+def _asked_to_wait(public: Document, any_site: bool) -> bool:
+    """A 429 is a request to wait; in any-site mode, not when a vendor's check page carries it."""
+    if public.http_status != 429:
+        return False
+    # A travel site served this reader a vendor check with status 429 and the owner's Chrome
+    # the page, 960 words (2026-11-24). A real rate limit has rate headers and is classified
+    # as one before any check. A generic block page with 429 can be either: it waits.
+    vendor = public.block is not None and public.block.kind in PASSABLE_KINDS - {"waf_generic"}
+    return not (any_site and vendor)
 
 
 def listed_origin(
@@ -76,16 +93,17 @@ def listed_origin(
 ) -> str:
     """The listed origin for a matching check, including one still missing its limit entry.
 
-    In any-site mode every unprotected origin counts as listed, and three more public
-    results qualify: a plain HTTP 403, an HTTP/2 stream the site ended, and a page returned
-    as a loading shell. A rate limit never does: the site asked to wait.
+    In any-site mode every unprotected origin counts as listed, and more public results
+    qualify: a plain HTTP 403, a bare HTTP 503, a vendor's check served with status 429, an
+    HTTP/2 stream the site ended, and a page returned as a loading shell. A rate limit
+    never does: the site asked to wait.
     """
     mode = settings.connected_any_site
     listed = settings.connected_check_fallback.origins
     if (
         not (listed or mode.enabled)
         or not _qualifies(public, mode.enabled)
-        or public.http_status == 429
+        or _asked_to_wait(public, mode.enabled)
         # By value: a failed recovery attempt leaves an empty `retry_after` on the result.
         or public.meta.get("retry_after")
         or public.meta.get("read_instead")
