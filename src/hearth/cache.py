@@ -31,8 +31,6 @@ logger = logging.getLogger(__name__)
 def document_key(url: str, options: ScrapeOptions) -> str:
     return _key(
         [
-            # Older document bodies omit selections that scope their data.
-            "selected-state",
             normalize_url(url),
             options.mode,
             options.include_links,
