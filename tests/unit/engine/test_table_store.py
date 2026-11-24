@@ -23,22 +23,23 @@ def source(url: str, age: float = 0) -> TableSource:
 
 
 async def test_evict_oldest_without_invalidating_a_running_worker(tmp_path: Path) -> None:
-    settings = CacheSettings(max_bytes=2700)
+    settings = CacheSettings(max_bytes=160 * 1024)
     urls = [f"https://data.example/{n}.csv" for n in range(3)]
     stores = [TableStore(url, settings) for url in urls]
     path = tmp_path / "input"
     for n in range(2):
-        path.write_bytes(bytes([n]) * 1024)
+        path.write_bytes(bytes([n]) * 65536)
         await stores[n].publish(path, source(urls[n]))
         path.unlink()
     os.utime(stores[0].entry, (100, 100))
     opened = tmp_path / "opened"
     assert await stores[0].pin(opened, ScrapeOptions(), time.time())
-    path.write_bytes(b"x" * 1024)
+    path.write_bytes(b"x" * 65536)
     await stores[2].publish(path, source(urls[2]))
-    assert not stores[0].entry.exists() and opened.read_bytes() == bytes(1024)
+    assert not stores[0].entry.exists() and opened.read_bytes() == bytes(65536)
     assert all(store.entry.exists() for store in stores[1:])
-    kept = sum(p.stat().st_size for p in stores[0].root.glob("*/*"))
+    stats = (p.stat() for p in stores[0].root.glob("*/*"))
+    kept = sum(max(s.st_size, s.st_blocks * 512) for s in stats)
     assert kept <= settings.max_bytes
 
 

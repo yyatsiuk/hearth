@@ -96,15 +96,17 @@ class TableStore:
     def _publish(self, path: Path, source: TableSource) -> None:
         expires = source.fetched_at.timestamp() + self.settings.ttl_file_s
         meta = _Entry(source=source, expires=expires).model_dump_json().encode()
-        size = path.stat().st_size + len(meta)
-        if size > self.settings.max_bytes or self.settings.ttl_file_s <= 0:
+        if self.settings.ttl_file_s <= 0:
             return
-        self._make_room(self.settings.max_bytes - size)
         self.entry.mkdir(mode=0o700)
         try:
             # The manifest is written last. A killed writer leaves a removable miss.
             os.link(path, self.entry / "body")
             (self.entry / "meta").write_bytes(meta)
+            if _footprint(self.entry) > self.settings.max_bytes:
+                shutil.rmtree(self.entry)
+                return
+            self._make_room(self.settings.max_bytes)
         except OSError:
             shutil.rmtree(self.entry)
             raise
@@ -113,11 +115,16 @@ class TableStore:
         entries = []
         for entry in self.root.iterdir():
             if entry.is_dir():
-                size = sum(file.stat().st_size for file in entry.iterdir())
-                entries.append((entry.stat().st_mtime_ns, entry, size))
+                entries.append((entry.stat().st_mtime_ns, entry, _footprint(entry)))
         used = sum(size for _, _, size in entries)
         for _, entry, size in sorted(entries):
             if used <= budget:
                 break
             shutil.rmtree(entry)
             used -= size
+
+
+def _footprint(entry: Path) -> int:
+    # A streamed file can occupy more blocks than its byte length, even after closing.
+    stats = (file.stat() for file in entry.iterdir())
+    return sum(max(stat.st_size, stat.st_blocks * 512) for stat in stats)
