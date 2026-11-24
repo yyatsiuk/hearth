@@ -673,11 +673,12 @@ A focused read of a direct CSV or XLSX download can cross the ordinary 5 MiB inl
 The direct reader admits each redirect, counts bytes while streaming to a private temporary
 file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimited records under
 the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
-`max_chars` and 2,400 characters. Rows with the most whole-cell label matches rank first,
-then matches in other cells. The first nonempty row supplies the column names. The count
-includes ties that exceed the reply budget. A named column takes priority over incidental
-matches when choosing what fits. A focused result is scoped to its call. The temporary file
-is removed when the read ends.
+`max_chars` and 2,400 characters. Whole-word label coverage ranks rows, with exact labels breaking ties. Numeric
+selectors count in identifier and period columns. Each matching row keeps leading keys,
+and a lookup without a named measure lists source column names within the reply budget.
+The count includes ties that exceed the budget. Concurrent questions share the source
+download and each worker scans a pinned copy. Later questions can reuse the same bytes
+within the file cache lifetime. The focused result belongs to its caller.
 
 ### Optional HTTP reading
 

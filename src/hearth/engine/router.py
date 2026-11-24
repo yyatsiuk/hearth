@@ -638,11 +638,17 @@ class Engine:
         warnings: tuple[str, ...] = ()
         prefetched: RawResource | None = None
         if looks_direct(url):
-            raw, selected = await fetch_table(
-                self.direct, url, current_focus.get(), options.budget_s, request_deadline(deadline)
+            download = await fetch_table(
+                self.direct,
+                url,
+                current_focus.get(),
+                options,
+                request_deadline(deadline),
+                self.settings.cache,
             )
-            if selected is not None:
-                return ScrapeResult(selected)
+            if isinstance(download, Document):
+                return ScrapeResult(download)
+            raw = download
             document = await asyncio.to_thread(
                 from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
             )
@@ -1077,7 +1083,10 @@ class Engine:
                     "Retry this URL separately if you still need it."
                     if kind == "timeout"
                     # The inline cap refused the whole file; a focused read scans it on disk.
-                    else "Pass query with the row values and column names you need."
+                    else (
+                        "Pass query with row values and an exact column name. "
+                        "For this lookup, omit save_to and section."
+                    )
                     if error.startswith("Response exceeds size cap") and table_url(url)
                     else "Check the URL and network connection."
                 ),

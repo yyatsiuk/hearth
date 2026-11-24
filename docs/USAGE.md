@@ -75,10 +75,13 @@ and array counts, including the match count when only some matches fit. A large 
 document opens with keys, lengths and samples. Use `--offset 0` to page through
 the raw text, or `-o` to save the full document.
 
-For a CSV or XLSX download above 5 MiB, give `--query` the row labels and column names,
-for example `--query 'East Bay 2022 weekly_rate'`. The reply shows the column headings,
-the best whole-cell matches, and the number of matching rows omitted. Use `--timeout`
-to give a large sheet more time to scan.
+For a CSV or XLSX download above 5 MiB, give `--query` the row labels and the exact
+column name, for example `--query 'East Bay 2022 weekly_rate'`. The reply includes the
+leading key cells and counts tied rows that did not fit. A whole-word part of a name
+can match a longer label. If you only know the row, the reply lists available measure
+columns. Repeat the query with one of those names to read its value. Later questions
+reuse the downloaded file. Use `--fresh` to download it again or `--timeout` to allow a
+longer scan. Omit `-o` for a focused read because it requests the full document.
 
 ## Travel availability
 

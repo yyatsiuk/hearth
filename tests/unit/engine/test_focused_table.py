@@ -13,12 +13,12 @@ from openpyxl import Workbook
 from hearth import mcp_server
 from hearth.config import Settings, hearth_home
 from hearth.daemon.schemas import ScrapeRequest
-from hearth.engine.direct import BodyTooLarge, DirectClient
+from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource
 from hearth.engine.router import Engine
 from hearth.engine.table_read import fetch_table
 from hearth.engine.table_scan import scan
-from hearth.models import Document
-from hearth.read_focus import Focus
+from hearth.models import Document, ScrapeOptions
+from hearth.read_focus import Focus, current_focus, focused
 from hearth.request_budget import RequestBudget
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
@@ -126,10 +126,14 @@ async def test_transfer_cap_and_refusal_remove_the_temporary_file(
     async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
         if status == 200:
             with pytest.raises(BodyTooLarge, match="size cap"):
-                await fetch_table(client, url, Focus("a", 120), 3, time.monotonic() + 3)
+                await fetch_table(
+                    client, url, Focus("a", 120), ScrapeOptions(timeout_s=3), time.monotonic() + 3
+                )
         else:
-            raw, doc = await fetch_table(client, url, Focus("a", 120), 3, time.monotonic() + 3)
-            assert raw.status == 429 and doc is None
+            raw = await fetch_table(
+                client, url, Focus("a", 120), ScrapeOptions(timeout_s=3), time.monotonic() + 3
+            )
+            assert isinstance(raw, RawResource) and raw.status == 429
     assert len(asked) == 1 and not list((hearth_home() / "run" / "tables").iterdir())
 
 
@@ -153,13 +157,14 @@ async def test_scan_reserve_respects_the_callers_hard_deadline(
 
         async def read() -> Document | None:
             async with budget:
-                _, doc = await fetch_table(
+                doc = await fetch_table(
                     client,
                     "https://data.example/items.csv",
                     Focus("West", 100),
-                    0.32,
+                    ScrapeOptions(timeout_s=0.32),
                     budget.deadline,
                 )
+                assert isinstance(doc, Document)
                 return doc
 
         if explicit:
@@ -180,3 +185,82 @@ def test_an_oversized_table_read_without_a_query_says_how_to_look_rows_up() -> N
     assert table.block and "query" in table.block.suggestion
     assert page.block and "query" not in page.block.suggestion
     assert beyond.block and "query" not in beyond.block.suggestion
+
+
+async def test_overlapping_questions_share_download_and_fresh_refetches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 30)
+    calls = 0
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, content=b"label,period,amount\nFirst,2010,10\nSecond,2011,20\n")
+
+    engine = Engine(Settings(), gate=SchemeGate())
+    await engine.direct.close()
+    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+
+    async def read(query: str, fresh: bool = False) -> Document:
+        with focused(query, 400):
+            return await engine.scrape(
+                "https://data.example/export.csv", ScrapeOptions(fresh=fresh, fallback=False)
+            )
+
+    try:
+        a, b = await asyncio.gather(read("First amount"), read("Second amount"))
+        assert a.ok and b.ok and "First" in a.markdown and "Second" in b.markdown
+        assert calls == 1
+        assert (await read("Second amount")).ok and calls == 1
+        assert (await read("First amount", True)).ok and calls == 2
+    finally:
+        await engine.close()
+
+
+async def test_oversized_full_save_with_query_names_the_option_to_drop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "https://data.example/results.csv"
+    body = b"site,price\n" + b"Birch,12\n" * 20
+    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 64)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == url
+        return httpx.Response(200, content=body, headers={"content-type": "text/csv"})
+
+    engine = Engine(Settings(), gate=SchemeGate())
+    await engine.direct.close()
+    engine.direct = DirectClient(engine.gate, transport=httpx.MockTransport(respond))
+
+    async def scrape(request: ScrapeRequest) -> Document:
+        assert request.save_to and current_focus.get() is None
+        return await engine.scrape(request.url, request.options)
+
+    try:
+        installed_replies(monkeypatch, scrape=scrape)
+        reply = await mcp_server.server.call_tool(
+            "scrape", {"url": url, "query": "Birch price", "save_to": str(tmp_path / "saved.md")}
+        )
+        assert isinstance(reply, CallToolResult) and reply.content[0].type == "text"
+        assert "size cap" in reply.content[0].text and "omit save_to" in reply.content[0].text
+        assert not (tmp_path / "saved.md").exists()
+    finally:
+        await engine.close()
+
+
+async def test_small_focused_file_uses_the_ordinary_reader() -> None:
+    body = b"site,price\nBirch,12\n"
+    url = "https://data.example/small.csv"
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == url
+        return httpx.Response(200, content=body, headers={"content-type": "text/csv"})
+
+    async with DirectClient(SchemeGate(), transport=httpx.MockTransport(respond)) as client:
+        raw = await fetch_table(
+            client, url, Focus("Birch", 300), ScrapeOptions(), time.monotonic() + 5
+        )
+    assert isinstance(raw, RawResource) and raw.body == body
+    assert not list((hearth_home() / "cache" / "tables").glob("*/body"))
