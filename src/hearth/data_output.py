@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
+from itertools import islice
 
 from hearth.data_dates import QUOTED, DateRequest, date_field, key_words, name_field, request
 from hearth.data_tree import (
@@ -458,13 +459,46 @@ def _at_path(value: Data, path: Path, limit: int) -> tuple[str, str]:
     if found is None:
         return "Path not found. Data shape:", _preview(value, limit)
     (cell,) = found
-    line = f"{address(path)} {compact(cell)}"
+    name = address(path)
+    line = f"{name} {compact(cell)}"
     if len(line) <= limit:
         return "Value at requested path.", line
-    return "Requested value exceeds the budget. Data shape:", _preview(cell, limit, path)
+    limit = min(limit, _PREVIEW_CHARS)
+    # Keep source addresses on bounded values from an oversized object or list.
+    # A key outline alone cannot establish any of the values beneath it.
+    lines = []
+    room = limit
+    for field_path, item in islice(_sample_values(cell, path), 100):
+        prefix = address(field_path) + " "
+        literal = compact(item)
+        if len(prefix) + len(literal) > room and isinstance(item, str):
+            size = min(len(item), max(0, room - len(prefix) - 3))
+            while size and len(literal := compact(item[:size]) + "…") + len(prefix) > room:
+                size //= 2
+            if not size:
+                continue
+        if len(prefix) + len(literal) <= room:
+            lines.append(prefix + literal)
+            room -= len(lines[-1]) + 1
+        if len(lines) == _MAX_ROWS or room < 5:
+            break
+    return "Requested value (partial).", "\n".join(lines)
+
+
+def _sample_values(value: Data, path: Path) -> Iterator[tuple[Path, Data]]:
+    if isinstance(value, dict) and value:
+        for key, child in value.items():
+            yield from _sample_values(child, (*path, key))
+    elif isinstance(value, list) and value:
+        for i, child in enumerate(value):
+            yield from _sample_values(child, (*path, i))
+    else:
+        yield path, value
 
 
 def _matching(value: Data, query: str, limit: int, fetched_at: datetime) -> tuple[str, str]:
+    if isinstance(value, dict) and query.strip() in value:
+        return _at_path(value, (query.strip(),), limit)
     if path := exact_path(query):
         return _at_path(value, path, limit)
     q = Question.parse(query, fetched_at, value)
@@ -498,5 +532,28 @@ def render_data(
             if query
             else ("Data shape:", _preview(value, limit))
         )
+    except (ValueError, RecursionError):
+        return None
+
+
+def named_value(source: bytes, query: str, limit: int) -> str | None:
+    """Read an exact key or path from the original, validated adapter response."""
+    try:
+        parsed = parse(source.decode("utf-8-sig"), "json")
+    except UnicodeDecodeError:
+        return None
+    if parsed is None:
+        return None
+    tree = parsed[0]
+    path = (query,) if isinstance(tree, dict) and query in tree else exact_path(query)
+    if not path or resolve_path(tree, path) is None:
+        return None
+    budget = min(limit, _PREVIEW_CHARS)
+    try:
+        label, body = _at_path(tree, path, budget)
+        if label == "Value at requested path.":
+            return body
+        _, body = _at_path(tree, path, max(0, budget - len(label) - 1))
+        return (label + "\n" + body)[:budget]
     except (ValueError, RecursionError):
         return None

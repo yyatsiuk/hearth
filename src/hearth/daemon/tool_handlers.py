@@ -53,6 +53,7 @@ from hearth.output import (
     save_map,
     write_confined,
 )
+from hearth.read_focus import focused
 
 try:
     _SETTINGS: Settings | None = Settings()
@@ -190,7 +191,8 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         section=section if save_to else None,
         overwrite=call.body.overwrite,
     )
-    doc = await call.scrape(request)
+    with focused(query if not (save_to or section) else None, max_chars):
+        doc = await call.scrape(request)
     return await call.model_reply(
         doc,
         lambda: render_document(doc, max_chars, offset, section, query=query),

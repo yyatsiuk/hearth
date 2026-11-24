@@ -65,6 +65,7 @@ from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
+from hearth.read_focus import current_focus
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
@@ -276,6 +277,14 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
+            and not (
+                cached.ok
+                and cached.content_type == "adapter"
+                and current_focus.get()
+                and (
+                    cached.meta.get("native_record") or urlsplit(url).path.lower().endswith(".json")
+                )
+            )
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
@@ -332,6 +341,7 @@ class Engine:
             not options.screenshots
             and not partial
             and not remembered.cached
+            and not remembered.meta.get("focused_read")
             and not any(w.startswith(INCOMPLETE) for w in remembered.diagnostics.warnings)
             and remembered.tier != "connected_browser"
         ):

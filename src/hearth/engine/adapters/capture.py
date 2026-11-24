@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
+from hearth.data_output import named_value
 from hearth.engine.adapters import (
     arxiv,
     github,
@@ -18,7 +19,9 @@ from hearth.engine.adapters import (
     stackexchange,
 )
 from hearth.engine.direct import RawResource
+from hearth.engine.documents import stats
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.read_focus import current_focus
 
 
 class _Manifest(BaseModel):
@@ -68,7 +71,32 @@ class AdapterCapture:
             tuple(RawResource.load(directory / str(i)) for i in range(manifest.count)),
         )
 
-    def parse(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911, PLR0912 - capture format dispatch
+    def parse(self, options: ScrapeOptions) -> Document:
+        doc = self._summary(options)
+        if not doc.ok:
+            return doc
+        # Only the record at the requested URL can answer for itself. An adapter may
+        # also have fetched metadata, related records or a different representation.
+        for raw in self.resources:
+            if (
+                raw.url != self.url
+                or raw.status != 200
+                or not raw.body[:256].lstrip().startswith(b"{")
+            ):
+                continue
+            focus = current_focus.get()
+            if focus and (value := named_value(raw.body, focus.query, focus.limit)):
+                return doc.model_copy(
+                    update={
+                        "markdown": value,
+                        "stats": stats(value),
+                        "meta": {**doc.meta, "focused_read": "true"},
+                    }
+                )
+            return doc.model_copy(update={"meta": {**doc.meta, "native_record": "true"}})
+        return doc
+
+    def _summary(self, options: ScrapeOptions) -> Document:  # noqa: PLR0911, PLR0912 - capture format dispatch
         if self.name == "research_ondemand":
             return Document(
                 url=self.url,
