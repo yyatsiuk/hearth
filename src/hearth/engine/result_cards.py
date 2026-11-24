@@ -34,6 +34,7 @@ _AUX_LINK = re.compile(
     r"^(?:watch trailer|view (?:details|map)|learn more|read more|add to cart|compare)$", re.I
 )
 CARD_LIST = "data-hearth-result-list"
+CARD_ITEM = "data-hearth-result-item"
 
 
 def _label(node: Node) -> str:
@@ -250,7 +251,12 @@ def _row(card: _Card, base: str, images: bool) -> Node:
     details = tuple(
         c for raw in original.children if (c := _tail(raw, card, base, images)) is not None
     )
-    return replace(original, tag="li", children=(Node("p", children=title), *details))
+    return replace(
+        original,
+        tag="li",
+        attrs={**original.attrs, CARD_ITEM: "true"},
+        children=(Node("p", children=title), *details),
+    )
 
 
 def _runs(root: Node, cards: dict[int, _Card], base: str, images: bool) -> Node:
