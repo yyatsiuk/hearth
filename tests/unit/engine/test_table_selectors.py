@@ -63,9 +63,10 @@ def test_wide_catalog_counts_omitted_columns_and_keeps_the_row(tmp_path: Path) -
     names = [f"measure_{i}" for i in range(60)]
     path.write_text("site," + ",".join(names) + "\nBirch," + ",".join(["1"] * len(names)) + "\n")
     text = scan(path, "Birch", 320)
-    shown = [name for name in text.split(": ")[-1].split(", ") if name in names]
+    listed, _, rest = text.partition("Columns: ")[2].partition(" (")
+    shown = [name for name in listed.split(", ") if name in names]
     assert len(text) <= 320 and "| Birch |" in text
-    assert 0 < len(shown) < len(names) and f"({len(names) - len(shown)} omitted)" in text
+    assert 0 < len(shown) < len(names) and rest == f"{len(names) - len(shown)} more omitted)"
 
 
 def test_matching_label_after_a_measure_remains_visible(tmp_path: Path) -> None:

@@ -99,17 +99,18 @@ class Selection:
 
 
 def _discovery(names: tuple[str, ...], room: int) -> str:
-    prefix = "No measure column named. Use an exact column name. "
-    count = len(names)
+    prefix = "No measure column named. Use an exact column name. Columns: "
     labels: list[str] = []
-    used = len(prefix) + len(f"({count} omitted): ")
+    used = len(prefix) + len(f" ({len(names)} more omitted)")
     for name in names:
         if used + len(name) + 2 > room:
             continue
         labels.append(name)
         used += len(name) + 2
-    message = f"{prefix}({count - len(labels)} omitted): " + ", ".join(labels)
-    return message if len(message) <= room else ""
+    left = len(names) - len(labels)
+    # The count follows the list, so the listed names cannot be read as the omitted ones.
+    message = prefix + ", ".join(labels) + (f" ({left} more omitted)" if left else "")
+    return message if labels and len(message) <= room else ""
 
 
 def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str:
