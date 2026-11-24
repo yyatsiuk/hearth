@@ -1722,6 +1722,24 @@ reading large discarded frame trees without limiting readable embedded content.
 
 ### PageSnapshot
 
+The ordinary public browser read can add rows to the snapshot after settling. A table
+with an indexed, scrollable row window can be read in overlapping viewports. The read
+uses the remaining page deadline, the existing scroll budget and the virtual scroll
+step limit. A row stays attached to its index. Changing values at an already seen
+index invalidate the extra capture. The reader restores the scroll position and
+keeps the original headings and displayed markup. For a DataTables widget, it can
+also use the rows already held by the widget in the current filter and sort order.
+That expansion requires every displayed row to agree with the corresponding data
+row and the data to cover the widget's reported total. Neither path clicks a control
+or calls an endpoint itself. Captures keep the added rows for offline replay.
+
+The reply reports known partial coverage using declared row counts, an associated
+visible result range or an associated pager or scroller. A pager or virtual window
+can establish that a read was partial without establishing the total. The end of an
+infinite scroller's currently loaded extent does not establish the end of the list.
+A rendered data slot with no rows and evidence of expected data receives a
+`Table not captured` warning.
+
 `DOMSnapshot.captureSnapshot` with computed styles `display, visibility, opacity,
 position, font-size, font-weight, white-space` and DOM rects. The decoder turns the
 flattened string-table format into a typed, immutable tree:
@@ -1893,6 +1911,14 @@ skips steps 3 to 7.
 8. Report `main_confidence` and warn when distillation removed most of the visible text.
 
 ### Markdown
+
+Recognized ARIA grids retain their rows and column labels as Markdown tables. Group
+headings stay attached to their subheadings. The reader drops blank checkbox rows
+hidden by the current table filter on SWE-bench. A displayed
+tooltip button inside a cell can carry the value or its unit, as on Anthropic's
+pricing page, so the reader keeps its text. Main mode keeps
+the compact numeric citation summary on a Scholar profile alongside its
+publications, without the rest of the navigation rail.
 
 Rules the emitter must satisfy (each has unit tests):
 

@@ -10,6 +10,15 @@ from hearth.engine.article_chrome import prune_article_chrome
 from hearth.engine.article_tail import prune_article_tail
 from hearth.engine.code_lines import code_lines
 from hearth.engine.content import Block, ContentNode, ContentTree, Inline
+from hearth.engine.drawn_tables import (
+    citation_summary,
+    empty_table,
+    filtered_checkbox_row,
+    is_cell,
+    is_table,
+    normalize_grid,
+    tooltip_label,
+)
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.side_lists import prune_side_lists
@@ -289,12 +298,13 @@ def _disclosure(node: Node, heading: bool) -> bool:
     return heading or any(child.tag == "a" and child.attrs.get("href") for child in walk(node))
 
 
-def _visible_tree(
+def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     node: Node,
     reveal: bool = False,
     deferred_layout: bool = False,
     heading: bool = False,
     in_link: bool = False,
+    in_cell: bool = False,
 ) -> tuple[Node | None, int]:
     reveal = reveal or _revealable(node)
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
@@ -302,9 +312,15 @@ def _visible_tree(
     heading = heading or re.fullmatch(r"h[1-6]", node.tag) is not None
     if node.tag == "svg":
         return _diagram(node), 1
+    if in_cell and tooltip_label(node):
+        node = replace(node, tag="span")
     schedule = schedule_label(node, in_link)
     dropped = node.tag in _DROP and not (_disclosure(node, heading) or schedule)
-    if dropped or (node.tag == "input" and node.attrs.get("type") != "checkbox"):
+    if (
+        dropped
+        or filtered_checkbox_row(node)
+        or (node.tag == "input" and node.attrs.get("type") != "checkbox")
+    ):
         return None, 1
     # Math annotations and checkbox state carry meaning without their own layout boxes.
     semantic = node.tag in {"math", "semantics", "annotation", "input"}
@@ -319,16 +335,25 @@ def _visible_tree(
         return value, 0
     children: list[Node] = []
     removed = 0
+    in_cell = in_cell or is_cell(node)
     for child in node.children:
         kept, count = _visible_tree(
-            child, reveal or semantic, deferred_layout, heading, in_link or node.tag == "a"
+            child,
+            reveal or semantic,
+            deferred_layout,
+            heading,
+            in_link or node.tag == "a",
+            in_cell,
         )
         removed += count
         if kept:
             children.append(kept)
     if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
         return None, removed + 1
-    return _with_children(node, tuple(children)), removed
+    result = _with_children(node, tuple(children))
+    if is_table(result):
+        return (None, removed + 1) if empty_table(result) else (normalize_grid(result), removed)
+    return result, removed
 
 
 @dataclass(frozen=True, slots=True)
@@ -497,6 +522,7 @@ def distill(
     # Choose content only after hidden and noncontent subtrees have been removed.
     root, removed = _visible_tree(snapshot.root)
     root = root or Node("body")
+    summary = citation_summary(root) if mode == "main" else None
     root = bind_result_cards(root, base, include_images)
     appended = 0
     if mode == "main":
@@ -519,6 +545,8 @@ def distill(
         removed += count
         selected, count = prune_article_tail(selected, snapshot)
         removed += count
+        if summary is not None and citation_summary(selected) is None:
+            selected = replace(selected, children=(*selected.children, summary))
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
     warnings = ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
