@@ -32,7 +32,7 @@ import math
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
@@ -49,6 +49,8 @@ NEED_MARGIN_S = 0.3
 # A read is started in place of another (a copy, a failed page) or beside one (a spare) only
 # while one plain request still fits (HTTP first asks only with a second or more left).
 REPLACE_MIN_S = 1.5
+
+type _End = Literal["enough_sources", "timeout"]
 
 type AfterPublic = Callable[[str, ScrapeOptions, Document, float], Awaitable[Document]]
 
@@ -183,7 +185,7 @@ class ReadSet:
         for _ in range(sum(page.task is None for page in first)):
             self._start_next()
         try:
-            await self._run()
+            unfinished = await self._run()
         finally:
             # Enough readings, the deadline, or the caller went away: nothing of this call
             # goes on reading.
@@ -194,9 +196,9 @@ class ReadSet:
         # A result not started below one that was (a page begun early) is unread, so that
         # documents still pair with results by position.
         last = max((p.index for p in self._pages if p.task and p.copy_of is None), default=-1)
-        return tuple(self._result(page, last) for page in self._pages)
+        return tuple(self._result(page, last, unfinished) for page in self._pages)
 
-    async def _run(self) -> None:
+    async def _run(self) -> _End:
         while True:
             self.changed.clear()
             self._find_copies()
@@ -208,16 +210,18 @@ class ReadSet:
                 # more pages and was no faster (59 general questions, 2026-11-19: 4.42 pages
                 # and 4.47 s at the median against 4.41 and 4.37 s).
                 self.needed.set()
+            if now >= self.deadline:
+                return "timeout"
             if self._enough(now):
                 # The plain readings in hand stand in rather than being given up with the rest.
                 self.needed.set()
                 if not any(page.running and page.offered for page in self._pages):
-                    return
+                    return "enough_sources"
             else:
                 self._refill(now)
             running = [page for page in self._pages if page.running]
-            if not running or now >= self.deadline:
-                return
+            if not running:
+                return "timeout"
             changed = asyncio.ensure_future(self.changed.wait())
             try:
                 tasks = {page.task for page in running if page.task is not None}
@@ -378,16 +382,17 @@ class ReadSet:
             page.task.cancel()
             self.track(page.task)
 
-    def _result(self, page: _Page, last: int) -> PageRead:
+    def _result(self, page: _Page, last: int, unfinished: _End) -> PageRead:
         if page.copy_of is not None:
             return PageRead(page.url, None, page.copy_of)
         if page.task is None:
-            return PageRead(page.url, _unread(page.url, "timeout") if page.index < last else None)
+            return PageRead(page.url, _unread(page.url, unfinished) if page.index < last else None)
         task = page.task
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.
             if page.public is None:
-                return PageRead(page.url, _unread(page.url, "timeout", page.timing))
+                kind = "timeout" if task.cancelled() else unfinished
+                return PageRead(page.url, _unread(page.url, kind, page.timing))
             document, at = page.public, page.public_at
         elif (failure := task.exception()) is not None:
             log.warning("Evidence page read failed (%s)", type(failure).__name__)
@@ -408,8 +413,10 @@ class ReadSet:
 
 
 def _unread(url: str, kind: str, timing: ReadTiming | None = None) -> Document:
-    detail = timing.detail() if timing else ""
+    detail = timing.detail() if timing and kind == "timeout" else ""
     evidence = f"Read timed out ({detail})" if detail else kind
+    if kind == "enough_sources":
+        evidence = "The call had enough sources."
     return Document(
         url=url,
         final_url=url,

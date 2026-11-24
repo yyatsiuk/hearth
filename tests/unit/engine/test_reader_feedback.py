@@ -117,7 +117,7 @@ def test_empty_table_rows_are_omitted() -> None:
 
     assert output == (
         "LICENSE ADDED\n\n"
-        "|  | @@ -0,0 +1,2 @@ |\n| --- | --- |\n\n"
+        "| @@ -0,0 +1,2 @@ |\n| --- |\n\n"
         "| 1 | Apache License |\n| --- | --- |\n| 2 | Version 2.0 |"
     )
 

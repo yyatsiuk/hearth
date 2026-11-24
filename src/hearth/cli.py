@@ -194,12 +194,12 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     query: Annotated[
         str | None,
         typer.Option(
-            help="Find passages or JSON/XML fields. For large CSV/XLSX, give row values and "
+            help="Find passages or JSON/XML fields. For CSV/XLSX, give row values and "
             "the exact column name. Omit --offset."
         ),
     ] = None,
 ) -> None:
-    """Read a URL as Markdown, or save the complete document with -o."""
+    """Read a URL as Markdown (HTTPS if omitted), or save the complete document with -o."""
     if timeout is not None and timeout <= 0:
         raise typer.BadParameter("timeout must be greater than zero")
     if urlsplit(url).scheme != "file":
@@ -325,7 +325,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Search the web and report engine health, including empty results."""
+    """Search the web, mark matched primary records, and report engine health."""
     _reply(
         "search",
         {

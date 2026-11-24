@@ -136,8 +136,8 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
 
 @tool(
     description=(
-        "Read one absolute HTTP(S) URL. query selects passages, JSON/XML fields or an exact "
-        "path ($.results[0]). For large CSV/XLSX, pass row values and the exact column name. "
+        "Read a URL (HTTPS assumed if omitted). query selects passages, JSON/XML fields or a "
+        "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name. "
         "Use section for a heading, offset without "
         "query for paging, or save_to for the full text. Long PDFs: first_page starts the next "
         "window. Video reads include timestamped transcripts. fresh=true bypasses cache. "
@@ -266,7 +266,8 @@ async def batch_scrape(
 
 @tool(
     description=(
-        "Find public URLs and snippets. Use evidence for a question, or scrape(url, query) "
+        "Find public URLs and snippets. Matched publisher records are marked Primary source. "
+        "Use evidence for a question, or scrape(url, query) "
         "when you have the right URL. deep=true reads top pages for ranking, dates and short "
         "passages. scrape_top attaches longer extracts (max_chars_each per page)."
     ),
@@ -415,10 +416,11 @@ async def site_map(
         if call.body.json_output:
             return _URLS.dump_json(urls).decode()
         if target is None:
-            saved = save_map(urls, url) if len(urls) > MAP_INLINE else None
+            saved = save_map(urls, request.url) if len(urls) > MAP_INLINE else None
         else:
             saved = write_confined(target, "\n".join(urls) + "\n", roots, follow_file=False)
-        return render_map(urls, saved=saved, report=report)
+        reply = render_map(urls, saved=saved, report=report)
+        return f"URL: {request.url}\n{reply}" if request.url != url else reply
 
     return await call.finish(render)
 
@@ -454,7 +456,10 @@ async def crawl(
         ),
     )
     report = await call.reads.crawl_report(request, call.request)
-    return await _crawl_reply(report)
+    reply = await _crawl_reply(report)
+    if request.url != url:
+        return reply.model_copy(update={"text": f"URL: {request.url}\n{reply.text}"})
+    return reply
 
 
 @tool(

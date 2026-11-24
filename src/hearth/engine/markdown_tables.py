@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from itertools import takewhile
 
 from hearth.engine.content import ContentNode
+from hearth.engine.table_columns import Cell, project
 
 # Bound both sparse storage and the rectangular output, including duplicated long cells.
 _MAX_GRID_CELLS = 4096
@@ -17,9 +18,22 @@ def _rows(node: ContentNode) -> list[ContentNode]:
     return [row for child in node.children if child.tag != "table" for row in _rows(child)]
 
 
-def _span(value: str) -> int:
+def _row_groups(node: ContentNode) -> Iterator[list[ContentNode]]:
+    implicit: list[ContentNode] = []
+    for child in node.children:
+        if child.tag in {"thead", "tbody", "tfoot"}:
+            yield implicit
+            implicit = []
+            yield _rows(child)
+        elif child.tag != "table":
+            implicit.extend(_rows(child))
+    yield implicit
+
+
+def _span(value: str, maximum: int, *, zero: int = 1) -> int:
     try:
-        return max(1, min(100, int(value)))
+        number = int(value)
+        return zero if number == 0 else max(1, min(maximum, number))
     except ValueError:
         return 1
 
@@ -48,15 +62,10 @@ def _text_rows(rows: list[ContentNode], render: Callable[[ContentNode], str]) ->
     )
 
 
-def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
-    rows = _rows(node)
-    if not rows:
-        return ""
-    if _layout(node, rows):
-        return "\n\n".join(
-            text for row in rows for c in row.children if (text := render(c).strip())
-        )
-    grid: dict[tuple[int, int], str] = {}
+def _grid(
+    rows: list[ContentNode], remaining: list[int], render: Callable[[ContentNode], str]
+) -> list[list[Cell | None]] | None:
+    grid: dict[tuple[int, int], Cell | None] = {}
     width = expanded_chars = 0
     for y, row in enumerate(rows):
         x = 0
@@ -66,26 +75,53 @@ def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
             while (y, x) in grid:
                 x += 1
             value = re.sub(r"(?<!\\)\|", r"\\|", render(cell).strip()).replace("\n", "<br>")
-            cols = _span(cell.attrs.get("colspan", "1"))
-            row_span = min(_span(cell.attrs.get("rowspan", "1")), len(rows) - y)
+            cols = _span(cell.attrs.get("colspan", "1"), 1000)  # HTML's maximum colspan.
+            # HTML rowspan zero covers the rest of this row group.
+            row_span = _span(cell.attrs.get("rowspan", "1"), remaining[y], zero=remaining[y])
             width = max(width, x + cols)
             expanded_chars += len(value) * cols * row_span
             if width * len(rows) > _MAX_GRID_CELLS or expanded_chars > _MAX_EXPANDED_CHARS:
-                return _text_rows(rows, render)
+                return None
+            heading = cell.tag == "th" or cell.attrs.get("role") in {"rowheader", "columnheader"}
+            entry = Cell(value, y, y + row_span, heading) if value else None
             for dy in range(row_span):
                 for dx in range(cols):
-                    grid[y + dy, x + dx] = value
+                    slot = y + dy, x + dx
+                    # Malformed overlapping spans have no unambiguous column; keep the source rows.
+                    if slot in grid:
+                        return None
+                    grid[slot] = entry
             x += cols
-    if not grid:
+    return [[grid.get((y, x)) for x in range(width)] for y in range(len(rows))]
+
+
+def table(node: ContentNode, render: Callable[[ContentNode], str]) -> str:
+    groups = list(_row_groups(node))
+    rows = [row for group in groups for row in group]
+    if not rows:
         return ""
-    width = max(x for _, x in grid) + 1
-    height = max(y for y, _ in grid) + 1
-    cells = [[grid.get((y, x), "") for x in range(width)] for y in range(height)]
-    depth = _header_depth(node, rows, cells)
-    header = [_joined([row[x] for row in cells[:depth]]) for x in range(width)]
+    if _layout(node, rows):
+        return "\n\n".join(
+            text for row in rows for c in row.children if (text := render(c).strip())
+        )
+    remaining = [count for group in groups for count in range(len(group), 0, -1)]
+    grid = _grid(rows, remaining, render)
+    if grid is None:
+        return _text_rows(rows, render)
+    view = project(grid)
+    if not view.once:
+        return ""
+    depth = _header_depth(node, rows, view.once)
+    top = 0
+    if depth == 1:
+        top, depth = _stub_header(view.once)
+    width = len(view.once[0])
+    # A column heading names its parents ("Group / Child"); a parent's column range alone
+    # would leave two children with the same name indistinguishable.
+    header = [_joined(column) for column in zip(*view.headings[top : top + depth], strict=True)]
     # A side-by-side diff pads the shorter side with one blank row per line (Hugging Face
     # commit pages: 202 blank rows for an added LICENSE); a blank row says nothing.
-    body = [row for row in cells[depth:] if any(row)]
+    body = [row for row in view.body[top + depth :] if any(row)]
     lines = [header, ["---"] * width, *body]
     return "\n".join("| " + " | ".join(line) + " |" for line in lines)
 
@@ -136,5 +172,27 @@ def _header_depth(node: ContentNode, rows: list[ContentNode], cells: list[list[s
     return first if partial and labels else 1
 
 
-def _joined(values: list[str]) -> str:
+_YEAR = re.compile(r"(?:19|20)\d{2}")
+
+
+def _stub_header(cells: list[list[str]]) -> tuple[int, int]:
+    """Where the header starts and how many rows it has, in a table without marked headings.
+
+    A statement sets its periods in rows over an empty stub column, above the first labelled
+    row. Read as body rows they leave a figure quoted alone without its period. A leading
+    blank row is a spacer, not a heading.
+    """
+    top = next((y for y, row in enumerate(cells) if any(row)), 0)
+    depth = 0
+    for row in cells[top : top + _MAX_HEADER_ROWS]:
+        # A year is a period label; any other number makes the row data.
+        if row[0] or any(_number(v) and not _YEAR.fullmatch(v) for v in row):
+            break
+        depth += 1
+    below = cells[top + depth] if top + depth < len(cells) else None
+    # Without a labelled row underneath, the unlabelled rows may simply be the data.
+    return (top, depth) if depth and below and below[0] else (top, 1)
+
+
+def _joined(values: tuple[str, ...]) -> str:
     return " / ".join(dict.fromkeys(value for value in values if value))

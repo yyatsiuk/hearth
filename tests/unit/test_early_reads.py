@@ -153,7 +153,7 @@ async def test_fast_reply_waits_for_first_rank_and_uses_available_plain_readings
     reads.order(names, deadline=loop.time() + 2, reply_after_s=0.05)
     started = loop.time()
     pages = await reads.read()
-    assert words(pages) == ["Plain", "timeout", "Plain", "Rendered"]
+    assert words(pages) == ["Plain", "enough_sources", "Plain", "Rendered"]
     assert loop.time() - started < 0.8
 
 
@@ -179,7 +179,13 @@ async def test_a_spare_in_hand_does_not_displace_a_requested_reading() -> None:
         enough=EvidenceEnoughSettings(),
     )
     reads.order(names, deadline=loop.time() + 2, reply_after_s=0.05)
-    assert words(await reads.read()) == ["Rendered", "timeout", "Rendered", "Rendered", "Rendered"]
+    assert words(await reads.read()) == [
+        "Rendered",
+        "enough_sources",
+        "Rendered",
+        "Rendered",
+        "Rendered",
+    ]
 
 
 def raw(*names: str) -> tuple[RawResult, ...]:

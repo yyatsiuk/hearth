@@ -673,13 +673,17 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
-A focused read of a direct CSV or XLSX download can cross the ordinary 5 MiB inline cap.
+A focused read of a direct CSV or XLSX download scans the source records at every size.
+A whole read keeps its ordinary format and 5 MiB inline cap.
 The direct reader admits each redirect, counts bytes while streaming to a private temporary
 file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimited records under
 the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
 `max_chars` and 2,400 characters. Whole-word label coverage ranks rows, with exact labels breaking ties. Numeric
 selectors count in identifier and period columns. Each matching row keeps leading keys,
-and a lookup without a named measure lists source column names within the reply budget.
+including zero-padded codes. A lookup without a named measure lists source column names
+within the reply budget. A column name alone returns the first rows from sheets with that
+heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
+fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
 within the file cache lifetime. The focused result belongs to its caller.
@@ -1967,8 +1971,12 @@ Rules the emitter must satisfy (each has unit tests):
   one that ends a line block, which a browser does not draw either (Slate's empty-line
   placeholder). On the eval captures this also split the run-on code of React, Stripe,
   Tailwind, FastAPI and habr.com pages into their lines; no case's scores fell.
-- GFM tables; colspan and rowspan expanded; layout tables unwrapped; rows with no text
-  omitted (a side-by-side diff pads an added file with one blank row per line). In a
+- GFM tables keep one copy of each source cell. A column can go when every occupied slot
+  belongs to the same source cell in an adjacent column. Empty columns go too. A cell
+  covering several remaining columns names their one-based range. A rowspan reserves
+  its column on subsequent rows. A dedicated symbol column joins its numbers when the
+  cells share their vertical extent and no heading or value needs that column separately.
+  Layout tables are unwrapped. Rows with no text are omitted. In a
   LaTeXML table the rows above the first rule that spans the table are the header and
   are joined per column (`BM25 / DL 19`); LaTeXML's own `<thead>` guess is not used,
   because it takes a first data row for a header.
@@ -2670,9 +2678,15 @@ verifier to follow a daemon replacement.
 
 ### MCP tools
 
+A dotted host or bracketed IP followed by a path (`host.example/page`) defaults to HTTPS
+in MCP and CLI address arguments. The resulting URL goes through the usual admission checks.
+A dotted name without a path is left alone: `notes.md`, `main.py` and `archive.zip` are file
+names and registrable domains at once, and a caller who meant the file must not be handed
+that site. A host with a port and no scheme is also left alone.
+
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from large CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
@@ -2684,8 +2698,8 @@ verifier to follow a daemon replacement.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
@@ -3444,13 +3458,34 @@ by its session and runs in a separate process so it survives the runner being ki
   per query before daemon serialization; oversized documents retain bounded excerpts,
   continuation offsets, route provenance and provider/credit attribution.
 
+### Primary records in search
+
+An explicit annual SEC form (10-K, 20-F or 40-F), report year and exact issuer name or
+ticker can identify the primary filing document. Search and evidence share this path.
+The SEC adapter resolves the issuer and uses the matching report period and form in its
+native submissions data. An unresolved issuer, ambiguous filing or failed lookup keeps the
+web results. Early-year closes can use the prior fiscal-year label and are left to the
+engine results. The native lookup runs alongside the engines and can hold the reply at most
+0.85 seconds after they finish. Cached web results can still gain a primary record.
+
+Search also uses the listing-based evidence companions below. These derive a link from
+the results without querying a publisher. A company mention alone cannot start a native
+lookup. Explicit search
+syntax or a language or category filter keeps the original search response. With a time
+filter the filing is added only when its filing date falls inside the window; the
+listing-based companions stay out.
+Site restrictions apply to any added record. A primary listing uses the existing title
+field for its marker, so older clients can display it. It is listed without a page read
+unless it enters the caller's requested `scrape_top` results.
+
 ### Evidence for a question
 
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
 one, and has the daemon read the first `pages` of the rest with one deadline, in the same
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
-and Reading while the search runs, below). A page not read in time is
-an unread source with the reason `timeout`. Only successful reads supply page text. With
+and Reading while the search runs, below). The receipt says `timeout` for a read that
+ran out of time and `not waited for` for an unfinished read dropped once enough pages
+were in hand. Only timeouts show phase timings. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
 every source speaks through its passages. Every listing can supply an engine snippet,
@@ -3464,7 +3499,7 @@ hourly limits. The public result is retained if the connected read runs out of t
 The source line identifies a connected reading as `connected_browser`.
 
 When a listing identifies a publisher record, evidence can read a distinct address for the
-same subject in the second slot. An EDGAR filing document identifies an exact accession.
+same subject in the second slot, or the first when the result limit is one. An EDGAR filing document identifies an exact accession.
 If several issuers appear, a single issuer landing page must agree with the filing's CIK.
 A single NHTSA vehicle overview identifies its model-year recall lookup. Both preserve the
 first listing and the source limit. A site restriction also applies to the new address.
