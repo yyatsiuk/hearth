@@ -26,7 +26,10 @@ def remember(history: History, visible: tuple[Block, ...], url: str) -> None:
     """Called only for a displayed document. Tuple values allow cheap trial renders."""
     for b in visible:
         key = _source(b)
-        span = Span(b.source_word, b.source_word + max(1, b.words), url)
+        # A fenced excerpt is indivisible. Its deduplication span covers both fence
+        # lines even if one or both were reopened for display.
+        words = len(b.text.split()) if b.kind == "code" else b.words
+        span = Span(b.source_word, b.source_word + max(1, words), url)
         spans = history.get(key, ())
         if span not in spans:
             history[key] = (*spans, span)

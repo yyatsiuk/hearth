@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from hearth.document_output import _line, _source, cache_age
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, blocks, table_rows
-from hearth.passages import transcript_paragraphs
+from hearth.passage_preformatted import preformatted_parts
 from hearth.policy import normalize_url
 from hearth.search.features import tokens
 from hearth.search_output import _health
@@ -143,7 +143,7 @@ def _page(markdown: str, limit: int, max_chars: int) -> tuple[Block, ...]:
             page.extend(table_rows(b))
         elif b.kind == "code":
             for stanza in _stanzas(b):
-                page.extend(transcript_paragraphs(stanza, max_chars) or (stanza,))
+                page.extend(preformatted_parts(stanza, max_chars, chunk_chars=limit) or (stanza,))
         else:
             page.append(b)
     return tuple(page)
