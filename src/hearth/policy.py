@@ -12,8 +12,10 @@ from contextvars import ContextVar
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from hearth.config import HostPolicy, Settings
+from hearth.host_pause import HostCooldown
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
+from hearth.read_timing import host_wait_deadline
 from hearth.request_context import copy_excluded_hosts, current_job, discovery_file, urgent
 from hearth.throttle import AdaptiveThrottle
 
@@ -100,6 +102,7 @@ class PolicyGate:
         self._resolver, self._clock, self._sleep, self._random = resolver, clock, sleep, random
         self._answers: dict[str, tuple[float | None, asyncio.Future[tuple[str, ...]]]] = {}
         self._conditions: dict[str, asyncio.Condition] = {}
+        self._waiting: dict[str, set[asyncio.Timeout]] = {}
         self._active: dict[str, int] = {}
         self._pending_dispatch: dict[str, object] = {}
         self._urgent: dict[str, int] = {}  # urgent requests waiting to start, by host
@@ -352,8 +355,58 @@ class PolicyGate:
             update={"allowed": False, "reason": "Fallback requires a public network address"}
         )
 
+    def cooldown_past(self, url: str, deadline: float) -> HostCooldown | None:
+        """After admission, before a network read: can the host start by the loop deadline?"""
+        host = urlsplit(normalize_url(url)).hostname
+        assert host is not None
+        return self._cooldown_past(host, deadline)
+
+    def _cooldown_past(self, host: str, deadline: float | None) -> HostCooldown | None:
+        remaining = self._throttle.ready_at(host) - self._clock()
+        # The scheduler clock may be injected. Compare durations, not clock origins.
+        if (
+            remaining > 0
+            and deadline is not None
+            and remaining >= deadline - asyncio.get_running_loop().time()
+        ):
+            return HostCooldown(host, remaining)
+        return None
+
+    @asynccontextmanager
+    async def _waiting_for_start(self, host: str, deadline: float | None) -> AsyncIterator[None]:
+        """New Retry-After headers wake sleepers and capacity waiters before the body ends."""
+        if deadline is None:
+            yield
+            return
+        wake = asyncio.timeout(None)
+        waiting = self._waiting.setdefault(host, set())
+        waiting.add(wake)
+        try:
+            async with wake:
+                yield
+        except TimeoutError:
+            if not wake.expired():
+                raise
+            # Back through admission: a new pause, policy or cancellation may apply.
+        finally:
+            waiting.remove(wake)
+            if not waiting:
+                del self._waiting[host]
+
+    def _wake_for_cooldown(self, host: str) -> None:
+        if self._throttle.ready_at(host) > self._clock():
+            for wake in self._waiting.get(host, ()):
+                if not wake.expired():
+                    wake.reschedule(asyncio.get_running_loop().time())
+
     async def _start(
-        self, url: str, host: str, condition: asyncio.Condition, *, connected: bool = False
+        self,
+        url: str,
+        host: str,
+        condition: asyncio.Condition,
+        *,
+        connected: bool,
+        deadline: float | None,
     ) -> Admission:
         jitter = self._random() * self.settings.policy_defaults.default_jitter_s
         first = urgent.get()
@@ -366,6 +419,8 @@ class PolicyGate:
                     )
                     if not admission.allowed:
                         return admission
+                    if pause := self._cooldown_past(host, deadline):
+                        raise pause
                     limit, spacing = self._limits(host, jitter=jitter)
                     if (
                         host in self._pending_dispatch
@@ -373,7 +428,8 @@ class PolicyGate:
                         # Urgent requests queued for the host start before the others.
                         or (not first and self._urgent[host])
                     ):
-                        await condition.wait()
+                        async with self._waiting_for_start(host, deadline):
+                            await condition.wait()
                         continue
                     wait = (
                         max(
@@ -387,7 +443,8 @@ class PolicyGate:
                         # feedback or tightened policy is observed before the next start.
                         condition.release()
                         try:
-                            await self._sleep(wait)
+                            async with self._waiting_for_start(host, deadline):
+                                await self._sleep(wait)
                         finally:
                             await condition.acquire()
                         continue
@@ -467,14 +524,21 @@ class PolicyGate:
             now=self._clock(),
         )
 
+        if retry_after:
+            self._wake_for_cooldown(host)
+
     def record_cooldown(self, url: str, retry_after: str | None) -> None:
         """Header cooldowns apply before the body completes, in every request scope."""
         host = urlsplit(normalize_url(url)).hostname
         assert host is not None
         self._throttle.cooldown(host, retry_after, now=self._clock())
+        if retry_after:
+            self._wake_for_cooldown(host)
 
     @asynccontextmanager
-    async def slot(self, url: str, *, connected: bool = False) -> AsyncIterator[Admission]:
+    async def slot(
+        self, url: str, *, connected: bool = False, deadline: float | None = None
+    ) -> AsyncIterator[Admission]:
         dispatch = _dispatch_token.get()
         admission = await (self.allows_connected(url) if connected else self.allows(url))
         if not admission.allowed:
@@ -483,7 +547,8 @@ class PolicyGate:
         host = urlsplit(normalize_url(url)).hostname
         assert host is not None
         condition = self._conditions.setdefault(host, asyncio.Condition())
-        admission = await self._start(url, host, condition, connected=connected)
+        deadline = deadline if deadline is not None else host_wait_deadline.get()
+        admission = await self._start(url, host, condition, connected=connected, deadline=deadline)
         try:
             yield admission
         finally:

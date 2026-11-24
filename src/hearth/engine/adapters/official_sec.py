@@ -3,90 +3,214 @@
 from __future__ import annotations
 
 import re
+from calendar import monthrange
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from hearth.engine.adapters.official_data import obj
+from hearth.engine.adapters.official_sec_query import ANNUAL_FORMS, FilingQuery
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import SEC, Record
 from hearth.engine.adapters.ownership import ARCHIVE
 from hearth.models import SearchResult
 
-# An explicit annual form and report year establish filing intent from the query.
-_ANNUAL_FORM = re.compile(r"\b(?:10-K|20-F|40-F)\b(?!/)", re.I)
-_YEAR = re.compile(r"\b(?:FY\s*)?((?:19|20)\d{2})\b", re.I)
+_ORDINALS = ("first", "second", "third", "fourth")
 
 
 @dataclass(frozen=True, slots=True)
-class AnnualQuery:
-    issuer_url: str
+class _Filing:
     form: str
-    year: int
+    accession: str
+    filed: date
+    end: date
+    document: str
 
 
-def annual_query(query: str) -> AnnualQuery | None:
-    forms, years = list(_ANNUAL_FORM.finditer(query)), list(_YEAR.finditer(query))
-    if len(forms) != 1 or len(years) != 1:
-        return None
-    form, year = forms[0], years[0]
-    # Issuer-first wording gives an exact name/ticker boundary; free text can name peers.
-    name = query[: min(form.start(), year.start())].strip()
-    name = re.sub(r"^(?:what (?:is|was)|find|show me)\s+", "", name, flags=re.I)
-    name = re.sub(r"\s+(?:fiscal(?: year)?|form|for)$", "", name, flags=re.I)
-    name = re.sub(r"['\u2019]s$", "", name, flags=re.I).strip('"')
-    if not re.fullmatch(r"[\w .,&'()-]{1,100}", name):
-        return None
-    url = "https://www.sec.gov/edgar/browse/?" + urlencode({"CIK": name})
-    return AnnualQuery(url, form[0].upper(), int(year[1]))
+def _quarter_ends(query: FilingQuery, fiscal_end: str) -> tuple[date, ...]:
+    if query.quarter is None or not re.fullmatch(r"[0-9]{4}", fiscal_end):
+        return ()
+    month, day = int(fiscal_end[:2]), int(fiscal_end[2:])
+    date(2000, month, day)  # Validate the SEC's MMDD, allowing leap day.
+    # A non-calendar fiscal year can be named for its start or its close.
+    # Keep both candidates until the accession's own fiscal labels settle this.
+    years = (query.year,) if fiscal_end == "1231" else (query.year, query.year + 1)
+    ends = []
+    for year in years:
+        y, m = divmod(year * 12 + month - 1 - 3 * (4 - query.quarter), 12)
+        last_day = monthrange(y, m + 1)[1]
+        ends.append(date(y, m + 1, min(day, last_day)))
+    return tuple(ends)
 
 
-def annual_filing(query: AnnualQuery, issuer: Record, body: bytes) -> SearchResult | None:
+def _matches(
+    query: FilingQuery, end: date, quarter_ends: tuple[date, ...], check_annual_label: bool
+) -> bool:
+    if query.end_month and (
+        end.year != query.year
+        or end.month != query.end_month
+        or (query.end_day and end.day != query.end_day)
+    ):
+        return False
+    if query.quarter:
+        # A week accommodates weekday-based 52/53-week calendars on either side of month-end.
+        return any(abs((end - nominal).days) <= 7 for nominal in quarter_ends)
+    if query.forms == ("10-Q",):
+        return query.end_day is not None  # The query gave the exact quarter end.
+    if check_annual_label:
+        return end.year in (query.year, query.year + 1)
+    return end.year == query.year and end.month > 3
+
+
+@dataclass(frozen=True, slots=True)
+class FilingMatches:
+    cik: str
+    name: str
+    rows: frozenset[_Filing]
+    labels: Record | None
+
+    def result(self, query: FilingQuery, body: bytes | None) -> SearchResult | None:
+        rows = self.rows
+        if self.labels:
+            if body is None:
+                return None
+            rows = _confirmed(self.cik, rows, query, body)
+        if len(rows) != 1:
+            return None
+        filing = next(iter(rows))
+        if filing.filed < filing.end:
+            return None
+        if not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}", filing.accession) or not re.fullmatch(
+            r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:html?|txt)", filing.document
+        ):
+            return None
+        period = "Quarter" if filing.form == "10-Q" else "Fiscal year"
+        # A fiscal year can close in an earlier calendar year than the one it is named for.
+        # State the label this filing was matched on, or the listing reads as the wrong year.
+        label = ""
+        if query.quarter:
+            label = f"Fiscal year {query.year}, {_ORDINALS[query.quarter - 1]} quarter. "
+        elif self.labels and filing.end.year != query.year:
+            label = f"Fiscal year {query.year}. "
+        return SearchResult(
+            url=f"{ARCHIVE}{int(self.cik)}/{filing.accession.replace('-', '')}/{filing.document}",
+            title=f"{self.name} · Form {filing.form}",
+            snippet=f"{label}{period} ended {filing.end.isoformat()}.",
+            published=filing.filed.isoformat(),
+        )
+
+
+def _confirmed(
+    cik: str, rows: frozenset[_Filing], query: FilingQuery, body: bytes
+) -> frozenset[_Filing]:
+    data = obj(body)
+    if (str(data["cik"]).zfill(10), data["taxonomy"], data["tag"]) != (cik, "us-gaap", "Assets"):
+        return frozenset()
+    # Comparative balances also carry the submitting report's fy/fp. Require the
+    # current report end as well as its accession, form and filing date.
+    labels: dict[tuple[str, ...], set[tuple[int, str]]] = {}
+    for unit in data["units"].values():
+        for obs in unit:
+            key = (obs["accn"], obs["end"], obs["form"], obs["filed"])
+            labels.setdefault(key, set()).add((obs["fy"], obs["fp"]))
+    confirmed = []
+    for row in rows:
+        key = (row.accession, row.end.isoformat(), row.form, row.filed.isoformat())
+        periods = labels.get(key, set())
+        if len(periods) != 1:
+            return frozenset()
+        if (query.year, f"Q{query.quarter}" if query.quarter else "FY") in periods:
+            confirmed.append(row)
+    return frozenset(confirmed)
+
+
+def _calendar_year(forms: list[str], periods: list[str], year: int) -> bool:
+    # The current year-end does not establish the historical calendar after a change.
+    # Require a nearby December close and abstain on any nearby transition or stub.
+    anchored = False
+    for form, period in zip(forms, periods, strict=True):
+        if not period or (form not in ANNUAL_FORMS and form not in {"10-QT", "10-KT"}):
+            continue
+        end = date.fromisoformat(period)
+        if abs(end.year - year) <= 1:
+            if form not in ANNUAL_FORMS or end.month != 12 or end.day < 24:
+                return False
+            anchored |= end.year in (year - 1, year)
+    return anchored
+
+
+def filing_matches(
+    query: FilingQuery, issuer: Record, body: bytes, directory: bytes | None
+) -> FilingMatches | None:
     data = obj(body)
     cik = str(data["cik"]).zfill(10)
-    if cik != issuer.key:
-        return None
-    recent = data["filings"]["recent"]
-    keys = ("form", "accessionNumber", "filingDate", "reportDate", "primaryDocument")
-    matches = {
-        (acc, date.fromisoformat(filed), end, document)
-        for form, acc, filed, period, document in zip(*(recent[k] for k in keys), strict=True)
-        if form == query.form and period and (end := date.fromisoformat(period)).year == query.year
-    }
-    if len(matches) != 1:
-        return None
-    acc, filed, end, document = matches.pop()
-    # Some early-year closes are labeled for the preceding fiscal year by the issuer.
-    if end.month <= 3:
-        return None
-    if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", acc) or not re.fullmatch(
-        r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.(?:html?|txt)", document
+    name = data["name"]
+    if (
+        cik != issuer.key
+        or not isinstance(name, str)
+        or not name.strip()
+        or (
+            query.possible_owners
+            and (directory is None or _other_owner(query.possible_owners, cik, directory))
+        )
     ):
         return None
-    name = data["name"]
-    return SearchResult(
-        url=f"{ARCHIVE}{int(cik)}/{acc.replace('-', '')}/{document}",
-        title=f"{name} · Form {query.form}",
-        snippet=f"Fiscal year ended {end.isoformat()}.",
-        published=filed.isoformat(),
+    fiscal_end = data.get("fiscalYearEnd") or ""
+    ends = _quarter_ends(query, fiscal_end)
+    recent = data["filings"]["recent"]
+    # Without MMDD retain the original explicit annual report-year match.
+    annual_label = (
+        query.forms != ("10-Q",)
+        and (query.end_month is None or query.fiscal_label)
+        and (bool(fiscal_end) or query.forms == ANNUAL_FORMS)
+    )
+    needs_label = (annual_label or bool(ends)) and (
+        fiscal_end != "1231" or not _calendar_year(recent["form"], recent["reportDate"], query.year)
+    )
+    keys = ("form", "accessionNumber", "filingDate", "reportDate", "primaryDocument")
+    rows = frozenset(
+        _Filing(form, acc, date.fromisoformat(filed), end, document)
+        for form, acc, filed, period, document in zip(*(recent[k] for k in keys), strict=True)
+        if form in query.forms
+        and period
+        and _matches(query, end := date.fromisoformat(period), ends, annual_label and needs_label)
+    )
+    if not rows:
+        return None
+    labels = None
+    if needs_label:
+        labels = Record("facts", cik, f"{SEC}api/xbrl/companyconcept/CIK{cik}/us-gaap/Assets.json")
+    return FilingMatches(cik, name, rows, labels)
+
+
+def _issuer_name(value: str) -> str:
+    return re.sub(
+        r"(?:,?\s+(?:incorporated|inc|corp(?:oration)?|ltd)\.?)$", "", value.strip().casefold()
+    )
+
+
+def _other_owner(phrases: tuple[str, ...], cik: str, directory: bytes) -> bool:
+    """Look for another filer's exact name or ticker at the end of an owner phrase."""
+    candidates: set[str] = set()
+    for phrase in phrases:
+        words = _issuer_name(phrase).split()
+        candidates.update(" ".join(words[i:]) for i in range(len(words)))
+    return any(
+        str(row["cik_str"]).zfill(10) != cik
+        and (row["ticker"].casefold() in candidates or _issuer_name(row["title"]) in candidates)
+        for row in obj(directory).values()
     )
 
 
 def issuer(record: Record, body: bytes) -> Record:
     """Resolve exactly one CIK from the SEC's public issuer directory."""
-
-    def name(value: str) -> str:
-        return re.sub(
-            r"(?:,?\s+(?:incorporated|inc|corp(?:oration)?|ltd)\.?)$", "", value.strip().casefold()
-        )
-
     matches = {
         str(row["cik_str"]).zfill(10)
         for row in obj(body).values()
         if (
             row["ticker"].casefold() == record.key.casefold()
-            or name(row["title"]) == name(record.key)
+            or _issuer_name(row["title"]) == _issuer_name(record.key)
         )
     }
     if len(matches) != 1:

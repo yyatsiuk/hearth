@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from hearth.engine.adapters.official_view import RecordView, record_view
+from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
@@ -345,16 +346,18 @@ def _status_routes(doc: Document) -> str:
 
 
 def _failure(doc: Document) -> list[str]:
+    block = reported_pause(doc, datetime.now(UTC)) or doc.block
     status = f"Status: {doc.status.upper()}"
-    if doc.block:
-        status += f" ({_line(doc.block.kind)})"
+    if block:
+        status += f" ({_line(block.kind)})"
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
     if doc.cached:
         # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
-        status += f" (remembered, {age // 60} min old; fresh=true asks the site again)"
+        refresh = "" if doc.meta.get("host_pause_until") else "; fresh=true asks the site again"
+        status += f" (remembered, {age // 60} min old{refresh})"
     steps = {
         "blocked": (
             "This site requires a human-operated browser. Do not retry with this tool; "
@@ -366,13 +369,13 @@ def _failure(doc: Document) -> list[str]:
         "unsupported": "Read the saved file directly, when available.",
         "error": "Check the URL and the network connection.",
     }
-    evidence = doc.block.evidence if doc.block else doc.error
+    evidence = block.evidence if block else doc.error
     result = [status + _status_routes(doc)]
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
     if "browser_recovery_failed" in doc.diagnostics.warnings:
         result.append("Warnings: browser_recovery_failed")
-    result.append("Next step: " + _line(doc.block.suggestion if doc.block else steps[doc.status]))
+    result.append("Next step: " + _line(block.suggestion if block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")
     return result

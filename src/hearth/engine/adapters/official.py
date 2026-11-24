@@ -32,13 +32,16 @@ from hearth.engine.adapters import (
     research_data,
     scholarly,
 )
+from hearth.engine.adapters.cooldown import endpoint_host
 from hearth.engine.adapters.official_output import parse_failure, render, with_price_changes
 from hearth.engine.adapters.official_text import Summary
 from hearth.engine.adapters.official_urls import NWS, Record, target
 from hearth.engine.direct import RawResource
+from hearth.host_pause import HostCooldown
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.policy_files import policy_document
+from hearth.request_budget import check_host_pause
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext
@@ -155,6 +158,9 @@ def _set_floor(ctx: FetchContext, record: Record) -> None:
 async def read(ctx: FetchContext, record: Record) -> str | None:
     if research_access.on_demand_only(record):
         return "research_ondemand"
+    # A fetch may reserve quota or wait for a poll slot before reaching transport admission.
+    if ctx.cooldown.remembered(endpoint_host(record.endpoint)) is None:
+        check_host_pause(ctx.gate, record.endpoint, ctx.deadline)
     return await _read(ctx, record)
 
 
@@ -258,6 +264,8 @@ async def _native_bls(ctx: FetchContext, record: Record, headers: dict[str, str]
             await ctx.fetch(record.endpoint, headers=headers, one_hop=True)
     except AdapterEndpointError as exc:
         ctx.resources.append(exc.resource)
+    except HostCooldown:
+        raise
     except (ValueError, OSError, httpx.HTTPError) as exc:
         logging.getLogger(__name__).info("BLS request failed: %s", type(exc).__name__)
         return "official_bls_unavailable"

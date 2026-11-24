@@ -248,6 +248,8 @@ class _Pack:
 def _advice(
     response: SearchResponse, docs: Sequence[Document], question: str, index_results: bool
 ) -> str:
+    if any(doc.block and doc.block.kind == "rate_limited" for doc in docs):
+        return "Use another source or come back after the rate limit resets."
     if index_results:
         return "If needed, read the snippet-only subject pages together with evidence(urls=…)."
     if any(doc.ok for doc in docs):

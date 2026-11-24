@@ -555,6 +555,12 @@ hung parse and the native library never shares a thread:
   the parent heading in its own Markdown column. Ambiguous layouts keep their text.
   Smaller type displaced from its baseline retains its superscript or subscript in prose
   and cells.
+- In open financial statements, printed dates and period labels locate the columns even
+  when the row-label column is unnamed. Centered or right-aligned period groups qualify
+  their children as `parent / child`. Recurring amount positions must agree with the dates
+  and each figure must fit one column. Keep printed accounting marks, blank cells and
+  section rows, with the caption and units immediately before the table. Ambiguous periods
+  or amount positions leave the region to the ordinary PDF reader.
 - A password-protected file is `unsupported` (`pdf_encrypted`), as are files with no text
   in the pages read, from the text layer or from OCR (`pdf_no_text_layer`; the evidence says
   whether OCR was unavailable, and why, or found nothing). Bytes that are not a PDF, or a file cut off
@@ -1031,8 +1037,10 @@ before a read can use that access. Per-site journals survive mode changes. A dom
 registry, operator exceptions, machine policy and any literal path limits govern each
 document navigation and capture. A public login wall or subscription preview can trigger one
 read of the requested page before public recovery. So can a visitor check a person can pass
-and a plain HTTP 403, with the read held to the origin; a rate limit never does. An HTTP/2
-stream the site ended and a page returned as a loading shell are sent the same way (the
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. In
+any-site mode a bare HTTP 503 and a vendor's check served with status 429 count too: a
+response that asks to wait carries rate headers and is classified as a rate limit first.
+An HTTP/2 stream the site ended and a page returned as a loading shell are sent the same way (the
 router offers a network failure of the ladder to the same hook before raising it). The signed-in result stays out of the
 cache. A single SQLite transaction reserves each automatic attempt under the origin and
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
@@ -2434,6 +2442,11 @@ returns the refusal immediately. An anonymous SEC, NWS or Open Library authoriza
 the optional file setting `[official_sources] contact`. Forecasts are cached for at most
 five minutes and active alerts for at most thirty seconds.
 
+For periodic SEC filings, search reads the issuer directory and the issuer's recent
+submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
+label when the calendar alone leaves it uncertain (section 10, Primary records in search).
+All three reads use the same identified SEC adapter and host pacing.
+
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
 HTML fragment. The fragment provides standard headings, paragraphs and table cells, with
@@ -2680,6 +2693,26 @@ note = "Use the dedicated tool for this site."
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
+- A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
+  reaches or exceeds the time left to contact that host, hearth immediately returns
+  `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
+  another source or come back after the reset. It sends no request and stores no new
+  page-cache entry for that refusal. An adapter can still read from a different host.
+  Shorter pauses wait at host admission. A new
+  Retry-After also wakes requests already waiting there so they can check their deadlines.
+  Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
+  took at least 90% of a timed-out read and site work at most 10%, the next step is to
+  use another source or wait for the host queue to clear.
+- Single page reads use the page deadline. Evidence uses the call's remaining wall time.
+  Batch pages can wait until the batch's wall-clock deadline because their page budgets
+  exclude queue time. A crawl has no such batch deadline, so each page uses its own
+  remaining fetch budget to decide whether to wait. Discovery files use their own read
+  limits. A crawl that cannot read robots.txt ends before fetching pages. A map can
+  still return links from its start page when discovery is paused.
+- Existing cache and admission rules apply. An eligible document or retained table file
+  can answer during a pause. Fresh reads, screenshots and explicit connected-browser
+  reads follow their usual cache rules. Crawl consults robots.txt before the page cache,
+  and discovery files have no document-cache lookup.
 - A request marked urgent (an `evidence` call's plain request beside a render; section 10,
   Evidence for a question) starts before requests queued for the same host that are not.
   Concurrency and spacing still apply to it; it only goes first in the queue.
@@ -2857,7 +2890,8 @@ link labels without their destinations unless the question asks for links, then 
 whole rows in source order.
 
 When the structured selection has no confident match or no answer row fits, the client
-uses passage ranking. A focused table also yields to ranking when another passage covers
+uses passage ranking. A focused answer (a table row, or lines read as a labelled record)
+also yields to ranking when another passage covers
 more of the question, or when the missing terms found across passages outnumber the
 terms in the extract. A sentence that merely points back to the table supplies no
 competing evidence. A competing table too large for the budget can contribute individual
@@ -3489,13 +3523,46 @@ by its session and runs in a separate process so it survives the runner being ki
 
 ### Primary records in search
 
-An explicit annual SEC form (10-K, 20-F or 40-F), report year and exact issuer name or
-ticker can identify the primary filing document. Search and evidence share this path.
-The SEC adapter resolves the issuer and uses the matching report period and form in its
-native submissions data. An unresolved issuer, ambiguous filing or failed lookup keeps the
-web results. Early-year closes can use the prior fiscal-year label and are left to the
-engine results. The native lookup runs alongside the engines and can hold the reply at most
-0.85 seconds after they finish. Cached web results can still gain a primary record.
+Search and evidence can list an SEC filing document first. The query must lead with an
+exact issuer name or ticker and identify one reporting period. A repeated year counts
+once. Different years, conflicting periods or a second form reference leave the order to
+the engines. An explicit 10-K, 20-F, 40-F or 10-Q allows free text about products,
+segments, regions, customers or any other subject once the issuer, form and period are
+identified. When a subject comes before a trailing form, the SEC directory already read
+for the lookup can identify a second filer named directly before that form.
+
+Without a form, a quarter or full year needs a financial subject. A reported figure such
+as revenue, margin or cash flow qualifies even with unfamiliar segment names. Financial
+results or results attached directly to the period also qualify. A bare quarter, product
+launch date, earnings-call schedule, forecast, comparison to a peer or figure attributed
+to another filer leaves the engine results first. “Annual report” itself requests a
+statement. It and full-year results can select any of the three annual forms if exactly
+one filing matches. This includes “fiscal 2026 full year results” and combined
+fourth-quarter and full-year announcements.
+
+A bare year needs fiscal-label confirmation when the issuer uses a non-calendar year.
+If the fiscal year-end is missing, the explicit annual lookup retains its original
+report-year rule and skips January through March closes. A standalone fourth quarter
+has no ordinary 10-Q. A quarter-ended date must match the 10-Q's report date exactly.
+
+For a numbered fiscal quarter, count back from the issuer's fiscal year-end month and
+day. Allow seven days around the nominal close for 52/53-week calendars. A December 31
+calendar with a nearby annual filing corroborating it can resolve a fiscal label from
+submissions alone. For other calendars, start-year and end-year labels are both possible.
+Numbered quarters, inferred full-year results and explicit fiscal-year labels can use
+one additional SEC request for a single XBRL concept, Assets. Its observations must agree
+on the fiscal year and period for each candidate's accession, form, report date and filing
+date. Missing evidence or multiple matches leave the engine results first. Related searches reuse
+a confirmed label for up to the search-cache lifetime only if fresh submissions still contain
+the same candidate filings. A results 8-K's event date and Item 2.02 identify an
+announcement. Selecting its press-release exhibit would also require reading the filing's
+exhibit references and establishing the period in the release.
+
+The native lookup runs alongside the engines with a four-second deadline and at most
+2.5 seconds of waiting after the engine response, including on a cache hit. All reads
+and any fiscal-label confirmation share those bounds. Cold, the two or three paced reads
+took 0.5 to 2.2 s on seven issuers and periods (2026-11-24); with the earlier 0.85 s the
+filing was listed or not depending on how fast the engines happened to answer.
 
 Search also uses the listing-based evidence companions below. These derive a link from
 the results without querying a publisher. A company mention alone cannot start a native
@@ -3514,7 +3581,9 @@ one, and has the daemon read the first `pages` of the rest with one deadline, in
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt says `timeout` for a read that
 ran out of time and `not waited for` for an unfinished read dropped once enough pages
-were in hand. Only timeouts show phase timings. Only successful reads supply page text. With
+were in hand. When a host's pause prevented a read, the receipt names that host and its
+UTC reset time. The hint points to another source or a read after the reset.
+Only timeouts show phase timings. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
 every source speaks through its passages. Every listing can supply an engine snippet,
@@ -3672,7 +3741,8 @@ adapter's cap (fixed before the second run). The tool descriptions were not chan
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
 attributes repeated text to the source that displayed it. The receipt counts omitted
-sources and page words, groups unread pages by reason, and names `scrape` for a full read.
+sources and page words and groups unread pages by reason. The usual hint names `scrape`
+for a full read.
 
 Offline development measurements use the same captured inputs for each renderer. The
 SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for
