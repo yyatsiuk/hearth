@@ -9,7 +9,7 @@ from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
-from hearth.passages import selection
+from hearth.passages import Selection, selection
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
@@ -412,6 +412,26 @@ def validate_offset(query: str | None, offset: int | None) -> None:
         )
 
 
+def _cited_selection(
+    markdown: str,
+    query: str,
+    limit: int,
+    citation: str,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection:
+    """Passages for the room a record's citation leaves."""
+    if not citation:
+        return selection(markdown, query, limit, names=names, seen=seen)
+    title, _, lines = citation.partition("\n\n")
+    # An excerpt under the document's own title carries that title as its first heading,
+    # and the reply prints it once. Charge it once, so the passages keep that room.
+    lean = selection(markdown, query, limit - len(lines) - 2, names=names, seen=seen)
+    if lines and title in lean.excerpt.text.split("\n\n"):
+        return lean
+    return selection(markdown, query, limit - len(citation) - 2, names=names, seen=seen)
+
+
 def _passage_lines(
     doc: Document,
     query: str,
@@ -429,8 +449,7 @@ def _passage_lines(
             return ["", opening, body, closing]
     if len(citation) + 2 >= limit:
         citation = ""
-    room = limit - (len(citation) + 2 if citation else 0)
-    chosen = selection(doc.markdown, query, room, names=names, seen=seen)
+    chosen = _cited_selection(doc.markdown, query, limit, citation, names, seen)
     excerpt = chosen.excerpt
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))

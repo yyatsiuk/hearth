@@ -170,6 +170,21 @@ async def test_document_passages_navigation_and_full_save(tmp_path: Path) -> Non
     assert (await asyncio.to_thread(path.read_text)).endswith("Last paragraph of the publication.")
 
 
+async def test_the_title_is_charged_to_the_passage_budget_once() -> None:
+    gate, publisher = RecordGate(), Publisher()
+    async with reader(gate, publisher) as engine:
+        doc = await engine.scrape(PAGE)
+    title = doc.markdown.partition("\n\n")[0]
+    limit = 360  # 379 were needed while the title counted in the citation and in the excerpt
+
+    reply = render_document(doc, limit, query=QUESTION)
+
+    content = reply.split(" ---\n", 1)[1].split("\n--- end of page content", 1)[0]
+    assert ANSWER in content
+    assert content.count(title) == 1
+    assert len(content) <= limit
+
+
 def old_record(url: str) -> Document:
     return Document(
         url=url,
