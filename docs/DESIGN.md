@@ -2826,8 +2826,16 @@ blocks gives no credit. A body match at the start can receive twice its lexical 
 selection. The multiplier falls to 1.05 at 3,000 characters. A passage cannot use this
 bonus to pass a higher intrinsic score covering at least 25% more weighted query evidence.
 
-Short related blocks compete together. Introductions stay with examples, fences stay
-intact, and a short connecting sentence can join two matches.
+When an unlabelled plain-text fence is too large to quote with its heading, the client
+ranks passages from inside it. Blank lines separate prose paragraphs. Nearby short fields can form one
+header, and an internal title can carry the opening lines below it. A printed table
+or list can supply a row with its header. Matching a complete numeric or alphanumeric
+reference takes priority over matches on its components. A reference prefix can also
+identify a passage when the complete reference is absent. Excerpts retain the original
+word positions for skipped-word counts. Tagged fences stay whole.
+
+Short related blocks compete together. Introductions stay with examples and a short
+connecting sentence can join two matches.
 The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
 over another mention in one already shown. The floor for weak repeats uses the original
@@ -3486,11 +3494,11 @@ room for both it is shown alone (Small replies, below).
 When a long sentence splits at a word boundary, its preceding piece can supply the actor
 for the selected action. Both pieces must come from the same paragraph.
 
-Focused scrape and evidence can quote a paragraph from an oversized, unlabelled fenced
-transcript. The paragraph stays fenced and keeps its heading. This recovered a sentence
-from the archival viewer of an 1898 state entomologist report. Focused scrape tries the
-transcript paragraphs when the matching original blocks cannot fit. A full-date request
-can match a Spanish day–month–year date, as on the Segovia municipal page. Focused scrape
+Evidence uses the same splitter as focused scrape for oversized plain-text fences
+(section 8), with smaller chunks to leave room for source headers and the receipt. A transcript paragraph stays fenced and keeps its heading. This
+recovered a sentence from the archival viewer of an 1898 state entomologist report.
+A full-date request can match a Spanish day–month–year date, as on the Segovia municipal
+page. Focused scrape
 can match the regular plural of a term in an unquoted phrase when that page has the plural
 phrase but lacks the singular term. The table and form selector still gets the first
 opportunity to return an exact requested row.
