@@ -16,6 +16,8 @@ from hearth.engine.adapters.official_urls import SEC, Record
 from hearth.engine.adapters.ownership import ARCHIVE
 from hearth.models import SearchResult
 
+_ORDINALS = ("first", "second", "third", "fourth")
+
 
 @dataclass(frozen=True, slots=True)
 class _Filing:
@@ -84,10 +86,17 @@ class FilingMatches:
         ):
             return None
         period = "Quarter" if filing.form == "10-Q" else "Fiscal year"
+        # A fiscal year can close in an earlier calendar year than the one it is named for.
+        # State the label this filing was matched on, or the listing reads as the wrong year.
+        label = ""
+        if query.quarter:
+            label = f"Fiscal year {query.year}, {_ORDINALS[query.quarter - 1]} quarter. "
+        elif self.labels and filing.end.year != query.year:
+            label = f"Fiscal year {query.year}. "
         return SearchResult(
             url=f"{ARCHIVE}{int(self.cik)}/{filing.accession.replace('-', '')}/{filing.document}",
             title=f"{self.name} · Form {filing.form}",
-            snippet=f"{period} ended {filing.end.isoformat()}.",
+            snippet=f"{label}{period} ended {filing.end.isoformat()}.",
             published=filing.filed.isoformat(),
         )
 

@@ -10,6 +10,8 @@ from hearth.daemon.search_sources import SearchSources
 from hearth.engine.adapters.official_sec_query import filing_query
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
+from hearth.search_output import _listing
+from hearth.temporal import requested_period
 from tests.unit.engine.test_pr_direct_security import Peer
 
 _CIK = "0000000042"
@@ -182,6 +184,11 @@ async def test_one_january_calendar_two_conventions_for_naming_the_year(
     )
     assert result.title == f"[Primary source] {_NAME} · Form 10-Q"
     assert result.url.endswith(f"/doc-{selected}.htm")
+    # The quarter closed in the calendar year before the one the fiscal year is named for.
+    # The listing must carry the matched label, not a warning that it is the wrong year.
+    assert result.snippet.startswith("Fiscal year 2027, third quarter. Quarter ended ")
+    listed = _listing(1, result, requested_period("third quarter fiscal 2027 segment revenue"))
+    assert "Period: 2027" in listed and "before 2027" not in listed
 
 
 @pytest.mark.parametrize(
