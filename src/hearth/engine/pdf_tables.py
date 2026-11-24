@@ -3,7 +3,7 @@
 A generic table finder (PyMuPDF's find_tables, measured before the move to PDFium) finds no
 table in RFC 9110 (its cells paint only their own border pieces, without inner vertical
 lines) and its text strategy splits words mid-cell, so this module reads the rule grid
-itself. Only ruled grids qualify: prose never draws one.
+itself. When edges are missing, positioned text must independently establish the columns.
 """
 
 import re
@@ -12,8 +12,10 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from hearth.engine.pdf_frame import Bbox
+from hearth.engine.pdf_open_tables import divided_header, open_grid
 from hearth.engine.pdf_shapes import Shape
 from hearth.engine.pdf_structure import Line, TextBlock, clean_text
+from hearth.engine.pdf_table_regions import caption_kind, captions, text_regions
 
 _THIN = 3.0  # A filled rectangle at most this thick is a drawn rule.
 _SNAP = 2.0  # Rule ends and breaks within this distance are the same position.
@@ -24,7 +26,7 @@ _WORD = re.compile(r"[^\W\d_]{2,}")
 
 
 @dataclass(frozen=True, slots=True)
-class RuledTable:
+class PdfTable:
     bbox: Bbox
     rows: tuple[tuple[str, ...], ...]
 
@@ -219,43 +221,113 @@ def _without(block: TextBlock, boxes: list[Bbox]) -> TextBlock | None:
     return TextBlock(bbox=bbox, lines=kept)
 
 
-def ruled_tables(
+def _overlaps(a: Bbox, b: Bbox) -> bool:
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def _unruled(
+    blocks: tuple[TextBlock, ...],
+    occupied: Sequence[Bbox],
+    rules: list[_Rule],
+    labels: Sequence[tuple[Bbox, str]],
+    body: float,
+) -> Iterable[PdfTable]:
+    claimed = list(occupied)
+    for region, column_major in text_regions(blocks, labels, body):
+        if sum(len(b.lines) for b in region) < 6:
+            continue  # At least two pieces each for the header and two data rows.
+        box = (
+            min(b.bbox[0] for b in region),
+            min(b.bbox[1] for b in region),
+            max(b.bbox[2] for b in region),
+            max(b.bbox[3] for b in region),
+        )
+        # Drawing paths through the text signal a plot or diagram; ruled grids were handled first.
+        if any(_overlaps(box, other) for other in claimed):
+            continue
+        ids = {id(b) for b in region}
+        if any(
+            id(b) not in ids and any(_inside(line, box) for line in b.lines)
+            for b in blocks
+            if _overlaps(b.bbox, box)
+        ):
+            continue  # Removing the rectangle would swallow text drawn by another block.
+        caption = caption_kind(box, labels, body)
+        if caption.startswith("fig"):
+            continue
+        lines = [line for b in region for line in b.lines]
+        # A lone separator under the header is enough to locate it within a text grid.
+        dividers = [
+            r.y
+            for r in rules
+            if r.x0 <= box[0] + _SNAP and r.x1 >= box[2] - _SNAP and box[1] < r.y < box[3]
+        ]
+        divider = min(dividers, default=None)
+        rows = open_grid(
+            lines, body, divider=divider, captioned=caption == "table", column_major=column_major
+        )
+        if rows:
+            claimed.append(box)
+            yield PdfTable(box, rows)
+
+
+def _horizontal_grid(
+    lines: list[Line],
+    box: Bbox,
+    drawings: Sequence[Shape],
+    rules: list[_Rule],
+    divider: float,
+    caption: str,
+    body: float,
+) -> tuple[tuple[str, ...], ...]:
+    # Plotted bars, curves and axes can share baselines with numeric legends.
+    if caption.startswith("fig") or any(
+        s.bbox[3] - s.bbox[1] > _THIN and s.bbox[2] - s.bbox[0] > _THIN and _overlaps(box, s.bbox)
+        for s in drawings
+    ):
+        return ()
+    # A row crossing the frame edge can be prose in an adjacent page column.
+    if any(line.bbox[0] < box[0] - _SNAP or line.bbox[2] > box[2] + _SNAP for line in lines):
+        return ()
+    bars = [
+        (r.x0, r.x1, r.y)
+        for r in rules
+        if box[0] <= r.x0 < r.x1 <= box[2] and box[1] < r.y < divider
+    ]
+    return open_grid(lines, body, divider=divider, rules=bars, captioned=caption == "table")
+
+
+def page_tables(
     drawings: Sequence[Shape], blocks: tuple[TextBlock, ...], body: float
-) -> tuple[tuple[RuledTable, ...], tuple[TextBlock, ...]]:
+) -> tuple[tuple[PdfTable, ...], tuple[TextBlock, ...]]:
     """Tables found on the page, and the page's text blocks with the table text removed."""
     flat, verticals = _segments(drawings)
-    tables: list[RuledTable] = []
-    for stack in _stacks(_rules(flat), body):
+    labels = captions(blocks)
+    tables: list[PdfTable] = []
+    rules = _rules(flat)
+    occupied = [s.bbox for s in drawings if s.bbox[3] - s.bbox[1] > _THIN]
+    for stack in _stacks(rules, body):
         edges = _columns(stack, verticals)
-        if not edges:
-            continue  # Rules with no column edges frame prose; they are not a table.
         box = (stack[0].x0, stack[0].y, stack[0].x1, stack[-1].y)
         lines = [line for block in blocks for line in block.lines if _inside(line, box)]
-        rows = _cells(lines, stack, edges)
+        if not edges:
+            # When text columns start immediately above the first rule, it separates rows
+            # rather than bounding the table. Let the text region include that leading row.
+            above = (box[0], box[1] - body, box[2], box[1])
+            if sum(_inside(line, above) for block in blocks for line in block.lines) >= 2:
+                continue
+        occupied.append(box)
+        if edges:
+            # Borders may divide whole groups. If independent fields recur inside one, abstain.
+            if divided_header(lines, edges, stack[1].y, body):
+                continue
+            rows = _cells(lines, stack, edges)
+        else:
+            caption = caption_kind(box, labels, body)
+            rows = _horizontal_grid(lines, box, drawings, rules, stack[1].y, caption, body)
         if _plausible(rows):
-            tables.append(RuledTable(box, rows))
+            tables.append(PdfTable(box, rows))
+    tables.extend(_unruled(blocks, occupied, rules, labels, body))
     boxes = [table.bbox for table in tables]
     kept = tuple(part for block in blocks if (part := _without(block, boxes)) is not None)
     return tuple(tables), kept
-
-
-def place_tables(
-    blocks: tuple[TextBlock, ...], tables: tuple[RuledTable, ...]
-) -> tuple[TextBlock | RuledTable, ...]:
-    """Insert each table before the first block below it in the same column."""
-    placed: list[TextBlock | RuledTable] = list(blocks)
-    for table in sorted(tables, key=lambda t: t.top):
-        x0, _, x1, _ = table.bbox
-        index = next(
-            (
-                i
-                for i, item in enumerate(placed)
-                if isinstance(item, TextBlock)
-                and item.bbox[1] >= table.top
-                and item.bbox[0] < x1
-                and item.bbox[2] > x0
-            ),
-            len(placed),
-        )
-        placed.insert(index, table)
-    return tuple(placed)

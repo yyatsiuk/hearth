@@ -9,7 +9,7 @@ from itertools import chain
 from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
-from hearth.passage_ranking import Candidate, Evidence, Terms, choose, rank
+from hearth.passage_ranking import Candidate, Evidence, Terms, choose, competing_passages, rank
 from hearth.passage_tables import focus
 from hearth.sections import fence_after_line, section_names
 
@@ -148,25 +148,24 @@ def _more(
     omitted: set[int],
     names: dict[int, str] | None,
 ) -> tuple[str, ...]:
+    # A split row carries its table header for rendering. Only real outline headings
+    # are selectors a caller can use to retrieve the omitted rows.
+    outlines = {b.path: b.path[:-1] if b.path and b.path[-1].table else b.path for b in page}
     if names is None:
-        paths = {
-            block.path[-1].number: tuple(h.title for h in block.path)
-            for block in page
-            if block.path
+        titles = {
+            heading.number: tuple(h.title for h in path[:depth])
+            for path in outlines.values()
+            for depth, heading in enumerate(path, 1)
         }
-        # A parent can have subsections but no paragraph of its own.
-        for block in page:
-            for depth, heading in enumerate(block.path[:-1], 1):
-                if heading.number not in paths:
-                    paths[heading.number] = tuple(h.title for h in block.path[:depth])
-        names = section_names(paths.items())
-    # A shared outline root encloses every other section, even after an unheaded preface.
-    roots = {b.path[0].number for b in page if b.path}
+        names = section_names(titles.items())
+    roots = {path[0].number for path in outlines.values() if path}
     enclosing = next(iter(roots)) if len(roots) == 1 else None
     selectors = dict.fromkeys(
-        names[c.section]
+        names[path[-1].number]
         for c in ranked
-        if c.section and c.section != enclosing and c.unit.indices[0] in omitted
+        if c.unit.indices[0] in omitted
+        and (path := outlines[page[c.unit.indices[0]].path])
+        and path[-1].number != enclosing
     )
     return tuple(selectors)[:4]
 
@@ -281,6 +280,48 @@ def transcript_paragraphs(block: Block, limit: int) -> tuple[Block, ...]:
     return tuple(paragraphs)
 
 
+def focus_or_rank(
+    page: tuple[Block, ...],
+    query: str,
+    limit: int,
+    *,
+    ranked_page: tuple[Block, ...] | None = None,
+) -> tuple[tuple[Block, ...], tuple[Block, ...]]:
+    """Return a focused answer, or the source blocks eligible for passage ranking."""
+    focused = focus(page, query, limit)
+    if focused and (competing := competing_passages(page, focused, query, limit, ranked_page)):
+        return (), competing
+    return focused, page
+
+
+def _focused_selection(focused: tuple[Block, ...], seen: History | None, total: int) -> Selection:
+    visible, copies = previously_shown(focused, seen)
+    fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
+    text, shown = assemble(fresh)
+    rows = sum(b.omitted_records for b in fresh if b.kind == "table")
+    items = sum(b.omitted_records for b in fresh if b.kind == "prose")
+    return Selection(
+        Excerpt(text, True, shown, total, (), rows, items),
+        fresh,
+        tuple(dict.fromkeys(copies.values())),
+    )
+
+
+def _unseen_selection(
+    received: Excerpt, page: tuple[Block, ...], copies: dict[int, str], limit: int
+) -> Selection:
+    if not copies:
+        return Selection(received, page)
+    budget = _Budget(page, limit)
+    for i in range(len(page)):
+        if i not in copies:
+            budget.add(i)
+    visible = tuple(page[i] for i in budget.chosen)
+    text, shown = assemble(visible)
+    excerpt = replace(received, text=text, shown_words=shown)
+    return Selection(excerpt, visible, tuple(dict.fromkeys(copies.values())))
+
+
 def selection(
     markdown: str,
     query: str,
@@ -293,58 +334,39 @@ def selection(
         raise ValueError("max_chars must be positive")
     original = blocks(markdown, max_chars)
     total = len(markdown.split())
-    if focused := focus(original, query, max_chars):
-        visible, copies = previously_shown(focused, seen)
-        fresh = tuple(block for i, block in enumerate(visible) if i not in copies)
-        text, shown = assemble(fresh)
-        rows = sum(b.omitted_records for b in fresh if b.kind == "table")
-        items = sum(b.omitted_records for b in fresh if b.kind == "prose")
-        return Selection(
-            Excerpt(text, True, shown, total, (), rows, items),
-            fresh,
-            tuple(dict.fromkeys(copies.values())),
-        )
-    page, copies = previously_shown(original, seen)
+    focused, page = focus_or_rank(original, query, max_chars)
+    if focused:
+        return _focused_selection(focused, seen, total)
+    page, copies = previously_shown(page, seen)
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies)
     matched = bool(ranked)
-    received = None
     if len(markdown) <= max_chars:
-        received = Excerpt(markdown, matched, total, total, ())
-    elif not matched:
+        return _unseen_selection(
+            Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
+        )
+    if not matched:
         start, end = _start(markdown, page, max_chars)
         received = Excerpt(start, False, len(markdown[:end].split()), total, ())
         prefix_blocks = _prefix_blocks(markdown, start, end, original, max_chars, seen)
         page, copies = previously_shown(prefix_blocks, seen)
-    if received is not None:
-        if not copies:
-            return Selection(received, page)
-        budget = _Budget(page, max_chars)
-        for i in range(len(page)):
-            if i not in copies:
-                budget.add(i)
-        chosen = budget.chosen
-        more: tuple[str, ...] = ()
-        earlier = tuple(dict.fromkeys(copies.values()))
-    else:
-        chosen, omitted, neighbors_seen = _choose(page, ranked, evidence, max_chars, copies)
-        if not chosen and not copies:
-            # The archive viewer matched the query, but its single fence held the whole volume.
-            excerpts = tuple(
-                part for block in page for part in transcript_paragraphs(block, max_chars)
-            )
-            if excerpts:
-                paragraphs, owners = previously_shown(excerpts, seen)
-                alternatives, hits = rank(paragraphs, query, max_chars, owners)
-                if alternatives:
-                    page, copies, ranked = paragraphs, owners, alternatives
-                    chosen, omitted, neighbors_seen = _choose(page, ranked, hits, max_chars, copies)
-        more = _more(page, ranked, omitted, names) if omitted else ()
-        ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
-        earlier = tuple(dict.fromkeys(chain(ranked_copies, neighbors_seen)))
+        return _unseen_selection(received, page, copies, max_chars)
+    chosen, omitted, neighbors_seen = _choose(page, ranked, evidence, max_chars, copies)
+    if not chosen and not copies:
+        # The archive viewer matched the query, but its single fence held the whole volume.
+        excerpts = tuple(part for block in page for part in transcript_paragraphs(block, max_chars))
+        if excerpts:
+            paragraphs, owners = previously_shown(excerpts, seen)
+            alternatives, hits = rank(paragraphs, query, max_chars, owners)
+            if alternatives:
+                page, copies, ranked = paragraphs, owners, alternatives
+                chosen, omitted, neighbors_seen = _choose(page, ranked, hits, max_chars, copies)
+    more = _more(page, ranked, omitted, names) if omitted else ()
+    ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
+    earlier = tuple(dict.fromkeys(chain(ranked_copies, neighbors_seen)))
     visible = tuple(page[i] for i in chosen)
     text, shown = assemble(visible)
-    return Selection(Excerpt(text, matched, shown, total, more), visible, earlier)
+    return Selection(Excerpt(text, True, shown, total, more), visible, earlier)
 
 
 def select(markdown: str, query: str, max_chars: int) -> Excerpt:

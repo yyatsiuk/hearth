@@ -28,6 +28,7 @@ class Span(_Value):
 class Line(_Value):
     bbox: tuple[float, float, float, float]
     spans: tuple[Span, ...]
+    numeric_fields: tuple[tuple[float, float, str], ...] = ()  # Positioned parts of a tight row.
 
     @property
     def text(self) -> str:
@@ -204,6 +205,14 @@ def _table(lines: tuple[Line, ...], body: float) -> str | None:
     # A bold section label and bold key support a one-row field table.
     if len(pairs) < 2 and not (
         first == 1 and lines[0].text.endswith(":") and _strong(lines[0], float("inf"))
+    ):
+        return None
+    # In parallel paragraphs a sentence can end on a hanging fragment in *both* columns.
+    if any(
+        not _strong(lines[i], float("inf"))
+        and lines[i].text.endswith((".", "!", "?"))
+        and lines[i + 1].text.endswith((".", "!", "?"))
+        for i in pairs[1:]
     ):
         return None
     prefix = clean_text("\n".join(line.text for line in lines[:first]))

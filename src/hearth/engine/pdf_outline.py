@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from hearth.engine.pdf_structure import TextBlock
-from hearth.engine.pdf_tables import RuledTable
+from hearth.engine.pdf_tables import PdfTable
 
 _MAX_LEVEL = 6  # Markdown has six heading levels.
 _HEADING_LINES = 3  # A bookmarked heading longer than this is not a heading line.
@@ -42,7 +42,7 @@ class Heading:
     top: float
 
 
-Item = TextBlock | Heading | RuledTable
+Item = TextBlock | Heading | PdfTable
 
 
 def bookmarks_by_page(
@@ -162,7 +162,7 @@ def _top(item: Item) -> float:
 
 
 def apply_bookmarks(
-    items: Sequence[TextBlock | RuledTable], marks: tuple[Bookmark, ...]
+    items: Sequence[TextBlock | PdfTable], marks: tuple[Bookmark, ...]
 ) -> tuple[Item, ...]:
     """Mark each bookmarked heading; one without visible text goes after the previous one."""
     placed: list[Item] = list(items)

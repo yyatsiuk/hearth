@@ -10,7 +10,7 @@ from functools import cache
 from heapq import heapify, heappop, heappush
 from itertools import pairwise
 
-from hearth.passage_blocks import Block
+from hearth.passage_blocks import Block, assemble, prefix, split_oversized_tables
 from hearth.passage_units import Unit, passages, units
 from hearth.search.features import quoted_phrases, tokens
 
@@ -34,6 +34,14 @@ _QUERY_HELPERS = {
     "you",
     "your",
 }
+
+
+# Strip the direction itself before checking whether the sentence adds any facts.
+_TABLE_POINTER = re.compile(
+    r"\b(?:(?:is|are|was|were|can be) (?:shown|listed|given|found) in|see|consult|refer to)"
+    r" (?:[\w-]+ ){0,4}(?:table|schedule)\b(?: (?:above|below|\d+))?",
+    re.I,
+)
 
 
 def _plain(text: str) -> str:
@@ -100,6 +108,57 @@ def _matcher(query: str) -> Callable[[str], Hit]:
         return Hit(frozenset(occurrences), proximity * visible * substance, occurrences)
 
     return match
+
+
+def _pointer_words(text: str) -> set[str]:
+    # Single-digit measurements are still facts even though the ranker ignores short tokens.
+    return set(tokens(_plain(text))).union(re.findall(r"\b\d\b", text))
+
+
+def _table_pointer_only(block: Block, query_words: set[str]) -> bool:
+    if block.kind != "prose" or not (pointer := _TABLE_POINTER.search(block.text)):
+        return False
+    subject = block.text[: pointer.start()] + " " + block.text[pointer.end() :]
+    # A cross-reference repeating the question does not supply the requested cell.
+    # Keep sentences that also state a value, condition, or other new information.
+    return _pointer_words(subject) <= query_words and not re.search(r"[$€£¥%]", subject)
+
+
+def competing_passages(
+    page: tuple[Block, ...],
+    focused: tuple[Block, ...],
+    query: str,
+    limit: int,
+    ranked_page: tuple[Block, ...] | None,
+) -> tuple[Block, ...]:
+    """Return rankable source blocks when they offer stronger evidence than a focused table."""
+    if not any(b.kind == "table" for b in focused):
+        return ()
+    match = _matcher(query)
+    asked = match(query).terms
+    covered = match(assemble(focused)[0]).terms & asked
+    missing = asked - covered
+    if not missing:
+        return ()
+    if ranked_page is None:
+        # A long table can contain a stronger individual row even when it cannot fit whole.
+        ranked_page = tuple(split_oversized_tables(page, limit))
+    query_words = _pointer_words(query)
+    elsewhere: set[str] = set()
+    for block in ranked_page:
+        context = prefix(None, block)
+        if len(block.text) + len(context) > limit or not (body := _hit(block, match).terms):
+            continue
+        if _table_pointer_only(block, query_words):
+            continue
+        # A heading can identify a passage when the body supplies part of the answer.
+        terms = body | match(context).terms
+        elsewhere.update(terms & missing)
+        # Prefer a passage with broader coverage, or several passages when the
+        # terms the row leaves unanswered outnumber the terms it does answer.
+        if len(terms & asked) > len(covered) or len(elsewhere) > len(covered):
+            return ranked_page
+    return ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,9 +8,11 @@ sizes starts a new line in the same block unless that line starts right of the l
 (a new paragraph), and anything further (or a new direction) starts a block.
 """
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
+from html import escape
 from typing import NamedTuple
 
 from hearth.engine.pdf_structure import Line, Span, TextBlock
@@ -167,6 +169,12 @@ def _cuts(glyphs: list[Glyph]) -> list[int]:
         here = (glyph.style, glyph.size)
         if (
             here != key
+            # Adjacent superscript and subscript runs can have exactly the same font and size.
+            or abs(
+                (glyph.oy - glyphs[index - 1].oy) * glyph.dx
+                - (glyph.ox - glyphs[index - 1].ox) * glyph.dy
+            )
+            > glyph.size * 0.15
             or (glyph.synthetic and _separator(glyphs, index))
             or (glyphs[index - 1].synthetic and _separator(glyphs, index - 1))
         ):
@@ -175,22 +183,115 @@ def _cuts(glyphs: list[Glyph]) -> list[int]:
     return cuts
 
 
+_DIGITS = "0123456789+-\u2212"
+_RAISED = str.maketrans(_DIGITS, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻")
+_LOWERED = str.maketrans(_DIGITS, "₀₁₂₃₄₅₆₇₈₉₊₋₋")
+
+
+def _script_offset(glyph: Glyph, base: Glyph) -> float:
+    # Both a smaller face and a displaced baseline distinguish scripts from font changes.
+    offset = (base.oy - glyph.oy) * glyph.dx - (base.ox - glyph.ox) * glyph.dy
+    if glyph.size > base.size * 0.86 or abs(offset) < base.size * 0.14:
+        return 0
+    return offset
+
+
+def _script(text: str, offset: float) -> str:
+    core = text.strip()
+    if core and all(c in _DIGITS for c in core):
+        value = core.translate(_RAISED if offset > 0 else _LOWERED)
+    elif any(ch.isalnum() for ch in core):
+        # Unicode has no complete script alphabet; markup preserves a compound index's scope.
+        tag = "sup" if offset > 0 else "sub"
+        value = f"<{tag}>{escape(core)}</{tag}>"
+    else:
+        return text  # A standalone footnote asterisk or dagger already reads as a marker.
+    return text.replace(core, value, 1)
+
+
+def _scripts(runs: Sequence[tuple[str, float]]) -> list[str]:
+    """Each run's text, with adjacent runs displaced the same way written as one script."""
+    texts = [text for text, _ in runs]
+    start = 0
+    while start < len(runs):
+        side = (runs[start][1] > 0) - (runs[start][1] < 0)
+        end = start + 1
+        while side and end < len(runs) and (runs[end][1] > 0) - (runs[end][1] < 0) == side:
+            end += 1
+        core = "".join(texts[start:end]).strip()
+        if side and (end - start == 1 or all(c in _DIGITS for c in core)):
+            texts[start:end] = [_script(text, offset) for text, offset in runs[start:end]]
+        elif side and any(ch.isalnum() for ch in core):
+            # An exponent set in two fonts (a variable, then a sign or digit) is one exponent.
+            tag = "sup" if side > 0 else "sub"
+            parts = [escape(text) for text in texts[start:end]]
+            inked = [i for i, part in enumerate(parts) if part.strip()]
+            head = parts[inked[0]]
+            lead = len(head) - len(head.lstrip())
+            parts[inked[0]] = f"{head[:lead]}<{tag}>{head[lead:]}"
+            tail = parts[inked[-1]]
+            parts[inked[-1]] = f"{tail.rstrip()}</{tag}>{tail[len(tail.rstrip()) :]}"
+            texts[start:end] = parts
+        start = end
+    return texts
+
+
+# PDF layout can join adjacent right-aligned numbers across a normal word space.
+_THOUSANDS = re.compile(r"\d{3}(?!\d)")
+_NUMBER_GAP = re.compile(r"(?<=\d)\s+(?=[<>+\u2212.\d-])")
+
+
+def _numeric_fields(glyphs: list[Glyph], text: str) -> tuple[tuple[float, float, str], ...]:
+    # Only an inferred gap may split fields. A printed space, or a three-digit thousands
+    # group even with optical spacing, belongs to the number until proven otherwise.
+    gaps = [
+        m
+        for m in _NUMBER_GAP.finditer(text)
+        if glyphs[m.start()].synthetic and not _THOUSANDS.match(text, m.end())
+    ]
+
+    if not gaps:
+        return ()
+    # PDFium supplies one Unicode character per glyph; never infer widths from string length.
+    starts = [0, *(m.end() for m in gaps)]
+    ends = [*(m.start() for m in gaps), len(glyphs)]
+    return tuple(
+        (glyphs[a].x0, glyphs[b - 1].x1, text[a:b]) for a, b in zip(starts, ends, strict=True)
+    )
+
+
 def _line(glyphs: list[Glyph], styles: Sequence[Style]) -> Line:
     spans: list[Span] = []
     cuts = _cuts(glyphs)
-    for start, end in zip(cuts, [*cuts[1:], len(glyphs)], strict=True):
+    # A leading footnote marker takes its baseline from the definition that follows it.
+    base = max((glyphs[start] for start in cuts), key=lambda g: g.size)
+    bounds = list(zip(cuts, [*cuts[1:], len(glyphs)], strict=True))
+    runs: list[tuple[str, float]] = []
+    for start, _end in bounds:
+        glyph = glyphs[start]
+        text = "".join(g.text for g in glyphs[start:_end])
+        offset = _script_offset(glyph, base) if glyph.size < base.size else 0
+        if not offset and text.strip():
+            base = glyph
+        runs.append((text, offset))
+    for (start, end), text in zip(bounds, _scripts(runs), strict=True):
         run = glyphs[start:end]
         style = styles[run[0].style]
         spans.append(
             Span.model_construct(
                 bbox=_bbox(run),
-                text="".join(g.text for g in run),
+                text=text,
                 size=run[0].size,
                 font=style.font,
                 flags=style.flags,
             )
         )
-    return Line.model_construct(bbox=_union(span.bbox for span in spans), spans=tuple(spans))
+    text = "".join(s.text for s in spans)
+    # Markup can change text offsets; only use character positions for an unmodified run.
+    fields = _numeric_fields(glyphs, text) if len(text) == len(glyphs) else ()
+    return Line.model_construct(
+        bbox=_union(s.bbox for s in spans), spans=tuple(spans), numeric_fields=fields
+    )
 
 
 def _union(boxes: Iterable[tuple[float, float, float, float]]) -> tuple[float, float, float, float]:

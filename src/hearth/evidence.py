@@ -22,8 +22,7 @@ from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, assemble, blocks
 from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
-from hearth.passage_tables import focus
-from hearth.passages import select
+from hearth.passages import focus_or_rank, select
 
 
 def _quote_text(text: str) -> str:
@@ -265,7 +264,9 @@ def _focus_page(
         return None
     # An explicitly supplied source can use the same compact selection as scrape.
     page = blocks(docs[0].markdown, limit)
-    visible = focus(page, question, room - len(items[0].header) - 1)
+    visible, _ = focus_or_rank(
+        page, question, room - len(items[0].header) - 1, ranked_page=items[0].page
+    )
     return View(visible) if visible else None
 
 

@@ -1,6 +1,5 @@
 """Citable search sources and the compact reading receipt around their evidence."""
 
-import hashlib
 import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
@@ -9,7 +8,7 @@ from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
 from hearth.models import Document, SearchResponse, SearchResult
-from hearth.passage_blocks import Block, Heading, blocks
+from hearth.passage_blocks import Block, blocks, table_rows
 from hearth.passages import transcript_paragraphs
 from hearth.policy import normalize_url
 from hearth.search.features import tokens
@@ -46,34 +45,6 @@ def _method(doc: Document | None) -> str:
         age = f"cached {cache_age(doc)}"
         return age if method == "cache" else age + " · " + method
     return method
-
-
-def _rows(block: Block) -> Iterator[Block]:
-    """Give an oversized table a citable unit per row, carrying its column headings."""
-    lines = block.text.splitlines(keepends=True)
-    header = "".join(lines[:2])
-    # Shared column identity without copying a potentially long header into every row key.
-    key = hashlib.blake2s(header.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
-    words = len(header.split())
-    heading = Heading(
-        -1 - block.start, 7, lines[0].strip(), header.rstrip(), block.word_start, words, table=True
-    )
-    start, word_start = block.start + len(header), block.word_start + words
-    for line in lines[2:]:
-        row = line.rstrip("\r\n")
-        words = len(row.split())
-        yield Block(
-            row,
-            "table",
-            start,
-            word_start,
-            words,
-            (*block.path, heading),
-            joiner="\n",
-            source=key + ":" + row,
-        )
-        start += len(line)
-        word_start += words
 
 
 # Match code spans first so a link written as an example stays literal. An API
@@ -169,7 +140,7 @@ def _page(markdown: str, limit: int, max_chars: int) -> tuple[Block, ...]:
     page: list[Block] = []
     for b in blocks(markdown, limit):
         if b.kind == "table" and len(b.text) > limit and b.text.count("\n") >= 2:
-            page.extend(_rows(b))
+            page.extend(table_rows(b))
         elif b.kind == "code":
             for stanza in _stanzas(b):
                 page.extend(transcript_paragraphs(stanza, max_chars) or (stanza,))
