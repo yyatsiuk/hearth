@@ -16,6 +16,7 @@ from statistics import mean
 from real_tasks_agent import MODEL, Record, ask, grade, grade_inputs
 
 HERE = Path(__file__).resolve().parents[1] / "real-tasks"
+HARD = HERE.with_name("hard-tasks")
 PANEL = HERE / "questions.jsonl"
 DOMAINS = {
     "shopping",
@@ -38,8 +39,8 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def panel(today: date, subset: bool) -> list[Record]:
-    cases = read_rows(PANEL)
+def panel(today: date, subset: bool, *, hard: bool = False) -> list[Record]:
+    cases = read_rows(HARD / "questions.jsonl" if hard else PANEL)
     if len({r["id"] for r in cases}) != len(cases):
         raise ValueError("Duplicate question ID")
     active = []
@@ -58,27 +59,39 @@ def panel(today: date, subset: bool) -> list[Record]:
         if expiry >= today:
             active.append(r)
     if subset:
-        ids = (HERE / "noise-30.txt").read_text().split()
+        size = 20 if hard else 30
+        directory = HARD if hard else HERE
+        ids = (directory / f"noise-{size}.txt").read_text().split()
         pool = {r["id"]: r for r in active}
-        if len(ids) != 30 or len(set(ids)) != 30 or not set(ids) <= pool.keys():
-            raise ValueError("The fixed noise panel needs 30 distinct active questions")
+        if len(ids) != size or len(set(ids)) != size or not set(ids) <= pool.keys():
+            raise ValueError(f"The fixed noise panel needs {size} distinct active questions")
         active = [pool[i] for i in ids]
     if not active:
         raise ValueError("No active questions")
     return active
 
 
+def score_table(rows: list[Record]) -> None:
+    hard = all("cause" in r for r in rows)
+    group_key = "cause" if hard else "domain"
+    output_header = " Output tokens/Q |" if hard else ""
+    print(
+        f"| {group_key.title()} | Correct | Hearth calls/Q | Input tokens/Q |{output_header} Seconds/Q |"
+    )
+    print("|---|" + "---:|" * (5 if hard else 4))
+    for label in [*sorted({r[group_key] for r in rows}), "All"]:
+        group = [r for r in rows if label in (r[group_key], "All")]
+        right = sum(r["grade"] == "CORRECT" for r in group)
+        output_mean = f" {mean(r['tokens_out'] for r in group):,.0f} |" if hard else ""
+        print(
+            f"| {label} | {right}/{len(group)} | {mean(len(r['tools']) for r in group):.2f} | "
+            f"{mean(r['tokens_in'] for r in group):,.0f} |{output_mean} {mean(r['seconds'] for r in group):.2f} |"
+        )
+
+
 def summary(run: Record, before: Record | None = None) -> None:
     rows = run["rows"]
-    print("| Domain | Correct | Hearth calls/Q | Input tokens/Q | Seconds/Q |")
-    print("|---|---:|---:|---:|---:|")
-    for domain in [*sorted({r["domain"] for r in rows}), "All"]:
-        group = [r for r in rows if domain in (r["domain"], "All")]
-        right = sum(r["grade"] == "CORRECT" for r in group)
-        print(
-            f"| {domain} | {right}/{len(group)} | {mean(len(r['tools']) for r in group):.2f} | "
-            f"{mean(r['tokens_in'] for r in group):,.0f} | {mean(r['seconds'] for r in group):.2f} |"
-        )
+    score_table(rows)
     if "grader_calls" in run:
         grades = run["grader_calls"]
         print(
@@ -220,8 +233,8 @@ def run(args: argparse.Namespace) -> Record:
     ):
         raise ValueError("Target checkout has local product changes")
     now = datetime.now(UTC)
-    panel_hash = digest(PANEL.read_bytes())
-    active = panel(now.date(), args.noise)
+    panel_hash = digest((HARD / "questions.jsonl" if args.hard else PANEL).read_bytes())
+    active = panel(now.date(), args.noise, hard=args.hard)
     # Fresh directory per invocation isolates the daemon, profile, answerer and cache.
     out.mkdir(parents=True, exist_ok=False, mode=0o700)
     home, neutral, traces = out / "home", out / "agent-cwd", out / "traces"
@@ -234,6 +247,8 @@ def run(args: argparse.Namespace) -> Record:
     try:
         for case in active:
             row, trace = ask(case, neutral, config)
+            if args.hard:
+                row["cause"] = case["cause"]
             row["question_hash"] = digest(json.dumps(case, sort_keys=True).encode())
             rows.append(row)
             (traces / f"{case['id']}.json").write_text(json.dumps(trace))
@@ -277,6 +292,9 @@ def main() -> None:
     parser.add_argument("--checkout", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--lock-runner", type=Path, help="Shared with_search_lock.py wrapper")
+    parser.add_argument(
+        "--hard", action="store_true", help="Use the hard panel and its 20-question noise subset"
+    )
     parser.add_argument("--noise", action="store_true")
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--show", type=Path, help="Print a stored run offline")
