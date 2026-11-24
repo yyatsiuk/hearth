@@ -94,10 +94,10 @@ _CONNECTED_BROWSER = (
 
 @tool(
     description=(
-        "Cheapest day: calendar (KAYAK week, Alaska/Ryanair month). Flights: airport/metro, "
-        "one adult, max_stops=0 nonstop. Compare flights or SF Hotel Zephyr. Stays: checkout, "
-        "max_price/night. Hotel: landmark, city. Car: airport/local hours, adults=seats. "
-        "USD except London-Paris rail GBP."
+        "Cheapest day: kind='calendar' (a week, or a month for Alaska/Ryanair), start and end. "
+        "Flights: airport or metro code, one adult, max_stops=0 nonstop, compare adds a second "
+        "source. Stays: checkout, max_price/night; hotel accepts 'landmark, city'. "
+        "Cars: airport, local hours, adults=seats. USD except London-Paris rail GBP."
     ),
 )
 async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
@@ -135,31 +135,16 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
 
 @tool(
     description=(
-        "Read one known public URL as Markdown, including PDFs and text files. "
-        "Video pages (YouTube, Vimeo, TED, Loom) return metadata, chapters and a "
-        "timestamped transcript; each [mm:ss] marks when the words after it are spoken. "
-        "Results are cached for a day; fresh=true refetches. "
-        "Pass query for relevant passages or JSON/XML fields within max_chars. Use section to "
-        "narrow a page first. Use offset only without query. "
-        "images=true lists content images as Markdown links; SVG diagrams always include "
-        "their text labels. screenshots=true saves the page top and its charts, figures and "
-        "visuals as PNG files and lists their paths, for agents that can view images. "
-        "Use offset to continue a truncated page, or save_to for large pages. "
-        "A long PDF is read a window of pages at a time and the reply says which pages it "
-        "holds; first_page=N reads the window starting at page N. "
-        "A blocked or gone page may come back as an open-access copy of the same paper or "
-        "the Internet Archive's dated copy; the header then says 'Read instead' and why. "
-        "fallback=false refuses a paid Firecrawl read of a blocked page; by default the "
-        "user's config decides. browser_recovery=true automatically retries a bot challenge "
-        "in an owned background browser; false disables it; omitted uses config (default on). "
-        "browser_http=true requests HTML as Hearth first and renders complex pages in Chrome. "
-        "For blocked files it enables the optional native transport. Default off. "
-        "browser_http=false always renders the page in Chrome, also on a site that "
-        "config reads over plain HTTP. "
-        "timeout_s is a hard limit up to 120 seconds. Omitted uses 30 seconds for the ordinary "
-        "read and permits recovery extensions up to 120 seconds total. "
-        "Logins need the user's browser; a blocked result that names "
-        "`hearth unlock` is for the user to run, then retry once. " + _CONNECTED_BROWSER
+        "Read one absolute HTTP(S) URL. For a fact on a known page, pass query with the exact "
+        "row, column, date or surrounding terms. JSON/XML: query matches fields or selects an "
+        "exact path from $ (e.g. $.results[0]). Use section for a heading, offset without "
+        "query for paging, or save_to for the full text. Long PDFs: first_page starts the next "
+        "window. Video reads include timestamped transcripts. fresh=true bypasses cache. "
+        "mode='full' includes surrounding page content. images=true lists links; "
+        "screenshots=true saves PNGs. 'Read instead' identifies copies. "
+        "fallback=false disables paid Firecrawl. browser_recovery overrides challenge retry; "
+        "browser_http=false forces rendering for HTML. timeout_s caps the read. "
+        "When told to use hearth unlock, ask the user before retrying. " + _CONNECTED_BROWSER
     ),
 )
 async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -279,11 +264,9 @@ async def batch_scrape(
 
 @tool(
     description=(
-        "Discover public URLs with search-engine health. An explicit comparison of three "
-        "named items can search each separately. deep=true reads the first results to order "
-        "them, marks unreadable pages and adds short matching page passages and available "
-        "publication dates. Allow about 10 seconds more. scrape_top returns longer passages "
-        "within max_chars_each (default 6,000); scrape a result to read all of it."
+        "Find public URLs and snippets. Use evidence for a question, or scrape(url, query) "
+        "when you have the right URL. deep=true reads top pages for ranking, dates and short "
+        "passages. scrape_top attaches longer extracts (max_chars_each per page)."
     ),
 )
 async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -317,18 +300,12 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
 
 @tool(
     description=(
-        "Answer a question from the web in one call. evidence searches, reads the first "
-        "pages and returns the passages that bear on the question, best source first, each "
-        "under a numbered source with its URL, how it was read and its dates, all within "
-        "max_chars. Use it when you want the answer rather than a list of links, also for "
-        "facts newer than your training (versions, releases, recent events): a site's own "
-        "API or page comes before pages that quote it, so check the dates when sources "
-        "disagree. It reads the pages for at most wait_s seconds after the search (with urls: "
-        "after the request arrives), reads a page listed twice once, and says which results it "
-        "could not read. Pass urls (up to five, the most authoritative first) to ask the question "
-        "of pages you already have instead of searching. In any-site mode, named pages may be "
-        "read through the owner's browser. Use search to list URLs and scrape to read one page "
-        "in full."
+        "Find citable passages for a question. Searches then reads up to five pages. Pass "
+        "urls to compare up to five known sources without searching; for one known URL use "
+        "scrape(url, query) for a focused read. Keep the named publisher, date and field in "
+        "question. Snippets can differ from page contents; check source dates. wait_s runs "
+        "after the search (with urls: after the request arrives). Named pages can use the "
+        "owner's browser when any-site mode is enabled."
     ),
 )
 async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface

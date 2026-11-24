@@ -25,7 +25,7 @@ def _page_read(page: PageRead) -> str:
 
 
 def _listing(index: int, result: SearchResult, request: RequestPeriod | None) -> str:
-    details = [f"Engines: {', '.join(result.engines)}"]
+    details: list[str] = []
     period, dated = listing_dates(result)
     if dated:
         details.append(dated.label)
@@ -37,14 +37,12 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
         details.append(note)
     if result.page:
         details.append(_page_read(result.page))
-    return "\n".join(
-        (
-            f"{index}. {_bounded(_line(result.title), 320)}",
-            f"   {_bounded(_line(result.url))}",
-            f"   {_bounded(_line(result.snippet), 600)}",
-            "   " + _bounded(" · ".join(details)),
-        )
-    )
+    lines = [f"{index}. {_bounded(_line(result.title), 320)}", f"   {_bounded(_line(result.url))}"]
+    if result.snippet:
+        lines.append(f"   {_bounded(_line(result.snippet), 600)}")
+    if details:
+        lines.append("   " + _bounded(" · ".join(details)))
+    return "\n".join(lines)
 
 
 def _header(response: SearchResponse, bounded: bool) -> str:

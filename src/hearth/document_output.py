@@ -282,6 +282,8 @@ def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
         showing = f"Showing characters {offset:,}-{end:,} of {total:,}."
         if end < total:
             showing += f" Continue with offset={end}."
+            if not offset and total >= 3000:
+                showing += " For a fact, use query instead of offset."
         lines.append(showing)
     opening, closing = _delimiters("page content")
     lines.extend(["", opening, body, closing])
@@ -409,6 +411,8 @@ def _passage_lines(
         lines.append(
             "Nothing matched the query." + (" Showing the page start." if excerpt.text else "")
         )
+        if excerpt.shown_words < excerpt.total_words:
+            lines.append("Next step: Try exact page terms or read a named section of this URL.")
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
     opening, closing = _delimiters("page content")

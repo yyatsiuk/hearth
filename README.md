@@ -164,6 +164,8 @@ are the ones each kind of work leans on.
 | Keeping the sources | `save_to`, `batch_scrape` to a folder and `crawl` write Markdown files the agent can search and cite later. |
 
 Dated searches favor listings for the requested period when their dates are comparable.
+Use `scrape` with `query` for a fact on a URL you already have. For JSON and XML, a query
+such as `$.results[0]` selects that exact source path.
 Reads show the page's stated dates and open with the age of a cached copy. Choosing which
 sources to trust and writing the answer stay with the agent.
 
