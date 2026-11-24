@@ -258,7 +258,11 @@ def flight_state(root: Node, response: object, url: str) -> str:
 
 
 def structured_fares(
-    state: str, route: list[tuple[str, str, date]], max_stops: int | None
+    state: str,
+    route: list[tuple[tuple[str, ...], tuple[str, ...], date]],
+    max_stops: int | None,
+    *,
+    show_airports: bool,
 ) -> list[tuple[int, str, Offer]]:
     try:
         quotes = _QUOTES.validate_json(state)
@@ -266,12 +270,18 @@ def structured_fares(
         return []
     rows = []
     for q in quotes:
-        if [(leg.origin, leg.dest, leg.day) for leg in q.legs] != route or any(
-            max_stops is not None and leg.stops > max_stops for leg in q.legs
+        if (
+            len(q.legs) != len(route)
+            or any(
+                leg.origin not in o or leg.dest not in d or leg.day != day
+                for leg, (o, d, day) in zip(q.legs, route, strict=True)
+            )
+            or any(max_stops is not None and leg.stops > max_stops for leg in q.legs)
         ):
             continue
         parts = [
-            f"{leg.times} {leg.duration} {leg.stop_label}"
+            (f"{leg.origin}→{leg.dest} " if show_airports else "")
+            + f"{leg.times} {leg.duration} {leg.stop_label}"
             + (" via " + leg.via if leg.via else "")
             + " "
             + leg.carrier

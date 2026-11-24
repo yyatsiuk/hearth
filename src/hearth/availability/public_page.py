@@ -5,7 +5,9 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 
+from hearth.availability.airports import metro_state
 from hearth.availability.calendar import calendar_state
+from hearth.availability.google import google_state
 from hearth.availability.rentals import rental_state
 from hearth.availability.room_state import CardPlace, card_places, room_state
 from hearth.engine.snapshot import Node, PageSnapshot, text_content, walk
@@ -56,6 +58,11 @@ def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
     extra = {}
     if url.netloc == "www.alaskaair.com" and url.path == "/search/calendar":
         extra["travel_calendar"] = calendar_state(snapshot.root, snapshot.final_url)
+    elif url.netloc == "www.google.com" and url.path in {
+        "/travel/flights",
+        "/travel/flights/search",
+    }:
+        extra["travel_google"] = google_state(snapshot.root, doc.markdown)
     elif url.netloc == "www.booking.com" and url.path == "/searchresults.html":
         extra["travel_places"] = (
             TypeAdapter(dict[str, CardPlace]).dump_json(card_places(snapshot.root)).decode()
@@ -69,7 +76,7 @@ def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
     ):
         extra["travel_rentals"] = rental_state(snapshot.root)
     elif url.netloc == "www.kayak.com" and url.path.startswith("/flights/"):
-        extra = _bags(snapshot.root)
+        extra = _bags(snapshot.root) | metro_state(snapshot.root, snapshot.final_url)
     elif not (
         (url.netloc == "www.kayak.com" and url.path.startswith("/cars/"))
         or (url.netloc == "www.eurostar.com" and url.path == "/search/uk-en")
