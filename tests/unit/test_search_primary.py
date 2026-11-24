@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import httpx
@@ -163,6 +163,44 @@ async def test_slow_official_request_does_not_hold_search_open() -> None:
         assert not unwound.is_set()
     finally:
         await sources.close()
+
+
+@pytest.mark.parametrize(
+    ("today", "listed"), [(date(2026, 11, 24), True), (date(2027, 3, 1), False)]
+)
+async def test_a_time_filter_admits_the_record_only_inside_its_window(
+    today: date, listed: bool
+) -> None:
+    def official(request: httpx.Request) -> httpx.Response:
+        peer = {"network_stream": Peer("93.184.216.34")}
+        if request.url == "https://www.sec.gov/files/company_tickers.json":
+            return httpx.Response(200, json=_ISSUER, extensions=peer)
+        recent = {
+            "form": ["10-K"],
+            "accessionNumber": ["0000000042-26-000002"],
+            "reportDate": ["2026-09-30"],
+            "filingDate": ["2026-11-02"],
+            "primaryDocument": ["report.htm"],
+        }
+        body = {"cik": "42", "name": "Test Company Inc.", "filings": {"recent": recent}}
+        return httpx.Response(200, json=body, extensions=peer)
+
+    original = SearchResponse(query=_QUERY, results=(SearchResult(url=_SUMMARY, title="Summary"),))
+
+    async def search() -> SearchResponse:
+        return original
+
+    sources = SearchSources(
+        PolicyGate(Settings(), resolver=_public_dns),
+        transport=httpx.MockTransport(official),
+        today=lambda: today,
+    )
+    try:
+        response = await sources(_QUERY, SearchOptions(time_range="month"), search())
+    finally:
+        await sources.close()
+    assert (response.results[0].url == _FILING) is listed
+    assert response.results[-1].url == _SUMMARY
 
 
 class _ReadingEngine:

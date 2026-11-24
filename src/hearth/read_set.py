@@ -1,10 +1,26 @@
-"""Read the ranked pages of one evidence call by a shared deadline.
+"""The page reads of one `evidence` call: one wall-clock deadline, nothing left running.
 
-Pages read concurrently as glances under batch pacing with paid fallback off. A
-passing plain read stands in once the render preference ends. Failed or slow pages
-can start spares. The call ends once it holds enough readings and the kept results
-have ended, or it reaches its wall-clock deadline. Redirect copies share one reading.
-See DESIGN section 10 for the scheduling rules and measurements.
+docs/DESIGN.md section 10, Evidence for a question. The call names its results in rank
+order and how many pages to read. The first that many are read at once through the engine,
+each as a glance under batch pacing, with the paid fallback refused. A page HTTP first may
+ask is also asked over plain HTTP at once (engine/http_first/stand_in.py). A render is a
+page's reading, and so is a reading the ladder answers without one (a file, a site API, a
+trusted host, the cache); once the preference window has passed, so is a plain reading that
+passed the checks standing in for a render not back.
+
+The results below the first `pages` are spares ([evidence_spares]). A read that ends
+without a usable reading gives its place to the next result, and a page with neither a
+reading nor a passing plain reading `after_s` after its read began gets the next result read
+beside it, once its plain request has ended without one or when it is not asked over plain
+HTTP; a page whose plain request is still on its way gets one at `pending_after_s`. The
+call returns once it holds `pages` readings (`[evidence_enough] readings` for a client that
+asks for an earlier reply) and its first results have ended, or when nothing is left
+running; a page still being read then is given up and reads as not read in time. It never
+waits past its deadline, counted on the wall clock from when the call began, queue time
+included. Then, or when the caller goes away, every read still running is cancelled.
+
+A read that lands on another result's page (a redirect) is that page: the later-ranked of
+the two is a copy, its read is cancelled and the next result takes its slot.
 """
 
 from __future__ import annotations
@@ -188,7 +204,11 @@ class ReadSet:
             self._find_copies()
             now = self.clock()
             if now >= self._prefer_until:
-                # A passing plain read in hand can stand in as soon as preference ends.
+                # The preference window has passed (or the deadline is near): a passing plain
+                # reading in hand stands in at once for a page still rendering, and its render
+                # stops. Letting it render on while another page held the call open read no
+                # more pages and was no faster (59 general questions, 2026-11-19: 4.42 pages
+                # and 4.47 s at the median against 4.41 and 4.37 s).
                 self.needed.set()
             if now >= self.deadline:
                 return "timeout"
@@ -214,7 +234,13 @@ class ReadSet:
                 changed.cancel()
 
     def _kept(self) -> set[int]:
-        """Keep rank one and, for a bounded grace, later results (DESIGN section 10)."""
+        """The first results, not given up while their read runs and given no spare.
+
+        With `later_kept_s` set, a kept result after the first is kept that long into its
+        read: replayed on stored readings, it took the 90th percentile of 100 calls from 4.8
+        and 5.6 s to 2.6 and 2.7 s with as many answers and first results read
+        (docs/DESIGN.md section 10, Enough readings).
+        """
         own = [page.index for page in self._pages if page.copy_of is None]
         now = self.clock()
         return {
@@ -260,7 +286,13 @@ class ReadSet:
         return (due := self._due(page)) is not None and now >= due
 
     def _due(self, page: _Page) -> float | None:
-        """Allow an in-flight plain read more time to answer before launching a spare."""
+        """When a page with nothing in hand may get a spare beside it.
+
+        `after_s` into its read once no plain reading can come; a plain request still on its
+        way is waited for until `pending_after_s`. On one documentation host, where plain
+        requests queue behind each other, spares beside such pages at `after_s` displaced
+        three gold pages of 48 (site questions, 2026-11-19).
+        """
         if not page.running or page.spared or page.offered is not None or page.started_at is None:
             return None
         wait = self._spares.after_s if page.no_plain else self._spares.pending_after_s

@@ -382,7 +382,7 @@ async def test_a_spares_reading_is_quoted_under_its_own_source_for_old_and_new_c
     assert [doc.url for doc in documents] == names[:6]
     new = render(shown, documents, question, 4000, page_limit=len(documents))
     old = render(shown, documents, question, 4000)  # a client of 2026-11-19 reads five
-    assert "5 pages read" in new and "[2] docs.example.com enough sources" in new
+    assert "5 pages read" in new and "[2] docs.example.com not waited for" in new
     assert "[7] outside page limit" in new and "Rendered " + names[5] in new
     assert "4 pages read" in old and "[6]-[7] outside page limit" in old
     assert "Rendered " + names[5] not in old
@@ -411,4 +411,4 @@ async def test_evidence_quotes_a_reading_past_the_fifth_result() -> None:
         max_chars=4000,
     )
     assert "Rendered " + names[5] in sections(reply)[names[5]]
-    assert "5 pages read" in reply and "[2] docs.example.com enough sources" in reply
+    assert "5 pages read" in reply and "[2] docs.example.com not waited for" in reply

@@ -49,7 +49,7 @@ async def test_the_call_returns_with_three_readings_once_the_first_two_have_ende
         query="fixture", results=tuple(SearchResult(url=url, title=url) for url in names)
     )
     footer = receipt(response, [p.document for p in pages if p.document is not None])
-    assert "enough sources" in footer
+    assert "not waited for" in footer
     assert "timeout" not in footer and "reader wait" not in footer
 
 

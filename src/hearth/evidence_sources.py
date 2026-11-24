@@ -217,7 +217,8 @@ def sources(
 def _reason(doc: Document) -> str:
     kind = _short(doc.block.kind, 28) if doc.block else ""
     if kind == "enough_sources":
-        return "enough sources"
+        # "enough sources" read as a property of the page; the call simply stopped waiting.
+        return "not waited for"
     if doc.status == "error" and (
         kind == "timeout"
         or any(w in (doc.error or "").lower() for w in ("timeout", "timed out", "deadline"))

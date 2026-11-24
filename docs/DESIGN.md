@@ -2670,8 +2670,11 @@ verifier to follow a daemon replacement.
 
 ### MCP tools
 
-A bare dotted host or bracketed IP, optionally followed by a path, defaults to HTTPS
+A dotted host or bracketed IP followed by a path (`host.example/page`) defaults to HTTPS
 in MCP and CLI address arguments. The resulting URL goes through the usual admission checks.
+A dotted name without a path is left alone: `notes.md`, `main.py` and `archive.zip` are file
+names and registrable domains at once, and a caller who meant the file must not be handed
+that site. A host with a port and no scheme is also left alone.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -3450,7 +3453,9 @@ engine results. The native lookup runs alongside the engines and can hold the re
 Search also uses the listing-based evidence companions below. These derive a link from
 the results without querying a publisher. A company mention alone cannot start a native
 lookup. Explicit search
-syntax or language, category and time filters keep the original search response.
+syntax or a language or category filter keeps the original search response. With a time
+filter the filing is added only when its filing date falls inside the window; the
+listing-based companions stay out.
 Site restrictions apply to any added record. A primary listing uses the existing title
 field for its marker, so older clients can display it. It is listed without a page read
 unless it enters the caller's requested `scrape_top` results.
@@ -3461,7 +3466,7 @@ unless it enters the caller's requested `scrape_top` results.
 one, and has the daemon read the first `pages` of the rest with one deadline, in the same
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt says `timeout` for a read that
-ran out of time and `enough sources` for an unfinished read dropped once enough pages
+ran out of time and `not waited for` for an unfinished read dropped once enough pages
 were in hand. Only timeouts show phase timings. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so

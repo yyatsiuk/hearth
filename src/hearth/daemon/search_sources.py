@@ -4,7 +4,8 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime
 
 import httpx
 
@@ -21,6 +22,12 @@ from hearth.search.parsing import on_site
 log = logging.getLogger(__name__)
 _GRACE_S = 0.85
 _LOOKUP_S = 4.0
+# The same windows the engines apply to a time filter, to the day.
+_WINDOW_DAYS = {"day": 1, "week": 7, "month": 31, "year": 366}
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
 
 
 async def _no_browser(url: str) -> RawResource:
@@ -29,9 +36,14 @@ async def _no_browser(url: str) -> RawResource:
 
 class SearchSources:
     def __init__(
-        self, gate: PolicyGate, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        gate: PolicyGate,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        today: Callable[[], date] = _today,
     ) -> None:
         self._gate = gate
+        self._today = today
         self._direct = DirectClient(gate, transport=transport)
         self._cooldown = EndpointCooldown()
         self._lookups: set[asyncio.Task[SearchResult | None]] = set()
@@ -47,7 +59,7 @@ class SearchSources:
         self, query: str, options: SearchOptions, search: Awaitable[SearchResponse]
     ) -> SearchResponse:
         # Preserve filters, including engine syntax such as an inline site restriction.
-        if options.time_range or options.lang or options.categories or re.search(r"\b\w+:", query):
+        if options.lang or options.categories or re.search(r"\b\w+:", query):
             return await search
         filing = official_sec.annual_query(query)
         if filing is None:
@@ -62,10 +74,22 @@ class SearchSources:
             response = await search
             done, _ = await asyncio.wait({lookup}, timeout=_GRACE_S)
             source = lookup.result() if done else None
-            return with_primary(response, options, source) if source else response
+            if source is None or not self._in_range(source, options):
+                return response
+            return with_primary(response, options, source)
         finally:
             if not lookup.done():
                 lookup.cancel()
+
+    def _in_range(self, source: SearchResult, options: SearchOptions) -> bool:
+        """A time filter admits the record only when it was filed inside the window."""
+        if options.time_range is None:
+            return True
+        try:
+            filed = date.fromisoformat(source.published or "")
+        except ValueError:
+            return False
+        return 0 <= (self._today() - filed).days <= _WINDOW_DAYS[options.time_range]
 
     async def _filing(self, query: official_sec.AnnualQuery) -> SearchResult | None:
         url = query.issuer_url
