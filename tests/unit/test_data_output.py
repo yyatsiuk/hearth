@@ -18,6 +18,11 @@ from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 
 
+def _body(text: str) -> str:
+    """The reply without its delimiter lines; their random token can hold any short digit run."""
+    return "\n".join(line for line in text.splitlines() if "token=" not in line)
+
+
 def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
     source = json.dumps(
         {"results": {"app-worker": [{"requests": 314, "seconds": 12}]}, "app-worker": 99}
@@ -27,7 +32,7 @@ def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
     )
     text = render_document(doc, 400, query='$.results["app-worker"][0]')
     assert '$.results["app-worker"][0] {"requests":314,"seconds":12}' in text
-    assert "99" not in text
+    assert "99" not in _body(text)
     missing = render_document(doc, 400, query='$.results["app"][0]')
     assert "Path not found." in missing
     assert "Matching fields" not in missing
@@ -64,7 +69,7 @@ def test_latest_pattern_with_nested_record_filter() -> None:
     assert "$.results[2]" in text and '"last_updated":"2026-11-20"' in text
     assert "$.results[2].images[1]" in text and '"size":202' in text
     assert "1 of 3 items" in text and "1 of 2 items" in text and "save_to" in text
-    assert not any(value in text for value in ("101", "303", "404", "alpine"))
+    assert not any(value in _body(text) for value in ("101", "303", "404", "alpine"))
 
 
 def test_xml_date_window_uses_one_field_and_keeps_source_order() -> None:
