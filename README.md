@@ -111,11 +111,11 @@ Open a new agent session after registering. To update, run `uv tool upgrade hear
 ## Connect an agent
 
 Run `hearth setup --register` in a terminal to connect Claude Code, Codex, Cursor or
-Claude Desktop after setup. Choose **All tools** for coding with the docs library, site
-maps and crawling, or **Web research** for searching, reading and comparing sources.
-Approve each entry you want to add. Setup leaves existing entries in place. `hearth doctor`
-shows the tool set recorded for each user-level registration. `hearth setup --dry-run`
-previews the local search plan and prints manual registration commands.
+Claude Desktop after setup. Approve each entry you want to add. Setup leaves existing
+entries in place. `hearth setup --dry-run` previews the local search plan and prints manual
+registration commands. An agent used only for web research can carry 7 tools instead of 15:
+add `--tools research` to the entry's arguments. `hearth doctor` shows the tool set of
+each user-level registration.
 
 <details>
 <summary>Codex, Cursor and Claude Desktop</summary>

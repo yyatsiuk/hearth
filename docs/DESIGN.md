@@ -2656,7 +2656,7 @@ verifier to follow a daemon replacement.
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
-| `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers all tools or web research when adding an agent. Dry run prints manual commands. |
+| `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
@@ -2706,8 +2706,8 @@ remain on `all`, the default. The existing four-tool `small` set still lists `ev
 error with the command for reconnecting with all tools. Advertised tools keep their names,
 schemas and behavior.
 
-Setup pins the selection in the registration's command arguments. Profiles share the same
-daemon and policy. Existing registrations keep their command, and the shared config and
+A registration selects a set through its command arguments; setup writes none, so the
+default applies. Profiles share the same daemon and policy. Existing registrations keep their command, and the shared config and
 health contract stay compatible with already-running clients. The existing `[mcp]` table
 accepts `all` and `small`; `research` is a connection argument so older strict settings
 parsers can still read the same files. Each registration starts a separate stdio server

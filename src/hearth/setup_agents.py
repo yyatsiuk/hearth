@@ -13,7 +13,6 @@ import tomlkit
 
 from hearth.config import MCPSettings, hearth_home
 from hearth.setup_config import ConfigFile
-from hearth.tool_sets import ToolSet
 
 
 @dataclass(frozen=True)
@@ -55,12 +54,10 @@ def _clients(root: Path) -> tuple[Agent, ...]:
     )
 
 
-def _entry(agent: Agent, tool_set: ToolSet) -> dict[str, object]:
+def _entry(agent: Agent) -> dict[str, object]:
     # Keep uv's stable launcher path, including its symlink after an upgrade.
-    entry: dict[str, object] = {
-        "command": str(Path(sys.argv[0]).absolute()),
-        "args": ["mcp", "--tools", tool_set],
-    }
+    # No --tools argument: the home's mcp.tools setting stays in charge of the default.
+    entry: dict[str, object] = {"command": str(Path(sys.argv[0]).absolute()), "args": ["mcp"]}
     if agent.name == "Claude Code":
         entry["type"] = "stdio"
     if agent.name == "Codex":
@@ -89,18 +86,6 @@ def _servers(doc: MutableMapping[str, object], key: str) -> MutableMapping[str, 
     return servers
 
 
-def _choice(answer: Callable[[str], str], agent: Agent) -> ToolSet:
-    while True:
-        choice = answer(
-            f"Tools for {agent.name}: [1] All (includes docs library and crawling), "
-            "[2] Web research (search, read and compare sources) [1] "
-        ).strip()
-        if choice in {"", "1"}:
-            return "all"
-        if choice == "2":
-            return "research"
-
-
 def _save_registration(
     config: ConfigFile,
     agent: Agent,
@@ -112,7 +97,7 @@ def _save_registration(
     if "hearth" in servers:
         emit(f"{agent.name} already has a Hearth entry in {agent.path}.")
         return
-    entry = _entry(agent, _choice(answer, agent) if answer is not None else "all")
+    entry = _entry(agent)
     preview = {key: {"hearth": entry}}
     emit(f"Add this Hearth entry for {agent.name}?")
     emit(
