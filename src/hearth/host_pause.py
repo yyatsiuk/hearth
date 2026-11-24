@@ -6,18 +6,23 @@ from datetime import UTC, datetime
 from hearth.models import BlockInfo, Document
 
 
-def _pause_block(host: str, reset: float, now: datetime) -> BlockInfo:
+def _reset_time(reset: float, *, compact_on: datetime | None = None) -> str:
     try:
         end = datetime.fromtimestamp(math.ceil(reset), UTC)
-        until = end.strftime("%Y-%m-%d %H:%M:%S UTC")
     except (OverflowError, OSError, ValueError):
         # Retry-After can exceed the calendar's range. Keep the entire pause.
-        until = "beyond year 9999 UTC"
+        return "beyond year 9999 UTC"
+    if compact_on and end.date() == compact_on.astimezone(UTC).date():
+        return end.strftime("%H:%M:%S UTC" if end.second else "%H:%M UTC")
+    return end.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _pause_block(host: str, reset: float, now: datetime) -> BlockInfo:
     seconds = math.ceil(reset - now.timestamp())
     when = f"in {seconds} s" if seconds > 0 else "reported pause has ended"
     return BlockInfo(
         kind="rate_limited",
-        evidence=f"{host} limited requests until {until} ({when}).",
+        evidence=f"{host} limited requests until {_reset_time(reset)} ({when}).",
         suggestion=(
             "Use another source or come back after the pause ends."
             if seconds > 0
@@ -26,8 +31,7 @@ def _pause_block(host: str, reset: float, now: datetime) -> BlockInfo:
     )
 
 
-def reported_pause(document: Document, now: datetime) -> BlockInfo | None:
-    """Recompute the countdown when an earlier batch row or saved search is displayed."""
+def _reported_reset(document: Document) -> tuple[str, float] | None:
     host = document.meta.get("host_pause_host")
     if not host or not document.block or document.block.kind != "rate_limited":
         return None
@@ -35,7 +39,22 @@ def reported_pause(document: Document, now: datetime) -> BlockInfo | None:
         reset = float(document.meta["host_pause_until"])
     except (KeyError, ValueError):
         return None
-    return _pause_block(host, reset, now) if math.isfinite(reset) else None
+    return (host, reset) if math.isfinite(reset) else None
+
+
+def reported_pause(document: Document, now: datetime) -> BlockInfo | None:
+    """Recompute the countdown when an earlier batch row or saved search is displayed."""
+    if pause := _reported_reset(document):
+        return _pause_block(*pause, now)
+    return None
+
+
+def pause_receipt(document: Document) -> tuple[str, str] | None:
+    """The host that asked for a pause and the short reason for the unread listing."""
+    if pause := _reported_reset(document):
+        host, reset = pause
+        return host, f"rate limited until {_reset_time(reset, compact_on=document.fetched_at)}"
+    return None
 
 
 class HostCooldown(PermissionError):

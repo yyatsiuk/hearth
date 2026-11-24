@@ -3517,7 +3517,9 @@ one, and has the daemon read the first `pages` of the rest with one deadline, in
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt says `timeout` for a read that
 ran out of time and `not waited for` for an unfinished read dropped once enough pages
-were in hand. Only timeouts show phase timings. Only successful reads supply page text. With
+were in hand. When a host's pause prevented a read, the receipt names that host and its
+UTC reset time. The hint points to another source or a read after the reset.
+Only timeouts show phase timings. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
 every source speaks through its passages. Every listing can supply an engine snippet,
@@ -3675,7 +3677,8 @@ adapter's cap (fixed before the second run). The tool descriptions were not chan
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
 attributes repeated text to the source that displayed it. The receipt counts omitted
-sources and page words, groups unread pages by reason, and names `scrape` for a full read.
+sources and page words and groups unread pages by reason. The usual hint names `scrape`
+for a full read.
 
 Offline development measurements use the same captured inputs for each renderer. The
 SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for

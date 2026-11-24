@@ -21,7 +21,8 @@ from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.engine.adapters import github
 from hearth.engine.direct import DirectClient
-from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
+from hearth.evidence import render as render_evidence
+from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output import render_batch, render_document, render_search
 from hearth.policy import PolicyGate
 from hearth.site_map import map_report
@@ -236,3 +237,38 @@ async def test_adapter_obeys_only_its_endpoint_pause(
         assert doc.meta["host_pause_host"] == "other.example-forum.com"
         assert reader.visits == []
     assert reader.clock.sleeps == []
+
+
+@pytest.mark.parametrize("with_readable_source", [False, True], ids=["all-paused", "mixed"])
+def test_evidence_names_the_pause_and_points_away_from_it(with_readable_source: bool) -> None:
+    fetched = datetime(2026, 11, 24, 16, tzinfo=UTC)
+    reset = fetched.replace(minute=9)
+    paused = Document(
+        url=OTHER + "listing",
+        final_url=OTHER + "listing",
+        status="blocked",
+        fetched_at=fetched,
+        block=BlockInfo(
+            kind="rate_limited", evidence="Host requested a pause.", suggestion="Wait."
+        ),
+        meta={"host_pause_host": "example-forum.com", "host_pause_until": str(reset.timestamp())},
+    )
+    docs = [paused]
+    if with_readable_source:
+        docs.append(
+            Document(
+                url=OTHER,
+                final_url=OTHER,
+                status="ok",
+                markdown="The edition is current.",
+                fetched_at=fetched,
+            )
+        )
+    response = SearchResponse(
+        query="Which edition?",
+        results=tuple(SearchResult(url=doc.url, title="Edition") for doc in docs),
+    )
+    reply = render_evidence(response, docs, response.query, 1000)
+    assert "[1] example-forum.com rate limited until 16:09 UTC" in reply
+    hint = reply.splitlines()[0]
+    assert "another source" in hint and "scrape" not in hint
