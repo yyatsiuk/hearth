@@ -254,3 +254,13 @@ def test_group_underline_belongs_to_its_own_header_level() -> None:
         "| Path | Distance / Coast / East | Distance / Coast / West | Distance / Inland / Lake |"
         in md
     )
+
+
+def test_adjacent_script_runs_in_different_fonts_form_one_script() -> None:
+    pdf = PdfBuilder().page().text(72, 80, "q", size=10)
+    pdf.text(77.6, 76, "z", size=7, font="tiro").text(80.75, 76, "-", size=7)
+    pdf.text(83.1, 76, "k", size=7, font="tiro")
+    pdf.text(72, 100, "r", size=10).text(75.4, 102.5, "(8", size=7)
+    pdf.text(81.65, 102.5, "k", size=7, font="tiro").text(85.2, 102.5, "-3)", size=7)
+    md = _read(pdf)
+    assert "q<sup>z-k</sup>" in md and "r<sub>(8k-3)</sub>" in md

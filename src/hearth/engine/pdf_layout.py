@@ -209,6 +209,33 @@ def _script(text: str, offset: float) -> str:
     return text.replace(core, value, 1)
 
 
+def _scripts(runs: Sequence[tuple[str, float]]) -> list[str]:
+    """Each run's text, with adjacent runs displaced the same way written as one script."""
+    texts = [text for text, _ in runs]
+    start = 0
+    while start < len(runs):
+        side = (runs[start][1] > 0) - (runs[start][1] < 0)
+        end = start + 1
+        while side and end < len(runs) and (runs[end][1] > 0) - (runs[end][1] < 0) == side:
+            end += 1
+        core = "".join(texts[start:end]).strip()
+        if side and (end - start == 1 or all(c in _DIGITS for c in core)):
+            texts[start:end] = [_script(text, offset) for text, offset in runs[start:end]]
+        elif side and any(ch.isalnum() for ch in core):
+            # An exponent set in two fonts (a variable, then a sign or digit) is one exponent.
+            tag = "sup" if side > 0 else "sub"
+            parts = [escape(text) for text in texts[start:end]]
+            inked = [i for i, part in enumerate(parts) if part.strip()]
+            head = parts[inked[0]]
+            lead = len(head) - len(head.lstrip())
+            parts[inked[0]] = f"{head[:lead]}<{tag}>{head[lead:]}"
+            tail = parts[inked[-1]]
+            parts[inked[-1]] = f"{tail.rstrip()}</{tag}>{tail[len(tail.rstrip()) :]}"
+            texts[start:end] = parts
+        start = end
+    return texts
+
+
 # PDF layout can join adjacent right-aligned numbers across a normal word space.
 _THOUSANDS = re.compile(r"\d{3}(?!\d)")
 _NUMBER_GAP = re.compile(r"(?<=\d)\s+(?=[<>+\u2212.\d-])")
@@ -238,18 +265,22 @@ def _line(glyphs: list[Glyph], styles: Sequence[Style]) -> Line:
     cuts = _cuts(glyphs)
     # A leading footnote marker takes its baseline from the definition that follows it.
     base = max((glyphs[start] for start in cuts), key=lambda g: g.size)
-    for start, end in zip(cuts, [*cuts[1:], len(glyphs)], strict=True):
-        run = glyphs[start:end]
-        glyph = run[0]
-        style = styles[glyph.style]
-        text = "".join(g.text for g in run)
+    bounds = list(zip(cuts, [*cuts[1:], len(glyphs)], strict=True))
+    runs: list[tuple[str, float]] = []
+    for start, _end in bounds:
+        glyph = glyphs[start]
+        text = "".join(g.text for g in glyphs[start:_end])
         offset = _script_offset(glyph, base) if glyph.size < base.size else 0
         if not offset and text.strip():
             base = glyph
+        runs.append((text, offset))
+    for (start, end), text in zip(bounds, _scripts(runs), strict=True):
+        run = glyphs[start:end]
+        style = styles[run[0].style]
         spans.append(
             Span.model_construct(
                 bbox=_bbox(run),
-                text=_script(text, offset) if offset else text,
+                text=text,
                 size=run[0].size,
                 font=style.font,
                 flags=style.flags,
