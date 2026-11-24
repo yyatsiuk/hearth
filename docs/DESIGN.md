@@ -1780,10 +1780,13 @@ class Node:
     children: tuple["Node", ...]
     shadow_root: bool
     frame_url: str | None  # set on the root of an iframe document
+    input_value: str | None  # bounded public text/date state when captured
 ```
 
 A snapshot also records the URL, final URL, HTTP status, response headers, title,
-viewport and scroll size. It serialises to JSON (zstd-compressed on disk).
+viewport and scroll size. It serialises to JSON (zstd-compressed on disk). The public
+browser decoder uses live radio and option state and retains short text and date values
+for eligible visible fields. Older captures can still supply explicit markup state.
 
 The snapshot reply is read from Playwright's implementation object (`engine/cdp_reply.py`),
 not through the async API's `CDPSession.send`. That method passes every reply through a
@@ -1818,6 +1821,11 @@ skips steps 3 to 7.
    section headings, and the rest are controls ("Newest", "Code", "Sponsor", "English
    (US)", "Share", like counts). Keeping every disclosure button added such words to 20
    cases. Swagger's model names are bare labels too and are not read.
+   Public reads can add up to five labelled current selections before the data they
+   scope in either mode. A displayed table, result list or price must be retained.
+   The control must point to that data or share its local container. A collapsed
+   listbox also needs a visible trigger that shows the selected option. Search fields,
+   account forms, chrome, and hidden or unlabelled fields contribute no values.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
    A ticket link's displayed time and a dated hours tab's time or closure are content.

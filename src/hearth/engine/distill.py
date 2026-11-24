@@ -21,6 +21,7 @@ from hearth.engine.drawn_tables import (
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
+from hearth.engine.selected_state import with_selected_state
 from hearth.engine.side_lists import prune_side_lists
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
 from hearth.engine.story_lists import prune_story_lists
@@ -515,7 +516,11 @@ def _links(root: Node, base: str) -> tuple[str, ...]:
 
 
 def distill(
-    snapshot: PageSnapshot, mode: Mode = "main", *, include_images: bool = False
+    snapshot: PageSnapshot,
+    mode: Mode = "main",
+    *,
+    include_images: bool = False,
+    include_selections: bool = True,
 ) -> DistillResult:
     base = _base(snapshot.root, snapshot.final_url)
     links = _links(snapshot.root, base)
@@ -550,6 +555,8 @@ def distill(
     before = sum(len(n.text) for n in walk(snapshot.root) if n.rect is not None)
     remaining = len(text_content(selected))
     warnings = ("distill_low_confidence",) if before and remaining < before * 0.25 else ()
+    if include_selections:
+        selected = with_selected_state(snapshot, selected)
     return DistillResult(
         ContentTree(_content(selected, base), base, snapshot.diagrams),
         confidence,
