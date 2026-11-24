@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hearth.availability import Lookup, read_lookup, render_lookup
+from hearth.availability import Lookup, direct_hotel, read_lookup, render_lookup
 from hearth.availability.hotel_prices import site_minder_state
 from hearth.availability.hotel_site import dated_engine, official_booking
 from hearth.availability.public_page import with_public_travel
@@ -80,11 +80,13 @@ def page(url: str, root: Node, **kwargs: str) -> Document:
 @pytest.mark.parametrize(
     "name,engine",
     [
-        ("Amber House", "https://reservations.example/?hotel=123&chain=42"),
+        ("Amber House", "https://rates.amberhouse.example/?hotel=123&chain=42"),
         ("Cedar Lodge", "https://direct-book.com/properties/cedar-courtyard"),
     ],
 )
-async def test_named_hotel_follows_the_publishers_booking_link(name: str, engine: str) -> None:
+async def test_named_hotel_follows_the_publishers_booking_link(
+    name: str, engine: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     trip = stay(name)
     site = f"https://www.{name.lower().replace(' ', '')}.example/"
     dated = dated_engine(engine, trip)
@@ -92,6 +94,13 @@ async def test_named_hotel_follows_the_publishers_booking_link(name: str, engine
     expected = parse_qs(urlsplit(dated).query)
     assert {"2027-03-16", "2027-03-18", "USD", "2"}.issubset(v[0] for v in expected.values())
     sites: list[str] = []
+    pauses: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+
+    monkeypatch.setattr(direct_hotel, "monotonic", iter((100.0, 104.0)).__next__)
+    monkeypatch.setattr(direct_hotel.asyncio, "sleep", pause)
 
     class Reader:
         async def search(self, req: SearchRequest, /) -> SearchResponse:
@@ -146,6 +155,7 @@ async def test_named_hotel_follows_the_publishers_booking_link(name: str, engine
     assert sites == [trip.url, site, dated] and "Difference unavailable" in result
     assert "Direct · Queen Room · Flex" in result and "- 90" not in result
     if "hotel" in expected:
+        assert pauses == [6.0]
         assert "- 201" in result and "USD per night" in result and "taxes excluded" in result
         rate = pages[-1]
         assert rate
@@ -153,6 +163,7 @@ async def test_named_hotel_follows_the_publishers_booking_link(name: str, engine
             wrong = rate.model_copy(update={"markdown": rate.markdown.replace("adult=2", bad)})
             assert "- 201" not in render_lookup(trip, *pages[:-1], wrong)
     else:
+        assert not pauses
         assert (
             "- 400.75" in result
             and "USD stay total" in result

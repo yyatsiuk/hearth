@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from time import monotonic
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
 
@@ -63,6 +65,7 @@ async def read_direct(
         if host in visited:
             continue
         visited.add(host)
+        started = monotonic()
         site = await _read(client, request, hit.url, trip)
         if (
             site.ok
@@ -71,6 +74,10 @@ async def read_direct(
             and (url := site.meta.get("travel_hotel_booking"))
             and public_link(url)
         ):
+            # A branded reservation subdomain shares the publisher's lookup interval.
+            rate_host = (urlsplit(url).hostname or "").lower()
+            if rate_host == host or rate_host.endswith("." + host):
+                await asyncio.sleep(max(0, started + 10 - monotonic()))
             return site, await _read(client, request, url, trip)
         if len(visited) == 2:
             break
