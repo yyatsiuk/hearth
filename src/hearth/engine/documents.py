@@ -17,6 +17,7 @@ from hearth.engine.page_dates import page_dates
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
+from hearth.engine.table_coverage import drawing_warnings
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, DocStats, Document, ScrapeOptions
 
@@ -131,7 +132,8 @@ def from_snapshot(
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
         dict.fromkeys(
-            ((INCOMPLETE + missing,) if missing else ())
+            (drawing_warnings(snapshot.root) if verdict.status == "ok" else ())
+            + ((INCOMPLETE + missing,) if missing else ())
             + result.warnings
             + verdict.warnings
             + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
