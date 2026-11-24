@@ -1,5 +1,6 @@
 """Source positions, heading paths and indivisible Markdown blocks for passage selection."""
 
+import hashlib
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -198,6 +199,46 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
     if path and (not result or result[-1].path != path):
         result.append(Block("", "prose", len(markdown), word_start, 0, path))
     return tuple(result)
+
+
+def split_oversized_tables(page: tuple[Block, ...], limit: int) -> Iterator[Block]:
+    for block in page:
+        if (
+            block.kind == "table"
+            and len(block.text) + len(prefix(None, block)) > limit
+            and block.text.count("\n") >= 2
+        ):
+            yield from table_rows(block)
+        else:
+            yield block
+
+
+def table_rows(block: Block) -> Iterator[Block]:
+    """Give an oversized table a citable unit per row, carrying its column headings."""
+    lines = block.text.splitlines(keepends=True)
+    header = "".join(lines[:2])
+    # Shared column identity without copying a potentially long header into every row key.
+    key = hashlib.blake2s(header.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
+    words = len(header.split())
+    heading = Heading(
+        -1 - block.start, 7, lines[0].strip(), header.rstrip(), block.word_start, words, table=True
+    )
+    start, word_start = block.start + len(header), block.word_start + words
+    for line in lines[2:]:
+        row = line.rstrip("\r\n")
+        words = len(row.split())
+        yield Block(
+            row,
+            "table",
+            start,
+            word_start,
+            words,
+            (*block.path, heading),
+            joiner="\n",
+            source=key + ":" + row,
+        )
+        start += len(line)
+        word_start += words
 
 
 def prefix(previous: Block | None, block: Block) -> str:

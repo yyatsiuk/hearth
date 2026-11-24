@@ -2782,7 +2782,11 @@ link labels without their destinations unless the question asks for links, then 
 whole rows in source order.
 
 When the structured selection has no confident match or no answer row fits, the client
-uses passage ranking. It shows a page that fits whole. On longer pages it ranks passages
+uses passage ranking. A focused table also yields to ranking when another passage covers
+more of the question, or when the missing terms found across passages outnumber the
+terms in the extract. A sentence that merely points back to the table supplies no
+competing evidence. A competing table too large for the budget can contribute individual
+rows with their column headings. The client shows a page that fits whole. On longer pages it ranks passages
 by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
@@ -2790,8 +2794,8 @@ blocks gives no credit. A body match at the start can receive twice its lexical 
 selection. The multiplier falls to 1.05 at 3,000 characters. A passage cannot use this
 bonus to pass a higher intrinsic score covering at least 25% more weighted query evidence.
 
-Short related blocks compete together. Introductions stay with examples, fences and
-unfocused tables stay intact, and a short connecting sentence can join two matches.
+Short related blocks compete together. Introductions stay with examples, fences stay
+intact, and a short connecting sentence can join two matches.
 The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
 over another mention in one already shown. The floor for weak repeats uses the original
