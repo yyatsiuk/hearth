@@ -320,3 +320,8 @@ def test_oversized_named_string_shows_a_labelled_prefix_within_budget() -> None:
     assert "Requested value (partial)." in result
     value = next(line for line in result.splitlines() if line.startswith("$.details "))
     assert value.endswith('"…') and "aaaa" in value and len(value) <= 60
+    generous = _json_read({"details": "a" * 9000}, "details", 30_000)
+    assert "Requested value (partial)." in generous
+    assert (
+        len(next(line for line in generous.splitlines() if line.startswith("$.details "))) <= 2400
+    )

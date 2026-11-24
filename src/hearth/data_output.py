@@ -498,7 +498,7 @@ def _sample_values(value: Data, path: Path) -> Iterator[tuple[Path, Data]]:
 
 def _matching(value: Data, query: str, limit: int, fetched_at: datetime) -> tuple[str, str]:
     if isinstance(value, dict) and query.strip() in value:
-        return _at_path(value, (query.strip(),), limit)
+        return _at_path(value, (query.strip(),), min(limit, _PREVIEW_CHARS))
     if path := exact_path(query):
         return _at_path(value, path, limit)
     q = Question.parse(query, fetched_at, value)
