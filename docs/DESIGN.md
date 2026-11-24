@@ -2875,6 +2875,9 @@ word positions for skipped-word counts. Tagged fences stay whole.
 
 Short related blocks compete together. Introductions stay with examples and a short
 connecting sentence can join two matches.
+A table larger than the budget competes row by row, each row under its column
+headings. Of those rows, only the ones naming the most words of the question compete:
+a word every row shares (a column label, ".com") would otherwise make every row a match.
 The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
 over another mention in one already shown. The floor for weak repeats uses the original

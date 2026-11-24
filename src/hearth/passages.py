@@ -11,7 +11,15 @@ from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
 from hearth.passage_preformatted import prepare_preformatted
-from hearth.passage_ranking import Candidate, Evidence, Terms, choose, competing_passages, rank
+from hearth.passage_ranking import (
+    Candidate,
+    Evidence,
+    Terms,
+    answering_rows,
+    choose,
+    competing_passages,
+    rank,
+)
 from hearth.passage_tables import focus
 from hearth.sections import fence_after_line, section_names
 
@@ -345,6 +353,9 @@ def selection(
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
     if focused and (required is None or required.search(assemble(focused)[0])):
         return _focused_selection(focused, seen, total)
+    # A table larger than the budget can never be shown whole. Its rows compete one by
+    # one, each under the table's column headings.
+    page = answering_rows(page, query, max_chars)
     page, copies = previously_shown(page, seen)
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required)

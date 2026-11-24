@@ -1,0 +1,57 @@
+"""A table larger than the budget still answers a question about one of its rows."""
+
+from hearth.passage_blocks import blocks
+from hearth.passage_ranking import answering_rows
+from hearth.passages import select
+
+
+def _holdings(rows: int) -> str:
+    lines = [
+        "| 1 | [Apricot Works](https://example.com/h/apw/) | APW | 7.70% |",
+        "| --- | --- | --- | --- |",
+    ]
+    lines += [
+        f"| {i} | [Holding {i} Corp](https://example.com/h/h{i}/) | H{i} | 0.{i:03d}% |"
+        for i in range(2, rows)
+    ]
+    lines.insert(40, "| 40 | [Marigold Foundry](https://example.com/h/mgf/) | MGF | 2.38% |")
+    return "## Positions\n\nThe list is sorted by weight.\n\n" + "\n".join(lines)
+
+
+def test_a_named_row_of_an_oversized_table_is_returned() -> None:
+    source = _holdings(250)
+    assert len(source) > 15_000
+
+    excerpt = select(source, "Marigold MGF weight", 600)
+
+    assert "| 40 | [Marigold Foundry](https://example.com/h/mgf/) | MGF | 2.38% |" in excerpt.text
+    assert len(excerpt.text) <= 600
+
+
+def test_a_table_that_fits_stays_whole() -> None:
+    source = _holdings(8)
+
+    excerpt = select(
+        source + "\n\n" + "Closing remarks about the fund.\n\n" * 60, "Marigold MGF", 900
+    )
+
+    assert "Apricot Works" in excerpt.text and "Holding 5 Corp" in excerpt.text
+
+
+def test_rows_naming_less_of_the_question_stay_out() -> None:
+    # Every row shares ".com", and several share a word of the site the question names.
+    sites = ["harbor", "juniper", "kestrel", "lantern", "marigold", "nettle", "orchard"]
+    rows = [
+        f"| {i} | [{name}.com](https://example.com/s/{name}) | {900 - i * 7}.{i}M |"
+        for i, name in enumerate(sites * 12, 1)
+    ]
+    asked = "| 5 | [marigold-inn.com](https://example.com/s/marigold) | 865.5M |"
+    assert rows[4] == asked.replace("marigold-inn.com", "marigold.com")
+    rows[4] = asked
+    source = "## Ranking\n\n| Rank | Site | Visits |\n| --- | --- | --- |\n" + "\n".join(rows)
+    assert len(source) > 4000
+
+    kept = answering_rows(blocks(source, 700), "marigold-inn.com visits", 700)
+
+    assert [block.text for block in kept if block.kind == "table"] == [asked]
+    assert asked in select(source, "marigold-inn.com visits", 700).text
