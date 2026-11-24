@@ -36,6 +36,7 @@ from hearth.daemon.schemas import (
     ScrapeRequest,
     validation_settings,
 )
+from hearth.daemon.search_sources import SearchSources
 from hearth.daemon.stopping import (
     REFUSAL,
     REFUSED_HEADER,
@@ -70,7 +71,10 @@ class Service:
             create_engine(settings, cache=self.cache, gate=self.gate), self.gate
         )
         self.reader = SiteReader(gate=self.gate)
-        self.search = SearxngClient(settings.search, engine=self.engine, cache=self.cache)
+        self.search_sources = SearchSources(self.gate)
+        self.search = SearxngClient(
+            settings.search, engine=self.engine, cache=self.cache, augment=self.search_sources
+        )
         self.jobs = Jobs(self.engine, self.reader, settings, operation=self.engine.operation)
         self.batch_tasks: BatchTasks = set()
         self.last_used = time.monotonic()
@@ -82,6 +86,7 @@ class Service:
         if self.batch_tasks:
             await asyncio.wait(self.batch_tasks)
         await self.search.close()
+        await self.search_sources.close()
         await self.reader.close()
         await self.engine.close()
 

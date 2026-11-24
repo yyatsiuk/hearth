@@ -1,0 +1,101 @@
+"""Add optional publisher records to the same search used by search and evidence."""
+
+import asyncio
+import logging
+import re
+import time
+from collections.abc import Awaitable
+
+import httpx
+
+from hearth.engine.adapters import official, official_sec
+from hearth.engine.adapters.cooldown import EndpointCooldown
+from hearth.engine.adapters.fetch import FetchContext
+from hearth.engine.adapters.official_urls import target
+from hearth.engine.direct import DirectClient, RawResource
+from hearth.evidence_official import with_companion, with_primary
+from hearth.models import SearchOptions, SearchResponse, SearchResult
+from hearth.policy import PolicyGate
+from hearth.search.parsing import on_site
+
+log = logging.getLogger(__name__)
+_GRACE_S = 0.85
+_LOOKUP_S = 4.0
+
+
+async def _no_browser(url: str) -> RawResource:
+    raise ValueError("Search publisher lookups read only native data endpoints")
+
+
+class SearchSources:
+    def __init__(
+        self, gate: PolicyGate, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
+        self._gate = gate
+        self._direct = DirectClient(gate, transport=transport)
+        self._cooldown = EndpointCooldown()
+        self._lookups: set[asyncio.Task[SearchResult | None]] = set()
+
+    async def close(self) -> None:
+        pending = tuple(self._lookups)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        await self._direct.close()
+
+    async def __call__(
+        self, query: str, options: SearchOptions, search: Awaitable[SearchResponse]
+    ) -> SearchResponse:
+        # Preserve filters, including engine syntax such as an inline site restriction.
+        if options.time_range or options.lang or options.categories or re.search(r"\b\w+:", query):
+            return await search
+        filing = official_sec.annual_query(query)
+        if filing is None:
+            return with_companion(await search, options, primary=True)
+        if options.site and not on_site(filing.issuer_url, options.site):
+            return await search
+
+        lookup = asyncio.create_task(self._filing(filing))
+        self._lookups.add(lookup)
+        lookup.add_done_callback(self._lookups.discard)
+        try:
+            response = await search
+            done, _ = await asyncio.wait({lookup}, timeout=_GRACE_S)
+            source = lookup.result() if done else None
+            return with_primary(response, options, source) if source else response
+        finally:
+            if not lookup.done():
+                lookup.cancel()
+
+    async def _filing(self, query: official_sec.AnnualQuery) -> SearchResult | None:
+        url = query.issuer_url
+        record = target(url)
+        if record is None or record.kind not in {"issuer", "sec"}:
+            return None
+        ctx = FetchContext(
+            url,
+            self._direct,
+            self._gate,
+            _no_browser,
+            self._gate.settings,
+            time.monotonic() + _LOOKUP_S,
+            self._cooldown,
+        )
+        try:
+            async with asyncio.timeout(_LOOKUP_S):
+                if not (await self._gate.allows(url)).allowed:
+                    return None
+                if await official.read(ctx, record) != "official":
+                    return None
+                raw = ctx.resources[-1]
+                issuer = target(raw.url)
+                if issuer is None or issuer.kind != "sec":
+                    return None
+                source = await asyncio.to_thread(
+                    official_sec.annual_filing, query, issuer, raw.body
+                )
+                if source is not None and (await self._gate.allows(source.url)).allowed:
+                    return source
+        except Exception as exc:
+            log.info("Search filing lookup unavailable: %s", type(exc).__name__)
+        return None

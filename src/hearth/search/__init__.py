@@ -4,7 +4,7 @@ optional page reads through the engine (to order a deep search, or to return pag
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import httpx
@@ -58,6 +58,11 @@ class EngineOutcome:
     connection_failed: bool = False
 
 
+type AugmentSearch = Callable[
+    [str, SearchOptions, Awaitable[SearchResponse]], Awaitable[SearchResponse]
+]
+
+
 class SearxngClient:
     def __init__(
         self,
@@ -68,10 +73,12 @@ class SearxngClient:
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
         model: Callable[[], TreeModel | None] = packaged_model,
+        augment: AugmentSearch | None = None,
     ) -> None:
         self.settings = settings or SearchSettings()
         self._engine, self._cache, self._clock = engine, cache, clock
         self._model = model
+        self._augment = augment
         self._http = httpx.AsyncClient(
             base_url=self.settings.searxng_url.rstrip("/"),
             timeout=self.settings.timeout_s,
@@ -120,6 +127,24 @@ class SearxngClient:
     ) -> SearchResponse:
         """`on_answer` sees the engines' lists so far each time one answers (agreement.py)."""
         options = routed_options(query, options or SearchOptions(), self.settings.cjk_engines)
+        search = self._search(query, options, fresh=fresh, on_answer=on_answer)
+        if self._augment is None:
+            return await search
+        response = await self._augment(query, options, search)
+        if not options.scrape_top or self._engine is None:
+            return response
+        # A primary listing can have entered the requested top pages after the engine search.
+        results, _ = await self._scrape_top(response.results, options.scrape_top)
+        return response.model_copy(update={"results": results})
+
+    async def _search(
+        self,
+        query: str,
+        options: SearchOptions,
+        *,
+        fresh: bool,
+        on_answer: Callable[[tuple[EngineList, ...]], None] | None,
+    ) -> SearchResponse:
         sent = engine_query(query, options)
         if self._cache and not fresh:
             cached = await self._cache.get_search(query, options)
@@ -131,7 +156,15 @@ class SearxngClient:
             # engines, and the caller no longer waits for each row to end before the next.
             reports = list(
                 await asyncio.gather(
-                    *(self.search(row_query, listings, fresh=fresh) for row_query in row_queries)
+                    *(
+                        self._search(
+                            row_query,
+                            routed_options(row_query, listings, self.settings.cjk_engines),
+                            fresh=fresh,
+                            on_answer=None,
+                        )
+                        for row_query in row_queries
+                    )
                 )
             )
             if any(r.results for r in reports):
@@ -274,16 +307,22 @@ class SearxngClient:
         if self._engine is None:
             return results, ("scrape_top requires a configured scrape engine.",)
         engine = self._engine
-        tasks = [asyncio.create_task(engine.scrape(r.url)) for r in results[:count]]
+        tasks = {
+            i: asyncio.create_task(engine.scrape(r.url))
+            for i, r in enumerate(results[:count])
+            if r.document is None
+        }
         try:
-            documents = await asyncio.gather(*tasks)
+            await asyncio.gather(*tasks.values())
         finally:
-            for task in tasks:
+            for task in tasks.values():
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
         return tuple(
-            r.model_copy(update={"document": documents[i]}) if i < len(documents) else r
+            r.model_copy(update={"document": tasks[i].result() if i in tasks else None})
+            if i in tasks or (i >= count and r.document is not None)
+            else r
             for i, r in enumerate(results)
         ), ()
 

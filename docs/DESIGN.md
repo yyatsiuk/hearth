@@ -2687,7 +2687,7 @@ in MCP and CLI address arguments. The resulting URL goes through the usual admis
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
@@ -3437,6 +3437,24 @@ by its session and runs in a separate process so it survives the runner being ki
   per query before daemon serialization; oversized documents retain bounded excerpts,
   continuation offsets, route provenance and provider/credit attribution.
 
+### Primary records in search
+
+An explicit annual SEC form (10-K, 20-F or 40-F), report year and exact issuer name or
+ticker can identify the primary filing document. Search and evidence share this path.
+The SEC adapter resolves the issuer and uses the matching report period and form in its
+native submissions data. An unresolved issuer, ambiguous filing or failed lookup keeps the
+web results. Early-year closes can use the prior fiscal-year label and are left to the
+engine results. The native lookup runs alongside the engines and can hold the reply at most
+0.85 seconds after they finish. Cached web results can still gain a primary record.
+
+Search also uses the listing-based evidence companions below. These derive a link from
+the results without querying a publisher. A company mention alone cannot start a native
+lookup. Explicit search
+syntax or language, category and time filters keep the original search response.
+Site restrictions apply to any added record. A primary listing uses the existing title
+field for its marker, so older clients can display it. It is listed without a page read
+unless it enters the caller's requested `scrape_top` results.
+
 ### Evidence for a question
 
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
@@ -3458,7 +3476,7 @@ hourly limits. The public result is retained if the connected read runs out of t
 The source line identifies a connected reading as `connected_browser`.
 
 When a listing identifies a publisher record, evidence can read a distinct address for the
-same subject in the second slot. An EDGAR filing document identifies an exact accession.
+same subject in the second slot, or the first when the result limit is one. An EDGAR filing document identifies an exact accession.
 If several issuers appear, a single issuer landing page must agree with the filing's CIK.
 A single NHTSA vehicle overview identifies its model-year recall lookup. Both preserve the
 first listing and the source limit. A site restriction also applies to the new address.

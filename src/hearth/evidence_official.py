@@ -4,6 +4,7 @@ import re
 
 from hearth.engine.adapters.official_urls import target
 from hearth.models import SearchOptions, SearchResponse, SearchResult
+from hearth.result_copies import page_key
 from hearth.search.parsing import on_site
 
 _FILING = re.compile(
@@ -60,7 +61,32 @@ def _model_recalls(response: SearchResponse) -> SearchResult | None:
     return SearchResult(title=f"NHTSA recall campaigns · {vehicle.key}", url=vehicle.endpoint)
 
 
-def with_companion(response: SearchResponse, options: SearchOptions) -> SearchResponse:
+def with_primary(
+    response: SearchResponse, options: SearchOptions, source: SearchResult, *, slot: int = 0
+) -> SearchResponse:
+    key = page_key(source.url)
+    existing = next((r for r in response.results if page_key(r.url) == key), None)
+    # Keep page reads and engine provenance when the publisher's document was already listed.
+    result = source.model_copy(
+        update={
+            "title": f"[Primary source] {source.title}",
+            "snippet": source.snippet or (existing.snippet if existing else ""),
+            "published": source.published or (existing.published if existing else None),
+            "document": existing.document if existing else None,
+            "page": existing.page if existing else None,
+            "engines": existing.engines if existing else (),
+            "score": existing.score if existing else None,
+        }
+    )
+    others = tuple(r for r in response.results if page_key(r.url) != key)
+    position = min(slot, options.max_results - 1)
+    results = (*others[:position], result, *others[position:])[: options.max_results]
+    return response.model_copy(update={"results": results})
+
+
+def with_companion(
+    response: SearchResponse, options: SearchOptions, *, primary: bool = False
+) -> SearchResponse:
     if not response.results or options.time_range or options.lang or options.categories:
         return response
     extra = _filing_index(response) or _model_recalls(response)
@@ -71,5 +97,7 @@ def with_companion(response: SearchResponse, options: SearchOptions) -> SearchRe
         for r in response.results
     ):
         return response
+    if primary:
+        return with_primary(response, options, extra, slot=1)
     results = (*response.results[:1], extra, *response.results[1:])[: options.max_results]
     return response.model_copy(update={"results": results})

@@ -266,7 +266,8 @@ async def batch_scrape(
 
 @tool(
     description=(
-        "Find public URLs and snippets. Use evidence for a question, or scrape(url, query) "
+        "Find public URLs and snippets. Matched publisher records are marked Primary source. "
+        "Use evidence for a question, or scrape(url, query) "
         "when you have the right URL. deep=true reads top pages for ranking, dates and short "
         "passages. scrape_top attaches longer extracts (max_chars_each per page)."
     ),

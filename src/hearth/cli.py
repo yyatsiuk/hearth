@@ -325,7 +325,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
     ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Search the web and report engine health, including empty results."""
+    """Search the web, mark matched primary records, and report engine health."""
     _reply(
         "search",
         {
