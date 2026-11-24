@@ -199,7 +199,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         ),
     ] = None,
 ) -> None:
-    """Read a URL as Markdown, or save the complete document with -o."""
+    """Read a URL as Markdown (HTTPS if omitted), or save the complete document with -o."""
     if timeout is not None and timeout <= 0:
         raise typer.BadParameter("timeout must be greater than zero")
     if urlsplit(url).scheme != "file":
