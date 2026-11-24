@@ -22,19 +22,15 @@ from hearth.engine.markdown import fence
 from hearth.engine.pdf_ocr_layout import ocr_blocks
 from hearth.engine.pdf_outline import Bookmark, Heading, Item, apply_bookmarks, bookmarks_by_page
 from hearth.engine.pdf_source import PageContent, PdfSource, Rejected, opened
-from hearth.engine.pdf_structure import (
-    TextBlock as _TextBlock,
-)
-from hearth.engine.pdf_structure import (
-    body_size as _body_size,
-)
+from hearth.engine.pdf_structure import TextBlock as _TextBlock
+from hearth.engine.pdf_structure import body_size as _body_size
 from hearth.engine.pdf_structure import (
     combine_table_blocks,
     numbered_heading,
     split_headings,
     structured_text,
 )
-from hearth.engine.pdf_tables import RuledTable, place_tables, ruled_tables
+from hearth.engine.pdf_tables import PdfTable, page_tables
 from hearth.models import BlockInfo, Diagnostics, Document
 
 # Pages read per request. CPU time to page 300 was 4.7-8.9 s on 9 of 10 long PDFs measured
@@ -96,9 +92,13 @@ def _ordered(blocks: tuple[_TextBlock, ...], width: float, body: float) -> tuple
 def _page_items(page: PageContent, marks: tuple[Bookmark, ...]) -> tuple[tuple[Item, ...], float]:
     body = _body_size(page.blocks)
     blocks = tuple(part for block in page.blocks for part in split_headings(block, body))
-    tables, blocks = ruled_tables(page.shapes, blocks, body)
-    ordered = combine_table_blocks(_ordered(blocks, page.width, body), body)
-    return apply_bookmarks(place_tables(ordered, tables), marks), body
+    tables, blocks = page_tables(page.shapes, blocks, body)
+    # Order a table's rectangle along with the text, so its caption stays in its page column.
+    positions = {t.bbox: t for t in tables}
+    markers = (_TextBlock(bbox=box) for box in positions)
+    ordered = combine_table_blocks(_ordered((*blocks, *markers), page.width, body), body)
+    items = tuple(positions[b.bbox] if not b.lines and b.bbox in positions else b for b in ordered)
+    return apply_bookmarks(items, marks), body
 
 
 def _nested(level: int, text: str, floor: int) -> int:
@@ -121,7 +121,7 @@ def _page_markdown(
         if isinstance(item, Heading):
             floor = item.level
             text = "#" * item.level + " " + item.text
-        elif isinstance(item, RuledTable):
+        elif isinstance(item, PdfTable):
             text = item.markdown()
         elif item.code:
             text = fence(item.text)

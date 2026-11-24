@@ -549,8 +549,12 @@ hung parse and the native library never shares a thread:
 - The file's bookmark tree becomes nested Markdown headings at each bookmark's own level,
   so `outline` and `section` reach sub-sections (RFC 9110: 311 sections). Without
   bookmarks, headings come from font size and numbering.
-- Tables drawn with ruled borders become Markdown tables (`pdf_tables.py`); figure boxes
-  and chart gridlines are rejected.
+- Drawn cell borders or recurring text columns can establish a PDF table. In an open
+  table, the header locates the columns and every value must fit an observed column.
+  Group headings qualify their child labels. A value centered under a shared rule gets
+  the parent heading in its own Markdown column. Ambiguous layouts keep their text.
+  Smaller type displaced from its baseline retains its superscript or subscript in prose
+  and cells.
 - A password-protected file is `unsupported` (`pdf_encrypted`), as are files with no text
   in the pages read, from the text layer or from OCR (`pdf_no_text_layer`; the evidence says
   whether OCR was unavailable, and why, or found nothing). Bytes that are not a PDF, or a file cut off
