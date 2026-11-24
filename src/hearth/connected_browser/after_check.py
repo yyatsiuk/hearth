@@ -16,11 +16,10 @@ from urllib.parse import urlsplit
 from hearth.config import Settings
 from hearth.connected_browser import quota
 from hearth.connected_browser.catalog import product_target
-from hearth.connected_browser.fallback import account_page
+from hearth.connected_browser.fallback import CheckBrowser, account_page
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.limits import CHECK_LIMIT_STEP, ProductPages
 from hearth.connected_browser.origins import normalize_origin
-from hearth.connected_browser.service import ConnectedBrowser
 from hearth.connected_browser.status import setup_step
 from hearth.daemon.paths import paths
 from hearth.engine.checks import PASSABLE_KINDS
@@ -124,7 +123,7 @@ def listed_origin(
 class AfterCheck:
     """`engine.signed_in.AfterCheck` for one daemon's connected browser."""
 
-    def __init__(self, browser: ConnectedBrowser, requested_url: str | None = None) -> None:
+    def __init__(self, browser: CheckBrowser, requested_url: str | None = None) -> None:
         self.browser = browser
         self.requested_url = requested_url
 

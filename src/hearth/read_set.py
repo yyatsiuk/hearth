@@ -29,7 +29,7 @@ import asyncio
 import contextvars
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -49,6 +49,8 @@ NEED_MARGIN_S = 0.3
 # A read is started in place of another (a copy, a failed page) or beside one (a spare) only
 # while one plain request still fits (HTTP first asks only with a second or more left).
 REPLACE_MIN_S = 1.5
+
+type AfterPublic = Callable[[str, ScrapeOptions, Document, float], Awaitable[Document]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +75,8 @@ class _Page:
         self.started_at: float | None = None
         self.timing = ReadTiming()
         self.done_at: float | None = None
+        self.public: Document | None = None
+        self.public_at: float | None = None
         self.no_plain = False  # no passing plain reading will come (stand_in.py)
         self.spared = False  # a spare was started beside it
 
@@ -111,11 +115,11 @@ class _Page:
         task = self.task
         if task is not None and task.done() and not task.cancelled() and not task.exception():
             return task.result().final_url
-        return self.offered
+        return self.public.final_url if self.public is not None else self.offered
 
 
 class ReadSet:
-    def __init__(
+    def __init__(  # noqa: PLR0913 - per-call reading policy
         self,
         engine: ScrapeEngine,
         urls: Sequence[str],
@@ -125,8 +129,10 @@ class ReadSet:
         prefer_until: float,
         spares: EvidenceSparesSettings | None = None,
         enough: EvidenceEnoughSettings | None = None,
+        after_public: AfterPublic | None = None,
     ) -> None:
         self._engine = engine
+        self._after_public = after_public
         self.deadline, self._prefer_until = deadline, min(prefer_until, deadline - NEED_MARGIN_S)
         self._spares = spares or EvidenceSparesSettings()
         # Readings that end the call once its first results have ended; `pages` by default.
@@ -328,8 +334,22 @@ class ReadSet:
         context.run(timing_scope.set, page.timing)
         options = ScrapeOptions(timeout_s=min(left, 120), fallback=False)
         page.started_at = self.clock()
-        page.task = asyncio.create_task(self._engine.scrape(page.url, options), context=context)
+        read = (
+            self._engine.scrape(page.url, options)
+            if self._after_public is None
+            else self._read_page(page, options, self._after_public)
+        )
+        page.task = asyncio.create_task(read, context=context)
         page.task.add_done_callback(lambda _: setattr(page, "done_at", self.clock()))
+
+    async def _read_page(
+        self, page: _Page, options: ScrapeOptions, after_public: AfterPublic
+    ) -> Document:
+        public = await self._engine.scrape(page.url, options)
+        # Keep the public answer if the optional read runs out of time or fails.
+        page.public, page.public_at = public, self.clock()
+        self.changed.set()
+        return await after_public(page.url, options, public, self.deadline)
 
     def _find_copies(self) -> None:
         """A read that landed on another result's page makes the later-ranked one a copy."""
@@ -366,17 +386,22 @@ class ReadSet:
         task = page.task
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.
-            return PageRead(page.url, _unread(page.url, "timeout", page.timing))
-        if (failure := task.exception()) is not None:
+            if page.public is None:
+                return PageRead(page.url, _unread(page.url, "timeout", page.timing))
+            document, at = page.public, page.public_at
+        elif (failure := task.exception()) is not None:
             log.warning("Evidence page read failed (%s)", type(failure).__name__)
-            return PageRead(page.url, _unread(page.url, "error"))
-        document = task.result()
+            if page.public is None:
+                return PageRead(page.url, _unread(page.url, "error"))
+            document, at = page.public, page.public_at
+        else:
+            document, at = task.result(), page.done_at
         if document.block and document.block.kind == "timeout":
             document = document.model_copy(
                 update={"meta": {**document.meta, "timeout_timing": page.timing.detail()}}
             )
-        stood_in = document.meta.get("html_source") == SOURCE
-        at = page.offered_at if stood_in else page.done_at
+        if document.meta.get("html_source") == SOURCE:
+            at = page.offered_at
         return PageRead(
             page.url, document, read_s=None if at is None else round(at - self._started, 3)
         )

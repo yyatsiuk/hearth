@@ -45,7 +45,9 @@ reading from your Chrome replaces the public one only when it holds more words. 
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below, and when they are used up the public ladder continues as
-before. Bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
+before. Pages supplied to `evidence(urls=…)` get the same retry on their public result,
+up to two attempts in sequence within the call's `wait_s` and the shared hourly limits.
+Search results, bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
 apply and returned page content is delimited as untrusted. Page scripts run as you and
 visits can appear in your history.
 

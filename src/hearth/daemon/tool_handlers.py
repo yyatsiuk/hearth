@@ -1,6 +1,7 @@
 """Installed definitions and implementation of the web-reading tools."""
 
 import asyncio
+from dataclasses import replace
 from datetime import date
 from typing import Annotated
 
@@ -325,8 +326,9 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "disagree. It reads the pages for at most wait_s seconds after the search (with urls: "
         "after the request arrives), reads a page listed twice once, and says which results it "
         "could not read. Pass urls (up to five, the most authoritative first) to ask the question "
-        "of pages you already have instead of searching. Use search to list URLs and scrape "
-        "to read one page in full."
+        "of pages you already have instead of searching. In any-site mode, named pages may be "
+        "read through the owner's browser. Use search to list URLs and scrape to read one page "
+        "in full."
     ),
 )
 async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -349,7 +351,13 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
         options=SearchOptions(time_range=time_range, site=site, lang=lang),
     )
     if urls:
-        text = await answer_pages(call, request, tuple(urls), wait_s=wait_s, max_chars=max_chars)
+        text = await answer_pages(
+            replace(call, named_pages=True),
+            request,
+            tuple(urls),
+            wait_s=wait_s,
+            max_chars=max_chars,
+        )
     else:
         text = await answer(call, request, pages=pages, wait_s=wait_s, max_chars=max_chars)
     return Reply(text=text)

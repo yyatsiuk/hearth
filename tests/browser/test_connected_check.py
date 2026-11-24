@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from mcp.types import CallToolResult
+from tests.browser.test_connected_any_site import profile as profile  # noqa: PLC0414
 from tests.browser.test_connected_any_site import wait_broad
 from tests.browser.test_connected_read import Driver, browser_driver, cli_read, wait_connected
 from tests.support.connected_update import stop_fixture_daemon
@@ -197,6 +198,33 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
                 assert await driver.command("tabs") == tabs
         finally:
             await stop_fixture_daemon()
+
+
+async def test_named_evidence_reads_a_visitor_check_in_the_fixture_profile(
+    profile: Path, shop: str
+) -> None:
+    (paths().home / "config.toml").write_text("[connected_any_site]\nenabled = true\n")
+    extension = install(paths(), profile)
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, shop) as driver:
+            await driver.command("seed", url=shop + "/seed")
+            await wait_broad((extension.parent / "build").read_text())
+            tabs = await driver.command("tabs")
+            path = "/products/lamp"
+            reply = await mcp_server.server.call_tool(
+                "evidence",
+                {"question": "What is the base of the desk lamp?", "urls": [shop + path]},
+            )
+            assert isinstance(reply, CallToolResult) and not reply.is_error
+            text = "\n".join(item.text for item in reply.content if item.type == "text")
+            assert "weighted base" in text and "connected_browser" in text, text
+            seen = requests(path)
+            assert len(seen) >= 2 and seen[-1] is True and not any(seen[:-1]), seen
+            assert "/visitor/challenge" not in {path for path, _ in Shop.log}
+            assert await driver.command("tabs") == tabs
+    finally:
+        await stop_fixture_daemon()
 
 
 async def _check_reloads_in_one_inactive_tab(driver: Driver, shop: str) -> None:
