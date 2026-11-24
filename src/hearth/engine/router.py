@@ -76,6 +76,7 @@ from hearth.request_context import (
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
+from hearth.throttle import HostCooldown
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.
@@ -223,6 +224,9 @@ class Engine:
                     return await self._read_admitted(
                         normalized, options, budget, start, admission.retry_on_block, trace
                     )
+        except HostCooldown as pause:
+            trace = trace or RouteTrace(route, "")
+            return ScrapeResult(self._stamped(trace, pause.document(url), start))
         except Exception as exc:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
@@ -298,6 +302,14 @@ class Engine:
             reused = ScrapeResult(
                 mark_remote_shopping(cached.model_copy(update={"cached": True, "tier": tier}))
             )
+            if (
+                cached.block
+                and cached.block.kind == "rate_limited"
+                and isinstance(self.gate, PolicyGate)
+                and (pause := self.gate.cooldown_past(cached.final_url, budget.host_deadline))
+            ):
+                # Keep the original HTTP response and its age, with the current reset time.
+                return ScrapeResult(pause.describe(reused.document))
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
             recovered = (
@@ -357,7 +369,7 @@ class Engine:
         try:
             with reader_phase("ordinary"):
                 result = await self._ladder(url, options, deadline, retry_on_block)
-        except (EgressUnavailable, asyncio.CancelledError):
+        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
@@ -566,6 +578,11 @@ class Engine:
     async def _ladder(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
+        # Tables can still be read from a retained file. Their downloader checks at dispatch.
+        if not table_url(url) and isinstance(self.gate, PolicyGate):
+            budget = current_budget.get()
+            if pause := self.gate.cooldown_past(url, budget.host_deadline if budget else deadline):
+                raise pause
         if video.handles(url):
             return ScrapeResult(await video.read(url, self.gate, deadline))
         adapted = await self._adapter(url, options, deadline)
@@ -605,7 +622,7 @@ class Engine:
         """Read the page itself; keep the endpoint's failure unless that read is ok."""
         try:
             result = await self._page_tiers(url, options, deadline, retry_on_block)
-        except (EgressUnavailable, asyncio.CancelledError):
+        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
             # The endpoint's reason (quota, outage) is the more accurate report than ours.
@@ -753,7 +770,7 @@ class Engine:
             # 404/410 is the site's answer about the page (detect.py: not_found); any other
             # status is about the endpoint (quota, outage, refusal), so the page is still read.
             return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
-        except EgressUnavailable:
+        except (HostCooldown, EgressUnavailable):
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
             log.info("Public adapter failed (%s)", type(exc).__name__)

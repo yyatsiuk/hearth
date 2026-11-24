@@ -2663,6 +2663,23 @@ note = "Use the dedicated tool for this site."
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
+- A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
+  reaches or exceeds the time left to start a read, hearth immediately returns
+  `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
+  another source or come back after the reset. It sends no request and stores no new
+  page-cache entry for that refusal. Shorter pauses wait at host admission. A new
+  Retry-After also wakes requests already waiting there so they can check their deadlines.
+  Ordinary pacing, including a robots crawl delay, still queues normally.
+- Single page reads use the page deadline. Evidence uses the call's remaining wall time.
+  Batch pages can wait until the batch's wall-clock deadline because their page budgets
+  exclude queue time. A crawl has no such batch deadline, so each page uses its own
+  remaining fetch budget to decide whether to wait. Discovery files use their own read
+  limits. A crawl that cannot read robots.txt ends before fetching pages. A map can
+  still return links from its start page when discovery is paused.
+- Existing cache and admission rules apply. An eligible document or retained table file
+  can answer during a pause. Fresh reads, screenshots and explicit connected-browser
+  reads follow their usual cache rules. Crawl consults robots.txt before the page cache,
+  and discovery files have no document-cache lookup.
 - A request marked urgent (an `evidence` call's plain request beside a render; section 10,
   Evidence for a question) starts before requests queued for the same host that are not.
   Concurrency and spacing still apply to it; it only goes first in the queue.

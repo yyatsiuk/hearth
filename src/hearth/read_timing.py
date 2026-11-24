@@ -44,7 +44,8 @@ class Span:
 
 
 class ReadTiming:
-    def __init__(self) -> None:
+    def __init__(self, *, call_deadline: float | None = None) -> None:
+        self.call_deadline = call_deadline
         self.reader = Span()
         self.host = Span()
         self.site = Span()

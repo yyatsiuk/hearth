@@ -11,6 +11,7 @@ from types import TracebackType
 from hearth.policy import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.read_timing import ReadTiming, timing_scope
+from hearth.request_context import standing_in
 
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
 
@@ -36,6 +37,17 @@ class RequestBudget:
     @property
     def deadline(self) -> float:
         return self._timeout.when() or asyncio.get_running_loop().time() + self._remaining
+
+    @property
+    def host_deadline(self) -> float:
+        """How long the whole page can wait for a Retry-After, across optional readers."""
+        if self._parent is not None:
+            return self._parent.host_deadline
+        # A batch excludes queue time from page budgets, but has a hard wall-clock end.
+        if self.exclude_queue and self.timing.call_deadline is not None:
+            return self.timing.call_deadline
+        evidence = standing_in.get()
+        return min(self.deadline, evidence.deadline) if evidence else self.deadline
 
     @property
     def active_s(self) -> float:
@@ -121,10 +133,25 @@ def request_deadline(fallback: float) -> float:
 
 @asynccontextmanager
 async def network_slot(
-    gate: Gatekeeper, url: str, *, budget: RequestBudget | None = None
+    gate: Gatekeeper,
+    url: str,
+    *,
+    budget: RequestBudget | None = None,
+    deadline: float | None = None,
 ) -> AsyncIterator[DispatchLease]:
     budget = budget or current_budget.get()
-    manager = gate.network_slot(url) if isinstance(gate, PolicyGate) else _plain_slot(gate, url)
+    if budget:
+        deadline = (
+            min(deadline, budget.host_deadline) if deadline is not None else budget.host_deadline
+        )
+    if isinstance(gate, PolicyGate):
+        manager = (
+            gate.network_slot(url)
+            if deadline is None
+            else gate.network_slot(url, deadline=deadline)
+        )
+    else:
+        manager = _plain_slot(gate, url)
     async with AsyncExitStack() as stack:
         if budget is None:
             lease = await stack.enter_async_context(manager)

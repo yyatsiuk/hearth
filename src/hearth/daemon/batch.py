@@ -64,7 +64,7 @@ async def batch_pages(
 ) -> AsyncGenerator[tuple[int, Document]]:
     loop = asyncio.get_running_loop()
     deadline = received + BATCH_LIMIT_S
-    timings = [ReadTiming() for _ in request.urls]
+    timings = [ReadTiming(call_deadline=deadline) for _ in request.urls]
     tasks = _start(engine, request, timings, deadline, running) if loop.time() < deadline else {}
     pending = set(tasks)
     documents: dict[int, Document] = {}
