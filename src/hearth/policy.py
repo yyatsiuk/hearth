@@ -12,11 +12,12 @@ from contextvars import ContextVar
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from hearth.config import HostPolicy, Settings
+from hearth.host_pause import HostCooldown
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
 from hearth.read_timing import host_wait_deadline
 from hearth.request_context import copy_excluded_hosts, current_job, discovery_file, urgent
-from hearth.throttle import AdaptiveThrottle, HostCooldown
+from hearth.throttle import AdaptiveThrottle
 
 logger = logging.getLogger(__name__)
 _random = random_module.SystemRandom().random

@@ -62,6 +62,7 @@ from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.table_read import fetch_table, needs_source, table_url
 from hearth.engine.urls import clean_url
+from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
@@ -77,7 +78,6 @@ from hearth.request_context import (
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
-from hearth.throttle import HostCooldown
 
 log = logging.getLogger(__name__)
 # Time kept back from a copy route so the original result can still be returned.

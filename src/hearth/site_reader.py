@@ -15,12 +15,12 @@ import httpx
 
 from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.egress.transport import RoutedTransport, check_response_peer
+from hearth.host_pause import HostCooldown
 from hearth.policy import PolicyGate, normalize_url
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import dispatch_trace, network_slot
 from hearth.request_context import discovery_file
 from hearth.sitemap_parse import SitemapRead, SitemapStream
-from hearth.throttle import HostCooldown
 
 __all__ = ["Fetch", "SiteReader", "normal_links", "same_site", "site_url"]
 

@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
@@ -12,7 +13,6 @@ from hearth.passages import selection
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
-from hearth.throttle import reported_pause
 
 
 def _line(value: str) -> str:

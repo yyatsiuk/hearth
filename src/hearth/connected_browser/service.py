@@ -39,9 +39,9 @@ from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser import _finish_cleanup
 from hearth.engine.checks import PASSABLE_KINDS
+from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
-from hearth.throttle import HostCooldown
 
 logger = logging.getLogger(__name__)
 # What an automatic read follows: a login wall or a visitor check. Each has its own list.
