@@ -361,6 +361,10 @@ when an older daemon runs the search separately, `/v1/evidence-read` counts `wai
 from receipt of the page-read request, including its time in the queue. Both endpoints
 stop unfinished reads 0.25 seconds before the end of their budget to prepare the reply.
 
+In any-site mode, a page supplied through `urls` can get the same connected-browser retry
+as `scrape` after its public result. Up to two attempts run in sequence inside the shared
+budget and use the same hourly limits. MCP access follows `connected_browser.allow_mcp`.
+
 Each page is a glance
 (no scroll pass, settling capped at 2 s) and, where HTTP first may ask it, is also asked over
 plain HTTP at once. `[evidence] prefer_render_s` (default 1) is the preference window: a

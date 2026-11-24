@@ -409,6 +409,7 @@ pages, including your account pages. A page the public reader finds behind a log
 subscription preview, a visitor check or an HTTP 403 is read once through the profile.
 The public reply labels likely subscription previews above the excerpt and returns a browser-check notice as a block with an empty body.
 These automatic reads default to 30 per origin and 60 total in a rolling hour. [Any-site mode](docs/CONNECTED_BROWSER.md#read-any-site-in-your-profile)
+also applies to URLs you supply to `evidence`, with up to two attempts per call inside its time budget.
 
 ## What hearth will not do
 

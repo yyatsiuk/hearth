@@ -29,6 +29,7 @@ class ToolCall:
     body: ReplyCall
     request: Request
     reads: "Reads"
+    named_pages: bool = False
 
     async def scrape(self, body: ScrapeRequest) -> Document:
         return await self.reads.scrape(body, self.request)
@@ -51,6 +52,13 @@ class ToolCall:
 
         service = self.reads.service
         settings = service.gate.settings
+        connected = (
+            service.connected
+            if self.named_pages
+            and settings.connected_any_site.enabled
+            and (body.source == "cli" or settings.connected_mcp)
+            else None
+        )
         return await evidence.run(
             service.engine,
             settings,
@@ -58,6 +66,7 @@ class ToolCall:
             self.request,
             spares=settings.evidence_spares,
             enough=settings.evidence_enough if enough else None,
+            connected=connected,
         )
 
     async def finish[**P](
