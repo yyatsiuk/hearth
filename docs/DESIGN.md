@@ -2712,9 +2712,19 @@ health contract stay compatible with already-running clients. The existing `[mcp
 accepts `all` and `small`; `research` is a connection argument so older strict settings
 parsers can still read the same files. Each registration starts a separate stdio server
 with a fixed catalog, which follows the current MCP requirement that the list offered by
-a server cannot depend on connection state. Claude Code documents refresh on a list-change
-notification. Codex documents registration-time filters. Hearth applies a changed
-selection the next time the client starts the server.
+a server cannot depend on connection state. Claude Code refreshes its tool catalog on a
+list-change notification. In Codex CLI 0.170.0, refreshing ordinary MCP servers on that
+notification requires `features.mcp_tool_list_changed`, which defaults off. Hearth applies
+a changed selection the next time the client starts the server. [MCP tools spec](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+· [Claude Code dynamic tool updates](https://code.claude.com/docs/en/mcp#dynamic-tool-updates)
+· [Codex CLI 0.170.0 feature defaults](https://github.com/openai/codex/blob/rust-v0.170.0/codex-rs/features/src/lib.rs#L1747-L1752)
+
+On the November 23 paired run, Claude Code with Sonnet 5.5 used 6,732 input tokens for
+a one-turn prompt with `all` and 4,870 with `research`, without calling a tool. The
+interleaved panels scored 87/90 and 54/63 with `all`, and 89/90 and 55/63 with `research`.
+Answering input fell by 3,992 tokens per everyday question and 7,033 per hard question.
+Both arms called only tools from the research set.
+[Comparison runner](../evals/real-tasks/README.md#compare-web-tools)
 
 Historical comparison of `all` and `small` on November 19:
 
@@ -2869,7 +2879,7 @@ the first pages, with the path of the full `index.md`.
 
 ### Availability lookups
 
-The CLI and full MCP set use the daemon’s fresh public scrape with paid fallback disabled. A flight
+The CLI and MCP availability lookup use the daemon’s fresh public scrape with paid fallback disabled. A flight
 with no usable primary fare, a flight comparison or a supported named-hotel comparison can read
 two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each calendar month can use two carrier sources. The final URL and the source’s links, active search controls
 or completed search state must establish the request. The daemon checks each card before sorting
@@ -2989,7 +2999,7 @@ library/
 - **Budget.** `library.max_bytes` (default 2 GiB). When exceeded, whole mirrors are evicted,
   least recently searched first; the mirror being written is never evicted. Measured: 20
   asyncio pages are 0.4 MB, 30 standard-library pages 0.8 MB.
-- **Discovery.** The MCP server instructions tell agents to search the library before the
+- **Discovery.** The full MCP set tells agents to search the library before the
   web; `AGENTS.md` in the library lists mirrors with folders and search commands;
   `hearth library path` prints the location. Agent configuration is never edited.
 - **Search.** All words first, then any word. BM25 weights headings 4:1 over body text.
