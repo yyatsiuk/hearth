@@ -33,7 +33,7 @@ class Cell:
 Row = list[Cell]
 
 
-def _rows(lines: Sequence[Line], size: float) -> list[list[Line]]:
+def positioned_rows(lines: Sequence[Line], size: float) -> list[list[Line]]:
     # Font ascents vary within a row; the middle of the ink is steadier than its top.
     def middle(line: Line) -> float:
         return (line.bbox[1] + line.bbox[3]) / 2
@@ -61,19 +61,19 @@ def divided_header(
         ]
 
     headers = [line for line in lines if (line.bbox[1] + line.bbox[3]) / 2 < divider]
-    gaps = [gap for row in _rows(headers, size) for gap in pairs(row)]
+    gaps = [gap for row in positioned_rows(headers, size) for gap in pairs(row)]
     if not gaps:
         return False
     data = [line for line in lines if (line.bbox[1] + line.bbox[3]) / 2 >= divider]
     return any(
         min(b, right) - max(a, left) >= size
-        for row in _rows(data, size)
+        for row in positioned_rows(data, size)
         for a, b in pairs(row)
         for left, right in gaps
     )
 
 
-def _cell(line: Line) -> Cell:
+def line_cell(line: Line) -> Cell:
     return Cell(line.bbox[0], line.bbox[2], line.text)
 
 
@@ -104,7 +104,7 @@ def _members(
 
 
 def _header(lines: list[list[Line]], rules: Sequence[Rule], size: float) -> Header | None:
-    rows = [[_cell(line) for line in row] for row in lines]
+    rows = [[line_cell(line) for line in row] for row in lines]
     # The line naming the most fields establishes the columns; a stub may sit between rows.
     leaf = max(rows, key=len)
     labels: dict[Cell, list[str]] = {c: [] for c in leaf}
@@ -206,7 +206,7 @@ def _placed(header: Header, rows: list[Row]) -> Grid:
 def _body_row(lines: Sequence[Line], header: Header) -> Row:
     cells: Row = []
     for line in lines:
-        cell = _cell(line)
+        cell = line_cell(line)
         # Split only a run crossing two leaf headings, at actual measured spaces within it.
         if (
             line.numeric_fields
@@ -265,7 +265,7 @@ def open_grid(
     # Fixed-width material is kept as code. A table needs a header and repeated body baselines.
     if any(monospaced(s.font, s.flags) for line in lines for s in line.spans if s.text.strip()):
         return ()
-    rows = _rows(lines, size)
+    rows = positioned_rows(lines, size)
     if len(rows) < 3:
         return ()
     depth = 1

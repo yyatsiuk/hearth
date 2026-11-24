@@ -24,7 +24,8 @@ from hearth.shopping import STOCK_TTL_S, stock_bearing
 
 type Table = Literal["documents", "searches"]
 # 4: PDFs cached before open tables and scripts were kept would stay flattened for a week.
-CACHE_SCHEMA_VERSION = 4
+# 5: the same for PDFs cached before financial statements became tables.
+CACHE_SCHEMA_VERSION = 5
 logger = logging.getLogger(__name__)
 
 
