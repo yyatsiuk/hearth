@@ -9,20 +9,22 @@ from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.worksheet._reader import WorkSheetParser
 
+from hearth.engine.table_query import Query
+
 MAX_WIDTH = 16384
 MAX_EXPANDED = 768 * 1024**2
 _NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _TYPED = etree.XPath("./s:c[@t and @t!='n']", namespaces={"s": _NS})
 
 
-def _rows(sheet: Any, phrases: set[str], best: Callable[[], int]) -> Iterator[list[object]]:
+def _rows(sheet: Any, query: Query, best: Callable[[], int]) -> Iterator[list[object]]:
     book = sheet.parent
     shared = {
-        str(i): text.casefold()
+        str(i): match
         for i, text in enumerate(sheet._shared_strings)
-        if text and text.casefold() in phrases
+        if text and (match := query.label(text)[0])
     }
-    header = False
+    nonempty = 0
     with sheet._get_source() as source:
         parser = WorkSheetParser(
             source,
@@ -40,7 +42,7 @@ def _rows(sheet: Any, phrases: set[str], best: Callable[[], int]) -> Iterator[li
                 raise ValueError("Too many columns")
             # Text labels rank before incidental numbers. Once a label has matched,
             # skip decoding a wide numeric row if its text cells cannot tie that score.
-            required = best() if header else 0
+            required = best() if nonempty >= 2 else 0
             if not required or _could_match(row, shared, required):
                 _, cells = parser.parse_row(row)
                 width = max((cell["column"] for cell in cells), default=0)
@@ -49,7 +51,7 @@ def _rows(sheet: Any, phrases: set[str], best: Callable[[], int]) -> Iterator[li
                 values: list[object] = [None] * width
                 for cell in cells:
                     values[cell["column"] - 1] = cell["value"]
-                header |= any(v is not None and v != "" for v in values)
+                nonempty += any(v is not None and v != "" for v in values)
                 yield values
             row.clear()
             while row.getprevious() is not None:
@@ -63,12 +65,12 @@ def _could_match(row: Any, shared: dict[str, str], required: int) -> bool:
         if cell.get("t") in {"inlineStr", "str", "e"}:
             return True
         if cell.get("t") == "s" and (label := shared.get(cell.findtext(f"{{{_NS}}}v", ""))):
-            labels.add(label)
+            labels.update(label.split())
     return len(labels) >= required
 
 
 def sheets(
-    path: Path, phrases: set[str], best: Callable[[], int]
+    path: Path, query: Query, best: Callable[[], int]
 ) -> Iterator[tuple[str, Iterator[list[object]]]]:
     with ZipFile(path) as archive:
         members = archive.infolist()
@@ -83,6 +85,6 @@ def sheets(
         book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
         try:
             for sheet in book.worksheets:
-                yield sheet.title, _rows(sheet, phrases, best)
+                yield sheet.title, _rows(sheet, query, best)
         finally:
             book.close()

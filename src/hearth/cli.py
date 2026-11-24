@@ -193,7 +193,10 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
     ] = None,
     query: Annotated[
         str | None,
-        typer.Option(help="Find passages, JSON/XML fields or large CSV/XLSX rows. Omit --offset."),
+        typer.Option(
+            help="Find passages or JSON/XML fields. For large CSV/XLSX, give row values and "
+            "the exact column name. Omit --offset."
+        ),
     ] = None,
 ) -> None:
     """Read a URL as Markdown, or save the complete document with -o."""

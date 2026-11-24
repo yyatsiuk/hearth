@@ -5,32 +5,16 @@ import json
 import sys
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from zipfile import is_zipfile
 
 from hearth.engine.office import table
+from hearth.engine.table_query import Columns, Query
 
 MAX_ROWS = 12
 MAX_COLUMNS = 12
 MAX_WIDTH = 16384  # Excel's physical column limit.
-
-
-def _phrases(query: str) -> set[str]:
-    words = query.casefold().split()[:64]
-    return {
-        " ".join(words[i:j]).strip(',"`')
-        for i in range(len(words))
-        for j in range(i + 1, min(i + 12, len(words)) + 1)
-    }
-
-
-def _columns(names: list[str], phrases: set[str]) -> list[int]:
-    selected = [i for i, key in enumerate(names) if key and key in phrases]
-    if selected:
-        return selected
-    # Exported tables often abbreviate a family of columns with the same prefix.
-    prefixes = tuple(p for p in phrases if len(p) >= 3 and p.isalnum())
-    return [i for i, key in enumerate(names) if key.startswith(prefixes)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +22,7 @@ class Match:
     sheet: str
     header: tuple[object, ...]
     cells: tuple[object, ...]
+    catalog: tuple[str, ...]
 
     def lines(self) -> tuple[str, str]:
         heading, _, body = table([self.header, self.cells]).rpartition("\n")
@@ -46,65 +31,40 @@ class Match:
 
 @dataclass
 class Selection:
-    phrases: set[str]
+    query: Query
     limit: int
-    query: str = ""
     best: tuple[int, int, int] = (0, 0, 0)
     matches: int = 0
     sample: list[Match] = field(default_factory=list)
     first_header: str = ""
 
     def scan(self, name: str, rows: Iterator[Sequence[object]]) -> None:
-        header = next((row for row in rows if any(v is not None and v != "" for v in row)), ())
+        header = next((row for row in rows if any(v not in (None, "") for v in row)), ())
         if not header:
             return
         if len(header) > MAX_WIDTH:
             raise ValueError("Too many columns")
-        names = [str(v).casefold() if v is not None else "" for v in header]
-        selected = _columns(names, self.phrases)
-        # Tied rows in a time series need their period to identify the measurement.
-        periods = [
-            i for i, key in enumerate(names) if key.endswith(("year", "date", "period", "time"))
-        ]
-        only_columns = self.query in names
-        if not self.first_header or selected:
-            fields = (
-                [header[i] for i in selected[:MAX_COLUMNS]] if selected else header[:MAX_COLUMNS]
-            )
-            self.first_header = table([fields])[: self.limit]
-        for row in rows:
+        first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
+        columns = Columns.infer(header, first, self.query)
+        if not self.first_header or columns.selected:
+            fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
+            self.first_header = table([[header[i] for i in fields]])[: self.limit]
+        for row in chain((first,), rows) if first else rows:
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
-            hits = [
-                (i, value)
-                for i, cell in enumerate(row)
-                if (value := str(cell).casefold()) in self.phrases and cell is not None
-            ]
-            if not hits and not only_columns:
-                continue
-            values = {value for _, value in hits}
-            labels = {
-                value
-                for i, value in hits
-                if isinstance(row[i], str) and any(c.isalpha() for c in value)
-            }
-            rank = (len(labels), len(values), sum(map(len, values)))
-            if rank < self.best:
+            rank, labels = columns.match(row, self.query)
+            if rank < self.best or (not any(rank) and not columns.only_header):
                 continue
             if rank > self.best:
                 self.best, self.matches = rank, 0
                 self.sample.clear()
             self.matches += 1
-            # Keep the requested column even if many other cells repeat a selector.
-            selectors = [i for i, _ in hits if i < len(header)]
-            context = [] if selected else list(range(min(MAX_COLUMNS, len(header))))
-            cols = sorted(
-                list(dict.fromkeys([*selected, *selectors, *periods, *context]))[:MAX_COLUMNS]
-            )
+            chosen = columns.projection(labels, MAX_COLUMNS)
             item = Match(
                 name,
-                tuple(header[i] for i in cols),
-                tuple(row[i] if i < len(row) else None for i in cols),
+                tuple(header[i] for i in chosen),
+                tuple(row[i] if i < len(row) else None for i in chosen),
+                columns.catalog,
             )
             if len(self.sample) < MAX_ROWS:
                 self.sample.append(item)
@@ -113,6 +73,7 @@ class Selection:
 
     def result(self) -> str:
         rows = [item.lines() for item in self.sample]
+        catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
         while rows:
             lines, previous = [self.counts(len(rows))], ""
             for heading, body in rows:
@@ -121,22 +82,42 @@ class Selection:
                 lines.append(body)
                 previous = heading
             result = "\n".join(lines)
-            if len(result) <= self.limit:
+            if catalog:
+                addition = _discovery(catalog, self.limit - len(result) - 1)
+                if addition and (len(rows) <= 2 or len(result) <= self.limit // 2):
+                    return result + "\n" + addition
+            if len(result) <= self.limit and not catalog:
                 return result
-            # Keep both ends of a series when the row or character budget omits its middle.
             rows.pop(-2 if len(rows) > 1 else -1)
-        return (self.counts(0) + "\n" + self.first_header)[: self.limit]
+        result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
+        if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
+            return result + "\n" + addition
+        return result
 
     def counts(self, shown: int) -> str:
         return f"Rows: {self.matches:,} matched · {self.matches - shown:,} omitted."
 
 
+def _discovery(names: tuple[str, ...], room: int) -> str:
+    prefix = "No measure column named. Use an exact column name. "
+    count = len(names)
+    labels: list[str] = []
+    used = len(prefix) + len(f"({count} omitted): ")
+    for name in names:
+        if used + len(name) + 2 > room:
+            continue
+        labels.append(name)
+        used += len(name) + 2
+    message = f"{prefix}({count - len(labels)} omitted): " + ", ".join(labels)
+    return message if len(message) <= room else ""
+
+
 def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str:
-    selection = Selection(_phrases(query), limit, query.strip().casefold())
+    selection = Selection(Query.parse(query), limit)
     if is_zipfile(path):
         from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
-        for name, rows in sheets(path, selection.phrases, lambda: selection.best[0]):
+        for name, rows in sheets(path, selection.query, lambda: selection.best[0]):
             selection.scan(name, iter(rows))
     else:
         with path.open(encoding=encoding, newline="") as source:
