@@ -13,7 +13,7 @@ from hearth.daemon.paths import paths
 logger = logging.getLogger(__name__)
 MODES = (
     "Hearth uses per-site grants by default. To let agents read unprotected sites in your "
-    "Chrome, set enabled = true in [connected_any_site] and run hearth browser install."
+    "Chrome, run hearth browser access on."
 )
 INSTALL = "Run hearth browser install."
 LOAD = "In chrome://extensions, enable Developer mode and Load unpacked from the printed directory."
@@ -111,7 +111,7 @@ def _any_site_details(
             "protected-site rules."
         )
     elif stage != "staged":
-        detail = "Any-site mode needs the browser bridge. " + INSTALL
+        detail = "Run hearth browser access on to stage the Chrome extension."
     elif connected:
         detail = (
             "Any-site access unconfirmed. Run hearth browser install, then check "

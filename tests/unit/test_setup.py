@@ -91,18 +91,9 @@ def test_without_docker_only_search_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HEARTH_HOME", str(tmp_path / "reader"))
-    monkeypatch.setattr(setup.shutil, "which", lambda name: None)
-    monkeypatch.setattr(setup, "check_chrome", lambda: None)
-
-    class NoBackend:
-        async def __aenter__(self) -> "NoBackend":
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            pass
-
-        async def search_engines(self) -> tuple[str, ...]:
-            raise OSError("connection refused")
+    monkeypatch.setattr(
+        setup, "docker_problem", lambda: "Install Docker Desktop, then run hearth setup."
+    )
 
     async def local_checks(settings: object) -> tuple[list[Check], bool]:
         return [], True
@@ -110,17 +101,19 @@ def test_without_docker_only_search_is_skipped(
     async def read() -> Check:
         return Check(name="Scrape canary", passed=True, detail="ok")
 
-    monkeypatch.setattr(doctor, "ServiceClient", NoBackend)
+    def unexpected_backend() -> None:
+        pytest.fail("Setup contacted a local backend without Docker")
+
+    monkeypatch.setattr(doctor, "ServiceClient", unexpected_backend)
     monkeypatch.setattr(doctor, "_local_checks", local_checks)
     monkeypatch.setattr(doctor, "_scrape_canary", read)
     lines: list[str] = []
     assert setup.run_setup(dry_run=False, quick=False, emit=lines.append) == 0
     assert not (tmp_path / "reader/search").exists()
     output = "\n".join(lines)
-    assert "Search unavailable" in output and "Install Docker with Compose" in output
-    assert "PASS Scrape canary" in output
-    assert "codex mcp add" in lines[-1]
-    assert "claude mcp add" in lines[-2]
+    assert "WARN Web search:" in output and "Install Docker Desktop" in output
+    assert "Reader ready for scrape" in output
+    assert "hearth setup --register" in lines[-1]
 
 
 def test_search_assets_stay_under_home(tmp_path: Path) -> None:
@@ -132,3 +125,22 @@ def test_search_assets_stay_under_home(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="regular file under HEARTH_HOME"):
         plan_search(tmp_path, None, None)
     assert not list(other.iterdir())
+
+
+def test_fresh_setup_selects_an_unused_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket  # noqa: PLC0415
+
+    from hearth import setup_files  # noqa: PLC0415
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        occupied = listener.getsockname()[1]
+        monkeypatch.setattr(setup_files, "_DEFAULT_PORT", occupied)
+        plan = plan_search(tmp_path, None, None)
+    assert plan.port != occupied
+    assert plan.create_config
+    apply_plan(plan)
+    assert plan_search(tmp_path, None, None).url == plan.url

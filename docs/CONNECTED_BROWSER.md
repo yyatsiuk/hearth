@@ -14,9 +14,10 @@ human-verification challenge. Hearth does not click it.
 
 ## Read any site in your profile
 
-Set `enabled = true` in `[connected_any_site]` and run `hearth browser install`. Any local
-agent that can call Hearth can then read any unprotected HTTP(S) page as you while Chrome
-runs with the extension loaded. This includes account-specific text on ordinary sites.
+Run `hearth browser access on`. In your Chrome, open `chrome://extensions` and turn on
+**Developer mode**. Click **Load unpacked** and select the folder Hearth printed.
+Any local agent that can call Hearth can then read unprotected HTTP(S) pages as you
+while Chrome runs with the extension loaded. This includes account-specific text on ordinary sites.
 Hearth connects automatically, including after sleep and updates. **Disconnect** pauses
 access until you click **Connect** or restart Chrome. Any-site mode includes MCP access
 unless you explicitly set `connected_browser.allow_mcp = false`. The default is per-site
@@ -88,8 +89,11 @@ First-time users load the printed folder once. A previously connected 1.1.0 or 1
 worker can reload that folder itself. In the macOS fixture Chrome, neither update needed
 a permission prompt or a per-site click. If access is withheld in your browser, check
 the Hearth extension's **Site access**. Chrome management restrictions still apply.
-Set `enabled = false` to return to saved exact grants, and rerun `hearth browser install`
-to stage the per-site manifest.
+Run `hearth browser access off` to disconnect the profile, turn off any-site mode and
+remove the staged extension files and native host. You can remove the leftover Hearth card
+in `chrome://extensions`. To keep using an existing per-site installation, instead set
+`[connected_any_site] enabled = false` and run `hearth browser install` to stage its
+per-site manifest and retain the saved exact grants.
 
 ## Set up a shop
 
@@ -430,11 +434,15 @@ preserves the count. An empty limits list is the installation default.
 
 ## Setup
 
+Use `hearth browser access on` for any-site mode. For per-site grants, follow these steps.
+
 1. Run `hearth browser install`. On macOS and Linux it finds standard Google Chrome,
    Chrome for Testing and Chromium data directories. If it finds several or none,
    it stops before installing. Open `chrome://version` in the intended browser and pass
-   the parent of **Profile Path** with `--chrome-user-data-dir`. A repeat install
-   reuses the previously registered browser.
+   the parent of **Profile Path** with `--chrome-user-data-dir`. The option works
+   with either `hearth browser access on` or `hearth browser install`. A repeat install
+   reuses the previously registered browser. If you just installed Chrome, open it once
+   to create the profile.
    This stages the extension under Hearth's home, registers its native host, and starts
    this installation's daemon. It does not load an extension or select a browser profile.
 2. Open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select

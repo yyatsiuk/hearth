@@ -200,3 +200,43 @@ def test_disconnected_any_site_status_names_the_selected_mode_and_remedy(
     install(paths(), chrome)
     line = render(details(settings, ConnectedBrowser(PolicyGate(settings)).status()))
     assert "Any-site mode is on. Chrome is not running" in line and "Start Chrome" in line
+
+
+def test_access_toggle_preserves_other_settings_and_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner  # noqa: PLC0415
+
+    from hearth import browser_cli  # noqa: PLC0415
+
+    home = tmp_path / "hearth"
+    home.mkdir()
+    chrome = tmp_path / "chrome"
+    chrome.mkdir()
+    monkeypatch.setenv("HEARTH_HOME", str(home))
+    config = home / "config.toml"
+    config.write_text("# keep this\n[connected_any_site]\nper_origin_per_hour = 12 # my cap\n")
+    original_hash = Settings().policy_hash
+
+    async def no_daemon() -> None:
+        pass
+
+    monkeypatch.setattr(browser_cli, "_start_if_absent", no_daemon)
+    monkeypatch.setattr(browser_cli, "_disconnect_if_running", no_daemon, raising=False)
+    runner = CliRunner()
+    enabled = runner.invoke(
+        browser_cli.app, ["access", "on", "--chrome-user-data-dir", str(chrome)]
+    )
+    assert enabled.exit_code == 0, enabled.output
+    assert "Load unpacked" in enabled.output
+    assert Settings().connected_any_site.enabled
+    assert Settings().policy_hash == original_hash
+    assert installation_state(paths()) == "staged"
+    assert "host_permissions" in (stage_path(paths()) / "extension/manifest.json").read_text()
+
+    disabled = runner.invoke(browser_cli.app, ["access", "off"])
+    assert disabled.exit_code == 0, disabled.output
+    assert not Settings().connected_any_site.enabled
+    assert installation_state(paths()) == "missing"
+    assert Settings().connected_any_site.per_origin_per_hour == 12
+    assert "# keep this" in config.read_text() and "# my cap" in config.read_text()

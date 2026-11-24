@@ -49,6 +49,7 @@ dependencies = [
     "yt-dlp>=2026.10.26",
     "zstandard>=0.23",
     "psutil>=7.2,<8",
+    "tomlkit>=0.13",
 ]
 
 [project.urls]
