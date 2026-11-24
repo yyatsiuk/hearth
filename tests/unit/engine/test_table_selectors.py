@@ -43,6 +43,7 @@ def test_described_measure_exposes_source_column_names(series: Path) -> None:
         series, "Amber Vale District NL 2022 row, columns for 0-5 months median weekly price", 2400
     )
     assert "1 matched" in text and "No measure column named" in text
+    assert "Repeat this query with one exact column name added" in text
     assert "RATEBto5" in text and "RATE36to41" in text and "FREQUENCY" in text
     assert "6081" in text and "2022" in text
 
@@ -74,3 +75,11 @@ def test_matching_label_after_a_measure_remains_visible(tmp_path: Path) -> None:
     path.write_text("sensor_id,reading,station\n58,23.7,Pine Point Heights\n")
     text = scan(path, "Pine Point reading", 300)
     assert "| 58 | 23.7 | Pine Point Heights |" in text
+
+
+def test_column_name_alone_shows_first_rows_without_scanning_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "long.csv"
+    path.write_text("site,rate\n" + "".join(f"S{i},{i}\n" for i in range(500)))
+    text = scan(path, "rate", 600)
+    assert "first 12 shown" in text and "Add row values" in text
+    assert "| S0 | 0 |" in text and "S499" not in text

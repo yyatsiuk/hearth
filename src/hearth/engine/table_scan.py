@@ -37,6 +37,7 @@ class Selection:
     matches: int = 0
     sample: list[Match] = field(default_factory=list)
     first_header: str = ""
+    partial: bool = False
 
     def scan(self, name: str, rows: Iterator[Sequence[object]]) -> None:
         header = next((row for row in rows if any(v not in (None, "") for v in row)), ())
@@ -68,6 +69,11 @@ class Selection:
             )
             if len(self.sample) < MAX_ROWS:
                 self.sample.append(item)
+            elif not any(rank):
+                # A column named without a row matches every row. Its first rows show the
+                # values; decoding the rest of a large file would only count them.
+                self.partial = True
+                return
             else:
                 self.sample[-1] = item
 
@@ -95,11 +101,18 @@ class Selection:
         return result
 
     def counts(self, shown: int) -> str:
+        if self.partial:
+            return (
+                f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
+            )
         return f"Rows: {self.matches:,} matched · {self.matches - shown:,} omitted."
 
 
 def _discovery(names: tuple[str, ...], room: int) -> str:
-    prefix = "No measure column named. Use an exact column name. Columns: "
+    # Say to keep the row: told only to "use a column name", a caller sent the name alone.
+    prefix = (
+        "No measure column named. Repeat this query with one exact column name added. Columns: "
+    )
     labels: list[str] = []
     used = len(prefix) + len(f" ({len(names)} more omitted)")
     for name in names:
@@ -120,6 +133,8 @@ def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str
 
         for name, rows in sheets(path, selection.query, lambda: selection.best[0]):
             selection.scan(name, iter(rows))
+            if selection.partial:
+                break
     else:
         with path.open(encoding=encoding, newline="") as source:
             sample = source.read(8192)
