@@ -93,7 +93,7 @@ def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
         )
 
 
-async def run(
+async def run(  # noqa: PLR0913 - services and per-call read policy
     engine: ScrapeEngine,
     settings: Settings,
     body: EvidenceReadRequest,
@@ -102,6 +102,7 @@ async def run(
     spares: EvidenceSparesSettings,
     enough: EvidenceEnoughSettings | None,
     connected: ConnectedBrowser | None = None,
+    question: str | None = None,
 ) -> EvidenceRead:
     loop = asyncio.get_running_loop()
     # This page-only call includes the queue wait. /v1/evidence starts its read budget
@@ -111,6 +112,7 @@ async def run(
         engine,
         body.urls,
         pages=body.pages,
+        table_query=question,
         deadline=received + body.wait_s - REPLY_S,
         prefer_until=received + settings.evidence.prefer_render_s,
         spares=spares,

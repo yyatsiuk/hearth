@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
+from hearth.engine.table_excerpt import excerpt as table_excerpt
 from hearth.evidence_query import follow_up
 from hearth.evidence_ranking import Offer, lookup_pages, lookup_snippets, offers
 from hearth.evidence_sources import (
@@ -139,6 +140,8 @@ class _Pack:
         self.body = ""
         self.seen: History = {}
         self.best = 0.0
+        self.lookups = [i for i, item in enumerate(items) if item.lookup]
+        self.tables(fair_share=True)
 
     def _put(self, i: int, view: View) -> bool:
         proposal = self.views | {i: view}
@@ -148,6 +151,25 @@ class _Pack:
         self.views, self.body = proposal, body
         self.best = max(v.score for v in proposal.values())
         return True
+
+    def tables(self, *, fair_share: bool) -> None:
+        if not self.lookups:
+            return
+        other_pages = sum(item.read and not item.lookup for item in self.items)
+        for pos, i in enumerate(self.lookups):
+            item = self.items[i]
+            view = self.views.get(i, View())
+            previous = view.page[0]
+            if previous == item.lookup:
+                continue
+            room = self.room - len(self.body)
+            if fair_share:
+                room //= len(self.lookups) - pos + other_pages
+            room += len(previous) if i in self.views else -len(item.header) - 3
+            text = table_excerpt(item.lookup, room)
+            if text and text != previous:
+                block = Block(text, "table", 0, 0, len(text.split()), ())
+                self._put(i, replace(view, pieces=(block,)))
 
     def snippet(self, i: int, score: float) -> bool:
         view = self.views.get(i, View())
@@ -211,6 +233,18 @@ class _Pack:
                 if len(shown) == 2:
                     break
 
+    def complete(self, ranked: Sequence[Offer]) -> None:
+        # The selector may credit a shared paragraph to another source. This source
+        # can still supply its own relevant listing without repeating a read passage.
+        for candidate in ranked:
+            view = self.views.get(candidate.source)
+            if candidate.snippet and view and view.also and not (view.pieces or view.snippet):
+                self.snippet(candidate.source, candidate.score)
+        # A source still has its record and PDF when the companion could not be read.
+        for i, item in enumerate(self.items):
+            if item.partial_record and i not in self.views:
+                self._put(i, View())
+
     def cited(self, attr: Target) -> list[Citation]:
         return [
             claim
@@ -236,6 +270,10 @@ class _Pack:
 def _advice(
     response: SearchResponse, docs: Sequence[Document], question: str, index_results: bool
 ) -> str:
+    if any(doc.block and doc.block.kind == "rate_limited" for doc in docs):
+        return "Use another source or come back after the rate limit resets."
+    if docs and all(d.meta.get("table_lookup") == "true" for d in docs):
+        return ""
     if index_results:
         return "If needed, read the snippet-only subject pages together with evidence(urls=…)."
     if any(doc.ok for doc in docs):
@@ -249,13 +287,13 @@ def _frame(body: str, advice: str, note: str) -> str:
     # Bind both delimiters to the exact content without using randomness or a clock.
     token = hashlib.blake2s(body.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
     start, end = _delimiters("evidence", token)
-    return "\n".join((advice, start, body, end, note))
+    return "\n".join((advice, start, body, end, note)).lstrip("\n")
 
 
 def _focus_page(
     items: Sequence[Source], docs: Sequence[Document], question: str, room: int, limit: int
 ) -> View | None:
-    if len(items) != 1 or not docs or not docs[0].ok or items[0].snippet:
+    if len(items) != 1 or not docs or not docs[0].ok or items[0].snippet or items[0].lookup:
         return None
     # An explicitly supplied source can use the same compact selection as scrape.
     page = blocks(docs[0].markdown, limit)
@@ -318,12 +356,9 @@ def render(
             pack.follow_up(followups)
             pack.room = room
         choose(ranked, weights, pack.take, novelty=0.45)
-        # The selector may credit a shared paragraph to another source. This source
-        # can still supply its own relevant listing without repeating a read passage.
-        for c in ranked:
-            view = pack.views.get(c.source)
-            if c.snippet and view and view.also and not (view.pieces or view.snippet):
-                pack.snippet(c.source, c.score)
+        pack.complete(ranked)
+        # A source without a passage leaves room to show more complete rows.
+        pack.tables(fair_share=False)
         return pack
 
     pack = select_passages(room)

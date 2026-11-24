@@ -104,11 +104,19 @@ Use the ordinary page URL with `scrape`, or read it among the results of `eviden
 | SEC `www.sec.gov/edgar/browse/?CIK=<number>` or `data.sec.gov/api/xbrl/companyfacts/CIK<10 digits>.json` | The company page lists dated recent and periodic filings with accessions and links. Company facts gives selected annual US-GAAP/IFRS amounts, fiscal periods, units, filing dates and accessions. Full filing URLs continue to serve the filing. | SEC publishes a total limit of ten requests per second. Hearth applies a 0.1-second floor to its data host. Multiple unrelated applications on one network must share the publisher's limit. [Data APIs](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) · [Fair access and identification](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data) |
 | Treasury `…/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value_month=YYYYMM` | Month, latest observation date, dated yields labelled by maturity and expressed in percent, latest dates first. | One request per second locally. Treasury documents public GET access by month. [XML feed and access instructions](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed) |
 | BLS `data.bls.gov/timeseries/<seriesID>` | Series ID, observation month, values and footnotes. The U.S. unemployment series includes percent units. For the all-items CPI-U, the 12-month change compares the same month in the two calendar years and identifies missing observations. | BLS v1 allows 25 queries per day and 50 requests per 10 seconds. Hearth requests one series at a time, spaces requests by at least one second and reserves at most 25 in a rolling 24 hours per Hearth home, including across daemon restarts. [API limits](https://www.bls.gov/developers/api_faqs.htm) · [Reuse policy](https://www.bls.gov/bls/linksite.htm) |
-| Federal Register `/documents/YYYY/MM/DD/<document-number>[/slug]` | Document number, publication date, agency, type, citation, pages, effective/comment dates and abstract where present, and link to the official published PDF. | One request per second locally. The public v1 documentation consulted here specifies no numerical quota. [API](https://www.federalregister.gov/developers/documentation/api/v1) · [Republication and legal status](https://www.federalregister.gov/reader-aids/government-policy-and-ofr-procedures/about-this-site) |
+| Federal Register `/documents/YYYY/MM/DD/<document-number>[/slug]` | Document number, publication date, agency, type, citation, docket identifiers, RINs, CFR references, pages, effective/comment dates and abstract where present. Full text with headings, tables and footnotes, plus the official published PDF link. | One request per second locally. The public v1 documentation consulted here specifies no numerical quota. [API](https://www.federalregister.gov/developers/documentation/api/v1) · [Republication and legal status](https://www.federalregister.gov/reader-aids/government-policy-and-ofr-procedures/about-this-site) |
+
+The Federal Register's `body_html_url` includes headings, tables with rows and cells, and
+links between numbered notes and their references. This lets the same Markdown reader
+retain the structure of the document. The companion URL must match the publisher, document
+number and publication date. If the companion is unavailable or runs out of time, the
+reply keeps the record and the official PDF link and says the full text was not read.
+Otherwise, a plain scrape shows the record and the opening of the outline. Query, section,
+offset and file output address the full document, including in `mode=full`.
 
 ### Search pages and data addresses
 
-The following addresses also work in the default `main` mode. Use `mode=full` to read the original page or payload when you need details outside the summary.
+The following addresses also work in the default `main` mode. Use `mode=full` to read the original page or payload when you need details outside the summary. The Federal Register adapter reads the full text in both modes.
 
 | Publisher | Other ways to reach the record |
 |---|---|

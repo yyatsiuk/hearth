@@ -219,6 +219,8 @@ async def test_unconfigured_catalog_applies_to_extraction_only(
     [
         ("blocked", 429, "rate_limited"),
         ("blocked", 429, "waf_generic"),
+        ("blocked", 503, "rate_limited"),
+        ("error", 500, "http_error"),
         ("error", None, "egress_unavailable"),
     ],
 )
@@ -246,11 +248,21 @@ async def test_rate_limits_and_reader_errors_do_not_use_the_any_site_profile(
 
 
 @pytest.mark.parametrize(
-    ("code", "kind"),
-    [(403, "http_403"), (200, "waf_generic"), (403, "cloudflare_challenge")],
+    ("status", "code", "kind"),
+    [
+        ("blocked", 403, "http_403"),
+        ("blocked", 200, "waf_generic"),
+        ("blocked", 403, "cloudflare_challenge"),
+        # A vendor's check served with status 429 is a check; a rate limit carries rate
+        # headers and is classified before any check (detect.py).
+        ("blocked", 429, "datadome"),
+        ("blocked", 429, "perimeterx"),
+        # A bare 503 with no rate headers: a shop sent it to this reader's listing page.
+        ("error", 503, "http_error"),
+    ],
 )
 async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_profile(
-    monkeypatch: pytest.MonkeyPatch, code: int, kind: str
+    monkeypatch: pytest.MonkeyPatch, status: str, code: int, kind: str
 ) -> None:
     # The origin is in no list: any-site mode is the consent. One automatic read, marked.
     browser = ConnectedBrowser(PolicyGate(Settings(connected_any_site={"enabled": True})))
@@ -267,7 +279,7 @@ async def test_a_check_or_a_403_on_an_unlisted_site_is_read_once_through_the_pro
     monkeypatch.setattr(browser, "scrape", read)
     public = page(SITE).model_copy(
         update={
-            "status": "blocked",
+            "status": status,
             "http_status": code,
             "block": BlockInfo(kind=kind, evidence="fixture", suggestion=""),
         }

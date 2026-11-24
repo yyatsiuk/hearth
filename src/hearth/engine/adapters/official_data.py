@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
-from hearth.engine.adapters.official_text import Summary, excerpt
-from hearth.engine.adapters.official_urls import Record
+from hearth.engine.adapters.official_text import Summary, excerpt, flat
+from hearth.engine.adapters.official_urls import Record, target
 
 
 def obj(body: bytes) -> dict[str, Any]:
@@ -229,19 +229,70 @@ def bls(record: Record, body: bytes) -> Summary:
     )
 
 
+def register_date(record: Record, data: dict[str, Any], url: str) -> str:
+    if data.get("document_number") != record.key:
+        raise ValueError("Mismatched Federal Register document")
+    published = data.get("publication_date")
+    if not isinstance(published, str) or date.fromisoformat(published).isoformat() != published:
+        raise ValueError("Invalid Federal Register publication date")
+    page = data.get("html_url")
+    if not isinstance(page, str):
+        raise ValueError("Missing Federal Register publication address")
+    match = target(page)
+    if match is None or match.kind != "register" or match.key != record.key:
+        raise ValueError("Mismatched Federal Register publication address")
+    parts = published.split("-")
+    if urlsplit(page).path.split("/")[2:5] != parts:
+        raise ValueError("Invalid Federal Register publication date")
+    path = urlsplit(url).path
+    if path.startswith("/documents/") and path.split("/")[2:5] != parts:
+        raise ValueError("Federal Register issue date does not match the page")
+    return published
+
+
+def _register_identifiers(d: dict[str, Any]) -> list[str]:
+    def values(key: str) -> str:
+        items = d.get(key)
+        return (
+            ", ".join(
+                dict.fromkeys(
+                    flat(item) for item in items if isinstance(item, str) and item.strip()
+                )
+            )
+            if isinstance(items, list)
+            else ""
+        )
+
+    identifiers = [
+        f"{label}: {value}"
+        for key, label in (("docket_ids", "Docket identifiers"), ("regulation_id_numbers", "RIN"))
+        if (value := values(key))
+    ]
+    cfr = []
+    if isinstance(refs := d.get("cfr_references"), list):
+        for ref in refs:
+            if not isinstance(ref, dict) or not isinstance(ref.get("title"), int):
+                continue
+            citation = f"{ref['title']} CFR"
+            for key in ("chapter", "part"):
+                part = ref.get(key)
+                if isinstance(part, (str, int)) and str(part).strip():
+                    citation += f" {key} {flat(str(part))}"
+            cfr.append(citation)
+    return ([" · ".join(identifiers)] if identifiers else []) + (
+        ["CFR references: " + ", ".join(dict.fromkeys(cfr))] if cfr else []
+    )
+
+
 def register(record: Record, body: bytes, url: str = "") -> Summary:
     d = obj(body)
-    if d["document_number"] != record.key:
-        raise ValueError("Mismatched Federal Register document")
-    date = d["publication_date"]
-    path = urlsplit(url).path
-    if path.startswith("/documents/") and path.split("/")[2:5] != date.split("-"):
-        raise ValueError("Federal Register issue date does not match the page")
-    if urlsplit(d["html_url"]).path.split("/")[2:5] != date.split("-"):
-        raise ValueError("Invalid Federal Register publication date")
+    published = register_date(record, d, url)
+    agencies = ", ".join(flat(a["name"]) for a in d["agencies"] if a.get("name"))
+    citation = excerpt(d["citation"], 120)
     fields = [
-        f"Federal Register document {record.key} · published {date} · {d['citation']}",
-        f"{d['type']} · {', '.join(a['name'] for a in d['agencies'] if a.get('name'))}",
+        f"Federal Register document {record.key} · published {published} · {citation}",
+        f"{excerpt(d['type'], 80)} · {excerpt(agencies, 240)}",
+        *_register_identifiers(d),
         f"Pages {d['start_page']}-{d['end_page']}",
     ]
     for field in ("action", "dates", "effective_on", "comments_close_on", "abstract"):

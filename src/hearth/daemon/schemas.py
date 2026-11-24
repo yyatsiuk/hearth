@@ -85,6 +85,13 @@ class BatchRequest(ClientRequest):
     overwrite: bool = False
 
 
+class BatchRowRequest(BatchRequest):
+    """Installed tool inputs for the read tasks. The raw batch wire stays unchanged."""
+
+    query: str | None = None
+    max_chars_each: int = Field(ge=1)
+
+
 class SearchRequest(ClientRequest):
     query: str = Field(min_length=1, max_length=4096)
     options: SearchOptions = SearchOptions()

@@ -17,7 +17,7 @@ from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA
 from hearth.daemon.client import _job_path
 from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import (
-    BatchRequest,
+    BatchRowRequest,
     BatchSearchRequest,
     ChangesRequest,
     CrawlRequest,
@@ -233,9 +233,9 @@ async def outline(
 
 @tool(
     description=(
-        "Read public URLs. Pass query for matching passages within max_chars_each per page. "
-        "Repeated passages refer to the earlier URL. Keeps completed pages on timeout. "
-        "Use out_dir to save the full pages."
+        "Read public URLs. Pass query for matching passages or CSV/XLSX rows within "
+        "max_chars_each per page. Repeated passages refer to the earlier URL. Keeps "
+        "completed pages on timeout. Use out_dir to save the full pages."
     ),
 )
 async def batch_scrape(
@@ -247,10 +247,12 @@ async def batch_scrape(
 ) -> Reply | StreamingResponse:
     call = current.get()
     request = await asyncio.to_thread(
-        BatchRequest,
+        BatchRowRequest,
         cwd=call.body.cwd,
         source=call.body.source,
         urls=tuple(urls),
+        query=query,
+        max_chars_each=max_chars_each,
         options=ScrapeOptions(fallback=fallback),
         out_dir=out_dir,
         overwrite=call.body.overwrite,
@@ -269,7 +271,7 @@ async def batch_scrape(
         "Find public URLs and snippets. Matched publisher records are marked Primary source. "
         "Use evidence for a question, or scrape(url, query) "
         "when you have the right URL. deep=true reads top pages for ranking, dates and short "
-        "passages. scrape_top attaches longer extracts (max_chars_each per page)."
+        "passages. scrape_top adds passages or matching CSV/XLSX rows (max_chars_each per page)."
     ),
 )
 async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -305,7 +307,8 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     description=(
         "Find citable passages for a question. Searches then reads up to five pages. Pass "
         "urls to compare up to five known sources without searching; for one known URL use "
-        "scrape(url, query) for a focused read. Keep the named publisher, date and field in "
+        "scrape(url, query) for a focused read. For CSV/XLSX include row values and the exact "
+        "column name in question. Keep the named publisher, date and field in "
         "question. Snippets can differ from page contents; check source dates. wait_s runs "
         "after the search (with urls: after the request arrives). Named pages can use the "
         "owner's browser when any-site mode is enabled."
@@ -332,7 +335,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
     )
     if urls:
         text = await answer_pages(
-            replace(call, named_pages=True),
+            replace(call, named_question=question),
             request,
             tuple(urls),
             wait_s=wait_s,

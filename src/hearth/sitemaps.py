@@ -159,6 +159,8 @@ async def read_named(run: "_Run", *, early: bool = False) -> None:
     if early and robots.status == 0:
         run.abandoned = True
         return
+    if robots.pause:
+        run.notes.append(robots.pause)
     seeds = _robots_sitemaps(robots.body) if robots.status == 200 else ()
     named = await asyncio.to_thread(normal_links, run.root, seeds)
     guesses = (urljoin(origin, "sitemap.xml"), urljoin(origin, "sitemap_index.xml"))

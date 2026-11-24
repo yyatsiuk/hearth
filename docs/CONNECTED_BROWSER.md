@@ -311,8 +311,9 @@ Bulk operations, outline and search use the public reader.
 ## Automatic read after a visitor check
 
 This section describes the per-site mode. In any-site mode the lists below are not
-needed: every unprotected origin qualifies, a plain HTTP 403 qualifies too, and the
-mode's hourly limits apply ([Read any site in your profile](#read-any-site-in-your-profile)).
+needed: every unprotected origin qualifies, and so do a plain HTTP 403, a bare HTTP 503
+and a vendor's check served with status 429 (a response with rate headers is a rate
+limit and never qualifies). The mode's hourly limits apply ([Read any site in your profile](#read-any-site-in-your-profile)).
 
 The public reader is a separate hidden Chrome with an empty profile. A shop can show it
 a check ("Press the button to proceed", a Cloudflare or DataDome challenge) that your

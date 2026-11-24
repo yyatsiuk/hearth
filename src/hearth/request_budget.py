@@ -10,7 +10,8 @@ from types import TracebackType
 
 from hearth.policy import PolicyGate
 from hearth.ports import DispatchLease, Gatekeeper
-from hearth.read_timing import ReadTiming, timing_scope
+from hearth.read_timing import ReadTiming, host_wait_deadline, timing_scope
+from hearth.request_context import standing_in
 
 current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", default=None)
 
@@ -36,6 +37,17 @@ class RequestBudget:
     @property
     def deadline(self) -> float:
         return self._timeout.when() or asyncio.get_running_loop().time() + self._remaining
+
+    @property
+    def host_deadline(self) -> float:
+        """How long the whole page can wait for a Retry-After, across optional readers."""
+        if self._parent is not None:
+            return self._parent.host_deadline
+        # A batch excludes queue time from page budgets, but has a hard wall-clock end.
+        if self.exclude_queue and self.timing.call_deadline is not None:
+            return self.timing.call_deadline
+        evidence = standing_in.get()
+        return min(self.deadline, evidence.deadline) if evidence else self.deadline
 
     @property
     def active_s(self) -> float:
@@ -119,18 +131,38 @@ def request_deadline(fallback: float) -> float:
     return budget.deadline if budget else fallback
 
 
+def check_host_pause(gate: Gatekeeper, url: str, deadline: float) -> None:
+    """Before queuing a known network hop, check the time left for the whole page."""
+    if isinstance(gate, PolicyGate):
+        budget = current_budget.get()
+        if pause := gate.cooldown_past(url, budget.host_deadline if budget else deadline):
+            raise pause
+
+
 @asynccontextmanager
 async def network_slot(
-    gate: Gatekeeper, url: str, *, budget: RequestBudget | None = None
+    gate: Gatekeeper,
+    url: str,
+    *,
+    budget: RequestBudget | None = None,
+    deadline: float | None = None,
 ) -> AsyncIterator[DispatchLease]:
     budget = budget or current_budget.get()
+    if budget:
+        deadline = (
+            min(deadline, budget.host_deadline) if deadline is not None else budget.host_deadline
+        )
     manager = gate.network_slot(url) if isinstance(gate, PolicyGate) else _plain_slot(gate, url)
     async with AsyncExitStack() as stack:
-        if budget is None:
-            lease = await stack.enter_async_context(manager)
-        else:
-            with budget.timing.host.measure(), budget.queued():
+        token = host_wait_deadline.set(deadline)
+        try:
+            if budget is None:
                 lease = await stack.enter_async_context(manager)
+            else:
+                with budget.timing.host.measure(), budget.queued():
+                    lease = await stack.enter_async_context(manager)
+        finally:
+            host_wait_deadline.reset(token)
         yield lease
 
 

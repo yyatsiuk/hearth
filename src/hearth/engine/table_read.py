@@ -5,7 +5,7 @@ import json
 import sys
 import tempfile
 import time
-from contextlib import suppress
+from contextlib import AsyncExitStack, nullcontext, suppress
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -21,13 +21,13 @@ from hearth.engine.documents import stats
 from hearth.engine.office import office_kind
 from hearth.engine.resources import from_raw
 from hearth.engine.table_store import TableSource, TableStore
-from hearth.models import Document, ScrapeOptions
+from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import Gatekeeper
-from hearth.read_focus import Focus, current_focus
+from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
 from hearth.request_budget import current_budget, request_deadline
+from hearth.request_context import current_job
 
 TRANSFER_LIMIT = 96 * 1024**2
-RESULT_LIMIT = 2400
 
 _TABLE_TYPES = {
     "",
@@ -40,8 +40,32 @@ _TABLE_TYPES = {
 }
 
 
-def table_url(url: str) -> bool:
-    return urlsplit(url).path.lower().endswith((".csv", ".xlsx"))
+def table_failure(url: str, error: str) -> BlockInfo | None:
+    if not table_url(url):
+        return None
+    if error.startswith(("Table exceeds size cap", "Response exceeds size cap")):
+        step = "Use a smaller file or a publisher-provided subset."
+        if error.startswith("Response exceeds size cap") and current_focus.get() is None:
+            step = (
+                "For matching rows, pass query with row values and an exact column name."
+                if current_job.get() == "batch"
+                else "For matching rows, omit save_to and section. Use row values and an "
+                "exact column name in query."
+            )
+        return BlockInfo(kind="size_limit", evidence=error, suggestion=step)
+    if error == "Encoded HTTP responses are refused":
+        return BlockInfo(
+            kind="table_encoding",
+            evidence=error,
+            suggestion="Use an unencoded CSV or XLSX download.",
+        )
+    if error.startswith(("Table parser exceeded", "Table is unreadable")):
+        return BlockInfo(
+            kind="table_format",
+            evidence=error,
+            suggestion="Check the file format or use a smaller export.",
+        )
+    return None
 
 
 class _TableDownload(DirectClient):
@@ -104,8 +128,10 @@ async def _worker(path: Path, focus: Focus, encoding: str, deadline: float) -> s
         stderr=asyncio.subprocess.DEVNULL,
     )
     # The worker stops itself shortly before the deadline and reports what it has found.
-    budget = max(1.0, deadline - asyncio.get_running_loop().time() - 2.0)
-    payload = json.dumps([focus.query, min(focus.limit, RESULT_LIMIT), encoding, budget]).encode()
+    budget = max(0.0, deadline - asyncio.get_running_loop().time() - 2.0)
+    payload = json.dumps(
+        [focus.query, min(focus.limit, TABLE_RESULT_LIMIT), encoding, budget]
+    ).encode()
     communication = asyncio.create_task(process.communicate(payload))
     child = psutil.Process(process.pid)
     try:
@@ -215,13 +241,20 @@ async def fetch_table(
     options: ScrapeOptions,
     deadline: float,
     cache: CacheSettings | None = None,
+    *,
+    slots: asyncio.Semaphore | None = None,
 ) -> RawResource | Document:
     if not table_url(url):
         return await source.fetch(url, timeout=options.budget_s)
     store = TableStore(url, cache or CacheSettings())
     root = hearth_home() / "run" / "tables"
     root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=root) as directory:
+    async with AsyncExitStack() as stack:
+        if slots is not None and focus is not None:
+            budget = current_budget.get()
+            with budget.reader_queue() if budget else nullcontext():
+                await stack.enter_async_context(slots)
+        directory = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
         path = Path(directory) / "input"
         downloader = _TableDownload(source, path, focused=focus is not None)
         entry = await _source_or_reply(store, downloader, url, options)
@@ -233,7 +266,10 @@ async def fetch_table(
         if (budget := current_budget.get()) is not None:
             # The scan window still respects an explicit hard deadline.
             budget.extend_to(options.budget_s)
-        result = await _worker(path, focus, resource.encoding, request_deadline(deadline))
+        scan_deadline = request_deadline(deadline)
+        if focus.deadline is not None:
+            scan_deadline = min(scan_deadline, focus.deadline)
+        result = await _worker(path, focus, resource.encoding, scan_deadline)
         return Document(
             url=url,
             final_url=resource.final_url,
@@ -245,7 +281,7 @@ async def fetch_table(
             markdown=result,
             stats=stats(result),
             cached=stored,
-            meta={"focused_read": "true"},
+            meta={"focused_read": "true", "table_lookup": "true"},
         )
 
 

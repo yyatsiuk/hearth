@@ -27,6 +27,7 @@ from hearth.early_reads import EarlyReadSet
 from hearth.models import SearchResponse
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
+from hearth.read_focus import table_url
 from hearth.read_set import PageRead
 from hearth.result_copies import collapse
 from hearth.search import SearxngClient
@@ -63,6 +64,7 @@ async def run(
     reads = EarlyReadSet(
         engine,
         pages=body.pages,
+        table_query=body.query,
         # Early reads end with the call at the latest; the order sets the deadline.
         until=received + search.settings.timeout_s + body.wait_s,
         prefer_s=settings.evidence.prefer_render_s,
@@ -115,7 +117,9 @@ async def _answer(
 
     def agree(lists: tuple[EngineList, ...]) -> None:
         for url in agreed(lists, top=early.top, engines=early.engines, site=body.options.site):
-            reads.begin(url)
+            # A scan needs the final read deadline to return its partial count in time.
+            if not table_url(url):
+                reads.begin(url)
 
     loop = asyncio.get_running_loop()
     try:
