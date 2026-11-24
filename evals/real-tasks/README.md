@@ -1,6 +1,6 @@
 # Graded real tasks
 
-These 90 single-answer questions come from 51 of the 108 tasks in the nine November 23, 2026 dogfood ledgers. Each domain contributes ten questions. A fresh Claude Code process answers each question using only the target checkout's Hearth MCP server. A separate Claude Sonnet 5.5 process, with no tools, grades against the fixed answer or property. The answerer receives only the question and, for moving observations, the UTC time.
+These 90 single-answer questions come from 51 of the 108 tasks in the nine November 23, 2026 dogfood ledgers. Each domain contributes ten questions. A fresh Claude Code process answers each question using only the selected arm's tools. The default arm uses the target checkout's Hearth MCP server. A separate Claude Sonnet 5.5 process, with no tools, grades against the fixed answer or property. The answerer receives only the question and, for moving observations, the UTC time.
 
 | Domain | Stable | Moving |
 |---|---:|---:|
@@ -31,13 +31,25 @@ The command acquires the same lock as other live searches, verifies where the ta
 
 To print or compare saved rows offline, use `--show path/to/run.json` and optionally `--compare path/to/earlier/run.json`. To repeat the noise measurement, add `--noise` to the live command twice, with fresh output directories. Compare the second run with the first. The 30 IDs are frozen in [noise-30.txt](noise-30.txt). Each domain supplies two stable questions and at least one moving question. Compare changes in both directions as well as the change in the total.
 
+### Compare web tools
+
+Pass `--arms hearth tavily ddg` to the same command. Each question is answered in a fresh process per arm before the runner advances. The first arm rotates, and all arms see the same UTC timestamp for a moving question. Each uses the same answer prompt, model, eight-turn limit, evidence eligibility and blind protocol 3 votes. Read the arm's `run.json`, `answers.jsonl` and `traces/` under its own subdirectory. Hearth-only runs keep the original output layout.
+
+Tavily uses search and extract from the locally cached `tavily-mcp@0.2.22`. Supply the path to an existing credential with `--tavily-key-file`. The MCP configuration passes the path to a local relay. It forwards the installed server’s descriptions and replies, and rejects local file references and non-web extraction addresses before calling the provider. The key is used in memory by that server and by the billing request. The runner reads the billing endpoint at panel boundaries and records numeric credit counters and the plan name in `billing.json`. Credit differences assume the meter has settled and the key was exclusive to this run. A meter error is recorded separately from answers. Claude's USD estimate covers answering and grading. Provider credits and billed overages are separate.
+
+The third arm uses DuckDuckGo search from `duckduckgo-mcp-server==0.7.0` and the reference fetch tool from `mcp-server-fetch==2026.11.18`, via the local uvx cache. Search returns full URLs for citation. Both package runners operate offline when starting a server. Public queries and reads use the network. The rival evidence parsers give the grader the cited result's own title and body or the individual fetched page.
+
+Use a fresh output directory for each invocation. After an interruption, add `--resume-from "$OLD_RUN"` to recover groups with an answer and trace for every arm. The fresh directory keeps copies of those observations, then starts at the first incomplete group with a fresh Hearth home. The manifest checks the revision, panel, protocol, model and arm order.
+
+For the offline recount, name the four output directories `real`, `hard` (add `--hard`), `real-repeat` (add `--noise`) and `hard-repeat` (add both flags). The matching rows in the full run are the first observations of the fixed repeat subset. Recount all four runs with `.venv/bin/python evals/tools/real_tasks_compare.py "$RUN_PARENT"`. The tables include answer-only domain and cause metrics, separate grading costs, paired disagreements and same-arm flips. Exact paired p-values treat discordant questions as independent. Several questions share a publisher or original task.
+
 ## What earns credit
 
 Protocol 3 grades each eligible answer twice, in independent sessions. Each session grades up to six questions. The second pass reverses the question order. When the votes split on correctness, a fresh grader sees only that question, its answer, gold and eligible evidence. The stored rows retain every vote. Eligibility failures receive a fixed verdict before grading.
 
 * **Stable** questions are scored on a single primary-verified fact. The grader allows equivalent wording and units and rejects a contradiction. A bare fact does not require a URL in the answer. Each accepted question has a primary address and a passage checked on the recorded date. A bracketed ellipsis between passage fragments marks an omission.
 * **Moving** questions require one observation from an accepted publisher, its own date or period, and a supporting URL. The grader receives the recorded source sections matching an accepted URL cited by the agent. For a World Bank indicator's first JSON page, an alternative page size admits only the shared first observation and publisher metadata. Country, indicator and filters must match. It checks the entity, unit, date and scope against the case's property. Where a publisher shows a relative age, the question asks for that wording and its corresponding date. A retrieval timestamp alone earns no credit. The accepted hosts identify publishers. The grader still checks the specific paper, issuer, project, series or route.
-* An explicit abstention, a turn-limit exit with no answer or an answer without a Hearth call cannot score correct. For moving cases, a citation with no matching source section is a miss. This measures the agent-visible evidence. A bare link to a publisher elsewhere in the reply is insufficient.
+* An explicit abstention, a turn-limit exit with no answer or an answer without a call to the selected arm cannot score correct. For moving cases, a citation with no matching source section is a miss. This measures the agent-visible evidence. A bare link to a publisher elsewhere in the reply is insufficient.
 
 ## Add, reverify or expire a question
 
