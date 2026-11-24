@@ -7,20 +7,8 @@ from itertools import pairwise
 
 from hearth.engine.pdf_open_tables import Cell, line_cell
 from hearth.engine.pdf_structure import Line
+from hearth.period_text import DAY, PERIOD, QUALIFIER, YEAR
 
-_MONTH = (
-    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
-    r"Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
-)
-_YEAR = r"(?:19|20)\d{2}"
-DAY = re.compile(rf"(?:{_MONTH}\s+\d{{1,2}}|\d{{1,2}}\s+{_MONTH}),?", re.I)
-DATE = re.compile(rf"{DAY.pattern}\s+{_YEAR}", re.I)
-PERIOD = re.compile(rf"{_YEAR}|{DATE.pattern}|[1-4]Q(?:\d{{2}}|{_YEAR})", re.I)
-QUALIFIER = re.compile(
-    rf"(?:(?:fiscal\s+)?(?:\w+\s+){{0,2}}(?:years?|months?|weeks?|quarters?)\s+ended"
-    rf"|as\s+(?:of|at))(?:\s+{DAY.pattern})?",
-    re.I,
-)
 _AUX = re.compile(r"notes?|(?:percent(?:age)? )?change|\$ O/\(U\)|O/\(U\) %", re.I)
 _UNITS = re.compile(r"^\(?\$?\s*(?:amounts? |dollars? )?in (?:millions|billions|thousands)\b", re.I)
 
@@ -201,7 +189,7 @@ def period_header(rows: list[list[Line]], end: int, size: float) -> PeriodHeader
     if any(a.overlaps(b) for a, b in pairwise(columns)):
         return None
     levels = _levels(rows, end, leaves, columns, size)
-    if levels is None or (not levels and all(re.fullmatch(_YEAR, col.text) for col in columns)):
+    if levels is None or (not levels and all(re.fullmatch(YEAR, col.text) for col in columns)):
         return None
     paths: list[list[tuple[str, tuple[int, ...]]]] = [[] for _ in columns]
     claimed = list(leaves)

@@ -8,9 +8,6 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import chain
 
-from hearth.engine.pdf_statement_headers import DATE as _PERIOD_DATE
-from hearth.engine.pdf_statement_headers import DAY as _PERIOD_DAY
-from hearth.engine.pdf_statement_headers import QUALIFIER as _PERIOD_QUALIFIER
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
@@ -26,6 +23,9 @@ from hearth.passage_table_blocks import (
     parse_tables,
     uniform_cells,
 )
+from hearth.period_text import DATE as _PERIOD_DATE
+from hearth.period_text import DAY as _PERIOD_DAY
+from hearth.period_text import QUALIFIER as _PERIOD_QUALIFIER
 
 _TOKEN = re.compile(r"\d{1,2}/\d{1,2}/\d{4}|[a-z]{1,2}-\d+[a-z]*|[^\W_]+", re.I)
 _STOP = frozenset(
