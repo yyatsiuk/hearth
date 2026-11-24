@@ -103,7 +103,9 @@ async def _worker(path: Path, focus: Focus, encoding: str, deadline: float) -> s
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
-    payload = json.dumps([focus.query, min(focus.limit, RESULT_LIMIT), encoding]).encode()
+    # The worker stops itself shortly before the deadline and reports what it has found.
+    budget = max(1.0, deadline - asyncio.get_running_loop().time() - 2.0)
+    payload = json.dumps([focus.query, min(focus.limit, RESULT_LIMIT), encoding, budget]).encode()
     communication = asyncio.create_task(process.communicate(payload))
     child = psutil.Process(process.pid)
     try:

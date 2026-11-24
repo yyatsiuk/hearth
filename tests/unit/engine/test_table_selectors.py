@@ -125,3 +125,10 @@ def test_workbook_column_takes_precedence_over_a_word_in_another_sheet(tmp_path:
     workbook.save(path)
     reply = scan(path, "score", 400)
     assert "Results" in reply and "| Elm | 94 |" in reply and "chart" not in reply
+
+
+def test_a_scan_out_of_time_returns_what_it_found_and_says_so(series: Path) -> None:
+    text = scan(series, "2022 RATEBto5", 600, budget_s=0)
+    assert "stopped at the time limit" in text and "Add a row label" in text
+    assert "matched so far" in text and "omitted" not in text
+    assert "3 matched" in scan(series, "2022 RATEBto5", 600)

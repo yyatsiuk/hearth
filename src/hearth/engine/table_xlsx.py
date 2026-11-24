@@ -17,7 +17,9 @@ _NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _TYPED = etree.XPath("./s:c[@t and @t!='n']", namespaces={"s": _NS})
 
 
-def _rows(sheet: Any, query: Query, best: Callable[[], int]) -> Iterator[list[object]]:
+def _rows(
+    sheet: Any, query: Query, best: Callable[[], int], expired: Callable[[], bool]
+) -> Iterator[list[object]]:
     book = sheet.parent
     shared = {
         str(i): match
@@ -37,9 +39,12 @@ def _rows(sheet: Any, query: Query, best: Callable[[], int]) -> Iterator[list[ob
         rows = etree.iterparse(
             source, events=("end",), tag=f"{{{_NS}}}row", resolve_entities=False, no_network=True
         )
-        for _, row in rows:
+        for n, (_, row) in enumerate(rows):
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
+            # Skipped rows never reach the caller, so the time limit is watched here too.
+            if n % 256 == 0 and expired():
+                return
             # Text labels rank before incidental numbers. Once a label has matched,
             # skip decoding a wide numeric row if its text cells cannot tie that score.
             required = best() if nonempty >= 2 else 0
@@ -70,7 +75,7 @@ def _could_match(row: Any, shared: dict[str, str], required: int) -> bool:
 
 
 def sheets(
-    path: Path, query: Query, best: Callable[[], int]
+    path: Path, query: Query, best: Callable[[], int], expired: Callable[[], bool]
 ) -> Iterator[tuple[str, Iterator[list[object]]]]:
     with ZipFile(path) as archive:
         members = archive.infolist()
@@ -85,6 +90,6 @@ def sheets(
         book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
         try:
             for sheet in book.worksheets:
-                yield sheet.title, _rows(sheet, query, best)
+                yield sheet.title, _rows(sheet, query, best, expired)
         finally:
             book.close()

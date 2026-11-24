@@ -2,7 +2,9 @@
 
 import csv
 import json
+import math
 import sys
+import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
@@ -39,6 +41,14 @@ class Selection:
     first_header: str = ""
     partial: bool = False
     column_only: bool = False
+    stop_at: float = math.inf
+    timed_out: bool = False
+
+    def expired(self) -> bool:
+        """Past the scan's own limit: stop with what was found, not be killed with nothing."""
+        if time.monotonic() >= self.stop_at:
+            self.timed_out = True
+        return self.timed_out
 
     def scan(self, name: str, rows: Iterator[Sequence[object]]) -> None:
         header = next((row for row in rows if any(v not in (None, "") for v in row)), ())
@@ -58,9 +68,11 @@ class Selection:
         if not self.first_header or columns.selected:
             fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
             self.first_header = table([[header[i] for i in fields]])[: self.limit]
-        for row in chain((first,), rows) if first else rows:
+        for n, row in enumerate(chain((first,), rows) if first else rows):
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
+            if n % 256 == 0 and self.expired():
+                return
             rank, labels = (
                 ((0, 0, 0), []) if columns.only_header else columns.match(row, self.query)
             )
@@ -111,6 +123,13 @@ class Selection:
         return result
 
     def counts(self, shown: int) -> str:
+        if self.timed_out:
+            # A query with no row label makes every row a candidate, and a large file cannot
+            # be decoded whole inside one read.
+            return (
+                f"Rows: {self.matches:,} matched so far; the scan stopped at the time limit. "
+                "Add a row label (a name) to narrow it, or pass a longer timeout."
+            )
         if self.partial:
             return (
                 f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
@@ -136,8 +155,8 @@ def _discovery(names: tuple[str, ...], room: int) -> str:
     return message if labels and len(message) <= room else ""
 
 
-def _scan_csv(path: Path, query: Query, limit: int, encoding: str) -> str:
-    selection = Selection(query, limit)
+def _scan_csv(path: Path, query: Query, limit: int, encoding: str, stop_at: float) -> str:
+    selection = Selection(query, limit, stop_at=stop_at)
     with path.open(encoding=encoding, newline="") as source:
         sample = source.read(8192)
         if "\x00" in sample or sample.lstrip().startswith("<"):
@@ -152,26 +171,33 @@ def _scan_csv(path: Path, query: Query, limit: int, encoding: str) -> str:
     return selection.result()
 
 
-def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str:
+def scan(
+    path: Path,
+    query: str,
+    limit: int,
+    encoding: str = "utf-8-sig",
+    budget_s: float | None = None,
+) -> str:
     parsed = Query.parse(query)
+    stop_at = math.inf if budget_s is None else time.monotonic() + budget_s
     if not is_zipfile(path):
         try:
-            return _scan_csv(path, parsed, limit, encoding)
+            return _scan_csv(path, parsed, limit, encoding, stop_at)
         except UnicodeDecodeError:
             if encoding != "utf-8-sig":
                 raise
             # Legacy spreadsheet exports can omit a charset. Restart so all rows use one codec.
-            return _scan_csv(path, parsed, limit, "cp1252")
+            return _scan_csv(path, parsed, limit, "cp1252", stop_at)
     from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
-    selection = Selection(parsed, limit)
-    for name, rows in sheets(path, parsed, lambda: selection.best[0]):
+    selection = Selection(parsed, limit, stop_at=stop_at)
+    for name, rows in sheets(path, parsed, lambda: selection.best[0], selection.expired):
         selection.scan(name, iter(rows))
-        if selection.partial:
+        if selection.partial or selection.timed_out:
             break
     return selection.result()
 
 
 if __name__ == "__main__":
-    query, limit, encoding = json.load(sys.stdin)
-    sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding))
+    query, limit, encoding, budget = json.load(sys.stdin)
+    sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding, budget))
