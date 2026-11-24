@@ -29,6 +29,33 @@ def replies(markdown: str, question: str) -> tuple[str, str]:
     return select(markdown, question, 30_000).text, render(search, (doc,), question, 4000)
 
 
+def test_pdf_fee_exception_beats_general_fee_for_the_same_form() -> None:
+    source = """# Fee schedule
+
+<!-- page 15 -->
+
+Form Number and Title Filing Category Fee(s)
+
+General filing, unless noted below.
+
+X-200 Application for Permanent Membership for an applicant over the age of 14
+
+Paper Filing: $540
+
+Online Filing: $420
+
+| If under 14 and applying concurrently with one parent. | Paper Filing: $220 Online Filing: $200 |
+| --- | --- |
+| If you are applying from overseas. | $120 |
+"""
+    for reply in replies(
+        source,
+        "What is the X-200 online fee for a child under 14 filing concurrently with one parent?",
+    ):
+        assert "<!-- page 15 -->" in reply and "X-200 Application" in reply
+        assert "Online Filing: $200" in reply and "$420" not in reply
+
+
 @pytest.mark.parametrize("rowspan", [False, True])
 def test_html_row_label_beats_mentions_and_keeps_its_continuation(rowspan: bool) -> None:
     label = '<td rowspan="2">Standard Renewal</td>' if rowspan else "<td>Standard Renewal</td>"

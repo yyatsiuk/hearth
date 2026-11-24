@@ -19,6 +19,7 @@ type Data = dict[str, Data] | list[Data] | Scalar
 type Path = tuple[str | int, ...]
 
 _KEY = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+_STEP = re.compile(r'\.([\w-]+)|\[(0|[1-9]\d{0,8})\]|\[("(?:[^"\\]|\\.)*")\]')
 _XML_PAYLOAD = re.compile(r"(?m)^<XML>\s*\n(.*?)\n</XML>\s*$", re.S)
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
@@ -43,6 +44,43 @@ def address(path: Path) -> str:
         else:
             parts.append(f"[{part if isinstance(part, int) else compact(part)}]")
     return "".join(parts)
+
+
+def exact_path(query: str) -> Path | None:
+    """Recognize a whole source address, including quoted keys and array indices."""
+    text = query.strip().removeprefix("`").removesuffix("`")
+    if not text.startswith(("$.", "$[")):
+        return None
+    parts: list[str | int] = []
+    end = 1
+    while end < len(text) and (step := _STEP.match(text, end)):
+        key, index, quoted = step.groups()
+        if key is not None:
+            parts.append(key)
+        elif index is not None:
+            parts.append(int(index))
+        else:
+            try:
+                decoded = json.loads(quoted)
+            except ValueError:
+                return None
+            assert isinstance(decoded, str)
+            parts.append(decoded)
+        end = step.end()
+    return tuple(parts) if end == len(text) else None
+
+
+def resolve_path(value: Data, path: Path) -> tuple[Data] | None:
+    """Distinguish missing keys from source values that are null."""
+    for part in path:
+        if isinstance(part, str) and isinstance(value, dict) and part in value:
+            value = value[part]
+            continue
+        if isinstance(part, int) and isinstance(value, list) and part < len(value):
+            value = value[part]
+            continue
+        return None
+    return (value,)
 
 
 def _xml(node: Element, depth: int = 0) -> Data:

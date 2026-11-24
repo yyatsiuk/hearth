@@ -239,22 +239,23 @@ class _Pack:
         return tuple(dict.fromkeys(c.index for c in listed if (c.index, c.value) not in known))[:4]
 
 
-def _advice(response: SearchResponse, question: str, index_results: bool) -> str:
+def _advice(
+    response: SearchResponse, docs: Sequence[Document], question: str, index_results: bool
+) -> str:
     if index_results:
-        return (
-            "If the answer is missing, read the snippet-only subject pages "
-            "together with evidence(urls=…)."
-        )
+        return "If needed, read the snippet-only subject pages together with evidence(urls=…)."
+    if any(doc.ok for doc in docs):
+        return "Missing a fact? Use scrape(url, query) on the best source below."
     if sparse_listings(response, question):
-        return "If the fact is missing, try shorter searches together, including local wording."
-    return "Use scrape for a full result."
+        return "If needed, try a shorter search with the publisher's wording."
+    return "If needed, use scrape(url, query) on a promising snippet."
 
 
-def _frame(body: str, note: str) -> str:
+def _frame(body: str, advice: str, note: str) -> str:
     # Bind both delimiters to the exact content without using randomness or a clock.
     token = hashlib.blake2s(body.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
     start, end = _delimiters("evidence", token)
-    return "\n".join((start, body, end, note))
+    return "\n".join((advice, start, body, end, note))
 
 
 def _focus_page(
@@ -286,18 +287,20 @@ def render(
     total = sum(s.words for s in items)
     read = receipt(response, docs)
     indexes = lookup_pages(items, question)
-    advice = _advice(response, question, bool(indexes)) + health(response)
+    advice = _advice(response, docs, question, bool(indexes))
 
     def footer(omitted: int, words: int) -> str:
-        return f"{read}\n{omitted} sources omitted · {words:,} page words omitted · {advice}"
+        return f"{read}\n{omitted} sources omitted · {words:,} page words omitted" + health(
+            response
+        )
 
-    overhead = len(_frame("", footer(len(items), total)))
+    overhead = len(_frame("", advice, footer(len(items), total)))
     if max_chars < overhead:
         return footer(len(items), total)[: max(0, max_chars)]
     room = max_chars - overhead
 
     if view := _focus_page(items, docs, question, room, limit):
-        return _frame(_sections(items, {0: view}), footer(0, max(0, total - view.page[1])))
+        return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
 
     ranked, weights = offers(items, question, limit, indexes)
 
@@ -347,5 +350,6 @@ def render(
     shown = sum(v.page[1] for v in pack.views.values())
     return _frame(
         "\n\n".join(filter(None, (note, leads, pack.body))),
+        advice,
         footer(len(items) - len(pack.views), total - shown),
     )

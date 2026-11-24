@@ -15,6 +15,21 @@ from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
 
 
+def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
+    source = json.dumps(
+        {"results": {"app-worker": [{"requests": 314, "seconds": 12}]}, "app-worker": 99}
+    )
+    doc = page("https://example.com/data.json", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    text = render_document(doc, 400, query='$.results["app-worker"][0]')
+    assert '$.results["app-worker"][0] {"requests":314,"seconds":12}' in text
+    assert "99" not in text
+    missing = render_document(doc, 400, query='$.results["app"][0]')
+    assert "Path not found." in missing
+    assert "Matching fields" not in missing
+
+
 def test_latest_pattern_with_nested_record_filter() -> None:
     tags = [
         {

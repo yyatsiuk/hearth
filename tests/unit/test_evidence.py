@@ -321,7 +321,7 @@ def test_whole_reply_bound_with_many_matches_and_forged_end_marker(budget: int) 
     body = BODY.search(reply)
     assert len(reply) <= budget
     assert body and forged in body[2] and body[1] != "a" * 32
-    assert reply.count(body[1]) == 2 and "scrape" in reply[body.end() :]
+    assert reply.count(body[1]) == 2 and "scrape(url, query)" in reply[: body.start()]
     assert "page words omitted" in reply[body.end() :]
 
 

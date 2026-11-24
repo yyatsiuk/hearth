@@ -19,6 +19,9 @@ _DATE = re.compile(
 _RELEASE_TITLE = re.compile(r"^(?=.*[A-Z])[A-Z\d .()/\u2013-]{15,100}$")
 _FILING_HEADER = re.compile(r"(Form Number and Title)\s+(Filing Category)\s+(Fee\(s\)|Filing Fee)")
 _FIELD_VALUE = re.compile(r"^[A-Za-z][A-Za-z /()-]{1,30}:\s*[-+\u2212$]?\d[^\n]{0,60}$")
+_FEE_VARIANT = re.compile(r"^\| ([^|\n]+) \| ((?:Paper Filing: )?\$[^|\n]+) \|$")
+_CONDITION_WORD = re.compile(r"[a-z]{4,}|\d+")
+_CONDITION_COMMON = {"with", "your", "have", "form", "filing", "filed", "applicant"}
 
 
 def _text(block: Block, parts: Sequence[str]) -> Block:
@@ -49,16 +52,42 @@ def form_headings(block: Block, labels: Sequence[str]) -> Block:
     return replace(block, path=path)
 
 
-def _forms(page: Sequence[Block]) -> Iterator[tuple[str, Block, float]]:
-    marker = header = ""
+def _fee_variant(
+    block: Block, label: str, marker: str, query: frozenset[str]
+) -> tuple[str, Block, float] | None:
+    match = _FORM_LABEL.match(label)
+    if not match or match[0].lower() not in query:
+        return None
+    matches = []
+    for line in block.text.splitlines():
+        if row := _FEE_VARIANT.fullmatch(line):
+            hits = query.intersection(_CONDITION_WORD.findall(row[1].lower())) - _CONDITION_COMMON
+            if len(hits) >= 3:
+                matches.append((len(hits), line))
+    if not matches:
+        return None
+    best = max(score for score, _ in matches)
+    # Adjacent date exceptions can share their boundary. Keep close matches together.
+    rows = [line for score, line in matches if score >= best - 1][:3]
+    table = "\n".join(("| Filing Category | Fee |", "| --- | --- |", *rows))
+    view = _text(form_headings(block, (label,)), (marker, label, table))
+    return label, view, 6.0 + min(best, 8) / 2
+
+
+def _forms(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[str, Block, float]]:
+    marker = header = form = ""
     for i, block in enumerate(page):
         if is_pdf_page(block.text):
-            marker, header = block.text, ""
+            marker, header, form = block.text, "", ""
         if not marker:
             continue
         if labels := filing_header(block.text):
             header = "| " + " | ".join(labels) + " |\n| --- | --- | --- |"
         elif block.kind == "table":
+            if _FEE_VALUE.match(page[i - 1].text) and (
+                variant := _fee_variant(block, form, marker, query)
+            ):
+                yield variant
             lines = block.text.splitlines()
             # A form directory can use an in-table title ahead of its column names.
             use = next(
@@ -87,6 +116,7 @@ def _forms(page: Sequence[Block]) -> Iterator[tuple[str, Block, float]]:
                     break
                 values.append(item.text)
             if values:
+                form = block.text
                 # Include the original page marker so the selected lines remain locatable.
                 condition = (
                     previous.text if previous.text.lower().startswith("general filing") else ""
@@ -193,7 +223,7 @@ def _releases(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[st
 def structured_prose(
     page: Sequence[Block], query: frozenset[str]
 ) -> Iterator[tuple[str, Block, float]]:
-    yield from _forms(page)
+    yield from _forms(page, query)
     yield from _fields(page)
     if query & {"rent", "price", "address", "bedroom"}:
         yield from _cards(page)
