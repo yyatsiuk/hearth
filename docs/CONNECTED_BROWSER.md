@@ -585,10 +585,22 @@ deadline. Text that still changes at the cutoff or a recognized data request sti
 progress carries `connected_browser_incomplete`. If the detector recognizes a visitor
 check, the tab stays open within the overall capture budget. A new main-frame document
 goes through the same admission and settle checks. The page initiates any navigation.
-A later timer can still add text after
-a populated page has appeared stable. Blocked and inline frame
-nodes are excluded and marked `connected_browser_frames_omitted`; any actual foreign
-frame document refuses the entire capture.
+A later timer can still add text after a populated page has appeared stable.
+
+If the page contains a frame, the result carries `connected_browser_frames_omitted`.
+The extension identifies the main document by Chrome's frame ID, even when a child
+written by the page has the same URL. It builds a fresh string table from the main
+document's nodes, attributes and styles before sending a capture. It drops child
+documents and inline frame contents such as `srcdoc` and `data:` sources. The frame
+element's class, ID and HTTP(S) source in the parent can still identify a visitor check.
+
+If Chrome's snapshot lacks a unique match for the main frame ID, the extension sends
+only the failure `frame_isolation_failed`. Attachments and non-HTML top-level responses
+still return `unsupported_document`. An older daemon receives its existing
+`capture_failed` reason for the frame refusal. Until it reloads the staged update,
+an older worker still refuses a child with its parent's URL and sends Chrome's shared
+string table on accepted reads. The reload happens between reads and uses the existing
+permissions and site grants.
 
 A local Django 5.2.19 admin installation provided a second application check. A fresh
 SQLite database contained one test group. Anonymous access to the groups list
@@ -598,6 +610,10 @@ The group text did not appear in Hearth's runtime files. External account covera
 remains unverified.
 
 ## Evidence and source reuse
+
+`tests/browser/test_connected_frames.py` checks the native message for frame-only
+text before extraction. Its fixtures embed a parent-written frame, inline `srcdoc`,
+blob and data URLs, and a cross-origin frame that must receive no request.
 
 Run `uv run pytest -q -m browser tests/browser/test_connected_read.py`. It uses the actual
 CLI, MCP tool, daemon, native host and production extension in a new disposable profile:
