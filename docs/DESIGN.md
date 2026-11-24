@@ -2658,7 +2658,7 @@ verifier to follow a daemon replacement.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results (title, URL, snippet, date, engines), engine health line and passages for the query from `scrape_top` pages; with `deep`, completed reads report status and length, plus a matching page passage and available publication date |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages. The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
@@ -2756,6 +2756,9 @@ model's value. Grouped tables keep the subheadings that identify the row, and a 
 value can use the dates across multiple year tables under the same topic. A PDF form
 label and adjacent price lines can be selected together, with the PDF's page marker
 and fee labels where present.
+When a PDF has a two-column exception table immediately after a form's general fee,
+a query naming that form and matching specific conditions can return the exception
+rows with the form name and page marker.
 
 The same pass keeps prices with their listing items, quantities with their labelled
 fields, and a dated statistical summary with the requested figures. Short definition
@@ -2807,7 +2810,10 @@ a record family in the data. A supplied date field takes precedence over the
 record's chronology, which favors dates such as publication, updates and
 pushes over access dates. The reply names the date field used. Selected records
 appear in source order. XML uses
-element paths with repeated sibling elements shown as arrays. Without a question,
+element paths with repeated sibling elements shown as arrays. A `query` consisting
+of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
+exact value within the character budget. If it is missing or too large, the reply
+labels the issue and shows the available data shape. Without a question,
 a large typed document shows its shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
@@ -2838,6 +2844,9 @@ furniture and returned little but the page start on some pages, so this build wa
 its rules. That small gap is open.
 
 Web content in a tool result is delimited and labelled as untrusted page content.
+Evidence replies lead with the relevant follow-up and put source passages inside
+the delimiters. When a page was read and more detail is needed, use its URL with
+`scrape(query=…)`.
 Sequential paging states truncation at the top and bottom with the next `offset`. `save_to` and
 `out_dir` must resolve inside an allowed root: the client's working directory, the
 system temp directories, `~/.hearth/out`, or roots added in config. `save_to` with
