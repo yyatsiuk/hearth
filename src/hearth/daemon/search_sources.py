@@ -12,6 +12,7 @@ import httpx
 from hearth.engine.adapters import official, official_sec
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import FetchContext
+from hearth.engine.adapters.official_sec_query import FilingQuery, filing_query
 from hearth.engine.adapters.official_urls import target
 from hearth.engine.direct import DirectClient, RawResource
 from hearth.evidence_official import with_companion, with_primary
@@ -46,6 +47,9 @@ class SearchSources:
         self._today = today
         self._direct = DirectClient(gate, transport=transport)
         self._cooldown = EndpointCooldown()
+        self._confirmed: dict[
+            tuple[official_sec.FilingMatches, int, int | None], tuple[float, SearchResult]
+        ] = {}
         self._lookups: set[asyncio.Task[SearchResult | None]] = set()
 
     async def close(self) -> None:
@@ -61,7 +65,7 @@ class SearchSources:
         # Preserve filters, including engine syntax such as an inline site restriction.
         if options.lang or options.categories or re.search(r"\b\w+:", query):
             return await search
-        filing = official_sec.annual_query(query)
+        filing = filing_query(query)
         if filing is None:
             return with_companion(await search, options, primary=True)
         if options.site and not on_site(filing.issuer_url, options.site):
@@ -91,7 +95,7 @@ class SearchSources:
             return False
         return 0 <= (self._today() - filed).days <= _WINDOW_DAYS[options.time_range]
 
-    async def _filing(self, query: official_sec.AnnualQuery) -> SearchResult | None:
+    async def _filing(self, query: FilingQuery) -> SearchResult | None:
         url = query.issuer_url
         record = target(url)
         if record is None or record.kind not in {"issuer", "sec"}:
@@ -111,15 +115,35 @@ class SearchSources:
                     return None
                 if await official.read(ctx, record) != "official":
                     return None
-                raw = ctx.resources[-1]
-                issuer = target(raw.url)
-                if issuer is None or issuer.kind != "sec":
-                    return None
-                source = await asyncio.to_thread(
-                    official_sec.annual_filing, query, issuer, raw.body
-                )
+                source = await self._from_submissions(ctx, query)
                 if source is not None and (await self._gate.allows(source.url)).allowed:
                     return source
         except Exception as exc:
             log.info("Search filing lookup unavailable: %s", type(exc).__name__)
         return None
+
+    async def _from_submissions(self, ctx: FetchContext, query: FilingQuery) -> SearchResult | None:
+        raw = ctx.resources[-1]
+        issuer = target(raw.url)
+        if issuer is None or issuer.kind != "sec":
+            return None
+        matches = await asyncio.to_thread(official_sec.filing_matches, query, issuer, raw.body)
+        if matches is None:
+            return None
+        if matches.labels is None:
+            return matches.result(query, None)
+
+        # The issuer and submissions are fresh. Reuse a successful FY check only
+        # while every candidate accession, form, date and document still agrees.
+        key = (matches, query.year, query.quarter)
+        if (cached := self._confirmed.get(key)) and time.monotonic() < cached[0]:
+            return cached[1]
+        if await official.read(ctx, matches.labels) != "official":
+            return None
+        source = await asyncio.to_thread(matches.result, query, ctx.resources[-1].body)
+        if source is not None:
+            if len(self._confirmed) >= 64:
+                self._confirmed.pop(next(iter(self._confirmed)))
+            expires = time.monotonic() + self._gate.settings.cache.ttl_search_s
+            self._confirmed[key] = (expires, source)
+        return source
