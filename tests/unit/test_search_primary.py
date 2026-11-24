@@ -8,6 +8,7 @@ from mcp.types import CallToolResult
 
 from hearth import mcp_server
 from hearth.config import SearchSettings, Settings
+from hearth.daemon import search_sources
 from hearth.daemon.schemas import SearchRequest
 from hearth.daemon.search_sources import SearchSources
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse, SearchResult
@@ -135,7 +136,10 @@ async def test_empty_failed_and_ineligible_lookups_leave_search_alone(
     assert request_count == (0 if status is None else 1)
 
 
-async def test_slow_official_request_does_not_hold_search_open() -> None:
+async def test_slow_official_request_does_not_hold_search_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(search_sources, "_GRACE_S", 0.85)
     original = SearchResponse(query=_QUERY, results=(SearchResult(url=_SUMMARY, title="Summary"),))
     cancelled = asyncio.Event()
     unwound = asyncio.Event()
