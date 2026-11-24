@@ -49,7 +49,7 @@ from hearth.policy_files import (
     policy_document,
     policy_token,
 )
-from hearth.tool_sets import ToolSet
+from hearth.tool_sets import ConfiguredToolSet
 
 __all__ = ["HostPolicy", "PolicySettings", "PolicySource"]
 
@@ -230,8 +230,8 @@ class MCPSettings(_Section):
     asked. `hearth mcp --tools` and `HEARTH_MCP__TOOLS` override it per agent configuration.
     """
 
-    # "all": every tool, as before. "small": evidence, scrape, changes and search only.
-    tools: ToolSet = "all"
+    # Keep the older config values readable by sessions already running.
+    tools: ConfiguredToolSet = "all"
 
 
 def _exact_origins(values: tuple[str, ...]) -> tuple[str, ...]:

@@ -25,6 +25,7 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import packaged_model
+from hearth.setup_agents import registered_tool_sets
 from hearth.setup_files import docker_problem
 from hearth.stray_chrome import stray_pids
 
@@ -480,6 +481,11 @@ async def diagnose(
         )
     # A slow canary may outlive a PID. Inspect after all reads and browser launches.
     checks.append(await asyncio.to_thread(_stray_check, settings.browser.chrome_app))
+    registrations = await asyncio.to_thread(registered_tool_sets, Path.home(), settings.mcp)
+    checks.extend(
+        Check(name="MCP tools", passed=True, detail=f"{agent} uses {tool_set}")
+        for agent, tool_set in registrations
+    )
     search_error = any(c.name == "Web search" and not c.passed and not c.warning for c in checks)
     return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or search_error))
 
@@ -493,6 +499,8 @@ def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
                 lines.append("Reader ready for scrape, map, crawl and library.")
             elif check.name == "Web search":
                 lines.append(f"Web search ready. {check.detail}.")
+            elif check.name == "MCP tools":
+                lines.append(f"{check.detail}.")
             continue
         label = "WARN" if check.warning else "PASS" if check.passed else "FAIL"
         lines.append(f"{label} {check.name}: {check.detail}")
