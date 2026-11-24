@@ -111,9 +111,11 @@ Open a new agent session after registering. To update, run `uv tool upgrade hear
 ## Connect an agent
 
 Run `hearth setup --register` in a terminal to connect Claude Code, Codex, Cursor or
-Claude Desktop after setup. Approve each entry you want to add. If a client already has
-a Hearth entry, setup leaves it in place. `hearth setup --dry-run` previews the local
-search plan and prints manual registration commands.
+Claude Desktop after setup. Approve each entry you want to add. Setup leaves existing
+entries in place. `hearth setup --dry-run` previews the local search plan and prints manual
+registration commands. An agent used only for web research can carry 7 tools instead of 15:
+add `--tools research` to the entry's arguments. `hearth doctor` shows the tool set of
+each user-level registration.
 
 <details>
 <summary>Codex, Cursor and Claude Desktop</summary>
@@ -213,12 +215,10 @@ delimiters that mark it as untrusted.
 | `library_sync` | Mirrors the docs of a project's direct dependencies at their locked versions (`uv.lock`, `requirements*.txt`, `package-lock.json`, `Cargo.lock`, `go.mod`). |
 | `library_list` | Lists the mirrors with their pages and size. |
 
-An agent that mostly answers questions needs four of these. `hearth mcp --tools small`, or
-`tools = "small"` under `[mcp]` in `~/.hearth/config.toml`, lists only `evidence`,
-`scrape`, `changes` and `search`, with the same names, arguments and descriptions. A session
-re-reads the tool definitions on every turn, and the small set cuts them from 11,822 to
-6,263 characters of JSON (measured 2026-11-19). Crawls, maps, outlines and the docs library
-need the full set.
+`hearth mcp --tools research` advertises `scrape`, `evidence`, `search`, `batch_search`,
+`batch_scrape`, `changes` and `availability`. Add `--tools research` to the MCP server's
+arguments and open a new agent session to use it. The default `all` includes all fifteen
+tools. `--tools small` also remains available for `evidence`, `scrape`, `changes` and `search`.
 
 ## Command line
 

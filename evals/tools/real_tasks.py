@@ -15,7 +15,7 @@ from pathlib import Path
 from statistics import mean
 
 from real_tasks_agent import MODEL, Record, ask, grade, grade_inputs
-from real_tasks_providers import ALLOWED, rival_config, tavily_meter
+from real_tasks_providers import ALLOWED, HEARTH_ARMS, rival_config, tavily_meter
 
 HERE = Path(__file__).resolve().parents[1] / "real-tasks"
 HARD = HERE.with_name("hard-tasks")
@@ -131,10 +131,11 @@ def summary(run: Record, before: Record | None = None) -> None:
                 )
 
 
-def setup_server(checkout: Path, out: Path) -> tuple[Path, dict[str, str], str]:
+def setup_server(checkout: Path, out: Path, tools: str) -> tuple[Path, dict[str, str], str]:
     server_env = {
         "HEARTH_HOME": str(out / "home"),
         "PYTHONPATH": str(checkout / "src"),
+        "HEARTH_MCP__TOOLS": "all",
         "HEARTH_FALLBACK": '{"firecrawl":{"enabled":false,"monthly_credit_cap":0,"credentials":"env:HEARTH_EVAL_UNUSED_CREDENTIAL"}}',
         "HEARTH_CONNECTED_STARTUP": '{"enabled":false}',
         "HEARTH_CONNECTED_KEEPALIVE": '{"enabled":false}',
@@ -168,7 +169,7 @@ print(Path(hearth.__file__).resolve())
                 "mcpServers": {
                     "hearth": {
                         "command": str(checkout / ".venv/bin/hearth"),
-                        "args": ["mcp"],
+                        "args": ["mcp"] if tools == "all" else ["mcp", "--tools", tools],
                         "env": server_env,
                     }
                 }
@@ -281,16 +282,18 @@ def run(args: argparse.Namespace) -> list[Record]:
     arms: list[str] = args.arms
     dirs = {a: out / a if len(arms) > 1 else out for a in arms}
     configs = {}
-    server_env: dict[str, str] = {}
+    server_envs: dict[str, dict[str, str]] = {}
     key_file = args.tavily_key_file.expanduser().resolve()
     for arm, directory in dirs.items():
         directory.mkdir(exist_ok=True, mode=0o700)
         for name in ("agent-cwd", "traces"):
             (directory / name).mkdir(mode=0o700)
-        if arm == "hearth":
+        if arm in HEARTH_ARMS:
             (directory / "home").mkdir(mode=0o700)
-            configs[arm], server_env, target = setup_server(checkout, directory)
-            print(f"Hearth from {target}", flush=True)
+            configs[arm], server_envs[arm], target = setup_server(
+                checkout, directory, HEARTH_ARMS[arm]
+            )
+            print(f"{arm} from {target}", flush=True)
         else:
             configs[arm] = rival_config(arm, key_file, directory)
     print(f"{revision} · {len(active)} questions · {MODEL} · {arms}", flush=True)
@@ -338,13 +341,13 @@ def run(args: argparse.Namespace) -> list[Record]:
                 print(
                     case["id"], arm, row["subtype"], len(row["tools"]), row["seconds"], flush=True
                 )
-                time.sleep(4 if arm == "hearth" else 1)
+                time.sleep(4 if arm in HEARTH_ARMS else 1)
     finally:
-        if "hearth" in arms:
+        for arm, server_env in server_envs.items():
             subprocess.run(
                 [hearth, "daemon", "stop"],
                 env={**os.environ, **server_env},
-                cwd=dirs["hearth"] / "agent-cwd",
+                cwd=dirs[arm] / "agent-cwd",
                 capture_output=True,
                 timeout=45,
                 check=True,

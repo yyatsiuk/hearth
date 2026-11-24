@@ -36,3 +36,11 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
     assert "# keep this" in codex.read_text()
     assert "private-existing" not in "\n".join(lines)
     assert json.loads(claude.read_text())["mcpServers"]["hearth"]["command"] == "private-existing"
+    described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
+    assert described == [("Claude Code", "all"), ("Codex", "all")]
+    # A person selects the research set by adding the argument to the entry.
+    codex.write_text(
+        codex.read_text().replace('args = ["mcp"]', 'args = ["mcp", "--tools", "research"]')
+    )
+    described = setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings())
+    assert described == [("Claude Code", "all"), ("Codex", "research")]
