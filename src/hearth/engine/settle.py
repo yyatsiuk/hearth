@@ -10,7 +10,7 @@ from playwright.async_api import Page
 
 from hearth.config import SettleSettings
 from hearth.engine.detect import LOADING_TEXT
-from hearth.engine.page_completeness import PENDING_MAIN
+from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.scroll_activity import ScrollActivity
 from hearth.engine.snapshot_articles import ArticleHistory
 from hearth.engine.visibility import RevealTracker
@@ -127,6 +127,7 @@ _SAMPLE = """() => {
         && element.getClientRects().length > 0
         && element.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
     return {length: text.length, ready: document.readyState,
+        emptyResults: new RegExp(__EMPTY_RESULT__, 'im').test(main?.innerText || text),
         height: document.documentElement.scrollHeight, viewport: innerHeight,
         // Lazy syntax editors may still show only a prompt after scrolling (Stripe article).
         pendingCode: root && [...root.querySelectorAll('pre')].some(element =>
@@ -162,8 +163,10 @@ _SAMPLE = """() => {
     };
 }"""
 
-_SAMPLE = _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT)).replace(
-    "__PENDING_MAIN__", PENDING_MAIN
+_SAMPLE = (
+    _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT))
+    .replace("__EMPTY_RESULT__", json.dumps(EMPTY_RESULT))
+    .replace("__PENDING_MAIN__", PENDING_MAIN)
 )
 
 _VIRTUAL_STREAM = """() => {
@@ -181,7 +184,7 @@ _VIRTUAL_STREAM = """() => {
 }"""
 
 
-async def _quiesce(
+async def _quiesce(  # noqa: PLR0913 - separate bounded observations before and after scrolling
     page: Page,
     settings: SettleSettings,
     deadline: float,
@@ -189,6 +192,7 @@ async def _quiesce(
     activity: ScrollActivity | None = None,
     before_scroll: bool = False,
     stop_on_check: Callable[[], bool] | None = None,
+    data_pending: Callable[[], bool] | None = None,
     origin: float | None = None,
 ) -> None:
     start = time.monotonic()
@@ -208,6 +212,7 @@ async def _quiesce(
         )
         pending = (
             data.get("pending", False)
+            or (data.get("emptyResults", False) and data_pending is not None and data_pending())
             or (activity is not None and data.get("pendingCode", False))
             or scroll_pending
         )
@@ -289,7 +294,7 @@ def glance_settings(settings: SettleSettings) -> SettleSettings:
     )
 
 
-async def settle(
+async def settle(  # noqa: PLR0913 - independent waits and reader observations
     page: Page,
     settings: SettleSettings,
     *,
@@ -298,6 +303,7 @@ async def settle(
     mode: Mode = "main",
     glance: bool = False,
     stop_on_check: Callable[[], bool] | None = None,
+    data_pending: Callable[[], bool] | None = None,
 ) -> SettleResult:
     start = time.monotonic()
     if wait_for:
@@ -306,11 +312,19 @@ async def settle(
         )
     if glance:
         # What the page shows once it is still: no scroll pass for what loads further down.
-        await _quiesce(page, glance_settings(settings), deadline, before_scroll=True)
+        await _quiesce(
+            page, glance_settings(settings), deadline, before_scroll=True, data_pending=data_pending
+        )
         return SettleResult(int((time.monotonic() - start) * 1000), frozenset())
     origin = time.monotonic()
     await _quiesce(
-        page, settings, deadline, before_scroll=True, origin=origin, stop_on_check=stop_on_check
+        page,
+        settings,
+        deadline,
+        before_scroll=True,
+        origin=origin,
+        stop_on_check=stop_on_check,
+        data_pending=data_pending,
     )
     taller = await page.evaluate("() => document.documentElement.scrollHeight > innerHeight")
     if not taller:

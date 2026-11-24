@@ -908,6 +908,7 @@ class Engine:
                     wait_for=options.wait_for,
                     mode=options.mode,
                     glance=glancing.get(),
+                    data_pending=reader.data_pending,
                 )
                 await wait_for_results(page, url, request_deadline(deadline), public=public)
                 snapshot_start = time.monotonic()

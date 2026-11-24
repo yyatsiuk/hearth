@@ -1669,6 +1669,10 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
   nonrenewing 1.3 s observation window for timer-based lazy content. This includes headings
   with skeleton children; decorative sections cannot hold the pass for its full cap.
   Empty or whitespace-only `pre` elements do not count as loading prompts.
+- During initial settling, an explicit empty-results message can precede the page's
+  data. If its main frame has a same-origin GET fetch or XHR in flight, keep sampling
+  within the existing settle deadline. Allow up to 600 ms for its callback to draw the
+  rows while the empty message remains visible.
 - In a virtualized article stream, retain rendered articles with stable DOM IDs during
   the scroll pass. Numbered, heading-only placeholders extend the bounded pass to at most
   32 steps / 8 seconds, within the caller's deadline. Restore only matching placeholders
