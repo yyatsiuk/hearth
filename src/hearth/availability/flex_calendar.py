@@ -1,0 +1,136 @@
+"""KAYAK's public seven-day grid. Column numbers bind date headings to displayed prices."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import date, timedelta
+from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlsplit
+
+from hearth.availability.dom import text_content, walk
+from hearth.availability.google import visible
+from hearth.availability.offers import at
+
+if TYPE_CHECKING:
+    from hearth.engine.snapshot import Node
+
+_PATH = re.compile(r"/flights/([A-Z]{3})-([A-Z]{3})/(\d{4}-\d\d-\d\d)-flexible-3days")
+_GRID = "Flex dates price grid. Columns are departure dates, rows are return dates."
+
+
+def _search_matches(root: Node, origin: str, dest: str, center: str) -> bool:
+    scripts = [
+        n
+        for n in walk(root)
+        if n.tag == "script"
+        and n.attrs.get("id") == "jsonData_R9DataStorage"
+        and n.attrs.get("type") == "application/json"
+    ]
+    if len(scripts) != 1:
+        return False
+    raw = text_content(scripts[0])
+    if len(raw) > 3_000_000:
+        return False
+    try:
+        state = at(json.loads(raw), "serverData", "FlightSearchStatus")
+    except (ValueError, RecursionError):
+        return False
+    return _active_leg(state, origin, dest, center)
+
+
+def _active_leg(state: object, origin: str, dest: str, center: str) -> bool:
+    legs = at(state, "legs")
+    if (
+        at(state, "tripType") != "oneway"
+        or at(state, "isUsingFlexDates") is not True
+        or at(state, "travelers")
+        != {
+            "adults": 1,
+            "seniors": 0,
+            "students": 0,
+            "youth": 0,
+            "child": 0,
+            "seatInfant": 0,
+            "lapInfant": 0,
+            "childAges": [],
+        }
+        or not isinstance(legs, list)
+        or len(legs) != 1
+    ):
+        return False
+    leg = legs[0]
+    if at(leg, "date") != center or at(leg, "flexDate") != "THREE_DAYS_BEFORE_AFTER":
+        return False
+    for key, code in (("origin", origin), ("destination", dest)):
+        places = at(leg, key, "locations")
+        if (
+            at(leg, key, "isNearby") is not False
+            or not isinstance(places, list)
+            or len(places) != 1
+            or at(places[0], "airportCode") != code
+        ):
+            return False
+    return True
+
+
+def _columns(row: Node, role: str) -> list[Node]:
+    cells = [n for n in row.children if n.attrs.get("role") == role and visible(n)]
+    if [n.attrs.get("aria-colindex") for n in cells] != list("1234567"):
+        return []
+    return cells
+
+
+def flex_state(root: Node, url: str) -> str:
+    u = urlsplit(url)
+    route = _PATH.fullmatch(u.path)
+    if not route or parse_qs(u.query).get("currency") != ["USD"]:
+        return ""
+    nodes = tuple(walk(root))
+    if not any(
+        n.attrs.get("id") == "hiddenAlertContainer" and text_content(n).strip() == "Results ready."
+        for n in nodes
+    ):
+        return ""
+    grids = [
+        n
+        for n in nodes
+        if n.attrs.get("role") == "grid" and n.attrs.get("aria-label") == _GRID and visible(n)
+    ]
+    if len(grids) != 1 or not _search_matches(root, *route.groups()):
+        return ""
+    return _grid_prices(grids[0], route[3])
+
+
+def _grid_prices(grid: Node, center: str) -> str:
+    # These rows use display:contents. Their visible column headers and cells own the geometry.
+    rows = [n for n in grid.children if n.attrs.get("role") == "row"]
+    if [n.attrs.get("aria-rowindex") for n in rows] != ["1", "2"]:
+        return ""
+    labels, cells = _columns(rows[0], "columnheader"), _columns(rows[1], "gridcell")
+    try:
+        middle = date.fromisoformat(center)
+        days = [middle + timedelta(days=i) for i in range(-3, 4)]
+    except (ValueError, OverflowError):
+        return ""
+    if len(labels) != 7 or len(cells) != 7:
+        return ""
+    result = {}
+    for d, label, cell in zip(days, labels, cells, strict=True):
+        identifier = "ffdg_" + d.strftime("%Y%m%d")
+        if (
+            text_content(label).strip() != d.strftime("%a, %b ") + str(d.day)
+            or cell.attrs.get("id") != identifier
+            or cell.attrs.get("aria-labelledby", "").split() != [label.attrs.get("id"), identifier]
+        ):
+            return ""
+        if cell.attrs.get("aria-disabled") == "true" or "disabled" in cell.attrs:
+            continue
+        prices = [
+            n.text.strip() for n in walk(cell) if n.tag == "#text" and visible(n) and n.text.strip()
+        ]
+        if len(prices) == 1 and re.fullmatch(
+            r"\$(?:[1-9]\d{0,5}|[1-9]\d{0,2},\d{3})(?:\.\d\d)?", prices[0]
+        ):
+            result[str(d)] = prices[0][1:].replace(",", "")
+    return json.dumps(result, separators=(",", ":")) if result else ""

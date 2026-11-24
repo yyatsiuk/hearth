@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from hearth.availability.dom import text_content, walk
-from hearth.availability.offers import Offer, at
+from hearth.availability.offers import Offer, at, stated_taxes
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import Node
@@ -29,6 +29,7 @@ class RailFare(BaseModel):
     arrive: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     minutes: int = Field(gt=0, le=1440)
     service: str = Field(pattern="^Eurostar (Standard|Plus|Premier)$")
+    tax: str = "taxes/fees not stated"
     gbp: Decimal = Field(gt=0, le=1_000_000)
 
 
@@ -105,7 +106,8 @@ def rail_state(root: Node, response: object) -> str:
         if button and amount and service:
             train, day, depart, arrive = button.groups()
             if row := by_button.get((train, day, depart, arrive, service[1], Decimal(amount[1]))):
-                rows.append(row)
+                tax = stated_taxes(x.text for x in walk(n) if x.tag == "#text")
+                rows.append(row.model_copy(update={"tax": tax}))
     return _FARES.dump_json(tuple(rows[:300])).decode() if rows else ""
 
 
@@ -119,6 +121,7 @@ def rail_offers(state: str, origin: str, destination: str, start: date) -> list[
             r.gbp,
             f"{r.depart}-{r.arrive} · {r.minutes // 60}h {r.minutes % 60:02}m"
             f" · ES {r.train} · {r.service}",
+            r.tax,
         )
         for r in dict.fromkeys(rows)
         if (r.origin, r.destination, r.start) == (origin, destination, start)

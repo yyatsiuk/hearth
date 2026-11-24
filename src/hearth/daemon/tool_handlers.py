@@ -94,10 +94,10 @@ _CONNECTED_BROWSER = (
 
 @tool(
     description=(
-        "Dated fares and stays. kind='calendar': Alaska one-way lows, start and end in one month. "
-        "Flights: airport codes, 1 adult, max_stops=0 nonstop, compare matches Google fares. "
-        "Stays: checkout, max_price/night, hotel accepts 'landmark, city'. "
-        "Cars: airport, local hours, adults=seats. London-Paris train GBP, other quotes USD."
+        "Cheapest day: kind='calendar' (a week, or a month for Alaska/Ryanair), start and end. "
+        "Flights: airport or metro code, one adult, max_stops=0 nonstop, compare adds a second "
+        "source. Stays: checkout, max_price/night; hotel accepts 'landmark, city'. "
+        "Cars: airport, local hours, adults=seats. USD except London-Paris rail GBP."
     ),
 )
 async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
@@ -128,9 +128,9 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     call = current.get()
     if trip.unsupported:
         return Reply(text=trip.unsupported)
-    doc, other = await read_lookup(call, trip, call.body.source)
-    text = await asyncio.to_thread(render_lookup, trip, doc, other)
-    return Reply(text=text, failed=not doc.ok or (other is not None and not other.ok))
+    pages = await read_lookup(call, trip, call.body.source)
+    text = await asyncio.to_thread(render_lookup, trip, *pages)
+    return Reply(text=text, failed=not any(d and d.ok for d in pages))
 
 
 @tool(

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hearth.availability.dom import text_content, walk
-from hearth.availability.offers import Offer, at
+from hearth.availability.offers import Offer, at, stated_taxes
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import Node
@@ -34,6 +34,7 @@ class Car(BaseModel):
     total: Decimal = Field(gt=0, le=1_000_000)
     miles: str = ""
     deposit_extra: bool = False
+    tax: str = "taxes/fees not stated"
 
 
 class CarPage(BaseModel):
@@ -60,7 +61,7 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
     # Require the same provider's dayPrice as well as its total in the second layout.
     words = [n.text.strip() for n in walk(node) if n.tag == "#text" and n.text.strip()]
     quotes = [
-        (words[i - 2], m[1].replace(",", ""), w)
+        (i, m[1].replace(",", ""))
         for i, w in enumerate(words)
         if i >= 2
         and (w == "Total" or (w.endswith(" per day") and words[i + 1 : i + 2] == ["View deal"]))
@@ -68,7 +69,8 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
     ]
     if len(quotes) != 1:
         return None
-    seller, amount, label = quotes[0]
+    index, amount = quotes[0]
+    seller, label = words[index - 2], words[index]
     for provider in providers[:30]:
         code = at(provider, "code")
         if not isinstance(code, str) or at(data, "providerMap", code, "name") != seller:
@@ -102,6 +104,7 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
             result = Car.model_validate(
                 {
                     "model": model,
+                    "tax": stated_taxes(words[index + 1 : index + 2]),
                     "category": category,
                     "suv": "suv" in groups and bool(re.search(r"\bSUV\b", category, re.I)),
                     "seats": at(car, "adultCount"),
@@ -183,5 +186,5 @@ def car_offers(state: str, url: str, adults: int, suv: bool) -> list[Offer]:
             car.miles,
             "security deposit excluded" if car.deposit_extra else "",
         ]
-        rows.append(Offer(car.total, " · ".join(filter(None, details))))
+        rows.append(Offer(car.total, " · ".join(filter(None, details)), car.tax))
     return list(dict.fromkeys(rows))
