@@ -53,3 +53,8 @@ def test_packaged_catalog_does_not_load_engine_readers() -> None:
         f"assert not set(sys.modules).intersection({watch!r})"
     )
     subprocess.run([sys.executable, "-c", code], check=True, timeout=15)
+
+
+def test_setup_and_doctor_defer_playwright_until_needed() -> None:
+    for module in ("hearth.setup", "hearth.doctor", "hearth.browser_cli"):
+        assert loaded(module) == set()

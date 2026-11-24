@@ -9,13 +9,11 @@ import time
 from pathlib import Path
 
 import psutil
-from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import async_playwright
 from pydantic import ValidationError
 
 from hearth.cache import SQLiteCache
 from hearth.chrome import chrome_executable, discover_chrome
-from hearth.config import Settings
+from hearth.config import Settings, hearth_home
 from hearth.connected_browser.install import installation_state
 from hearth.connected_browser.status import keepalive_detail, setup_step
 from hearth.daemon.client import ServiceClient, ServiceError
@@ -27,6 +25,7 @@ from hearth.engine.http_first.record import HostRecords
 from hearth.fallback.report import credit_status, render_credits
 from hearth.models import Frozen, ScrapeOptions, SearchOptions
 from hearth.search.ranker import packaged_model
+from hearth.setup_files import docker_problem
 from hearth.stray_chrome import stray_pids
 
 # A first recognition took 30-35 s on 2026-11-18; the check waits well past that.
@@ -46,6 +45,9 @@ class DoctorReport(Frozen):
 
 
 async def _chrome_check(settings: Settings) -> Check:
+    from playwright.async_api import Error as PlaywrightError  # noqa: PLC0415
+    from playwright.async_api import async_playwright  # noqa: PLC0415
+
     install = shlex.join(
         [
             sys.executable,
@@ -56,7 +58,12 @@ async def _chrome_check(settings: Settings) -> Check:
             "chromium",
         ]
     )
-    remedy = f"Check browser.chrome_app, install Chrome on macOS or run {install}."
+    if settings.browser.chrome_app is not None:
+        remedy = "Set browser.chrome_app to an installed Chrome in Hearth config.toml."
+    elif sys.platform == "darwin" and settings.browser.mode != "headless":
+        remedy = "Install Google Chrome in /Applications, then run hearth setup."
+    else:
+        remedy = f"Run {install}, then run hearth setup."
     try:
         async with async_playwright() as playwright:
             if (
@@ -82,7 +89,8 @@ async def _chrome_check(settings: Settings) -> Check:
                 platform=(sys.platform if settings.browser.mode != "headless" else "headless"),
             )
     except (ValueError, OSError, PlaywrightError) as exc:
-        return Check(name="Chrome", passed=False, detail=f"{exc}. {remedy}")
+        detail = next(iter(str(exc).splitlines()), type(exc).__name__)
+        return Check(name="Chrome", passed=False, detail=f"{detail}. {remedy}")
     except Exception as exc:
         # Playwright 1.65 raises a bare Exception if its Node binary cannot load libatomic.
         if (
@@ -167,9 +175,9 @@ async def _connected_warning(settings: Settings, daemon_ok: bool) -> Check | Non
             name="Connected browser",
             passed=True,
             warning=True,
-            detail="Any-site mode needs the daemon. Start Hearth."
+            detail="Run hearth daemon start to accept the Chrome connection."
             if stage == "staged"
-            else "Any-site mode needs the browser bridge. Run hearth browser install.",
+            else "Run hearth browser access on to stage the Chrome extension.",
         )
     if keepalive:
         detail = (
@@ -221,13 +229,17 @@ async def _local_checks(settings: Settings) -> tuple[list[Check], bool]:
         checks.extend(_loaded_policy_checks(health))
         daemon_ok = health is not None and health.policy_error is None
     except (DaemonUnavailable, OSError, ValueError) as exc:
-        checks.append(Check(name="Daemon", passed=False, detail=str(exc)))
+        checks.append(Check(name="Daemon", passed=False, detail=f"{exc}. Run hearth daemon start."))
     try:
         await SQLiteCache(settings=settings.cache).stats()
         checks.append(Check(name="Cache", passed=True, detail="SQLite cache is writable"))
     except (OSError, sqlite3.Error) as exc:
         checks.append(
-            Check(name="Cache", passed=False, detail=f"{exc}; check HEARTH_HOME permissions")
+            Check(
+                name="Cache",
+                passed=False,
+                detail=f"{exc}. Run chmod u+rwx {shlex.quote(str(hearth_home()))}.",
+            )
         )
     if warning := await _connected_warning(settings, daemon_ok):
         checks.append(warning)
@@ -295,7 +307,9 @@ async def _scrape_canary() -> Check:
     try:
         async with ServiceClient() as client:
             doc = await client.scrape(
-                ScrapeRequest(cwd=str(Path.cwd()), url=url, options=ScrapeOptions(fresh=True))
+                ScrapeRequest(
+                    cwd=str(Path.cwd()), url=url, options=ScrapeOptions(fresh=True, fallback=False)
+                )
             )
         detail = f"{url} tier={doc.tier} status={doc.status}"
         if doc.block:
@@ -305,7 +319,9 @@ async def _scrape_canary() -> Check:
         detail = f"{url} tier=unknown status=error; {exc}"
         passed = False
     elapsed = int((time.monotonic() - started) * 1000)
-    return Check(name="Scrape canary", passed=passed, detail=f"{detail}; {elapsed} ms")
+    if not passed:
+        detail += ". Run hearth daemon logs --lines 50."
+    return Check(name="Scrape canary", passed=passed, detail=f"{detail} ({elapsed} ms)")
 
 
 def _search_order(engines: tuple[str, ...]) -> Check:
@@ -354,75 +370,130 @@ async def _engine_canaries(client: ServiceClient, engines: tuple[str, ...]) -> l
     return checks
 
 
-async def diagnose(
-    settings: Settings | None = None, *, quick: bool = False, optional_search: str | None = None
-) -> DoctorReport:
-    if settings is None:
-        settings = await asyncio.to_thread(Settings)
-    report = await _diagnose(settings, quick=quick, optional_search=optional_search)
-    # A slow canary may outlive a PID. Inspect after all reads and browser launches.
-    stray = await asyncio.to_thread(_stray_check, settings.browser.chrome_app)
-    return DoctorReport(checks=(*report.checks, stray), exit_code=report.exit_code)
+_QUERY = "python asyncio documentation"
 
 
-async def _diagnose(
-    settings: Settings, *, quick: bool, optional_search: str | None
-) -> DoctorReport:
-    checks, daemon_ok = await _local_checks(settings)
-    canary = await _scrape_canary()
-    checks.append(canary)
-    reader_error = int(not daemon_ok or not canary.passed)
+async def _search_check(
+    settings: Settings, *, quick: bool, exhaustive: bool, optional_search: str | None
+) -> list[Check]:
+    if optional_search is not None:
+        return [Check(name="Web search", passed=False, warning=True, detail=optional_search)]
     try:
         async with ServiceClient() as client:
             engines = await client.search_engines()
-            checks.append(
+            checks = [
                 Check(
                     name="SearXNG", passed=True, detail=f"Reachable; {len(engines)} general engines"
-                )
-            )
-            checks.append(_search_order(engines))
-            if quick:
-                enough = len(engines) >= 2
-                detail = (
-                    "Live engine queries skipped. Run hearth doctor to test them."
-                    if enough
-                    else "Enable at least two general engines in SearXNG and rerun hearth doctor."
-                )
-                checks.append(Check(name="Search configuration", passed=enough, detail=detail))
-                return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or not enough))
-            canaries = await _engine_canaries(client, engines)
-            checks.extend(canaries)
-            working = sum(check.passed for check in canaries)
-    except (DaemonUnavailable, ServiceError, OSError, ValidationError, ValueError) as exc:
-        checks.append(
-            Check(
-                name="SearXNG",
-                passed=False,
-                detail=(
-                    f"Search unavailable ({type(exc).__name__}). Check the daemon and "
-                    "search.searxng_url. "
-                    + (
-                        optional_search
-                        or "Start Docker and run hearth setup to enable local search."
-                    )
-                    + " Scrape, map, crawl and library work independently of SearXNG."
                 ),
+                _search_order(engines),
+            ]
+            if len(engines) < 2:
+                checks.append(
+                    Check(
+                        name="Web search",
+                        passed=False,
+                        detail="Enable two general engines in SearXNG, then run hearth doctor.",
+                    )
+                )
+            elif quick:
+                checks.append(
+                    Check(name="Web search", passed=True, detail="Configured; query skipped")
+                )
+            elif exhaustive:
+                checks.extend(await _engine_canaries(client, engines))
+                working = sum(c.passed for c in checks if c.name.startswith("Engine "))
+                checks.append(
+                    Check(
+                        name="Web search",
+                        passed=working >= 2,
+                        detail=f"{working} working engines; need at least 2. "
+                        "Run hearth setup to refresh the packaged engine list.",
+                    )
+                )
+            else:
+                result = await client.search(
+                    SearchRequest(
+                        cwd=str(Path.cwd()),
+                        query=_QUERY,
+                        fresh=True,
+                        options=SearchOptions(max_results=5),
+                    )
+                )
+                checks.append(
+                    Check(
+                        name="Web search",
+                        passed=bool(result.results),
+                        warning=bool(result.results) and result.degraded,
+                        detail=(
+                            "Results returned with engine failures. Run hearth doctor --verbose."
+                            if result.results and result.degraded
+                            else "Sample query returned results"
+                            if result.results
+                            else "No results. Run hearth doctor --verbose for engine failures."
+                        ),
+                    )
+                )
+            return checks
+    except (DaemonUnavailable, ServiceError, OSError, ValidationError, ValueError) as exc:
+        if (
+            settings.search.searxng_url.rstrip("/") == "http://127.0.0.1:8081"
+            or (hearth_home() / "search/.env").exists()
+        ):
+            remedy = await asyncio.to_thread(docker_problem) or (
+                "Run hearth setup to start local SearXNG."
+            )
+        else:
+            remedy = "Start your configured SearXNG server and run hearth doctor."
+        return [
+            Check(
+                name="Web search",
+                passed=False,
+                detail=f"Unavailable ({type(exc).__name__}). {remedy}",
+            )
+        ]
+
+
+async def diagnose(
+    settings: Settings | None = None,
+    *,
+    quick: bool = False,
+    exhaustive: bool = False,
+    optional_search: str | None = None,
+) -> DoctorReport:
+    if settings is None:
+        settings = await asyncio.to_thread(Settings)
+    checks, daemon_ok = await _local_checks(settings)
+    canary = await _scrape_canary() if daemon_ok else None
+    if canary is not None:
+        checks.append(canary)
+    reader_error = (
+        not daemon_ok
+        or canary is None
+        or not canary.passed
+        or any(not c.passed for c in checks if c.name in {"Chrome", "Cache"})
+    )
+    if daemon_ok:
+        checks.extend(
+            await _search_check(
+                settings, quick=quick, exhaustive=exhaustive, optional_search=optional_search
             )
         )
-        return DoctorReport(checks=tuple(checks), exit_code=reader_error if optional_search else 1)
-    checks.append(
-        Check(
-            name="General search",
-            passed=working >= 2,
-            detail=f"{working} working engines; need at least 2",
-        )
-    )
-    return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or working < 2))
+    # A slow canary may outlive a PID. Inspect after all reads and browser launches.
+    checks.append(await asyncio.to_thread(_stray_check, settings.browser.chrome_app))
+    search_error = any(c.name == "Web search" and not c.passed and not c.warning for c in checks)
+    return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or search_error))
 
 
-def render_doctor(report: DoctorReport) -> str:
-    return "\n".join(
-        f"{'WARN' if check.warning else 'PASS' if check.passed else 'FAIL'} "
-        f"{check.name}: {check.detail}"
-        for check in report.checks
-    )
+def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
+    lines = []
+    reader_ok = all(c.passed for c in report.checks if c.name in {"Chrome", "Daemon", "Cache"})
+    for check in report.checks:
+        if compact and check.passed and not check.warning:
+            if check.name == "Scrape canary" and reader_ok:
+                lines.append("Reader ready for scrape, map, crawl and library.")
+            elif check.name == "Web search":
+                lines.append(f"Web search ready. {check.detail}.")
+            continue
+        label = "WARN" if check.warning else "PASS" if check.passed else "FAIL"
+        lines.append(f"{label} {check.name}: {check.detail}")
+    return "\n".join(lines)
