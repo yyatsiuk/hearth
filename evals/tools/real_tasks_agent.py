@@ -226,6 +226,9 @@ def grade_inputs(
         evidence = cited_blocks(row["answer"], case["accepted_sources"], trace)
         if not evidence:
             return None, "NO_CITED_PRIMARY_EVIDENCE"
+        for host in case.get("required_publishers", []):
+            if not cited_blocks(row["answer"], [host], trace):
+                return None, "MISSING_CORROBORATING_SOURCE"
     return {
         "id": case["id"],
         "question": case["question"],
