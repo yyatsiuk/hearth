@@ -7,6 +7,7 @@ import pytest
 
 from hearth.config import PolicySettings, Settings
 from hearth.daemon.search_sources import SearchSources
+from hearth.engine.adapters.official_sec_query import filing_query
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
 from tests.unit.engine.test_pr_direct_security import Peer
@@ -193,7 +194,6 @@ async def test_one_january_calendar_two_conventions_for_naming_the_year(
         "10-K 2025 revenue full year ended September 2025",
         "10-K 2025 8-K net income",
         "10-K/A 2025 financial results",
-        "10-K 2025 compared to Other Issuer revenue",
         "10-Q 2025 revenue",
         "10-Q Q2 and Q3 2025",
         "Q3 2025 and annual results",
@@ -206,7 +206,6 @@ async def test_one_january_calendar_two_conventions_for_naming_the_year(
         "revenue target 2025 10-K",
         "10-K 2025 quarterly results",
         "Q3 2025 fourth quarter 2025",
-        "10-K fiscal 2025 annual revenue compared to the customer",
         "10-K 2025 Form 4",
         "10-KT 2025 revenue",
         "10-Q Q4 2025 revenue",
@@ -232,7 +231,11 @@ async def test_ambiguous_or_unsupported_request_keeps_the_web_listing(wording: s
             "1231",
         ),
         ("10-Q Q3 2025", [("10-Q", "2025-09-30"), ("10-Q", "2025-09-29")], "1231"),
-        ("third quarter fiscal 2025", [("6-K", "2025-09-30"), ("8-K", "2025-09-30")], "1231"),
+        (
+            "third quarter fiscal 2025 revenue",
+            [("6-K", "2025-09-30"), ("8-K", "2025-09-30")],
+            "1231",
+        ),
         ("10-Q Q3 2025", [("10-Q", "2025-09-30")], ""),
         ("10-Q Q3 2025", [("10-Q", "2025-08-01")], "1231"),
         ("10-Q Q3 2025", [("10-Q", "2025-10-30")], "0131"),
@@ -255,13 +258,15 @@ async def test_an_explicit_year_label_and_an_early_close_both_need_to_agree() ->
 
 async def test_conflicting_point_in_time_filing_dates_do_not_establish_a_quarter() -> None:
     rows = [("10-Q", "2026-10-31"), ("10-Q", "2027-10-31")]
-    assert await _first("Q3 fiscal 2027", rows, close="0131", labels={0: (2027, "Q2")}) == _WEB
+    assert (
+        await _first("Q3 fiscal 2027 revenue", rows, close="0131", labels={0: (2027, "Q2")}) == _WEB
+    )
 
 
 async def test_midyear_close_can_also_use_the_start_year_label() -> None:
     rows = [("10-Q", "2026-03-31"), ("10-Q", "2027-03-31")]
     result = await _first(
-        "Q3 FY2026", rows, close="0630", labels={0: (2025, "Q3"), 1: (2026, "Q3")}
+        "Q3 FY2026 revenue", rows, close="0630", labels={0: (2025, "Q3"), 1: (2026, "Q3")}
     )
     assert result.url.endswith("/doc-1.htm")
 
@@ -292,7 +297,7 @@ async def test_calendar_year_history_establishes_quarter_without_an_extra_reques
 
 
 async def test_a_lone_historical_quarter_cannot_establish_the_old_calendar() -> None:
-    assert await _first("Q3 2025", [("10-Q", "2025-09-30")], labels={}) == _WEB
+    assert await _first("Q3 2025 revenue", [("10-Q", "2025-09-30")], labels={}) == _WEB
 
 
 async def test_exact_quarter_end_does_not_prove_an_additional_fiscal_year_label() -> None:
@@ -312,3 +317,100 @@ async def test_related_searches_reuse_confirmation_only_for_the_same_filings() -
         repeat=True,
     )
     assert result.title == f"[Primary source] {_NAME} · Form 10-K"
+
+
+@pytest.mark.parametrize(
+    ("wording", "form", "year"),
+    [
+        ("10-K fiscal 2026 IrisPhone net sales Greater China", "10-K", 2026),
+        ("10-K fiscal 2026 research and development expense", "10-K", 2026),
+        ("10-K 2026 risk factors supply chain concentration", "10-K", 2026),
+        ("10-K fiscal 2026 Intelligent Cloud segment revenue", "10-K", 2026),
+        ("10-K 2025 automotive regulatory credits revenue", "10-K", 2025),
+        ("10-K fiscal 2026 membership fee revenue", "10-K", 2026),
+        ("10-K 2025 Cirrus Cloud operating income", "10-K", 2025),
+        ("20-F fiscal 2026 vehicle unit sales", "20-F", 2026),
+        ("40-F fiscal 2026 ore reserves & recovery assumptions", "40-F", 2026),
+        ("10-Q Q3 2026 specialized coatings backlog", "10-Q", 2026),
+        ("10-K 2025 compared to Other Issuer revenue", "10-K", 2025),
+        ("FY2026 net sales 10-K", "10-K", 2026),
+        ("FY2026 mine closure obligations 10-K", "10-K", 2026),
+        ("fiscal 2026 net income Form 10-K", "10-K", 2026),
+        ("FY2026 ore reserves in its 40-F", "40-F", 2026),
+        ("10-K fiscal 2025 annual revenue compared to the customer", "10-K", 2025),
+    ],
+)
+async def test_explicit_report_accepts_free_text(wording: str, form: str, year: int) -> None:
+    rows = [
+        ("10-K", f"{year - 1}-12-31"),
+        (form, f"{year}-09-30" if form == "10-Q" else f"{year}-12-31"),
+    ]
+    result = await _first(wording, rows)
+    assert result.title == f"[Primary source] {_NAME} · Form {form}"
+    assert result.url.endswith("/doc-1.htm")
+
+
+@pytest.mark.parametrize(
+    ("wording", "form"),
+    [
+        ("annual report 2026 net sales", "10-K"),
+        ("annual report 2026", "20-F"),
+        ("fiscal 2026 full year results net income", "40-F"),
+        ("Q3 2026 coatings segment revenue in northern markets", "10-Q"),
+        ("financial results for the third quarter fiscal 2026 regional breakdown", "10-Q"),
+        ("results for Q3 2026 regional breakdown", "10-Q"),
+        ("Q3 2026 operating cash flow for the distribution division", "10-Q"),
+        ("annual report regional distribution results fiscal 2026", "10-K"),
+        ("Q3 2026 experimental division operating results", "10-Q"),
+    ],
+)
+async def test_inferred_report_accepts_a_financial_subject(wording: str, form: str) -> None:
+    end = "2026-09-30" if form == "10-Q" else "2026-12-31"
+    result = await _first(wording, [("10-K", "2025-12-31"), (form, end)])
+    assert result.title == f"[Primary source] {_NAME} · Form {form}"
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Q3 2026",
+        "Q3 2026 product launch date",
+        "Q3 2026 clinical trial results",
+        "Q3 2026 earnings call date",
+        "Q3 2026 revenue forecast",
+        "Q3 2026 expected revenue",
+        "Q3 2026 analyst consensus EPS prediction",
+        "Q3 2026 earnings announcement date",
+        "Q3 2026 sales manager job openings",
+        "Q3 2026 revenue compared to Other Issuer",
+        "Q3 2026 Other Issuer's earnings",
+        "annual report for Other Issuer fiscal 2026 net sales",
+        "annual report 2026 versus Other Issuer annual report",
+        "fiscal 2026 Other Issuer's 10-K net sales",
+        "10-K fiscal 2026 versus Other Issuer S-1",
+        "10-K fiscal 2026 versus Other Issuer DEF 14A",
+        "10-K fiscal 2026 vs Other Issuer Schedule 13G",
+        "10-K accounting policy change effective January 1, 2026",
+        "10-K 2026 quarter ended March 31, 2026",
+        "10-Q Q3 2026 quarter ended September 30, 2026 quarter ended June 30, 2026",
+        "10-K/A 2026 accounting policies",
+    ],
+)
+def test_conflicting_filing_or_no_reported_results_skips_lookup(wording: str) -> None:
+    assert filing_query(f"{_NAME} {wording}") is None
+
+
+async def test_annual_report_requires_one_original_annual_form() -> None:
+    rows = [("20-F", "2026-12-31"), ("40-F", "2026-12-31"), ("8-K", "2026-12-31")]
+    assert await _first("annual report 2026 net sales", rows) == _WEB
+
+
+@pytest.mark.parametrize("owner", ["Other Issuer", "TSTY"])
+async def test_another_filer_directly_before_the_form_keeps_web(owner: str) -> None:
+    assert await _first(f"FY2026 {owner} 10-K", [("10-K", "2026-12-31")]) == _WEB
+
+
+@pytest.mark.parametrize("metric", ["Other Issuer revenue", "income for Other Issuer"])
+async def test_inferred_figure_names_another_filer(metric: str) -> None:
+    rows = [("10-K", "2025-12-31"), ("10-Q", "2026-09-30")]
+    assert await _first(f"Q3 2026 {metric}", rows) == _WEB

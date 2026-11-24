@@ -8,12 +8,24 @@ from urllib.parse import urlencode
 
 ANNUAL_FORMS = ("10-K", "20-F", "40-F")
 _YEAR = r"(?:(?:fiscal(?: year)?\s+|fy\s*))?(?:19|20)\d{2}"
-_FORM = re.compile(r"\b(?:form\s+)?(10-k|20-f|40-f|10-q)\b", re.I)
-_RESULTS = re.compile(r"\b(?:(?:announces?|reports?)\s+)?(?:financial|earnings) results\b", re.I)
+# Count other SEC forms and amendments as references too. A second reference can
+# belong to a different issuer even when both references use the same year.
+_FORM = re.compile(
+    r"\b(?:form\s+(?=[a-z0-9-]*\d)[a-z0-9-]+|10-[kq]t?|[24]0-f|[68]-k|"
+    r"[sf]-(?:[13468](?:asr)?|11)|13f-hr|(?:defa?|pre)\s*14[ac]|"
+    r"schedule\s+(?:13[dg]|14[a-c]|to))(?:/a)?\b",
+    re.I,
+)
+_ANNUAL_REPORT = re.compile(r"\bannual report\b")
 _QUARTER = r"(?:q[1-4]|(?:first|second|third|fourth) quarter)"
 _ORDINAL = ("first", "second", "third", "fourth")
 _FULL = r"(?:full[- ]year|fiscal year)"
 _COMBINED = rf"(?:q4|fourth quarter) and (?:the )?{_FULL}"
+_RESULTS = re.compile(
+    rf"\b(?:(?:announces?|reports?)\s+)?(?:(?:financial|earnings) results\b|"
+    rf"results(?=\s+(?:for\s+)?(?:the\s+)?(?:{_QUARTER}|{_FULL}|{_YEAR})\b))",
+    re.I,
+)
 # The year has to belong to a period phrase. A later year in a target or comparison
 # cannot turn an otherwise undated filing request into a dated one.
 _PERIOD = re.compile(
@@ -28,34 +40,35 @@ _END = re.compile(
     re.I,
 )
 _START = re.compile(
-    rf"\b(?:{_FORM.pattern}|{_RESULTS.pattern}|{_QUARTER}|{_FULL}|{_YEAR}|"
+    rf"\b(?:{_FORM.pattern}|{_RESULTS.pattern}|{_ANNUAL_REPORT.pattern}|{_QUARTER}|{_FULL}|{_YEAR}|"
     r"(?:quarter|(?:fiscal )?year) ended)\b",
     re.I,
 )
 _MONTHS = {
     name.lower(): i for names in (month_name, month_abbr) for i, name in enumerate(names) if i
 }
-
-# Only statement vocabulary and quoted numbers can qualify a matched period. Unknown
-# words may identify another issuer, a forecast or another document altogether.
-_SUBJECT_WORDS = frozenset(
-    """
-    activities adjusted administrative amortization and assets attributable average balance
-    basic benefits billion bookings book business buybacks by capital cash center changes
-    compensation comprehensive consolidated continuing cost costs current data debt deferred
-    diluted discontinued dividend dividends dollar dollars domestic earnings ebit ebitda
-    effective eps equities equity equivalent equivalents exchange expenditures expense expenses
-    factors fees filed filing financial financing flow flows for foreign free from funds gaap
-    general goods gross growth in income increase international inventories investing
-    investments liabilities loss losses margin market marketing million net non notes of on
-    operating operations outstanding paid per percent percentage pretax price principal proceeds
-    product products profit profitability property purchase purchases receivable redeemed report
-    reported research results retained return revenue revenues risk risks sales segment segments
-    selling service services share shares sheet sold statement statements stock stockholders
-    subscription tax taxes thousand total turnover weighted working
-""".split()  # noqa: SIM905 - compact financial vocabulary
+_CALENDAR_DATE = re.compile(
+    rf"\b(?:{'|'.join(_MONTHS)})\.?\s+(?:\d{{1,2}},?\s+)?(?:19|20)\d{{2}}\b"
 )
-_SUBJECT_PART = re.compile(r"""[\s"',().$%?\-]+|\d+(?:[,.]\d+)*|[a-z]+""", re.I)
+
+# These are positive signals for an inferred filing. Product and segment names
+# alongside a reported figure are unrestricted.
+_FIGURE = re.compile(
+    r"\b(?:(?:net|gross|total|operating)\s+)?(?:earnings|eps|ebitda?|revenues?|sales|income|"
+    r"margins?|cash flows?|profits?|loss(?:es)?|expenses?|assets|liabilities|dividends?|"
+    r"capital expenditures?|balance sheets?|financial statements?|(?:operating|segment) results)\b"
+)
+_FORWARD = re.compile(
+    r"\b(?:targets?|forecast(?:s|ed)?|guidance|outlook|projected|estimat(?:es?|ed)|"
+    r"expected|predictions?|predicted|analyst consensus)\b"
+)
+_OTHER_INTENT = re.compile(
+    r"\b(?:earnings (?:calls?|calendar|date|(?:announcement|report|release) (?:date|schedule))|"
+    r"job (?:openings?|postings?))\b"
+)
+_COMPARISON = re.compile(r"\b(?:vs\.?|versus|compared (?:with|to))\s+(?![\s\"'$]*[0-9])")
+_POSSESSIVE = re.compile(r"\w['\u2019]s\b")
+_AMOUNT = re.compile(r"\$\s*[\d,.]+|\b[\d,.]+\s*(?:billion|million|thousand|dollars|percent|%)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,19 +80,53 @@ class FilingQuery:
     end_month: int | None
     end_day: int | None
     fiscal_label: bool
+    possible_owners: tuple[str, ...]
 
 
-def _subject(tail: str, year: int, *, annual: bool) -> bool:
-    # A dollar comparison describes an amount. A comparison to another name is ambiguous.
-    tail = re.sub(r'\bcompared (?:to|with)\s+(?=["\s]*\d)', " ", tail)
-    tail = re.sub(rf"\b(?:fy\s*)?{year}\b", " ", tail)
-    if annual:
-        tail = re.sub(rf"\b(?:{_FULL}|annual)\b", " ", tail)
-    else:
-        tail = re.sub(r"\bquarterly\b", " ", tail)
-    tail = re.sub(r"\b(?:year[- ]over[- ]year|item \d{1,2}[a-z]?)\b", " ", tail)
-    parts = _SUBJECT_PART.findall(tail)
-    return "".join(parts) == tail and all(not p.isalpha() or p in _SUBJECT_WORDS for p in parts)
+def _form_prefix(body: str, form: re.Match[str]) -> str:
+    # An intervening subject is free text. If it ends in a filer's name or
+    # ticker, the SEC directory can distinguish that owner from the leading one.
+    prefix = body[: form.start()]
+    for marker in (_END, _PERIOD, _RESULTS, _ANNUAL_REPORT):
+        prefix = marker.sub(" ", prefix)
+    return prefix.strip(" ,()")
+
+
+def _figure_owners(tail: str) -> tuple[str, ...]:
+    # A figure may belong to the name before it ("peer net income") or after
+    # it ("income for peer"). Compare those phrases with the issuer directory.
+    tail = _ANNUAL_REPORT.sub(" ", _RESULTS.sub(" ", tail))
+    *before, last = _FIGURE.split(tail)
+    phrases = [part.strip() for part in before if part.strip()]
+    if before and (after := re.match(r"\s+(?:of|for)\s+(.+)", last)):
+        phrases.append(after[1].strip(" .,!?"))
+    return tuple(phrases)
+
+
+def _financial_request(body: str, period: re.Match[str] | None, words: str) -> bool:
+    if (
+        _FORWARD.search(body)
+        or _OTHER_INTENT.search(body)
+        or _COMPARISON.search(body)
+        or _POSSESSIVE.search(body)
+    ):
+        return False
+    # "Results for the third quarter" has a period as its object. "Results for
+    # its customer ..." switches the subject, even if a quarter appears later.
+    heading = _RESULTS.match(body) or _ANNUAL_REPORT.match(body)
+    if heading and (subject := re.match(r"\s+(?:for|of) (?:the )?", body[heading.end() :])):
+        after = body[heading.end() + subject.end() :]
+        if not (_PERIOD.match(after) or _END.match(after)):
+            return False
+    # Bare "results" means financial results when it describes the period itself.
+    # "Q3 2026 clinical trial results" describes the trial instead.
+    period_results = period and re.match(rf"\s+(?:{_FULL}\s+)?results\b", words[period.end() :])
+    return bool(
+        _FIGURE.search(body)
+        or _RESULTS.search(body)
+        or _ANNUAL_REPORT.search(body)
+        or period_results
+    )
 
 
 def _ended(match: re.Match[str]) -> tuple[int, int | None] | None:
@@ -101,55 +148,71 @@ def _quarter(period: re.Match[str] | None) -> int | None:
     return None
 
 
-def _report(issuer_url: str, body: str, year: int) -> FilingQuery | None:
-    forms = _FORM.findall(body)
-    if len(forms) > 1:
-        return None
-    form = forms[0].upper() if forms else None
-    results = _RESULTS.search(body)
-    body = _RESULTS.sub(" ", _FORM.sub(" ", body)).strip()
-    ending = _END.search(body)
-    bound = _ended(ending) if ending else None
-
-    # Remove the end-date qualifier before looking for a fiscal label: its calendar
-    # year is part of the date and cannot supply an independent fiscal-year label.
-    rest = _END.sub(" ", body, count=1)
-    # A four-digit amount can look exactly like a report year in a quoted metric.
-    words = re.sub(
-        r"[$]\s*[\d,.]+|\b[\d,.]+\s*(?:billion|million|thousand|dollars|percent|%)", " 0 ", rest
-    )
-    period = _PERIOD.search(words)
-    if (not period and not ending) or (ending and bound is None):
-        return None
-    quarter = _quarter(period)
-    full = period and (period["full"] or period["combined"])
+def _forms_for_period(
+    form: str | None,
+    quarter: int | None,
+    period: re.Match[str] | None,
+    ending: re.Match[str] | None,
+    tail: str,
+) -> tuple[str, ...]:
     dated_quarter = ending is not None and ending["period"] == "quarter"
-    quarterly = quarter is not None or dated_quarter
-    allowed: tuple[str, ...]
-    if quarterly:
+    full = bool(
+        (period and (period["full"] or period["combined"]))
+        or re.search(rf"\b(?:{_FULL}|annual (?:report|results))\b", tail)
+    )
+    if quarter or dated_quarter:
         if (
             form not in {None, "10-Q"}
             or quarter == 4
             or full
-            # A literal end date alone cannot vouch for a separate fiscal year label.
             or (dated_quarter and period and not quarter and period[0].startswith(("fy", "fiscal")))
             or (ending and (not dated_quarter or not ending["day"]))
         ):
-            return None
-        allowed = ("10-Q",)
-    elif form is not None and form in ANNUAL_FORMS:
-        allowed = (form,)
-    elif form is None and results and (ending or full):
-        allowed = ANNUAL_FORMS
-    else:
+            return ()
+        return ("10-Q",)
+    if form == "10-Q" or re.search(r"\bquarterly (?:report|results)\b", tail):
+        return ()
+    if form:
+        return (form,)
+    return ANNUAL_FORMS if ending or full else ()
+
+
+def _report(issuer_url: str, body: str, year: int) -> FilingQuery | None:
+    forms = list(_FORM.finditer(body))
+    form = forms[0][0].removeprefix("form ").upper() if forms else None
+    prefix = _form_prefix(body, forms[0]) if forms else ""
+    if forms and (
+        len(forms) > 1
+        or form not in (*ANNUAL_FORMS, "10-Q")
+        or _COMPARISON.search(prefix)
+        or _POSSESSIVE.search(prefix)
+    ):
+        return None
+    body = _FORM.sub(" ", body).strip()
+    ending = _END.search(body)
+    bound = _ended(ending) if ending else None
+    # Calendar dates and four-digit amounts cannot establish an independent FY.
+    words = _CALENDAR_DATE.sub(" ", _AMOUNT.sub(" ", _END.sub(" ", body, count=1)))
+    period = _PERIOD.search(words)
+    if (not period and not ending) or (ending and bound is None):
         return None
     tail = _PERIOD.sub(" ", words, count=1)
-    tail = re.sub(r"^\s*for the\s+", " ", tail)
-    if not _subject(tail, year, annual=not quarterly):
+    if re.search(rf"\b(?:{_QUARTER}|(?:year|quarter) ended)\b", tail):
+        return None
+    if (period and _FORWARD.search(words[: period.start()])) or (
+        not form and not _financial_request(body, period, words)
+    ):
+        return None
+    quarter = _quarter(period)
+    allowed = _forms_for_period(form, quarter, period, ending, tail)
+    if not allowed:
         return None
     month, day = bound or (None, None)
-    fiscal_label = bool(re.search(r"\b(?:fy\s*|fiscal(?: year)?\s+|full[- ]year\s+)\d{4}\b", rest))
-    return FilingQuery(issuer_url, allowed, year, quarter, month, day, fiscal_label)
+    fiscal_label = bool(re.search(r"\b(?:fy\s*|fiscal(?: year)?\s+|full[- ]year\s+)\d{4}\b", words))
+    owners: tuple[str, ...] = (prefix,) if prefix else ()
+    if not form:
+        owners = _figure_owners(tail)
+    return FilingQuery(issuer_url, allowed, year, quarter, month, day, fiscal_label, owners)
 
 
 def filing_query(query: str) -> FilingQuery | None:

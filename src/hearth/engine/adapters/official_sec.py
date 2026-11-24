@@ -131,11 +131,21 @@ def _calendar_year(forms: list[str], periods: list[str], year: int) -> bool:
     return anchored
 
 
-def filing_matches(query: FilingQuery, issuer: Record, body: bytes) -> FilingMatches | None:
+def filing_matches(
+    query: FilingQuery, issuer: Record, body: bytes, directory: bytes | None
+) -> FilingMatches | None:
     data = obj(body)
     cik = str(data["cik"]).zfill(10)
     name = data["name"]
-    if cik != issuer.key or not isinstance(name, str) or not name.strip():
+    if (
+        cik != issuer.key
+        or not isinstance(name, str)
+        or not name.strip()
+        or (
+            query.possible_owners
+            and (directory is None or _other_owner(query.possible_owners, cik, directory))
+        )
+    ):
         return None
     fiscal_end = data.get("fiscalYearEnd") or ""
     ends = _quarter_ends(query, fiscal_end)
@@ -165,20 +175,33 @@ def filing_matches(query: FilingQuery, issuer: Record, body: bytes) -> FilingMat
     return FilingMatches(cik, name, rows, labels)
 
 
+def _issuer_name(value: str) -> str:
+    return re.sub(
+        r"(?:,?\s+(?:incorporated|inc|corp(?:oration)?|ltd)\.?)$", "", value.strip().casefold()
+    )
+
+
+def _other_owner(phrases: tuple[str, ...], cik: str, directory: bytes) -> bool:
+    """Look for another filer's exact name or ticker at the end of an owner phrase."""
+    candidates: set[str] = set()
+    for phrase in phrases:
+        words = _issuer_name(phrase).split()
+        candidates.update(" ".join(words[i:]) for i in range(len(words)))
+    return any(
+        str(row["cik_str"]).zfill(10) != cik
+        and (row["ticker"].casefold() in candidates or _issuer_name(row["title"]) in candidates)
+        for row in obj(directory).values()
+    )
+
+
 def issuer(record: Record, body: bytes) -> Record:
     """Resolve exactly one CIK from the SEC's public issuer directory."""
-
-    def name(value: str) -> str:
-        return re.sub(
-            r"(?:,?\s+(?:incorporated|inc|corp(?:oration)?|ltd)\.?)$", "", value.strip().casefold()
-        )
-
     matches = {
         str(row["cik_str"]).zfill(10)
         for row in obj(body).values()
         if (
             row["ticker"].casefold() == record.key.casefold()
-            or name(row["title"]) == name(record.key)
+            or _issuer_name(row["title"]) == _issuer_name(record.key)
         )
     }
     if len(matches) != 1:

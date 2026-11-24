@@ -3456,17 +3456,26 @@ by its session and runs in a separate process so it survives the runner being ki
 ### Primary records in search
 
 Search and evidence can list an SEC filing document first. The query must lead with an
-exact issuer name or ticker and identify one period. A year repeated in quoted figures
-or an end date still counts once. Different years, forecasts, comparisons to another
-issuer, mixed forms and unrecognized subject wording leave the order to the engines.
+exact issuer name or ticker and identify one reporting period. A repeated year counts
+once. Different years, conflicting periods or a second form reference leave the order to
+the engines. An explicit 10-K, 20-F, 40-F or 10-Q allows free text about products,
+segments, regions, customers or any other subject once the issuer, form and period are
+identified. When a subject comes before a trailing form, the SEC directory already read
+for the lookup can identify a second filer named directly before that form.
 
-An explicit annual form (10-K, 20-F or 40-F) selects that original form by report year. A
-bare year also needs fiscal-label confirmation when the issuer uses a non-calendar year. If
-the fiscal year-end is missing, the explicit annual lookup retains its original report-year
-rule and skips January through March closes. Full-year financial results, including a
-combined fourth-quarter and full-year announcement, can select whichever annual form the
-issuer filed. A standalone fourth quarter has no ordinary 10-Q. A quarter-ended date must
-match the 10-Q's report date exactly. Both month and day count when the query supplies them.
+Without a form, a quarter or full year needs a financial subject. A reported figure such
+as revenue, margin or cash flow qualifies even with unfamiliar segment names. Financial
+results or results attached directly to the period also qualify. A bare quarter, product
+launch date, earnings-call schedule, forecast, comparison to a peer or figure attributed
+to another filer leaves the engine results first. “Annual report” itself requests a
+statement. It and full-year results can select any of the three annual forms if exactly
+one filing matches. This includes “fiscal 2026 full year results” and combined
+fourth-quarter and full-year announcements.
+
+A bare year needs fiscal-label confirmation when the issuer uses a non-calendar year.
+If the fiscal year-end is missing, the explicit annual lookup retains its original
+report-year rule and skips January through March closes. A standalone fourth quarter
+has no ordinary 10-Q. A quarter-ended date must match the 10-Q's report date exactly.
 
 For a numbered fiscal quarter, count back from the issuer's fiscal year-end month and
 day. Allow seven days around the nominal close for 52/53-week calendars. A December 31

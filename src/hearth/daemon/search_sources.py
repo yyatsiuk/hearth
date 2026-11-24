@@ -127,7 +127,10 @@ class SearchSources:
         issuer = target(raw.url)
         if issuer is None or issuer.kind != "sec":
             return None
-        matches = await asyncio.to_thread(official_sec.filing_matches, query, issuer, raw.body)
+        directory = ctx.resources[0].body if len(ctx.resources) == 2 else None
+        matches = await asyncio.to_thread(
+            official_sec.filing_matches, query, issuer, raw.body, directory
+        )
         if matches is None:
             return None
         if matches.labels is None:
