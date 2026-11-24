@@ -2853,7 +2853,8 @@ link labels without their destinations unless the question asks for links, then 
 whole rows in source order.
 
 When the structured selection has no confident match or no answer row fits, the client
-uses passage ranking. A focused table also yields to ranking when another passage covers
+uses passage ranking. A focused answer (a table row, or lines read as a labelled record)
+also yields to ranking when another passage covers
 more of the question, or when the missing terms found across passages outnumber the
 terms in the extract. A sentence that merely points back to the table supplies no
 competing evidence. A competing table too large for the budget can contribute individual
