@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable, Iterator
+from itertools import takewhile
 
 from hearth.engine.content import ContentNode
 
@@ -107,7 +108,7 @@ def _number(value: str) -> bool:
 
 
 def _header_depth(node: ContentNode, rows: list[ContentNode], cells: list[list[str]]) -> int:
-    """How many leading rows are the header: more than one only in a ruled LaTeXML table.
+    """How many leading rows are the header of a grid or a ruled LaTeXML table.
 
     LaTeXML marks a booktabs rule on the cells below it, so the rows above the first row
     ruled across its whole width are the header (arXiv 2405.07920 Table 1: a group row over
@@ -115,6 +116,15 @@ def _header_depth(node: ContentNode, rows: list[ContentNode], cells: list[list[s
     header in arXiv 2508.07050 Table 4. Rows are joined only when they read as one header:
     some cell is blank or spans columns, and none below the first row is a number.
     """
+    if node.attrs.get("role") in {"grid", "treegrid", "table"}:
+        labeled = takewhile(
+            lambda row: (
+                row.children
+                and all(cell.attrs.get("role") == "columnheader" for cell in row.children)
+            ),
+            rows[:_MAX_HEADER_ROWS],
+        )
+        return max(1, sum(1 for _ in labeled))
     if "ltx_tabular" not in node.attrs.get("class", "").split():
         return 1
     first = next((y for y in range(1, len(rows)) if _ruled(rows[y])), 1)

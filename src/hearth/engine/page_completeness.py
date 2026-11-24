@@ -124,6 +124,7 @@ PENDING_MAIN = r"""(root, shown, ownLength) => {
     const ignored = __IGNORE__;
     const candidates = root.querySelectorAll(
         'p,[role="status"],[aria-live],[class*="skeleton" i],[class*="shimmer" i],'
+        + 'table[aria-rowcount],[role="grid"][aria-rowcount],[role="table"][aria-rowcount],'
         + '[itemprop],time,[data-module-type*="price" i],'
         + '[data-test*="price" i],[data-testid*="price" i],[id*="price" i]'
     );
@@ -143,6 +144,10 @@ PENDING_MAIN = r"""(root, shown, ownLength) => {
             return false;
         const text = (element.innerText || '').replace(/\s+/g, ' ').trim();
         if (text.length <= 130 && progress.test(text)) return true;
+        const declaredRows = Number(element.getAttribute('aria-rowcount'));
+        if (!empty && declaredRows > 1
+            && ![...element.querySelectorAll('td,[role="cell"],[role="gridcell"]')]
+                .some(cell => shown(cell) && /[\p{L}\p{N}]/u.test(cell.innerText))) return true;
         if (short && new RegExp(__SKELETON__, 'i').test(element.getAttribute('class') || ''))
             return true;
         if (text || element.hasAttribute('content') || element.hasAttribute('datetime'))
