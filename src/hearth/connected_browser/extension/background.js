@@ -289,6 +289,10 @@ async function receive(source, message) {
     let result;
     try {
       result = await current.run();
+      // Older daemons validate a closed list of reasons. They omit this read capability.
+      if (result.reason === 'frame_isolation_failed' && message.frame_errors !== true) {
+        result = {...result, reason: 'capture_failed'};
+      }
     } catch {
       // Keep the journal and refuse more tabs if closure failed. Startup retries cleanup.
       cleanupFailed = true;

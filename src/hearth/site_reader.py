@@ -15,6 +15,7 @@ import httpx
 
 from hearth.daemon.http import BODY_RULES, BodyRules, BoundedTransport
 from hearth.egress.transport import RoutedTransport, check_response_peer
+from hearth.host_pause import HostCooldown
 from hearth.policy import PolicyGate, normalize_url
 from hearth.ports import DispatchLease, Gatekeeper
 from hearth.request_budget import dispatch_trace, network_slot
@@ -57,6 +58,7 @@ class Fetch:
     location: str | None = None
     retry_after: str | None = None
     sitemap: SitemapRead | None = None
+    pause: str | None = None
 
 
 class SiteReader:
@@ -107,7 +109,9 @@ class SiteReader:
             return result.sitemap
         if result.status in (404, 410):
             return None
-        reason = f"HTTP {result.status}" if result.status else "no answer (refused or failed)"
+        reason = result.pause or (
+            f"HTTP {result.status}" if result.status else "no answer (refused or failed)"
+        )
         logger.warning(
             {"operation": "diagnostic", "event": "sitemap_unavailable", "reason": reason}
         )
@@ -135,6 +139,8 @@ class SiteReader:
             )
             try:
                 result = await self._admitted(current, consume, rules, seconds)
+            except HostCooldown as pause:
+                return Fetch(0, pause=f"{pause.block.evidence} {pause.block.suggestion}")
             finally:
                 discovery_file.reset(token)
             if result.status not in (301, 302, 303, 307, 308):
@@ -154,7 +160,8 @@ class SiteReader:
     async def _admitted(
         self, url: str, consume: Consume, rules: BodyRules, seconds: float
     ) -> Fetch:
-        async with network_slot(self.gate, url) as lease:
+        deadline = asyncio.get_running_loop().time() + seconds
+        async with network_slot(self.gate, url, deadline=deadline) as lease:
             if not lease.admission.allowed:
                 logger.warning(
                     {

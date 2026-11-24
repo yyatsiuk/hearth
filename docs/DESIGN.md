@@ -692,7 +692,18 @@ heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 
 fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
-within the file cache lifetime. The focused result belongs to its caller.
+within the file cache lifetime. The retained file contains the original bytes. Each
+workbook lookup reopens the ZIP and decodes worksheet XML in its own worker.
+
+Batch reads use the same query for every table. One scan can match several rows and columns.
+A batch output directory requests whole files, like a single-page save. Evidence uses its
+question for supplied and discovered tables. Once the read deadline is known, it starts
+the scans and quotes the row count, including a partial count at the time limit, with the source rows.
+A question without a matching selector gets a source-specific hint. A top search result
+uses the search query for its table lookup after the final result order is known.
+Deep ranking skips whole-file reads of those tables. Table projections stay out of the
+whole-page and search-listing caches. At most two table lookups can download and scan
+at once per daemon. Waiting counts toward the enclosing batch or evidence deadline.
 
 ### Optional HTTP reading
 
@@ -1037,8 +1048,10 @@ before a read can use that access. Per-site journals survive mode changes. A dom
 registry, operator exceptions, machine policy and any literal path limits govern each
 document navigation and capture. A public login wall or subscription preview can trigger one
 read of the requested page before public recovery. So can a visitor check a person can pass
-and a plain HTTP 403, with the read held to the origin; a rate limit never does. An HTTP/2
-stream the site ended and a page returned as a loading shell are sent the same way (the
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. In
+any-site mode a bare HTTP 503 and a vendor's check served with status 429 count too: a
+response that asks to wait carries rate headers and is classified as a rate limit first.
+An HTTP/2 stream the site ended and a page returned as a loading shell are sent the same way (the
 router offers a network failure of the ladder to the same hook before raising it). The signed-in result stays out of the
 cache. A single SQLite transaction reserves each automatic attempt under the origin and
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
@@ -1109,8 +1122,15 @@ the settled snapshot using its ordinary detector. On a recognized visitor check,
 tab watches for a page-initiated main-frame navigation until the read's capture deadline.
 Each new document is admitted and settled normally. The extension confirms tab closure
 before the daemon releases the last reviewed result. Older workers still send their
-single capture after closure. A forced capture,
-outstanding recognized data, and omitted frames produce warnings. HTTP 429 or Retry-After stops
+single capture after closure. The extension selects the unique document with the
+admitted main frame's ID. It sends the shared decoder's columns for that document with
+a new string table containing only referenced main-document strings. Inline content on
+frame-owner elements is excluded before serialization. Child documents, including ones
+that acquired their parent's URL, produce `connected_browser_frames_omitted`.
+A missing or ambiguous main frame produces `frame_isolation_failed` when the read
+command advertises support for that reason, and `capture_failed` with an older
+daemon. Top-level MIME and attachment refusals retain `unsupported_document`.
+A forced capture and outstanding recognized data also produce warnings. HTTP 429 or Retry-After stops
 document redirects. No click, form fill or arbitrary
 CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
 read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`
@@ -2433,9 +2453,9 @@ the product document already served to the ordinary reader.
 | Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
 
 Official readers take over the main view of a matching record. A missing API record,
-including HTTP 404/410, leaves the ordinary page eligible. Full-page reads, screenshots,
-specialized views and unrecognized filters keep their ordinary behavior. A 429 starts
-the shared endpoint cooldown. If the original page is on that same host, the reader
+including HTTP 404/410, leaves the ordinary page eligible. The Federal Register also uses
+its adapter for full-page reads. Screenshots, specialized views and unrecognized filters
+keep their ordinary behavior. A 429 starts the shared endpoint cooldown. If the original page is on that same host, the reader
 returns the refusal immediately. An anonymous SEC, NWS or Open Library authorization refusal identifies
 the optional file setting `[official_sources] contact`. Forecasts are cached for at most
 five minutes and active alerts for at most thirty seconds.
@@ -2444,6 +2464,23 @@ For periodic SEC filings, search reads the issuer directory and the issuer's rec
 submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
 label when the calendar alone leaves it uncertain (section 10, Primary records in search).
 All three reads use the same identified SEC adapter and host pacing.
+
+**Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
+references wherever the API supplies them. Its `body_html_url` points to the document's
+HTML fragment. The fragment provides standard headings, paragraphs and table cells, with
+numbered and linked footnotes. The source XML uses Federal Register-specific tags for
+headings, table grids and note references. The HTML can use hearth's Markdown emitter
+directly after removing presentation controls and joining codified section numbers to
+their titles. The record retains the official published PDF link.
+
+The second request uses the same publisher host, document number and publication date
+with the same admission, pacing, deadline and user agent as the first. The reader keeps a
+successful body with the record and caches the combined Markdown. A record with no body
+says that the full text was unavailable and remains eligible for a later read. An inline
+read with no query gives the text length and the first headings. An identifier lookup can
+answer from the record, and other queries select passages from the document with the record's
+citation in front. Section numbers and offsets address the combined Markdown, and
+`save_to` writes it in full.
 
 Without Reddit credentials the adapter does not run and Reddit pages come back `blocked`
 with a suggestion that names the config keys. Measured on 2026-11-14: the rendered page
@@ -2674,6 +2711,26 @@ note = "Use the dedicated tool for this site."
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
+- A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
+  reaches or exceeds the time left to contact that host, hearth immediately returns
+  `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
+  another source or come back after the reset. It sends no request and stores no new
+  page-cache entry for that refusal. An adapter can still read from a different host.
+  Shorter pauses wait at host admission. A new
+  Retry-After also wakes requests already waiting there so they can check their deadlines.
+  Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
+  took at least 90% of a timed-out read and site work at most 10%, the next step is to
+  use another source or wait for the host queue to clear.
+- Single page reads use the page deadline. Evidence uses the call's remaining wall time.
+  Batch pages can wait until the batch's wall-clock deadline because their page budgets
+  exclude queue time. A crawl has no such batch deadline, so each page uses its own
+  remaining fetch budget to decide whether to wait. Discovery files use their own read
+  limits. A crawl that cannot read robots.txt ends before fetching pages. A map can
+  still return links from its start page when discovery is paused.
+- Existing cache and admission rules apply. An eligible document or retained table file
+  can answer during a pause. Fresh reads, screenshots and explicit connected-browser
+  reads follow their usual cache rules. Crawl consults robots.txt before the page cache,
+  and discovery files have no document-cache lookup.
 - A request marked urgent (an `evidence` call's plain request beside a render; section 10,
   Evidence for a question) starts before requests queued for the same host that are not.
   Concurrency and spacing still apply to it; it only goes first in the queue.
@@ -2720,9 +2777,9 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or an output index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
@@ -2851,7 +2908,8 @@ link labels without their destinations unless the question asks for links, then 
 whole rows in source order.
 
 When the structured selection has no confident match or no answer row fits, the client
-uses passage ranking. A focused table also yields to ranking when another passage covers
+uses passage ranking. A focused answer (a table row, or lines read as a labelled record)
+also yields to ranking when another passage covers
 more of the question, or when the missing terms found across passages outnumber the
 terms in the extract. A sentence that merely points back to the table supplies no
 competing evidence. A competing table too large for the budget can contribute individual
@@ -3544,7 +3602,9 @@ one, and has the daemon read the first `pages` of the rest with one deadline, in
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt says `timeout` for a read that
 ran out of time and `not waited for` for an unfinished read dropped once enough pages
-were in hand. Only timeouts show phase timings. Only successful reads supply page text. With
+were in hand. When a host's pause prevented a read, the receipt names that host and its
+UTC reset time. The hint points to another source or a read after the reset.
+Only timeouts show phase timings. Only successful reads supply page text. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
 every source speaks through its passages. Every listing can supply an engine snippet,
@@ -3702,7 +3762,8 @@ adapter's cap (fixed before the second run). The tool descriptions were not chan
 A page with a selected passage speaks through that passage. A relevant listing can supply
 a snippet when the page contributes no passage, including when it was unread. Page history
 attributes repeated text to the source that displayed it. The receipt counts omitted
-sources and page words, groups unread pages by reason, and names `scrape` for a full read.
+sources and page words and groups unread pages by reason. The usual hint names `scrape`
+for a full read.
 
 Offline development measurements use the same captured inputs for each renderer. The
 SimpleQA scorer looks for gold words in a short window. The freshness scorer looks for

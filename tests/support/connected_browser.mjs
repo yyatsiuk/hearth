@@ -17,6 +17,48 @@ assert.equal(origin.hostname, '127.0.0.1');
 const id = 'lohdnmdblhefccmhplgieblkhpcegohe';
 const popupUrl = 'chrome-extension://' + id + '/popup.html';
 
+// Observe Chrome's input and the native port's output in the disposable worker.
+// Keep only counts, document kinds and whether the fixture marker was present.
+function observeFrameRead() {
+  const probe = globalThis.frameProbe = {children: [], captures: []};
+  const command = chrome.debugger.sendCommand.bind(chrome.debugger);
+  chrome.debugger.sendCommand = async (...args) => {
+    const reply = await command(...args);
+    if (args[1] === 'DOMSnapshot.captureSnapshot') {
+      const {strings, documents: [root, ...children]} = reply;
+      probe.children = children.map(child => {
+        const url = strings[child.documentURL];
+        if (url === strings[root.documentURL]) return 'parent URL';
+        if (url === 'chrome-error://chromewebdata/') return 'blocked';
+        if (url === 'about:blank' || url === 'about:srcdoc') return url;
+        return new URL(url).protocol;
+      });
+      // A same-URL child is indistinguishable by URL if the root is misidentified.
+      if (probe.dropRoot && children.length) reply.documents = children;
+    }
+    return reply;
+  };
+  const connect = chrome.runtime.connectNative.bind(chrome.runtime);
+  chrome.runtime.connectNative = (...args) => {
+    const port = connect(...args);
+    const listen = port.onMessage.addListener.bind(port.onMessage);
+    port.onMessage.addListener = listener => listen(message => {
+      if (probe.legacy && message.type === 'read') delete message.frame_errors;
+      listener(message);
+    });
+    const send = port.postMessage.bind(port);
+    port.postMessage = message => {
+      const capture = message.capture ?? message;
+      if (capture.snapshot) probe.captures.push({
+        documents: capture.snapshot.documents.length,
+        marker: /FRAME_PRIVATE_|chrome-error:\/\/chromewebdata\//.test(JSON.stringify(message)),
+      });
+      return send(message);
+    };
+    return port;
+  };
+}
+
 async function waitFor(check, label) {
   for (let n = 0; n < 200; n++) {
     const value = await check();
@@ -312,6 +354,20 @@ async function start({relaunch = false, withoutPopup = false} = {}) {
           return await worker.evaluate(`(async () => ({epoch: performance.timeOrigin, script: self.location.pathname,
             manifest: chrome.runtime.getManifest().version_name, idleAPI: typeof chrome.idle?.queryState,
             startup: await chrome.storage.session.get(['activated','startupAttempts'])}))()`);
+        } finally { worker.close(); }
+      }
+      case 'observeFrames':
+      case 'dropFrameRoot':
+      case 'frameReport': {
+        const info = (await targets()).find(t => t.type === 'service_worker' &&
+          t.url.startsWith('chrome-extension://' + id + '/'));
+        const worker = await cdp(info.webSocketDebuggerUrl);
+        try {
+          if (request.cmd === 'observeFrames') return await worker.evaluate(`(${observeFrameRead})()`);
+          if (request.cmd === 'dropFrameRoot') {
+            return await worker.evaluate(`Object.assign(frameProbe, {dropRoot:true, legacy:${request.legacy === true}}); true`);
+          }
+          return await worker.evaluate('({children:frameProbe.children, captures:frameProbe.captures.splice(0)})');
         } finally { worker.close(); }
       }
       case 'registration': {

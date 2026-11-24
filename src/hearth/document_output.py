@@ -5,10 +5,12 @@ import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
+from hearth.engine.adapters.official_view import RecordView, record_view
+from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
-from hearth.passages import selection
+from hearth.passages import Selection, selection
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
@@ -150,7 +152,7 @@ def cache_age(doc: Document) -> str:
 def _head(doc: Document, query: str | None = None) -> list[str]:
     lines = [f"Cached · {cache_age(doc)} old"] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
-    if doc.title:
+    if doc.title and record_view(doc) is None:
         lines.append(f"Title: {_bounded(_line(doc.title), 320)}")
     if doc.ok and (instead := doc.meta.get("read_instead")):
         lines.append(f"Read instead: {_line(instead)}")
@@ -208,9 +210,19 @@ def render_outline_document(doc: Document, section: str | None = None) -> str:
     if not doc.ok:
         return "\n".join(lines)
     try:
-        return "\n".join([*lines, "", render_outline(doc, sections(doc.markdown), section)])
+        outline = render_outline(doc, sections(doc.markdown), section)
     except ValueError as exc:
-        return "\n".join([*lines, _bounded(f"Section: {_line(str(exc))}")])
+        outline = _bounded(f"Section: {_line(str(exc))}")
+        if record_view(doc) is None:
+            return "\n".join([*lines, outline])
+    return "\n".join([*lines, "", *_record_content(outline, record_view(doc))])
+
+
+def _record_content(content: str, record: RecordView | None) -> list[str]:
+    if record is None:
+        return [content]
+    opening, closing = _delimiters("page content")
+    return [opening, content, closing]
 
 
 def render_document(
@@ -227,6 +239,7 @@ def render_document(
     if not doc.ok:
         return "\n".join(lines)
     saved_path = doc.saved_path
+    record = record_view(doc)
     names = None
     if section is not None:
         try:
@@ -240,8 +253,11 @@ def render_document(
                     if part.start <= s.start < part.end
                 }
         except ValueError as exc:
-            return "\n".join([*lines, _bounded(f"Section: {_line(str(exc))}")])
-        lines.append(_bounded(_line(where)))
+            message = _bounded(f"Section: {_line(str(exc))}")
+            return "\n".join([*lines, *_record_content(message, record)])
+        lines.append(
+            f"Section {part.number} of {len(outline)}" if record else _bounded(_line(where))
+        )
     if saved_path:
         # save_section wrote exactly this text, so its length is the size on disk.
         size = f"{len(doc.markdown):,} characters"
@@ -270,8 +286,19 @@ def render_document(
                 )
             )
     if query is not None and doc.meta.get("focused_read") != "true":
-        return "\n".join([*lines, *_passage_lines(doc, query, max_chars, seen, names)])
-    return "\n".join([*lines, *_sequential(doc.markdown, max_chars, offset or 0)])
+        return "\n".join(
+            [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]
+        )
+    if record and record.body and section is None and offset is None:
+        body_lines = ["", *_record_content(record.navigation(max_chars), record)]
+    else:
+        markdown = doc.markdown
+        if not offset and doc.meta.get("table_lookup") == "true" and len(markdown) > max_chars:
+            from hearth.engine.table_excerpt import excerpt  # noqa: PLC0415 - table output only
+
+            markdown = excerpt(markdown, max_chars)
+        body_lines = _sequential(markdown, max_chars, offset or 0)
+    return "\n".join([*lines, *body_lines])
 
 
 def _sequential(markdown: str, max_chars: int, offset: int) -> list[str]:
@@ -323,16 +350,18 @@ def _status_routes(doc: Document) -> str:
 
 
 def _failure(doc: Document) -> list[str]:
+    block = reported_pause(doc, datetime.now(UTC)) or doc.block
     status = f"Status: {doc.status.upper()}"
-    if doc.block:
-        status += f" ({_line(doc.block.kind)})"
+    if block:
+        status += f" ({_line(block.kind)})"
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
     if doc.cached:
         # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
-        status += f" (remembered, {age // 60} min old; fresh=true asks the site again)"
+        refresh = "" if doc.meta.get("host_pause_until") else "; fresh=true asks the site again"
+        status += f" (remembered, {age // 60} min old{refresh})"
     steps = {
         "blocked": (
             "This site requires a human-operated browser. Do not retry with this tool; "
@@ -344,13 +373,13 @@ def _failure(doc: Document) -> list[str]:
         "unsupported": "Read the saved file directly, when available.",
         "error": "Check the URL and the network connection.",
     }
-    evidence = doc.block.evidence if doc.block else doc.error
+    evidence = block.evidence if block else doc.error
     result = [status + _status_routes(doc)]
     if evidence:
         result.append(f"Evidence: {_line(evidence)}")
     if "browser_recovery_failed" in doc.diagnostics.warnings:
         result.append("Warnings: browser_recovery_failed")
-    result.append("Next step: " + _line(doc.block.suggestion if doc.block else steps[doc.status]))
+    result.append("Next step: " + _line(block.suggestion if block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")
     return result
@@ -390,10 +419,44 @@ def validate_offset(query: str | None, offset: int | None) -> None:
         )
 
 
+def _cited_selection(
+    markdown: str,
+    query: str,
+    limit: int,
+    citation: str,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection:
+    """Passages for the room a record's citation leaves."""
+    if not citation:
+        return selection(markdown, query, limit, names=names, seen=seen)
+    title, _, lines = citation.partition("\n\n")
+    # An excerpt under the document's own title carries that title as its first heading,
+    # and the reply prints it once. Charge it once, so the passages keep that room.
+    lean = selection(markdown, query, limit - len(lines) - 2, names=names, seen=seen)
+    if lines and title in lean.excerpt.text.split("\n\n"):
+        return lean
+    return selection(markdown, query, limit - len(citation) - 2, names=names, seen=seen)
+
+
 def _passage_lines(
-    doc: Document, query: str, limit: int, seen: History | None, names: dict[int, str] | None
+    doc: Document,
+    query: str,
+    limit: int,
+    seen: History | None,
+    names: dict[int, str] | None,
+    record: RecordView | None = None,
+    section: str | None = None,
 ) -> list[str]:
-    chosen = selection(doc.markdown, query, limit, names=names, seen=seen)
+    citation = record.reference if record else ""
+    if record and section is None and (identifier := record.identifier(query)):
+        body = citation + "\n\n" + identifier
+        if len(body) <= limit:
+            opening, closing = _delimiters("page content")
+            return ["", opening, body, closing]
+    if len(citation) + 2 >= limit:
+        citation = ""
+    chosen = _cited_selection(doc.markdown, query, limit, citation, names, seen)
     excerpt = chosen.excerpt
     if seen is not None:
         remember(seen, chosen.visible, _line(doc.url))
@@ -403,9 +466,15 @@ def _passage_lines(
         if any(w.startswith("Document truncated at character ") for w in doc.diagnostics.warnings)
         else ""
     )
+    body, shown = excerpt.text, excerpt.shown_words
+    if citation:
+        repeated = frozenset(citation.split("\n\n"))
+        paragraphs = body.split("\n\n")
+        shown += len(citation.split()) - sum(len(p.split()) for p in paragraphs if p in repeated)
+        body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {excerpt.shown_words:,} of {excerpt.total_words:,} words{scope}."
+        f"showing {shown:,} of {excerpt.total_words:,} words{scope}."
     ]
     if not excerpt.matched:
         lines.append(
@@ -416,12 +485,14 @@ def _passage_lines(
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
     opening, closing = _delimiters("page content")
-    lines.extend(("", opening, excerpt.text, closing))
+    lines.extend(("", opening, body, closing))
     if chosen.earlier:
         lines.append(_bounded("Repeated passages already shown in: " + ", ".join(chosen.earlier)))
     if excerpt.more:
         selectors = ", ".join("section=" + json.dumps(s, ensure_ascii=False) for s in excerpt.more)
-        lines.append(_bounded("More matching sections: " + selectors + "."))
+        lines.extend(
+            _record_content(_bounded("More matching sections: " + selectors + "."), record)
+        )
     omitted = [
         f"{count:,} {label}{'s' if count != 1 else ''} omitted."
         for count, label in (

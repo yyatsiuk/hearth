@@ -203,7 +203,8 @@ async def test_revoke_then_regrant_during_extraction_cannot_release_old_capture(
 async def test_cancelled_read_releases_a_pending_policy_slot() -> None:
     gate = PolicyGate(Settings())
     url = "https://example-forum.com/a"
-    gate.record_cooldown(url, "3600")
+    # The pause must fit the read budget so that cancellation has a pending slot.
+    gate.record_cooldown(url, "10")
     browser = ConnectedBrowser(gate)
     session = browser.connect(
         Hello(version=1, connected=True, origins=("https://example-forum.com",))

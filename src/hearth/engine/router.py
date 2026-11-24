@@ -33,6 +33,8 @@ from hearth.engine.adapters.capture import AdapterCapture
 from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
+from hearth.engine.adapters.official_register import stale_cached_read
+from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
@@ -60,14 +62,16 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
-from hearth.engine.table_read import fetch_table, needs_source, table_url
+from hearth.engine.table_read import fetch_table, needs_source, table_failure
 from hearth.engine.urls import clean_url
+from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import current_focus
-from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.read_timing import ReadTiming, timeout_step
+from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
     copy_host_scope,
@@ -131,6 +135,8 @@ class Engine:
         self.browser = ChromeManager(self.settings.browser, slots=slots)
         self.proxy_browser = ChromeManager(self.settings.browser, slots=slots, proxied=True)
         self.direct = DirectClient(self.gate)
+        # Each table worker may use 256 MiB. A batch can name a hundred files.
+        self._table_slots = asyncio.Semaphore(2)
         self._api_data = api_data.APIData(self.gate, self.passes)
         # One per daemon: an API that said it is out of quota is skipped for every page.
         self.endpoints = EndpointCooldown()
@@ -223,6 +229,9 @@ class Engine:
                     return await self._read_admitted(
                         normalized, options, budget, start, admission.retry_on_block, trace
                     )
+        except HostCooldown as pause:
+            trace = trace or RouteTrace(route, "")
+            return ScrapeResult(self._stamped(trace, pause.document(url), start))
         except Exception as exc:
             # All failures of reader machinery become values; CancelledError still propagates.
             # URLs and exception strings may contain private query parameters; log only the kind.
@@ -251,7 +260,7 @@ class Engine:
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
                 return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
-            error = self._error(url, message, elapsed_ms=elapsed_ms)
+            error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
             return ScrapeResult(trace.stamp(error))
 
     async def _read_admitted(
@@ -278,7 +287,11 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
-            and not await needs_source(cached, url, self.settings.cache, self.gate)
+            and not stale_cached_read(cached, options)
+            and (
+                SUMMARY_CHARS in cached.meta
+                or not await needs_source(cached, url, self.settings.cache, self.gate)
+            )
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
@@ -298,6 +311,14 @@ class Engine:
             reused = ScrapeResult(
                 mark_remote_shopping(cached.model_copy(update={"cached": True, "tier": tier}))
             )
+            if (
+                cached.block
+                and cached.block.kind == "rate_limited"
+                and isinstance(self.gate, PolicyGate)
+                and (pause := self.gate.cooldown_past(cached.final_url, budget.host_deadline))
+            ):
+                # Keep the original HTTP response and its age, with the current reset time.
+                return ScrapeResult(pause.describe(reused.document))
             # A remembered block keeps the site from being asked again; the person's own
             # browser (a site he listed) and a copy ask elsewhere.
             recovered = (
@@ -357,7 +378,7 @@ class Engine:
         try:
             with reader_phase("ordinary"):
                 result = await self._ladder(url, options, deadline, retry_on_block)
-        except (EgressUnavailable, asyncio.CancelledError):
+        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
             # A host that no longer resolves is a gone page; other failures stay errors.
@@ -605,7 +626,7 @@ class Engine:
         """Read the page itself; keep the endpoint's failure unless that read is ok."""
         try:
             result = await self._page_tiers(url, options, deadline, retry_on_block)
-        except (EgressUnavailable, asyncio.CancelledError):
+        except (HostCooldown, EgressUnavailable, asyncio.CancelledError):
             raise
         except Exception as exc:
             # The endpoint's reason (quota, outage) is the more accurate report than ours.
@@ -638,6 +659,7 @@ class Engine:
                 options,
                 request_deadline(deadline),
                 self.settings.cache,
+                slots=self._table_slots,
             )
             if isinstance(download, Document):
                 return ScrapeResult(download)
@@ -733,7 +755,7 @@ class Engine:
                 captured = await fetch_adapter(context, options)
                 if captured is None:
                     return None
-                document = await asyncio.to_thread(captured.parse, options)
+                document, captured = await captured.read(context, options)
                 return _Adapted(ScrapeResult(document, adapter=captured), endpoint_failed=False)
         except AdapterEndpointError as exc:
             failed_document = await asyncio.to_thread(
@@ -753,7 +775,7 @@ class Engine:
             # 404/410 is the site's answer about the page (detect.py: not_found); any other
             # status is about the endpoint (quota, outage, refusal), so the page is still read.
             return _Adapted(result, endpoint_failed=exc.resource.status not in {404, 410})
-        except EgressUnavailable:
+        except (HostCooldown, EgressUnavailable):
             raise
         except (ValueError, OSError, httpx.HTTPError, Error, TimeoutError) as exc:
             log.info("Public adapter failed (%s)", type(exc).__name__)
@@ -773,6 +795,10 @@ class Engine:
         use_passes: bool = False,
         prefetched: RawResource | None = None,
     ) -> ScrapeResult:
+        # Before reserving Chrome, check the navigation that would contact this host.
+        # A prefetched response is already in hand; any subsequent hop checks at dispatch.
+        if prefetched is None:
+            check_host_pause(self.gate, url, deadline)
         attempt = partial(
             self._browser_attempt,
             url,
@@ -1058,8 +1084,11 @@ class Engine:
         )
 
     @staticmethod
-    def _error(url: str, error: str, *, elapsed_ms: int = 0) -> Document:
-        kind = network_kind(error)
+    def _error(
+        url: str, error: str, *, elapsed_ms: int = 0, timing: ReadTiming | None = None
+    ) -> Document:
+        failure = table_failure(url, error)
+        kind = failure.kind if failure else network_kind(error)
         return Document(
             url=url,
             final_url=url,
@@ -1067,20 +1096,15 @@ class Engine:
             error=error,
             fetched_at=datetime.now(UTC),
             diagnostics=Diagnostics(total_ms=elapsed_ms),
-            block=BlockInfo(
+            block=failure
+            or BlockInfo(
                 kind=kind,
                 evidence=error,
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
                 if kind == "private_address"
                 else (
-                    "Retry this URL separately if you still need it."
+                    timeout_step(timing)
                     if kind == "timeout"
-                    # The inline cap refused the whole file; a focused read scans it on disk.
-                    else (
-                        "Pass query with row values and an exact column name. "
-                        "For this lookup, omit save_to and section."
-                    )
-                    if error.startswith("Response exceeds size cap") and table_url(url)
                     else "Check the URL and network connection."
                 ),
             ),

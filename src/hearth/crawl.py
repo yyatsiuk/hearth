@@ -55,7 +55,7 @@ async def _robots(reader: SiteReader, url: str) -> RobotsPolicy:
             reader.gate.set_crawl_delay(url, delay)
         return robots
     # Fail closed and preserve the reason in the returned crawl index.
-    reason = f"robots.txt unavailable (HTTP {response.status}); no pages fetched"
+    reason = response.pause or f"robots.txt unavailable (HTTP {response.status}); no pages fetched"
     logger.warning(
         {
             "operation": "diagnostic",

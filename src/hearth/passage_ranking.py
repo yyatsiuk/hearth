@@ -150,9 +150,9 @@ def answering_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Blo
 def competing_passages(
     page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
 ) -> tuple[Block, ...]:
-    """Return rankable source blocks when they offer stronger evidence than a focused table."""
-    if not any(b.kind == "table" for b in focused):
-        return ()
+    """Return rankable source blocks when they offer stronger evidence than a focused answer."""
+    # Any focused form can be incidental: a table row, or lines read as label and value
+    # (a list of abbreviations has that shape) that only name words of the question.
     match = _matcher(query)
     asked = match(query).terms
     covered = match(assemble(focused)[0]).terms & asked

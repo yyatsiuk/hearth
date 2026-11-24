@@ -35,7 +35,7 @@ async def map_report(
         raise ValueError("map limit must be between 1 and 50000")
     asked = normalize_url(url)
     own_reader = reader is None
-    reader = reader or SiteReader()
+    reader = reader or SiteReader(gate=getattr(engine, "gate", None))
     try:
         document, found = await _read_beside(engine, reader, asked)
         root = normalize_url(document.final_url)

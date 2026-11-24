@@ -38,6 +38,7 @@ from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
+from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
 from hearth.read_timing import ReadTiming, timing_scope
 from hearth.request_context import current_job, glancing, standing_in
 from hearth.result_copies import page_key
@@ -132,8 +133,10 @@ class ReadSet:
         spares: EvidenceSparesSettings | None = None,
         enough: EvidenceEnoughSettings | None = None,
         after_public: AfterPublic | None = None,
+        table_query: str | None = None,
     ) -> None:
         self._engine = engine
+        self._table_query = table_query
         self._after_public = after_public
         self.deadline, self._prefer_until = deadline, min(prefer_until, deadline - NEED_MARGIN_S)
         self._spares = spares or EvidenceSparesSettings()
@@ -336,6 +339,10 @@ class ReadSet:
         context.run(glancing.set, True)
         context.run(standing_in.set, page)
         context.run(timing_scope.set, page.timing)
+        if self._table_query and table_url(page.url):
+            context.run(
+                current_focus.set, Focus(self._table_query, TABLE_RESULT_LIMIT, self.deadline)
+            )
         options = ScrapeOptions(timeout_s=min(left, 120), fallback=False)
         page.started_at = self.clock()
         read = (

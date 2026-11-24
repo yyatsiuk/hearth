@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 class EarlyReadSet(ReadSet):
     """A `ReadSet` whose first reads may begin before the order of the results is known."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - shared page-read policy and early search window
         self,
         engine: ScrapeEngine,
         *,
@@ -35,6 +35,7 @@ class EarlyReadSet(ReadSet):
         until: float,
         prefer_s: float,
         most: int,
+        table_query: str | None = None,
         spares: EvidenceSparesSettings | None = None,
         enough: EvidenceEnoughSettings | None = None,
     ) -> None:
@@ -43,6 +44,7 @@ class EarlyReadSet(ReadSet):
             engine,
             (),
             pages=pages,
+            table_query=table_query,
             deadline=until,
             prefer_until=until,
             spares=spares,

@@ -7,6 +7,8 @@ from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
+from hearth.engine.adapters.official_view import record_view
+from hearth.host_pause import pause_receipt
 from hearth.models import Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, blocks, table_rows
 from hearth.passage_preformatted import preformatted_parts
@@ -159,6 +161,8 @@ class Source:
     read: bool
     adapter: bool
     url: str = ""
+    partial_record: bool = False
+    lookup: str = ""
 
 
 def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | None) -> str:
@@ -196,19 +200,28 @@ def sources(
         date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
+        record = record_view(doc) if doc and doc.ok else None
+        partial_record = record is not None and not record.body
+        if record:
+            head += "\n" + record.reference
+        if partial_record:
+            head += "\nFull text was not read."
         doc_title = doc.title if doc and doc.ok else ""
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
+        lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
         result.append(
             Source(
                 head,
                 subject,
-                _page(markdown, limit, max_chars),
+                () if lookup else _page(markdown, limit, max_chars),
                 _line(item.snippet),
                 len(markdown.split()),
                 bool(doc and doc.ok),
                 bool(doc and doc.ok and doc.tier == "adapter"),
                 item.url,
+                partial_record,
+                lookup,
             )
         )
     return result
@@ -235,12 +248,17 @@ def receipt(response: SearchResponse, docs: Sequence[Document]) -> str:
     groups: dict[str, list[str]] = defaultdict(list)
     for i, doc in enumerate(docs, 1):
         if not doc.ok:
-            try:
-                host = urlsplit(response.results[i - 1].url).hostname
-            except ValueError:
-                host = None
+            host: str | None
+            if pause := pause_receipt(doc):
+                host, reason = pause
+            else:
+                try:
+                    host = urlsplit(response.results[i - 1].url).hostname
+                except ValueError:
+                    host = None
+                reason = _reason(doc)
             label = f"[{i}]" + (" " + _short(host, 26) if host else "")
-            groups[_reason(doc)].append(label)
+            groups[reason].append(label)
     unread = [f"{', '.join(ids)} {reason}" for reason, ids in groups.items()]
     if total > len(docs):
         last = f"-[{total}]" if total > len(docs) + 1 else ""
