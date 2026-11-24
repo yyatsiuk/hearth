@@ -2664,10 +2664,11 @@ note = "Use the dedicated tool for this site."
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
 - A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
-  reaches or exceeds the time left to start a read, hearth immediately returns
+  reaches or exceeds the time left to contact that host, hearth immediately returns
   `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
   another source or come back after the reset. It sends no request and stores no new
-  page-cache entry for that refusal. Shorter pauses wait at host admission. A new
+  page-cache entry for that refusal. An adapter can still read from a different host.
+  Shorter pauses wait at host admission. A new
   Retry-After also wakes requests already waiting there so they can check their deadlines.
   Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
   took at least 90% of a timed-out read and site work at most 10%, the next step is to

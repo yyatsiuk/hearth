@@ -579,11 +579,6 @@ class Engine:
     async def _ladder(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
-        # Tables can still be read from a retained file. Their downloader checks at dispatch.
-        if not table_url(url) and isinstance(self.gate, PolicyGate):
-            budget = current_budget.get()
-            if pause := self.gate.cooldown_past(url, budget.host_deadline if budget else deadline):
-                raise pause
         if video.handles(url):
             return ScrapeResult(await video.read(url, self.gate, deadline))
         adapted = await self._adapter(url, options, deadline)
@@ -791,6 +786,12 @@ class Engine:
         use_passes: bool = False,
         prefetched: RawResource | None = None,
     ) -> ScrapeResult:
+        # Before reserving Chrome, check the navigation that would contact this host.
+        # A prefetched response is already in hand; any subsequent hop checks at dispatch.
+        if prefetched is None and isinstance(self.gate, PolicyGate):
+            budget = current_budget.get()
+            if pause := self.gate.cooldown_past(url, budget.host_deadline if budget else deadline):
+                raise pause
         attempt = partial(
             self._browser_attempt,
             url,

@@ -19,6 +19,7 @@ from hearth.crawl import CrawlContext, crawl_site
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
+from hearth.engine.adapters import github
 from hearth.engine.direct import DirectClient
 from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.output import render_batch, render_document, render_search
@@ -211,3 +212,27 @@ async def test_stored_search_result_renders_the_time_left_at_display(
 
     monkeypatch.setattr(document_output, "datetime", Later)
     assert "3000 s" in render_search(response)
+
+
+@pytest.mark.parametrize("paused", [ROOT, OTHER], ids=["page-host", "endpoint-host"])
+async def test_adapter_obeys_only_its_endpoint_pause(
+    reader: Reader, monkeypatch: pytest.MonkeyPatch, paused: str
+) -> None:
+    page = ROOT + "source/note.txt"
+    endpoint = OTHER + "raw/note.txt"
+
+    def target(url: str) -> tuple[str, str] | None:
+        return ("blob", endpoint) if url == page else None
+
+    # Only the URL mapping is synthetic. The adapter fetches and parses through the engine.
+    monkeypatch.setattr(github, "target", target)
+    reader.gate.record_cooldown(paused, "3600")
+    doc = await reader.engine.scrape(page, ScrapeOptions(timeout_s=30))
+    if paused == ROOT:
+        assert doc.ok and doc.tier == "adapter" and "A readable page." in doc.markdown
+        assert reader.visits == [endpoint]
+    else:
+        assert_paused(doc)
+        assert doc.meta["host_pause_host"] == "other.example-forum.com"
+        assert reader.visits == []
+    assert reader.clock.sleeps == []
