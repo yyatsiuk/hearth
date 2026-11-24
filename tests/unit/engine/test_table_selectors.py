@@ -1,0 +1,85 @@
+"""Row keys, partial names and column discovery in focused reads."""
+
+from pathlib import Path
+
+import pytest
+
+from hearth.engine.table_scan import scan
+
+
+@pytest.fixture
+def series(tmp_path: Path) -> Path:
+    path = tmp_path / "readings.csv"
+    path.write_text(
+        "REGION_NAME,ABBREVIATION,AREA_NAME,AREA_CODE,STUDYYEAR,"
+        "COUNT_A,OFFSET,RATEBto5,RATE36to41,FREQUENCY\n"
+        "Northland,NL,Amber Vale District,6081,2012,11,17,300,200,99\n"
+        "Northland,NL,Amber Vale District,6081,2015,11,9,300,200,99\n"
+        "Northland,NL,Amber Vale District,6081,2022,11,9,554.56,410.14,99\n"
+        "Northland,NL,Cedar Ridge District,6085,2022,36,5,111.11,148.03,88\n"
+        "Southland,SL,Amber Vale District,9001,2022,3,4,99,98,77\n"
+    )
+    return path
+
+
+def test_partial_name_beats_an_incidental_numeric_measure(series: Path) -> None:
+    text = scan(series, "Amber Vale Northland 2022 RATE36 36 to 41 months median", 2400)
+    assert "1 matched" in text and "410.14" in text and "148.03" not in text
+    assert "Amber Vale District" in text and "6081" in text and "RATE36to41" in text
+
+
+def test_punctuated_year_keeps_both_identifiable_rows(series: Path) -> None:
+    text = scan(
+        series,
+        "AREA_NAME is Amber Vale District and STUDYYEAR 2022; columns all median 12 to 17 months",
+        2400,
+    )
+    assert "2 matched" in text and "6081" in text and "9001" in text
+    assert "2012" not in text and "2015" not in text and "2022" in text
+
+
+def test_described_measure_exposes_source_column_names(series: Path) -> None:
+    text = scan(
+        series, "Amber Vale District NL 2022 row, columns for 0-5 months median weekly price", 2400
+    )
+    assert "1 matched" in text and "No measure column named" in text
+    assert "Repeat this query with one exact column name added" in text
+    assert "RATEBto5" in text and "RATE36to41" in text and "FREQUENCY" in text
+    assert "6081" in text and "2022" in text
+
+
+def test_numeric_measure_alone_does_not_select_a_row(series: Path) -> None:
+    assert "0 matched" in scan(series, "36 RATE36to41", 300)
+
+
+def test_exact_label_breaks_a_tie_between_whole_word_matches(tmp_path: Path) -> None:
+    path = tmp_path / "stations.csv"
+    path.write_text("station,temperature\nPine Point Heights,32\nPine Point,25\n")
+    text = scan(path, "Pine Point temperature", 350)
+    assert "1 matched" in text and "| Pine Point | 25 |" in text
+
+
+def test_wide_catalog_counts_omitted_columns_and_keeps_the_row(tmp_path: Path) -> None:
+    path = tmp_path / "wide.csv"
+    names = [f"measure_{i}" for i in range(60)]
+    path.write_text("site," + ",".join(names) + "\nBirch," + ",".join(["1"] * len(names)) + "\n")
+    text = scan(path, "Birch", 320)
+    listed, _, rest = text.partition("Columns: ")[2].partition(" (")
+    shown = [name for name in listed.split(", ") if name in names]
+    assert len(text) <= 320 and "| Birch |" in text
+    assert 0 < len(shown) < len(names) and rest == f"{len(names) - len(shown)} more omitted)"
+
+
+def test_matching_label_after_a_measure_remains_visible(tmp_path: Path) -> None:
+    path = tmp_path / "measurements.csv"
+    path.write_text("sensor_id,reading,station\n58,23.7,Pine Point Heights\n")
+    text = scan(path, "Pine Point reading", 300)
+    assert "| 58 | 23.7 | Pine Point Heights |" in text
+
+
+def test_column_name_alone_shows_first_rows_without_scanning_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "long.csv"
+    path.write_text("site,rate\n" + "".join(f"S{i},{i}\n" for i in range(500)))
+    text = scan(path, "rate", 600)
+    assert "first 12 shown" in text and "Add row values" in text
+    assert "| S0 | 0 |" in text and "S499" not in text

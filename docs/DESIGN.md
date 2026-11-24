@@ -669,6 +669,17 @@ an extension or a browser download works too:
   `go.microsoft.com` link with no extension, read through a browser download) as a
   701 x 16 sheet.
 
+A focused read of a direct CSV or XLSX download can cross the ordinary 5 MiB inline cap.
+The direct reader admits each redirect, counts bytes while streaming to a private temporary
+file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimited records under
+the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
+`max_chars` and 2,400 characters. Whole-word label coverage ranks rows, with exact labels breaking ties. Numeric
+selectors count in identifier and period columns. Each matching row keeps leading keys,
+and a lookup without a named measure lists source column names within the reply budget.
+The count includes ties that exceed the budget. Concurrent questions share the source
+download and each worker scans a pinned copy. Later questions can reuse the same bytes
+within the file cache lifetime. The focused result belongs to its caller.
+
 ### Optional HTTP reading
 
 For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, or
@@ -1659,6 +1670,10 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
   nonrenewing 1.3 s observation window for timer-based lazy content. This includes headings
   with skeleton children; decorative sections cannot hold the pass for its full cap.
   Empty or whitespace-only `pre` elements do not count as loading prompts.
+- During initial settling, an explicit empty-results message can precede the page's
+  data. If its main frame has a same-origin GET fetch or XHR in flight, keep sampling
+  within the existing settle deadline. Allow up to 600 ms for its callback to draw the
+  rows while the empty message remains visible.
 - In a virtualized article stream, retain rendered articles with stable DOM IDs during
   the scroll pass. Numbered, heading-only placeholders extend the bounded pass to at most
   32 steps / 8 seconds, within the caller's deadline. Restore only matching placeholders
@@ -2653,7 +2668,7 @@ verifier to follow a daemon replacement.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from large CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |

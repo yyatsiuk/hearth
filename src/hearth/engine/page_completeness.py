@@ -8,6 +8,11 @@ from hearth.engine.detect import LOADING_TEXT
 from hearth.engine.snapshot import Node
 
 INCOMPLETE = "incomplete: "
+# A standalone empty result is provisional while the main frame is receiving its data.
+EMPTY_RESULT = (
+    r"^[ \t]*no (?:[\w-]+ ){0,3}(?:data|rows|results|records|items|matches) "
+    r"(?:available|found|to (?:show|display))[.!]?[ \t]*$"
+)
 # Compare explicit in-progress wording, including the rental search's zero partners.
 # A bare zero results counter is also a real empty result and is not evidence of loading.
 _RESULT_LOADING = (

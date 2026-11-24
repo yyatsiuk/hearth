@@ -16,6 +16,37 @@ from hearth.models import ScrapeOptions
 pytestmark = pytest.mark.browser
 
 
+async def test_fragment_results_wait_for_the_open_data_request(
+    fixture_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        PAGES,
+        "/regional-totals",
+        """<title>Regional totals</title><main><h1>Regional totals</h1>
+        <p>The selected district lists its quarterly readings in source order.</p>
+        <div id="results">No survey records available</div></main>
+        <script>
+        if (location.hash === '#north') {
+          fetch('/lazy-data?delay=1600').then(r => r.text()).then(value => {
+            document.getElementById('results').innerHTML =
+              '<table><tr><th>District</th><th>Note</th></tr>'
+              + '<tr><td>North</td><td>' + value + '</td></tr></table>';
+          });
+        }
+        </script>""",
+    )
+    settings = Settings(settle={"max_s": 3}, http_first={"enabled": False})
+    async with Engine(settings, passes=None) as engine:
+        doc = await engine.scrape(
+            fixture_server + "/regional-totals#north",
+            ScrapeOptions(fresh=True, fallback=False, timeout_s=8),
+        )
+    assert (
+        doc.ok
+        and "| North | The scroll-triggered request supplied the final chapter. |" in doc.markdown
+    )
+
+
 @pytest.fixture
 def app_routes(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setitem(

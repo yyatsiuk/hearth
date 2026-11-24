@@ -94,6 +94,8 @@ class BrowserFetch:
         self._tasks: set[asyncio.Task[None]] = set()
         self._main_frame = ""
         self._main_requests: set[str] = set()
+        self._data_requests: set[str] = set()
+        self._data_finished_at: float | None = None
         self._peer_spaces: dict[str, str] = {}
         self._peer_ready: dict[str, asyncio.Event] = {}
         self._targets = TargetGuard(self._schedule)
@@ -132,6 +134,8 @@ class BrowserFetch:
         )
         self.session.on("Network.responseReceived", self._response_received)
         self.session.on("Network.requestWillBeSent", self._request_sent)
+        self.session.on("Network.loadingFinished", self._data_finished)
+        self.session.on("Network.loadingFailed", self._data_finished)
         self.session.on("Network.requestWillBeSentExtraInfo", self._request_extra)
         self.session.on("Network.responseReceivedExtraInfo", self._response_extra)
         await self.session.send("Network.enable")
@@ -210,12 +214,33 @@ class BrowserFetch:
         if event.get("frameId") == self._main_frame:
             identifier = event["requestId"]
             self._main_requests.add(identifier)
+            request = event.get("request", {})
+            # A redirect can reuse the request ID for a different origin.
+            self._data_requests.discard(identifier)
+            if (
+                event.get("type") in {"XHR", "Fetch"}
+                and request.get("method") == "GET"
+                and urlsplit(request.get("url", ""))[:2]
+                == urlsplit(event.get("documentURL", self.url))[:2]
+            ):
+                self._data_requests.add(identifier)
             if "redirectResponse" in event:
                 version = self._check_address(event["redirectResponse"])
                 if event.get("type") == "Document":
                     self.connected_ip_version = version
                 self._peer_spaces.pop(identifier, None)
                 self._peer_ready.pop(identifier, None)
+
+    def _data_finished(self, event: dict[str, Any]) -> None:
+        if event["requestId"] in self._data_requests:
+            self._data_requests.discard(event["requestId"])
+            self._data_finished_at = time.monotonic()
+
+    def data_pending(self) -> bool:
+        # A completed response may still be in the page's render callback.
+        return bool(self._data_requests) or (
+            self._data_finished_at is not None and time.monotonic() - self._data_finished_at < 0.6
+        )
 
     def _response_extra(self, event: dict[str, Any]) -> None:
         identifier = event["requestId"]
