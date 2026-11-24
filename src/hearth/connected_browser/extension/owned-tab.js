@@ -1,6 +1,7 @@
 // Ownership follows Playwright's Apache-2.0 extension design: only this object sends
 // debugger commands, and only to the tab it created. No caller can supply a CDP command.
 import {webOrigin} from './origins.js';
+import {projectMainDocument} from './main-document.js';
 
 const STYLES = ['display', 'visibility', 'opacity', 'position', 'font-size', 'font-weight',
   'white-space', 'content-visibility']; // hearth.engine.snapshot.STYLES, in column order
@@ -203,7 +204,11 @@ export class OwnedTab {
       const version = this.navigation;
       const snapshot = await this.command('DOMSnapshot.captureSnapshot', {computedStyles: STYLES});
       if (version !== this.navigation || !this.domAt) continue;
-      const doc = snapshot.documents[0];
+      // A document written by its parent can have the same URL. Only Chrome's frame
+      // identity binds the capture to the main frame whose navigation we admitted.
+      const roots = snapshot.documents.filter(d => snapshot.strings[d.frameId] === this.mainFrame);
+      if (!this.mainFrame || roots.length !== 1) return this.cancel('frame_isolation_failed');
+      const [doc] = roots;
       // Layout.text contains rendered text runs. Moving a carousel or loading a pixel
       // need not change a single word. Reuse the last sample as the actual capture.
       const {text, shell} = renderedText(doc, snapshot.strings);
@@ -230,17 +235,6 @@ export class OwnedTab {
       if (!origin || finalUrl.length > 8192 || !this.used.has(origin) || !await this.granted(origin)) {
         return this.cancel('origin_not_granted');
       }
-      // Blocked/inline frames have no foreign network document. Drop their nodes;
-      // a real child document still refuses the entire capture and shared string table.
-      const extra = snapshot.documents.slice(1);
-      if (extra.some(frame => !['about:blank', 'about:srcdoc', 'chrome-error://chromewebdata/']
-        .includes(snapshot.strings[frame.documentURL]))) return this.cancel('unsupported_document');
-      doc.nodes.contentDocumentIndex = {index: [], value: []};
-      // The shared decoder uses node bounds and styles, not inline glyph offsets or
-      // the layout text column used above. Keep them out of both JSON serializations.
-      delete doc.textBoxes;
-      delete doc.layout.text;
-      snapshot.documents = [doc];
       if (version !== this.navigation || !this.response) continue;
       const headers = {};
       for (const [key, value] of Object.entries(this.response.headers)) {
@@ -252,7 +246,9 @@ export class OwnedTab {
         }
       }
       const result = {type: 'result', id: this.id, url: this.url, final_url: finalUrl,
-        title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status, headers, snapshot, incomplete: !settled || waitingForData, frames_omitted: extra.length > 0};
+        title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status,
+        headers, incomplete: !settled || waitingForData,
+        ...projectMainDocument(doc, snapshot.strings, snapshot.documents.length > 1)};
       return {result, version};
     }
   }

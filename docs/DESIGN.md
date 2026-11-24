@@ -1122,8 +1122,15 @@ the settled snapshot using its ordinary detector. On a recognized visitor check,
 tab watches for a page-initiated main-frame navigation until the read's capture deadline.
 Each new document is admitted and settled normally. The extension confirms tab closure
 before the daemon releases the last reviewed result. Older workers still send their
-single capture after closure. A forced capture,
-outstanding recognized data, and omitted frames produce warnings. HTTP 429 or Retry-After stops
+single capture after closure. The extension selects the unique document with the
+admitted main frame's ID. It sends the shared decoder's columns for that document with
+a new string table containing only referenced main-document strings. Inline content on
+frame-owner elements is excluded before serialization. Child documents, including ones
+that acquired their parent's URL, produce `connected_browser_frames_omitted`.
+A missing or ambiguous main frame produces `frame_isolation_failed` when the read
+command advertises support for that reason, and `capture_failed` with an older
+daemon. Top-level MIME and attachment refusals retain `unsupported_document`.
+A forced capture and outstanding recognized data also produce warnings. HTTP 429 or Retry-After stops
 document redirects. No click, form fill or arbitrary
 CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
 read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`

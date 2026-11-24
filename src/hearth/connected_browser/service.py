@@ -534,6 +534,7 @@ class ConnectedBrowser:
         self._send(
             {
                 "type": "read",
+                "frame_errors": True,
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),
