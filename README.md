@@ -195,7 +195,7 @@ delimiters that mark it as untrusted.
 | Tool | What it does |
 |---|---|
 | `scrape` | Reads one URL as Markdown. `query` returns matching passages, table rows with their headers, or listing items with their values. `section` selects a section, `offset` continues a long read, and `save_to` writes the whole document. `screenshots` saves the page top and its figures as PNG files. |
-| `availability` | Reads dated flight, hotel, vacation-rental, airport car rental or London–Paris train quotes, sorted by price. Compares public flight fares, lists daily lows across a week or month, and checks Hotel Zephyr’s direct rates against Booking.com. [Options and examples](docs/USAGE.md#travel-availability) |
+| `availability` | Reads dated flight, hotel, vacation-rental, airport car rental or London–Paris train quotes, sorted by price. Compares public flight fares, lists daily lows across a week or month, and checks a named hotel’s public direct rates alongside Booking.com. [Options and examples](docs/USAGE.md#travel-availability) |
 | `outline` | Lists a long page's numbered sections with their token sizes, in a few hundred tokens. |
 | `batch_scrape` | Reads several URLs in one call, with passages for a shared question, or writes them to a folder. Keeps completed pages when the batch reaches its deadline and reports each remaining URL. |
 | `evidence` | Searches, reads up to five of the first results within a time limit, and returns the passages that bear on a question with their sources and dates, inside one size limit. `urls` asks the question of pages you already have. |

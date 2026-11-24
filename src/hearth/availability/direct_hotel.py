@@ -1,77 +1,113 @@
-"""Published rates at the reservation engine linked by Hotel Zephyr's official site."""
+"""Discover the property's own booking link and read its public dated rate page."""
 
-import re
-from decimal import Decimal
-from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlencode, urlsplit
+from __future__ import annotations
 
-from hearth.availability.offers import Offer
+import asyncio
+from time import monotonic
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from urllib.parse import urlsplit
+
+from hearth.availability.hotel_prices import direct_rates
+from hearth.availability.hotel_site import (
+    property_words,
+    public_link,
+    publisher_match,
+    requested_hotel,
+    words,
+)
+from hearth.availability.result import current, primary, refusal, rows_reply, source
+from hearth.availability.stays import named_unavailable
+from hearth.daemon.schemas import ScrapeRequest, SearchRequest
+from hearth.models import Document, SearchOptions, SearchResponse
 
 if TYPE_CHECKING:
     from hearth.availability.query import Lookup
-    from hearth.models import Document
 
 
-def direct_url(trip: "Lookup") -> str | None:
-    if (trip.property_name or "").casefold() not in {
-        "hotel zephyr",
-        "hotel zephyr san francisco",
-    } or trip.destination.casefold() != "san francisco":
-        return None
-    # The hotel's own Book Now link identifies this property ID at its reservations provider.
-    return "https://be.synxis.com/?" + urlencode(
-        {
-            "hotel": "64626",
-            "arrive": str(trip.start),
-            "depart": str(trip.end),
-            "adult": trip.adults,
-            "rooms": 1,
-            "currency": "USD",
-        }
+@runtime_checkable
+class HotelReader(Protocol):
+    async def scrape(self, request: ScrapeRequest, /) -> Document: ...
+    async def search(self, request: SearchRequest, /) -> SearchResponse: ...
+
+
+async def _read(client: HotelReader, request: ScrapeRequest, url: str, trip: Lookup) -> Document:
+    token = requested_hotel.set((url, trip))
+    try:
+        return await client.scrape(request.model_copy(update={"url": url}))
+    finally:
+        requested_hotel.reset(token)
+
+
+async def read_direct(
+    client: HotelReader, trip: Lookup, caller: Literal["cli", "mcp"]
+) -> tuple[Document | None, Document | None]:
+    request = trip.request(caller)
+    results = await client.search(
+        SearchRequest(
+            cwd=request.cwd,
+            source=caller,
+            query=f"{trip.property_name} {trip.destination} hotel official website reservations",
+            options=SearchOptions(max_results=6),
+            fresh=True,
+        )
     )
-
-
-_RATE = re.compile(
-    r"^### \[(Best Flexible Rate|Advance Purchase Non-Refundable|[A-Za-z ]{2,55} Sale)\]\((https://be\.synxis\.com/\?[^)\n]+)\)\n+"
-    r"([^#\n]{1,160})\n+\$([1-9]\d{0,4}(?:\.\d{2})?)\n+Per Night\n+"
-    r"Including all fees - Excluding Taxes\s*$"
-)
-
-
-def direct_rates(trip: "Lookup", doc: "Document", expected: str) -> list[Offer]:
-    if doc.title != "Hotel Zephyr - Fisherman's Wharf - Reservations - Room Availability" or any(
-        (trip.max_price, trip.min_rating, trip.distance_m, trip.free_cancellation, trip.breakfast)
-    ):
-        return []
-    # A nightly quote before taxes cannot establish the caller's all-in nightly cap.
-    wanted = parse_qs(urlsplit(expected).query) | {"child": ["0"], "productcurrency": ["USD"]}
-    rows = []
-    for block in re.split(r"(?m)^(?=## )", doc.markdown):
-        room, _, body = block.partition("\n")
-        if not room.startswith("## ") or len(room) > 150 or "[Room Details](" not in body:
+    visited = set()
+    site = None
+    name = property_words(trip)
+    for hit in results.results:
+        if (
+            not public_link(hit.url)
+            or not publisher_match(hit.url, name)
+            or f" {name} " not in f" {words(hit.title)} "
+        ):
             continue
-        for rate in re.split(r"(?m)^(?=### )", body):
-            m = _RATE.fullmatch(rate)
-            if not m:
-                continue
-            args = parse_qs(urlsplit(m[2]).query, keep_blank_values=True)
-            terms = {
-                "Best Flexible Rate": "Best Flexible Rate",
-                "Advance Purchase Non-Refundable": (
-                    "**NonRefundable**  **Save by booking a non-refundable rate**"
-                ),
-            }
-            if (
-                not (
-                    m[3] == terms.get(m[1])
-                    or (
-                        m[1].endswith(" Sale")
-                        and re.fullmatch(r"\*\*LIMITED TIME OFFER\*\*  \*\*\d{1,2}% Off\*\*", m[3])
-                    )
+        host = urlsplit(hit.url).netloc.lower().removeprefix("www.")
+        if host in visited:
+            continue
+        visited.add(host)
+        started = monotonic()
+        site = await _read(client, request, hit.url, trip)
+        if (
+            site.ok
+            and not site.cached
+            and not site.meta.get("read_instead")
+            and (url := site.meta.get("travel_hotel_booking"))
+            and public_link(url)
+        ):
+            # A branded reservation subdomain shares the publisher's lookup interval.
+            rate_host = (urlsplit(url).hostname or "").lower()
+            if rate_host == host or rate_host.endswith("." + host):
+                await asyncio.sleep(max(0, started + 10 - monotonic()))
+            return site, await _read(client, request, url, trip)
+        if len(visited) == 2:
+            break
+    return site, None
+
+
+def comparison(
+    trip: Lookup, ota: Document, booking: str, site: Document | None, rate: Document | None
+) -> str:
+    lines = [booking]
+    if not site:
+        return booking + "\nDirect site unread. No verified public booking link for this property."
+    publisher = urlsplit(site.url)._replace(query="", fragment="").geturl()
+    lines.append(source(publisher, site))
+    if not (url := site.meta.get("travel_hotel_booking")):
+        lines.append("Direct site unread. No verified public booking link for this property.")
+        return "\n".join(lines)
+    if rate:
+        lines.append(source(url, rate))
+        if not refusal(rate) and current(trip, rate, url):
+            offers, basis = direct_rates(trip, rate, url)
+            if offers:
+                lines.append(
+                    rows_reply(trip, rate, [f"Direct site · {basis}"], offers, [], source="Direct")
                 )
-                or any(args.get(k) != v for k, v in wanted.items())
-                or set(args) - (wanted.keys() | {"chain", "locale", "level"})
-            ):
-                continue
-            rows.append(Offer(Decimal(m[4]), f"{room[3:]} · {m[1]}"))
-    return list(dict.fromkeys(rows))
+                lines.append(
+                    "Difference unavailable: Booking.com lists no rate for this stay."
+                    if primary(trip, ota) and not refusal(ota) and named_unavailable(trip, ota)
+                    else "Difference unavailable: matching room and rate terms unverified."
+                )
+                return "\n".join(lines)
+    lines.append("Direct site supplied no verified matching rate. Difference unavailable.")
+    return "\n".join(lines)
