@@ -98,7 +98,7 @@ async def test_a_page_with_nothing_in_hand_gets_a_spare_and_is_given_up_once_eno
     # returns then with three readings, long before its 3 s deadline.
     assert 0.1 <= took < 0.35, took
     assert engine.started == names[:4]
-    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "-"]
+    assert words(pages) == ["Rendered", "enough_sources", "Rendered", "Rendered", "-"]
     assert reads.counts() == {"started": 4, "spares": 1, "given_up": 1}
     # The slow read was cancelled at the reply and its page closes moments later.
     await asyncio.sleep(0.1)
@@ -124,7 +124,7 @@ async def test_a_page_whose_plain_request_is_on_its_way_gets_no_spare_until_it_f
     pages = await task
     # Declined at 0.3 s: a spare at once, read 0.05 s later.
     assert engine.started == names[:4]
-    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "-"]
+    assert words(pages) == ["Rendered", "enough_sources", "Rendered", "Rendered", "-"]
 
 
 async def test_a_page_whose_plain_request_is_still_on_its_way_gets_a_spare_later() -> None:
@@ -144,7 +144,7 @@ async def test_a_page_whose_plain_request_is_still_on_its_way_gets_a_spare_later
     # No spare at 0.1 s; at 0.3 s one beside it, read at 0.35 s, and the call returns.
     assert 0.3 <= time.monotonic() - began < 0.5
     assert engine.started == names[:4]
-    assert words(pages) == ["Rendered", "timeout", "Rendered", "Rendered", "-"]
+    assert words(pages) == ["Rendered", "enough_sources", "Rendered", "Rendered", "-"]
 
 
 async def test_a_page_with_a_plain_reading_in_hand_gets_no_spare_and_stands_in_at_the_return() -> (
@@ -169,7 +169,7 @@ async def test_a_page_with_a_plain_reading_in_hand_gets_no_spare_and_stands_in_a
     assert 0.3 <= time.monotonic() - began < 0.45
     # One spare only (for the second result); the first stands in rather than being given up.
     assert engine.started == names[:4]
-    assert words(pages) == ["Plain", "timeout", "Rendered", "Rendered", "-", "-"]
+    assert words(pages) == ["Plain", "enough_sources", "Rendered", "Rendered", "-", "-"]
 
 
 async def test_enough_readings_before_the_window_stand_the_plain_ones_in_and_return() -> None:
@@ -206,12 +206,12 @@ async def test_the_first_results_kept_are_never_given_up_and_get_no_spare() -> N
     assert 0.4 <= took < 0.6, took
     # A spare beside the third result only, not beside the first.
     assert engine.started == names[:4]
-    assert words(pages) == ["Rendered", "Rendered", "timeout", "Rendered", "-"]
+    assert words(pages) == ["Rendered", "Rendered", "enough_sources", "Rendered", "-"]
 
     # The same pages without the rule: the first result is given up for a spare.
     engine = Engine(scripts)
     pages = await call(engine, names).read()
-    assert words(pages) == ["timeout", "Rendered", "timeout", "Rendered", "Rendered"]
+    assert words(pages) == ["enough_sources", "Rendered", "enough_sources", "Rendered", "Rendered"]
 
 
 async def test_no_spare_is_started_once_enough_readings_wait_only_for_a_kept_result() -> None:
@@ -228,7 +228,7 @@ async def test_no_spare_is_started_once_enough_readings_wait_only_for_a_kept_res
     kept = EvidenceSparesSettings(after_s=0.2, running=2, extra=3, keep_first=1)
     pages = await call(engine, names, pages=2, spares=kept).read()
     assert engine.started == names[:4]
-    assert words(pages) == ["Rendered", "Rendered", "Rendered", "timeout", "-"]
+    assert words(pages) == ["Rendered", "Rendered", "Rendered", "enough_sources", "-"]
 
 
 async def test_spares_running_at_once_and_results_started_per_call_are_capped() -> None:
@@ -309,7 +309,7 @@ async def test_every_result_up_to_the_last_started_carries_a_document_in_rank_or
     documents = [read.document for read in pages if read.copy_of is None and read.document]
     assert all(doc.url == shown[i] for i, doc in enumerate(documents))
     assert len(documents) == 6 and pages[7].document is None
-    assert words(pages) == ["Rendered", "error", "-", "timeout", *["Rendered"] * 3, "-"]
+    assert words(pages) == ["Rendered", "error", "-", "enough_sources", *["Rendered"] * 3, "-"]
 
 
 class _Client:
@@ -382,7 +382,7 @@ async def test_a_spares_reading_is_quoted_under_its_own_source_for_old_and_new_c
     assert [doc.url for doc in documents] == names[:6]
     new = render(shown, documents, question, 4000, page_limit=len(documents))
     old = render(shown, documents, question, 4000)  # a client of 2026-11-19 reads five
-    assert "5 pages read" in new and "[2] docs.example.com timeout" in new
+    assert "5 pages read" in new and "[2] docs.example.com enough sources" in new
     assert "[7] outside page limit" in new and "Rendered " + names[5] in new
     assert "4 pages read" in old and "[6]-[7] outside page limit" in old
     assert "Rendered " + names[5] not in old
@@ -411,4 +411,4 @@ async def test_evidence_quotes_a_reading_past_the_fifth_result() -> None:
         max_chars=4000,
     )
     assert "Rendered " + names[5] in sections(reply)[names[5]]
-    assert "5 pages read" in reply and "[2] docs.example.com timeout" in reply
+    assert "5 pages read" in reply and "[2] docs.example.com enough sources" in reply
