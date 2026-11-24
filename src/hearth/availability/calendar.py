@@ -105,8 +105,12 @@ def alaska_prices(trip: Lookup, doc: Document) -> dict[date, Decimal]:
         )
     ):
         return {}
+    return _day_prices(doc.meta.get("travel_calendar", "{}"))
+
+
+def _day_prices(raw: str) -> dict[date, Decimal]:
     try:
-        data = json.loads(doc.meta.get("travel_calendar", "{}"))
+        data = json.loads(raw)
         if isinstance(data, dict):
             return {
                 date.fromisoformat(k): Decimal(v)
@@ -147,8 +151,31 @@ def _observed(
     return header, found
 
 
+def _week_prices(
+    trip: Lookup, pages: tuple[Document | None, ...]
+) -> tuple[list[str], dict[date, Decimal]]:
+    url = trip.flexible_week_url
+    page = next((p for p in pages if p and p.url == url), None)
+    if not url:
+        return [], {}
+    if page is None:
+        return ["KAYAK flexible-date grid unread."], {}
+    header = [source(url, page)]
+    if issue := refusal(page):
+        return [*header, f"KAYAK: {issue}"], {}
+    if current(trip, page, url) and (
+        prices := _day_prices(page.meta.get("travel_flex_calendar", "{}"))
+    ):
+        return header, prices
+    return [*header, "KAYAK: no confirmed flexible-date grid."], {}
+
+
 def calendar_answer(trip: Lookup, *pages: Document | None) -> str:
     header, found = _observed(trip, pages)
+    week_header, week = _week_prices(trip, pages)
+    header.extend(week_header)
+    if week:
+        found["KAYAK"] = week
     days = calendar_dates(trip)
     lows = {
         d: min(p[d] for p in found.values() if d in p)
@@ -172,7 +199,8 @@ def calendar_answer(trip: Lookup, *pages: Document | None) -> str:
             "No minimum confirmed."
         )
     if len(found) > 1:
-        header.append("R Ryanair, A Alaska, = both. Lowest observed by day:")
+        legend = ", ".join(f"{name[0]} {name}" for name in found)
+        header.append(f"{legend}, = tie. Lowest observed by day:")
     else:
         header.append("Daily fares:")
     months: dict[str, list[str]] = {}
@@ -187,4 +215,6 @@ def calendar_answer(trip: Lookup, *pages: Document | None) -> str:
         header.append("Alaska: baggage fees may apply.")
     if "Ryanair" in found:
         header.append("Ryanair published fares: taxes/fees not stated.")
+    if "KAYAK" in found:
+        header.append("KAYAK grid: taxes/fees not stated.")
     return "\n".join(header)

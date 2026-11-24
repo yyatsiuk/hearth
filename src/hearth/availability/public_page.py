@@ -7,6 +7,7 @@ from pydantic import TypeAdapter
 
 from hearth.availability.airports import metro_state
 from hearth.availability.calendar import calendar_state
+from hearth.availability.flex_calendar import flex_state
 from hearth.availability.google import google_state
 from hearth.availability.rentals import rental_state
 from hearth.availability.room_state import CardPlace, card_places, room_state
@@ -49,6 +50,12 @@ def _bags(root: Node) -> dict[str, str]:
     return by_id
 
 
+def _flight_state(snapshot: PageSnapshot) -> dict[str, str]:
+    if urlsplit(snapshot.final_url).path.endswith("-flexible-3days"):
+        return {"travel_flex_calendar": flex_state(snapshot.root, snapshot.final_url)}
+    return _bags(snapshot.root) | metro_state(snapshot.root, snapshot.final_url)
+
+
 def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
     if not doc.ok:
         return doc
@@ -76,7 +83,7 @@ def with_public_travel(doc: Document, snapshot: PageSnapshot) -> Document:
     ):
         extra["travel_rentals"] = rental_state(snapshot.root)
     elif url.netloc == "www.kayak.com" and url.path.startswith("/flights/"):
-        extra = _bags(snapshot.root) | metro_state(snapshot.root, snapshot.final_url)
+        extra = _flight_state(snapshot)
     elif not (
         (url.netloc == "www.kayak.com" and url.path.startswith("/cars/"))
         or (url.netloc == "www.eurostar.com" and url.path == "/search/uk-en")

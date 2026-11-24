@@ -94,10 +94,10 @@ _CONNECTED_BROWSER = (
 
 @tool(
     description=(
-        "Cheapest day: calendar week/month, Alaska/Ryanair. Flights: airport/metro, 1 adult, "
-        "max_stops=0 nonstop. Compare flights or SF Hotel Zephyr. Stays: checkout, "
-        "max_price/night. Hotel: landmark, city. Cars: airport, local hours, adults=seats. "
-        "London-Paris train GBP, others USD."
+        "Cheapest day: calendar (KAYAK week, Alaska/Ryanair month). Flights: airport/metro, "
+        "one adult, max_stops=0 nonstop. Compare flights or SF Hotel Zephyr. Stays: checkout, "
+        "max_price/night. Hotel: landmark, city. Car: airport/local hours, adults=seats. "
+        "USD except London-Paris rail GBP."
     ),
 )
 async def availability(  # noqa: PLR0913, PLR0917 - public lookup options

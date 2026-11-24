@@ -74,6 +74,15 @@ async def _read_calendar(
                 blocked.add(alternate)
             if not alternate and set(calendar_dates(month)).issubset(alaska_prices(month, doc)):
                 break
+    if (url := trip.flexible_week_url) and _ready("KAYAK"):
+        request = trip.request(source)
+        page = await client.scrape(
+            request.model_copy(
+                update={"url": url, "options": request.options.model_copy(update={"timeout_s": 70})}
+            )
+        )
+        _back_off("KAYAK", page)
+        pages.append(page)
     return tuple(pages) if len(pages) > 1 else (pages[0], None)
 
 

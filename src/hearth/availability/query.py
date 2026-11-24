@@ -1,7 +1,7 @@
 """A dated public URL and the options that can be verified on its result cards."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from math import ceil
 from pathlib import Path
@@ -249,6 +249,16 @@ class Lookup(BaseModel):
         dates = f" on {self.start}" + (f" through {self.end}" if self.end else " one way")
         return "https://www.google.com/travel/flights?" + urlencode(
             {"q": query + dates, "hl": "en", "curr": "USD"}
+        )
+
+    @property
+    def flexible_week_url(self) -> str | None:
+        if self.kind != "calendar" or not self.end or (self.end - self.start).days != 6:
+            return None
+        center = self.start + timedelta(days=3)
+        return (
+            f"https://www.kayak.com/flights/{str(self.origin).upper()}-{self.destination.upper()}/"
+            f"{center}-flexible-3days?sort=price_a&currency=USD"
         )
 
     def request(self, source: Literal["cli", "mcp"], *, comparison: bool = False) -> ScrapeRequest:
