@@ -131,6 +131,14 @@ def request_deadline(fallback: float) -> float:
     return budget.deadline if budget else fallback
 
 
+def check_host_pause(gate: Gatekeeper, url: str, deadline: float) -> None:
+    """Before queuing a known network hop, check the time left for the whole page."""
+    if isinstance(gate, PolicyGate):
+        budget = current_budget.get()
+        if pause := gate.cooldown_past(url, budget.host_deadline if budget else deadline):
+            raise pause
+
+
 @asynccontextmanager
 async def network_slot(
     gate: Gatekeeper,

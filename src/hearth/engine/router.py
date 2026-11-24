@@ -69,7 +69,7 @@ from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import current_focus
 from hearth.read_timing import ReadTiming, timeout_step
-from hearth.request_budget import RequestBudget, current_budget, request_deadline
+from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
     copy_host_scope,
@@ -788,10 +788,8 @@ class Engine:
     ) -> ScrapeResult:
         # Before reserving Chrome, check the navigation that would contact this host.
         # A prefetched response is already in hand; any subsequent hop checks at dispatch.
-        if prefetched is None and isinstance(self.gate, PolicyGate):
-            budget = current_budget.get()
-            if pause := self.gate.cooldown_past(url, budget.host_deadline if budget else deadline):
-                raise pause
+        if prefetched is None:
+            check_host_pause(self.gate, url, deadline)
         attempt = partial(
             self._browser_attempt,
             url,

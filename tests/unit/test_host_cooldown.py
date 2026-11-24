@@ -3,6 +3,7 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
@@ -19,7 +20,7 @@ from hearth.crawl import CrawlContext, crawl_site
 from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
-from hearth.engine.adapters import github
+from hearth.engine.adapters import github, official, official_urls
 from hearth.engine.direct import DirectClient
 from hearth.evidence import render as render_evidence
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
@@ -272,3 +273,34 @@ def test_evidence_names_the_pause_and_points_away_from_it(with_readable_source: 
     assert "[1] example-forum.com rate limited until 16:09 UTC" in reply
     hint = reply.splitlines()[0]
     assert "another source" in hint and "scrape" not in hint
+
+
+async def test_paused_endpoints_skip_adapter_queues_and_reservations(
+    reader: Reader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = OTHER + "record"
+    queued: list[str] = []
+    reserved: list[str] = []
+
+    @asynccontextmanager
+    async def queue(url: str) -> AsyncIterator[None]:
+        queued.append(url)
+        yield
+
+    def reserve(service: str, now: float, window: int, limit: int) -> bool:
+        reserved.append(service)
+        return True
+
+    monkeypatch.setattr(
+        github, "target", lambda url: ("blob", endpoint) if url.endswith(".txt") else None
+    )
+    monkeypatch.setattr(
+        official_urls, "target", lambda url: official_urls.Record("ep_xml", "record", endpoint)
+    )
+    monkeypatch.setattr(reader.engine.endpoints, "paced_endpoint", queue)
+    monkeypatch.setattr(official, "_reserve", reserve)
+    reader.gate.record_cooldown(OTHER, "3600")
+    for page in (ROOT + "source.txt", ROOT + "source.xml"):
+        assert_paused(await reader.engine.scrape(page))
+    assert (queued, reserved) == ([], [])
+    assert reader.clock.sleeps == [] and reader.visits == []
