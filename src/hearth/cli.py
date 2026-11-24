@@ -573,7 +573,7 @@ def mcp(
     tools: Annotated[
         ToolSet | None,
         typer.Option(
-            help="all, or small (evidence, scrape, changes, search); default: the mcp.tools setting"
+            help="all (15 tools), research (7 web tools), or small (4 tools). Default: mcp.tools."
         ),
     ] = None,
 ) -> None:

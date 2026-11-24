@@ -67,8 +67,11 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
 async def run(name: str, body: ReplyCall) -> ToolResult:
     if body.source == "mcp":
         names = listed(body.tool_set)
-        if names is not None and name not in names:
-            raise ToolError(f"Unknown tool: {name}")
+        if names is not None and name not in names and _tools.get_tool(name) is not None:
+            raise ToolError(
+                f"{name} is outside the {body.tool_set} tool set. "
+                "Reconnect with hearth mcp --tools all."
+            )
     manager = _cli_tools if body.source == "cli" and _cli_tools.get_tool(name) else _tools
     context: Context[None, None] = Context()
     result = await manager.call_tool(name, body.arguments, context)

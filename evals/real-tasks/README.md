@@ -33,6 +33,10 @@ To print or compare saved rows offline, use `--show path/to/run.json` and option
 
 ### Compare web tools
 
+Pass `--arms hearth hearth-research` to compare `--tools all` and `--tools research`
+on one checkout. Both arms use the same Hearth tool names and grading rules, each with
+its own scratch home. The first arm rotates per question. Add `--hard` for the hard panel.
+
 Pass `--arms hearth tavily ddg` to the same command. Each question is answered in a fresh process per arm before the runner advances. The first arm rotates, and all arms see the same UTC timestamp for a moving question. Each uses the same answer prompt, model, eight-turn limit, evidence eligibility and blind protocol 3 votes. Read the arm's `run.json`, `answers.jsonl` and `traces/` under its own subdirectory. Hearth-only runs keep the original output layout.
 
 Tavily uses search and extract from the locally cached `tavily-mcp@0.2.22`. Supply the path to an existing credential with `--tavily-key-file`. The MCP configuration passes the path to a local relay. It forwards the installed server’s descriptions and replies, and rejects local file references and non-web extraction addresses before calling the provider. The key is used in memory by that server and by the billing request. The runner reads the billing endpoint at panel boundaries and records numeric credit counters and the plan name in `billing.json`. Credit differences assume the meter has settled and the key was exclusive to this run. A meter error is recorded separately from answers. Claude's USD estimate covers answering and grading. Provider credits and billed overages are separate.

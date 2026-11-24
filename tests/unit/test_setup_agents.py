@@ -21,6 +21,8 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
     lines: list[str] = []
 
     def decline(prompt: str) -> str:
+        if prompt.startswith("Tools for Codex"):
+            return "2"
         assert lines[-1] == str(codex)
         assert "mcp_servers.hearth" in "\n".join(lines)
         return ""
@@ -28,11 +30,16 @@ def test_preview_and_confirmation_are_required_for_agent_file_edits(
     before = codex.read_bytes()
     setup_agents.offer_registration(tmp_path, lines.append, decline)
     assert codex.read_bytes() == before
-    setup_agents.offer_registration(tmp_path, lines.append, lambda _: "y")
+    responses = iter(("2", "y"))
+    setup_agents.offer_registration(tmp_path, lines.append, lambda _: next(responses))
     doc = tomllib.loads(codex.read_text())
     assert doc["mcp_servers"]["other"] == {"command": "other"}
-    assert doc["mcp_servers"]["hearth"]["args"] == ["mcp"]
+    assert doc["mcp_servers"]["hearth"]["args"] == ["mcp", "--tools", "research"]
     assert doc["mcp_servers"]["hearth"]["env"]["HEARTH_HOME"] == str(tmp_path / "home with spaces")
     assert "# keep this" in codex.read_text()
     assert "private-existing" not in "\n".join(lines)
     assert json.loads(claude.read_text())["mcpServers"]["hearth"]["command"] == "private-existing"
+    assert setup_agents.registered_tool_sets(tmp_path, setup_agents.MCPSettings()) == [
+        ("Claude Code", "all"),
+        ("Codex", "research"),
+    ]

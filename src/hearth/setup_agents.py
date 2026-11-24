@@ -4,14 +4,16 @@ import json
 import os
 import shutil
 import sys
+import tomllib
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
 import tomlkit
 
-from hearth.config import hearth_home
+from hearth.config import MCPSettings, hearth_home
 from hearth.setup_config import ConfigFile
+from hearth.tool_sets import ToolSet
 
 
 @dataclass(frozen=True)
@@ -53,9 +55,12 @@ def _clients(root: Path) -> tuple[Agent, ...]:
     )
 
 
-def _entry(agent: Agent) -> dict[str, object]:
+def _entry(agent: Agent, tool_set: ToolSet) -> dict[str, object]:
     # Keep uv's stable launcher path, including its symlink after an upgrade.
-    entry: dict[str, object] = {"command": str(Path(sys.argv[0]).absolute()), "args": ["mcp"]}
+    entry: dict[str, object] = {
+        "command": str(Path(sys.argv[0]).absolute()),
+        "args": ["mcp", "--tools", tool_set],
+    }
     if agent.name == "Claude Code":
         entry["type"] = "stdio"
     if agent.name == "Codex":
@@ -65,36 +70,118 @@ def _entry(agent: Agent) -> dict[str, object]:
     return entry
 
 
-def _add(config: ConfigFile, agent: Agent, entry: dict[str, object]) -> tuple[bytes, str] | None:
+def _read(config: ConfigFile, agent: Agent) -> tuple[MutableMapping[str, object], str]:
     if agent.name == "Codex":
-        doc = config.toml()
-        if not _insert(doc, "mcp_servers", entry):
-            return None
-        return doc.as_string().encode(), tomlkit.dumps({"mcp_servers": {"hearth": entry}})
+        return config.toml(), "mcp_servers"
     try:
         data = json.loads(config.original) if config.original is not None else {}
     except (UnicodeError, ValueError):
         raise ValueError(f"Fix invalid JSON in {config.path} and retry.") from None
     if not isinstance(data, dict):
         raise ValueError(f"Use a JSON object in {config.path}.")
-    if not _insert(data, "mcpServers", entry):
-        return None
-    return (
-        (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode(),
-        json.dumps({"mcpServers": {"hearth": entry}}, indent=2, ensure_ascii=False),
-    )
+    return data, "mcpServers"
 
 
-def _insert(doc: MutableMapping[str, object], key: str, entry: dict[str, object]) -> bool:
-    if key not in doc:
-        doc[key] = {}
-    servers = doc[key]
+def _servers(doc: MutableMapping[str, object], key: str) -> MutableMapping[str, object]:
+    servers = doc.get(key, {})
     if not isinstance(servers, MutableMapping):
         raise ValueError(f"Use a table or object for {key}.")
+    return servers
+
+
+def _choice(answer: Callable[[str], str], agent: Agent) -> ToolSet:
+    while True:
+        choice = answer(
+            f"Tools for {agent.name}: [1] All (includes docs library and crawling), "
+            "[2] Web research (search, read and compare sources) [1] "
+        ).strip()
+        if choice in {"", "1"}:
+            return "all"
+        if choice == "2":
+            return "research"
+
+
+def _save_registration(
+    config: ConfigFile,
+    agent: Agent,
+    emit: Callable[[str], None],
+    answer: Callable[[str], str] | None,
+) -> None:
+    doc, key = _read(config, agent)
+    servers = _servers(doc, key)
     if "hearth" in servers:
-        return False
-    servers["hearth"] = entry
-    return True
+        emit(f"{agent.name} already has a Hearth entry in {agent.path}.")
+        return
+    entry = _entry(agent, _choice(answer, agent) if answer is not None else "all")
+    preview = {key: {"hearth": entry}}
+    emit(f"Add this Hearth entry for {agent.name}?")
+    emit(
+        (
+            tomlkit.dumps(preview) if agent.name == "Codex" else json.dumps(preview, indent=2)
+        ).rstrip()
+    )
+    emit(str(agent.path))
+    if answer is not None and answer("Save this change? [y/N] ").strip().lower() in {"y", "yes"}:
+        if key not in doc:
+            doc[key] = {}
+        _servers(doc, key)["hearth"] = entry
+        output = (
+            tomlkit.dumps(doc)
+            if agent.name == "Codex"
+            else json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+        )
+        config.write(output.encode())
+        emit(f"Registered Hearth for {agent.name}. Open a new agent session.")
+
+
+def _registered_set(entry: object, default: MCPSettings) -> str:
+    if not isinstance(entry, MutableMapping):
+        raise ValueError("Invalid registration")
+    if entry.get("enabled") is False:
+        return "disabled"
+    if "url" in entry:
+        return "unavailable (remote server)"
+    args = entry.get("args", [])
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise ValueError("Invalid registration arguments")
+    selected = None
+    for i, arg in enumerate(args):
+        if arg == "--tools":
+            selected = args[i + 1] if i + 1 < len(args) else ""
+        elif arg.startswith("--tools="):
+            selected = arg.partition("=")[2]
+    if selected is not None:
+        return (
+            selected
+            if selected in {"all", "research", "small"}
+            else "unavailable (invalid --tools)"
+        )
+    env = entry.get("env", {})
+    if not isinstance(env, MutableMapping):
+        raise ValueError("Invalid registration environment")
+    override = env.get("HEARTH_MCP__TOOLS", os.getenv("HEARTH_MCP__TOOLS"))
+    if override is not None:
+        return MCPSettings.model_validate({"tools": override}).tools
+    home = env.get("HEARTH_HOME")
+    if isinstance(home, str) and Path(home).expanduser() != hearth_home():
+        config = ConfigFile.read(Path(home).expanduser() / "config.toml")
+        data = tomllib.loads((config.original or b"").decode())
+        return MCPSettings.model_validate(data.get("mcp", {})).tools
+    return default.tools
+
+
+def registered_tool_sets(root: Path, default: MCPSettings) -> list[tuple[str, str]]:
+    """Describe the user registrations supported by setup without running them."""
+    result = []
+    for agent in _clients(root):
+        try:
+            doc, key = _read(ConfigFile.read(agent.path), agent)
+            servers = _servers(doc, key)
+            if "hearth" in servers:
+                result.append((agent.name, _registered_set(servers["hearth"], default)))
+        except (OSError, ValueError):
+            result.append((agent.name, "unavailable (configuration could not be read)"))
+    return result
 
 
 def offer_registration(
@@ -105,21 +192,7 @@ def offer_registration(
         emit("Agent connection is optional. Configure your MCP client to run hearth mcp.")
     for agent in found:
         try:
-            config = ConfigFile.read(agent.path)
-            change = _add(config, agent, _entry(agent))
-            if change is None:
-                emit(f"{agent.name} already has a Hearth entry in {agent.path}.")
-                continue
-            content, preview = change
-            emit(f"Add this Hearth entry for {agent.name}?")
-            emit(preview.rstrip())
-            emit(str(agent.path))
-            if answer is not None and answer("Save this change? [y/N] ").strip().lower() in {
-                "y",
-                "yes",
-            }:
-                config.write(content)
-                emit(f"Registered Hearth for {agent.name}. Open a new agent session.")
+            _save_registration(ConfigFile.read(agent.path), agent, emit, answer)
         except EOFError:
             return
         except (OSError, ValueError) as exc:
