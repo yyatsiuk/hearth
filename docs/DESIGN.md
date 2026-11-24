@@ -1037,8 +1037,10 @@ before a read can use that access. Per-site journals survive mode changes. A dom
 registry, operator exceptions, machine policy and any literal path limits govern each
 document navigation and capture. A public login wall or subscription preview can trigger one
 read of the requested page before public recovery. So can a visitor check a person can pass
-and a plain HTTP 403, with the read held to the origin; a rate limit never does. An HTTP/2
-stream the site ended and a page returned as a loading shell are sent the same way (the
+and a plain HTTP 403, with the read held to the origin; a rate limit never does. In
+any-site mode a bare HTTP 503 and a vendor's check served with status 429 count too: a
+response that asks to wait carries rate headers and is classified as a rate limit first.
+An HTTP/2 stream the site ended and a page returned as a loading shell are sent the same way (the
 router offers a network failure of the ladder to the same hook before raising it). The signed-in result stays out of the
 cache. A single SQLite transaction reserves each automatic attempt under the origin and
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
