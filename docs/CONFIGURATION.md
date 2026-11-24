@@ -5,8 +5,10 @@ reference: every setting, how output files are written, how crawls and searches 
 themselves, the host policy, egress routes, the optional Firecrawl recovery, and the
 daemon. [DESIGN.md](DESIGN.md) explains why each choice was made.
 
-A large CSV/XLSX lookup uses the per-read `timeout_s` (CLI `--timeout`) for transfer and parsing
-together. Its fixed limits are 96 MiB downloaded, 768 MiB of expanded workbook parts, and a
+A large CSV/XLSX lookup uses an explicit `timeout_s` (CLI `--timeout`) for transfer and parsing
+together. With the default deadline the transfer has the ordinary 30 seconds. A completed
+oversized download can reserve up to 30 more seconds to finish scanning. Its fixed limits
+are 96 MiB downloaded, 768 MiB of expanded workbook parts, and a
 256 MiB parser RSS guard. Temporary downloads live under `$HEARTH_HOME/run/tables`.
 
 ## Settings

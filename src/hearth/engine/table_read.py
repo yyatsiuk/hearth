@@ -18,6 +18,7 @@ from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, conten
 from hearth.engine.documents import stats
 from hearth.models import Document
 from hearth.read_focus import Focus
+from hearth.request_budget import current_budget, request_deadline
 
 TRANSFER_LIMIT = 96 * 1024**2
 RESULT_LIMIT = 2400
@@ -138,7 +139,11 @@ async def fetch_table(
         encoding = (
             httpx.Response(200, headers={"content-type": mime}).charset_encoding or "utf-8-sig"
         )
-        result = await _worker(path, focus, encoding, deadline)
+        if (budget := current_budget.get()) is not None:
+            # A large download can spend most of the ordinary read on transfer.
+            # Reserve one scan window; extend_to enforces the caller's hard ceiling.
+            budget.extend_to(timeout_s)
+        result = await _worker(path, focus, encoding, request_deadline(deadline))
         return raw, Document(
             url=url,
             final_url=raw.final_url,

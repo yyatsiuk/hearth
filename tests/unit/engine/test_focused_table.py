@@ -1,5 +1,6 @@
 """A focused table lookup scans past the inline limit and keeps source columns together."""
 
+import asyncio
 import io
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ from hearth.engine.table_read import fetch_table
 from hearth.engine.table_scan import scan
 from hearth.models import Document
 from hearth.read_focus import Focus
+from hearth.request_budget import RequestBudget
 from tests.support.engine_defaults import SchemeGate
 from tests.support.reply_service import installed_replies
 
@@ -129,3 +131,40 @@ async def test_transfer_cap_and_refusal_remove_the_temporary_file(
             raw, doc = await fetch_table(client, url, Focus("a", 120), 3, time.monotonic() + 3)
             assert raw.status == 429 and doc is None
     assert len(asked) == 1 and not list((hearth_home() / "run" / "tables").iterdir())
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_scan_reserve_respects_the_callers_hard_deadline(
+    monkeypatch: pytest.MonkeyPatch, explicit: bool
+) -> None:
+    async def response(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        return httpx.Response(200, content=b"label,value\nWest,19\n")
+
+    async def scan_worker(path: Path, focus: Focus, encoding: str, deadline: float) -> str:
+        async with asyncio.timeout_at(deadline):
+            await asyncio.sleep(0.2)
+        return "complete"
+
+    monkeypatch.setattr("hearth.engine.direct.TEXT_CAP", 12)
+    monkeypatch.setattr("hearth.engine.table_read._worker", scan_worker)
+    async with DirectClient(SchemeGate(), transport=httpx.MockTransport(response)) as client:
+        budget = RequestBudget(0.32, exclude_queue=False, ceiling_s=0.32 if explicit else 1)
+
+        async def read() -> Document | None:
+            async with budget:
+                _, doc = await fetch_table(
+                    client,
+                    "https://data.example/items.csv",
+                    Focus("West", 100),
+                    0.32,
+                    budget.deadline,
+                )
+                return doc
+
+        if explicit:
+            with pytest.raises(TimeoutError):
+                await read()
+        else:
+            doc = await read()
+            assert doc and doc.markdown == "complete"
