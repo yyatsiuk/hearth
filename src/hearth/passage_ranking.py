@@ -126,6 +126,27 @@ def _table_pointer_only(block: Block, query_words: set[str]) -> bool:
     return _pointer_words(subject) <= query_words and not re.search(r"[$€£¥%]", subject)
 
 
+def answering_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
+    """Split each table that cannot fit; keep the rows that say most about the question."""
+    match = _matcher(query)
+
+    def words(row: Block) -> frozenset[str]:
+        # "example.com" counts as both of its words, so a row naming only ".com" compares.
+        return frozenset(w for term in match(row.text).terms for w in re.findall(r"[^\W_]+", term))
+
+    result: list[Block] = []
+    for block in page:
+        rows = tuple(split_oversized_tables((block,), limit))
+        if len(rows) > 1:
+            named = {words(row) for row in rows}
+            # A word shared by every row (a column label, ".com") makes each row a match.
+            # A row naming fewer of the question's words than another row adds nothing.
+            best = {found for found in named if not any(found < other for other in named)}
+            rows = tuple(row for row in rows if words(row) in best)
+        result.extend(rows)
+    return tuple(result)
+
+
 def competing_passages(
     page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
 ) -> tuple[Block, ...]:
