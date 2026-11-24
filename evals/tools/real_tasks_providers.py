@@ -11,8 +11,10 @@ from http.client import HTTPSConnection
 from pathlib import Path
 from typing import Any
 
+HEARTH_ARMS = {"hearth": "all", "hearth-research": "research"}
 ALLOWED = {
     "hearth": ["mcp__hearth"],
+    "hearth-research": ["mcp__hearth"],
     "tavily": ["mcp__tavily__tavily_search", "mcp__tavily__tavily_extract"],
     "ddg": ["mcp__ddg__search", "mcp__fetch__fetch"],
 }

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
-from real_tasks_providers import ALLOWED, DENIED, rival_sources
+from real_tasks_providers import ALLOWED, DENIED, HEARTH_ARMS, rival_sources
 
 type Record = dict[str, Any]
 
@@ -110,12 +110,12 @@ def read_calls(events: list[Record], arm: str) -> list[Record]:
     available = set(init.get("tools", []))
     permitted = (
         (lambda name: name.startswith("mcp__hearth__"))
-        if arm == "hearth"
+        if arm in HEARTH_ARMS
         else set(ALLOWED[arm]).__contains__
     )
     if not available or any(not permitted(name) for name in available):
         raise RuntimeError(f"Tool inventory does not match the {arm} arm: {sorted(available)}")
-    if arm != "hearth" and available != set(ALLOWED[arm]):
+    if arm not in HEARTH_ARMS and available != set(ALLOWED[arm]):
         raise RuntimeError(f"Missing {arm} tools: {sorted(set(ALLOWED[arm]) - available)}")
     calls: dict[str, Record] = {}
     for event in events:

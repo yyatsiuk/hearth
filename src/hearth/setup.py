@@ -20,7 +20,7 @@ def _registration(emit: Callable[[str], None]) -> None:
     # Preserve uv's stable launcher (including symlinks) and quote paths with spaces.
     command = ["--", str(Path(sys.argv[0]).absolute()), "mcp"]
     env = ["--env", f"HEARTH_HOME={hearth_home().resolve()}"] if "HEARTH_HOME" in os.environ else []
-    emit("Run the line for your agent:")
+    emit("Run the line for your agent. Append --tools research for web research only.")
     emit(shlex.join(["claude", "mcp", "add", "--scope", "user", "hearth", *env, *command]))
     emit(shlex.join(["codex", "mcp", "add", "hearth", *env, *command]))
 

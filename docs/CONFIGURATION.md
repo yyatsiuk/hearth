@@ -242,23 +242,19 @@ second DNS lookup cannot bypass admission.
 
 ## MCP tool sets
 
-`hearth mcp` lists every tool by default. With `[mcp] tools = "small"` it lists only
-`evidence`, `scrape`, `changes` and `search`, the tools agents called when answering
-questions, with their names, arguments, descriptions and behaviour unchanged, and server
-instructions without the lines about the other tools. A call to any other tool then fails as
-a call to an unknown tool does. A session re-reads every tool definition on every turn: with
-all tools the server costs about 5,700 input tokens a turn, with the small set about 3,200
-(measured 2026-11-19). On 107 questions answered by the same agent with each set, the small
-set lost no answer and read about 6,100 fewer input tokens a question (16,843 against
-10,751; [DESIGN.md](DESIGN.md) section 8, Tool sets). Use the small set for an
-agent that only answers questions. Crawling, maps, outlines, availability lookups and the docs library need `all`.
+`hearth mcp` lists all fifteen tools by default, and `hearth setup --register` writes that
+default. `hearth mcp --tools research` lists `scrape`, `evidence`, `search`, `batch_search`,
+`batch_scrape`, `changes` and `availability`: add `--tools research` to a registration's
+arguments for an agent that only does web research. Use `all` for maps, outlines, crawling
+and the docs library.
+If the agent calls a known tool outside its set, Hearth tells it how to reconnect with `all`.
+`hearth doctor` shows the set selected by each user-level registration that setup supports.
 The CLI also provides `hearth availability`. Each source uses a fresh public scrape with paid fallback off. Flight lookups try Google Flights if KAYAK cannot supply a matching fare. `--compare` requests both. A source that times out, rate-limits or still shows an unfinished search cools down for ten minutes in the running daemon. Calendar mode reads Alaska Airlines and tries Ryanair for an incomplete calendar month. A seven-day lookup also checks KAYAK’s flexible grid. A named hotel comparison also searches for the property’s official site and follows its public booking link when the reservation engine is supported. London–Paris train lookups use the public Eurostar search. Airport car lookups use KAYAK’s completed vehicle totals. KAYAK flights, flexible weeks and car lookups have a 70-second scrape deadline. Ryanair’s calendar has 20 seconds. Other availability sources have 40 seconds. Sort order and filters are per request. Host policy and pacing apply.
 
-To choose per agent configuration instead of per home, pass `hearth mcp --tools small` (or
-`--tools all`) as the server's arguments, or set `HEARTH_MCP__TOOLS=small` in its
-environment; the argument wins over both. An MCP server reads the setting when its session
-starts, so a change applies to sessions started afterwards. The section is outside the policy
-fingerprint and new; a process started before it ignores it.
+The server argument `--tools all|research|small` takes precedence over the home default.
+Existing `[mcp] tools` and `HEARTH_MCP__TOOLS` values continue to accept `all` and `small`
+only. `small` advertises `evidence`, `scrape`, `changes` and `search`. Use the server
+argument to select `research`. A connection selects its set when it starts.
 
 The installed daemon supplies tool definitions and rendered replies. MCP discovery uses
 the packaged catalog if a daemon is unavailable and waits at most 150 ms for a listening

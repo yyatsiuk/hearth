@@ -1,4 +1,4 @@
-"""The small tool set: off by default and unchanged when off; when on, four tools as they are."""
+"""Tool catalogs keep their definitions and give stale prompts an actionable reply."""
 
 import re
 from collections.abc import Iterator
@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from hearth import mcp_server
 from hearth.config import Settings
-from hearth.tool_sets import ALL_INSTRUCTIONS, SMALL_TOOLS
+from hearth.tool_sets import ALL_INSTRUCTIONS, SMALL_TOOLS, ToolSet
 from tests.support.reply_service import installed_replies
 
 server = mcp_server.server
@@ -61,18 +61,41 @@ async def test_the_small_set_lists_four_tools_with_their_full_set_definitions() 
     assert len(server.instructions or "") < len(ALL_INSTRUCTIONS)
 
 
-async def test_a_call_to_an_unlisted_tool_fails_as_an_unknown_tool_does() -> None:
+@pytest.mark.parametrize("tool_set", ["small", "research"])
+async def test_a_call_to_an_unlisted_tool_explains_how_to_get_it(tool_set: ToolSet) -> None:
     assert "library_list" not in SMALL_TOOLS
     assert "Library" in await _text("library_list", {})  # works with every tool listed
 
-    server.use_tools("small")
+    server.use_tools(tool_set)
 
     with pytest.raises(ToolError) as hidden:
         await server.call_tool("library_list", {})
     with pytest.raises(ToolError) as unknown:
         await server.call_tool("no_such_tool", {})
-    assert type(hidden.value) is type(unknown.value)
-    assert str(hidden.value) == str(unknown.value).replace("no_such_tool", "library_list")
+    assert str(hidden.value) == (
+        f"library_list is outside the {tool_set} tool set. Reconnect with hearth mcp --tools all."
+    )
+    assert str(unknown.value) == "Unknown tool: no_such_tool"
+
+
+async def test_the_research_set_keeps_all_seven_tools_used_on_the_panels() -> None:
+    full = await _listing()
+    server.use_tools("research")
+    retained = {
+        "scrape",
+        "evidence",
+        "search",
+        "batch_search",
+        "batch_scrape",
+        "changes",
+        "availability",
+    }
+    research = await _listing()
+    assert {tool["name"] for tool in research} == retained
+    assert research == [tool for tool in full if tool["name"] in retained]
+    assert not {tool["name"] for tool in full if tool["name"] not in retained} & set(
+        re.findall(r"\b[a-z_]+\b", server.instructions or "")
+    )
 
 
 async def test_a_listed_tool_answers_the_same_in_both_sets() -> None:

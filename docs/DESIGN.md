@@ -2658,9 +2658,10 @@ verifier to follow a daemon replacement.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages or structured fields. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Full set. Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
-| `setup` (CLI) | `--dry-run`, `--quick` | Prepares the installed reader and optional home-scoped search service, runs doctor and prints commands for the person to register an agent. Dry run lists the steps without executing them. |
-| `doctor` (CLI) | `--quick` | Local health and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
+| `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
+| `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
+| `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
 | `recovery reset` (CLI) | — | Deletes idle kept recovery profiles and reports busy profiles skipped; MCP reads use the configured profile mode |
 | `outline` | `url`, `mode="main"`, `fresh=false`, `section`, `first_page=1` | Header, then numbered headings with estimated token sizes (subsections included). Past 80 sections only the upper levels are listed, each with its count of hidden subsections; `section` lists one section's subtree |
 | `library_add` | `url`, `limit=200`, `max_depth=3` | Crawl index of the new mirror generation, then the library summary |
@@ -2700,20 +2701,36 @@ catalog the host already listed changes, naming the affected tools once per revi
 Refreshing the list shows the installed definitions. A host that caches definitions can
 reconnect to refresh them. Code changes that keep the catalog the same add no note.
 
-**Tool sets.** `[mcp] tools = "small"` (`tool_sets.py`) lists four of the fifteen tools: `evidence`, `scrape`, `changes` and `search`. Agents answering 208 public
-questions on 2026-11-19 called `evidence` 117 times, `scrape` 96, `changes` 29, `search` 6
-and `batch_scrape` once, and none of the other nine. `search` stays although it is rarely
-called: it is the only one of the four that returns URLs rather than passages, the step an
-agent takes when `evidence` misses. `batch_scrape` is left out; its definition costs as much
-as `changes`. The four keep their names, arguments, descriptions and behaviour, so a prompt
-written for the full set still works for them. The server instructions lose the lines about
-tools that are not listed (library, map, crawl, outline, `out_dir`) and the first line
-names only listed tools; nothing is added. A call to an unlisted tool fails exactly as a
-call to an unknown tool does (`Unknown tool: <name>`). The default is `all`, and with it the
-`initialize` and `tools/list` answers are byte for byte those of the build before the switch.
-The setting is a section of its own, outside the policy fingerprint, so a process started
-before it ignores it; `hearth mcp --tools small|all` and `HEARTH_MCP__TOOLS` choose per
-agent configuration, so one agent can have the small set while another keeps all.
+**Tool sets.** `hearth mcp --tools research` lists the seven tools called across 203
+sessions in the November 23 graded panels: `scrape` (236), `evidence` (111), `search` (44),
+`batch_search` (8), `batch_scrape` (4), `changes` (2) and `availability` (2). `outline`,
+`map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All fifteen
+remain on `all`, the default. The existing four-tool `small` set still lists `evidence`,
+`scrape`, `changes` and `search`. Known tools outside a connection's set return a one-line
+error with the command for reconnecting with all tools. Advertised tools keep their names,
+schemas and behavior.
+
+A registration selects a set through its command arguments; setup writes none, so the
+default applies. Profiles share the same daemon and policy. Existing registrations keep their command, and the shared config and
+health contract stay compatible with already-running clients. The existing `[mcp]` table
+accepts `all` and `small`; `research` is a connection argument so older strict settings
+parsers can still read the same files. Each registration starts a separate stdio server
+with a fixed catalog, which follows the current MCP requirement that the list offered by
+a server cannot depend on connection state. Claude Code refreshes its tool catalog on a
+list-change notification. In Codex CLI 0.170.0, refreshing ordinary MCP servers on that
+notification requires `features.mcp_tool_list_changed`, which defaults off. Hearth applies
+a changed selection the next time the client starts the server. [MCP tools spec](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+· [Claude Code dynamic tool updates](https://code.claude.com/docs/en/mcp#dynamic-tool-updates)
+· [Codex CLI 0.170.0 feature defaults](https://github.com/openai/codex/blob/rust-v0.170.0/codex-rs/features/src/lib.rs#L1747-L1752)
+
+On the November 23 paired run, Claude Code with Sonnet 5.5 used 6,732 input tokens for
+a one-turn prompt with `all` and 4,870 with `research`, without calling a tool. The
+interleaved panels scored 87/90 and 54/63 with `all`, and 89/90 and 55/63 with `research`.
+Answering input fell by 3,992 tokens per everyday question and 7,033 per hard question.
+Both arms called only tools from the research set.
+[Comparison runner](../evals/real-tasks/README.md#compare-web-tools)
+
+Historical comparison of `all` and `small` on November 19:
 
 What one turn costs, measured 2026-11-19 with the answer harness: the input tokens of a
 question answered without a tool call (Sonnet, Claude Code print mode, the harness's system
@@ -2870,7 +2887,7 @@ the first pages, with the path of the full `index.md`.
 
 ### Availability lookups
 
-The CLI and full MCP set use the daemon’s fresh public scrape with paid fallback disabled. A flight
+The CLI and MCP availability lookup use the daemon’s fresh public scrape with paid fallback disabled. A flight
 with no usable primary fare, a flight comparison or a supported named-hotel comparison can read
 two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each calendar month can use two carrier sources. The final URL and the source’s links, active search controls
 or completed search state must establish the request. The daemon checks each card before sorting
@@ -2990,7 +3007,7 @@ library/
 - **Budget.** `library.max_bytes` (default 2 GiB). When exceeded, whole mirrors are evicted,
   least recently searched first; the mirror being written is never evicted. Measured: 20
   asyncio pages are 0.4 MB, 30 standard-library pages 0.8 MB.
-- **Discovery.** The MCP server instructions tell agents to search the library before the
+- **Discovery.** The full MCP set tells agents to search the library before the
   web; `AGENTS.md` in the library lists mirrors with folders and search commands;
   `hearth library path` prints the location. Agent configuration is never edited.
 - **Search.** All words first, then any word. BM25 weights headings 4:1 over body text.
