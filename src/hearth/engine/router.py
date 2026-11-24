@@ -60,7 +60,7 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
-from hearth.engine.table_read import fetch_table, table_url
+from hearth.engine.table_read import fetch_table, needs_source, table_url
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
@@ -278,14 +278,7 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
-            and not (
-                cached.ok
-                and cached.content_type == "adapter"
-                and current_focus.get()
-                and (
-                    cached.meta.get("native_record") or urlsplit(url).path.lower().endswith(".json")
-                )
-            )
+            and not await needs_source(cached, url, self.settings.cache, self.gate)
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)

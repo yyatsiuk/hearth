@@ -48,7 +48,8 @@ def _plain(text: str) -> str:
     if text.isdecimal():
         return text
     if "](" in text:
-        text = _LINK.sub(r"\1", text)
+        # A note mark set against a word ("weight[4](...)") is not part of that word.
+        text = _LINK.sub(r" \1 ", text)
     if not text.islower():
         text = _ACRONYM.sub(r"\1 \2", _CAMEL.sub(r"\1 \2", text))
     return text.casefold().replace(r"\_", " ").replace("_", " ")

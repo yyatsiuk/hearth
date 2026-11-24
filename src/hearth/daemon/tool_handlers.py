@@ -137,7 +137,7 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
 @tool(
     description=(
         "Read a URL (HTTPS assumed if omitted). query selects passages, JSON/XML fields or a "
-        "path ($.results[0]). For large CSV/XLSX, pass row values and the exact column name. "
+        "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name. "
         "Use section for a heading, offset without "
         "query for paging, or save_to for the full text. Long PDFs: first_page starts the next "
         "window. Video reads include timestamped transcripts. fresh=true bypasses cache. "
