@@ -269,7 +269,7 @@ def render_document(
                     "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page.",
                 )
             )
-    if query is not None:
+    if query is not None and doc.meta.get("focused_read") != "true":
         return "\n".join([*lines, *_passage_lines(doc, query, max_chars, seen, names)])
     return "\n".join([*lines, *_sequential(doc.markdown, max_chars, offset or 0)])
 

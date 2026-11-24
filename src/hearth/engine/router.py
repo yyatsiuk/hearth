@@ -60,11 +60,13 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.table_read import fetch_table, table_url
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
 from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
+from hearth.read_focus import current_focus
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
@@ -276,6 +278,14 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
+            and not (
+                cached.ok
+                and cached.content_type == "adapter"
+                and current_focus.get()
+                and (
+                    cached.meta.get("native_record") or urlsplit(url).path.lower().endswith(".json")
+                )
+            )
             and clean_url(cached.url) == url
             and await self._fallback.can_reuse(cached, options)
             and await self._recovery.can_reuse(cached, options)
@@ -332,6 +342,7 @@ class Engine:
             not options.screenshots
             and not partial
             and not remembered.cached
+            and not remembered.meta.get("focused_read")
             and not any(w.startswith(INCOMPLETE) for w in remembered.diagnostics.warnings)
             and remembered.tier != "connected_browser"
         ):
@@ -627,7 +638,17 @@ class Engine:
         warnings: tuple[str, ...] = ()
         prefetched: RawResource | None = None
         if looks_direct(url):
-            raw = await self.direct.fetch(url, timeout=options.budget_s)
+            download = await fetch_table(
+                self.direct,
+                url,
+                current_focus.get(),
+                options,
+                request_deadline(deadline),
+                self.settings.cache,
+            )
+            if isinstance(download, Document):
+                return ScrapeResult(download)
+            raw = download
             document = await asyncio.to_thread(
                 from_raw, raw, deadline=request_deadline(deadline), first_page=options.first_page
             )
@@ -893,6 +914,7 @@ class Engine:
                     wait_for=options.wait_for,
                     mode=options.mode,
                     glance=glancing.get(),
+                    data_pending=reader.data_pending,
                 )
                 await wait_for_results(page, url, request_deadline(deadline), public=public)
                 snapshot_start = time.monotonic()
@@ -1060,6 +1082,12 @@ class Engine:
                 else (
                     "Retry this URL separately if you still need it."
                     if kind == "timeout"
+                    # The inline cap refused the whole file; a focused read scans it on disk.
+                    else (
+                        "Pass query with row values and an exact column name. "
+                        "For this lookup, omit save_to and section."
+                    )
+                    if error.startswith("Response exceeds size cap") and table_url(url)
                     else "Check the URL and network connection."
                 ),
             ),

@@ -5,6 +5,16 @@ reference: every setting, how output files are written, how crawls and searches 
 themselves, the host policy, egress routes, the optional Firecrawl recovery, and the
 daemon. [DESIGN.md](DESIGN.md) explains why each choice was made.
 
+A large CSV/XLSX lookup uses an explicit `timeout_s` (CLI `--timeout`) for transfer and parsing
+together. With the default deadline the transfer has the ordinary 30 seconds. A completed
+oversized download can reserve up to 30 more seconds to finish scanning. Its fixed limits
+are 96 MiB downloaded, 768 MiB of expanded workbook parts, and a
+256 MiB parser RSS guard. Active workers use private files under `$HEARTH_HOME/run/tables`.
+Focused reads retain completed oversized downloads under `$HEARTH_HOME/cache/tables`
+for `cache.ttl_file_s` (seven days by default). Retained table bodies and metadata share
+a separate `cache.max_bytes` budget (300 MiB by default). The oldest downloads leave
+first. Active workers finish against the version they opened, including during refresh.
+
 ## Settings
 
 Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated instance.

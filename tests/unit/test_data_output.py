@@ -9,10 +9,18 @@ from mcp.types import CallToolResult
 from hearth import mcp_server
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.document_output import render_document, render_header
-from hearth.models import Document, SearchResponse, SearchResult
+from hearth.engine.adapters.capture import AdapterCapture
+from hearth.engine.direct import RawResource
+from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
+from hearth.read_focus import focused
 from hearth.search_output import render_search
 from tests.support.fake_engine import page
 from tests.support.reply_service import installed_replies
+
+
+def _body(text: str) -> str:
+    """The reply without its delimiter lines; their random token can hold any short digit run."""
+    return "\n".join(line for line in text.splitlines() if "token=" not in line)
 
 
 def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
@@ -24,7 +32,7 @@ def test_exact_path_preserves_hyphenated_keys_and_record_boundaries() -> None:
     )
     text = render_document(doc, 400, query='$.results["app-worker"][0]')
     assert '$.results["app-worker"][0] {"requests":314,"seconds":12}' in text
-    assert "99" not in text
+    assert "99" not in _body(text)
     missing = render_document(doc, 400, query='$.results["app"][0]')
     assert "Path not found." in missing
     assert "Matching fields" not in missing
@@ -61,7 +69,7 @@ def test_latest_pattern_with_nested_record_filter() -> None:
     assert "$.results[2]" in text and '"last_updated":"2026-11-20"' in text
     assert "$.results[2].images[1]" in text and '"size":202' in text
     assert "1 of 3 items" in text and "1 of 2 items" in text and "save_to" in text
-    assert not any(value in text for value in ("101", "303", "404", "alpine"))
+    assert not any(value in _body(text) for value in ("101", "303", "404", "alpine"))
 
 
 def test_xml_date_window_uses_one_field_and_keeps_source_order() -> None:
@@ -281,3 +289,44 @@ def test_tied_records_keep_source_order_and_report_the_omitted_matches() -> None
     assert "catalog-20-stable" not in text
     tight = _json_read(docs, "stable", 120)
     assert "25 matched." in tight and "catalog-0-stable" in tight
+
+
+def test_bare_field_prefers_its_value_to_related_records() -> None:
+    result = _json_read(
+        {"aliases": ["A-19"], "related": [{"name": "aliases", "value": 400}]}, "aliases"
+    )
+    assert '$.aliases ["A-19"]' in result and '"value":400' not in result
+
+
+def test_direct_json_record_summary_can_answer_an_uncurated_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = "https://example.com/record.json"
+    raw = RawResource(
+        url,
+        url,
+        200,
+        {"content-type": "application/json"},
+        b'{"aliases":["A-19"],"inactive":false}',
+        datetime.now(UTC),
+    )
+    capture = AdapterCapture("record", url, (raw,))
+    summary = page(url, text="Record outline: aliases, inactive")
+    monkeypatch.setattr(AdapterCapture, "_summary", lambda self, options: summary)
+    for query, expected in (("aliases", '$.aliases ["A-19"]'), ("inactive", "$.inactive false")):
+        with focused(query, 200):
+            doc = capture.parse(ScrapeOptions())
+        assert expected in render_document(doc, 200, query=query)
+    assert "A-19" not in render_document(capture.parse(ScrapeOptions()))
+
+
+def test_oversized_named_string_shows_a_labelled_prefix_within_budget() -> None:
+    result = _json_read({"details": "a" * 9000}, "details", 60)
+    assert "Requested value (partial)." in result
+    value = next(line for line in result.splitlines() if line.startswith("$.details "))
+    assert value.endswith('"…') and "aaaa" in value and len(value) <= 60
+    generous = _json_read({"details": "a" * 9000}, "details", 30_000)
+    assert "Requested value (partial)." in generous
+    assert (
+        len(next(line for line in generous.splitlines() if line.startswith("$.details "))) <= 2400
+    )

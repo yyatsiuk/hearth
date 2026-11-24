@@ -318,19 +318,7 @@ class DirectClient:
             await lease.acknowledge()
             self.check_peer(response)
             feedback.headers(response.headers)
-            if response.is_redirect and response.headers.get("location"):
-                body = b""
-            elif self._data_only:
-                kind = content_kind(b"", response.headers.get("content-type", ""))
-                body = (
-                    await _read_body(response, TEXT_CAP)
-                    if response.status_code == 200 and kind in {"json", "text", "xml"}
-                    else b""
-                )
-            elif self._public_html:
-                body = await _public_body(response, max_bytes, self._html_cap)
-            else:
-                body = await _read_body(response, max_bytes)
+            body = await self._body(response, max_bytes)
             return RawResource(
                 url,
                 str(response.url),
@@ -340,6 +328,21 @@ class DirectClient:
                 datetime.now(UTC),
                 render_reusable=self._public_html and _may_render_response(response, body),
             )
+
+    async def _body(self, response: httpx.Response, max_bytes: int | None) -> bytes:
+        if response.is_redirect and response.headers.get("location"):
+            return b""
+        elif self._data_only:
+            kind = content_kind(b"", response.headers.get("content-type", ""))
+            return (
+                await _read_body(response, TEXT_CAP)
+                if response.status_code == 200 and kind in {"json", "text", "xml"}
+                else b""
+            )
+        elif self._public_html:
+            return await _public_body(response, max_bytes, self._html_cap)
+        else:
+            return await _read_body(response, max_bytes)
 
     def check_peer(self, response: httpx.Response) -> None:
         check_response_peer(self.gate, response)

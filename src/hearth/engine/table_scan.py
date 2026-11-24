@@ -1,0 +1,155 @@
+"""Scan a disk-backed table in a killable worker, retaining only the best matching rows."""
+
+import csv
+import json
+import sys
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from itertools import chain
+from pathlib import Path
+from zipfile import is_zipfile
+
+from hearth.engine.office import table
+from hearth.engine.table_query import Columns, Query
+
+MAX_ROWS = 12
+MAX_COLUMNS = 12
+MAX_WIDTH = 16384  # Excel's physical column limit.
+
+
+@dataclass(frozen=True, slots=True)
+class Match:
+    sheet: str
+    header: tuple[object, ...]
+    cells: tuple[object, ...]
+    catalog: tuple[str, ...]
+
+    def lines(self) -> tuple[str, str]:
+        heading, _, body = table([self.header, self.cells]).rpartition("\n")
+        return (f"{self.sheet}\n{heading}" if self.sheet else heading), body
+
+
+@dataclass
+class Selection:
+    query: Query
+    limit: int
+    best: tuple[int, int, int] = (0, 0, 0)
+    matches: int = 0
+    sample: list[Match] = field(default_factory=list)
+    first_header: str = ""
+    partial: bool = False
+
+    def scan(self, name: str, rows: Iterator[Sequence[object]]) -> None:
+        header = next((row for row in rows if any(v not in (None, "") for v in row)), ())
+        if not header:
+            return
+        if len(header) > MAX_WIDTH:
+            raise ValueError("Too many columns")
+        first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
+        columns = Columns.infer(header, first, self.query)
+        if not self.first_header or columns.selected:
+            fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
+            self.first_header = table([[header[i] for i in fields]])[: self.limit]
+        for row in chain((first,), rows) if first else rows:
+            if len(row) > MAX_WIDTH:
+                raise ValueError("Too many columns")
+            rank, labels = columns.match(row, self.query)
+            if rank < self.best or (not any(rank) and not columns.only_header):
+                continue
+            if rank > self.best:
+                self.best, self.matches = rank, 0
+                self.sample.clear()
+            self.matches += 1
+            chosen = columns.projection(labels, MAX_COLUMNS)
+            item = Match(
+                name,
+                tuple(header[i] for i in chosen),
+                tuple(row[i] if i < len(row) else None for i in chosen),
+                columns.catalog,
+            )
+            if len(self.sample) < MAX_ROWS:
+                self.sample.append(item)
+            elif not any(rank):
+                # A column named without a row matches every row. Its first rows show the
+                # values; decoding the rest of a large file would only count them.
+                self.partial = True
+                return
+            else:
+                self.sample[-1] = item
+
+    def result(self) -> str:
+        rows = [item.lines() for item in self.sample]
+        catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
+        while rows:
+            lines, previous = [self.counts(len(rows))], ""
+            for heading, body in rows:
+                if previous != heading:
+                    lines.append(heading)
+                lines.append(body)
+                previous = heading
+            result = "\n".join(lines)
+            if catalog:
+                addition = _discovery(catalog, self.limit - len(result) - 1)
+                if addition and (len(rows) <= 2 or len(result) <= self.limit // 2):
+                    return result + "\n" + addition
+            if len(result) <= self.limit and not catalog:
+                return result
+            rows.pop(-2 if len(rows) > 1 else -1)
+        result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
+        if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
+            return result + "\n" + addition
+        return result
+
+    def counts(self, shown: int) -> str:
+        if self.partial:
+            return (
+                f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
+            )
+        return f"Rows: {self.matches:,} matched · {self.matches - shown:,} omitted."
+
+
+def _discovery(names: tuple[str, ...], room: int) -> str:
+    # Say to keep the row: told only to "use a column name", a caller sent the name alone.
+    prefix = (
+        "No measure column named. Repeat this query with one exact column name added. Columns: "
+    )
+    labels: list[str] = []
+    used = len(prefix) + len(f" ({len(names)} more omitted)")
+    for name in names:
+        if used + len(name) + 2 > room:
+            continue
+        labels.append(name)
+        used += len(name) + 2
+    left = len(names) - len(labels)
+    # The count follows the list, so the listed names cannot be read as the omitted ones.
+    message = prefix + ", ".join(labels) + (f" ({left} more omitted)" if left else "")
+    return message if labels and len(message) <= room else ""
+
+
+def scan(path: Path, query: str, limit: int, encoding: str = "utf-8-sig") -> str:
+    selection = Selection(Query.parse(query), limit)
+    if is_zipfile(path):
+        from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
+
+        for name, rows in sheets(path, selection.query, lambda: selection.best[0]):
+            selection.scan(name, iter(rows))
+            if selection.partial:
+                break
+    else:
+        with path.open(encoding=encoding, newline="") as source:
+            sample = source.read(8192)
+            if "\x00" in sample or sample.lstrip().startswith("<"):
+                raise ValueError("Expected delimited text")
+            try:
+                dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
+            except csv.Error:
+                dialect = csv.excel
+            source.seek(0)
+            reader = csv.reader(source, dialect, strict=True)
+            selection.scan("", reader)
+    return selection.result()
+
+
+if __name__ == "__main__":
+    query, limit, encoding = json.load(sys.stdin)
+    sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding))
