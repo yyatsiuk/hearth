@@ -426,20 +426,12 @@ def batch_scrape(
         str | None, typer.Option(help="Select passages or CSV/XLSX rows from each URL.")
     ] = None,
     max_chars_each: Annotated[int, typer.Option(min=1, help="Character budget per page")] = 8000,
-    row_queries: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--row-query",
-            help=("One CSV/XLSX lookup per URL, in order. Repeat the option. Empty uses --query."),
-        ),
-    ] = None,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(
         "batch_scrape",
         {
             "urls": urls,
-            "row_queries": row_queries,
             "out_dir": str(output) if output else None,
             "fallback": fallback,
             "query": query,

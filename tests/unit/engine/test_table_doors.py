@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -14,6 +15,7 @@ from hearth.config import PolicySettings, SearchSettings, Settings
 from hearth.daemon import app as daemon
 from hearth.daemon import client
 from hearth.daemon.schemas import Health
+from hearth.engine import table_read
 from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine
 from hearth.engine.table_scan import scan
@@ -95,13 +97,13 @@ async def test_mixed_batch_keeps_rows_and_ordinary_passages(doors: None) -> None
     assert "Passages for" in reply and "published each spring" in reply
 
 
-async def test_one_workbook_can_answer_two_queries_in_a_batch(doors: None) -> None:
-    reply = await tool(
-        "batch_scrape", urls=[_BOOK, _BOOK], row_queries=["East Bay 2011 weekly_rate", _QUERY]
-    )
-    first, second = reply.split("## 2")
-    assert "123.45" in first and "234.56" not in first
-    assert "234.56" in second and "123.45" not in second
+async def test_one_batch_query_selects_two_rows_in_one_workbook_scan(doors: None) -> None:
+    with patch.object(table_read, "_worker", wraps=table_read._worker) as worker:
+        reply = await tool("batch_scrape", urls=[_BOOK], query="East Bay 2011, 2012 weekly_rate")
+    worker.assert_awaited_once()
+    assert "Rows: 2 matched · 0 omitted." in reply
+    assert "| East Bay | 2011 | 123.45 |" in reply
+    assert "| East Bay | 2012 | 234.56 |" in reply
 
 
 @pytest.mark.parametrize("named", [True, False])

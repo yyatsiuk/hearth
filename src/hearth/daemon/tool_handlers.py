@@ -233,10 +233,9 @@ async def outline(
 
 @tool(
     description=(
-        "Read public URLs. Pass query for matching passages within max_chars_each per page. "
-        "CSV/XLSX uses query for row values and column names. For different table lookups, "
-        "pass one row_queries string per URL (empty uses query). Repeated passages refer to "
-        "the earlier URL. Keeps completed pages on timeout. out_dir saves whole pages."
+        "Read public URLs. Pass query for matching passages or CSV/XLSX rows within "
+        "max_chars_each per page. Repeated passages refer to the earlier URL. Keeps "
+        "completed pages on timeout. Use out_dir to save the full pages."
     ),
 )
 async def batch_scrape(
@@ -245,7 +244,6 @@ async def batch_scrape(
     out_dir: str | None = None,
     fallback: bool | None = None,
     query: str | None = None,
-    row_queries: Annotated[list[str], Field(min_length=1, max_length=100)] | None = None,
 ) -> Reply | StreamingResponse:
     call = current.get()
     request = await asyncio.to_thread(
@@ -253,9 +251,7 @@ async def batch_scrape(
         cwd=call.body.cwd,
         source=call.body.source,
         urls=tuple(urls),
-        row_queries=tuple(q.strip() or query or "" for q in row_queries)
-        if row_queries is not None
-        else (query or "",) * len(urls),
+        query=query,
         max_chars_each=max_chars_each,
         options=ScrapeOptions(fallback=fallback),
         out_dir=out_dir,

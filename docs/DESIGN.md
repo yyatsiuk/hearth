@@ -689,10 +689,10 @@ download and each worker scans a pinned copy. Later questions can reuse the same
 within the file cache lifetime. The retained file contains the original bytes. Each
 workbook lookup reopens the ZIP and decodes worksheet XML in its own worker.
 
-Batch reads use the shared query or a positional table query. A batch output directory
-requests whole files, like a single-page save. Evidence uses its question for supplied
-and discovered tables. It starts table scans once the read deadline is known, and quotes
-the row count, including a partial count at the time limit, with the source rows.
+Batch reads use the same query for every table. One scan can match several rows and columns.
+A batch output directory requests whole files, like a single-page save. Evidence uses its
+question for supplied and discovered tables. Once the read deadline is known, it starts
+the scans and quotes the row count, including a partial count at the time limit, with the source rows.
 A question without a matching selector gets a source-specific hint. A top search result
 uses the search query for its table lookup after the final result order is known.
 Deep ranking skips whole-file reads of those tables. Table projections stay out of the
@@ -2720,7 +2720,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `row_queries`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline, with optional passages or CSV/XLSX rows. `row_queries` overrides the shared query for tables by URL position (CLI repeated `--row-query`, empty uses `query`). `out_dir` saves whole pages and an index |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |

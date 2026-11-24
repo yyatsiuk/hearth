@@ -137,9 +137,8 @@ async def _read(
     try:
         async with asyncio.timeout_at(deadline):
             if isinstance(request, BatchRowRequest) and table_url(url):
-                query = request.row_queries[i]
                 with focused(
-                    query if not request.out_dir else None,
+                    request.query if not request.out_dir else None,
                     request.max_chars_each,
                     deadline=deadline,
                 ):
@@ -147,7 +146,7 @@ async def _read(
                 if request.out_dir and doc.block and doc.block.kind == "size_limit":
                     step = "For matching rows, omit out_dir" + (
                         "."
-                        if query
+                        if request.query
                         else " and pass query with row values and an exact column name."
                     )
                     doc = doc.model_copy(
