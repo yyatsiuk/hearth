@@ -141,9 +141,10 @@ def filing_matches(query: FilingQuery, issuer: Record, body: bytes) -> FilingMat
     ends = _quarter_ends(query, fiscal_end)
     recent = data["filings"]["recent"]
     # Without MMDD retain the original explicit annual report-year match.
-    annual_label = query.forms != ("10-Q",) and (
-        (query.forms == ANNUAL_FORMS and query.end_month is None)
-        or (query.fiscal_label and bool(fiscal_end))
+    annual_label = (
+        query.forms != ("10-Q",)
+        and (query.end_month is None or query.fiscal_label)
+        and (bool(fiscal_end) or query.forms == ANNUAL_FORMS)
     )
     needs_label = (annual_label or bool(ends)) and (
         fiscal_end != "1231" or not _calendar_year(recent["form"], recent["reportDate"], query.year)

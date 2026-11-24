@@ -3460,12 +3460,13 @@ exact issuer name or ticker and identify one period. A year repeated in quoted f
 or an end date still counts once. Different years, forecasts, comparisons to another
 issuer, mixed forms and unrecognized subject wording leave the order to the engines.
 
-An explicit annual form (10-K, 20-F or 40-F) selects that original form by report year.
-A bare report year leaves January through March closes to the engines, since an early
-close may carry the prior year's label. Full-year financial results, including a combined
-fourth-quarter and full-year announcement, can select whichever annual form the issuer filed.
-A standalone fourth quarter has no ordinary 10-Q. A quarter-ended date must match the
-10-Q's report date exactly. Both month and day count when the query supplies them.
+An explicit annual form (10-K, 20-F or 40-F) selects that original form by report year. A
+bare year also needs fiscal-label confirmation when the issuer uses a non-calendar year. If
+the fiscal year-end is missing, the explicit annual lookup retains its original report-year
+rule and skips January through March closes. Full-year financial results, including a
+combined fourth-quarter and full-year announcement, can select whichever annual form the
+issuer filed. A standalone fourth quarter has no ordinary 10-Q. A quarter-ended date must
+match the 10-Q's report date exactly. Both month and day count when the query supplies them.
 
 For a numbered fiscal quarter, count back from the issuer's fiscal year-end month and
 day. Allow seven days around the nominal close for 52/53-week calendars. A December 31
@@ -3473,9 +3474,9 @@ calendar with a nearby annual filing corroborating it can resolve a fiscal label
 submissions alone. For other calendars, start-year and end-year labels are both possible.
 Numbered quarters, inferred full-year results and explicit fiscal-year labels can use
 one additional SEC request for a single XBRL concept, Assets. Its observations must agree
-on the fiscal year and period for each candidate's accession, form, report date and filing date. Missing evidence or
-multiple matches leave the engine results first. Related searches reuse a confirmed
-label for up to the search-cache lifetime only if the fresh submissions still contain
+on the fiscal year and period for each candidate's accession, form, report date and filing
+date. Missing evidence or multiple matches leave the engine results first. Related searches reuse
+a confirmed label for up to the search-cache lifetime only if fresh submissions still contain
 the same candidate filings. A results 8-K's event date and Item 2.02 identify an
 announcement. Selecting its press-release exhibit would also require reading the filing's
 exhibit references and establishing the period in the release.

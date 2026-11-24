@@ -268,7 +268,12 @@ async def test_midyear_close_can_also_use_the_start_year_label() -> None:
 
 @pytest.mark.parametrize(
     "wording",
-    ["full year 2025 financial results", "10-K FY2025", "full year 2025 financial results 10-K"],
+    [
+        "full year 2025 financial results",
+        "10-K FY2025",
+        "10-K 2025",
+        "full year 2025 financial results 10-K",
+    ],
 )
 async def test_annual_report_uses_the_issuers_label_for_a_midyear_close(wording: str) -> None:
     rows = [("10-K", "2025-06-30"), ("10-K", "2026-06-30")]
