@@ -16,6 +16,7 @@ from playwright.async_api import CDPSession, Frame, Page, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from hearth.engine.cdp_reply import send_unwrapped
+from hearth.engine.selection_values import input_kind, input_value
 from hearth.engine.snapshot_articles import ArticleHistory, restore_articles
 from hearth.engine.snapshot_deferred import restore_hidden_styles
 from hearth.engine.snapshot_frames import attach_frames
@@ -52,6 +53,7 @@ class Node:
     frame_url: str | None = None
     backend_node_id: int | None = None
     was_visible: bool = False
+    input_value: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "attrs", MappingProxyType(dict(self.attrs)))
@@ -130,6 +132,7 @@ class _NodeData(BaseModel):
     frame_url: str | None
     backend_node_id: int | None = None
     was_visible: bool = False
+    input_value: str | None = None
 
     def node(self) -> Node:
         return Node(
@@ -143,6 +146,7 @@ class _NodeData(BaseModel):
             self.frame_url,
             self.backend_node_id,
             self.was_visible,
+            self.input_value,
         )
 
 
@@ -159,6 +163,7 @@ def _node_data(node: Node) -> dict[str, Any]:
         "frame_url": node.frame_url,
         "backend_node_id": node.backend_node_id,
         "was_visible": node.was_visible,
+        **({"input_value": node.input_value} if node.input_value is not None else {}),
     }
 
 
@@ -262,6 +267,8 @@ class _Nodes(BaseModel):
     shadowRootType: _Rare = _Rare()
     contentDocumentIndex: _Rare = _Rare()
     inputChecked: _Rare = _Rare()
+    inputValue: _Rare = _Rare()
+    optionSelected: _Rare = _Rare()
     textValue: _Rare = _Rare()
 
 
@@ -293,7 +300,9 @@ class _RawSnapshot(BaseModel):
         return self.strings[index]
 
 
-def _decode_nodes(raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, Node]) -> Node:
+def _decode_nodes(
+    raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, Node], *, read_controls: bool
+) -> Node:
     doc = raw.documents[index]
     nodes = doc.nodes
     count = len(nodes.nodeName)
@@ -306,6 +315,8 @@ def _decode_nodes(raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, No
     styles = dict(zip(doc.layout.nodeIndex, doc.layout.styles, strict=True))
     frames = nodes.contentDocumentIndex.values()
     checked = frozenset(nodes.inputChecked.index)
+    values = nodes.inputValue.values() if read_controls else {}
+    selected = frozenset(nodes.optionSelected.index) if read_controls else frozenset()
     shadows = frozenset(nodes.shadowRootType.index)
     child_indices: list[list[int]] = [[] for _ in range(count)]
     for child, parent in enumerate(nodes.parentIndex):
@@ -321,13 +332,23 @@ def _decode_nodes(raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, No
         attributes = {
             raw.string(attrs[j]): raw.string(attrs[j + 1]) for j in range(0, len(attrs), 2)
         }
+        tag = raw.string(nodes.nodeName[i]).lower()
         if i in checked:
             attributes["checked"] = ""
+        elif read_controls and tag == "input" and attributes.get("type", "").lower() == "radio":
+            attributes.pop("checked", None)
+        if read_controls and tag == "option":
+            if i in selected:
+                attributes["selected"] = ""
+            else:
+                attributes.pop("selected", None)
+        kind = input_kind(attributes) if read_controls and tag == "input" and i in boxes else ""
+        value = input_value(raw.string(values.get(i, -1)), kind) if kind else None
         children = tuple(built[c] for c in child_indices[i])
         if i in frames:
             children += (decoded_frames[frames[i]],)
         built[i] = Node(
-            tag=raw.string(nodes.nodeName[i]).lower(),
+            tag=tag,
             attrs=attributes,
             text=raw.string(nodes.nodeValue[i]),
             rect=Rect(*boxes[i]) if i in boxes else None,
@@ -336,18 +357,23 @@ def _decode_nodes(raw: _RawSnapshot, index: int, decoded_frames: Mapping[int, No
             shadow_root=i in shadows,
             frame_url=raw.string(doc.documentURL) if index and i == 0 else None,
             backend_node_id=nodes.backendNodeId[i] if nodes.backendNodeId else None,
+            input_value=value,
         )
     return built[0]
 
 
-def _decode_document(raw: _RawSnapshot, index: int, ancestors: frozenset[int]) -> Node:
+def _decode_document(
+    raw: _RawSnapshot, index: int, ancestors: frozenset[int], *, read_controls: bool = False
+) -> Node:
     built: dict[int, Node] = {}
     active = set(ancestors)
     pending = [(index, False)]
     while pending:
         current, visited = pending.pop()
         if visited:
-            built[current] = flatten_dom(_decode_nodes(raw, current, built))
+            built[current] = flatten_dom(
+                _decode_nodes(raw, current, built, read_controls=read_controls and current == 0)
+            )
             active.remove(current)
             continue
         if current in active:
@@ -372,13 +398,14 @@ def decode_snapshot(
     http_status: int | None = None,
     headers: Mapping[str, str] | None = None,
     viewport: tuple[int, int] = (1280, 900),
+    read_controls: bool = False,
 ) -> PageSnapshot:
     data = _RawSnapshot.model_validate(raw)
     doc = data.documents[0]
     return PageSnapshot(
         url=url,
         final_url=final_url or url,
-        root=_decode_document(data, 0, frozenset()),
+        root=_decode_document(data, 0, frozenset(), read_controls=read_controls),
         http_status=http_status,
         headers=headers or {},
         title=data.string(doc.title),
@@ -435,6 +462,7 @@ async def capture(
             http_status=response.status if response else None,
             headers=await response.all_headers() if response else {},
             viewport=(int(viewport["clientWidth"]), int(viewport["clientHeight"])),
+            read_controls=True,
         )
         root = await restore_hidden_styles(session, snapshot.root)
         if observed_articles:
