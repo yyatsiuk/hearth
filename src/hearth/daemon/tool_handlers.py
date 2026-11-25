@@ -5,10 +5,10 @@ from dataclasses import replace
 from datetime import date
 from typing import Annotated
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, ValidationError
 from starlette.responses import StreamingResponse
 
-from hearth.availability_types import CarClassInput, Kind, Order
+from hearth.availability_types import KIND_HELP, CarClassInput, Kind, Order
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -95,10 +95,10 @@ _CONNECTED_BROWSER = (
 
 @tool(
     description=(
-        "Cheapest day: kind='calendar' (a week, or a month for Alaska/Ryanair), start and end. "
-        "Flights: airport or metro code, one adult, max_stops=0 nonstop, compare adds a second "
-        "source. Stays: checkout, max_price/night; hotel accepts 'landmark, city'. "
-        "Cars: airport, local hours, adults=seats. USD except London-Paris rail GBP."
+        KIND_HELP + " Flights take an airport name or code, one adult, max_stops=0 for nonstop. "
+        "compare adds a second source (hotel requires property_name). Stays take a city or "
+        "'landmark, city' for hotels, max_price/night. Car hours are local, adults=seats. "
+        "Calendars cover up to 31 days. USD except train GBP."
     ),
 )
 async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
@@ -125,8 +125,13 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     values = locals()
     from hearth.availability import Lookup, read_lookup, render_lookup  # noqa: PLC0415
 
-    trip = Lookup.model_validate(values)
     call = current.get()
+    try:
+        trip = Lookup.model_validate(values)
+    except ValidationError as error:
+        from hearth.availability.arguments import argument_error  # noqa: PLC0415
+
+        return Reply(text=argument_error(error, call.body.source), failed=True)
     if trip.unsupported:
         return Reply(text=trip.unsupported)
     pages = await read_lookup(call, trip, call.body.source)

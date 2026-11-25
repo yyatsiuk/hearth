@@ -84,12 +84,7 @@ def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
             "Booking.com marks this property unavailable on its site for this stay and party.",
         ]
     else:
-        header = [
-            *header,
-            "No independently matched fares."
-            if trip.compare and not trip.end
-            else empty_reason or "No confirmed options matched the dates, party, place and filters.",
-        ]
+        header = [*header, empty_reason or "No independently matched fares."]
     shared_tax = show[0].tax if show and all(r.tax == show[0].tax for r in show) else ""
     if not show and not notes:
         return "\n".join(header)

@@ -11,6 +11,7 @@ from hearth.availability.calendar import (
     calendar_months,
 )
 from hearth.availability.cars import car_selection
+from hearth.availability.diagnosis import removed
 from hearth.availability.direct_hotel import HotelReader, comparison, read_direct
 from hearth.availability.flight_results import flight_reply, kayak_offers
 from hearth.availability.offers import Offer
@@ -113,11 +114,14 @@ async def read_lookup(
 
 
 def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str, str]:
-    why = ""
     if trip.kind == "car":
         rows, why = car_selection(
-            doc.meta.get("travel_cars", ""), trip.url, trip.adults, trip.car_class,
-            trip.max_price, doc.markdown,
+            doc.meta.get("travel_cars", ""),
+            trip.url,
+            trip.adults,
+            trip.car_class,
+            trip.max_price,
+            doc.markdown,
         )
         basis = (
             f"{trip.destination.upper()} pickup {trip.pickup_hour:02}:00"
@@ -133,19 +137,23 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str, str]:
             trip.start,
         )
         basis = f"{trip.origin}→{trip.destination} · direct · GBP per adult · 1 adult · local times"
+        why = "The source supplied no verifiable direct fare for these stations and date."
+        if rows and trip.max_price is not None:
+            why = removed("max_price", len(rows))
+            rows = [row for row in rows if row.price <= trip.max_price]
     else:
-        rows = rentals(trip, doc) if trip.kind == "rental" else stays(trip, doc)
+        rows, why = rentals(trip, doc) if trip.kind == "rental" else stays(trip, doc)
         total = "stay incl. known extras" if trip.kind == "hotel" else "stay total"
         basis = f"USD {total} · average/night · {trip.adults} adult" + (
             "s" if trip.adults > 1 else ""
         )
         basis += " · one room" if trip.kind == "hotel" else " · entire home"
+        if trip.stay_place.airport:
+            basis += f" · stays in {trip.stay_place.city_state}"
         if trip.kind == "rental" and "Prices include all fees" in doc.markdown.splitlines():
             basis += " · fees included"
         elif trip.kind == "rental":
             basis += " · fees not stated"
-    if trip.kind == "train" and trip.max_price is not None:
-        rows = [r for r in rows if r.price <= trip.max_price]
     return rows, basis, why
 
 
@@ -169,7 +177,8 @@ def _primary_reply(trip: Lookup, doc: Document) -> str:
     if why := refusal(doc):
         return "\n".join([*header, "No confirmed options.", why])
     if not verified_primary(trip, doc):
-        return "\n".join([*header, "No confirmed options for the requested search."])
+        reason = f"The source did not confirm destination {trip.destination!r} and these dates."
+        return "\n".join([*header, reason])
     rows, basis, why = _offers(trip, doc)
     header.append(
         (f"{trip.start} to {trip.end}" if trip.end else f"{trip.start} one way") + f" · {basis}"

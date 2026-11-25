@@ -1,0 +1,118 @@
+# IATA code, city served, country, US state if applicable, other common names (| separated).
+# These ordinary names resolve offline. For any other airport the caller can give its IATA code.
+HNL	Honolulu	US	HI	Daniel K Inouye|Honolulu International Airport
+SFO	San Francisco	US	CA	San Francisco International Airport
+LAX	Los Angeles	US	CA	Los Angeles International Airport
+SEA	Seattle	US	WA	Seattle Tacoma|Sea Tac|SeaTac
+JFK	New York	US	NY	John F Kennedy|New York JFK|Kennedy Airport
+LGA	New York	US	NY	LaGuardia|La Guardia|New York LaGuardia
+EWR	New York	US	NJ	Newark Liberty|Newark
+LHR	London	GB		Heathrow|London Heathrow
+LGW	London	GB		Gatwick|London Gatwick
+LCY	London	GB		London City Airport
+LTN	London	GB		Luton|London Luton
+STN	London	GB		Stansted|London Stansted
+SEN	London	GB		Southend|London Southend
+CDG	Paris	FR		Charles de Gaulle|Paris Charles de Gaulle|Roissy|Roissy Charles de Gaulle
+ORY	Paris	FR		Orly|Paris Orly
+BVA	Paris	FR		Beauvais|Paris Beauvais
+LIS	Lisbon	PT		Humberto Delgado|Lisboa|Portela
+OPO	Porto	PT		Francisco Sá Carneiro
+DUB	Dublin	IE		Dublin Airport
+ORD	Chicago	US	IL	O'Hare|Chicago O'Hare
+MDW	Chicago	US	IL	Midway|Chicago Midway
+DCA	Washington	US	DC	Reagan National|Ronald Reagan Washington National|Washington National
+IAD	Washington	US	VA	Dulles|Washington Dulles
+BWI	Baltimore	US	MD	Baltimore Washington|Thurgood Marshall
+BOS	Boston	US	MA	Logan|Boston Logan|General Edward Lawrence Logan
+ATL	Atlanta	US	GA	Hartsfield Jackson|Hartsfield Jackson Atlanta
+DFW	Dallas	US	TX	Dallas Fort Worth
+DAL	Dallas	US	TX	Dallas Love Field|Love Field
+IAH	Houston	US	TX	George Bush Intercontinental|Houston Intercontinental
+HOU	Houston	US	TX	William P Hobby|Houston Hobby
+DEN	Denver	US	CO	Denver International Airport
+LAS	Las Vegas	US	NV	Harry Reid|McCarran
+MIA	Miami	US	FL	Miami International Airport
+FLL	Fort Lauderdale	US	FL	Fort Lauderdale Hollywood
+MCO	Orlando	US	FL	Orlando International Airport
+SFB	Orlando	US	FL	Orlando Sanford
+PDX	Portland	US	OR	Portland International Airport
+PWM	Portland	US	ME	Portland International Jetport
+PHX	Phoenix	US	AZ	Phoenix Sky Harbor|Sky Harbor
+SAN	San Diego	US	CA	San Diego International Airport|Lindbergh Field
+SJC	San Jose	US	CA	Norman Y Mineta San Jose|San Jose Mineta
+OAK	Oakland	US	CA	Oakland International Airport
+SMF	Sacramento	US	CA	Sacramento International Airport
+AUS	Austin	US	TX	Austin Bergstrom
+SAT	San Antonio	US	TX	San Antonio International Airport
+MSP	Minneapolis	US	MN	Minneapolis Saint Paul|Minneapolis St Paul
+DTW	Detroit	US	MI	Detroit Metropolitan Wayne County
+PHL	Philadelphia	US	PA	Philadelphia International Airport
+SLC	Salt Lake City	US	UT	Salt Lake City International Airport
+CLT	Charlotte	US	NC	Charlotte Douglas
+BNA	Nashville	US	TN	Nashville International Airport
+RDU	Raleigh	US	NC	Raleigh Durham
+OGG	Kahului	US	HI	Kahului Airport
+KOA	Kailua-Kona	US	HI	Kona|Ellison Onizuka Kona
+LIH	Lihue	US	HI	Lihue Airport
+YVR	Vancouver	CA		Vancouver International Airport
+YYZ	Toronto	CA		Toronto Pearson|Lester B Pearson
+YTZ	Toronto	CA		Billy Bishop Toronto City
+YUL	Montreal	CA		Montreal Trudeau|Pierre Elliott Trudeau
+YYC	Calgary	CA		Calgary International Airport
+YOW	Ottawa	CA		Ottawa Macdonald Cartier
+MEX	Mexico City	MX		Benito Juárez
+CUN	Cancún	MX		Cancun International Airport
+SJO	San José	CR		Juan Santamaría
+AMS	Amsterdam	NL		Schiphol|Amsterdam Schiphol
+FRA	Frankfurt	DE		Frankfurt am Main
+MUC	Munich	DE		Franz Josef Strauss
+BER	Berlin	DE		Berlin Brandenburg|Willy Brandt
+MAD	Madrid	ES		Madrid Barajas|Adolfo Suárez Madrid Barajas
+BCN	Barcelona	ES		Barcelona El Prat|El Prat
+FCO	Rome	IT		Leonardo da Vinci|Rome Fiumicino|Fiumicino
+CIA	Rome	IT		Rome Ciampino|Ciampino
+MXP	Milan	IT		Milan Malpensa|Malpensa
+LIN	Milan	IT		Milan Linate|Linate
+BGY	Milan	IT		Orio al Serio|Milan Bergamo
+MAN	Manchester	GB		Manchester Airport
+EDI	Edinburgh	GB		Edinburgh Airport
+ZRH	Zürich	CH		Zurich Kloten
+GVA	Geneva	CH		Geneva Airport
+CPH	Copenhagen	DK		Copenhagen Kastrup|Kastrup
+ARN	Stockholm	SE		Stockholm Arlanda|Arlanda
+OSL	Oslo	NO		Oslo Gardermoen
+HEL	Helsinki	FI		Helsinki Vantaa
+VIE	Vienna	AT		Vienna Schwechat
+BRU	Brussels	BE		Brussels Zaventem
+PRG	Prague	CZ		Václav Havel Prague
+ATH	Athens	GR		Eleftherios Venizelos
+IST	Istanbul	TR		Istanbul Airport
+SAW	Istanbul	TR		Sabiha Gökçen
+HND	Tokyo	JP		Tokyo Haneda|Haneda
+NRT	Tokyo	JP		Tokyo Narita|Narita
+KIX	Osaka	JP		Kansai
+ITM	Osaka	JP		Osaka Itami|Itami
+ICN	Seoul	KR		Incheon
+GMP	Seoul	KR		Gimpo
+HKG	Hong Kong	HK		Chek Lap Kok
+SIN	Singapore	SG		Singapore Changi|Changi
+SYD	Sydney	AU		Sydney Kingsford Smith
+MEL	Melbourne	AU		Melbourne Tullamarine|Tullamarine
+AKL	Auckland	NZ		Auckland Airport
+DXB	Dubai	AE		Dubai International Airport
+DOH	Doha	QA		Hamad International Airport
+DEL	New Delhi	IN		Indira Gandhi|Delhi
+BOM	Mumbai	IN		Chhatrapati Shivaji Maharaj
+PEK	Beijing	CN		Beijing Capital
+PKX	Beijing	CN		Beijing Daxing
+PVG	Shanghai	CN		Shanghai Pudong
+SHA	Shanghai	CN		Shanghai Hongqiao
+EZE	Buenos Aires	AR		Ministro Pistarini|Ezeiza
+AEP	Buenos Aires	AR		Jorge Newbery
+GRU	São Paulo	BR		São Paulo Guarulhos
+CGH	São Paulo	BR		Congonhas
+CPT	Cape Town	ZA		Cape Town International Airport
+JNB	Johannesburg	ZA		O R Tambo
+STL	St. Louis	US	MO	St Louis Lambert|Lambert St Louis
+INL	International Falls	US	MN	Falls International Airport
