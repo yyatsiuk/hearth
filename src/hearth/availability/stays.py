@@ -6,7 +6,9 @@ from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
-from hearth.availability.offers import Offer, average, stated_taxes
+from hearth.availability.diagnosis import place_mismatch, select
+from hearth.availability.offers import HotelProperty, Offer, average, stated_taxes
+from hearth.availability.places import city_key, location_components, place_parts, same_locality
 from hearth.availability.query import Lookup
 from hearth.availability.room_state import CardPlace, CardQuote, RoomFact, RoomState, place_key
 from hearth.models import Document
@@ -62,17 +64,47 @@ def _state(trip: Lookup, doc: Document) -> RoomState | None:
     return state
 
 
-def _place(trip: Lookup, name: str, location: str, distance: str) -> bool:
+def _place(
+    trip: Lookup, name: str, location: str, distance: str, path: str, title: str = ""
+) -> bool:
+    requested = trip.stay_place
     if trip.property_name and name.casefold() not in {
         trip.property_name.casefold(),
         trip.location_query.casefold(),
+        f"{trip.property_name} {requested.city}".casefold(),
     }:
         return False
-    # A city search can include nearby towns; a landmark query also needs its own distance label.
-    *landmarks, city = map(str.strip, trip.destination.casefold().split(","))
-    if city not in {s.strip() for s in location.casefold().split(",")}:
+    # The property's public path identifies its country even on a city-only rendered card.
+    if requested.country and not path.startswith(f"/hotel/{requested.country}/"):
         return False
-    return not landmarks or all(part in distance.casefold() for part in landmarks)
+    return location_components(requested, location, title=title) and all(
+        re.search(rf"(?<!\w){re.escape(part.strip())}(?!\w)", distance, re.I)
+        for part in requested.landmark.split(",")
+        if part
+    )
+
+
+def _title_place(title: str) -> str:
+    matched = re.search(
+        r"search results: (.+)\.(?: Book your hotel now!)?$", unquote_plus(title), re.I
+    )
+    return matched[1] if matched else ""
+
+
+def booking_title(trip: Lookup, title: str) -> bool:
+    # A matched query can be followed by the source's own title suffix.
+    if f"search results: {trip.location_query.casefold()}." in unquote_plus(title).casefold():
+        return True
+    value = _title_place(title)
+    if city_key(value) == city_key(trip.location_query):
+        return True
+    requested = trip.stay_place
+    if trip.property_name:
+        # Some completed titles shorten the search to the named property and its city.
+        return city_key(value) == city_key(f"{trip.property_name} {requested.city}")
+    if requested.landmark:
+        return False
+    return same_locality(requested, place_parts(value))
 
 
 def _near(limit: int, text: str) -> bool:
@@ -114,11 +146,11 @@ def _priced_room(
 def _rate(
     card: str,
     occupancy: str,
-    nights: int,
     trip: Lookup,
     facts: dict[tuple[str, str], RoomFact],
     places: dict[str, CardPlace],
-) -> Offer | None:
+    title: str,
+) -> Offer | str | None:
     quoted = _priced_room(card, trip, occupancy)
     if quoted is None:
         return None
@@ -141,7 +173,7 @@ def _rate(
     parsed_score = _SCORE.search(before)
     score = parsed_score[1] if parsed_score else (place.score if place else "")
     count = parsed_score[2] if parsed_score else (place.count if place else "")
-    terms = before.split("#### " + room + "\n", 1)[1]
+    terms = before.partition("\n#### " + room)[2]
     cancel = bool(re.search(r"(?im)^- (?:\*\*)?free cancellation\b", terms))
     meal = "Breakfast included" in terms or bool(fact and fact.meal == "Breakfast included")
     tax_line = re.search(
@@ -168,28 +200,53 @@ def _rate(
     card_place = CardPlace(
         name=name, location=location, distance=distance, score=score, count=count
     )
-    return _offer(trip, nights, card_place, quote, fact, policy=policy)
+    return _offer(trip, card_place, quote, fact, path, title=title, policy=policy)
+
+
+def _room_filter(
+    trip: Lookup, place: CardPlace, quote: CardQuote, nightly: Decimal, meal: bool
+) -> str:
+    if trip.max_price and nightly > trip.max_price:
+        return "max_price"
+    if trip.distance_m and not _near(trip.distance_m, place.distance):
+        return "distance_m"
+    if trip.min_rating and (not place.score or float(place.score) < trip.min_rating):
+        return "min_rating"
+    if trip.free_cancellation and not quote.cancel:
+        return "free_cancellation"
+    if trip.breakfast and not meal:
+        return "breakfast"
+    return ""
 
 
 def _offer(
     trip: Lookup,
-    nights: int,
     place: CardPlace,
     quote: CardQuote,
     fact: RoomFact | None,
+    path: str,
     *,
+    title: str = "",
     policy: str = "",
-) -> Offer | None:
+) -> Offer | str | None:
     if fact and (
         fact.name != place.name
         or fact.room != quote.room
         or quote.amount not in (fact.rounded, fact.total)
     ):
         return None
-    if (quote.missing_filters and not trip.property_name) or not _place(
-        trip, place.name, place.location, place.distance
-    ):
+    if quote.missing_filters and not trip.property_name:
         return None
+    if not _place(trip, place.name, place.location, place.distance, path, title):
+        return (
+            "property_name"
+            if trip.property_name
+            and place.name.casefold()
+            not in {trip.property_name.casefold(), trip.location_query.casefold()}
+            else "destination"
+        )
+    assert trip.end is not None  # stays() already checked the checkout date.
+    nights = (trip.end - trip.start).days
     base = fact.total if fact else quote.amount
     total = base
     tax = quote.tax
@@ -212,14 +269,8 @@ def _offer(
         total += extra
         tax = f"{base} quote + {extra} taxes/fees"
     meal = quote.meal or bool(fact and fact.meal == "Breakfast included")
-    if (
-        (trip.max_price and total > trip.max_price * nights)
-        or (trip.distance_m and not _near(trip.distance_m, place.distance))
-        or (trip.min_rating and (not place.score or float(place.score) < trip.min_rating))
-        or (trip.free_cancellation and not quote.cancel)
-        or (trip.breakfast and not meal)
-    ):
-        return None
+    if rejected := _room_filter(trip, place, quote, total / nights, meal):
+        return rejected
     if quote.cancel:
         policy = (
             ("free cancellation until " + fact.cancellation)
@@ -242,6 +293,7 @@ def _offer(
         total,
         " · ".join(filter(None, detail)),
         tax,
+        hotel=HotelProperty(path, place.name.casefold()),
     )
 
 
@@ -252,27 +304,31 @@ def _places(doc: Document) -> dict[str, CardPlace]:
         return {}
 
 
-def named_unavailable(trip: Lookup, doc: Document) -> bool:
-    if not trip.property_name:
-        return False
+def named_unavailable(trip: Lookup, doc: Document) -> HotelProperty | None:
+    title = _title_place(doc.title or "")
+    if not trip.property_name or not booking_title(trip, doc.title or ""):
+        return None
     requested = [str(trip.start), str(trip.end), str(trip.adults), "0", "1"]
-    matches = [
-        place
-        for key, place in _places(doc).items()
-        if key.split("|")[1:-1] == requested
-        and _place(trip, place.name, place.location, place.distance)
-    ]
-    return bool(matches) and all(place.unavailable and not place.quote for place in matches)
+    identities: set[HotelProperty] = set()
+    for key, place in _places(doc).items():
+        parts = key.split("|")
+        if len(parts) != 7 or parts[1:-1] != requested:
+            continue
+        if _place(trip, place.name, place.location, place.distance, parts[0], title):
+            if not place.unavailable or place.quote:
+                return None
+            identities.add(HotelProperty(parts[0], place.name.casefold()))
+    return next(iter(identities)) if len(identities) == 1 else None
 
 
-def stays(trip: Lookup, doc: Document) -> list[Offer]:
-    title = unquote_plus(doc.title or "").casefold()
-    if not trip.end or f"search results: {trip.location_query.casefold()}." not in title:
-        return []
+def stays(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
+    title = _title_place(doc.title or "")
+    if not trip.end or not booking_title(trip, doc.title or ""):
+        return [], place_mismatch(trip)
     if not trip.property_name and not re.search(
         r"(?im)^## Property Type\n\n\[x\]\n\nHotels$", doc.markdown
     ):
-        return []
+        return [], "The source did not confirm a hotel search for this destination."
     nights = (trip.end - trip.start).days
     duration = f"{nights} night{'s' if nights != 1 else ''}"
     occupancy = f"{duration}, {trip.adults} adult{'s' if trip.adults != 1 else ''}"
@@ -280,7 +336,7 @@ def stays(trip: Lookup, doc: Document) -> list[Offer]:
     facts = {(r.path, r.block_id): r for r in state.offers} if state else {}
     places = _places(doc)
 
-    ordered: dict[str, Offer | None] = dict.fromkeys(places)
+    ordered: dict[str, Offer | str | None] = dict.fromkeys(places)
     verified: set[str] = set()
     for key, place in places.items():
         parts = key.split("|")
@@ -291,11 +347,13 @@ def stays(trip: Lookup, doc: Document) -> list[Offer]:
             and place.quote.occupancy == occupancy
             and (fact := facts.get((parts[0], parts[-1])))
         ):
-            ordered[key] = _offer(trip, nights, place, place.quote, fact)
+            ordered[key] = _offer(trip, place, place.quote, fact, parts[0], title=title)
             verified.add(key)
     # Split at every heading so an incomplete adjacent card cannot donate its room or price.
     for card in re.split(r"(?m)^(?=### )", doc.markdown):
         head = _HEADER.match(card)
         if head and (key := place_key(head[2])) and key not in verified:
-            ordered[key] = _rate(card, occupancy, nights, trip, facts, places)
-    return list(dict.fromkeys(row for row in ordered.values() if row is not None))
+            ordered[key] = _rate(card, occupancy, trip, facts, places, title)
+    return select(
+        trip, ordered.values(), missing="The source supplied no verifiable dated room offers."
+    )

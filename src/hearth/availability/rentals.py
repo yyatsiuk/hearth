@@ -9,8 +9,10 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 
+from hearth.availability.diagnosis import place_mismatch, select
 from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, average, stated_taxes
+from hearth.availability.places import place_parts, same_locality
 from hearth.availability.query import Lookup, same_search
 from hearth.models import Document
 
@@ -141,25 +143,48 @@ def rental_state(root: Node) -> str:
     return _RENTALS.dump_json(tuple(rows)).decode()
 
 
-def rentals(trip: Lookup, doc: Document) -> list[Offer]:
-    title = re.match(r"Airbnb \| (.+?) -", doc.title or "", re.I)
+def rental_place(trip: Lookup, title: str, card_place: str | None = None) -> bool:
+    requested = trip.stay_place
+    active = place_parts(title)
+    if requested.landmark or not same_locality(requested, active):
+        return False
+    if card_place is None:
+        return True
+    card = place_parts(card_place)
+    return (
+        same_locality(requested, card)
+        and (not requested.country or requested.country in (active.country, card.country))
+        and (not requested.state or requested.state in (active.state, card.state))
+    )
+
+
+def rentals(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
+    title = re.match(r"Airbnb \| (.+?) - (.+)", doc.title or "", re.I)
     if not trip.end or not title:
-        return []
-    place = title[1].casefold()
-    requested = trip.destination.casefold()
-    if place != requested and (requested, place) != ("new york", "new york city"):
-        return []
+        return [], place_mismatch(trip)
+    # The public title often puts the state/country after the rental description.
+    place = title[1]
+    if " - " in title[2]:
+        displayed = place_parts(place)
+        qualified = f"{displayed.city}, {title[2].rsplit(' - ', 1)[1]}"
+        region = place_parts(qualified)
+        if region.country:
+            if not same_locality(displayed, region):
+                return [], place_mismatch(trip)
+            if not displayed.state:
+                place = qualified
+    if not rental_place(trip, place):
+        return [], place_mismatch(trip)
     try:
         cards = _RENTALS.validate_json(doc.meta.get("travel_rentals", "[]"))
     except ValidationError:
-        return []
+        return [], "The source supplied no verifiable dated vacation home offers."
     nights = (trip.end - trip.start).days
-    found = []
+    found: list[Offer | str] = []
     for card in cards:
         link = urlsplit(card.url)
         if (
             card.nights != nights
-            or not card.kind_place.casefold().endswith(" in " + place)
             or re.search(
                 r"\b(?:room|hotel|hostel|shared|bed and breakfast)\b",
                 card.kind_place.split(" in ")[0],
@@ -171,8 +196,14 @@ def rentals(trip: Lookup, doc: Document) -> list[Offer]:
                 "check_in": [str(trip.start)],
                 "check_out": [str(trip.end)],
             }
-            or (trip.max_price and card.total > trip.max_price * nights)
         ):
+            continue
+        _, separator, city = card.kind_place.rpartition(" in ")
+        if not separator or not rental_place(trip, place, city):
+            found.append("destination")
+            continue
+        if trip.max_price and card.total > trip.max_price * nights:
+            found.append("max_price")
             continue
         details = [
             card.name,
@@ -184,4 +215,6 @@ def rentals(trip: Lookup, doc: Document) -> list[Offer]:
             "https://www.airbnb.com" + card.url,
         ]
         found.append(Offer(card.total, " · ".join(filter(None, details)), card.tax))
-    return list(dict.fromkeys(found))
+    return select(
+        trip, found, missing="The source supplied no verifiable dated vacation home offers."
+    )

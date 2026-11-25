@@ -204,7 +204,7 @@ async def test_cancelled_read_releases_a_pending_policy_slot() -> None:
     gate = PolicyGate(Settings())
     url = "https://example-forum.com/a"
     # The pause must fit the read budget so that cancellation has a pending slot.
-    gate.record_cooldown(url, "10")
+    gate.record_cooldown(url, "10", http_status=429)
     browser = ConnectedBrowser(gate)
     session = browser.connect(
         Hello(version=1, connected=True, origins=("https://example-forum.com",))
@@ -331,8 +331,9 @@ async def test_repeated_cancellation_cannot_wedge_connected_reader() -> None:
     await browser.close()
 
 
-async def test_redirect_rate_limit_cools_only_the_admitted_destination() -> None:
-    gate = PolicyGate(Settings(), clock=lambda: 100.0)
+async def test_redirect_retry_after_cools_only_the_admitted_destination() -> None:
+    now = 100.0
+    gate = PolicyGate(Settings(), clock=lambda: now)
     browser = ConnectedBrowser(gate)
     start, destination = "https://example-forum.com/a", "https://docs.example-forum.com/a"
     session = browser.connect(
@@ -353,8 +354,15 @@ async def test_redirect_rate_limit_cools_only_the_admitted_destination() -> None
     )
     result = await task
     assert result.status == "blocked" and result.final_url == destination
-    assert gate._throttle.ready_at("docs.example-forum.com") == 160
-    assert gate._throttle.ready_at("example-forum.com") == 0
+    now += 2
+    deadline = asyncio.get_running_loop().time() + 30
+    pause = gate.cooldown_past(destination, deadline)
+    assert pause and pause.address == destination and "58 s" in pause.block.evidence
+    assert gate.cooldown_past(start, deadline) is None
+    assert gate.cooldown_past("https://docs.example-forum.com/b", deadline) is None
+    async with asyncio.timeout(1):
+        repeat = await browser.scrape(destination, ScrapeOptions(timeout_s=30))
+    assert repeat.block and f"Address {destination} asked to wait" in repeat.block.evidence
     await browser.close()
 
 
