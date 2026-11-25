@@ -44,11 +44,12 @@ from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
-from hearth.engine.detect import network_kind
+from hearth.engine.detect import network_kind, stale_page_verdict
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
 from hearth.engine.fallback import FallbackProvider, FallbackRouter
+from hearth.engine.http_first.checks import unfilled_plain_read
 from hearth.engine.http_first.controller import HTTPFirst
 from hearth.engine.http_first.stand_in import holds_less
 from hearth.engine.navigation_check import PendingCheck, navigate
@@ -287,6 +288,7 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
+            and not stale_page_verdict(cached)
             and not stale_cached_read(cached, options)
             and (
                 SUMMARY_CHARS in cached.meta
@@ -690,7 +692,7 @@ class Engine:
         elif retry_on_block:
             public = await self._public_html.read(url, options, deadline)
             if public is not None:
-                if public.document is not None:
+                if public.document is not None and not unfilled_plain_read(public.document):
                     return ScrapeResult(public.document, raw=public.raw)
                 if public.raw.render_reusable:
                     prefetched = public.raw
