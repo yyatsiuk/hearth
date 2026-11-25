@@ -10,11 +10,19 @@ from starlette.requests import Request
 from hearth.config import SearchSettings
 from hearth.daemon.evidence_answer import run
 from hearth.daemon.schemas import EvidenceRequest
+from hearth.early_reads import EarlyReadSet
 from hearth.evidence import render
-from hearth.models import BlockInfo, SearchOptions, SearchResponse, SearchResult
+from hearth.models import (
+    BlockInfo,
+    Document,
+    ScrapeOptions,
+    SearchOptions,
+    SearchResponse,
+    SearchResult,
+)
 from hearth.read_timing import HOST_QUEUE
 from hearth.search import SearxngClient
-from tests.support.fake_engine import page
+from tests.support.fake_engine import FakeEngine, page
 from tests.support.paced_read import PacedReader
 from tests.unit.test_evidence_answer import ListBackend, site
 
@@ -111,3 +119,72 @@ def test_evidence_names_unrequested_addresses_omitted_by_the_reply_budget() -> N
     omitted = sum(result.url not in reply for result in results)
     assert len(reply) <= 1000 and 0 < omitted < len(results)
     assert f"{omitted} unrequested URLs omitted" in reply
+
+
+async def test_saturated_site_without_a_read_returns_at_the_original_deadline() -> None:
+    engine = PacedReader(0.03)
+    async with engine.gate.slot(site("competing-1")), engine.gate.slot(site("competing-2")):
+        read, reply, elapsed = await ask(engine, 8)
+    print(f"site 8, saturated: {read} read in {elapsed:.3f} s · {reply.splitlines()[-2]}")
+    assert read == 0 and not engine.starts
+    assert "hearth did not ask yet" in reply and "host admission" in reply
+    assert elapsed < 6.35
+
+
+@pytest.mark.parametrize(("results", "expected"), [(2, 1), (4, 3)])
+async def test_site_extends_only_reads_delayed_behind_its_first_success(
+    results: int, expected: int
+) -> None:
+    # At the 1.25 s deadline, the first read has finished. The second was admitted
+    # before it finished and is still reading. With four results, the third
+    # entered after the first finished and the fourth is still queued.
+    engine = PacedReader(0.90)
+    read, reply, elapsed = await ask(engine, results, wait_s=1.5)
+    assert read == expected and "timeout" in reply
+    if results == 2:
+        assert elapsed < 1.5
+
+
+async def test_site_does_not_accept_a_read_completed_after_an_unextended_cutoff() -> None:
+    now = asyncio.get_running_loop().time()
+
+    class LateReader(FakeEngine):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            nonlocal now
+            # Model tasks finishing together after the deadline callback was delayed.
+            now += 0.2
+            return page(url)
+
+    reads = EarlyReadSet(
+        LateReader(), pages=2, until=now + 1, prefer_s=0.05, most=0, queue_allowance_s=0.5
+    )
+    reads.clock = lambda: now
+    reads.order([site("first"), site("second")], deadline=now + 0.1)
+    pages = await reads.read()
+    assert all(p.document and not p.document.ok for p in pages)
+
+
+async def test_site_discards_a_late_read_past_the_extension_cap() -> None:
+    loop = asyncio.get_running_loop()
+    delay = 0.0
+
+    class StalledReader(PacedReader):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            nonlocal delay
+            doc = await super().scrape(url, options)
+            if len(self.starts) == 2:
+                # The deadline loop cannot run while an event-loop stall is in progress.
+                delay = 0.75
+            return doc
+
+    reader = StalledReader(0.03)
+    now = loop.time()
+    reads = EarlyReadSet(
+        reader, pages=2, until=now + 2, prefer_s=0.05, most=0, queue_allowance_s=0.1
+    )
+    reads.clock = lambda: loop.time() + delay
+    reads.order([site("first"), site("second")], deadline=now + 0.9)
+    pages = await reads.read()
+    assert len(reader.starts) == 2
+    assert reads.clock() > now + 1
+    assert sum(p.document is not None and p.document.ok for p in pages) == 1

@@ -4374,13 +4374,19 @@ search's own time):
   so another address of the same page counts); any other is stopped at once. The rest of
   the first `pages` start then, and the call goes on as before: spares, enough readings, one
   deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
-  If a site restriction produces two or more of the requested distinct pages on one
-  hostname, the daemon adds the smaller of `wait_s` and six seconds to that deadline.
-  Spares may replace failed reads or copies. They do not race pending reads in this
-  case, leaving admissions for the requested results. The call still returns as soon
-  as its reads are in hand, and the same gate applies its concurrency, spacing and
-  HTTP Retry-After rules throughout. General searches and named URLs use their
-  existing budgets. The allowance also applies when the site itself is slow.
+  For a site restriction with multiple requested pages on one hostname, the daemon
+  checks for progress at the original deadline. At least one requested page must
+  have finished successfully from that host. Cached or recovered copies cannot
+  establish that the host is answering. An unfinished requested page of that host
+  can continue if it was still waiting at that host's admission or first got a slot
+  there after the successful page finished. It gets at most the smaller of `wait_s` and six
+  seconds extra. Other unfinished pages stop at the original deadline.
+  Spares may replace failed reads or copies before the cutoff. They do not race
+  pending reads or start during the extra window. The call returns as soon as its
+  reads are in hand, and the same gate applies its concurrency, spacing and HTTP
+  Retry-After rules throughout. If the gate reports a host pause against the original
+  deadline, the allowance keeps that receipt and makes no retry.
+  General searches and named URLs use their existing budgets.
 - The preference window opens when the first read begins, so a plain reading of a page begun
   early can stand in as soon as the search ends.
 - For a general search, a second stopping condition takes effect `[evidence_reply] after_s`
@@ -4406,15 +4412,15 @@ search's own time):
   A client meeting a daemon without `/v1/evidence` still searches and calls
   `/v1/evidence-read` with the original page-only budget (`evidence_client.search_and_read`).
 
-With the default five requested pages and default host pacing, a synthetic reader taking
-2.35 s per page through the real gate read four of five in 5.79 s before the allowance
-and five of five in 7.14 s after. With eight listings it read four of the five requested
-pages in 5.79 s before and all five in 7.14 s after. The test fixes the jitter draw at its
-midpoint. On eight distinct hosts, the median of 20 calls was 0.053 s per revision.
-These times include the stub search. Five competing calls held or waited for the same
-two host slots throughout a separate run. That read zero of five in 5.76 s before and
-zero of five in 11.75 s after. The receipt now names the admission wait and gives the
-URLs for separate reads, up to the reply's character limit.
+With five requested pages and default host pacing, a synthetic reader taking 2.35 s per
+page through the real gate read four of five in 5.79 s before the allowance. The fixed
+allowance read five of five in 7.14 s. The conditional allowance reads all five in about
+7.1 s with either five or eight listings. The fixture uses the default two slots and
+0.5-second bulk start interval.
+With both host slots occupied throughout, the fixed allowance took 11.76 s to return zero
+pages. The conditional allowance returns zero at 5.75 s with the host-admission receipts.
+On eight distinct hosts, the median of 20 calls per revision was 0.053 s with or without
+an explicit site restriction. These times include the stub search.
 
 On 80 public questions (2026-11-20), replaying the same engine arrivals and rereading the
 public pages, the 0.6 s grace with the first rank and three primary readings took the

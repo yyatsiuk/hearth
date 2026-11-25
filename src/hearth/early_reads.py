@@ -5,14 +5,16 @@ waits for its slowest engine. Once the first engines agree on a page (search/agr
 its read begins, as any page of the call is read (read_set.py). When the search ends, its
 final order decides: a page begun early that is among the first `pages` distinct results
 keeps its read in that place; one that is not is given up at once. The deadline is
-`wait_s` from the end of the search, with bounded extra time when the requested
-site-scoped results share a host. The preference window opens when the first read begins.
+`wait_s` from the end of the search. Pending site-scoped reads may get bounded extra
+time after a requested page from that host has finished successfully. The preference
+window opens when the first read begins.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+from collections import Counter
 from collections.abc import Sequence
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
@@ -53,6 +55,9 @@ class EarlyReadSet(ReadSet):
         )
         self._prefer_s, self._most = prefer_s, min(most, pages)
         self._queue_allowance_s = queue_allowance_s
+        self._queue_hosts: set[str] = set()
+        self._requested: list[_Page] = []
+        self._extending = False
         # Respect a larger coverage requirement or an unlimited wait for protected ranks.
         self._allow_early_reply = (
             enough is not None
@@ -95,11 +100,6 @@ class EarlyReadSet(ReadSet):
     ) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
-        if self._queue_allowance_s and self._shares_host(urls):
-            deadline += self._queue_allowance_s
-            # A speculative spare can win the same host slot as a requested page.
-            # Terminal failures and copies can still be replaced.
-            self._spares = self._spares.model_copy(update={"after_s": 0.0, "pending_after_s": 0.0})
         self.deadline = deadline
         if self._allow_early_reply and reply_after_s:
             self._reply_at = self.clock() + reply_after_s
@@ -118,10 +118,82 @@ class EarlyReadSet(ReadSet):
                 self._pages[page.index] = early
                 self.kept_early += 1
         self.abandon()
+        if self._queue_allowance_s:
+            self._requested = [self._pages[page.index] for page in first]
+            counts = Counter(page_key(page.url)[0] for page in self._requested)
+            self._queue_hosts = {host for host, count in counts.items() if count > 1}
+            if self._queue_hosts:
+                # A speculative spare can win the same host slot as a requested page.
+                # Terminal failures and copies can still be replaced before the cutoff.
+                self._spares = self._spares.model_copy(update={"after_s": 0, "pending_after_s": 0})
 
-    def _shares_host(self, urls: Sequence[str]) -> bool:
-        keys = list(dict.fromkeys(map(page_key, urls)))[: self._slots]
-        return len({key[0] for key in keys}) < len(keys)
+    def _launch(self, page: _Page, left: float) -> None:
+        if self._queue_allowance_s:
+            host = page_key(page.url)[0]
+            if not self._ordered or (page in self._requested and host in self._queue_hosts):
+                page.timing.queue_host = host
+                if self._ordered:
+                    # The engine can run through a possible extension. The read set
+                    # cancels at the original cutoff unless it grants that time.
+                    left += self._queue_allowance_s
+        super()._launch(page, left)
+
+    def _first_successes(self) -> dict[str, float]:
+        answered: dict[str, float] = {}
+        for page in self._requested:
+            host, done, task = page.timing.queue_host, page.done_at, page.task
+            if host is None or done is None or done > self.deadline or task is None:
+                continue
+            if not task.done() or task.cancelled() or task.exception() is not None:
+                continue
+            # A completed redirect duplicate still proves that this host answered.
+            doc = task.result()
+            if (
+                doc.ok
+                and page.timing.reached_queue_host
+                and not doc.cached
+                and not doc.meta.get("read_instead")
+                and page_key(doc.final_url)[0] == host
+            ):
+                answered[host] = min(done, answered.get(host, math.inf))
+        return answered
+
+    def _extend_deadline(self) -> bool:
+        if not self._queue_hosts:
+            return False
+        # The loop can wake after the cutoff. A late task or plain offer needs the
+        # extension to count, even if it is already in hand when we decide.
+        late = {
+            page
+            for page in self._pages
+            if (page.done_at is not None and page.done_at > self.deadline)
+            or (page.offered_at is not None and page.offered_at > self.deadline)
+        }
+        eligible = self._extension_candidates(late) if not self._extending else set()
+        for page in self._pages:
+            if page not in eligible and (page in late or (eligible and page.running)):
+                page.expire()
+        if not eligible:
+            return False
+        self._extending = True
+        self.deadline += self._queue_allowance_s
+        return True
+
+    def _extension_candidates(self, late: set[_Page]) -> set[_Page]:
+        answered = self._first_successes()
+        return {
+            page
+            for page in self._requested
+            if (page.running or page in late)
+            and page.copy_of is None
+            and (host := page.timing.queue_host) is not None
+            and host in answered
+            and page.timing.queued_behind(answered[host], self.deadline)
+        }
+
+    def _refill(self, now: float) -> None:
+        if not self._extending:
+            super()._refill(now)
 
     def _enough(self, now: float) -> bool:
         if now >= self._reply_at:

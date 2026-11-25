@@ -5,8 +5,8 @@ search is the one `/v1/search` runs. While its engines answer, the pages the fir
 agree on begin to be read (search/agreement.py, early_reads.py); when it ends, its first ten
 distinct results (result_copies.py) are read as `/v1/evidence-read` reads them, the reads
 begun early keeping their place. The read budget starts at the end of the search and adds
-a bounded allowance when requested site-scoped results share a host. A caller that goes
-away ends the search and the reads at once.
+a bounded allowance for requested site-scoped reads delayed at a host that has already
+answered. A caller that goes away ends the search and the reads at once.
 """
 
 import asyncio
