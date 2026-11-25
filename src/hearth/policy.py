@@ -369,8 +369,9 @@ class PolicyGate:
     def _cooldown_past(
         self, host: str, address: str, deadline: float | None
     ) -> HostCooldown | None:
-        ready, paused_address = self._throttle.pause(host, address)
-        remaining = ready - self._clock()
+        now = self._clock()
+        ready, paused_address = self._throttle.pause(host, address, now=now)
+        remaining = ready - now
         # The scheduler clock may be injected. Compare durations, not clock origins.
         if (
             remaining > 0
@@ -381,11 +382,8 @@ class PolicyGate:
         return None
 
     @asynccontextmanager
-    async def _waiting_for_start(self, host: str, deadline: float | None) -> AsyncIterator[None]:
-        """New Retry-After headers wake sleepers and capacity waiters before the body ends."""
-        if deadline is None:
-            yield
-            return
+    async def _waiting_for_start(self, host: str) -> AsyncIterator[None]:
+        """Changes to the host pause wake sleepers and capacity waiters."""
         wake = asyncio.timeout(None)
         waiting = self._waiting.setdefault(host, set())
         waiting.add(wake)
@@ -436,22 +434,23 @@ class PolicyGate:
                         # Urgent requests queued for the host start before the others.
                         or (not first and self._urgent[host])
                     ):
-                        async with self._waiting_for_start(host, deadline):
+                        async with self._waiting_for_start(host):
                             await condition.wait()
                         continue
+                    now = self._clock()
                     wait = (
                         max(
                             self._last_start.get(host, -float("inf")) + spacing,
-                            self._throttle.pause(host, address)[0],
+                            self._throttle.pause(host, address, now=now)[0],
                         )
-                        - self._clock()
+                        - now
                     )
                     if wait > 0:
                         # Release capacity while sleeping so active requests can finish and
                         # feedback or tightened policy is observed before the next start.
                         condition.release()
                         try:
-                            async with self._waiting_for_start(host, deadline):
+                            async with self._waiting_for_start(host):
                                 await self._sleep(wait)
                         finally:
                             await condition.acquire()
@@ -517,7 +516,9 @@ class PolicyGate:
         http_status: int | None = None,
         retry_after: str | None = None,
     ) -> None:
-        self.record_cooldown(url, retry_after, http_status=http_status)
+        # Transport headers already recorded a success. Body completion only adds a sample.
+        if retry_after:
+            self.record_cooldown(url, retry_after, http_status=http_status)
         if current_job.get() not in {"crawl", "batch"}:
             # Shared server cooldowns are global; adaptive throughput learns from bulk work.
             return
@@ -533,9 +534,7 @@ class PolicyGate:
     def record_cooldown(
         self, url: str, retry_after: str | None, *, http_status: int | None
     ) -> None:
-        """Header cooldowns apply before the body completes, in every request scope."""
-        if not retry_after:
-            return
+        """Header feedback updates pauses before the body completes, in every request scope."""
         address = normalize_url(url, keep_query=True)
         host = urlsplit(address).hostname
         assert host is not None

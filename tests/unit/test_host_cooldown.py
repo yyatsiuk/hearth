@@ -60,10 +60,8 @@ async def reader(tmp_path: Path) -> AsyncIterator[Reader]:
 
     def respond(request: httpx.Request) -> httpx.Response:
         visits.append(str(request.url))
-        if request.url.path == "/limit.txt":
+        if request.url.path in {"/limit.txt", "/also-limited.txt", "/third-limited.txt"}:
             return httpx.Response(503, headers={"Retry-After": "3600"})
-        if request.url.path == "/also-limited.txt":
-            return httpx.Response(503, headers={"Retry-After": "60"})
         if request.url.path == "/too-many.txt":
             return httpx.Response(429, headers={"Retry-After": "3600"})
         return httpx.Response(200, text="A readable page.")
@@ -128,16 +126,26 @@ async def test_maintenance_pauses_only_the_address_and_batches_can_read_a_siblin
     assert "address rate limited until" in render_evidence(search, docs, search.query, 1000)
 
 
-async def test_two_addresses_asking_to_wait_pause_the_host_until_the_later_reset(
+async def test_two_paused_tables_leave_a_sibling_readable_and_its_success_resets_the_host(
     reader: Reader,
 ) -> None:
-    first, second = ROOT + "limit.txt", ROOT + "also-limited.txt"
+    first, second, third = (
+        ROOT + name for name in ("limit.txt", "also-limited.txt", "third-limited.txt")
+    )
+    sibling = ROOT + "other.txt"
     assert (await reader.engine.scrape(first)).http_status == 503
     assert (await reader.engine.scrape(second)).http_status == 503
-    blocked = await reader.engine.scrape(ROOT + "other.txt")
-    assert blocked.block and "example-forum.com limited requests" in blocked.block.evidence
-    assert "3598 s" in blocked.block.evidence
-    assert reader.visits == [first, second]
+    assert (await reader.engine.scrape(sibling)).ok
+    assert reader.clock.sleeps == [2, 4]
+    for address, seconds in ((first, 3594), (second, 3596)):
+        refusal = await reader.engine.scrape(address, ScrapeOptions(fresh=True))
+        assert refusal.http_status is None and refusal.block
+        assert f"Address {address} asked to wait" in refusal.block.evidence
+        assert f"{seconds} s" in refusal.block.evidence
+    assert (await reader.engine.scrape(third)).http_status == 503
+    assert (await reader.engine.scrape(ROOT + "remaining.txt")).ok
+    assert reader.clock.sleeps == [2, 4, 1, 2]
+    assert reader.visits == [first, second, sibling, third, ROOT + "remaining.txt"]
 
 
 async def test_expired_address_is_not_evidence_of_a_site_outage(reader: Reader) -> None:

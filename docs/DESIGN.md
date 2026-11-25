@@ -2713,12 +2713,18 @@ note = "Use the dedicated tool for this site."
   timeout, except in an `evidence` call, whose reads end on the wall clock.
 - A positive `Retry-After` on HTTP 429 pauses the exact hostname for the stated time.
   On any other status it pauses the responding address (including its query, excluding
-  fragments) for the stated time and briefly pauses the host for at most 2 seconds.
-  Two seconds exceeds the default 1-second interval plus up to 0.5 seconds of jitter, while
-  leaving unrelated pages available during a long maintenance window. If a second distinct
-  address asks to wait while the first address's pause is active, the host pauses until the
-  later reset. Already active requests can still finish. These pauses live in daemon memory
-  and are shared by the readers. Browser feedback uses main-document responses only.
+  fragments) for the stated time. The host waits 2 seconds after one active address,
+  then 4, 8, 16 and 32 seconds after two through five distinct active addresses. Two
+  seconds exceeds the default 1-second interval plus up to 0.5 seconds of jitter.
+  With hour-long replies and no successes, the ninth distinct address raises the delay
+  to 512 seconds. The host never waits past the latest active reset in this sequence.
+  HTTP 2xx with no positive `Retry-After` clears the host backoff and starts a new sequence.
+  Individual address deadlines and HTTP 429 pauses still hold. Browser feedback uses
+  main-document responses only. Already active requests can still finish.
+  The daemon drops expired address entries on cooldown lookups or response feedback and
+  keeps at most 4,096 active addresses across all hosts. If the table is full, a new
+  address's wait is enforced on its hostname for the stated time so capacity pressure
+  cannot cause an early retry.
   If the applicable pause reaches or exceeds the time left for a request, hearth immediately
   returns `blocked (rate_limited)` with the address or host that asked to wait, the UTC reset
   time, seconds remaining and advice to use another source or come back after the reset.
