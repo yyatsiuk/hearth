@@ -3006,7 +3006,11 @@ element paths with repeated sibling elements shown as arrays. A `query` consisti
 of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
 exact value within the character budget. If it is missing or too large, the reply
 labels the issue and shows the available data shape. Without a question,
-a large typed document shows its shape and samples. `offset=0` starts raw paging
+a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
+is shown in full when it fits. When such a reply does
+not fit, a record array can show values from up to three rows within a 2,400-character
+preview. Short complete fields share the space and a partial row identifies omitted
+fields. Other large typed documents show their shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
 The text reply bounds the document title, search result descriptions, and other
