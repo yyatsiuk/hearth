@@ -95,16 +95,15 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
     sections: list[str] = []
     references: list[str] = []
     ordered = sorted(views, key=lambda i: (-views[i].score, i))
-    snippets: dict[int, str] = {}
+    owners = _snippet_owners(views, ordered)
     for i in ordered:
         view = views[i]
         fields = [view.page[0]] if view.pieces else []
         notes = []
         if view.snippet:
-            owner = _quote_owner(i, view, views, snippets)
+            owner = owners[i]
             if owner is None:
                 fields.append("Snippet: " + view.snippet)
-                snippets[i] = _quote_text(view.snippet)
             elif owner != i:
                 notes.append(f"Search snippet also shown in [{owner + 1}].")
         if view.also:
@@ -112,8 +111,23 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
             notes.append(f"Page passage also shown in {refs}.")
         # Put the evidence before sections that only attribute a duplicate.
         target = sections if fields else references
-        target.append("\n".join((items[i].header, *fields, *notes)))
+        header = items[i].header
+        if items[i].unrequested and not fields and not notes:
+            header = f"[{i + 1}] {_line(items[i].url)}"
+        target.append("\n".join((header, *fields, *notes)))
     return "\n\n".join((*sections, *references))
+
+
+def _snippet_owners(views: dict[int, View], ordered: Sequence[int]) -> dict[int, int | None]:
+    snippets: dict[int, str] = {}
+    owners = {}
+    for i in ordered:
+        view = views[i]
+        if view.snippet:
+            owner = owners[i] = _quote_owner(i, view, views, snippets)
+            if owner is None:
+                snippets[i] = _quote_text(view.snippet)
+    return owners
 
 
 def _quote_owner(
@@ -240,17 +254,26 @@ class _Pack:
             view = self.views.get(candidate.source)
             if candidate.snippet and view and view.also and not (view.pieces or view.snippet):
                 self.snippet(candidate.source, candidate.score)
-        # A source still has its record and PDF when the companion could not be read.
+        # Keep a record's PDF address and an unrequested listing's URL available for a follow-up.
         for i, item in enumerate(self.items):
-            if item.partial_record and i not in self.views:
+            if (item.partial_record or item.unrequested) and i not in self.views:
                 self._put(i, View())
 
     def cited(self, attr: Target) -> list[Citation]:
-        return [
+        ordered = sorted(self.views, key=lambda i: (-self.views[i].score, i))
+        owners = _snippet_owners(self.views, ordered)
+        pages = [
             claim
             for i, view in sorted(self.views.items())
-            for claim in citations(attr, i, self.items[i].url, view.page[0] + "\n" + view.snippet)
+            for claim in citations(attr, i, self.items[i].url, view.page[0])
         ]
+        snippets = [
+            claim
+            for i, owner in sorted(owners.items())
+            if owner is None
+            for claim in citations(attr, i, self.items[i].url, self.views[i].snippet, snippet=True)
+        ]
+        return pages + snippets
 
     def missing_listings(self, attr: Target) -> tuple[int, ...]:
         # A catalog's search excerpt can give a release date even when the read timed out
@@ -259,7 +282,7 @@ class _Pack:
         listed = [
             c
             for i, item in enumerate(self.items)
-            for c in citations(attr, i, item.url, item.snippet)
+            for c in citations(attr, i, item.url, item.snippet, snippet=True)
         ]
         if not difference((*visible, *listed), self.question):
             return ()
@@ -268,19 +291,34 @@ class _Pack:
 
 
 def _advice(
-    response: SearchResponse, docs: Sequence[Document], question: str, index_results: bool
+    response: SearchResponse,
+    docs: Sequence[Document],
+    question: str,
+    items: Sequence[Source],
+    index_results: bool,
 ) -> str:
-    if any(doc.block and doc.block.kind == "rate_limited" for doc in docs):
-        return "Use another source or come back after the rate limit resets."
+    read = any(doc.ok for doc in docs)
+    prefix = "Search snippets only. " if not read and any(item.snippet for item in items) else ""
+    paused = any(doc.block and doc.block.kind == "rate_limited" for doc in docs)
+    if any(item.unrequested for item in items):
+        retry = "Use scrape(url, query) separately on unrequested addresses shown."
+        return prefix + retry + (" For rate limits, wait for the reset." if paused else "")
+    if paused:
+        return prefix + "Use another source or come back after the rate limit resets."
     if docs and all(d.meta.get("table_lookup") == "true" for d in docs):
         return ""
     if index_results:
-        return "If needed, read the snippet-only subject pages together with evidence(urls=…)."
-    if any(doc.ok for doc in docs):
+        return (
+            prefix
+            + "If needed, read the snippet-only subject pages together with evidence(urls=…)."
+        )
+    if read:
         return "Missing a fact? Use scrape(url, query) on the best source below."
-    if sparse_listings(response, question):
-        return "If needed, try a shorter search with the publisher's wording."
-    return "If needed, use scrape(url, query) on a promising snippet."
+    return prefix + (
+        "If needed, try a shorter search with the publisher's wording."
+        if sparse_listings(response, question)
+        else "If needed, use scrape(url, query) on a promising snippet."
+    )
 
 
 def _frame(body: str, advice: str, note: str) -> str:
@@ -303,7 +341,7 @@ def _focus_page(
     return View(visible) if visible else None
 
 
-def render(
+def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatting
     response: SearchResponse,
     documents: Sequence[Document],
     question: str,
@@ -321,16 +359,20 @@ def render(
     total = sum(s.words for s in items)
     read = receipt(response, docs)
     indexes = lookup_pages(items, question)
-    advice = _advice(response, docs, question, bool(indexes))
+    advice = _advice(response, docs, question, items, bool(indexes))
 
-    def footer(omitted: int, words: int) -> str:
-        return f"{read}\n{omitted} sources omitted · {words:,} page words omitted" + health(
-            response
-        )
+    unrequested = {i for i, item in enumerate(items) if item.unrequested}
 
-    overhead = len(_frame("", advice, footer(len(items), total)))
+    def footer(omitted: int, words: int, omitted_urls: int = 0) -> str:
+        text = f"{read}\n{omitted} sources omitted · {words:,} page words omitted"
+        if omitted_urls:
+            text += f" · {omitted_urls} unrequested URLs omitted"
+        return text + health(response)
+
+    empty = footer(len(items), total, len(unrequested))
+    overhead = len(_frame("", advice, empty))
     if max_chars < overhead:
-        return footer(len(items), total)[: max(0, max_chars)]
+        return empty[: max(0, max_chars)]
     room = max_chars - overhead
 
     if view := _focus_page(items, docs, question, room, limit):
@@ -382,5 +424,5 @@ def render(
     return _frame(
         "\n\n".join(filter(None, (note, leads, pack.body))),
         advice,
-        footer(len(items) - len(pack.views), total - shown),
+        footer(len(items) - len(pack.views), total - shown, len(unrequested - pack.views.keys())),
     )

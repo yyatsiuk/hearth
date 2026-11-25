@@ -39,7 +39,7 @@ from hearth.engine.http_first.stand_in import SOURCE
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
-from hearth.read_timing import ReadTiming, timing_scope
+from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import current_job, glancing, standing_in
 from hearth.result_copies import page_key
 
@@ -78,6 +78,7 @@ class _Page:
         self.started_at: float | None = None
         self.timing = ReadTiming()
         self.done_at: float | None = None
+        self.expired: Document | None = None
         self.public: Document | None = None
         self.public_at: float | None = None
         self.no_plain = False  # no passing plain reading will come (stand_in.py)
@@ -103,18 +104,36 @@ class _Page:
 
     @property
     def running(self) -> bool:
-        return self.task is not None and not self.task.done() and self.copy_of is None
+        return (
+            self.task is not None
+            and not self.task.done()
+            and self.copy_of is None
+            and self.expired is None
+        )
 
     @property
     def read(self) -> bool:
         """Its read ended with a usable reading."""
         task = self.task
-        if self.copy_of is not None or task is None or not task.done() or task.cancelled():
+        if self.copy_of is not None or self.expired is not None or task is None:
+            return False
+        if not task.done() or task.cancelled():
             return False
         return task.exception() is None and task.result().ok
 
+    def expire(self) -> None:
+        """Stop an ineligible read while other pages continue past the original deadline."""
+        if self.task is None or self.copy_of is not None or self.expired is not None:
+            return
+        self.expired = _unread(self.url, "timeout", self.timing)
+        if not self.task.done():
+            self.task.cancel()
+            self.track(self.task)
+
     def final_url(self) -> str | None:
         """Where the page's read landed, as soon as either reading says."""
+        if self.expired is not None:
+            return None
         task = self.task
         if task is not None and task.done() and not task.cancelled() and not task.exception():
             return task.result().final_url
@@ -193,19 +212,25 @@ class ReadSet:
             # Enough readings, the deadline, or the caller went away: nothing of this call
             # goes on reading.
             for page in self._pages:
-                if page.task is not None and not page.task.done():
+                if page.task is not None and not page.task.done() and page.expired is None:
                     page.task.cancel()
                     self.track(page.task)
-        # A result not started below one that was (a page begun early) is unread, so that
-        # documents still pair with results by position.
+        # Every requested rank needs a receipt even if it never started. Include any
+        # intervening ranks when a lower result began early or took a spare slot.
         last = max((p.index for p in self._pages if p.task and p.copy_of is None), default=-1)
+        if first:
+            last = max(last, first[-1].index)
         return tuple(self._result(page, last, unfinished) for page in self._pages)
 
     async def _run(self) -> _End:
         while True:
             self.changed.clear()
-            self._find_copies()
             now = self.clock()
+            # A delayed wake can already be past both the original and extended deadlines.
+            while now >= self.deadline and self._extend_deadline():
+                pass
+            expired = now >= self.deadline
+            self._find_copies()
             if now >= self._prefer_until:
                 # The preference window has passed (or the deadline is near): a passing plain
                 # reading in hand stands in at once for a page still rendering, and its render
@@ -213,7 +238,7 @@ class ReadSet:
                 # more pages and was no faster (59 general questions, 2026-11-19: 4.42 pages
                 # and 4.47 s at the median against 4.41 and 4.37 s).
                 self.needed.set()
-            if now >= self.deadline:
+            if expired:
                 return "timeout"
             if self._enough(now):
                 # The plain readings in hand stand in rather than being given up with the rest.
@@ -235,6 +260,9 @@ class ReadSet:
                 )
             finally:
                 changed.cancel()
+
+    def _extend_deadline(self) -> bool:
+        return False
 
     def _kept(self) -> set[int]:
         """The first results, not given up while their read runs and given no spare.
@@ -341,26 +369,23 @@ class ReadSet:
         context.run(timing_scope.set, page.timing)
         if self._table_query and table_url(page.url):
             context.run(
-                current_focus.set, Focus(self._table_query, TABLE_RESULT_LIMIT, self.deadline)
+                current_focus.set, Focus(self._table_query, TABLE_RESULT_LIMIT, self.clock() + left)
             )
         options = ScrapeOptions(timeout_s=min(left, 120), fallback=False)
         page.started_at = self.clock()
-        read = (
-            self._engine.scrape(page.url, options)
-            if self._after_public is None
-            else self._read_page(page, options, self._after_public)
-        )
-        page.task = asyncio.create_task(read, context=context)
-        page.task.add_done_callback(lambda _: setattr(page, "done_at", self.clock()))
+        page.task = asyncio.create_task(self._read_page(page, page.url, options), context=context)
 
-    async def _read_page(
-        self, page: _Page, options: ScrapeOptions, after_public: AfterPublic
-    ) -> Document:
-        public = await self._engine.scrape(page.url, options)
-        # Keep the public answer if the optional read runs out of time or fails.
-        page.public, page.public_at = public, self.clock()
-        self.changed.set()
-        return await after_public(page.url, options, public, self.deadline)
+    async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
+        try:
+            public = await self._engine.scrape(url, options)
+            if self._after_public is None:
+                return public
+            # Keep the public answer if the optional read runs out of time or fails.
+            page.public, page.public_at = public, self.clock()
+            self.changed.set()
+            return await self._after_public(url, options, public, self.deadline)
+        finally:
+            page.done_at = self.clock()
 
     def _find_copies(self) -> None:
         """A read that landed on another result's page makes the later-ranked one a copy."""
@@ -371,7 +396,7 @@ class ReadSet:
         }
         for index, key in landed.items():
             for other in self._pages:
-                if other.index == index or other.copy_of is not None:
+                if other.index == index or other.copy_of is not None or other.expired is not None:
                     continue
                 if key in (page_key(other.url), landed.get(other.index)):
                     self._copy(max(index, other.index), min(index, other.index))
@@ -392,9 +417,11 @@ class ReadSet:
     def _result(self, page: _Page, last: int, unfinished: _End) -> PageRead:
         if page.copy_of is not None:
             return PageRead(page.url, None, page.copy_of)
-        if page.task is None:
-            return PageRead(page.url, _unread(page.url, unfinished) if page.index < last else None)
         task = page.task
+        if page.expired is not None or task is None:
+            kind = NOT_STARTED if unfinished == "timeout" else unfinished
+            unread = page.expired or (_unread(page.url, kind) if page.index <= last else None)
+            return PageRead(page.url, unread)
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.
             if page.public is None:
@@ -409,6 +436,8 @@ class ReadSet:
         else:
             document, at = task.result(), page.done_at
         if document.block and document.block.kind == "timeout":
+            if queued := page.timing.unrequested():
+                return PageRead(page.url, _unread(page.url, queued))
             document = document.model_copy(
                 update={"meta": {**document.meta, "timeout_timing": page.timing.detail()}}
             )
@@ -420,10 +449,15 @@ class ReadSet:
 
 
 def _unread(url: str, kind: str, timing: ReadTiming | None = None) -> Document:
+    if timing and kind in {"timeout", "enough_sources"}:
+        kind = timing.unrequested() or kind
     detail = timing.detail() if timing and kind == "timeout" else ""
-    evidence = f"Read timed out ({detail})" if detail else kind
-    if kind == "enough_sources":
-        evidence = "The call had enough sources."
+    evidence = {
+        "enough_sources": "The call had enough sources.",
+        NOT_STARTED: "The read window ended before hearth asked.",
+        HOST_QUEUE: "Hearth did not ask yet while waiting for host admission (including pacing).",
+        READER_QUEUE: "Hearth did not ask yet because its readers were busy.",
+    }.get(kind, f"Read timed out ({detail})" if detail else kind)
     return Document(
         url=url,
         final_url=url,

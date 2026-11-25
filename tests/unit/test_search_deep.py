@@ -28,6 +28,7 @@ from hearth.request_context import copies_allowed, current_job, glancing
 from hearth.search import SearxngClient
 from hearth.search.deep import page_evidence, page_text, read_pages
 from hearth.search.trees import ModelPayload, TreeModel
+from tests.support.paced_read import PacedReader
 
 ENGINES = ("yahoo", "yandex")
 A, B, C, D = (f"https://example.com/{name}" for name in "abcd")
@@ -131,10 +132,10 @@ def test_many_errors_at_once_are_this_machine_and_few_reads_are_said_out_loud() 
 async def test_reads_share_one_deadline_and_never_use_the_paid_fallback() -> None:
     engine = ReadingEngine({A: document(A), C: document(C)}, slow=frozenset({B}))
 
-    documents = await read_pages(engine, [A, B, C, D], timeout_s=0.05)
+    reads = await read_pages(engine, [A, B, C, D], timeout_s=0.05)
 
     # B was still running at the deadline and D raised: neither is evidence.
-    assert set(documents) == {A, C}
+    assert set(reads.documents) == {A, C}
     assert engine.cancelled == [B]
     assert [url for url, _ in engine.asked] == [A, B, C, D]
     for _, options in engine.asked:
@@ -236,7 +237,8 @@ async def test_a_deep_search_that_read_too_little_warns_and_is_not_cached(tmp_pa
         await searcher.close()
 
     assert first.warnings == (
-        "Deep search read 1 of 3 pages before its deadline; the order rests mostly on the engines.",
+        "Deep search read 1 of 3 pages for ranking. 2 unfinished at the deadline (phase unknown). "
+        "The order relies mostly on the search engines.",
     )
     # The thin deep answer was not stored, so the same search reads again; the plain
     # search has its own entry and is served from it.
@@ -387,7 +389,7 @@ async def test_pages_read_to_order_a_search_are_marked_as_such() -> None:
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
     engine = AdmittedEngine(Inner(), PolicyGate(settings))
     read = await read_pages(engine, ["http://127.0.0.1/a", "http://127.0.0.1/b"], 5.0)
-    assert sorted(read) == ["http://127.0.0.1/a", "http://127.0.0.1/b"]
+    assert sorted(read.documents) == ["http://127.0.0.1/a", "http://127.0.0.1/b"]
     # Live only, and a glance: what the page shows once it is still, no scroll pass.
     assert seen == [("scrape", False, True), ("scrape", False, True)]
     assert copies_allowed.get() is True and glancing.get() is False  # the marks end with the reads
@@ -450,3 +452,51 @@ async def test_deep_search_uses_effective_dates_missing_from_the_listings() -> N
     assert [r.url for r in response.results] == [B, A]
     assert "Page dates: Effective: 2026-01-02" in response.results[0].snippet
     assert "Period ended before 2026" in response.results[1].snippet
+
+
+async def test_deep_search_reports_which_deadline_losses_were_in_its_host_queue() -> None:
+    # A responsive fixture returns promptly. The next nine are still between
+    # admissions at the ordinary spacing when the short diagnostic run ends.
+    engine = PacedReader(0.01)
+    urls = [f"https://example.com/{n}" for n in range(10)]
+
+    def listings(request: httpx.Request) -> httpx.Response:
+        engine_name = request.url.params["engines"]
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {"url": url, "title": f"Fixture {n}", "engines": [engine_name]}
+                    for n, url in enumerate(urls)
+                ],
+                "unresponsive_engines": [],
+            },
+        )
+
+    searcher = SearxngClient(
+        SearchSettings(min_interval_s=0, deep_timeout_s=0.05),
+        engine=engine,
+        transport=httpx.MockTransport(listings),
+    )
+    try:
+        response = await searcher.search("fixture", SearchOptions(deep=True, engines="test"))
+    finally:
+        await searcher.close()
+    assert len(engine.starts) == 1
+    warning = " ".join(response.warnings)
+    assert (
+        "1 of 10" in warning and "9 held at hearth's host admission (including pacing)" in warning
+    )
+    assert "scrape" in warning
+    assert "Deep read: not requested while waiting for hearth's host admission" in render_search(
+        response
+    )
+
+
+async def test_deadline_after_admission_is_not_a_host_queue_gap_without_site_timing() -> None:
+    engine = PacedReader(1, measure_site=False)
+    reads = await read_pages(engine, [A], timeout_s=0.05)
+    assert len(engine.starts) == 1
+    _, warnings = page_evidence(reads.documents, 1, gaps=reads.gaps)
+    assert "unfinished at the deadline (phase unknown)" in warnings[0]
+    assert "host admission" not in warnings[0]

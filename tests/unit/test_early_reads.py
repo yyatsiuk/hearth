@@ -127,7 +127,7 @@ async def test_a_result_not_read_above_a_page_begun_early_is_shown_unread() -> N
     reads.order(names, deadline=loop.time() - 0.01)
     pages = await reads.read()
     assert engine.started == [names[2]]
-    assert words(pages) == ["timeout", "timeout", "timeout"]
+    assert words(pages) == ["not_started", "not_started", "timeout"]
 
 
 async def test_fast_reply_waits_for_first_rank_and_uses_available_plain_readings() -> None:

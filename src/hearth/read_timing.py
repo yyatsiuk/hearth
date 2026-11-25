@@ -1,9 +1,15 @@
 """Monotonic timing for the reader queue and requests made to the site."""
 
 import time
+from asyncio import CancelledError, get_running_loop
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from urllib.parse import urlsplit
+
+HOST_QUEUE = "host_queue"
+READER_QUEUE = "reader_queue"
+NOT_STARTED = "not_started"
 
 
 class Span:
@@ -11,10 +17,15 @@ class Span:
         self._active = 0
         self._started_at: float | None = None
         self._elapsed = 0.0
+        self._interrupted = False
 
     @property
     def started(self) -> bool:
         return self._started_at is not None
+
+    @property
+    def pending_at_deadline(self) -> bool:
+        return bool(self._active) or self._interrupted
 
     @property
     def seconds(self) -> float:
@@ -39,6 +50,9 @@ class Span:
         self.start()
         try:
             yield
+        except (CancelledError, TimeoutError):
+            self._interrupted = True
+            raise
         finally:
             self.stop()
 
@@ -50,6 +64,52 @@ class ReadTiming:
         self.reader = Span()
         self.host = Span()
         self.site = Span()
+        self.admitted = False
+        self.queue_host: str | None = None
+        self._host_admission: tuple[float, float] | None = None
+        self._wait_starts: list[float] = []
+
+    @contextmanager
+    def host_admission(self, url: str) -> Iterator[float | None]:
+        """Measure admission and record when a wait for the evidence host began."""
+        waiting_since = (
+            get_running_loop().time()
+            if self.queue_host is not None and _hostname(url) == self.queue_host
+            else None
+        )
+        if waiting_since is not None:
+            self._wait_starts.append(waiting_since)
+        try:
+            with self.host.measure():
+                yield waiting_since
+        finally:
+            if waiting_since is not None:
+                self._wait_starts.remove(waiting_since)
+
+    def record_admission(self, waiting_since: float | None) -> None:
+        self.admitted = True
+        if waiting_since is not None and self._host_admission is None:
+            self._host_admission = (waiting_since, get_running_loop().time())
+
+    @property
+    def reached_queue_host(self) -> bool:
+        return self._host_admission is not None
+
+    def queued_behind(self, first_read_at: float, cutoff: float) -> bool:
+        """At the cutoff, was this result at its own host's gate or admitted late?"""
+        if self._host_admission is not None:
+            waiting_since, admitted_at = self._host_admission
+            return waiting_since <= cutoff and admitted_at > first_read_at
+        return any(start <= cutoff for start in self._wait_starts)
+
+    def unrequested(self) -> str | None:
+        """An unfinished admission wait before any transport reached a host slot."""
+        # Some transports (for example a subprocess) have no measured site span.
+        if self.admitted or self.site.started:
+            return None
+        if self.host.pending_at_deadline:
+            return HOST_QUEUE
+        return READER_QUEUE if self.reader.pending_at_deadline else None
 
     def describe(self, reason: str) -> str:
         return f"{reason} ({self.detail()})"
@@ -59,6 +119,13 @@ class ReadTiming:
         if self.host.seconds >= 0.05:
             text += f", host wait {self.host.seconds:.1f} s"
         return f"{text}, site {self.site.seconds:.1f} s"
+
+
+def _hostname(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
 
 
 def timeout_step(timing: ReadTiming | None) -> str:

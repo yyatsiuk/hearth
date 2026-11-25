@@ -118,3 +118,23 @@ def test_count_only_the_requested_model_from_a_multi_model_specification() -> No
     assert "3,629" not in line
     assert "4,540 kg (1 source" in line and "4,536 kg (1 source" in line
     assert "10,000 lb ≈ 4,536 kg." in line
+
+
+def test_conflicting_values_label_page_and_snippet_even_when_both_pages_were_read() -> None:
+    question = "When was the soundtrack released?"
+    results = (
+        SearchResult(url="https://artist.test/release", title="Soundtrack"),
+        SearchResult(
+            url="https://archive.test/release",
+            title="Soundtrack",
+            snippet="The soundtrack was released March 8, 2011.",
+        ),
+    )
+    docs = (
+        page(results[0].url, text="The soundtrack was released March 9, 2011."),
+        page(results[1].url, text="The soundtrack includes these songs and their credits."),
+    )
+    text = render(SearchResponse(query=question, results=results), docs, question, 1600)
+    summary = next(line for line in text.splitlines() if line.startswith("Sources differ"))
+    assert "2011-03-08 (1 source [2] search snippet)" in summary
+    assert "2011-03-09 (1 source [1] page passage)" in summary
