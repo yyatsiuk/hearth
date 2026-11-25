@@ -126,6 +126,44 @@ async def _navigate(reader: BrowserFetch, identifier: str, session: object) -> N
     )
 
 
+async def test_superseded_reload_response_cannot_supply_the_current_documents_headers() -> None:
+    gate = PolicyGate(settings(HostPolicy(host="example-forum.com", min_interval_s=0)))
+    reader = _reader(gate)
+    address = "https://example-forum.com/article"
+
+    async def send(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        return {}
+
+    session = SimpleNamespace(send=send)
+    request = {"request": {"url": address}, "resourceType": "Document", "frameId": "main"}
+    try:
+        for identifier in ("original", "reload"):
+            await reader._handle({**request, "requestId": identifier}, session)
+        await reader._handle(
+            {
+                **request,
+                "requestId": "original",
+                "responseStatusCode": 503,
+                "responseHeaders": [{"name": "Retry-After", "value": "3600"}],
+            },
+            session,
+        )
+        assert reader.response is None
+        assert gate.cooldown_past(address, asyncio.get_running_loop().time() + 30)
+        await reader._handle(
+            {
+                **request,
+                "requestId": "reload",
+                "responseStatusCode": 200,
+                "responseHeaders": [{"name": "X-Fixture", "value": "reload"}],
+            },
+            session,
+        )
+        assert reader.response == (200, {"x-fixture": "reload"})
+    finally:
+        await reader.__aexit__()
+
+
 async def test_overlapping_main_document_admissions_release_every_host_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

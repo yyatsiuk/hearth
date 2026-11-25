@@ -318,7 +318,7 @@ class DirectClient:
             # Custom transports may omit trace events; a response also proves dispatch.
             await lease.acknowledge()
             self.check_peer(response)
-            feedback.headers(response.headers)
+            feedback.headers(response.status_code, response.headers)
             body = await self._body(response, max_bytes)
             return RawResource(
                 url,

@@ -29,6 +29,15 @@ async def _run(name: str, body: ReplyCall) -> ToolResult:
         return await tool_registry.run(name, body)
     except ToolError as error:
         cause = error.__cause__
+        # The SDK validates the public arguments before the availability handler runs.
+        if (
+            name == "availability"
+            and isinstance(cause, ValidationError)
+            and not isinstance(error, UnexpectedToolError)
+        ):
+            from hearth.availability.arguments import argument_error  # noqa: PLC0415
+
+            return Reply(text=argument_error(cause, body.source), tool_error=True)
         if not isinstance(error, UnexpectedToolError):
             return Reply(text=str(error), tool_error=True)
         if isinstance(cause, JobFailed):

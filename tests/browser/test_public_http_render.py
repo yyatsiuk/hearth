@@ -39,6 +39,7 @@ def public_page() -> Iterator[tuple[str, list[tuple[str, str]]]]:
                     if self.headers.get("User-Agent", "").startswith("hearth/"):
                         text = '<title>Starting</title><script src="/reload.js"></script>'
                     else:
+                        self.send_header("X-Fixture-Navigation", "reload")
                         text = "<main><h1>Current reading</h1><p>After the reload.</p></main>"
             elif self.path == "/reload.js":
                 self.send_header("Content-Type", "text/javascript")
@@ -102,10 +103,13 @@ async def test_a_script_reload_fetches_current_content_without_reusing_provenanc
         )
     )
     async with Engine(settings, passes=None) as engine:
-        doc = await engine.scrape(
+        read = await engine.scrape_with_artifact(
             origin + "/page-reload", ScrapeOptions(browser_http=True, fresh=True)
         )
+    doc = read.document
     assert doc.status == "ok" and "After the reload." in doc.markdown
+    assert doc.http_status == 200
+    assert read.snapshot and read.snapshot.headers["x-fixture-navigation"] == "reload"
     assert doc.meta.get("html_source") is None
     agents = [agent for path, agent in hits if path == "/page-reload"]
     assert len(agents) == 2 and agents[0].startswith("hearth/") and "Chrome" in agents[1]
