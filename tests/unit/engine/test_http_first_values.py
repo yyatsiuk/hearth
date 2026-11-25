@@ -32,6 +32,8 @@ def article(markup: str) -> str:
         ("<h2>NaN APY on a 12 month term</h2>", True),
         ("<p>Total: $NaN</p>", True),
         ("<p>Price: undefined</p>", True),
+        ("<p>undefined</p>", True),
+        ("<h2>undefined</h2><p>A missing variable can have this value.</p>", False),
         ("<h2>APY: NaN</h2>", True),
         ("<p>Price: <a href='/detail'>NaN</a></p>", True),
         (

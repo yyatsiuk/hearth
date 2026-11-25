@@ -46,7 +46,8 @@ def unfilled_value(markdown: str) -> bool:
             continue
         # Link targets and code examples can contain placeholders without displaying a value.
         shown = _LINK.sub(r"\1", _CODE.sub(" ", line)).replace("*", "")
-        if _UNFILLED.search(shown):
+        # A standalone undefined paragraph can be all a scripted field has produced.
+        if shown.strip() == "undefined" or _UNFILLED.search(shown):
             return True
         if row:
             cells = re.split(r"(?<!\\)\|", shown.strip("|"))
