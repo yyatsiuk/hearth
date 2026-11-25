@@ -9,12 +9,19 @@ from hearth.availability.compare import FareKey
 
 
 @dataclass(frozen=True)
+class HotelProperty:
+    path: str
+    name: str
+
+
+@dataclass(frozen=True)
 class Offer:
     price: Decimal
     details: str
     tax: str = ""
     key: FareKey | None = None
     carrier: str = ""
+    hotel: HotelProperty | None = None
 
 
 def average(total: Decimal, nights: int) -> Decimal:

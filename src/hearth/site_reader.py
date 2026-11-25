@@ -211,7 +211,6 @@ class SiteReader:
             status="ok" if 200 <= result.status < 300 else "error",
             http_status=result.status,
             latency_s=latency,
-            retry_after=result.retry_after,
         )
 
     async def _fetch_once(
@@ -221,6 +220,10 @@ class SiteReader:
         async with self._http.stream("GET", url, extensions=extensions) as response:
             await lease.acknowledge()
             check_response_peer(self.gate, response)
+            if isinstance(self.gate, PolicyGate):
+                self.gate.record_cooldown(
+                    url, response.headers.get("retry-after"), http_status=response.status_code
+                )
             return await consume(response)
 
 

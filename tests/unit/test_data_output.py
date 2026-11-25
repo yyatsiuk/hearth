@@ -100,6 +100,57 @@ def test_large_data_shape_and_explicit_raw_paging() -> None:
     assert '"record-1"' in raw and "Continue with offset=" in raw
 
 
+def test_json_preview_shows_small_values_when_a_single_field_exceeds_the_budget() -> None:
+    source = json.dumps(
+        {"labels": ["blue"], "description": "long " * 500, "latest": {"count": 37, "open": False}}
+    )
+    doc = page("https://api.example.test/records", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    reply = render_document(doc, 180)
+    assert "$.latest.count 37" in reply and "$.latest.open false" in reply
+    assert "long " * 50 not in reply and "offset=0" in reply
+
+
+@pytest.mark.parametrize(("budget", "complete"), [(30_000, True), (600, False)])
+def test_no_query_shows_values_from_few_wide_records(budget: int, complete: bool) -> None:
+    records = [
+        {
+            **{f"field_{i}": "" for i in range(15)},
+            "description": "x" * 1000,
+            "issued": f"2026-01-0{row}",
+            "reason": f"Schedule change {row}",
+        }
+        for row in (1, 2, 3)
+    ]
+    source = json.dumps({"meta": {"count": 3}, "entries": records})
+    doc = page("https://api.example.test/entries", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    reply = render_document(doc, budget)
+    for row in (1, 2, 3):
+        assert f"2026-01-0{row}" in reply and f"Schedule change {row}" in reply
+    if complete:
+        assert source in reply
+    else:
+        assert "fields omitted" in reply and "offset=0" in reply and len(reply) < 3000
+
+
+@pytest.mark.parametrize(("count", "detail_chars"), [(200, 0), (3, 3000)])
+def test_large_collection_or_source_still_samples_under_the_default_budget(
+    count: int, detail_chars: int
+) -> None:
+    source = json.dumps(
+        [{"code": f"value-{i}", "detail": "x" * detail_chars} for i in range(count)]
+    )
+    doc = page("https://api.example.test/list", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    reply = render_document(doc)
+    assert f"$: 1 of {count} items" in reply and "value-0" in reply
+    assert "value-1" not in reply
+
+
 def test_document_header_identifies_cut_fields() -> None:
     doc = page("https://example.com/release", text="The release figure is 45%.").model_copy(
         update={
@@ -330,3 +381,12 @@ def test_oversized_named_string_shows_a_labelled_prefix_within_budget() -> None:
     assert (
         len(next(line for line in generous.splitlines() if line.startswith("$.details "))) <= 2400
     )
+
+
+def test_four_small_records_with_tags_fit_without_a_query() -> None:
+    records = [{"detail": "word " * 130, "tags": [1, 2, 3, 4]} for _ in range(4)]
+    source = json.dumps({"records": records})
+    doc = page("https://api.example.test/entries", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    assert source in render_document(doc)

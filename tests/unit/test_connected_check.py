@@ -292,6 +292,42 @@ async def test_what_the_connected_tab_showed(
         assert ("retry once" in note.step) is (warning in {MET_CHECK, MET_LOGIN})
 
 
+async def test_a_page_the_connected_tab_was_told_is_gone_is_returned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    browser = connected(settings())
+    gone = page(URL, text="").model_copy(
+        update={
+            "status": "not_found",
+            "http_status": 404,
+            "tier": "connected_browser",
+            "block": BlockInfo(kind="http_404", evidence="HTTP 404", suggestion="Check the URL."),
+        }
+    )
+
+    async def read(url: str, options: ScrapeOptions, *, automatic: bool, after: str) -> Document:
+        return gone
+
+    monkeypatch.setattr(browser, "scrape", read)
+    note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
+    # The public reader met a wall; the owner's browser was told the page does not exist.
+    assert note is not None and note.document is gone
+
+
+async def test_the_shared_hourly_ceiling_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    browser = connected(settings())
+
+    async def read(url: str, options: ScrapeOptions, *, automatic: bool, after: str) -> Document:
+        return page(url, text="").model_copy(
+            update={"status": "error", "error": quota.TOTAL_CEILING}
+        )
+
+    monkeypatch.setattr(browser, "scrape", read)
+    note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline())
+    assert note is not None and note.document is None
+    assert note.warning == quota.TOTAL_CEILING and "shared hourly ceiling" in note.step
+
+
 async def test_a_rate_limit_in_the_connected_tab_is_returned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

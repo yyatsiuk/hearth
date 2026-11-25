@@ -33,7 +33,7 @@ _ANSWER_REUSE_S = 5.0
 _ANSWER_LIMIT = 512
 
 
-def normalize_url(url: str) -> str:
+def normalize_url(url: str, *, keep_query: bool = False) -> str:
     """Canonicalise HTTP URLs without reordering or re-encoding meaningful queries."""
     if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
         raise ValueError("URL contains control characters or a backslash")
@@ -53,7 +53,11 @@ def normalize_url(url: str) -> str:
     if port is not None and (parsed.scheme.lower(), port) not in (("http", 80), ("https", 443)):
         authority += f":{port}"
     # Tracking fields identify visitors, not page content; preserve other query bytes.
-    query = "&".join(part for part in parsed.query.split("&") if part and not _tracking(part))
+    query = (
+        parsed.query
+        if keep_query
+        else "&".join(part for part in parsed.query.split("&") if part and not _tracking(part))
+    )
     return urlunsplit((parsed.scheme.lower(), authority, parsed.path or "/", query, ""))
 
 
@@ -356,28 +360,30 @@ class PolicyGate:
         )
 
     def cooldown_past(self, url: str, deadline: float) -> HostCooldown | None:
-        """After admission, before a network read: can the host start by the loop deadline?"""
-        host = urlsplit(normalize_url(url)).hostname
+        """After admission, before a network read: can it start by the loop deadline?"""
+        address = normalize_url(url, keep_query=True)
+        host = urlsplit(address).hostname
         assert host is not None
-        return self._cooldown_past(host, deadline)
+        return self._cooldown_past(host, address, deadline)
 
-    def _cooldown_past(self, host: str, deadline: float | None) -> HostCooldown | None:
-        remaining = self._throttle.ready_at(host) - self._clock()
+    def _cooldown_past(
+        self, host: str, address: str, deadline: float | None
+    ) -> HostCooldown | None:
+        now = self._clock()
+        ready, paused_address = self._throttle.pause(host, address, now=now)
+        remaining = ready - now
         # The scheduler clock may be injected. Compare durations, not clock origins.
         if (
             remaining > 0
             and deadline is not None
             and remaining >= deadline - asyncio.get_running_loop().time()
         ):
-            return HostCooldown(host, remaining)
+            return HostCooldown(host, remaining, address=paused_address)
         return None
 
     @asynccontextmanager
-    async def _waiting_for_start(self, host: str, deadline: float | None) -> AsyncIterator[None]:
-        """New Retry-After headers wake sleepers and capacity waiters before the body ends."""
-        if deadline is None:
-            yield
-            return
+    async def _waiting_for_start(self, host: str) -> AsyncIterator[None]:
+        """Changes to the host pause wake sleepers and capacity waiters."""
         wake = asyncio.timeout(None)
         waiting = self._waiting.setdefault(host, set())
         waiting.add(wake)
@@ -394,10 +400,9 @@ class PolicyGate:
                 del self._waiting[host]
 
     def _wake_for_cooldown(self, host: str) -> None:
-        if self._throttle.ready_at(host) > self._clock():
-            for wake in self._waiting.get(host, ()):
-                if not wake.expired():
-                    wake.reschedule(asyncio.get_running_loop().time())
+        for wake in self._waiting.get(host, ()):
+            if not wake.expired():
+                wake.reschedule(asyncio.get_running_loop().time())
 
     async def _start(
         self,
@@ -408,6 +413,7 @@ class PolicyGate:
         connected: bool,
         deadline: float | None,
     ) -> Admission:
+        address = normalize_url(url, keep_query=True)
         jitter = self._random() * self.settings.policy_defaults.default_jitter_s
         first = urgent.get()
         async with condition:
@@ -419,7 +425,7 @@ class PolicyGate:
                     )
                     if not admission.allowed:
                         return admission
-                    if pause := self._cooldown_past(host, deadline):
+                    if pause := self._cooldown_past(host, address, deadline):
                         raise pause
                     limit, spacing = self._limits(host, jitter=jitter)
                     if (
@@ -428,22 +434,23 @@ class PolicyGate:
                         # Urgent requests queued for the host start before the others.
                         or (not first and self._urgent[host])
                     ):
-                        async with self._waiting_for_start(host, deadline):
+                        async with self._waiting_for_start(host):
                             await condition.wait()
                         continue
+                    now = self._clock()
                     wait = (
                         max(
                             self._last_start.get(host, -float("inf")) + spacing,
-                            self._throttle.ready_at(host),
+                            self._throttle.pause(host, address, now=now)[0],
                         )
-                        - self._clock()
+                        - now
                     )
                     if wait > 0:
                         # Release capacity while sleeping so active requests can finish and
                         # feedback or tightened policy is observed before the next start.
                         condition.release()
                         try:
-                            async with self._waiting_for_start(host, deadline):
+                            async with self._waiting_for_start(host):
                                 await self._sleep(wait)
                         finally:
                             await condition.acquire()
@@ -509,9 +516,11 @@ class PolicyGate:
         http_status: int | None = None,
         retry_after: str | None = None,
     ) -> None:
+        # Transport headers already recorded a success. Body completion only adds a sample.
+        if retry_after:
+            self.record_cooldown(url, retry_after, http_status=http_status)
         if current_job.get() not in {"crawl", "batch"}:
             # Shared server cooldowns are global; adaptive throughput learns from bulk work.
-            self.record_cooldown(url, retry_after)
             return
         host = urlsplit(normalize_url(url)).hostname
         assert host is not None
@@ -520,19 +529,18 @@ class PolicyGate:
             status=status,
             latency_s=latency_s,
             http_status=http_status,
-            retry_after=retry_after,
-            now=self._clock(),
         )
 
-        if retry_after:
-            self._wake_for_cooldown(host)
-
-    def record_cooldown(self, url: str, retry_after: str | None) -> None:
-        """Header cooldowns apply before the body completes, in every request scope."""
-        host = urlsplit(normalize_url(url)).hostname
+    def record_cooldown(
+        self, url: str, retry_after: str | None, *, http_status: int | None
+    ) -> None:
+        """Header feedback updates pauses before the body completes, in every request scope."""
+        address = normalize_url(url, keep_query=True)
+        host = urlsplit(address).hostname
         assert host is not None
-        self._throttle.cooldown(host, retry_after, now=self._clock())
-        if retry_after:
+        if self._throttle.cooldown(
+            host, address, retry_after, http_status=http_status, now=self._clock()
+        ):
             self._wake_for_cooldown(host)
 
     @asynccontextmanager

@@ -13,7 +13,7 @@ class HeaderBody:
     def __init__(
         self,
         max_bytes: int | None = None,
-        on_headers: Callable[[dict[str, str]], None] | None = None,
+        on_headers: Callable[[int, dict[str, str]], None] | None = None,
     ) -> None:
         self.status = 0
         self.headers: dict[str, str] = {}
@@ -39,7 +39,7 @@ class HeaderBody:
         elif self.status >= 200:
             self._headers_done = True
             if self._on_headers:
-                self._on_headers(self.headers)
+                self._on_headers(self.status, self.headers)
             if (
                 self._max_bytes is None
                 and self.headers.get("content-type", "").split(";")[0].strip().lower()

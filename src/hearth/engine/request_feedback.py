@@ -22,15 +22,18 @@ class RequestFeedback:
     started: float = field(default_factory=time.monotonic)
     job: Job = field(default_factory=current_job.get)
 
-    def headers(self, headers: Mapping[str, str]) -> None:
+    def headers(
+        self, http_status: int, headers: Mapping[str, str], *, responding_url: str | None = None
+    ) -> None:
         if isinstance(self.gate, PolicyGate):
-            self.gate.record_cooldown(self.url, headers.get("retry-after"))
+            self.gate.record_cooldown(
+                responding_url or self.url, headers.get("retry-after"), http_status=http_status
+            )
 
     def record(
         self,
         status: str,
         http_status: int | None = None,
-        headers: Mapping[str, str] | None = None,
         *,
         latency_s: float | None = None,
     ) -> None:
@@ -40,7 +43,6 @@ class RequestFeedback:
                     self.url,
                     status=status,
                     http_status=http_status,
-                    retry_after=(headers or {}).get("retry-after"),
                     latency_s=max(
                         0.001,
                         latency_s if latency_s is not None else time.monotonic() - self.started,

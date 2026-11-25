@@ -513,7 +513,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
    and peer admission as other direct reads. Host pacing uses the caller's deadline,
    and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
-   take the ordinary reader. A rate limit is terminal for the original site. A
+   take the ordinary reader. A JSON 404 with a short body (up to 8 KiB) can itself answer
+   the request. Its status stays `not_found` and the reply shows the service's own
+   message, limited to 300 characters. A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -784,9 +786,14 @@ were over the static reader's 512 KiB, up to 2 MiB. Time: `timeout_s` (default 5
 the time left. The response must be HTTP 200 HTML with a body, no rate-limit header, no
 `cf-mitigated: challenge`, no `Refresh` header or `<meta http-equiv=refresh>`, no
 attachment, and a final URL on the requested host; the extraction must be `ok` (block
-detection runs on it) with at least 50 words. Then it is the reply. Anything else (refusal,
-timeout, odd response, thin extraction) goes to the browser as if HTTP had never been
-tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
+detection runs on it) with at least 50 words. An extracted price, rate or table cell that
+still shows `NaN`, `undefined` or an unfilled template goes to Chrome in the same read.
+A prose mention or code example can stay. This check also applies to a timeout rescue,
+an evidence stand-in and previously cached plain readings. Evidence races the plain
+response against its glance render, so a rate surrounded by enough prose could previously
+pass and answer before Chrome filled it in. A single read of an untrusted host ordinarily
+waits for Chrome. A refusal, timeout, odd response, thin extraction or unfilled value
+goes to the browser as if HTTP had never been tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
 When that browser reading is `ok` and comparable, the host loses its trust (the browser
 read what HTTP could not); a page the browser cannot read either says nothing about the
 host and leaves the record alone.
@@ -2206,7 +2213,13 @@ When a navigation from a non-home path lands at the same site's bare root, home 
 index page, Hearth ignores known tracking parameters. If the destination has no
 functional query or fragment, Hearth returns `not_found` with
 `home_redirect` evidence. A named shop item that merely changes its product slug remains
-readable. Stronger evidence of a visitor check or login still determines its own status.
+readable. When a product or article detail path lands on a same-site catalogue or article
+index and the page title names that listing, the listing is returned with one warning
+that the requested detail page was not returned. The reader compares the requested and
+observed final URLs. A canonical slug change, a generic title alone, or a destination
+query or fragment that could identify an item is insufficient. The landing page cannot
+establish whether the item is available elsewhere. Stronger evidence of a visitor check
+or login still determines its own status.
 
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
@@ -2343,6 +2356,20 @@ and Markdown are identical to main's on all 129 cases.
 ### Block detection
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
+
+After specific wall and missing-page checks, a final 4xx or 5xx with a short notice is
+an `error` carrying the status and, when available, the short visible message. An
+otherwise unmarked 403 retains its `blocked` classification. A substantial 5xx article
+can still be read with a status warning. When main text is measured, both the page and
+the extraction need at least 350 words for that exception. HTTP probes can still defer
+400, 405 and 415 to Chrome for negotiation.
+
+A successful HTTP status can also carry a request validation notice. For a rendered
+reading under 60 words, the complete extracted text (up to 400 characters) must open
+with “Invalid” and a field name, give the received value, and state what that same
+field must be. The resulting `error_page` quotes the original message. An article
+mentioning an invalid value, a list of help links or a search with no matches supplies
+insufficient evidence for that verdict.
 
 A short browser-verification notice is a passable `waf_generic` block with an empty
 body. A check title can accompany the verification and redirect instructions, as on
@@ -2722,13 +2749,26 @@ note = "Use the dedicated tool for this site."
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
-- A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
-  reaches or exceeds the time left to contact that host, hearth immediately returns
-  `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
-  another source or come back after the reset. It sends no request and stores no new
-  page-cache entry for that refusal. An adapter can still read from a different host.
-  Shorter pauses wait at host admission. A new
-  Retry-After also wakes requests already waiting there so they can check their deadlines.
+- A positive `Retry-After` on HTTP 429 pauses the exact hostname for the stated time.
+  On any other status it pauses the responding address (including its query, excluding
+  fragments) for the stated time. The host waits 2 seconds after one active address,
+  then 4, 8, 16 and 32 seconds after two through five distinct active addresses. Two
+  seconds exceeds the default 1-second interval plus up to 0.5 seconds of jitter.
+  With hour-long replies and no successes, the ninth distinct address raises the delay
+  to 512 seconds. The host never waits past the latest active reset in this sequence.
+  HTTP 2xx with no positive `Retry-After` clears the host backoff and starts a new sequence.
+  Individual address deadlines and HTTP 429 pauses still hold. Browser feedback uses
+  main-document responses only. Already active requests can still finish.
+  The daemon drops expired address entries on cooldown lookups or response feedback and
+  keeps at most 4,096 active addresses across all hosts. If the table is full, a new
+  address's wait is enforced on its hostname for the stated time so capacity pressure
+  cannot cause an early retry.
+  If the applicable pause reaches or exceeds the time left for a request, hearth immediately
+  returns `blocked (rate_limited)` with the address or host that asked to wait, the UTC reset
+  time, seconds remaining and advice to use another source or come back after the reset.
+  It sends no request and stores no new page-cache entry for that refusal. An adapter can
+  still use an unpaused endpoint. Shorter pauses wait at admission. A new `Retry-After`
+  also wakes requests already waiting there so they can check their deadlines.
   Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
   took at least 90% of a timed-out read and site work at most 10%, the next step is to
   use another source or wait for the host queue to clear.
@@ -2778,7 +2818,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | `flight` reads dated airfares, `calendar` finds the cheapest departure day, `hotel` finds rooms, `rental` finds entire vacation homes, and `car` finds airport rental cars by local hour, seats and class. `train` covers direct London–Paris trips in either direction, one adult, one way (GBP, other kinds USD). Accepts qualified cities and recognizable airport names or codes. Use a one-way flight comparison per leg when return stops cannot be checked. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3001,7 +3041,11 @@ element paths with repeated sibling elements shown as arrays. A `query` consisti
 of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
 exact value within the character budget. If it is missing or too large, the reply
 labels the issue and shows the available data shape. Without a question,
-a large typed document shows its shape and samples. `offset=0` starts raw paging
+a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
+is shown in full when it fits. When such a reply does
+not fit, a record array can show values from up to three rows within a 2,400-character
+preview. Short complete fields share the space and a partial row identifies omitted
+fields. Other large typed documents show their shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
 The text reply bounds the document title, search result descriptions, and other
@@ -3049,6 +3093,11 @@ two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each 
 or completed search state must establish the request. The daemon checks each card before sorting
 and limiting the list.
 Delimiters mark source text as untrusted. Counts refer to eligible cards the reader saw.
+For a qualified city, place checks use the search and card geography. Hotel searches also accept
+a landmark followed by its city. Airport names and metro areas resolve locally. An ambiguous car
+pickup needs a specific airport code. A stay requested by airport uses the city it serves and
+identifies that city in the reply. Empty results identify a measured filter rejection, a place
+mismatch or the evidence the source failed to supply.
 
 KAYAK’s completed public flight response resolves a card’s price link to the specific booking
 option. Its passenger, dated segments and prices must agree with the visible card. The daemon
@@ -3067,7 +3116,12 @@ airports.
 For airport car rentals the source response contains the pickup and return hours, result
 ID, agency, desks and seller-specific vehicle quotes. The selected seller and whole-rental
 USD total must match the same visible card. When the total is followed by a daily rate,
-both amounts must match the same seller. Seat count and SUV class are checked locally.
+both amounts must match the same seller. A completed search URL can omit noon. In that case
+the corresponding active date and time controls must confirm noon on the requested day.
+Seat count and vehicle class are checked locally. Economy, Compact, Full-size and Minivan match
+the supplier's class, midsize and intermediate both match Intermediate, and SUV requires a
+confirmed SUV group and label. A supplier-choice vehicle has no guaranteed size. An unnamed
+agency cannot supply a company quote. Totals carry the stated tax and fee terms.
 KAYAK can discard its SUV URL filter. Availability gives KAYAK up to 70 seconds, reserving
 time for capture within that deadline. A remaining result-list progress indicator withholds
 all quotes. A completed list can coexist with a loading price-tracking widget.
@@ -3080,7 +3134,10 @@ Markdown omits them. Rendered Markdown remains the fallback for a dated, located
 average, price sort and cap include explicitly priced extra charges. Amounts already in the
 displayed quote are counted once. Named properties match exactly, including a possible city suffix.
 A named search omits the generic hotel category and can report explicit unavailability only from
-that property’s own dated card.
+that property’s own dated card. The daemon remembers the property identities and capture time
+from up to 32 city listing replies for ten minutes. If a named card says unavailable after Hearth
+showed a room for the same property, dates and party, the reply reports both observations and
+leaves bookability open.
 For a named comparison, search identifies candidate official sites. The publisher’s domain and
 hotel metadata must match the name, city and page URL. Its visible booking link supplies the
 reservation property identifier. SynXis rate links must match the stay, occupancy and USD on

@@ -1,6 +1,5 @@
 """A dated public URL and the options that can be verified on its result cards."""
 
-import re
 from datetime import date, timedelta
 from decimal import Decimal
 from math import ceil
@@ -8,12 +7,13 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from hearth.availability.airports import airports, search_place
 from hearth.availability.compare import google_url
+from hearth.availability.places import StayPlace, endpoint, station, stay_place
 from hearth.availability.rail import STATIONS
-from hearth.availability_types import CarClass, Kind, Order
+from hearth.availability_types import CarClassInput, Kind, Order
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
 
@@ -38,94 +38,132 @@ class Lookup(BaseModel):
     distance_m: int | None = Field(default=None, gt=0, le=100_000)
     pickup_hour: int = Field(default=12, ge=0, le=23)
     dropoff_hour: int = Field(default=12, ge=0, le=23)
-    car_class: CarClass | None = None
+    car_class: CarClassInput | None = None
+
+    @field_validator("destination", "origin")
+    @classmethod
+    def resolve_place(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
+        field = str(info.field_name)
+        if not value or not value.isprintable():
+            raise ValueError(f"Use a printable {field}, e.g. 'Lisbon' or 'HNL'.")
+        kind = info.data.get("kind")
+        if kind in {"flight", "calendar"} or (kind == "car" and field == "destination"):
+            return endpoint(value, field, kind)
+        if kind == "train":
+            return station(value)
+        if kind in {"hotel", "rental"} and field == "destination":
+            stay_place(value)
+        return value
 
     @model_validator(mode="after")
     def valid_trip(self) -> Self:
         if self.unsupported:
             return self
-        if not all(c.isprintable() for c in self.destination + (self.property_name or "")):
-            raise ValueError("Use a printable place or property name")
-        if self.end and (
-            self.end < self.start or (self.kind in {"hotel", "rental"} and self.end == self.start)
-        ):
-            raise ValueError("Check the date order. A stay needs at least one night.")
-        if self.kind != "car" and (
-            self.car_class or self.pickup_hour != 12 or self.dropoff_hour != 12
-        ):
-            raise ValueError("Pickup hours and car class require a car lookup")
-        if self.kind != "hotel" and any(
-            (
-                self.breakfast,
-                self.free_cancellation,
-                self.min_rating,
-                self.property_name,
-                self.distance_m,
-            )
-        ):
-            raise ValueError("Room filters require a hotel lookup")
+        if self.property_name and not self.property_name.isprintable():
+            raise ValueError("Use a printable property_name.")
+        if self.end and self.end < self.start:
+            raise ValueError("end must be on or after start.")
+        if self.kind in {"hotel", "rental"} and (not self.end or self.end == self.start):
+            raise ValueError("Provide end as a checkout date after start.")
+        self._check_filters()
         if self.kind in {"flight", "calendar"}:
-            if (
-                self.adults != 1
-                or not all(
-                    re.fullmatch(r"[A-Za-z]{3}", code)
-                    for code in (self.origin or "", self.destination)
+            if not self.origin:
+                raise ValueError("Provide origin, e.g. SFO.")
+            if self.origin == self.destination:
+                raise ValueError(
+                    f"origin and destination both resolve to {self.origin}. Use different airports."
                 )
-                or (self.origin or "").upper() == self.destination.upper()
-            ):
-                raise ValueError("Flights take two different airport or metro codes and one adult")
-        elif self.kind != "train" and (
-            self.origin
-            or not self.end
-            or self.max_stops is not None
-            or (self.compare and not (self.kind == "hotel" and self.property_name))
-        ):
-            raise ValueError(
-                "Stays need a destination and checkout. Hotel comparison needs a property name."
-            )
+            if self.adults != 1:
+                raise ValueError("Flight and calendar lookups require adults=1.")
+        if self.kind in {"hotel", "rental"}:
+            if self.origin:
+                raise ValueError(f"Omit origin for a {self.kind} lookup.")
+            if self.max_stops is not None:
+                raise ValueError(f"Omit max_stops for a {self.kind} lookup.")
+            if self.compare and self.kind == "rental":
+                raise ValueError("Omit compare for a vacation rental lookup.")
+            if self.compare and not self.property_name:
+                raise ValueError("Hotel comparison requires property_name.")
         return self
+
+    def _check_filters(self) -> None:
+        if self.kind != "car":
+            for field, active in (
+                ("car_class", self.car_class),
+                ("pickup_hour", self.pickup_hour != 12),
+                ("dropoff_hour", self.dropoff_hour != 12),
+            ):
+                if active:
+                    raise ValueError(f"{field} requires a car lookup.")
+        if self.kind != "hotel":
+            for field in (
+                "breakfast",
+                "free_cancellation",
+                "min_rating",
+                "property_name",
+                "distance_m",
+            ):
+                if getattr(self, field):
+                    raise ValueError(f"{field} requires a hotel lookup.")
 
     @property
     def unsupported(self) -> str:
         if self.kind == "calendar":
-            if not self.end or (self.end - self.start).days >= 31:
-                return "Calendar needs a start and end covering at most 31 consecutive days."
-            if self.compare or self.max_stops is not None or self.max_price is not None:
-                return "Calendar supports one-way daily lows without itinerary filters."
-            if self.limit != 5 or self.sort != "price":
-                return "Calendar returns every date tied for the lowest fare in the interval."
-        if self.kind == "train" and (
-            {(self.origin or "").lower(), self.destination.lower()} != set(STATIONS)
-            or self.adults != 1
-            or self.end
-            or self.compare
-            or self.max_stops not in (0, None)
-        ):
-            return (
-                "Train lookup unsupported for this trip. "
-                "Use London-Paris either way, direct, one adult, one way."
-            )
-        if self.kind == "car" and (
-            not self.end
-            or not re.fullmatch(r"[A-Za-z]{3}", self.destination)
-            or self.origin
-            or self.compare
-            or self.max_stops is not None
-            or (self.start == self.end and self.pickup_hour >= self.dropoff_hour)
-        ):
-            return (
-                "Car lookup unsupported for this trip. "
-                "Use one airport, return date and local pickup/dropoff hours."
-            )
+            return self._calendar_limits()
+        if self.kind == "train":
+            issue = self._train_limit()
+            if issue:
+                return (
+                    f"Train lookup unsupported: {issue} "
+                    "Alternatively, scrape the operator's timetable or fare page."
+                )
+        if self.kind == "car":
+            if not self.end:
+                return "Car lookup unsupported without end. Provide the return date."
+            if self.start == self.end and self.pickup_hour >= self.dropoff_hour:
+                return "For a same-day car return, dropoff_hour must be later than pickup_hour."
+            return self._unsupported_filters("origin", "compare", "max_stops")
         return ""
+
+    def _unsupported_filters(self, *fields: str) -> str:
+        for field in fields:
+            if getattr(self, field) != type(self).model_fields[field].default:
+                return f"Omit {field} for a {self.kind} lookup."
+        return ""
+
+    def _train_limit(self) -> str:
+        if {(self.origin or "").lower(), self.destination.lower()} != set(STATIONS):
+            route = f"{self.origin or 'unspecified origin'} to {self.destination}"
+            return f"{route} is outside the direct London-Paris route (either direction)."
+        if self.adults != 1:
+            return "use adults=1."
+        if self.end:
+            return "omit end for a one-way fare."
+        if self.compare:
+            return "omit compare."
+        if self.max_stops not in (None, 0):
+            return "use max_stops=0 for a direct train."
+        return ""
+
+    def _calendar_limits(self) -> str:
+        if not self.end or (self.end - self.start).days >= 31:
+            return "Provide end for a calendar interval of at most 31 consecutive days."
+        return self._unsupported_filters("compare", "max_stops", "max_price", "limit", "sort")
+
+    @property
+    def stay_place(self) -> StayPlace:
+        return stay_place(self.destination)
 
     @property
     def location_query(self) -> str:
+        location = self.stay_place.city_state if self.stay_place.airport else self.destination
         if self.property_name:
-            if self.destination.casefold() in self.property_name.casefold():
+            if location.casefold() in self.property_name.casefold():
                 return self.property_name
-            return f"{self.property_name} {self.destination}"
-        return self.destination
+            return f"{self.property_name} {location}"
+        return location
 
     @property
     def url(self) -> str:
@@ -190,7 +228,10 @@ class Lookup(BaseModel):
                 args["price_max"] = str(ceil(self.max_price))
             return (
                 "https://www.airbnb.com/s/"
-                + quote(self.destination, safe="")
+                + quote(
+                    self.stay_place.city_state if self.stay_place.airport else self.destination,
+                    safe="",
+                )
                 + "/homes?"
                 + urlencode(args)
             )

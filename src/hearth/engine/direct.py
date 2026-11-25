@@ -27,6 +27,7 @@ from hearth.request_budget import current_budget, dispatch_trace, network_slot
 
 PDF_CAP = 50 * 1024 * 1024
 TEXT_CAP = 5 * 1024 * 1024
+JSON_ERROR_CAP = 8 * 1024
 PUBLIC_HTML_ACCEPT = "text/html, application/xhtml+xml"
 PUBLIC_HTML_CAP = 512 * 1024
 # Block detection over a large body runs in a worker thread: on the 39 MB npm document for
@@ -317,7 +318,7 @@ class DirectClient:
             # Custom transports may omit trace events; a response also proves dispatch.
             await lease.acknowledge()
             self.check_peer(response)
-            feedback.headers(response.headers)
+            feedback.headers(response.status_code, response.headers)
             body = await self._body(response, max_bytes)
             return RawResource(
                 url,
@@ -332,8 +333,15 @@ class DirectClient:
     async def _body(self, response: httpx.Response, max_bytes: int | None) -> bytes:
         if response.is_redirect and response.headers.get("location"):
             return b""
-        elif self._data_only:
-            kind = content_kind(b"", response.headers.get("content-type", ""))
+        kind = content_kind(b"", response.headers.get("content-type", ""))
+        if (
+            (self._public_html or self._data_only)
+            and response.status_code == 404
+            and kind == "json"
+        ):
+            # A small API error can explain an empty search. Its body is optional evidence.
+            return await _json_error_body(response, max_bytes)
+        if self._data_only:
             return (
                 await _read_body(response, TEXT_CAP)
                 if response.status_code == 200 and kind in {"json", "text", "xml"}
@@ -354,6 +362,21 @@ async def _judge(raw: RawResource) -> str:
     judge = partial(detect, raw.status, raw.headers, raw.final_url, "", text, "")
     verdict = await asyncio.to_thread(judge) if len(raw.body) > DETECT_INLINE_BYTES else judge()
     return verdict.status
+
+
+async def _json_error_body(response: httpx.Response, max_bytes: int | None) -> bytes:
+    if public_rate_limit(404, response.headers) or response.headers.get("cf-mitigated"):
+        return b""
+    try:
+        return await _read_body(response, min(max_bytes or JSON_ERROR_CAP, JSON_ERROR_CAP))
+    except (
+        BodyTooLarge,
+        httpx.DecodingError,
+        httpx.RemoteProtocolError,
+        httpx.ReadError,
+        httpx.ReadTimeout,
+    ):
+        return b""
 
 
 async def _read_body(
