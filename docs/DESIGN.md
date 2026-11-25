@@ -2711,13 +2711,20 @@ note = "Use the dedicated tool for this site."
   are included in the daemon policy identity. Pacing state lives in the daemon, so
   it holds across all sessions. Bulk queue time does not consume the page's fetch
   timeout, except in an `evidence` call, whose reads end on the wall clock.
-- A site's `Retry-After` sets one in-memory pause for the exact hostname. If the pause
-  reaches or exceeds the time left to contact that host, hearth immediately returns
-  `blocked (rate_limited)` with the UTC reset time, seconds remaining and advice to use
-  another source or come back after the reset. It sends no request and stores no new
-  page-cache entry for that refusal. An adapter can still read from a different host.
-  Shorter pauses wait at host admission. A new
-  Retry-After also wakes requests already waiting there so they can check their deadlines.
+- A positive `Retry-After` on HTTP 429 pauses the exact hostname for the stated time.
+  On any other status it pauses the responding address (including its query, excluding
+  fragments) for the stated time and briefly pauses the host for at most 2 seconds.
+  Two seconds exceeds the default 1-second interval plus up to 0.5 seconds of jitter, while
+  leaving unrelated pages available during a long maintenance window. If a second distinct
+  address asks to wait while the first address's pause is active, the host pauses until the
+  later reset. Already active requests can still finish. These pauses live in daemon memory
+  and are shared by the readers. Browser feedback uses main-document responses only.
+  If the applicable pause reaches or exceeds the time left for a request, hearth immediately
+  returns `blocked (rate_limited)` with the address or host that asked to wait, the UTC reset
+  time, seconds remaining and advice to use another source or come back after the reset.
+  It sends no request and stores no new page-cache entry for that refusal. An adapter can
+  still use an unpaused endpoint. Shorter pauses wait at admission. A new `Retry-After`
+  also wakes requests already waiting there so they can check their deadlines.
   Ordinary pacing, including a robots crawl delay, still queues normally. When host wait
   took at least 90% of a timed-out read and site work at most 10%, the next step is to
   use another source or wait for the host queue to clear.
