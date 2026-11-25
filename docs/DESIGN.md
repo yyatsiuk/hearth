@@ -2179,19 +2179,41 @@ A readable product page starts with the facts the shop supplies, a short source 
 then its ordinary Markdown. The HTML readers use the same extraction. A schema.org
 `Product` or `ProductGroup` must describe the page's main item. Evidence includes a
 `WebPage.mainEntity` reference, the item's URL or a name matching the page heading or
-title. The reader also recognises scoped product microdata and product Open Graph tags.
-Article, review and collection declarations take precedence. A recommended item, an
-embedded review box or a price tag alone does not establish a product page.
+title. On the same host, two product URLs can spell the slug differently and still end
+in the same item identifier. A product's SKU can also match a whole identifier in the page
+path, an item query parameter or the page's labelled SKU. A same-site canonical link or a
+recognized catalog route can identify another URL for the same item. Conflicting item
+selectors and distinct catalog IDs rule out an alias.
+The reader also recognises scoped product microdata and product Open Graph tags.
+Article, search and collection pages keep their ordinary reading. A customer review
+can accompany an independently identified product. An embedded review box, a matching
+card heading among several products or a price tag alone cannot establish that identity.
+A list of product videos can accompany the item even in a capture with no product
+declaration. A known product route then keeps its heading
+and reports `product_price_missing` when there is no attributable price. If the reader
+finds a Product declaration but uses the heading or another source instead, its warnings
+include a fixed reason such as `product_data_unused:url_mismatch`.
 
 The reading includes name, price with any declared currency, availability, seller, brand,
 rating, written reviews, ratings count and description when supplied. A declared offer
-range keeps its bounds. Separate seller or variant offers keep their own prices and
-labels, including offers nested under an aggregate with no price of its own. The reading
-shows up to five offers with an omission count. A displayed current price can supply a missing
-offer price. If it conflicts with a single comparable declared price, the reading shows
-both and warns `product_price_mismatch`. A declared product with no attributable price
+range keeps its bounds. When sellers of the same product agree on amount, currency and
+condition, the facts give the shared price once. The offer with the product's SKU takes
+precedence, followed by a seller whose name matches the site's name or hostname label.
+If prices differ, this offer supplies the price, seller and stock. Other sellers' bounds
+are computed within each currency and condition. Availability enums appear in plain words
+with the shop's original token in parentheses. Unattributed conflicting offers, distinct
+variants and offers nested under an aggregate keep their individual labels. The reading
+shows up to five individual offers with an omission count. A displayed current price can
+supply a missing offer price. If it conflicts with a single comparable declared price,
+the reading shows both and warns `product_price_mismatch`. A declared product with no attributable price
 warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
 seller. A shop's structured availability belongs to its offer.
+
+The distiller keeps the accessible price when adjacent `aria-hidden="true"` siblings draw
+the same currency and digits. Separate whole and fractional spans sometimes rely on CSS
+for the decimal point. Different amounts, currencies and two ordinary price spans survive.
+The connected reader retains `aria-hidden` on the redacted body so the same rule applies.
+Only the product parser receives the separate copy containing the offers' JSON-LD.
 
 On catalog item pages the reader matches the purchase controls for Amazon, Walmart,
 Target, AliExpress and eBay. A visible delivery or pickup message belongs to its own labelled

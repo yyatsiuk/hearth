@@ -86,6 +86,33 @@ def marked(nodes: Iterable[Node], key: str, *values: str) -> Iterator[Node]:
     return (n for n in nodes if n.attrs.get(key) in values)
 
 
+_SKU_LABEL = re.compile(r"SKU\b\s*(?:number\b|no\b\.?)?\s*[:#]?\s*", re.I)
+_SKU_VALUE = re.compile(_SKU_LABEL.pattern + r"([\w.-]+)", re.I)
+
+
+def stated_sku(root: Node) -> str:
+    """Read one labelled item number in the product heading's own section."""
+    values: set[str] = set()
+    active = False
+    for node in shown(root):
+        if node.tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            if active:
+                break
+            active = node.tag == "h1"
+        if not active:
+            continue
+        if "sku" in node.attrs.get("itemprop", "").split():
+            values.add(node.attrs.get("content") or label(node))
+        elif any(
+            _SKU_LABEL.match(c.text.strip())
+            for child in node.children
+            for c in ((child,) if child.tag == "#text" else child.children)
+            if c.tag == "#text"
+        ) and (match := _SKU_VALUE.fullmatch(label(node))):
+            values.add(match[1])
+    return next(iter(values)) if len(values) == 1 else ""
+
+
 def _first(nodes: Iterable[Node]) -> str:
     return next((value for n in nodes if (value := label(n))), "")
 
