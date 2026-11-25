@@ -130,6 +130,30 @@ async def test_chrome_uses_only_the_main_document_for_retry_after() -> None:
         assert origin.timestamps("/script.js")
 
 
+@pytest.mark.parametrize("entry", ["/move", "/maintenance#table"], ids=["redirect", "fragment"])
+async def test_main_document_status_and_retry_after_survive_navigation(entry: str) -> None:
+    host = "127.0.0.1"
+    settings = Settings(policy=(HostPolicy(host=host, retry_on_block=False),))
+    with serve() as origin:
+        origin.statuses.update({"/move": 302, "/maintenance": 503})
+        origin.headers["/move"] = {"Location": "/maintenance", "Retry-After": "120"}
+        origin.headers["/maintenance"] = {"Retry-After": "3600"}
+        origin.html["/maintenance"] = "<h1 id='table'>Table under maintenance</h1>"
+        address = origin.url("/maintenance", host=host)
+        async with Engine(settings) as engine:
+            read = await engine.scrape_with_artifact(origin.url(entry, host=host))
+            assert read.document.http_status == 503
+            assert read.snapshot and read.snapshot.headers["retry-after"] == "3600"
+            paused = [address]
+            if entry == "/move":
+                paused.append(origin.url("/move", host=host))
+            for url in paused:
+                refused = await engine.scrape(url, ScrapeOptions(fresh=True, timeout_s=15))
+                assert refused.block and f"Address {url} asked to wait" in refused.block.evidence
+        assert len(origin.timestamps("/maintenance")) == 1
+        assert len(origin.timestamps("/move")) == int(entry == "/move")
+
+
 async def test_policy_can_forbid_retry_after_block(fixture_server: str) -> None:
     class Gate(PolicyGate):
         async def allows(self, url: str) -> Admission:

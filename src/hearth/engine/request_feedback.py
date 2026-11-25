@@ -22,9 +22,13 @@ class RequestFeedback:
     started: float = field(default_factory=time.monotonic)
     job: Job = field(default_factory=current_job.get)
 
-    def headers(self, http_status: int, headers: Mapping[str, str]) -> None:
+    def headers(
+        self, http_status: int, headers: Mapping[str, str], *, responding_url: str | None = None
+    ) -> None:
         if isinstance(self.gate, PolicyGate):
-            self.gate.record_cooldown(self.url, headers.get("retry-after"), http_status=http_status)
+            self.gate.record_cooldown(
+                responding_url or self.url, headers.get("retry-after"), http_status=http_status
+            )
 
     def record(
         self,
