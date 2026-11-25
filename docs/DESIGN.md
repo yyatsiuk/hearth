@@ -784,9 +784,14 @@ were over the static reader's 512 KiB, up to 2 MiB. Time: `timeout_s` (default 5
 the time left. The response must be HTTP 200 HTML with a body, no rate-limit header, no
 `cf-mitigated: challenge`, no `Refresh` header or `<meta http-equiv=refresh>`, no
 attachment, and a final URL on the requested host; the extraction must be `ok` (block
-detection runs on it) with at least 50 words. Then it is the reply. Anything else (refusal,
-timeout, odd response, thin extraction) goes to the browser as if HTTP had never been
-tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
+detection runs on it) with at least 50 words. An extracted price, rate or table cell that
+still shows `NaN`, `undefined` or an unfilled template goes to Chrome in the same read.
+A prose mention or code example can stay. This check also applies to a timeout rescue,
+an evidence stand-in and previously cached plain readings. Evidence races the plain
+response against its glance render, so a rate surrounded by enough prose could previously
+pass and answer before Chrome filled it in. A single read of an untrusted host ordinarily
+waits for Chrome. A refusal, timeout, odd response, thin extraction or unfilled value
+goes to the browser as if HTTP had never been tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
 When that browser reading is `ok` and comparable, the host loses its trust (the browser
 read what HTTP could not); a page the browser cannot read either says nothing about the
 host and leaves the record alone.

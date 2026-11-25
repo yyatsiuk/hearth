@@ -30,7 +30,12 @@ from hearth.egress.context import current_trace, route_scope
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.http_first.agreement import Agreement, agreement
-from hearth.engine.http_first.checks import MIN_WORDS, document_verdict, plain_verdict
+from hearth.engine.http_first.checks import (
+    MIN_WORDS,
+    document_verdict,
+    plain_verdict,
+    unfilled_plain_read,
+)
 from hearth.engine.http_first.client import plain_client
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.http_first.record import HostRecords, host_of
@@ -190,6 +195,9 @@ class HTTPFirst:
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
         source = document.meta.get("html_source")
+        # Entries written before the value check can still be inside their cache lifetime.
+        if unfilled_plain_read(document):
+            return False
         if source == SOURCE:
             # A rescue says nothing about the host; it stands while rescues are on.
             return self.config.enabled and self.rescue_after_s > 0 and options.browser_http is None
