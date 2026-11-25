@@ -65,8 +65,11 @@ def read_response(
             if "retry-after" in raw.headers
             else {},
         )
-    html = content_kind(raw.body, raw.headers.get("content-type", "")) == "html"
-    if raw.status >= 300 or raw.headers.get("cf-mitigated", "").lower() == "challenge":
+    kind = content_kind(raw.body, raw.headers.get("content-type", ""))
+    json_not_found = raw.status == 404 and kind == "json"
+    if (raw.status >= 300 and not json_not_found) or raw.headers.get(
+        "cf-mitigated", ""
+    ).lower() == "challenge":
         if varies_on_accept(raw.status, raw.headers) and raw.body.strip().lower() in {
             b"not acceptable",
             b"406 not acceptable",
@@ -76,7 +79,7 @@ def read_response(
         if verdict.status == "ok" and raw.status in {400, 405, 415}:
             # Request format or method unsupported. Let Chrome render unless there is a
             # positive access wall in the response itself.
-            return read_html(raw, options) if html else None
+            return read_html(raw, options) if kind == "html" else None
         if verdict.status == "ok" and 300 <= raw.status < 400:
             return None
         return Document(
@@ -91,7 +94,7 @@ def read_response(
         )
     return (
         read_html(raw, options)
-        if html
+        if kind == "html"
         else from_raw(raw, deadline=deadline, first_page=options.first_page)
     )
 

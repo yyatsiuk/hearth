@@ -2,8 +2,9 @@
 
 import re
 
+from hearth.data_tree import parse
 from hearth.engine.detect import detect
-from hearth.engine.direct import RawResource, content_kind
+from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
 from hearth.engine.office import OfficeKind, office_kind, office_markdown
 from hearth.engine.pdf import read_pdf, save_bytes
@@ -17,6 +18,36 @@ def decode_text(raw: RawResource) -> str:
         return raw.body.decode(encoding)
     except (UnicodeDecodeError, LookupError):
         return raw.body.decode("utf-8", errors="replace")
+
+
+def _json_message(text: str, content_type: str) -> str | None:
+    parsed = parse(text, "json")
+    if parsed is None:
+        return None
+    (value,) = parsed
+    candidates: tuple[object, ...]
+    if isinstance(value, dict):
+        # APIs use a string error, a nested error.message, or a problem-details object.
+        error = value.get("error")
+        nested = error if isinstance(error, dict) else {}
+        problem = content_type.partition(";")[0].strip().lower() == "application/problem+json"
+        candidates = (
+            nested.get("detail"),
+            nested.get("message"),
+            value.get("detail"),
+            value.get("message"),
+            error,
+            value.get("title") if problem else None,
+        )
+    else:
+        candidates = (value,)
+    for candidate in candidates:
+        if isinstance(candidate, str):
+            # The service's words appear in one evidence line, even with embedded controls.
+            line = "".join(c if c.isprintable() else " " for c in candidate)
+            if message := " ".join(line.split()):
+                return message[:300] + "…" if len(message) > 300 else message
+    return None
 
 
 def from_raw(
@@ -44,6 +75,20 @@ def from_raw(
         diagnostics=Diagnostics(warnings=verdict.warnings),
     )
     if verdict.status != "ok":
+        if (
+            kind == "json"
+            and verdict.block
+            and verdict.block.kind == "http_404"
+            and len(raw.body) <= JSON_ERROR_CAP
+            and (message := _json_message(text, raw.headers.get("content-type", "")))
+        ):
+            block = verdict.block.model_copy(
+                update={
+                    "evidence": f"JSON response: {message}",
+                    "suggestion": "Review the request parameters against the service's message.",
+                }
+            )
+            base = base.model_copy(update={"content_type": kind, "block": block})
         return base
     if kind == "html":
         return None
