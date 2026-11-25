@@ -5,21 +5,25 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from decimal import Decimal
-from itertools import islice
+from itertools import islice, pairwise
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from hearth.availability.car_route import matching_route, requested_route
 from hearth.availability.dom import text_content, walk
 from hearth.availability.offers import Offer, at, stated_taxes
+from hearth.availability_types import CarClass
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import Node
 
-_DATE_HOUR = r"\d{4}-\d\d-\d\d-(?:[01]?\d|2[0-3])h"
-_ROUTE = re.compile(rf"/cars/([A-Z]{{3}})(?:-a\d+)?/({_DATE_HOUR})/({_DATE_HOUR})(?:/SUV)?")
-_MONEY = re.compile(r"\$([\d,]+(?:\.\d{2})?)")
+_MONEY = re.compile(r"\$((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{2})?)")
+_CLOSED = re.compile(
+    r"^No (?:rental )?cars (?:are )?available because the (?:rental desk|location) is closed"
+    r" at (?:your|the) (?:selected|requested) (pick-up|drop-off) time\.?$",
+    re.I | re.M,
+)
 
 
 class Car(BaseModel):
@@ -43,6 +47,32 @@ class CarPage(BaseModel):
     pickup: str
     dropoff: str
     cars: tuple[Car, ...]
+    undisclosed_classes: tuple[str, ...] = ()
+
+
+def _vehicle(node: Node, words: list[str], model: object, category: object) -> str | None:
+    if not isinstance(model, str) or not isinstance(category, str) or not model or not category:
+        return None
+    label = "or similar " + category
+    if model in words and (
+        label in words
+        or ("or similar", category) in pairwise(words)
+        or any(n.children and text_content(n).strip() == label for n in walk(node))
+    ):
+        return model
+    # Generic Mini cards name the vehicle only in their own image description.
+    if category in words and any(
+        n.tag == "img" and n.attrs.get("alt") == f"Vehicle type: {category} - {model} or similar"
+        for n in walk(node)
+    ):
+        return model
+    if (
+        category == "Supplier choice"
+        and category in words
+        and ("Book and save. Vehicle size determined at pick-up." in words)
+    ):
+        return category
+    return None
 
 
 def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> Car | None:
@@ -53,7 +83,7 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
         or not isinstance(providers, list)
         or row.get("isAd")
         or row.get("adType")
-        or row.get("isOpaque") is not False
+        or not isinstance(row.get("isOpaque"), bool)
         or row.get("isP2P") is not False
     ):
         return None
@@ -64,7 +94,10 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
         (i, m[1].replace(",", ""))
         for i, w in enumerate(words)
         if i >= 2
-        and (w == "Total" or (w.endswith(" per day") and words[i + 1 : i + 2] == ["View deal"]))
+        and (
+            w == "Total"
+            or (w.endswith(" per day") and words[i + 1 : i + 2] in (["View deal"], ["Book"]))
+        )
         and (m := _MONEY.fullmatch(words[i - 1]))
     ]
     if len(quotes) != 1:
@@ -86,18 +119,15 @@ def _card(row: Mapping[str, object], node: Node, data: object, airport: str) -> 
             or at(loc, "isAirport") is not True
             or at(provider, "currencyCode") != "USD"
             or at(provider, "totalPrice", "currency") != "USD"
-            or at(provider, "isOpaque") is not False
+            or at(provider, "isOpaque") is not row.get("isOpaque")
             or at(provider, "isInlineAdOption") is not False
             or at(provider, "carRateType") != "bestAvailable"
         ):
             continue
         car = at(provider, "vehicleDetail")
         model, category = at(car, "brand"), at(car, "localizedCarClassName")
-        if (
-            model not in words
-            or not isinstance(category, str)
-            or "or similar " + category not in text_content(node)
-        ):
+        model = _vehicle(node, words, model, category)
+        if model is None or not isinstance(category, str):
             continue
         fees = at(provider, "knownFees")
         try:
@@ -137,9 +167,8 @@ def car_state(root: Node, response: object, source_url: str) -> str:
     ):
         return ""
     # The poll canonicalizes LAX to LAX-a16078 and drops the requested SUV filter.
-    route = _ROUTE.fullmatch(str(at(response, "searchUrl", "url")))
-    wanted = _ROUTE.fullmatch(urlsplit(source_url).path)
-    if not route or not wanted or wanted.groups() != route.groups():
+    route = matching_route(root, str(at(response, "searchUrl", "url")), source_url)
+    if not route:
         return ""
     records = at(response, "combinedResults")
     if not isinstance(records, list):
@@ -150,41 +179,97 @@ def car_state(root: Node, response: object, source_url: str) -> str:
         if isinstance(r, dict) and isinstance(r.get("resultId"), str) and r.get("providers")
     }
     cars = []
+    undisclosed: set[str] = set()
     for node in walk(root):
-        if (r := by_id.get(node.attrs.get("data-result-id", ""))) and (
-            car := _card(r, node, response, route[1])
-        ):
-            cars.append(car)
-            if len(cars) == 100:
-                break
-    return (
-        CarPage(
-            airport=route[1], pickup=route[2], dropoff=route[3], cars=tuple(cars)
-        ).model_dump_json()
-        if cars
-        else ""
+        row = by_id.get(node.attrs.get("data-result-id", ""))
+        if row and (car := _card(row, node, response, route[0])):
+            if row["isOpaque"]:
+                # The seller accepts the booking but KAYAK withholds the rental agency.
+                undisclosed.add("suv" if car.suv else car.category)
+            else:
+                cars.append(car)
+                if len(cars) == 100:
+                    break
+    if not cars and not undisclosed:
+        return ""
+    return CarPage(
+        airport=route[0],
+        pickup=route[1],
+        dropoff=route[2],
+        cars=tuple(dict.fromkeys(cars)),
+        undisclosed_classes=tuple(sorted(undisclosed)),
+    ).model_dump_json()
+
+
+def _class_label(category: str) -> str:
+    name = category.casefold()
+    return "intermediate" if name == "midsize" else name
+
+
+def _category_matches(car: Car, wanted: CarClass | None) -> bool:
+    if wanted == "suv":
+        return car.suv
+    return wanted is None or _class_label(car.category) == _class_label(wanted)
+
+
+def _offer(car: Car) -> Offer:
+    vehicle = (
+        "Supplier choice (size determined at pick-up)"
+        if car.model == "Supplier choice"
+        else f"{car.model} or similar ({car.category})"
     )
+    details = [
+        vehicle,
+        f"{car.seats} seats",
+        car.agency + " via " + car.seller,
+        car.pickup.lower().replace("_", " "),
+        car.miles,
+        "security deposit excluded" if car.deposit_extra else "",
+    ]
+    return Offer(car.total, " · ".join(filter(None, details)), car.tax)
 
 
-def car_offers(state: str, url: str, adults: int, suv: bool) -> list[Offer]:
+def _no_quotes(markdown: str) -> str:
+    # Use the finished list's own count, never loading estimates or prices in a promotion.
+    done = re.search(r"^Our work here is done\. ([\d,]+) cars? found\.$", markdown, re.M)
+    if done and done[1] == "0":
+        if closed := _CLOSED.search(markdown):
+            return f"The source reported 0 cars because the desk is closed at the {closed[1]} time."
+        return "The source reported 0 cars for the requested dates and hours."
+    count = f"The source reported {done[1]} cars. " if done else ""
+    return count + "Could not verify a rental company, class and total on the same card."
+
+
+def car_selection(
+    state: str,
+    url: str,
+    adults: int,
+    car_class: CarClass | None,
+    max_price: Decimal | None,
+    markdown: str,
+) -> tuple[list[Offer], str]:
     try:
         page = CarPage.model_validate_json(state)
     except ValidationError:
-        return []
-    route = _ROUTE.fullmatch(urlsplit(url).path)
-    if not route or route.groups() != (page.airport, page.pickup, page.dropoff):
-        return []
-    rows = []
-    for car in page.cars:
-        if car.seats < adults or (suv and not car.suv):
-            continue
-        details = [
-            f"{car.model} or similar ({car.category})",
-            f"{car.seats} seats",
-            car.agency + " via " + car.seller,
-            car.pickup.lower().replace("_", " "),
-            car.miles,
-            "security deposit excluded" if car.deposit_extra else "",
-        ]
-        rows.append(Offer(car.total, " · ".join(filter(None, details)), car.tax))
-    return list(dict.fromkeys(rows))
+        return [], _no_quotes(markdown)
+    if requested_route(url) != (page.airport, page.pickup, page.dropoff):
+        return [], "The source did not confirm the requested airport, dates and hours."
+    eligible = [c for c in page.cars if _category_matches(c, car_class)]
+    if not eligible:
+        why = _no_quotes(markdown)
+        if car_class:
+            why = f"Car class {car_class} matched none of {len(page.cars)} verified rental offers."
+            if any(
+                _class_label(cat) == _class_label(car_class) for cat in page.undisclosed_classes
+            ):
+                why += " The source showed this class without naming the rental company."
+        return [], why
+    capacity = [c for c in eligible if c.seats >= adults]
+    if not capacity:
+        return [], f"The {adults}-seat requirement removed all {len(eligible)} matching offers."
+    rows = list(
+        dict.fromkeys(_offer(c) for c in capacity if max_price is None or c.total <= max_price)
+    )
+    if not rows:
+        return [], f"The USD {max_price} price limit removed all {len(capacity)} matching offers."
+    return rows, ""

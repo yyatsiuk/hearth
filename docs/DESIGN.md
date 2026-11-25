@@ -2778,7 +2778,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | Dated flight, hotel, car and vacation-rental quotes in USD and London–Paris train fares in GBP, lowest price first. Flights use KAYAK and Google Flights. Calendar compares the days in KAYAK’s seven-day grid and in Alaska or Ryanair carrier calendars. Named hotels can be checked against their own public booking link. |
+| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | `flight` reads dated airfares, `calendar` finds the cheapest departure day, `hotel` finds rooms, `rental` finds entire vacation homes, and `car` finds airport rental cars by local hour, seats and class. `train` covers direct London–Paris trips in either direction, one adult, one way (GBP, other kinds USD). Accepts qualified cities and recognizable airport names or codes. Use a one-way flight comparison per leg when return stops cannot be checked. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3027,6 +3027,11 @@ two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each 
 or completed search state must establish the request. The daemon checks each card before sorting
 and limiting the list.
 Delimiters mark source text as untrusted. Counts refer to eligible cards the reader saw.
+For a qualified city, place checks use the search and card geography. Hotel searches also accept
+a landmark followed by its city. Airport names and metro areas resolve locally. An ambiguous car
+pickup needs a specific airport code. A stay requested by airport uses the city it serves and
+identifies that city in the reply. Empty results identify a measured filter rejection, a place
+mismatch or the evidence the source failed to supply.
 
 KAYAK’s completed public flight response resolves a card’s price link to the specific booking
 option. Its passenger, dated segments and prices must agree with the visible card. The daemon
@@ -3045,7 +3050,12 @@ airports.
 For airport car rentals the source response contains the pickup and return hours, result
 ID, agency, desks and seller-specific vehicle quotes. The selected seller and whole-rental
 USD total must match the same visible card. When the total is followed by a daily rate,
-both amounts must match the same seller. Seat count and SUV class are checked locally.
+both amounts must match the same seller. A completed search URL can omit noon. In that case
+the corresponding active date and time controls must confirm noon on the requested day.
+Seat count and vehicle class are checked locally. Economy, Compact, Full-size and Minivan match
+the supplier's class, midsize and intermediate both match Intermediate, and SUV requires a
+confirmed SUV group and label. A supplier-choice vehicle has no guaranteed size. An unnamed
+agency cannot supply a company quote. Totals carry the stated tax and fee terms.
 KAYAK can discard its SUV URL filter. Availability gives KAYAK up to 70 seconds, reserving
 time for capture within that deadline. A remaining result-list progress indicator withholds
 all quotes. A completed list can coexist with a loading price-tracking widget.
@@ -3058,7 +3068,10 @@ Markdown omits them. Rendered Markdown remains the fallback for a dated, located
 average, price sort and cap include explicitly priced extra charges. Amounts already in the
 displayed quote are counted once. Named properties match exactly, including a possible city suffix.
 A named search omits the generic hotel category and can report explicit unavailability only from
-that property’s own dated card.
+that property’s own dated card. The daemon remembers the property identities and capture time
+from up to 32 city listing replies for ten minutes. If a named card says unavailable after Hearth
+showed a room for the same property, dates and party, the reply reports both observations and
+leaves bookability open.
 For a named comparison, search identifies candidate official sites. The publisher’s domain and
 hotel metadata must match the name, city and page URL. Its visible booking link supplies the
 reservation property identifier. SynXis rate links must match the stay, occupancy and USD on

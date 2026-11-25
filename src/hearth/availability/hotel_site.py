@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from hearth.availability.dom import text_content, walk
 from hearth.availability.google import visible
+from hearth.availability.places import matches_address
 
 if TYPE_CHECKING:
     from hearth.availability.query import Lookup
@@ -30,12 +31,12 @@ def words(s: str) -> str:
 
 
 def property_words(trip: Lookup) -> str:
-    name, city = words(trip.property_name or ""), words(trip.destination)
+    name, city = words(trip.property_name or ""), words(trip.stay_place.city)
     return name.removesuffix(f" {city}").removeprefix(f"{city} ") or name
 
 
 def named(name: str, trip: Lookup) -> bool:
-    wanted, city = property_words(trip), words(trip.destination)
+    wanted, city = property_words(trip), words(trip.stay_place.city)
     return bool(wanted) and words(name) in {wanted, f"{wanted} {city}", f"{city} {wanted}"}
 
 
@@ -172,7 +173,7 @@ def official_booking(root: Node, url: str, trip: Lookup) -> str:
         isinstance(name := h.get("name"), str)
         and named(name, trip)
         and isinstance(address := h.get("address"), dict)
-        and words(str(address.get("addressLocality", ""))) == words(trip.destination)
+        and matches_address(trip.stay_place, address)
         and isinstance(home := h.get("url"), str)
         and public_link(home)
         and _canonical(home) == _canonical(url)
