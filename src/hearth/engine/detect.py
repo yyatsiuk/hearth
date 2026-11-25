@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.engine.content import content_units
-from hearth.engine.urls import home_landing
-from hearth.models import BlockInfo, Status
+from hearth.engine.urls import clean_url, home_landing
+from hearth.models import BlockInfo, Document, Status
 
 if TYPE_CHECKING:
     from hearth.engine.snapshot import PageSnapshot
@@ -26,6 +26,8 @@ TEASER_UNITS = 1_000
 # pages that discuss an error are articles.
 _ERROR_TITLE_UNITS = 120
 _ERROR_TEXT_UNITS = 60
+_SUBSTANTIAL_UNITS = 350
+_LISTING_WARNING = "Redirected to a general page. The requested detail page was not returned."
 # Content units a loading placeholder can hold ("please wait" is two).
 _NOT_RENDERED_UNITS = 3
 _NOT_FOUND_TEXT = re.compile(
@@ -47,6 +49,12 @@ _FAILED_TITLE = re.compile(
     r"(?:50[0234]\s*[-:]?\s*)?(?:internal\s+server\s+error|bad\s+gateway|gateway\s+time-?out"
     r"|service\s+(?:temporarily\s+)?unavailable)|50[0234](?:\s+error)?|error(?:\s+50[0234])?"
     r"|something\s+went\s+wrong|oops!?"
+)
+# A short validation reply names the bad field, the received value and its required constraint.
+_REQUEST_NOTICE = re.compile(
+    r"invalid\s+(?P<field>[\w-]+)\s*[,.;:]?\s*received\s*:\s*[^,;\s]{1,80}"
+    r"\s*[,.;]?\s*(?P=field)\s+must\s+be\s+\S.+",
+    re.I,
 )
 # A script-drawn page's placeholder: "Loading ...", "Loading…", "Please wait." Redoc API
 # references show "Loading ..." until their OpenAPI file is parsed (docs.docker.com).
@@ -168,6 +176,62 @@ def _error_page(
     return None
 
 
+def _listing_redirect(requested: str, final: str, heading: str) -> bool:
+    # A generic title corroborates a detail-to-listing path change on the same site.
+    start, end = urlsplit(requested), urlsplit(final)
+    if (
+        not start.hostname
+        or start.netloc.lower().removeprefix("www.") != end.netloc.lower().removeprefix("www.")
+        or end.fragment
+        or (end.query and urlsplit(clean_url(final) or final).query)
+    ):
+        return False
+    source = start.path.lower().strip("/").split("/")
+    target = end.path.lower().strip("/").split("/")
+    if len(source) < 2 or source == target:
+        return False
+    label = _TITLE_PARTS.split(heading.strip())[0].removeprefix("all ")
+    if source[-2] in {"p", "product", "products", "item", "items"}:
+        return label in {"products", "catalog", "catalogue"} and (
+            target[-1] in {"products", "catalog", "catalogue"}
+            or (len(target) >= 2 and target[-2] in {"cat", "category", "categories", "collections"})
+        )
+    return (
+        source[-2] in {"article", "articles", "post", "posts", "story", "stories"}
+        and target[-1] in {"articles", "posts", "stories"}
+        and label == target[-1]
+    )
+
+
+def _request_notice(text: str, read: int) -> str | None:
+    if read >= _ERROR_TEXT_UNITS:
+        return None
+    message = " ".join(text.split())
+    return message if len(message) <= 400 and _REQUEST_NOTICE.fullmatch(message) else None
+
+
+def stale_page_verdict(document: Document) -> bool:
+    """Re-read a previously successful page if it now carries evidence of a different verdict."""
+    if not document.ok or document.meta.get("read_instead"):
+        return False
+    status = document.http_status
+    read = document.stats.words
+    if status is not None and status >= 400 and (status < 500 or read < _SUBSTANTIAL_UNITS):
+        return True
+    if document.content_type != "html":
+        return False
+    if (
+        document.url != document.final_url
+        and _LISTING_WARNING not in document.diagnostics.warnings
+        and _listing_redirect(document.url, document.final_url, (document.title or "").lower())
+    ):
+        return True
+    if read < _ERROR_TEXT_UNITS and "invalid" in document.markdown.lower():
+        # Browser Markdown may put the validation heading on a line of its own.
+        return bool(_request_notice(re.sub(r"^#{1,6} ", "", document.markdown, flags=re.M), read))
+    return False
+
+
 def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
     """A page whose only words are a loading placeholder its script never replaced."""
     shown = next(
@@ -225,7 +289,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         )
     text, heading, dom = visible_text.lower(), title.lower(), markers.lower()
     units = content_units(text)
-    short = units < 350
+    short = units < _SUBSTANTIAL_UNITS
     security_heading = (
         re.fullmatch(
             r"(?:安全验证|security check|security verification)(?:\s*[-|\u2013\u2014].*)?", heading
@@ -325,16 +389,43 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
                 suggestion="Check the product or page link.",
             ),
         )
-    if http_status is not None and http_status >= 500:
-        # A complete rendered article can accompany a server error (see design section 5).
-        if not short:
+    # A format/method refusal on the optional public HTTP probe still gets a browser read.
+    # Its first check has only headers. Its HTML check has visible markup but no measured
+    # extraction. Typed resources and finished rendered readings keep the actual status.
+    html = headers.get("content-type", "").partition(";")[0].strip() == "text/html"
+    provisional = (
+        http_status in {400, 405, 415}
+        and content_units_read is None
+        and (
+            (not rendered and not requested_url and (not visible_text or html))
+            or (rendered and requested_url and html and not content)
+        )
+    )
+    if http_status is not None and http_status >= 400 and not provisional:
+        # A complete article can accompany a server error. Count main text when available,
+        # so a long navigation menu cannot turn a short outage notice into an article.
+        if (
+            http_status >= 500
+            and not short
+            and (content_units_read is None or content_units_read >= _SUBSTANTIAL_UNITS)
+        ):
             return Verdict(warnings=(f"http_{http_status}_with_content",))
+        shown = " ".join((content or visible_text).split())
+        evidence = f"HTTP {http_status}"
+        if (
+            shown
+            and len(shown) <= 300
+            and (rendered or headers.get("content-type", "").startswith("text/plain"))
+        ):
+            evidence += f': "{shown}"'
         return Verdict(
             "error",
             BlockInfo(
                 kind="http_error",
-                evidence=f"HTTP {http_status}",
-                suggestion="Try later if the site recovers.",
+                evidence=evidence,
+                suggestion="Try later if the site recovers."
+                if http_status >= 500
+                else "Check the site's response and the request.",
             ),
         )
     # Thinness depends on extracted content and type, not raw text (text/API exemptions).
@@ -343,6 +434,15 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     read = content_units(text) if content_units_read is None else content_units_read
     # Only a rendered page has a title and main content to judge; raw API or text bodies
     # are short for other reasons.
+    if rendered and (message := _request_notice(content or visible_text, read)):
+        return Verdict(
+            "error",
+            BlockInfo(
+                kind="error_page",
+                evidence=message,
+                suggestion="Correct the request using the page's instructions.",
+            ),
+        )
     if rendered and (
         failure := _error_page(heading, text, read, http_status, content.lower(), short)
         or _not_rendered(visible_text, content, read)
@@ -357,6 +457,8 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         )
     ) or (snapshot is not None and _subscription_preview(snapshot, read)):
         warnings += ("possible_paywall",)
+    if requested_url and _listing_redirect(requested_url, final_url, heading):
+        warnings += (_LISTING_WARNING,)
     return Verdict(warnings=warnings)
 
 

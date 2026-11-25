@@ -513,7 +513,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
    and peer admission as other direct reads. Host pacing uses the caller's deadline,
    and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
-   take the ordinary reader. A rate limit is terminal for the original site. A
+   take the ordinary reader. A JSON 404 with a short body (up to 8 KiB) can itself answer
+   the request. Its status stays `not_found` and the reply shows the service's own
+   message, limited to 300 characters. A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -784,9 +786,14 @@ were over the static reader's 512 KiB, up to 2 MiB. Time: `timeout_s` (default 5
 the time left. The response must be HTTP 200 HTML with a body, no rate-limit header, no
 `cf-mitigated: challenge`, no `Refresh` header or `<meta http-equiv=refresh>`, no
 attachment, and a final URL on the requested host; the extraction must be `ok` (block
-detection runs on it) with at least 50 words. Then it is the reply. Anything else (refusal,
-timeout, odd response, thin extraction) goes to the browser as if HTTP had never been
-tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
+detection runs on it) with at least 50 words. An extracted price, rate or table cell that
+still shows `NaN`, `undefined` or an unfilled template goes to Chrome in the same read.
+A prose mention or code example can stay. This check also applies to a timeout rescue,
+an evidence stand-in and previously cached plain readings. Evidence races the plain
+response against its glance render, so a rate surrounded by enough prose could previously
+pass and answer before Chrome filled it in. A single read of an untrusted host ordinarily
+waits for Chrome. A refusal, timeout, odd response, thin extraction or unfilled value
+goes to the browser as if HTTP had never been tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
 When that browser reading is `ok` and comparable, the host loses its trust (the browser
 read what HTTP could not); a page the browser cannot read either says nothing about the
 host and leaves the record alone.
@@ -2228,7 +2235,13 @@ When a navigation from a non-home path lands at the same site's bare root, home 
 index page, Hearth ignores known tracking parameters. If the destination has no
 functional query or fragment, Hearth returns `not_found` with
 `home_redirect` evidence. A named shop item that merely changes its product slug remains
-readable. Stronger evidence of a visitor check or login still determines its own status.
+readable. When a product or article detail path lands on a same-site catalogue or article
+index and the page title names that listing, the listing is returned with one warning
+that the requested detail page was not returned. The reader compares the requested and
+observed final URLs. A canonical slug change, a generic title alone, or a destination
+query or fragment that could identify an item is insufficient. The landing page cannot
+establish whether the item is available elsewhere. Stronger evidence of a visitor check
+or login still determines its own status.
 
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
@@ -2365,6 +2378,20 @@ and Markdown are identical to main's on all 129 cases.
 ### Block detection
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
+
+After specific wall and missing-page checks, a final 4xx or 5xx with a short notice is
+an `error` carrying the status and, when available, the short visible message. An
+otherwise unmarked 403 retains its `blocked` classification. A substantial 5xx article
+can still be read with a status warning. When main text is measured, both the page and
+the extraction need at least 350 words for that exception. HTTP probes can still defer
+400, 405 and 415 to Chrome for negotiation.
+
+A successful HTTP status can also carry a request validation notice. For a rendered
+reading under 60 words, the complete extracted text (up to 400 characters) must open
+with “Invalid” and a field name, give the received value, and state what that same
+field must be. The resulting `error_page` quotes the original message. An article
+mentioning an invalid value, a list of help links or a search with no matches supplies
+insufficient evidence for that verdict.
 
 A short browser-verification notice is a passable `waf_generic` block with an empty
 body. A check title can accompany the verification and redirect instructions, as on
@@ -3014,7 +3041,11 @@ element paths with repeated sibling elements shown as arrays. A `query` consisti
 of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
 exact value within the character budget. If it is missing or too large, the reply
 labels the issue and shows the available data shape. Without a question,
-a large typed document shows its shape and samples. `offset=0` starts raw paging
+a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
+is shown in full when it fits. When such a reply does
+not fit, a record array can show values from up to three rows within a 2,400-character
+preview. Short complete fields share the space and a partial row identifies omitted
+fields. Other large typed documents show their shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
 The text reply bounds the document title, search result descriptions, and other
