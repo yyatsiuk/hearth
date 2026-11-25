@@ -48,9 +48,15 @@ stay on the public route: the site asked to wait. Each automatic read takes one 
 the hourly limits below, and when they are used up the public ladder continues as
 before. Pages supplied to `evidence(urls=…)` get the same retry on their public result,
 up to two attempts in sequence within the call's `wait_s` and the shared hourly limits.
-Search results, bulk jobs and `browser="public"` use the public profile. The usual input, draft and frame omissions
-apply and returned page content is delimited as untrusted. Page scripts run as you and
-visits can appear in your history.
+In any-site mode, `batch_scrape` retries qualifying public results from caller-supplied
+URLs through Chrome under the same CLI and MCP access rules as a single scrape.
+Retries run one at a time while public reads continue, with up to ten attempts per
+batch within its 120-second deadline and the shared hourly limits. A page skipped
+at a limit keeps its public result and says why, with the suggestion to read that
+address alone. Search results, crawl, map, library sync and `browser="public"` use the
+public profile. The usual input, draft and frame omissions apply and returned page
+content is delimited as untrusted. Page scripts run as you and visits can appear in
+your history.
 
 The [protected rules](../src/hearth/connected_browser/protected.toml) cover selected
 financial institutions and payments, mail and messaging, identity and cloud consoles,
@@ -306,7 +312,7 @@ authentication prompts such as Basic or Negotiate are excluded.
 Use `--browser public` or MCP `browser="public"` to force a public-only read. Use
 `--browser connected` for an explicitly requested private intranet page when the public
 reader cannot reach its address, or when a login uses an external identity provider.
-Bulk operations, outline and search use the public reader.
+In per-site mode, bulk operations, outline and search use the public reader.
 
 ## Automatic read after a visitor check
 

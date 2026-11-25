@@ -1056,6 +1056,17 @@ router offers a network failure of the ladder to the same hook before raising it
 cache. A single SQLite transaction reserves each automatic attempt under the origin and
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
 
+In any-site mode, batch calls from the CLI or from an MCP caller allowed to use the
+profile offer each finished public result to the same eligibility check. Qualifying
+pages queue for one profile read each while other public reads continue. Ten attempts
+per call allow an eight-page comparison to fit within the default hourly total of 60.
+The 120-second batch deadline includes the queue, and the existing policy and rolling
+hour limits apply. A qualified page skipped at a limit keeps its public result with
+the reason and the suggestion to read the address alone. The stream emits one final
+row per address. Batch logs count rows answered through the profile in `connected_reads`.
+Named evidence reads retain their two-attempt limit. Search results, discovered
+evidence, crawl, map and library sync use the public profile.
+
 In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
 one profile. On macOS and Linux, `hearth browser install` reuses its recorded browser
