@@ -3,11 +3,14 @@
 import re
 from datetime import UTC, timedelta
 
+from hearth.availability.hotel_history import RecentListings
 from hearth.availability.offers import Offer
 from hearth.availability.query import Lookup, same_search
 from hearth.availability.stays import named_unavailable
 from hearth.document_output import _delimiters, render_header
 from hearth.models import Document
+
+_recent_listings = RecentListings()
 
 _PENDING = re.compile(
     r"\b(?:\d{1,2}% complete\b|0 partners\b|finding train times\b)"
@@ -75,14 +78,25 @@ def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
         rows = sorted(rows, key=lambda row: row.price)
     show = rows[: trip.limit]
     if show:
+        if trip.kind == "hotel" and not trip.property_name and doc is not None:
+            _recent_listings.remember(trip, doc.fetched_at, show)
         scope = "matching fares on both sources" if matched else "readable offers"
         order = "lowest price first" if trip.sort == "price" else "site order"
         header = [*header, f"Showing {len(show)} of {len(rows)} {scope}, {order}."]
-    elif trip.kind == "hotel" and doc is not None and named_unavailable(trip, doc):
-        header = [
-            *header,
-            "Booking.com marks this property unavailable on its site for this stay and party.",
-        ]
+    elif trip.kind == "hotel" and doc is not None and (hotel := named_unavailable(trip, doc)):
+        if earlier := _recent_listings.previous(trip, doc.fetched_at, hotel):
+            stamp = earlier.astimezone(UTC).strftime("%H:%M:%S UTC")
+            header = [
+                *header,
+                f"Booking.com's listing at {stamp} showed a room for this property and stay. "
+                "Its named search marks the same property unavailable for these dates and party. "
+                "The two reads disagree. Availability is uncertain.",
+            ]
+        else:
+            header = [
+                *header,
+                "Booking.com marks this property unavailable on its site for this stay and party.",
+            ]
     else:
         header = [*header, empty_reason or "No independently matched fares."]
     shared_tax = show[0].tax if show and all(r.tax == show[0].tax for r in show) else ""

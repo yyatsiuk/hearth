@@ -3068,7 +3068,10 @@ Markdown omits them. Rendered Markdown remains the fallback for a dated, located
 average, price sort and cap include explicitly priced extra charges. Amounts already in the
 displayed quote are counted once. Named properties match exactly, including a possible city suffix.
 A named search omits the generic hotel category and can report explicit unavailability only from
-that property’s own dated card.
+that property’s own dated card. The daemon remembers the property identities and capture time
+from up to 32 city listing replies for ten minutes. If a named card says unavailable after Hearth
+showed a room for the same property, dates and party, the reply reports both observations and
+leaves bookability open.
 For a named comparison, search identifies candidate official sites. The publisher’s domain and
 hotel metadata must match the name, city and page URL. Its visible booking link supplies the
 reservation property identifier. SynXis rate links must match the stay, occupancy and USD on

@@ -104,7 +104,7 @@ def comparison(
                     rows_reply(trip, rate, [f"Direct site · {basis}"], offers, [], source="Direct")
                 )
                 lines.append(
-                    "Difference unavailable: Booking.com lists no rate for this stay."
+                    "Difference unavailable: Booking.com's named search supplied no matching rate."
                     if primary(trip, ota) and not refusal(ota) and named_unavailable(trip, ota)
                     else "Difference unavailable: matching room and rate terms unverified."
                 )
