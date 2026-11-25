@@ -334,7 +334,10 @@ class _PageAttempt:
 
 
 def _skipped(public: Document, reason: str) -> Document:
-    message = f"Skipped the retry through your Chrome due to {reason}. Read this address alone."
+    # A single read meets the same hourly limit; only the deadline and the batch cap are the
+    # batch's own.
+    step = "Retry after that hour has passed." if "hourly" in reason else "Read this address alone."
+    message = f"Skipped the retry through your Chrome due to {reason}. {step}"
     # Successful public previews and loading shells have no block. Their warnings
     # are rendered in the header, while failed pages show the block's next step.
     doc = noted(public, SignedIn(warning=message))

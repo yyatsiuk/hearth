@@ -233,7 +233,7 @@ async def outline(
 
 @tool(
     description=(
-        "Read URLs, with eligible retries in any-site Chrome mode. "
+        "Read public URLs; a blocked page may get one read in the user's Chrome. "
         "Pass query for matching passages or CSV/XLSX rows within "
         "max_chars_each per page. Repeated passages refer to the earlier URL. Keeps "
         "completed pages on timeout. Use out_dir to save the full pages."

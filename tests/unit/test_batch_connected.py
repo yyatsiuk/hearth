@@ -163,7 +163,9 @@ async def test_batch_keeps_the_public_result_when_the_shared_hour_is_full(
     (doc,) = (Document.model_validate(row) for row in response.json())
     assert doc.http_status == 403 and doc.block
     assert "hourly limit" in doc.block.suggestion
-    assert "Read this address alone." in doc.block.suggestion
+    # A single read would meet the same limit, so it is not offered as the next step.
+    assert "Retry after that hour has passed." in doc.block.suggestion
+    assert "Read this address alone." not in doc.block.suggestion
 
 
 async def test_batch_deadline_keeps_completed_public_results_during_a_stalled_retry(
