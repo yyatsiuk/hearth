@@ -358,8 +358,12 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
         warnings = ("product_price_mismatch",)
     elif not prices:
         warnings = ("product_price_missing",)
-        if known_product:
+        if known_product or catalog_product or data.unused_reason:
             lines.append("- **Price** No identifiable price on this page.")
+    if data.unused_reason:
+        warnings += (f"product_data_unused:{data.unused_reason}",)
+    if any(source == "JSON-LD" for source, _ in data.sources) and "JSON-LD" not in sources:
+        warnings += ("product_data_unused:no_facts",)
     for offer in offers[:_MAX_OFFERS]:
         parts = []
         for key, value in offer.fields():

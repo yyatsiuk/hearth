@@ -1,16 +1,89 @@
-"""Product declarations in the ordinary Amazon and Walmart item pages."""
+"""Product address identity and declarations in shop-specific page data."""
 
 import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
+from hearth.connected_browser.catalog import product_target, public_shop
+from hearth.engine.recovery import wayback
 from hearth.engine.snapshot import Node, text_content, walk
 from hearth.engine.urls import clean_url
 
 log = logging.getLogger(__name__)
+
+_ITEM_KEYS = {"sku", "skuid", "id", "itemid", "productid"}
+
+
+def _address_has_sku(path: str, query: str, sku: str) -> bool:
+    # Match a whole identifier, never a substring of another SKU or a search term.
+    path = unquote(path)
+    return (
+        sku in path and re.search(r"(?<!\w)" + re.escape(sku) + r"(?!\w)", path) is not None
+    ) or any(k.casefold() in _ITEM_KEYS and v == sku for k, v in parse_qsl(query))
+
+
+def _selectors(query: str) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {}
+    for key, value in parse_qsl(query, keep_blank_values=True):
+        result.setdefault(key.casefold(), []).append(value)
+    return result
+
+
+def _selectors_conflict(page: str, target: str, sku: str, sku_match: bool) -> bool:
+    left, right = _selectors(page), _selectors(target)
+    # Selectors can distinguish products behind one endpoint. Compare repeated keys too.
+    if any(left[k] != right[k] for k in left.keys() & right.keys()):
+        return True
+    left_ids, right_ids = ({v for k in p.keys() & _ITEM_KEYS for v in p[k]} for p in (left, right))
+    if left_ids and right_ids:
+        return left_ids != right_ids
+    # A page's query or labelled SKU can independently confirm a one-sided selector.
+    return bool(left_ids or right_ids) and not (sku_match and (left_ids or right_ids) == {sku})
+
+
+def matches_page(  # noqa: PLR0911 - ordered checks reject conflicting item identities
+    link: str, url: str, canonical: str, *, product: bool = False, sku: str = "", page_sku: str = ""
+) -> bool:
+    if capture := wayback.snapshot_of(url):
+        if link.startswith("/web/"):
+            link = clean_url(link, url) or link
+        link, url = wayback.unwrap(link), capture.original
+    page = (clean_url(url) or "").partition("#")[0]
+    parts = urlsplit(page)
+    sku_match = bool(sku) and (sku == page_sku or _address_has_sku(parts.path, parts.query, sku))
+    if not link:
+        return sku_match
+    target = (clean_url(link, url) or "").partition("#")[0]
+    dest = urlsplit(target)
+    if not target or not parts.netloc or not dest.netloc:
+        return False
+    if parts.netloc != dest.netloc:
+        return sku_match
+    if target.rstrip("/") == page.rstrip("/"):
+        return True
+    if product and _selectors_conflict(parts.query, dest.query, sku, sku_match):
+        return False
+    # Catalog routes remove decorative suffixes such as a shared slug after the ID.
+    # Some retain the slug *before* their terminal ID in the normalized target.
+    origin = f"{parts.scheme}://{parts.netloc}"
+    if layout := public_shop(page):
+        own = product_target(origin, layout, page.partition("?")[0])
+        other = product_target(origin, layout, target.partition("?")[0])
+        if own and other and own.rsplit("/", 1)[-1] != other.rsplit("/", 1)[-1]:
+            return False
+        if (own := product_target(origin, layout, page)) and own == product_target(
+            origin, layout, target
+        ):
+            return True
+    if product:
+        # A changed slug can retain the terminal item identifier.
+        leaf = parts.path.rstrip("/").rsplit("/", 1)[-1]
+        if leaf and leaf == dest.path.rstrip("/").rsplit("/", 1)[-1]:
+            return True
+    return sku_match or target.rstrip("/") == canonical.rstrip("/")
 
 
 def _mapping(value: object) -> Mapping[str, Any]:

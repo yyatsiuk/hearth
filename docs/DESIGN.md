@@ -2172,12 +2172,20 @@ A readable product page starts with the facts the shop supplies, a short source 
 then its ordinary Markdown. The HTML readers use the same extraction. A schema.org
 `Product` or `ProductGroup` must describe the page's main item. Evidence includes a
 `WebPage.mainEntity` reference, the item's URL or a name matching the page heading or
-title. A same-site canonical link or a recognized catalog route can identify another URL
-for the same item. An explicit link to a different catalog ID excludes that item.
+title. On the same host, two product URLs can spell the slug differently and still end
+in the same item identifier. A product's SKU can also match a whole identifier in the page
+path, an item query parameter or the page's labelled SKU. A same-site canonical link or a
+recognized catalog route can identify another URL for the same item. Conflicting item
+selectors and distinct catalog IDs rule out an alias.
 The reader also recognises scoped product microdata and product Open Graph tags.
 Article, search and collection pages keep their ordinary reading. A customer review
 can accompany an independently identified product. An embedded review box, a matching
 card heading among several products or a price tag alone cannot establish that identity.
+A list of product videos can accompany the item even in a capture with no product
+declaration. A known product route then keeps its heading
+and reports `product_price_missing` when there is no attributable price. If the reader
+finds a Product declaration but uses the heading or another source instead, its warnings
+include a fixed reason such as `product_data_unused:url_mismatch`.
 
 The reading includes name, price with any declared currency, availability, seller, brand,
 rating, written reviews, ratings count and description when supplied. A declared offer
