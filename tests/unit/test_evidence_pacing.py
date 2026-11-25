@@ -90,7 +90,8 @@ async def test_evidence_names_its_own_queue_and_attributes_snippet_figures() -> 
 
 async def test_evidence_reports_retry_after_separately_from_its_queue() -> None:
     engine = PacedReader(0.03)
-    engine.gate.record_cooldown(site("paused"), "30")
+    # A 429 pauses the whole host; other statuses pause only the address that answered.
+    engine.gate.record_cooldown(site("paused"), "30", http_status=429)
     read, reply, elapsed = await ask(engine, 5, wait_s=1)
     assert read == 0 and not engine.starts and elapsed < 1
     assert "rate limited until" in reply and "host admission" not in reply
