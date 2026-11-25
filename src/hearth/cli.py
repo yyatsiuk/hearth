@@ -13,7 +13,7 @@ from urllib.parse import unquote, urlsplit
 import typer
 from pydantic import ValidationError
 
-from hearth.availability_types import CarClass, Kind, Order
+from hearth.availability_types import KIND_HELP, CarClass, Kind, Order
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.changes.target import (
@@ -250,7 +250,7 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         raise typer.Exit(1)
 
 
-@app.command()
+@app.command(help=KIND_HELP + " Use --end for checkout or return and --max-stops 0 for nonstop.")
 def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     kind: Kind,
     destination: str,
@@ -273,9 +273,8 @@ def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     distance_m: int | None = None,
     pickup_hour: int = 12,
     dropoff_hour: int = 12,
-    car_class: CarClass | None = None,
+    car_class: Annotated[CarClass | None, typer.Option(case_sensitive=False)] = None,
 ) -> None:
-    """Read dated public offers. Use --max-stops 0 for nonstop and --end for checkout or return."""
     _reply("availability", locals())
 
 

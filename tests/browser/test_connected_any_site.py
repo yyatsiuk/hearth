@@ -18,6 +18,8 @@ from hearth.connected_browser.install import install
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running
 from hearth.daemon.paths import paths
+from hearth.daemon.schemas import BatchRequest
+from hearth.models import ScrapeOptions
 
 pytestmark = pytest.mark.browser
 MODE = "[connected_any_site]\nenabled = true\n"
@@ -126,5 +128,34 @@ async def test_ordinary_account_pages_in_fresh_any_site_profile(
             assert not limited.ok and any("total_limit" in w for w in limited.diagnostics.warnings)
             # An explicit read still works after the automatic budget has been spent.
             assert (await cli_read(signed_in_site + "/protected", connected=True)).ok
+    finally:
+        await stop_fixture_daemon()
+
+
+async def test_batch_retries_caller_urls_through_disposable_chrome(
+    profile: Path, signed_in_site: str
+) -> None:
+    (paths().home / "config.toml").write_text(MODE)
+    extension = install(paths(), profile)
+    urls = tuple(signed_in_site + route for route in ("/protected", "/refused", "/email-login"))
+    try:
+        await ensure_running()
+        async with browser_driver(extension, profile, signed_in_site) as driver:
+            await wait_broad((extension.parent / "build").read_text())
+            await driver.command("seed", url=signed_in_site + "/seed")
+            async with ServiceClient() as client:
+                docs = await client.batch(
+                    BatchRequest(
+                        cwd=str(Path.cwd()), urls=urls, options=ScrapeOptions(fallback=False)
+                    )
+                )
+            assert [doc.url for doc in docs] == list(urls)
+            for doc in (docs[0], docs[2]):
+                assert doc.ok and doc.tier == "connected_browser"
+                assert "Session-only sentence" in doc.markdown
+                assert "MUST_NOT_LEAK" not in doc.model_dump_json()
+            assert docs[1].http_status == 403 and MET_CHECK in docs[1].diagnostics.warnings
+            assert Handler.hits.count("/refused profile") == 1
+            assert Handler.protected_sessions == [False, True]
     finally:
         await stop_fixture_daemon()

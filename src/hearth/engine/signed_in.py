@@ -1,9 +1,9 @@
 """The person's own browser after a visitor check, as the fetch ladder sees it.
 
-The daemon sets `after_check` for one ordinary single-page scrape whose caller may use the
-connected browser (connected_browser/after_check.py). Every other read (crawl, batch,
-search glances, evidence reads, `browser="public"`) runs without it, so the ladder never
-reaches a signed-in profile on its own.
+The daemon sets `after_check` for an ordinary single-page scrape whose caller may use the
+connected browser. Batch and named evidence pages apply the same AfterCheck to finished
+public results in any-site mode. The fetch ladder uses the public profile for crawl,
+search glances, evidence reads, batch reads and `browser="public"`.
 """
 
 from collections.abc import Iterator

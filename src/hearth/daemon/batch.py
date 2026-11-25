@@ -6,13 +6,20 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from hearth.config import Settings
+from hearth.connected_browser import quota
+from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.origins import normalize_connected_url
+from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.crawl import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest
-from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document
+from hearth.engine.signed_in import SignedIn, noted
+from hearth.engine.urls import clean_url
+from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
 from hearth.output import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import focused, table_url
@@ -20,6 +27,13 @@ from hearth.read_timing import ReadTiming, timeout_step, timing_scope
 from hearth.request_context import request_scope
 
 BatchTasks = set[asyncio.Task[Document]]
+
+# An eight-page comparison fits without letting one batch spend the whole shared hour.
+BATCH_CONNECTED_ATTEMPTS = 10
+# As in AfterCheck, leave time to hand the public page back and require time to open a tab.
+_REPLY_S = 0.5
+_MIN_READ_S = 3.0
+_DEADLINE = "the batch deadline"
 
 
 @dataclass(frozen=True)
@@ -48,11 +62,14 @@ async def batch_scrape(
     *,
     received: float | None = None,
     running: BatchTasks | None = None,
+    browser: ConnectedBrowser | None = None,
 ) -> tuple[Document, ...]:
     if received is None:
         received = asyncio.get_running_loop().time()
     output = await prepare_output(request, settings)
-    results = {i: doc async for i, doc in batch_pages(engine, request, output, received, running)}
+    results = {
+        i: doc async for i, doc in batch_pages(engine, request, output, received, running, browser)
+    }
     return tuple(results[i] for i in range(len(request.urls)))
 
 
@@ -62,11 +79,13 @@ async def batch_pages(
     output: BatchOutput | None,
     received: float,
     running: BatchTasks | None,
+    browser: ConnectedBrowser | None = None,
 ) -> AsyncGenerator[tuple[int, Document]]:
     loop = asyncio.get_running_loop()
     deadline = received + BATCH_LIMIT_S
+    connected = _BatchConnected(browser, deadline) if browser is not None else None
     timings = [ReadTiming(call_deadline=deadline) for _ in request.urls]
-    tasks = _start(engine, request, timings, deadline, running) if loop.time() < deadline else {}
+    tasks = _start(engine, request, timings, running, connected) if loop.time() < deadline else {}
     pending = set(tasks)
     documents: dict[int, Document] = {}
     try:
@@ -85,6 +104,8 @@ async def batch_pages(
                     if task.cancelled()
                     else task.result()
                 )
+                if connected:
+                    connected.public.pop(i, None)
                 documents[i] = await _save(output, doc, i, overwrite=request.overwrite)
                 if len(documents) < len(request.urls):
                     yield i, documents[i]
@@ -92,14 +113,15 @@ async def batch_pages(
         for task in pending:
             task.cancel()
     expired = {
-        i: _expired(url, timing, started=bool(tasks))
+        i: (connected.public.get(i) if connected else None)
+        or _expired(url, timing, started=bool(tasks))
         for i, (url, timing) in enumerate(zip(request.urls, timings, strict=True))
         if i not in documents
     }
     for i, doc in expired.items():
-        documents[i] = doc
+        documents[i] = await _save(output, doc, i, overwrite=request.overwrite)
         if len(documents) < len(request.urls):
-            yield i, doc
+            yield i, documents[i]
     if output:
         await _write_index(output, tuple(documents[i] for i in range(len(request.urls))))
     # The last row also confirms an output directory's index was written.
@@ -111,13 +133,13 @@ def _start(
     engine: ScrapeEngine,
     request: BatchRequest,
     timings: list[ReadTiming],
-    deadline: float,
     running: BatchTasks | None,
+    connected: "_BatchConnected | None",
 ) -> dict[asyncio.Task[Document], int]:
     tasks: dict[asyncio.Task[Document], int] = {}
     with request_scope("batch"):
         for i, timing in enumerate(timings):
-            task = asyncio.create_task(_read(engine, request, i, timing, deadline))
+            task = asyncio.create_task(_read(engine, request, i, timing, connected))
             tasks[task] = i
             if running is not None:
                 running.add(task)
@@ -130,9 +152,11 @@ async def _read(
     request: BatchRequest,
     i: int,
     timing: ReadTiming,
-    deadline: float,
+    connected: "_BatchConnected | None",
 ) -> Document:
     url = request.urls[i]
+    deadline = timing.call_deadline
+    assert deadline is not None
     token = timing_scope.set(timing)
     try:
         async with asyncio.timeout_at(deadline):
@@ -154,19 +178,19 @@ async def _read(
                     )
             else:
                 doc = await scrape_page(engine, url, request.options)
-        return (
-            doc
-            if asyncio.get_running_loop().time() <= deadline
-            else _expired(url, timing, started=True)
-        )
+            if connected and asyncio.get_running_loop().time() <= deadline:
+                doc = await connected.read(i, url, request.options, doc)
+        if asyncio.get_running_loop().time() <= deadline:
+            return doc
     except TimeoutError:
-        return _expired(url, timing, started=True)
+        pass
     finally:
         timing_scope.reset(token)
+    return (connected.public.get(i) if connected else None) or _expired(url, timing, started=True)
 
 
 async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite: bool) -> Document:
-    if output is None:
+    if output is None or not doc.ok:
         return doc
     return await asyncio.to_thread(
         save_page,
@@ -214,4 +238,127 @@ async def _write_index(output: BatchOutput, documents: tuple[Document, ...]) -> 
         output.index.model_copy(update={"done": True, "pages": pages}),
         output.roots,
         kind="batch",
+    )
+
+
+class _BatchConnected:
+    def __init__(self, browser: ConnectedBrowser, deadline: float) -> None:
+        self.browser = browser
+        self.deadline = deadline
+        self.lock = asyncio.Lock()
+        self.attempts = 0
+        self.public: dict[int, Document] = {}
+
+    async def read(
+        self, index: int, requested: str, options: ScrapeOptions, public: Document
+    ) -> Document:
+        self.public[index] = public
+        url = clean_url(requested)
+        if url is None or not self.browser.gate.settings.connected_any_site.enabled:
+            return public
+        attempt = _PageAttempt(self, index, public, options.budget_s)
+        # Let AfterCheck classify even a result that came back too late for a tab.
+        # The attempt applies the real deadline, including time spent in its queue.
+        decision_deadline = max(self.deadline + _REPLY_S, asyncio.get_running_loop().time() + 4)
+        outcome = await AfterCheck(attempt, requested)(url, options, public, decision_deadline)
+        if attempt.skipped:
+            return _skipped(public, attempt.skipped)
+        if outcome is None or outcome.document is None:
+            return noted(public, outcome)
+        return _connected_result(public, outcome.document)
+
+
+class _PageAttempt:
+    """Only pages that AfterCheck would send to Chrome join the queue."""
+
+    def __init__(
+        self, batch: _BatchConnected, index: int, public: Document, budget_s: float
+    ) -> None:
+        self.batch, self.index, self.public = batch, index, public
+        self.budget_s = budget_s
+        self.gate = batch.browser.gate
+        self.skipped = ""
+
+    def status(self) -> dict[str, object]:
+        return self.batch.browser.status()
+
+    async def scrape(
+        self, url: str, options: ScrapeOptions, *, automatic: bool, after: After = "login"
+    ) -> Document:
+        if after == "login" and not await self._account_allowed(url):
+            return failed_document(url, "Host policy refused this read")
+        batch = self.batch
+        batch.public[self.index] = _skipped(self.public, _DEADLINE)
+        ends = batch.deadline - _REPLY_S
+        loop = asyncio.get_running_loop()
+        try:
+            async with asyncio.timeout_at(ends):
+                async with batch.lock:
+                    remaining = ends - loop.time()
+                    if remaining < _MIN_READ_S or batch.attempts >= BATCH_CONNECTED_ATTEMPTS:
+                        reason = _DEADLINE if remaining < _MIN_READ_S else "the batch limit"
+                        return self._skip(url, reason)
+                    if not self.gate.settings.connected_any_site.enabled:
+                        return failed_document(url, "Any-site mode was turned off")
+                    batch.attempts += 1
+                    bounded = options.model_copy(
+                        update={"timeout_s": min(self.budget_s, options.budget_s, remaining)}
+                    )
+                    result = await batch.browser.scrape(
+                        url, bounded, automatic=automatic, after=after
+                    )
+        except TimeoutError:
+            return self._skip(url, _DEADLINE)
+        ceilings = {
+            quota.CEILING: "the hourly limit for this origin",
+            quota.TOTAL_CEILING: "the shared hourly limit",
+        }
+        return self._skip(url, ceilings[result.error]) if result.error in ceilings else result
+
+    async def _account_allowed(self, requested: str) -> bool:
+        # AfterCheck's account path delegates these checks to the browser. Apply them
+        # before queueing so a protected or policy-vetoed account page gets no retry hint.
+        mode = self.gate.settings.connected_any_site
+        try:
+            url = normalize_connected_url(requested)
+        except ValueError:
+            return False
+        if not mode.enabled or mode.protected(urlsplit(url).hostname or ""):
+            return False
+        admission = await self.gate.allows_connected(url)
+        return admission.allowed and admission.retry_on_block
+
+    def _skip(self, url: str, reason: str) -> Document:
+        self.skipped = reason
+        return failed_document(url, reason)
+
+
+def _skipped(public: Document, reason: str) -> Document:
+    # A single read meets the same hourly limit; only the deadline and the batch cap are the
+    # batch's own.
+    step = "Retry after that hour has passed." if "hourly" in reason else "Read this address alone."
+    message = f"Skipped the retry through your Chrome due to {reason}. {step}"
+    # Successful public previews and loading shells have no block. Their warnings
+    # are rendered in the header, while failed pages show the block's next step.
+    doc = noted(public, SignedIn(warning=message))
+    return (
+        doc.model_copy(update={"block": doc.block.model_copy(update={"suggestion": message})})
+        if doc.block and not doc.ok
+        else doc
+    )
+
+
+def _connected_result(public: Document, connected: Document) -> Document:
+    before, after = public.diagnostics, connected.diagnostics
+    routes = dict.fromkeys((*before.egress_routes, before.egress, *after.egress_routes))
+    return connected.model_copy(
+        update={
+            "diagnostics": after.model_copy(
+                update={
+                    "attempts": before.attempts + after.attempts,
+                    "egress": "connected_browser",
+                    "egress_routes": tuple(routes),
+                }
+            )
+        }
     )
