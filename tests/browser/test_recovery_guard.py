@@ -85,6 +85,25 @@ async def test_rate_limit_stops_before_delayed_inspection(delay_s: float) -> Non
         assert len(origin.timestamps("/limited")) == 1
 
 
+async def test_recovery_maintenance_sets_an_address_pause() -> None:
+    with serve() as origin:
+        origin.html["/limited"] = "<p>Under maintenance.</p>"
+        origin.statuses["/limited"] = 503
+        origin.headers["/limited"] = {"Retry-After": "3600"}
+        url = origin.url("/limited")
+        settings = Settings()
+        gate = PolicyGate(settings)
+        result = await probe.read_with_artifact(
+            url, budget_s=20, settings=settings, gate=gate, options=ScrapeOptions()
+        )
+        assert result.document.http_status == 503
+        deadline = asyncio.get_running_loop().time() + 30
+        pause = gate.cooldown_past(url, deadline)
+        assert pause and pause.address == url
+        assert gate.cooldown_past(origin.url("/article"), deadline) is None
+        assert len(origin.timestamps("/limited")) == 1
+
+
 async def test_navigation_during_capture_rejects_old_dom(
     fixture_server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
