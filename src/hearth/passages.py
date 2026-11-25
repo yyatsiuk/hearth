@@ -19,7 +19,9 @@ from hearth.passage_ranking import (
     choose,
     competing_passages,
     rank,
+    supporting_facts,
 )
+from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_tables import focus
 from hearth.sections import fence_after_line, section_names
 
@@ -47,6 +49,7 @@ class _Budget:
 
     def __init__(self, page: tuple[Block, ...], limit: int) -> None:
         self.page = page
+        self.limit = limit
         self.remaining = limit
         self.chosen: list[int] = []
 
@@ -63,6 +66,15 @@ class _Budget:
             pos = len(self.chosen)
         else:
             pos = bisect_left(self.chosen, indices[0])
+        if pos < len(self.chosen) and indices[-1] >= self.chosen[pos]:
+            # A ranked unit can surround an already reserved product price.
+            merged = sorted(set(self.chosen).union(indices))
+            size = len(assemble(tuple(self.page[i] for i in merged))[0])
+            if size > self.limit:
+                return False
+            self.chosen = merged
+            self.remaining = self.limit - size
+            return True
         left = self.page[self.chosen[pos - 1]] if pos else None
         right = self.page[self.chosen[pos]] if pos < len(self.chosen) else None
         change = -len(prefix(left, right)) if right else 0
@@ -137,30 +149,43 @@ def _choose(
     limit: int,
     copies: dict[int, str],
     topic: _Topic | None = None,
+    *,
+    pinned: tuple[int, ...] = (),
 ) -> tuple[list[int], set[int], tuple[str, ...]]:
     budget = _Budget(page, limit)
     omitted: set[int] = set()
+    for i in pinned:
+        if i not in copies:
+            budget.add(i)
+    reserved = set(budget.chosen)
 
     def taker(evidence: Evidence, omitted: set[int]) -> Callable[[Candidate], Terms]:
         def take(candidate: Candidate) -> Terms:
             unit = candidate.unit
-            if not copies and budget.add(*unit.indices):
+            if not copies and reserved.isdisjoint(unit.indices) and budget.add(*unit.indices):
                 return frozenset(candidate.terms)
-            options = (unit.indices, *unit.alternatives) if copies else unit.alternatives
+            partial = bool(copies) or not reserved.isdisjoint(unit.indices)
+            options = (unit.indices, *unit.alternatives) if partial else unit.alternatives
             for piece in options:
-                option = tuple(i for i in piece if i not in copies)
+                option = tuple(i for i in piece if i not in copies and i not in reserved)
                 terms: Terms = frozenset().union(*(evidence.body[i] for i in option))
                 if terms and budget.add(*option):
-                    if any(evidence.body[i] for i in set(unit.indices).difference(option, copies)):
+                    if any(
+                        evidence.body[i]
+                        for i in set(unit.indices).difference(option, copies, reserved)
+                    ):
                         omitted.add(unit.indices[0])
                     return terms
-            if not copies or any(i not in copies and evidence.body[i] for i in unit.indices):
+            if any(
+                i not in copies and i not in reserved and evidence.body[i] for i in unit.indices
+            ):
                 omitted.add(unit.indices[0])
             return frozenset()
 
         return take
 
-    choose(ranked, evidence.weights, taker(evidence, omitted))
+    answered = frozenset().union(*(evidence.body[i] for i in reserved | (copies.keys() & pinned)))
+    choose(ranked, evidence.weights, taker(evidence, omitted), answered=answered)
     if topic and budget.chosen:
         # The lines that hold the reference come first. The room left goes to the rest of
         # the question; a passage sharing only fragments of the reference adds nothing.
@@ -198,9 +223,9 @@ def _more(
     omitted: set[int],
     names: dict[int, str] | None,
 ) -> tuple[str, ...]:
-    # A split row carries its table header for rendering. Only real outline headings
-    # are selectors a caller can use to retrieve the omitted rows.
-    outlines = {b.path: b.path[:-1] if b.path and b.path[-1].table else b.path for b in page}
+    # Column headers and unit captions travel with the row. Only real outline
+    # headings are selectors a caller can use to retrieve the omitted rows.
+    outlines = {b.path: tuple(h for h in b.path if not h.table and not h.caption) for b in page}
     if names is None:
         titles = {
             heading.number: tuple(h.title for h in path[:depth])
@@ -304,8 +329,19 @@ def focus_or_rank(
 ) -> tuple[tuple[Block, ...], tuple[Block, ...]]:
     """Return a focused answer, or the source blocks eligible for passage ranking."""
     focused = focus(page, query, limit)
-    if focused and (competing := competing_passages(ranked_page, focused, query, limit)):
+    if not focused:
+        return (), ranked_page
+    focused = supporting_facts(page, focused, query, limit)
+    if competing := competing_passages(ranked_page, focused, query, limit):
         return (), competing
+    for i in product_prices(page, query):
+        price = page[i]
+        if any(price.text in block.text.splitlines() for block in focused):
+            continue
+        trial = tuple(sorted((*focused, price), key=lambda b: b.start))
+        if len(assemble(trial)[0]) > limit:
+            return (), ranked_page
+        focused = trial
     return focused, ranked_page
 
 
@@ -347,7 +383,7 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
-    original = blocks(markdown, max_chars)
+    original = product_price_history(blocks(markdown, max_chars), query)
     total = len(markdown.split())
     expanded, required = prepare_preformatted(original, query, max_chars)
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
@@ -357,13 +393,14 @@ def selection(
     # one, each under the table's column headings.
     page = answering_rows(page, query, max_chars)
     page, copies = previously_shown(page, seen)
+    pinned = tuple(product_prices(page, query))
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required)
     if required is not None and not ranked:
         # Every line holding the reference was already shown in this conversation.
         required = None
         ranked, evidence = rank(page, query, max_chars, copies)
-    matched = bool(ranked)
+    matched = bool(ranked or pinned)
     if len(markdown) <= max_chars:
         return _unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
@@ -375,11 +412,18 @@ def selection(
         page, copies = previously_shown(prefix_blocks, seen)
         return _unseen_selection(received, page, copies, max_chars)
     chosen, omitted, neighbors_seen = _choose(
-        page, ranked, evidence, max_chars, copies, _topic(page, query, max_chars, copies, required)
+        page,
+        ranked,
+        evidence,
+        max_chars,
+        copies,
+        _topic(page, query, max_chars, copies, required),
+        pinned=pinned,
     )
     more = _more(page, ranked, omitted, names) if omitted else ()
     ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
-    earlier = tuple(dict.fromkeys(chain(ranked_copies, neighbors_seen)))
+    reserved_copies = (copies[i] for i in pinned if i in copies)
+    earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
     visible = tuple(page[i] for i in chosen)
     text, shown = assemble(visible)
     return Selection(Excerpt(text, True, shown, total, more), visible, earlier)

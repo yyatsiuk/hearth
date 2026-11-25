@@ -9,6 +9,12 @@ from hearth.passage_blocks import Block, assemble
 
 _AMOUNT = r"[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?"
 _MONEY = re.compile(rf"\$({_AMOUNT})")
+_PRODUCT_PRICE = re.compile(
+    r"^- \*\*(?:(Displayed|Declared) )?Price\*\* "
+    r"(?:[A-Z]{3}\s+|[$€£¥]\s*)?[0-9]",
+    re.I,
+)
+_QUOTED_PRICE = re.compile(r"\b(displayed|visible|declared) price\b", re.I)
 _PRICE_LINE = re.compile(rf"^\${_AMOUNT}(?:\s*[-\u2013]\s*\${_AMOUNT})?$")
 _LIMIT = re.compile(rf"\b(?:under|below|less than)\s+\$({_AMOUNT})", re.I)
 _ADDRESS = re.compile(r"^\d+ +[\w.]+ +\w")
@@ -20,6 +26,37 @@ _STORAGE = re.compile(r"\b\d+\s*[GT]B\b", re.I)
 _WORD = re.compile(r"[^\W_]+")
 _PRICE_TERMS = {"cheap", "cheapest", "cost", "costs", "fuel", "price", "prices", "rent", "rents"}
 _SCOPE_TERMS = {"cheap", "cheapest", "cost", "costs", "price", "prices", "rent", "rents"}
+
+
+def product_prices(page: Sequence[Block], query: str) -> Iterator[int]:
+    """Reserve the product preamble's actual price when the question asks for it."""
+    if not page or not page[0].text.startswith("**Product** "):
+        return
+    if not _SCOPE_TERMS.intersection(_WORD.findall(query.casefold())):
+        return
+    requested = {label.casefold() for label in _QUOTED_PRICE.findall(query)}
+    if "visible" in requested:
+        requested.add("displayed")
+    prices = []
+    for i, block in enumerate(page[1:], 1):
+        if not block.text.startswith("- **") or block.path != page[0].path:
+            break
+        if field := _PRODUCT_PRICE.match(block.text):
+            prices.append((i, (field[1] or "").casefold()))
+    explicit = tuple(i for i, label in prices if label in requested)
+    yield from explicit or (i for i, _ in prices)
+
+
+def product_price_history(page: tuple[Block, ...], query: str) -> tuple[Block, ...]:
+    prices = set(product_prices(page, query))
+    if not prices:
+        return page
+    # The same numeric price on two different products is two separate observations.
+    title = page[0].text
+    return tuple(
+        replace(block, source=f"{title}\n{block.source}") if i in prices else block
+        for i, block in enumerate(page)
+    )
 
 
 def _record(block: Block, parts: Sequence[Block], *, omitted: int = 0) -> Block:
@@ -61,6 +98,10 @@ def field_pairs(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[
         if label1.path != label2.path or not (
             _field_pair(label1, value1) and _field_pair(label2, value2)
         ):
+            continue
+        # A currency followed by "Total" is one priced value. The next merchant
+        # or title is not a second field's value.
+        if _PRICE_LINE.fullmatch(value1.text) and label2.text.casefold() == "total":
             continue
         # Two queried labels in the same alternating run establish the value boundaries.
         # Requiring two also keeps ordinary prose headings out of this path.
