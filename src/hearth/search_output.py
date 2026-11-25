@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from hearth.document_output import _bounded, _delimiters, _line, aggregate_document
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
+from hearth.read_timing import HOST_QUEUE, READER_QUEUE
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
 
 
@@ -14,8 +15,18 @@ def _health(engine: EngineHealth) -> str:
     return f": ok ({_line(engine.reason)})" if engine.reason else ": ok"
 
 
+_DEEP_GAPS = {
+    HOST_QUEUE: "not requested while waiting for hearth's host admission",
+    READER_QUEUE: "not requested because hearth's readers were busy",
+    "site_started": "unfinished after site work began",
+    "unknown_phase": "unfinished at the deadline",
+}
+
+
 def _page_read(page: PageRead) -> str:
     """What a deep search found when it read the page, so an agent can skip a dead link."""
+    if page.reason in _DEEP_GAPS:
+        return f"Deep read: {_DEEP_GAPS[page.reason]}"
     if page.status == "ok" and page.reason is None:
         return f"Page: read, {page.words:,} words"
     if page.status == "ok":

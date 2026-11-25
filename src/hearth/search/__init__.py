@@ -215,8 +215,8 @@ class SearxngClient:
                 if not (options.scrape_top and table_url(r.url))
             ]
             async with self._deep_slots:
-                docs = await read_pages(self._engine, first, self.settings.deep_timeout_s)
-            pages, notes = page_evidence(docs, len(first))
+                reads = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+            pages, notes = page_evidence(reads.documents, len(first), gaps=reads.gaps)
             warnings.extend(notes)
             # Preserve coverage across items while moving failed reads down within each item.
             groups = [
@@ -230,7 +230,7 @@ class SearxngClient:
             ]
             ordered = comparison.interleave(groups)
             by_url = {r.url: report.query for report in reversed(reports) for r in report.results}
-            ordered = await asyncio.to_thread(annotate, ordered, docs, pages, by_url)
+            ordered = await asyncio.to_thread(annotate, ordered, reads, pages, by_url)
         elif options.deep:
             warnings.append("deep requires a configured scrape engine.")
         results, notes = await self._scrape_top(ordered[: options.max_results], options.scrape_top)
@@ -302,12 +302,12 @@ class SearxngClient:
             if not (options.scrape_top and table_url(f.result.url))
         ]
         async with self._deep_slots:
-            documents = await read_pages(self._engine, first, self.settings.deep_timeout_s)
+            reads = await read_pages(self._engine, first, self.settings.deep_timeout_s)
         # A read that timed out or met a rate limit says nothing about the page.
-        pages, warnings = page_evidence(documents, len(first))
+        pages, warnings = page_evidence(reads.documents, len(first), gaps=reads.gaps)
         ordered = rank(query, fused, requested, failed, pages=pages, model=model)
         results = tuple(f.result for f in ordered)
-        return await asyncio.to_thread(annotate, results, documents, pages, query), warnings
+        return await asyncio.to_thread(annotate, results, reads, pages, query), warnings
 
     async def _refresh_cached_pages(self, response: SearchResponse, count: int) -> SearchResponse:
         if not count or self._engine is None:
