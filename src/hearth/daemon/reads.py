@@ -14,6 +14,7 @@ from fastapi import HTTPException, Request
 from hearth.changes.models import ChangesReport
 from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import after_login
+from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import map_site
 from hearth.daemon.batch import BatchOutput, batch_pages, batch_scrape
 from hearth.daemon.jobs import JobFailed
@@ -58,8 +59,7 @@ class Reads:
             else None
         )
         started = asyncio.get_running_loop().time()
-        # Only a single auto scrape can use the connected profile. The callback applies
-        # the configured access mode before the public reader tries recovery.
+        # A single auto scrape checks the configured access mode before public recovery.
         automatic = body.browser == "auto" and (
             body.source == "cli" or self.service.gate.settings.connected_mcp
         )
@@ -174,9 +174,16 @@ class Reads:
             self.service.settings,
             received=request.state.received,
             running=self.service.batch_tasks,
+            browser=self._batch_browser(body),
         )
         request.state.log_fields = batch_fields(result)
         return result
+
+    def _batch_browser(self, body: BatchRequest) -> ConnectedBrowser | None:
+        settings = self.service.gate.settings
+        if settings.connected_any_site.enabled and (body.source == "cli" or settings.connected_mcp):
+            return self.service.connected
+        return None
 
     async def batch_stream(
         self, body: BatchRequest, request: Request, output: BatchOutput | None
@@ -189,7 +196,14 @@ class Reads:
             async with (
                 service.engine.operation(),
                 aclosing(
-                    batch_pages(service.engine, body, output, received, service.batch_tasks)
+                    batch_pages(
+                        service.engine,
+                        body,
+                        output,
+                        received,
+                        service.batch_tasks,
+                        self._batch_browser(body),
+                    )
                 ) as pages,
             ):
                 async for item in pages:
@@ -225,4 +239,5 @@ def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, obj
         "tier": "batch",
         "pages": len(result),
         "pages_read": sum(d.ok for d in result),
+        "connected_reads": sum(d.tier == "connected_browser" for d in result),
     }
