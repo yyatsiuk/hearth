@@ -2894,8 +2894,16 @@ Sizes are characters / 4. Video transcripts outline by chapter.
 table row. It compares the query to the row label, column labels and local section or
 caption. A form number or other row identifier takes precedence over incidental mentions
 in the other cells. A selected row carries the original headers, including subordinate
-header lines, and adjacent continuation rows with empty labels. If the question names an
-unambiguous age or duration column, the reader can keep that column with its row labels.
+column and period lines, nearby table units, and adjacent continuation rows with empty
+labels. Matching removes a trailing numbered note from the row label and recognizes
+common written variants such as U.S. and United States. When two tables have matching
+columns and different headings or captions, distinct values for the same named row can
+both fit. Equal values can appear twice when the query explicitly names both scopes.
+A query that names a column and requests a count can select the displayed cohort when
+the capture contains at most that many rows. A heading can identify a numeric value
+when the reader put both the label and value in the first line of a Markdown table.
+If the question names an unambiguous age or duration column, the reader can keep
+that column with its row labels.
 A specific train number can likewise narrow a wide timetable. When a question selects
 a station row with several train times, adjacent station rows from the same timetable
 can use spare budget. Comparison tables keep the selected field heading and every
@@ -2905,26 +2913,38 @@ label and adjacent price lines can be selected together, with the PDF's page mar
 and fee labels where present.
 When a PDF has a two-column exception table immediately after a form's general fee,
 a query naming that form and matching specific conditions can return the exception
-rows with the form name and page marker.
+rows with the form name and page marker. In a PDF timetable with two service numbers
+and a run of station names between clock values, the same pass binds the adjacent
+times to each requested station and keeps the printed service labels and page markers.
+It preserves source order and makes no inference about direction or missing cells.
 
 The same pass keeps prices with their listing items, quantities with their labelled
 fields, and a dated statistical summary with the requested figures. Short definition
 labels and their measures, ranges and units compete as one passage. Recurring plan
-cards can return each name with its displayed price and billing period. Figure
-captions can carry the adjacent diagram text, and a chart that labels multiple
-requested percentages can take precedence over a table with weaker matches.
+cards can return each name with its displayed price and billing period. Vehicle cards
+can keep a displayed total with its model, class, location and adjacent provider.
+An explicit price question reserves the amount from the product facts at the start
+of the source before ranking the other passages. A request for a displayed or declared
+price gives that label priority. Figure captions can carry the adjacent diagram text,
+and a chart that labels multiple requested percentages can take precedence over a table
+with weaker matches.
 It fits matched rows before adding their neighbors and counts omitted rows or items next to the
 `save_to` instruction. For a large table selected by its heading, the reply can retain
 link labels without their destinations unless the question asks for links, then fit
 whole rows in source order.
 
-When the structured selection has no confident match or no answer row fits, the client
-uses passage ranking. A focused answer (a table row, or lines read as a labelled record)
-also yields to ranking when another passage covers
-more of the question, or when the missing terms found across passages outnumber the
+A compact structured reply can leave budget unused once its confident matches fit.
+Named rows and distinct supported values get the room first. When a summary table
+matches multiple requested numeric fields, nearby prose that states another requested
+quantity or period can use the remaining room. A prose passage must match at least
+two query terms and supply a new nonnumeric term. When the structured selection has no
+confident match or no answer row fits, the client uses passage ranking. A focused answer,
+such as a table row or labelled record, also yields to ranking when another passage
+covers more of the question, or when the missing terms found across passages outnumber the
 terms in the extract. A sentence that merely points back to the table supplies no
 competing evidence. A competing table too large for the budget can contribute individual
-rows with their column headings. The client shows a page that fits whole. On longer pages it ranks passages
+rows with their column headings and adjacent units or periods. If no compact answer
+takes precedence, the client shows a page that fits whole. On longer pages it ranks passages
 by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
@@ -2945,7 +2965,9 @@ word positions for skipped-word counts. Tagged fences stay whole.
 Short related blocks compete together. Introductions stay with examples and a short
 connecting sentence can join two matches.
 A table larger than the budget competes row by row, each row under its column
-headings. Of those rows, only the ones naming the most words of the question compete:
+headings. A unit or period line immediately above the table travels with it even
+when the reader emitted a divider between the line and the column labels.
+Of those rows, only the ones naming the most words of the question compete:
 a word every row shares (a column label, ".com") would otherwise make every row a match.
 The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
