@@ -161,6 +161,8 @@ async def network_slot(
             else:
                 with budget.timing.host.measure(), budget.queued():
                     lease = await stack.enter_async_context(manager)
+                if lease.admission.allowed:
+                    budget.timing.admitted = True
         finally:
             host_wait_deadline.reset(token)
         yield lease

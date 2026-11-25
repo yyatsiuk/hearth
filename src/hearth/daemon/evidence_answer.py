@@ -4,8 +4,9 @@ docs/DESIGN.md section 10, Evidence for a question, Reading while the search run
 search is the one `/v1/search` runs. While its engines answer, the pages the first of them
 agree on begin to be read (search/agreement.py, early_reads.py); when it ends, its first ten
 distinct results (result_copies.py) are read as `/v1/evidence-read` reads them, the reads
-begun early keeping their place, with `wait_s` counted from the end of the search. A caller
-that goes away ends the search and the reads at once.
+begun early keeping their place. The read budget starts at the end of the search and adds
+a bounded allowance when requested site-scoped results share a host. A caller that goes
+away ends the search and the reads at once.
 """
 
 import asyncio
@@ -36,6 +37,8 @@ from hearth.search.fusion import EngineList
 
 # The results offered to the reads, as `evidence_client.CANDIDATES`.
 CANDIDATES = 10
+# Let later reads of one host finish across several paced admissions, with a bounded wait.
+SITE_QUEUE_ALLOWANCE_S = 6.0
 
 
 @dataclass(frozen=True)
@@ -61,14 +64,16 @@ async def run(
     loop = asyncio.get_running_loop()
     received: float = getattr(request.state, "received", None) or loop.time()
     settings = gate.settings
+    queue_allowance = min(body.wait_s, SITE_QUEUE_ALLOWANCE_S) if body.options.site else 0
     reads = EarlyReadSet(
         engine,
         pages=body.pages,
         table_query=body.query,
         # Early reads end with the call at the latest; the order sets the deadline.
-        until=received + search.settings.timeout_s + body.wait_s,
+        until=received + search.settings.timeout_s + body.wait_s + queue_allowance,
         prefer_s=settings.evidence.prefer_render_s,
         most=settings.evidence_early.most,
+        queue_allowance_s=queue_allowance,
         spares=settings.evidence_spares,
         # A search restricted to one site reads `pages` (evidence_client.enough).
         enough=None if body.options.site else settings.evidence_enough,

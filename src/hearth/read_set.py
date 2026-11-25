@@ -39,7 +39,7 @@ from hearth.engine.http_first.stand_in import SOURCE
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
-from hearth.read_timing import ReadTiming, timing_scope
+from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import current_job, glancing, standing_in
 from hearth.result_copies import page_key
 
@@ -196,9 +196,11 @@ class ReadSet:
                 if page.task is not None and not page.task.done():
                     page.task.cancel()
                     self.track(page.task)
-        # A result not started below one that was (a page begun early) is unread, so that
-        # documents still pair with results by position.
+        # Every requested rank needs a receipt even if it never started. Include any
+        # intervening ranks when a lower result began early or took a spare slot.
         last = max((p.index for p in self._pages if p.task and p.copy_of is None), default=-1)
+        if first:
+            last = max(last, first[-1].index)
         return tuple(self._result(page, last, unfinished) for page in self._pages)
 
     async def _run(self) -> _End:
@@ -393,7 +395,8 @@ class ReadSet:
         if page.copy_of is not None:
             return PageRead(page.url, None, page.copy_of)
         if page.task is None:
-            return PageRead(page.url, _unread(page.url, unfinished) if page.index < last else None)
+            kind = NOT_STARTED if unfinished == "timeout" else unfinished
+            return PageRead(page.url, _unread(page.url, kind) if page.index <= last else None)
         task = page.task
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.
@@ -409,6 +412,8 @@ class ReadSet:
         else:
             document, at = task.result(), page.done_at
         if document.block and document.block.kind == "timeout":
+            if queued := page.timing.unrequested():
+                return PageRead(page.url, _unread(page.url, queued))
             document = document.model_copy(
                 update={"meta": {**document.meta, "timeout_timing": page.timing.detail()}}
             )
@@ -420,10 +425,15 @@ class ReadSet:
 
 
 def _unread(url: str, kind: str, timing: ReadTiming | None = None) -> Document:
+    if timing and kind in {"timeout", "enough_sources"}:
+        kind = timing.unrequested() or kind
     detail = timing.detail() if timing and kind == "timeout" else ""
-    evidence = f"Read timed out ({detail})" if detail else kind
-    if kind == "enough_sources":
-        evidence = "The call had enough sources."
+    evidence = {
+        "enough_sources": "The call had enough sources.",
+        NOT_STARTED: "The read window ended before hearth asked.",
+        HOST_QUEUE: "Hearth did not ask yet while waiting for host admission (including pacing).",
+        READER_QUEUE: "Hearth did not ask yet because its readers were busy.",
+    }.get(kind, f"Read timed out ({detail})" if detail else kind)
     return Document(
         url=url,
         final_url=url,

@@ -13,6 +13,7 @@ from hearth.models import Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, blocks, table_rows
 from hearth.passage_preformatted import preformatted_parts
 from hearth.policy import normalize_url
+from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
 from hearth.search.features import tokens
 from hearth.search_output import _health
 from hearth.sections import fence_after_line
@@ -163,6 +164,7 @@ class Source:
     url: str = ""
     partial_record: bool = False
     lookup: str = ""
+    unrequested: bool = False
 
 
 def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | None) -> str:
@@ -199,6 +201,7 @@ def sources(
         markdown = doc.markdown if doc and doc.ok else ""
         date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
+        unrequested = bool(doc and doc.block and doc.block.kind in _UNREQUESTED)
         head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
         record = record_view(doc) if doc and doc.ok else None
         partial_record = record is not None and not record.body
@@ -222,13 +225,25 @@ def sources(
                 item.url,
                 partial_record,
                 lookup,
+                unrequested,
             )
         )
     return result
 
 
+_UNREQUESTED = {
+    HOST_QUEUE: "hearth did not ask yet while waiting for host admission (including pacing)",
+    READER_QUEUE: "hearth did not ask yet because its readers were busy",
+    NOT_STARTED: "read window ended before hearth asked",
+}
+
+
 def _reason(doc: Document) -> str:
     kind = _short(doc.block.kind, 28) if doc.block else ""
+    if kind in _UNREQUESTED:
+        return _UNREQUESTED[kind]
+    if kind == "daemon_reply_timeout":
+        return "timeout waiting for hearth's reply"
     if kind == "enough_sources":
         # "enough sources" read as a property of the page; the call simply stopped waiting.
         return "not waited for"

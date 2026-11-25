@@ -1,9 +1,14 @@
 """Monotonic timing for the reader queue and requests made to the site."""
 
 import time
+from asyncio import CancelledError
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+
+HOST_QUEUE = "host_queue"
+READER_QUEUE = "reader_queue"
+NOT_STARTED = "not_started"
 
 
 class Span:
@@ -11,10 +16,15 @@ class Span:
         self._active = 0
         self._started_at: float | None = None
         self._elapsed = 0.0
+        self._interrupted = False
 
     @property
     def started(self) -> bool:
         return self._started_at is not None
+
+    @property
+    def pending_at_deadline(self) -> bool:
+        return bool(self._active) or self._interrupted
 
     @property
     def seconds(self) -> float:
@@ -39,6 +49,9 @@ class Span:
         self.start()
         try:
             yield
+        except (CancelledError, TimeoutError):
+            self._interrupted = True
+            raise
         finally:
             self.stop()
 
@@ -50,6 +63,16 @@ class ReadTiming:
         self.reader = Span()
         self.host = Span()
         self.site = Span()
+        self.admitted = False
+
+    def unrequested(self) -> str | None:
+        """An unfinished admission wait before any transport reached a host slot."""
+        # Some transports (for example a subprocess) have no measured site span.
+        if self.admitted or self.site.started:
+            return None
+        if self.host.pending_at_deadline:
+            return HOST_QUEUE
+        return READER_QUEUE if self.reader.pending_at_deadline else None
 
     def describe(self, reason: str) -> str:
         return f"{reason} ({self.detail()})"

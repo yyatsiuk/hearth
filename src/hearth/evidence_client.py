@@ -181,7 +181,7 @@ async def _read(
             return read
         kind = "error"
     except TimeoutError:
-        kind = "timeout"
+        kind = "daemon_reply_timeout"
     except (ServiceError, DaemonUnavailable, ValidationError) as exc:
         # A failed call is unread sources, not a failed reply.
         log.warning("Evidence page reads failed (%s)", type(exc).__name__)

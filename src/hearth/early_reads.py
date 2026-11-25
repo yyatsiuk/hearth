@@ -4,9 +4,9 @@ docs/DESIGN.md section 10, Evidence for a question, Reading while the search run
 waits for its slowest engine. Once the first engines agree on a page (search/agreement.py)
 its read begins, as any page of the call is read (read_set.py). When the search ends, its
 final order decides: a page begun early that is among the first `pages` distinct results
-keeps its read in that place; one that is not is given up at once. The call's deadline is
-`wait_s` from the end of the search, as for reads asked after it, and its preference window
-opens when its first read begins.
+keeps its read in that place; one that is not is given up at once. The deadline is
+`wait_s` from the end of the search, with bounded extra time when the requested
+site-scoped results share a host. The preference window opens when the first read begins.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ class EarlyReadSet(ReadSet):
         until: float,
         prefer_s: float,
         most: int,
+        queue_allowance_s: float = 0,
         table_query: str | None = None,
         spares: EvidenceSparesSettings | None = None,
         enough: EvidenceEnoughSettings | None = None,
@@ -51,6 +52,7 @@ class EarlyReadSet(ReadSet):
             enough=enough,
         )
         self._prefer_s, self._most = prefer_s, min(most, pages)
+        self._queue_allowance_s = queue_allowance_s
         # Respect a larger coverage requirement or an unlimited wait for protected ranks.
         self._allow_early_reply = (
             enough is not None
@@ -72,6 +74,9 @@ class EarlyReadSet(ReadSet):
         left = self.deadline - self.clock()
         if self._ordered or key in self._early or len(self._early) >= self._most or left <= 0:
             return False
+        # Once the final rank is known, the remaining slots go to the requested ranks.
+        if self._queue_allowance_s and any(early[0] == key[0] for early in self._early):
+            return False
         self._open_window()
         page = _Page(self, -1, url)
         self._early[key] = page
@@ -90,6 +95,11 @@ class EarlyReadSet(ReadSet):
     ) -> None:
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
+        if self._queue_allowance_s and self._shares_host(urls):
+            deadline += self._queue_allowance_s
+            # A speculative spare can win the same host slot as a requested page.
+            # Terminal failures and copies can still be replaced.
+            self._spares = self._spares.model_copy(update={"after_s": 0.0, "pending_after_s": 0.0})
         self.deadline = deadline
         if self._allow_early_reply and reply_after_s:
             self._reply_at = self.clock() + reply_after_s
@@ -108,6 +118,10 @@ class EarlyReadSet(ReadSet):
                 self._pages[page.index] = early
                 self.kept_early += 1
         self.abandon()
+
+    def _shares_host(self, urls: Sequence[str]) -> bool:
+        keys = list(dict.fromkeys(map(page_key, urls)))[: self._slots]
+        return len({key[0] for key in keys}) < len(keys)
 
     def _enough(self, now: float) -> bool:
         if now >= self._reply_at:

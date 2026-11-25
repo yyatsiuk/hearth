@@ -176,12 +176,21 @@ class Citation:
     host: str
     value: str
     context: str
+    snippet: bool = False
+
+    def reference(self, *, label_page: bool = False) -> str:
+        medium = " search snippet" if self.snippet else " page passage" if label_page else ""
+        return f"[{self.index + 1}]{medium}"
 
 
-def citations(attr: Target, index: int, url: str, text: str) -> list[Citation]:
+def citations(
+    attr: Target, index: int, url: str, text: str, *, snippet: bool = False
+) -> list[Citation]:
     host = page_key(url)[0].removeprefix("www.")
+    if not host:
+        return []
     return [
-        Citation(index, host, value, quote) for value, quote in attr.claims(text).items() if host
+        Citation(index, host, value, quote, snippet) for value, quote in attr.claims(text).items()
     ]
 
 
@@ -243,7 +252,7 @@ def _inconsistent_weight(claims: list[Citation], question: str) -> str:
         # Allow for rounding either displayed number to a whole unit.
         if abs(converted - int(claim.value.split()[0].replace(",", ""))) > 1:
             return (
-                f"Unit check for [{claim.index + 1}]: {pounds:,} lb converts to "
+                f"Unit check for {claim.reference()}: {pounds:,} lb converts to "
                 f"about {converted:,} kg. The source prints {claim.value}."
             )
     return ""
@@ -258,8 +267,9 @@ def difference(claims: Iterable[Citation], question: str) -> str:
     ):
         return _inconsistent_weight(cited, question)
     parts = []
+    label_page = any(c.snippet for group in grouped.values() for c in group)
     for value, group in sorted(grouped.items(), key=lambda item: -len(item[1]))[:3]:
-        refs = ", ".join(f"[{c.index + 1}]" for c in group)
+        refs = ", ".join(c.reference(label_page=label_page) for c in group)
         official = next((c.host for c in group if re.search(r"\.gov(?:\.[a-z]{2})?$", c.host)), "")
         named = next(
             (c.host for c in group if _publisher(c.host) in question.casefold().split()), ""
@@ -287,11 +297,11 @@ def difference(claims: Iterable[Citation], question: str) -> str:
 def _paired_weight(claims: list[Citation]) -> str:
     # Two reported metric values sometimes translate the very same parenthesized
     # imperial figure. Show the check without declaring either document authoritative.
-    pounds: dict[int, int] = {}
+    pounds: dict[int, Citation] = {}
     for claim, lb in _pound_values(claims):
-        pounds.setdefault(lb, claim.index + 1)
+        pounds.setdefault(lb, claim)
     if len(pounds) != 1:
         return ""
-    lb, index = next(iter(pounds.items()))
+    lb, claim = next(iter(pounds.items()))
     kg = f"{lb * _KG_PER_LB:,.0f} kg"
-    return f" [{index}] {lb:,} lb ≈ {kg}." if any(c.value == kg for c in claims) else ""
+    return f" {claim.reference()} {lb:,} lb ≈ {kg}." if any(c.value == kg for c in claims) else ""
