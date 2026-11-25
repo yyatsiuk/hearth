@@ -264,7 +264,12 @@ class BrowserFetch:
 
     async def _acknowledge_response(self, paused: _Paused) -> None:
         # ExtraInfo is optional; a response proves handoff even when that event is absent.
-        if paused.responseStatusCode is not None and paused.frameId == self._main_frame:
+        status = paused.responseStatusCode
+        if status is not None and self._is_main_response(paused):
+            if self._feedback:
+                self._feedback.headers(
+                    status, {h.name.lower(): h.value for h in paused.responseHeaders}
+                )
             await self._acknowledge_dispatch()
 
     async def _check_download_peer(self, identifier: str | None, url: str) -> None:
@@ -408,18 +413,13 @@ class BrowserFetch:
             self._feedback.record(
                 document.status,
                 document.http_status,
-                self.response[1] if self.response else None,
                 latency_s=self._navigation_s,
             )
             self._observed = True
 
     async def _check_redirect(self, paused: _Paused) -> None:
-        if paused.frameId == self._main_frame and self._feedback:
-            self._feedback.record(
-                "ok",
-                paused.responseStatusCode,
-                {h.name.lower(): h.value for h in paused.responseHeaders},
-            )
+        if self._is_main_response(paused) and self._feedback:
+            self._feedback.record("ok", paused.responseStatusCode)
             self._observed = True
         location = next(
             (h.value for h in paused.responseHeaders if h.name.lower() == "location"), None
@@ -478,6 +478,13 @@ class BrowserFetch:
         self.rendered_prefetch = True
         return True
 
+    def _is_main_response(self, paused: _Paused) -> bool:
+        return (
+            paused.resourceType == "Document"
+            and paused.frameId == self._main_frame
+            and paused.request.url == self._navigation_url
+        )
+
     async def _handle_scoped(self, event: dict[str, Any], session: Session) -> None:
         paused = _Paused.model_validate(event)
         try:
@@ -504,7 +511,7 @@ class BrowserFetch:
                         )
                 elif paused.request.url.startswith(("file:", "ftp:")):
                     raise PermissionError("Browser request scheme denied")
-            elif paused.frameId == self._main_frame and not 300 <= paused.responseStatusCode < 400:
+            elif self._is_main_response(paused) and not 300 <= paused.responseStatusCode < 400:
                 headers = {h.name.lower(): h.value for h in paused.responseHeaders}
                 proxy = self._routing.proxy
                 if (

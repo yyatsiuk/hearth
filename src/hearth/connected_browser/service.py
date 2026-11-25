@@ -557,7 +557,9 @@ class ConnectedBrowser:
         if isinstance(result, HostCooldown):
             return result.document(url).model_copy(update={"tier": "connected_browser"})
         if result.reason == "rate_limited":
-            self.gate.record_cooldown(read.current_url, result.retry_after)
+            self.gate.record_cooldown(
+                read.current_url, result.retry_after, http_status=result.http_status
+            )
             return _failure(url, "Connected browser received a rate limit", "blocked").model_copy(
                 update={
                     "http_status": result.http_status,
@@ -584,7 +586,9 @@ class ConnectedBrowser:
                 return _failure(
                     read.url, admission.reason or "Host policy refused capture", "blocked"
                 )
-        self.gate.record_cooldown(capture.final_url, capture.headers.get("retry-after"))
+        self.gate.record_cooldown(
+            capture.final_url, capture.headers.get("retry-after"), http_status=capture.http_status
+        )
         entry = self.gate.settings.connected_limit(normalize_origin(read.url))
         listing = (
             entry.layout_name

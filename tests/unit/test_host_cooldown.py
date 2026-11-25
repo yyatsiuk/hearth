@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -21,6 +22,7 @@ from hearth.daemon.batch import batch_scrape
 from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
 from hearth.engine.adapters import github, official, official_urls
+from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.direct import DirectClient
 from hearth.evidence import render as render_evidence
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
@@ -60,6 +62,10 @@ async def reader(tmp_path: Path) -> AsyncIterator[Reader]:
         visits.append(str(request.url))
         if request.url.path == "/limit.txt":
             return httpx.Response(503, headers={"Retry-After": "3600"})
+        if request.url.path == "/also-limited.txt":
+            return httpx.Response(503, headers={"Retry-After": "60"})
+        if request.url.path == "/too-many.txt":
+            return httpx.Response(429, headers={"Retry-After": "3600"})
         return httpx.Response(200, text="A readable page.")
 
     settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
@@ -85,26 +91,124 @@ def assert_paused(doc: Document) -> None:
 async def test_long_pause_returns_without_sleep_and_keeps_cached_page(reader: Reader) -> None:
     cached = ROOT + "cached.txt"
     assert (await reader.engine.scrape(cached)).ok
-    first = await reader.engine.scrape(ROOT + "limit.txt")
-    assert first.http_status == 503 and first.block and first.block.kind == "rate_limited"
+    first = await reader.engine.scrape(ROOT + "too-many.txt")
+    assert first.http_status == 429 and first.block and first.block.kind == "rate_limited"
     assert (await reader.engine.scrape(cached)).cached
     reader.clock.sleeps.clear()
     for seconds in (30, 90):
         doc = await reader.engine.scrape(ROOT + "other.txt", ScrapeOptions(timeout_s=seconds))
         assert_paused(doc)
+        assert doc.block and "example-forum.com limited requests" in doc.block.evidence
     assert reader.clock.sleeps == []
-    assert reader.visits == [cached, ROOT + "limit.txt"]
+    assert reader.visits == [cached, ROOT + "too-many.txt"]
+
+
+async def test_maintenance_pauses_only_the_address_and_batches_can_read_a_sibling(
+    reader: Reader, tmp_path: Path
+) -> None:
+    page, sibling = ROOT + "limit.txt", ROOT + "other.txt"
+    assert (await reader.engine.scrape(page)).http_status == 503
+    repeat = await reader.engine.scrape(page + "#table", ScrapeOptions(fresh=True))
+    assert_paused(repeat)
+    assert repeat.block and f"Address {page} asked to wait" in repeat.block.evidence
+    assert reader.clock.sleeps == [] and reader.visits == [page]
+
+    docs = await batch_scrape(
+        reader.engine,
+        BatchRequest(urls=(page, sibling), cwd=str(tmp_path)),
+        reader.engine.settings,
+    )
+    assert docs[0].block and f"Address {page} asked to wait" in render_batch(docs)
+    assert docs[1].ok and reader.visits == [page, sibling]
+    assert reader.clock.sleeps == [2]
+    search = SearchResponse(
+        query="Which edition?",
+        results=(SearchResult(url=page, title="Edition"), SearchResult(url=sibling, title="Other")),
+    )
+    assert "address rate limited until" in render_evidence(search, docs, search.query, 1000)
+
+
+async def test_two_addresses_asking_to_wait_pause_the_host_until_the_later_reset(
+    reader: Reader,
+) -> None:
+    first, second = ROOT + "limit.txt", ROOT + "also-limited.txt"
+    assert (await reader.engine.scrape(first)).http_status == 503
+    assert (await reader.engine.scrape(second)).http_status == 503
+    blocked = await reader.engine.scrape(ROOT + "other.txt")
+    assert blocked.block and "example-forum.com limited requests" in blocked.block.evidence
+    assert "3598 s" in blocked.block.evidence
+    assert reader.visits == [first, second]
+
+
+async def test_expired_address_is_not_evidence_of_a_site_outage(reader: Reader) -> None:
+    assert (await reader.engine.scrape(ROOT + "limit.txt")).http_status == 503
+    reader.clock.now += 3600
+    assert (await reader.engine.scrape(ROOT + "also-limited.txt")).http_status == 503
+    assert (await reader.engine.scrape(ROOT + "other.txt")).ok
+
+
+async def test_discovery_maintenance_does_not_pause_a_page(reader: Reader) -> None:
+    url = ROOT + "robots.txt"
+    visits = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        visits.append(str(request.url))
+        return httpx.Response(503, headers={"Retry-After": "3600"})
+
+    discovery = SiteReader(gate=reader.gate, transport=httpx.MockTransport(respond))
+    try:
+        assert (await discovery.fetch(url, ROOT)).status == 503
+        repeat = await discovery.fetch(url, ROOT)
+        assert repeat.pause and f"Address {url} asked to wait" in repeat.pause
+        assert (await reader.engine.scrape(ROOT + "other.txt")).ok
+    finally:
+        await discovery.close()
+    assert visits == [url]
+
+
+@pytest.mark.parametrize(
+    ("kind", "frame", "status"),
+    [
+        ("Document", "child", 429),
+        ("Script", "main", 503),
+        ("Image", "main", 503),
+        ("XHR", "main", 503),
+    ],
+)
+async def test_recovery_subresource_cannot_set_a_document_or_host_pause(
+    reader: Reader, kind: str, frame: str, status: int
+) -> None:
+    async def send(*args: object) -> dict[str, object]:
+        return {}
+
+    browser = SimpleNamespace(cdp=SimpleNamespace(send=send), session_id="session", target_id="tab")
+    guard = NetworkGuard(browser, reader.gate, {})
+    guard.main_frame = "main"
+    await guard.response_headers(
+        {
+            "requestId": "resource",
+            "request": {"url": ROOT + "asset"},
+            "resourceType": kind,
+            "frameId": frame,
+            "responseStatusCode": status,
+            "responseHeaders": [{"name": "Retry-After", "value": "3600"}],
+        }
+    )
+    assert guard.response is None and guard.failure is None and not guard.retry_after
+    assert reader.gate.cooldown_past(ROOT + "asset", asyncio.get_running_loop().time() + 30) is None
+    assert (await reader.engine.scrape(ROOT + "other.txt")).ok
+    assert reader.clock.sleeps == []
 
 
 async def test_short_pause_waits_then_reads(reader: Reader) -> None:
-    reader.gate.record_cooldown(ROOT, "5")
+    reader.gate.record_cooldown(ROOT, "5", http_status=429)
     doc = await reader.engine.scrape(ROOT + "short.txt", ScrapeOptions(timeout_s=6))
     assert doc.ok and reader.clock.sleeps == [5]
     assert reader.visits == [ROOT + "short.txt"]
 
 
 async def test_mixed_batch_reads_the_other_host(reader: Reader, tmp_path: Path) -> None:
-    reader.gate.record_cooldown(ROOT, "3600")
+    reader.gate.record_cooldown(ROOT, "3600", http_status=429)
     urls = (ROOT + "one.txt", OTHER + "ok.txt", ROOT + "two.txt")
     docs = await batch_scrape(
         reader.engine, BatchRequest(urls=urls, cwd=str(tmp_path)), reader.engine.settings
@@ -117,7 +221,7 @@ async def test_mixed_batch_reads_the_other_host(reader: Reader, tmp_path: Path) 
 
 
 async def test_batch_honours_the_time_left_in_the_call(reader: Reader, tmp_path: Path) -> None:
-    reader.gate.record_cooldown(ROOT, "10")
+    reader.gate.record_cooldown(ROOT, "10", http_status=429)
     # Six seconds left in the 120 s batch. The page itself has its full 30 s.
     docs = await batch_scrape(
         reader.engine,
@@ -136,7 +240,7 @@ async def test_map_and_crawl_skip_long_discovery_waits(reader: Reader, tmp_path:
         urls.append(str(request.url))
         return httpx.Response(404)
 
-    reader.gate.record_cooldown(ROOT, "3600")
+    reader.gate.record_cooldown(ROOT, "3600", http_status=429)
     discovery = SiteReader(gate=reader.gate, transport=httpx.MockTransport(absent))
     try:
         report = await map_report(reader.engine, ROOT + "page.txt", reader=discovery)
@@ -156,17 +260,19 @@ async def test_map_and_crawl_skip_long_discovery_waits(reader: Reader, tmp_path:
 async def test_explicit_connected_read_honours_the_pause_before_dispatch(reader: Reader) -> None:
     browser = ConnectedBrowser(reader.gate)
     browser.connect(Hello(version=1, connected=True, origins=(ROOT.rstrip("/"),)))
-    reader.gate.record_cooldown(ROOT, "3600")
+    reader.gate.record_cooldown(ROOT, "3600", http_status=429)
     # No extension is running. A command would go unanswered.
     async with asyncio.timeout(0.8):
         doc = await browser.scrape(ROOT + "page", ScrapeOptions(timeout_s=30))
     assert_paused(doc)
 
 
+@pytest.mark.parametrize("status", [429, 503])
 async def test_new_pause_interrupts_a_read_already_waiting_for_the_host(
-    reader: Reader, monkeypatch: pytest.MonkeyPatch
+    reader: Reader, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
     waiting = asyncio.Event()
+    page = ROOT + "queued.txt"
 
     async def wait_for_spacing(seconds: float) -> None:
         assert seconds == 1
@@ -175,22 +281,24 @@ async def test_new_pause_interrupts_a_read_already_waiting_for_the_host(
 
     monkeypatch.setattr(reader.gate, "_sleep", wait_for_spacing)
     async with reader.gate.slot(ROOT):
-        reading = asyncio.create_task(reader.engine.scrape(ROOT + "queued.txt"))
+        reading = asyncio.create_task(reader.engine.scrape(page))
         async with asyncio.timeout(1):
             await waiting.wait()
-            reader.gate.record_cooldown(ROOT, "3600")
+            reader.gate.record_cooldown(ROOT if status == 429 else page, "3600", http_status=status)
             doc = await reading
     assert_paused(doc)
+    assert doc.meta.get("host_pause_address") == (page if status == 503 else None)
     assert not reader.visits
 
 
-async def test_a_remembered_503_shows_the_current_host_pause(reader: Reader) -> None:
+async def test_a_remembered_503_shows_the_current_address_pause(reader: Reader) -> None:
     url = ROOT + "limit.txt"
     assert (await reader.engine.scrape(url)).http_status == 503
     reader.clock.now += 600
     remembered = await reader.engine.scrape(url)
     assert remembered.cached and remembered.http_status == 503
     reply = render_document(remembered)
+    assert f"Address {url} asked to wait" in reply
     assert "3000 s" in reply and "UTC" in reply and "another source" in reply
     assert "fresh=true" not in reply
     assert reader.visits == [url]
@@ -200,7 +308,7 @@ async def test_stored_search_result_renders_the_time_left_at_display(
     reader: Reader, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 
-    reader.gate.record_cooldown(ROOT, "3600")
+    reader.gate.record_cooldown(ROOT, "3600", http_status=429)
     url = ROOT + "one.txt"
     doc = await reader.engine.scrape(url)
     response = SearchResponse(
@@ -228,7 +336,7 @@ async def test_adapter_obeys_only_its_endpoint_pause(
 
     # Only the URL mapping is synthetic. The adapter fetches and parses through the engine.
     monkeypatch.setattr(github, "target", target)
-    reader.gate.record_cooldown(paused, "3600")
+    reader.gate.record_cooldown(paused, "3600", http_status=429)
     doc = await reader.engine.scrape(page, ScrapeOptions(timeout_s=30))
     if paused == ROOT:
         assert doc.ok and doc.tier == "adapter" and "A readable page." in doc.markdown
@@ -299,7 +407,7 @@ async def test_paused_endpoints_skip_adapter_queues_and_reservations(
     )
     monkeypatch.setattr(reader.engine.endpoints, "paced_endpoint", queue)
     monkeypatch.setattr(official, "_reserve", reserve)
-    reader.gate.record_cooldown(OTHER, "3600")
+    reader.gate.record_cooldown(OTHER, "3600", http_status=429)
     for page in (ROOT + "source.txt", ROOT + "source.xml"):
         assert_paused(await reader.engine.scrape(page))
     assert (queued, reserved) == ([], [])

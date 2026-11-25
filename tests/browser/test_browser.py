@@ -1,9 +1,10 @@
 from pathlib import Path
 
 import pytest
+from tests.support.probe_site import serve
 
 from conftest import FixtureHandler
-from hearth.config import Settings, SettleSettings
+from hearth.config import HostPolicy, Settings, SettleSettings
 from hearth.engine import Engine
 from hearth.engine.distill import distill
 from hearth.engine.markdown import to_markdown
@@ -99,6 +100,34 @@ async def test_browser_checks_redirect_before_following(fixture_server: str) -> 
         doc = await engine.scrape(fixture_server + "/redirect")
     assert doc.status == "error" and doc.error == "Denied redirect"
     assert fixture_server + "/article" in checked
+
+
+async def test_chrome_uses_only_the_main_document_for_retry_after() -> None:
+    host = "127.0.0.1"
+    # Force Chrome to perform the initial HTML read so HTTP cannot record the header first.
+    settings = Settings(policy=(HostPolicy(host=host, retry_on_block=False),))
+    with serve() as origin:
+        for path in ("/maintenance", "/script.js"):
+            origin.statuses[path] = 503
+            origin.headers[path] = {"Retry-After": "3600"}
+        origin.html["/maintenance"] = "<p>Under maintenance.</p>"
+        origin.javascript["/script.js"] = "console.log('fixture');"
+        origin.html["/article"] = (
+            "<h1>Fixture article</h1><p>The records are available.</p>"
+            '<script src="/script.js"></script>'
+        )
+        address = origin.url("/maintenance", host=host)
+        async with Engine(settings) as engine:
+            first = await engine.scrape(address)
+            assert first.http_status == 503 and first.tier == "browser"
+            repeat = await engine.scrape(address, ScrapeOptions(fresh=True))
+            assert repeat.block and f"Address {address} asked to wait" in repeat.block.evidence
+            assert (await engine.scrape(origin.url("/article", host=host))).ok
+            assert (
+                await engine.scrape(origin.url("/article", host=host), ScrapeOptions(fresh=True))
+            ).ok
+        assert len(origin.timestamps("/maintenance")) == 1
+        assert origin.timestamps("/script.js")
 
 
 async def test_policy_can_forbid_retry_after_block(fixture_server: str) -> None:
