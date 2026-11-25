@@ -2197,8 +2197,8 @@ seller. A shop's structured availability belongs to its offer.
 The distiller keeps the accessible price when adjacent `aria-hidden="true"` siblings draw
 the same currency and digits. Separate whole and fractional spans sometimes rely on CSS
 for the decimal point. Different amounts, currencies and two ordinary price spans survive.
-The connected reader's product copy retains the JSON-LD offers. Its body redaction removes
-`aria-hidden`, so duplicate visual amounts can still appear in connected Markdown.
+The connected reader retains `aria-hidden` on the redacted body so the same rule applies.
+Only the product parser receives the separate copy containing the offers' JSON-LD.
 
 On catalog item pages the reader matches the purchase controls for Amazon, Walmart,
 Target, AliExpress and eBay. A visible delivery or pickup message belongs to its own labelled

@@ -146,20 +146,6 @@ def test_listing_with_multiple_products_is_never_promoted(read: Reader, kind: st
     assert "**Price** USD" not in doc.markdown and "**Seller**" not in doc.markdown
 
 
-@pytest.mark.parametrize(
-    "read",
-    [
-        "public",
-        pytest.param(
-            "connected",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="Connected body redaction strips aria-hidden before distillation",
-            ),
-        ),
-    ],
-    indirect=True,
-)
 def test_price_copies_collapse_only_with_matching_hidden_siblings(read: Reader) -> None:
     body = (
         '<div><span>$348.00</span><span aria-hidden="true">$</span>'
