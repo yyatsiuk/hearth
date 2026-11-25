@@ -11,18 +11,18 @@ from itertools import chain
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
+from hearth.passage_offer_cards import rental_cards
 from hearth.passage_records import field_pairs, footnoted_fields, headed_prices, priced_list
 from hearth.passage_table_blocks import (
     IMAGE,
     LINK_TARGET,
-    NUMBER_CELL,
     SUBHEADING,
     Row,
     Table,
-    cells,
     parse_tables,
-    uniform_cells,
 )
+from hearth.passage_table_headers import NUMBER_CELL, cells, uniform_cells
+from hearth.passage_timetables import timetable
 from hearth.period_text import DATE as _PERIOD_DATE
 from hearth.period_text import DAY as _PERIOD_DAY
 from hearth.period_text import QUALIFIER as _PERIOD_QUALIFIER
@@ -56,6 +56,10 @@ _TIME = re.compile(r"\b\d{1,2}:\d{2}(?:[ap]m?)?\b", re.I)
 _QUALIFIER = re.compile(r"^[a-z]\.\s", re.I)
 _CODE_LIST = re.compile(r"^\d{3,}(?:/\d{3,})+$")
 _MAX_COHORT_ROWS = 12
+_COUNTED_COHORT = re.compile(r"\btop\s+(\d{1,2})\s+([^\W\d_]+)", re.I)
+_FOOTNOTE = re.compile(r"\s*\(\d+\)\s*$")
+_US = re.compile(r"\bu\.s\.(?!\w)|\bunited states of america\b", re.I)
+_AS_OF = re.compile(r"\s+as of\s+(?=\d|[a-z]+\s+\d)", re.I)
 _PERIOD_YEARS = re.compile(r"(?:19|20)\d{2}(?:\s+(?:19|20)\d{2})*")
 _YEAR_FIRST = re.compile(rf"(?:19|20)\d{{2}}\s+{_PERIOD_DAY.pattern}", re.I)
 
@@ -68,7 +72,7 @@ def _published_date(value: str) -> date:
 
 
 def _words(text: str) -> tuple[str, ...]:
-    plain = LINK_TARGET.sub("]", text).lower().replace("<br>", " ")
+    plain = _US.sub("united states", LINK_TARGET.sub("]", text)).lower().replace("<br>", " ")
     return tuple(_ALIASES.get(w, w) for w in _TOKEN.findall(plain) if w not in _STOP)
 
 
@@ -115,7 +119,7 @@ class Match:
 
 
 def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
-    label = IMAGE.sub("", label)
+    label = _FOOTNOTE.sub("", IMAGE.sub("", label))
     # A dotted prefix can distinguish destinations that otherwise have the same name.
     words = _words(label)
     if not words or (
@@ -138,7 +142,7 @@ def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
     ):
         # Form and date identifiers distinguish the subject from conditions that cite it.
         return 14 + len(shared) / 2, ids & q.words, True
-    short = _words(label.split("<br>", 1)[0].split(" (", 1)[0])
+    short = _words(_AS_OF.split(label.split("<br>", 1)[0].split(" (", 1)[0], maxsplit=1)[0])
     if exact or _phrase(short, q.phrase):
         matched = terms if exact else frozenset(short)
         return 8 + min(5, len(matched)), matched, True
@@ -186,6 +190,43 @@ def _latest_dated(tables: Sequence[Table], q: Question) -> Iterator[Match]:
         yield Match(11 + len(terms), terms, True, table=table, row=row)
 
 
+def _row_match(
+    row: Row, q: Question, qualifier: tuple[str, ...]
+) -> tuple[float, frozenset[str], bool]:
+    strength, terms, exact = _label_match(row.label, q)
+    qualified = (*qualifier, *_words(row.label))
+    if qualifier and exact and _phrase(qualified, q.phrase):
+        terms = frozenset(qualified)
+        strength = 9 + min(5, len(terms))
+    if "$" in row.label and NUMBER_CELL.match(row.label.split("$")[-1].strip()):
+        # A flattened label/price cell still has a label before the currency.
+        price_terms = frozenset(_words(row.label.split("$", 1)[0]))
+        if price_terms and price_terms <= q.words:
+            strength, terms, exact = 8 + len(price_terms), price_terms, True
+    if (
+        not strength
+        and row.group
+        and SUBHEADING.match(cells(row.group)[0])
+        and any(re.search(r"\d", LINK_TARGET.sub("", line)) for line in row.lines)
+    ):
+        # A mirrored heading identifies the field even in a one-word facet query.
+        terms = q.words.intersection(_words(row.label))
+        if terms:
+            strength, exact = 8 + len(terms), True
+    return strength, terms, exact
+
+
+def _counted_cohort(headers: Sequence[str], table: Table, q: Question) -> frozenset[str]:
+    count = _COUNTED_COHORT.search(q.raw)
+    if (
+        count
+        and len(table.rows) <= int(count[1])
+        and any(_words(cell) == (count[2],) for cell in headers)
+    ):
+        return frozenset({count[2]})
+    return frozenset()
+
+
 def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     column, column_score = _column(table, q)
     headings = [h.title for h in table.block.path]
@@ -200,23 +241,9 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     age = column is not None and _AGE.fullmatch(" ".join(_words(headers[column])))
     project = column if age or len(headers) > 20 else None
     labels = []
+    qualifier = _words(headers[0]) if uniform_cells(headers) else ()
     for row in table.rows:
-        strength, terms, exact = _label_match(row.label, q)
-        if "$" in row.label and NUMBER_CELL.match(row.label.split("$")[-1].strip()):
-            # A flattened label/price cell still has a label before the currency.
-            price_terms = frozenset(_words(row.label.split("$", 1)[0]))
-            if price_terms and price_terms <= q.words:
-                strength, terms, exact = 8 + len(price_terms), price_terms, True
-        if (
-            not strength
-            and row.group
-            and SUBHEADING.match(cells(row.group)[0])
-            and any(re.search(r"\d", LINK_TARGET.sub("", line)) for line in row.lines)
-        ):
-            # A mirrored heading identifies the field even in a one-word facet query.
-            terms = q.words.intersection(_words(row.label))
-            if terms:
-                strength, exact = 8 + len(terms), True
+        strength, terms, exact = _row_match(row, q, qualifier)
         if strength:
             if row.group:
                 strength += 0.7 * len(q.words.intersection(_words(row.group)))
@@ -235,6 +262,9 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
             )
     if labels:
         yield from labels
+    elif cohort := _counted_cohort(headers, table, q):
+        # The question names a column and asks for the cohort, even without a row name.
+        yield Match(10 + score, cohort, True, table=table)
     elif column is not None:
         if "latest" in q.words and all(_DATE.fullmatch(r.label) for r in table.rows):
             row = max(table.rows, key=lambda r: _published_date(r.label))
@@ -301,6 +331,17 @@ def _field_pairs_with_values(
         yield label, block, bonus
 
 
+def _headed_values(page: Sequence[Block], q: Question) -> Iterator[Match]:
+    for block in page:
+        if block.kind != "table" or not block.path or block.text.count("\n") != 1:
+            continue
+        label = _words(block.path[-1].title)
+        values = cells(block.text.split("\n", 1)[0])
+        if len(label) >= 2 and _phrase(label, q.phrase) and any(map(NUMBER_CELL.fullmatch, values)):
+            # A one-line Markdown table can be a single value with its label above it.
+            yield Match(8 + len(label), frozenset(label), True, block=block)
+
+
 def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     """Prefer a bounded, citable extract when a question identifies a structured answer."""
     q = Question.parse(query)
@@ -323,7 +364,7 @@ def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block,
         for score, terms, exact in (_label_match(label, q),)
         if score or bonus >= 9
     )
-    ranked = sorted(chain(candidates, forms), key=lambda m: -m.score)
+    ranked = sorted(chain(candidates, forms, _headed_values(page, q)), key=lambda m: -m.score)
     if not ranked:
         priced = priced_list(page, query, q.words, limit)
         return (priced,) if priced else ()
@@ -332,6 +373,7 @@ def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block,
         best.table
         and best.row is None
         and best.column is None
+        and not best.label
         and (len(best.table.rows) > _MAX_COHORT_ROWS)
     ):
         links = bool(q.words & {"book", "buy", "link", "links", "url", "urls"})
@@ -340,14 +382,18 @@ def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block,
         return ()
     # A second requested label is an independent answer. A repetition of the first
     # label in another table, or a longer row just mentioning it, is not.
-    return _fit_matches(ranked, limit)
+    return _fit_matches(ranked, limit, q)
 
 
 def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     q = Question.parse(query)
     if focused := diagram_facts(page, q.phrase, limit) or plan_cards(page, query, limit):
         return focused
-    if focused := _focus_rows(page, query, limit):
+    if focused := (
+        timetable(page, q.phrase, limit)
+        or rental_cards(page, q.phrase, q.words, limit)
+        or _focus_rows(page, query, limit)
+    ):
         return focused
     facts = []
     for raw_label, block in numeric_records(page):
@@ -366,7 +412,44 @@ def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     return ()
 
 
-def _fit_matches(ranked: Sequence[Match], limit: int) -> tuple[Block, ...]:
+def _table_scope(table: Table) -> frozenset[str]:
+    heading = table.block.path[-1].title if table.block.path else ""
+    return frozenset(_words(f"{heading} {table.caption}"))
+
+
+def _same_columns(left: Table, right: Table) -> bool:
+    return len(left.headers) == len(right.headers) and all(
+        tuple(_words(_FOOTNOTE.sub("", cell)) for cell in cells(a))
+        == tuple(_words(_FOOTNOTE.sub("", cell)) for cell in cells(b))
+        for a, b in zip(left.headers, right.headers, strict=True)
+    )
+
+
+def _distinct_row(match: Match, selected: Sequence[Match], requested: frozenset[str]) -> bool:
+    if not match.row or not match.table:
+        return False
+    peers = [prior for prior in selected if prior.row is not None and prior.label == match.label]
+    scope = _table_scope(match.table)
+    if not peers or not scope:
+        return False
+    for prior in peers:
+        if prior.table is None or not _same_columns(prior.table, match.table):
+            return False
+        before = _table_scope(prior.table)
+        if not before or scope == before:
+            return False
+        # The same total can appear in several breakdowns. Repeat it only when
+        # each scope is explicitly requested.
+        if prior.row == match.row and not (
+            (scope - before) & requested and (before - scope) & requested
+        ):
+            return False
+    return True
+
+
+def _fit_matches(
+    ranked: Sequence[Match], limit: int, question: Question | None = None
+) -> tuple[Block, ...]:
     def render(matches: Sequence[Match], *, neighbors: bool = False) -> tuple[Block, ...]:
         return tuple(
             sorted(
@@ -383,15 +466,13 @@ def _fit_matches(ranked: Sequence[Match], limit: int) -> tuple[Block, ...]:
             return _fit_cohort(best.table, limit)
         return ()
     covered = set(best.label)
+    requested = question.words if question else frozenset()
     for match in ranked[1:]:
+        if not best.label or not match.exact or not match.label or match.score < best.score * 0.70:
+            continue
         if (
-            not best.label
-            or not match.exact
-            or not match.label
-            or not (match.label - covered)
-            or (match.label & covered and (match.table is None or match.table != best.table))
-            or match.score < best.score * 0.70
-        ):
+            not (match.label - covered) or (match.label & covered and match.table != best.table)
+        ) and (not _distinct_row(match, selected, requested)):
             continue
         trial = render([*selected, match])
         if len(assemble(trial)[0]) <= limit:

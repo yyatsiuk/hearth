@@ -3,9 +3,10 @@
 import hashlib
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
+from hearth.passage_table_headers import cells, is_table_qualifier, table_caption, table_header_end
 from hearth.sections import fence_after_line, heading
 
 type Kind = Literal["prose", "code", "table"]
@@ -24,6 +25,7 @@ class Heading:
     word_start: int
     words: int
     table: bool = False
+    caption: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +40,7 @@ class Block:
     source: str = ""  # Unsplit paragraph, shared by all its pieces.
     source_word: int = 0
     omitted_records: int = 0
+    source_end_word: int | None = None
 
 
 def is_list_item(text: str) -> bool:
@@ -201,30 +204,51 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
     return tuple(result)
 
 
-def split_oversized_tables(page: tuple[Block, ...], limit: int) -> Iterator[Block]:
-    for block in page:
+def with_table_caption(page: Sequence[Block], i: int) -> Block:
+    block = page[i]
+    if block.kind != "table":
+        return block
+    captions = tuple(part for part in table_caption(page, i) if is_table_qualifier(part.text))
+    if not captions:
+        return block
+    context = tuple(
+        Heading(-1 - part.start, 7, part.text, part.text, part.word_start, part.words, caption=True)
+        for part in captions
+    )
+    return replace(block, path=(*block.path, *context))
+
+
+def table_passages(page: tuple[Block, ...], limit: int) -> Iterator[tuple[Block, ...]]:
+    for i in range(len(page)):
+        block = with_table_caption(page, i)
         if (
             block.kind == "table"
+            and not (block.path and block.path[-1].table)
             and len(block.text) + len(prefix(None, block)) > limit
             and block.text.count("\n") >= 2
         ):
-            yield from table_rows(block)
+            yield tuple(table_rows(block))
         else:
-            yield block
+            yield (block,)
 
 
 def table_rows(block: Block) -> Iterator[Block]:
     """Give an oversized table a citable unit per row, carrying its column headings."""
     lines = block.text.splitlines(keepends=True)
-    header = "".join(lines[:2])
-    # Shared column identity without copying a potentially long header into every row key.
-    key = hashlib.blake2s(header.encode("utf-8", "surrogatepass"), digest_size=16).hexdigest()
+    end = table_header_end(tuple(map(cells, lines[:10])))
+    header = "".join(lines[:end])
+    # Repeated values in different units or periods are separate observations.
+    # Hash column context without copying it into every row's history key.
+    context = "\n".join(h.line for h in block.path if h.caption)
+    key = hashlib.blake2s(
+        (context + "\n" + header).encode("utf-8", "surrogatepass"), digest_size=16
+    ).hexdigest()
     words = len(header.split())
     heading = Heading(
         -1 - block.start, 7, lines[0].strip(), header.rstrip(), block.word_start, words, table=True
     )
     start, word_start = block.start + len(header), block.word_start + words
-    for line in lines[2:]:
+    for line in lines[end:]:
         row = line.rstrip("\r\n")
         words = len(row.split())
         yield Block(
@@ -241,15 +265,26 @@ def table_rows(block: Block) -> Iterator[Block]:
         word_start += words
 
 
+def _new_headings(previous: Block | None, block: Block) -> list[Heading]:
+    return [
+        h
+        for h in block.path
+        if previous is None
+        or (h not in previous.path and not (h.caption and h.word_start == previous.word_start))
+    ]
+
+
 def prefix(previous: Block | None, block: Block) -> str:
     """The exact display cost of the gap and any new headings before this block."""
-    start = previous.word_start + previous.words if previous else 0
+    start = 0
+    if previous:
+        start = previous.source_end_word or (previous.word_start + previous.words)
     if previous and block.path == previous.path and block.word_start == start:
         return block.joiner
-    headings = [h for h in block.path if previous is None or h not in previous.path]
+    headings = _new_headings(previous, block)
     gap = block.word_start - start - sum(h.words for h in headings if h.word_start >= start)
     pieces = [""] if previous else []
-    if previous and gap:
+    if previous and gap > 0:
         pieces.append(f"[… {gap:,} words skipped …]")
     pieces.extend(h.line for h in headings)
     if block.kind == "table" and block.path and block.path[-1].table:
@@ -268,8 +303,6 @@ def assemble(visible: Sequence[Block]) -> tuple[str, int]:
     previous = None
     for block in visible:
         parts.extend((prefix(previous, block), block.text))
-        words += block.words + sum(
-            len(h.line.split()) for h in block.path if not previous or h not in previous.path
-        )
+        words += block.words + sum(len(h.line.split()) for h in _new_headings(previous, block))
         previous = block
     return "".join(parts), words
