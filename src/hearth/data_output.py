@@ -22,6 +22,7 @@ from hearth.data_tree import (
     project,
     resolve_path,
 )
+from hearth.json_preview import few_records, sample_rows
 from hearth.search.features import tokens
 
 _GLOB = re.compile(r"[\w.-]*\*[\w.*?/-]+|[\w.-]+\*")
@@ -52,6 +53,8 @@ _IDENTITY = {"id", "name", "title", "label", "key"}
 _MAX_ROWS = 20
 _MAX_FIELD_CHARS = 900
 _PREVIEW_CHARS = 2400
+# Short JSON responses often contain only a handful of complete records.
+_SMALL_JSON_CHARS = 8 * 1024
 
 
 def _singular(word: str) -> str:
@@ -404,7 +407,7 @@ def _row_text(
     return "\n".join(lines)
 
 
-def _shape(value: Data, path: Path, limit: int) -> Iterator[str]:
+def _shape(value: Data, path: Path, limit: int, *, show_values: bool) -> Iterator[str]:
     name = address(path)
     if isinstance(value, list):
         preview = compact(value[0]) if value else ""
@@ -426,7 +429,7 @@ def _shape(value: Data, path: Path, limit: int) -> Iterator[str]:
         if shown:
             yield line + (" (sample fields)" if partial else "")
         if (not shown or partial) and value and isinstance(value[0], dict):
-            yield from _shape(value[0], (*path, 0), limit)
+            yield from _shape(value[0], (*path, 0), limit, show_values=show_values)
     elif isinstance(value, dict):
         keys = ", ".join(compact(key) for key in list(value)[:20])
         omitted = len(value) - 20
@@ -436,16 +439,16 @@ def _shape(value: Data, path: Path, limit: int) -> Iterator[str]:
             yield f"{name}: keys {keys}"
         if len(path) < 3:
             for key, child in value.items():
-                if isinstance(child, (dict, list)):
-                    yield from _shape(child, (*path, key), limit)
+                if show_values or isinstance(child, (dict, list)):
+                    yield from _shape(child, (*path, key), limit, show_values=show_values)
     elif len(line := f"{name} {compact(value)}") <= limit:
         yield line
 
 
-def _preview(value: Data, limit: int, path: Path = ()) -> str:
+def _preview(value: Data, limit: int, *, show_values: bool = False) -> str:
     limit = min(limit, _PREVIEW_CHARS)
     lines = []
-    for line in _shape(value, path, limit):
+    for line in _shape(value, (), limit, show_values=show_values):
         if len(line) <= limit:
             lines.append(line)
             limit -= len(line) + 1
@@ -521,16 +524,22 @@ def render_data(
     limit: int,
     fetched_at: datetime,
 ) -> tuple[str, str] | None:
-    if query is None and len(text) <= limit and len(text) <= _PREVIEW_CHARS:
+    if query is None and len(text) <= min(limit, _PREVIEW_CHARS):
         return None
     if (parsed := parse(text, kind)) is None:
         return None
     (value,) = parsed
     try:
+        if query:
+            return _matching(value, query, limit, fetched_at)
+        small = kind == "json" and len(text) <= _SMALL_JSON_CHARS and few_records(value, _MAX_ROWS)
+        if small and len(text) <= limit:
+            return None
+        sample = sample_rows(value, min(limit, _PREVIEW_CHARS)) if small else ""
         return (
-            _matching(value, query, limit, fetched_at)
-            if query
-            else ("Data shape:", _preview(value, limit))
+            ("Data sample:", sample)
+            if sample
+            else ("Data shape:", _preview(value, limit, show_values=small))
         )
     except (ValueError, RecursionError):
         return None

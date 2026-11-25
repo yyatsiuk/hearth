@@ -6,21 +6,18 @@ from dataclasses import dataclass, replace
 
 from hearth.passage_blocks import Block, Heading
 from hearth.passage_forms import filing_header, form_headings, is_fee_row, is_pdf_page
+from hearth.passage_table_headers import (
+    cells,
+    table_caption,
+    table_header_end,
+    uniform_cells,
+)
 
-_PIPE = re.compile(r"(?<!\\)\|")
 LINK_TARGET = re.compile(r"\]\(https?://[^\s)]+\)")
 IMAGE = re.compile(r"\[\[Image: [^\]]*\]\](?:\([^)]*\))?")
-NUMBER_CELL = re.compile(r"^(?:[$+\u2212-]|\\-)?\s*[\d.,]+(?:\s*[%$])?$")
 _GFM_SEPARATOR = re.compile(r":?-+:?")
 SUBHEADING = re.compile(r"^#{1,6}\s+")
 _YEAR = re.compile(r"(?:19|20)\d{2}")
-_BOLD_CELL = re.compile(r"\*\*[^*]+\*\*")
-_MAX_HEADER_LINES = 4
-
-
-def cells(row: str) -> tuple[str, ...]:
-    text = row.strip().removeprefix("|").removesuffix("|")
-    return tuple(c.strip() for c in _PIPE.split(text))
 
 
 def _line(row: Sequence[str]) -> str:
@@ -45,6 +42,7 @@ class Table:
     column_note: str
     pdf_page: str
     date_owner: Heading | None = None
+    caption_start: Block | None = None
 
     def render(self, rows: Sequence[Row], column: int | None, *, compact: bool = False) -> Block:
         body = []
@@ -72,7 +70,11 @@ class Table:
             block,
             text=text,
             source=text,
+            start=self.caption_start.start if self.caption_start else block.start,
+            word_start=self.caption_start.word_start if self.caption_start else block.word_start,
             words=len(text.split()),
+            # Omitted rows are counted separately from words between source tables.
+            source_end_word=block.word_start + block.words,
             omitted_records=len(self.rows) - len(rows),
         )
 
@@ -80,31 +82,6 @@ class Table:
 def _project(line: str, label: int, column: int) -> str:
     row = cells(line)
     return _line([row[i] if i < len(row) else "" for i in sorted({label, column})])
-
-
-def _header_end(rows: Sequence[tuple[str, ...]]) -> int:
-    top = rows[0]
-    count = 2
-    for cells in rows[2 : 2 + _MAX_HEADER_LINES]:
-        if len(cells) != len(top) or not any(cells):
-            break
-        if uniform_cells(top) and not cells[0] and cells[1]:
-            break
-        # Government spreadsheets and financial statements commonly place dates
-        # under a group of column names after the GFM separator.
-        if cells[0] and not (
-            cells[0] == top[0]
-            or (
-                count == 2
-                and all(_BOLD_CELL.fullmatch(c) for c in cells if c)
-                and not any(NUMBER_CELL.fullmatch(c.strip("*")) for c in cells)
-            )
-            or (sum(map(bool, top)) == 1 and not any(NUMBER_CELL.match(cell) for cell in cells[1:]))
-        ):
-            break
-        count += 1
-        top = cells
-    return count
 
 
 def _data_rows(
@@ -159,31 +136,8 @@ def _data_rows(
     return tuple(row for row in rows if row.lines)
 
 
-def uniform_cells(cells: tuple[str, ...]) -> bool:
-    return len(cells) > 1 and bool(cells[0]) and all(c == cells[0] for c in cells)
-
-
 def _group_label(cells: tuple[str, ...]) -> bool:
     return bool(cells[0] and cells[0][0].isalpha() and not any(cells[1:]))
-
-
-def _caption(page: Sequence[Block], i: int) -> str:
-    lines = []
-    block = page[i]
-    for previous in reversed(page[max(0, i - 2) : i]):
-        text = previous.text
-        if (
-            previous.path != block.path
-            or previous.kind != "prose"
-            or not text
-            or len(text) > 130
-            or "\n" in text
-            or text.startswith(("<!--", "[", "-", "!", "$"))
-            or text.endswith((".", "?", "!"))
-        ):
-            break
-        lines.append(text)
-    return "\n\n".join(reversed(lines))
 
 
 def _missing_note(block: Block) -> str:
@@ -216,7 +170,7 @@ def parse_tables(page: Sequence[Block]) -> Iterator[Table]:
         parsed = tuple(map(cells, lines))
         if not all(_GFM_SEPARATOR.fullmatch(c) for c in parsed[1]):
             continue
-        end = _header_end(parsed)
+        end = table_header_end(parsed)
         headers = tuple(lines[:end])
         body, values = lines[end:], parsed[end:]
         if len(parsed[0]) == len(pdf_labels) and is_fee_row(parsed[0][0], parsed[0][-1]):
@@ -239,9 +193,10 @@ def parse_tables(page: Sequence[Block]) -> Iterator[Table]:
                 and "must be read with" in prior.text.lower()
                 else ""
             )
+            caption = table_caption(page, i)
             yield Table(
                 block,
-                _caption(page, i),
+                "\n\n".join(part.text for part in caption),
                 headers,
                 rows,
                 label,
@@ -251,4 +206,5 @@ def parse_tables(page: Sequence[Block]) -> Iterator[Table]:
                 prior_headings.get(block.path[:-1])
                 if block.path and _YEAR.fullmatch(block.path[-1].title)
                 else None,
+                caption[0] if caption else None,
             )

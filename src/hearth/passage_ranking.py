@@ -8,9 +8,9 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache
 from heapq import heapify, heappop, heappush
-from itertools import pairwise
+from itertools import chain, pairwise
 
-from hearth.passage_blocks import Block, assemble, prefix, split_oversized_tables
+from hearth.passage_blocks import Block, assemble, prefix, table_passages
 from hearth.passage_units import Unit, passages, units
 from hearth.search.features import quoted_phrases, tokens
 
@@ -135,16 +135,69 @@ def answering_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Blo
         return frozenset(w for term in match(row.text).terms for w in re.findall(r"[^\W_]+", term))
 
     result: list[Block] = []
-    for block in page:
-        rows = tuple(split_oversized_tables((block,), limit))
+    for rows in table_passages(page, limit):
         if len(rows) > 1:
             named = {words(row) for row in rows}
             # A word shared by every row (a column label, ".com") makes each row a match.
             # A row naming fewer of the question's words than another row adds nothing.
             best = {found for found in named if not any(found < other for other in named)}
-            rows = tuple(row for row in rows if words(row) in best)
-        result.extend(rows)
+            result.extend(row for row in rows if words(row) in best)
+        else:
+            result.extend(rows)
     return tuple(result)
+
+
+_QUANTITY = re.compile(r"[$€£¥]\s*\d|\d\s*%")
+_SUMMARY_WINDOW = 1800
+
+
+def supporting_facts(
+    page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
+) -> tuple[Block, ...]:
+    """Keep distinct quantified claims in the lead of a selected summary table."""
+    table = focused[0]
+    if table.kind != "table":
+        return focused
+    match = _matcher(query)
+    # A single row already identifies one answer. A nearby value for a different
+    # column or scope (such as a headline about another cohort) can muddy it.
+    fields = sum(
+        bool(_QUANTITY.search(line) and match(line).terms)
+        for line in table.text.splitlines()
+        if line.startswith("|")
+    )
+    if fields < 2:
+        return focused
+    missing = match(query).terms - match(assemble(focused)[0]).terms
+    if not missing:
+        return focused
+    candidates = []
+    query_words = _pointer_words(query)
+    for block in page:
+        if block.start >= table.start:
+            break
+        if (
+            table.start - block.start <= _SUMMARY_WINDOW
+            and block.kind == "prose"
+            and block.path == table.path
+            and _QUANTITY.search(_plain(block.text))
+            and not _table_pointer_only(block, query_words)
+        ):
+            terms = match(block.text).terms
+            additions = {term for term in terms & missing if not term.isdecimal()}
+            if len(terms) >= 2 and additions:
+                candidates.append((block, additions, len(terms)))
+    visible = focused
+    for block, additions, _ in sorted(
+        candidates, key=lambda item: (-len(item[1]), -item[2], item[0].start)
+    ):
+        if not missing & additions:
+            continue
+        trial = tuple(sorted((*visible, block), key=lambda b: b.start))
+        if len(assemble(trial)[0]) <= limit:
+            visible = trial
+            missing -= additions
+    return visible
 
 
 def competing_passages(
@@ -160,7 +213,7 @@ def competing_passages(
     if not missing:
         return ()
     # A long table can contain a stronger individual row even when it cannot fit whole.
-    ranked_page = tuple(split_oversized_tables(page, limit))
+    ranked_page = chain.from_iterable(table_passages(page, limit))
     query_words = _pointer_words(query)
     elsewhere: set[str] = set()
     for block in ranked_page:
@@ -175,7 +228,7 @@ def competing_passages(
         # Prefer a passage with broader coverage, or several passages when the
         # terms the row leaves unanswered outnumber the terms it does answer.
         if len(terms & asked) > len(covered) or len(elsewhere) > len(covered):
-            return ranked_page
+            return page
     return ()
 
 

@@ -16,6 +16,7 @@ _SAFE_ATTRS = frozenset(
         "id",
         "class",
         "role",
+        "aria-hidden",
         "href",
         "src",
         "alt",

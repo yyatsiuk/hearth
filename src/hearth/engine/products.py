@@ -3,12 +3,12 @@
 import html
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from hearth.connected_browser.catalog import public_product, public_shop
 from hearth.engine.content import plain
-from hearth.engine.product_data import Item, ProductData, elements, objects, product_data, scalar
-from hearth.engine.product_price import different, money, visible_price
+from hearth.engine.product_data import Item, ProductData, objects, product_data, scalar
+from hearth.engine.product_price import Price, declared_money, different, money, visible_price
 from hearth.engine.recovery import wayback
 from hearth.engine.shop_fulfillment import fulfillment_fields
 from hearth.engine.snapshot import PageSnapshot, text_content
@@ -40,6 +40,10 @@ class Offer:
     seller: str
     availability: str
     variant: str
+    condition: str = ""
+    other_sellers: str = ""
+    other_offers: str = ""
+    sku: str = ""
 
     def fields(self) -> list[tuple[str, str]]:
         return [
@@ -49,6 +53,10 @@ class Offer:
                 ("Availability", self.availability),
                 ("Seller", self.seller),
                 ("Variant", self.variant),
+                ("SKU", self.sku),
+                ("Condition", self.condition),
+                ("Other sellers", self.other_sellers),
+                ("Other offers", self.other_offers),
             )
             if v
         ]
@@ -83,9 +91,35 @@ def _offer_items(item: Item, data: ProductData) -> Iterator[tuple[Item, str]]:
                 yield data.resolve(child), variant_name
 
 
+def _same_item(offered: object, item: Item, data: ProductData) -> bool:
+    if not offered:
+        return True
+    linked = data.resolve(offered)
+    identity = ("@id", "sku", "url")
+    compared = [
+        (scalar(linked[k]), scalar(item[k])) for k in identity if linked.get(k) and item.get(k)
+    ]
+    return bool(compared) and all(a and a == b for a, b in compared)
+
+
 def _offers(item: Item, data: ProductData) -> tuple[Offer, ...]:
     result: dict[Offer, None] = {}
-    for offer, variant_name in _offer_items(item, data):
+    # Group only offers made directly on one Product; aggregates and variants carry
+    # their own boundaries, even when their amounts happen to coincide.
+    direct = "Product" in schema_types(item.get("@type")) and bool(item.get("offers"))
+    for offer, variant in _offer_items(item, data):
+        variant_name = variant
+        if "AggregateOffer" in schema_types(offer.get("@type")):
+            direct = False
+        if not _same_item(offer.get("itemOffered"), item, data):
+            direct = False
+            subject = data.resolve(offer.get("itemOffered"))
+            variant_name = variant_name or scalar(
+                subject.get("name")
+                or subject.get("sku")
+                or subject.get("@id")
+                or subject.get("url")
+            )
         price = _price(offer)
         if not price:
             specs = [data.resolve(s) for s in objects(offer.get("priceSpecification"))]
@@ -98,15 +132,106 @@ def _offers(item: Item, data: ProductData) -> tuple[Offer, ...]:
             price = prices.pop() if len(prices) == 1 else ""
         raw = scalar(offer.get("availability"))
         availability = raw.rsplit("/", 1)[-1] if "schema.org/" in raw else raw
+        condition = scalar(offer.get("itemCondition")).rsplit("/", 1)[-1].removeprefix("schema:")
         record = Offer(
             price,
             _name(offer.get("seller"), data),
-            availability,
-            variant_name or scalar(offer.get("sku")),
+            _stock_label(availability),
+            variant_name,
+            condition,
+            sku=scalar(offer.get("sku")),
         )
         if record.fields():
             result[record] = None
-    return tuple(result)
+    records = tuple(result)
+    return _seller_offers(records, scalar(item.get("sku")), data.site_names) if direct else records
+
+
+def _stock_label(value: str) -> str:
+    # Keep the source token alongside the readable status for exact evidence lookups.
+    token = value.removeprefix("schema:")
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", token).replace("_", " ")
+    return f"{words.capitalize()} ({token})" if words != token else value
+
+
+def _ranges(others: list[tuple[Offer, Price]], condition: str) -> str:
+    groups: dict[tuple[str, str], list[Price]] = {}
+    for offer, price in others:
+        groups.setdefault((price.currency, offer.condition), []).append(price)
+    bounds = []
+    for (currency, kind), prices in groups.items():
+        low = min(prices, key=lambda p: p.number).number
+        high = max(prices, key=lambda p: p.number).number
+        amount = str(low) if low == high else f"{low}\u2013{high}"
+        text = " ".join(filter(None, (currency, amount)))
+        bounds.append(
+            f"{text} ({kind.removesuffix('Condition')})" if kind and kind != condition else text
+        )
+    return ", ".join(bounds)
+
+
+def _seller_offers(
+    records: tuple[Offer, ...], sku: str, site_names: frozenset[str]
+) -> tuple[Offer, ...]:
+    priced = [(offer, price) for offer in records if (price := declared_money(offer.price))]
+    if len(records) < 2 or not priced:
+        return records
+    seller_skus: dict[str, set[str]] = {}
+    for offer in records:
+        if offer.sku and offer.seller:
+            seller_skus.setdefault(offer.seller.casefold(), set()).add(offer.sku)
+    # One merchant's different SKUs can be different sizes or models.
+    if any(len(skus) > 1 for skus in seller_skus.values()):
+        return records
+    matches = [o for o in records if sku and o.sku == sku]
+    if len(matches) != 1:
+        matches = [o for o in (matches or records) if o.seller.casefold() in site_names]
+    primary = matches[0] if len(matches) == 1 else None
+    if len(priced) != len(records):
+        # Keep partial declarations, with the attributable price ahead of the output cap.
+        if primary and primary.price:
+            records = (primary, *(o for o in records if o != primary))
+        return records
+    agreement = len({(p.currency, p.number, o.condition) for o, p in priced}) == 1
+    if agreement:
+        return (primary or _shared_offer(records),)
+    if primary:
+        sellers: list[tuple[Offer, Price]] = []
+        other_offers: list[tuple[Offer, Price]] = []
+        for offer, price in priced:
+            if offer != primary:
+                group = (
+                    sellers
+                    if offer.seller and offer.seller.casefold() != primary.seller.casefold()
+                    else other_offers
+                )
+                group.append((offer, price))
+        return (
+            replace(
+                primary,
+                other_sellers=_ranges(sellers, primary.condition),
+                other_offers=_ranges(other_offers, primary.condition),
+            ),
+        )
+    return records
+
+
+def _shared_offer(records: tuple[Offer, ...]) -> Offer:
+    # No seller owns the shared price. Keep differing stock tied to the seller who stated it.
+    stocks = {o.availability for o in records}
+    names = ", ".join(dict.fromkeys(o.seller for o in records[:_MAX_OFFERS] if o.seller))
+    stock = (
+        records[0].availability
+        if len(stocks) == 1
+        else ", ".join(
+            f"{o.seller}: {o.availability}" if o.seller else o.availability
+            for o in records[:_MAX_OFFERS]
+            if o.availability
+        )
+    )
+    if len(records) > _MAX_OFFERS:
+        names += f" ({len(records) - _MAX_OFFERS} additional offers omitted)"
+    return replace(records[0], seller=names, availability=stock, sku="")
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,16 +273,21 @@ def _combine(first: tuple[Offer, ...], other: tuple[Offer, ...]) -> tuple[Offer,
         pairs = (
             (old.seller, new.seller),
             (old.variant, new.variant),
+            (old.condition, new.condition),
+            (old.sku, new.sku),
             (price, new.price),
             (old.availability, new.availability),
         )
         if all(not a or not b or a == b for a, b in pairs):
             return (
-                Offer(
-                    price,
-                    old.seller or new.seller,
-                    old.availability or new.availability,
-                    old.variant or new.variant,
+                replace(
+                    old,
+                    price=price,
+                    seller=old.seller or new.seller,
+                    availability=old.availability or new.availability,
+                    variant=old.variant or new.variant,
+                    condition=old.condition or new.condition,
+                    sku=old.sku or new.sku,
                 ),
             )
     return first if any(o.price for o in first) or not any(o.price for o in other) else other
@@ -197,17 +327,9 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
     url = capture.original if capture else snapshot.final_url
     layout = public_shop(url)
     catalog_product = layout is not None and public_product(url, layout)
-    data = product_data(snapshot)
+    data = product_data(snapshot, known_product=known_product or catalog_product)
     if data is None:
-        if not (known_product or catalog_product):
-            return None
-        heading = next((n for n in elements(snapshot.root) if n.tag == "h1" and n.rect), None)
-        name = text_content(heading) if heading else snapshot.title
-        data = ProductData(
-            (("page heading" if heading else "page title", {"name": name}),),
-            {},
-            (heading,) if heading else (),
-        )
+        return None
     as_of = f" (as of {capture.captured.date().isoformat()})" if capture else ""
     fields, offers, sources = _facts(data)
     if catalog_product and layout and (shown := fulfillment_fields(snapshot.root, layout)):
@@ -236,15 +358,21 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
         warnings = ("product_price_mismatch",)
     elif not prices:
         warnings = ("product_price_missing",)
-        if known_product:
+        if known_product or catalog_product or data.unused_reason:
             lines.append("- **Price** No identifiable price on this page.")
+    if data.unused_reason:
+        warnings += (f"product_data_unused:{data.unused_reason}",)
+    if any(source == "JSON-LD" for source, _ in data.sources) and "JSON-LD" not in sources:
+        warnings += ("product_data_unused:no_facts",)
     for offer in offers[:_MAX_OFFERS]:
         parts = []
         for key, value in offer.fields():
             label = (
                 "Declared price" if key == "Price" and "product_price_mismatch" in warnings else key
             )
-            date = as_of if key in {"Price", "Availability"} else ""
+            date = (
+                as_of if key in {"Price", "Availability", "Other sellers", "Other offers"} else ""
+            )
             parts.append(f"**{label}** {literal(value)}{date}")
         if len(offers) == 1:
             lines.extend(f"- {part}" for part in parts)

@@ -20,6 +20,7 @@ from hearth.engine.drawn_tables import (
     tooltip_label,
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
+from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.selected_state import with_selected_state
 from hearth.engine.side_lists import prune_side_lists
@@ -351,7 +352,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
             children.append(kept)
     if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
         return None, removed + 1
-    result = _with_children(node, tuple(children))
+    unique = without_duplicate_prices(children)
+    removed += len(children) - len(unique)
+    result = _with_children(node, tuple(unique))
     if is_table(result):
         return (None, removed + 1) if empty_table(result) else (normalize_grid(result), removed)
     return result, removed

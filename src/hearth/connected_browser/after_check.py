@@ -235,6 +235,13 @@ _REFUSED = {
             "ceiling (automatic_reads_per_hour)."
         ),
     ),
+    quota.TOTAL_CEILING: SignedIn(
+        warning=quota.TOTAL_CEILING,
+        step=(
+            "Automatic reads through the user's Chrome reached their shared hourly ceiling; "
+            "retry after that hour has passed."
+        ),
+    ),
     quota.UNAVAILABLE: SignedIn(warning=quota.UNAVAILABLE),
 }
 
@@ -253,4 +260,8 @@ def _outcome(candidate: Document) -> SignedIn:
         return _MET_CHECK if candidate.block.kind in PASSABLE_KINDS else _MET_REFUSAL
     if candidate.status == "login_wall":
         return _MET_LOGIN
+    if candidate.status == "not_found" and not candidate.error:
+        # A restaurant page answered the public reader 403 and the owner's Chrome 404
+        # (2026-11-24): the page is gone, which is the answer, not "unavailable".
+        return SignedIn(document=candidate)
     return _REFUSED.get(candidate.error or "", SignedIn(warning=UNAVAILABLE))

@@ -513,7 +513,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
    and peer admission as other direct reads. Host pacing uses the caller's deadline,
    and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
-   take the ordinary reader. A rate limit is terminal for the original site. A
+   take the ordinary reader. A JSON 404 with a short body (up to 8 KiB) can itself answer
+   the request. Its status stays `not_found` and the reply shows the service's own
+   message, limited to 300 characters. A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -784,9 +786,14 @@ were over the static reader's 512 KiB, up to 2 MiB. Time: `timeout_s` (default 5
 the time left. The response must be HTTP 200 HTML with a body, no rate-limit header, no
 `cf-mitigated: challenge`, no `Refresh` header or `<meta http-equiv=refresh>`, no
 attachment, and a final URL on the requested host; the extraction must be `ok` (block
-detection runs on it) with at least 50 words. Then it is the reply. Anything else (refusal,
-timeout, odd response, thin extraction) goes to the browser as if HTTP had never been
-tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
+detection runs on it) with at least 50 words. An extracted price, rate or table cell that
+still shows `NaN`, `undefined` or an unfilled template goes to Chrome in the same read.
+A prose mention or code example can stay. This check also applies to a timeout rescue,
+an evidence stand-in and previously cached plain readings. Evidence races the plain
+response against its glance render, so a rate surrounded by enough prose could previously
+pass and answer before Chrome filled it in. A single read of an untrusted host ordinarily
+waits for Chrome. A refusal, timeout, odd response, thin extraction or unfilled value
+goes to the browser as if HTTP had never been tried: plain HTTP is only a shortcut and never ends a read the browser could have done.
 When that browser reading is `ok` and comparable, the host loses its trust (the browser
 read what HTTP could not); a page the browser cannot read either says nothing about the
 host and leaves the record alone.
@@ -2172,19 +2179,41 @@ A readable product page starts with the facts the shop supplies, a short source 
 then its ordinary Markdown. The HTML readers use the same extraction. A schema.org
 `Product` or `ProductGroup` must describe the page's main item. Evidence includes a
 `WebPage.mainEntity` reference, the item's URL or a name matching the page heading or
-title. The reader also recognises scoped product microdata and product Open Graph tags.
-Article, review and collection declarations take precedence. A recommended item, an
-embedded review box or a price tag alone does not establish a product page.
+title. On the same host, two product URLs can spell the slug differently and still end
+in the same item identifier. A product's SKU can also match a whole identifier in the page
+path, an item query parameter or the page's labelled SKU. A same-site canonical link or a
+recognized catalog route can identify another URL for the same item. Conflicting item
+selectors and distinct catalog IDs rule out an alias.
+The reader also recognises scoped product microdata and product Open Graph tags.
+Article, search and collection pages keep their ordinary reading. A customer review
+can accompany an independently identified product. An embedded review box, a matching
+card heading among several products or a price tag alone cannot establish that identity.
+A list of product videos can accompany the item even in a capture with no product
+declaration. A known product route then keeps its heading
+and reports `product_price_missing` when there is no attributable price. If the reader
+finds a Product declaration but uses the heading or another source instead, its warnings
+include a fixed reason such as `product_data_unused:url_mismatch`.
 
 The reading includes name, price with any declared currency, availability, seller, brand,
 rating, written reviews, ratings count and description when supplied. A declared offer
-range keeps its bounds. Separate seller or variant offers keep their own prices and
-labels, including offers nested under an aggregate with no price of its own. The reading
-shows up to five offers with an omission count. A displayed current price can supply a missing
-offer price. If it conflicts with a single comparable declared price, the reading shows
-both and warns `product_price_mismatch`. A declared product with no attributable price
+range keeps its bounds. When sellers of the same product agree on amount, currency and
+condition, the facts give the shared price once. The offer with the product's SKU takes
+precedence, followed by a seller whose name matches the site's name or hostname label.
+If prices differ, this offer supplies the price, seller and stock. Other sellers' bounds
+are computed within each currency and condition. Availability enums appear in plain words
+with the shop's original token in parentheses. Unattributed conflicting offers, distinct
+variants and offers nested under an aggregate keep their individual labels. The reading
+shows up to five individual offers with an omission count. A displayed current price can
+supply a missing offer price. If it conflicts with a single comparable declared price,
+the reading shows both and warns `product_price_mismatch`. A declared product with no attributable price
 warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
 seller. A shop's structured availability belongs to its offer.
+
+The distiller keeps the accessible price when adjacent `aria-hidden="true"` siblings draw
+the same currency and digits. Separate whole and fractional spans sometimes rely on CSS
+for the decimal point. Different amounts, currencies and two ordinary price spans survive.
+The connected reader retains `aria-hidden` on the redacted body so the same rule applies.
+Only the product parser receives the separate copy containing the offers' JSON-LD.
 
 On catalog item pages the reader matches the purchase controls for Amazon, Walmart,
 Target, AliExpress and eBay. A visible delivery or pickup message belongs to its own labelled
@@ -2206,7 +2235,13 @@ When a navigation from a non-home path lands at the same site's bare root, home 
 index page, Hearth ignores known tracking parameters. If the destination has no
 functional query or fragment, Hearth returns `not_found` with
 `home_redirect` evidence. A named shop item that merely changes its product slug remains
-readable. Stronger evidence of a visitor check or login still determines its own status.
+readable. When a product or article detail path lands on a same-site catalogue or article
+index and the page title names that listing, the listing is returned with one warning
+that the requested detail page was not returned. The reader compares the requested and
+observed final URLs. A canonical slug change, a generic title alone, or a destination
+query or fragment that could identify an item is insufficient. The landing page cannot
+establish whether the item is available elsewhere. Stronger evidence of a visitor check
+or login still determines its own status.
 
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
@@ -2343,6 +2378,20 @@ and Markdown are identical to main's on all 129 cases.
 ### Block detection
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
+
+After specific wall and missing-page checks, a final 4xx or 5xx with a short notice is
+an `error` carrying the status and, when available, the short visible message. An
+otherwise unmarked 403 retains its `blocked` classification. A substantial 5xx article
+can still be read with a status warning. When main text is measured, both the page and
+the extraction need at least 350 words for that exception. HTTP probes can still defer
+400, 405 and 415 to Chrome for negotiation.
+
+A successful HTTP status can also carry a request validation notice. For a rendered
+reading under 60 words, the complete extracted text (up to 400 characters) must open
+with “Invalid” and a field name, give the received value, and state what that same
+field must be. The resulting `error_page` quotes the original message. An article
+mentioning an invalid value, a list of help links or a search with no matches supplies
+insufficient evidence for that verdict.
 
 A short browser-verification notice is a passable `waf_generic` block with an empty
 body. A check title can accompany the verification and redirect instructions, as on
@@ -2907,8 +2956,16 @@ Sizes are characters / 4. Video transcripts outline by chapter.
 table row. It compares the query to the row label, column labels and local section or
 caption. A form number or other row identifier takes precedence over incidental mentions
 in the other cells. A selected row carries the original headers, including subordinate
-header lines, and adjacent continuation rows with empty labels. If the question names an
-unambiguous age or duration column, the reader can keep that column with its row labels.
+column and period lines, nearby table units, and adjacent continuation rows with empty
+labels. Matching removes a trailing numbered note from the row label and recognizes
+common written variants such as U.S. and United States. When two tables have matching
+columns and different headings or captions, distinct values for the same named row can
+both fit. Equal values can appear twice when the query explicitly names both scopes.
+A query that names a column and requests a count can select the displayed cohort when
+the capture contains at most that many rows. A heading can identify a numeric value
+when the reader put both the label and value in the first line of a Markdown table.
+If the question names an unambiguous age or duration column, the reader can keep
+that column with its row labels.
 A specific train number can likewise narrow a wide timetable. When a question selects
 a station row with several train times, adjacent station rows from the same timetable
 can use spare budget. Comparison tables keep the selected field heading and every
@@ -2918,26 +2975,38 @@ label and adjacent price lines can be selected together, with the PDF's page mar
 and fee labels where present.
 When a PDF has a two-column exception table immediately after a form's general fee,
 a query naming that form and matching specific conditions can return the exception
-rows with the form name and page marker.
+rows with the form name and page marker. In a PDF timetable with two service numbers
+and a run of station names between clock values, the same pass binds the adjacent
+times to each requested station and keeps the printed service labels and page markers.
+It preserves source order and makes no inference about direction or missing cells.
 
 The same pass keeps prices with their listing items, quantities with their labelled
 fields, and a dated statistical summary with the requested figures. Short definition
 labels and their measures, ranges and units compete as one passage. Recurring plan
-cards can return each name with its displayed price and billing period. Figure
-captions can carry the adjacent diagram text, and a chart that labels multiple
-requested percentages can take precedence over a table with weaker matches.
+cards can return each name with its displayed price and billing period. Vehicle cards
+can keep a displayed total with its model, class, location and adjacent provider.
+An explicit price question reserves the amount from the product facts at the start
+of the source before ranking the other passages. A request for a displayed or declared
+price gives that label priority. Figure captions can carry the adjacent diagram text,
+and a chart that labels multiple requested percentages can take precedence over a table
+with weaker matches.
 It fits matched rows before adding their neighbors and counts omitted rows or items next to the
 `save_to` instruction. For a large table selected by its heading, the reply can retain
 link labels without their destinations unless the question asks for links, then fit
 whole rows in source order.
 
-When the structured selection has no confident match or no answer row fits, the client
-uses passage ranking. A focused answer (a table row, or lines read as a labelled record)
-also yields to ranking when another passage covers
-more of the question, or when the missing terms found across passages outnumber the
+A compact structured reply can leave budget unused once its confident matches fit.
+Named rows and distinct supported values get the room first. When a summary table
+matches multiple requested numeric fields, nearby prose that states another requested
+quantity or period can use the remaining room. A prose passage must match at least
+two query terms and supply a new nonnumeric term. When the structured selection has no
+confident match or no answer row fits, the client uses passage ranking. A focused answer,
+such as a table row or labelled record, also yields to ranking when another passage
+covers more of the question, or when the missing terms found across passages outnumber the
 terms in the extract. A sentence that merely points back to the table supplies no
 competing evidence. A competing table too large for the budget can contribute individual
-rows with their column headings. The client shows a page that fits whole. On longer pages it ranks passages
+rows with their column headings and adjacent units or periods. If no compact answer
+takes precedence, the client shows a page that fits whole. On longer pages it ranks passages
 by words and quoted phrases in their bodies, including parts of identifiers.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
@@ -2958,7 +3027,9 @@ word positions for skipped-word counts. Tagged fences stay whole.
 Short related blocks compete together. Introductions stay with examples and a short
 connecting sentence can join two matches.
 A table larger than the budget competes row by row, each row under its column
-headings. Of those rows, only the ones naming the most words of the question compete:
+headings. A unit or period line immediately above the table travels with it even
+when the reader emitted a divider between the line and the column labels.
+Of those rows, only the ones naming the most words of the question compete:
 a word every row shares (a column label, ".com") would otherwise make every row a match.
 The next passage earns
 most of its value from query terms and phrases still missing. A new section gets preference
@@ -2992,7 +3063,11 @@ element paths with repeated sibling elements shown as arrays. A `query` consisti
 of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
 exact value within the character budget. If it is missing or too large, the reply
 labels the issue and shows the available data shape. Without a question,
-a large typed document shows its shape and samples. `offset=0` starts raw paging
+a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
+is shown in full when it fits. When such a reply does
+not fit, a record array can show values from up to three rows within a 2,400-character
+preview. Short complete fields share the space and a partial row identifies omitted
+fields. Other large typed documents show their shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
 The text reply bounds the document title, search result descriptions, and other
