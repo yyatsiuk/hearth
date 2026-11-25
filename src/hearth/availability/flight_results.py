@@ -1,7 +1,10 @@
 """Render agreement on one-way itineraries and separately identified independent fares."""
 
+from collections.abc import Callable
+
 from hearth.availability.airports import selected_airports
 from hearth.availability.compare import FareKey, google_fares
+from hearth.availability.diagnosis import removed
 from hearth.availability.fares import fares
 from hearth.availability.google import google_offers
 from hearth.availability.offers import Offer
@@ -26,6 +29,17 @@ def kayak_offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
     if any(g != (code,) for g, code in zip(groups, endpoints, strict=True)):
         basis += " · airports " + "→".join("/".join(g) for g in groups)
     return rows, basis
+
+
+def _filter_reason(trip: Lookup, read: Callable[[Lookup], list[Offer]]) -> str:
+    # Recheck the same captured cards. A source may already have applied these filters.
+    fields = [name for name in ("max_price", "max_stops") if getattr(trip, name) is not None]
+    for name in fields:
+        if rows := read(trip.model_copy(update={name: None})):
+            return removed(name, len(rows))
+    if len(fields) == 2 and (rows := read(trip.model_copy(update=dict.fromkeys(fields)))):
+        return removed("max_price and max_stops", len(rows))
+    return ""
 
 
 def _comparison(
@@ -74,14 +88,14 @@ def _second_source(
         # Already-open readers can supply the previous Markdown-only comparison.
         matches = google_fares(other, trip.start)
     if not offers and not matches and not (trip.end and trip.max_stops is not None):
-        headers.append("Google Flights supplied no matching dated fares.")
+        why = _filter_reason(trip, lambda req: google_offers(req, other, groups))
+        headers.append("Google Flights: " + (why or "no matching dated fares on the source."))
     return headers, offers, matches
 
 
-def flight_reply(trip: Lookup, doc: Document | None, other: Document | None) -> str:
+def _primary_fares(trip: Lookup, doc: Document | None, dates: str) -> tuple[list[str], list[Offer]]:
     header: list[str] = []
     rows: list[Offer] = []
-    dates = str(trip.start) + (f" to {trip.end}" if trip.end else " one way")
     if doc is None:
         header.append("KAYAK cooling down after an unfinished read.")
     else:
@@ -91,6 +105,14 @@ def flight_reply(trip: Lookup, doc: Document | None, other: Document | None) -> 
         elif primary(trip, doc):
             rows, basis = kayak_offers(trip, doc)
             header.append(f"{dates} · {basis}")
+            if not rows and (why := _filter_reason(trip, lambda req: kayak_offers(req, doc)[0])):
+                header.append("KAYAK: " + why)
+    return header, rows
+
+
+def flight_reply(trip: Lookup, doc: Document | None, other: Document | None) -> str:
+    dates = str(trip.start) + (f" to {trip.end}" if trip.end else " one way")
+    header, rows = _primary_fares(trip, doc, dates)
     if not trip.compare and rows:
         notes = []
         if (
@@ -160,11 +182,11 @@ def flight_reply(trip: Lookup, doc: Document | None, other: Document | None) -> 
         )
     elif trip.compare and trip.end:
         reason = (
-            "Google does not show stops on the return leg."
+            "Google does not show stops on the return leg. Run a one-way comparison per leg."
             if trip.max_stops is not None
             else "no verified second fare."
         )
         notes.append("Round-trip comparison unsupported on this read: " + reason)
     if not has_fares:
-        notes.append("No confirmed options matched the dates, party, place and filters.")
+        notes.append(f"No confirmed options for {trip.origin}→{trip.destination} on {dates}.")
     return "\n".join(header + notes)

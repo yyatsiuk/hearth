@@ -137,17 +137,20 @@ class NetworkGuard:
         headers = list(event.get("responseHeaders", []))
         values = {h["name"].lower(): h["value"] for h in headers}
         status = event["responseStatusCode"]
-        self.rate_limited |= status == 429
-        self.retry_after = values.get("retry-after") or self.retry_after
-        if event.get("frameId") == self.main_frame:
+        main = event.get("resourceType") == "Document" and event.get("frameId") == self.main_frame
+        if main:
+            self.rate_limited |= status == 429
+            self.retry_after = values.get("retry-after") or self.retry_after
             if self.dispatch is not None:
                 await self.dispatch.acknowledge()
             self.response = status, values
             self.response_url = event["request"]["url"]
             self.main_statuses = [*self.main_statuses, status][-64:]
-        if isinstance(self.gate, PolicyGate):
-            self.gate.record_cooldown(event["request"]["url"], values.get("retry-after"))
-        if status == 429:
+            if isinstance(self.gate, PolicyGate):
+                self.gate.record_cooldown(
+                    self.response_url, values.get("retry-after"), http_status=status
+                )
+        if main and status == 429:
             self.failure = RuntimeError("Observed HTTP 429")
             await self.browser.cdp.send("Target.closeTarget", {"targetId": self.browser.target_id})
             return

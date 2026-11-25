@@ -150,6 +150,22 @@ async def test_retry_after_on_redirect_is_terminal():
         assert [path for path, _ in origin.requests] == ["/first.txt"]
 
 
+@pytest.mark.parametrize("status", [429, 503])
+async def test_native_cooldown_uses_response_status(status):
+    with serve() as origin:
+        origin.statuses["/maintenance.txt"] = status
+        origin.headers["/maintenance.txt"] = {"Retry-After": "3600"}
+        url = origin.url("/maintenance.txt", host="127.0.0.1")
+        sibling = origin.url("/other.txt", host="127.0.0.1")
+        gate = PolicyGate(local_settings())
+        async with BrowserHTTPClient(gate) as client:
+            assert (await client.fetch(url, timeout=3)).status == status
+        deadline = asyncio.get_running_loop().time() + 30
+        pause = gate.cooldown_past(url, deadline)
+        assert pause and pause.address == (url if status == 503 else None)
+        assert bool(gate.cooldown_past(sibling, deadline)) == (status == 429)
+
+
 @pytest.mark.parametrize("secure", [False, True])
 async def test_dispatch_matches_default_port_and_pathless_url(tmp_path, monkeypatch, secure):
     tls, cert = tls_fixture(tmp_path)

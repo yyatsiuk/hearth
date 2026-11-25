@@ -26,6 +26,15 @@ _CITIES = {
 }
 
 
+def metro_code(value: str) -> str:
+    key = value.casefold()
+    if key in {"new york city", "washington", "washington, dc"}:
+        key = "new york" if key.startswith("new york") else "washington dc"
+    return next(
+        (code for code, (name, _) in _CITIES.items() if key in (code.lower(), name.casefold())), ""
+    )
+
+
 def airports(code: str) -> tuple[str, ...]:
     return _CITIES.get(code.upper(), ("", (code.upper(),)))[1]
 

@@ -25,32 +25,28 @@ def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:
 
     throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
     for _ in range(10):
-        throttle.observe("example-forum.com", latency_s=1, status="ok", now=0)
+        throttle.observe("example-forum.com", latency_s=1, status="ok")
     assert throttle.limits("example-forum.com") == (3, 0.375)
     for _ in range(10):
-        throttle.observe("example-forum.com", latency_s=1.5, status="ok", now=0)
+        throttle.observe("example-forum.com", latency_s=1.5, status="ok")
     assert throttle.limits("example-forum.com") == (4, 0.25)
     # The brief defines stability over median response windows, not individual jitter.
     for _ in range(10):
-        throttle.observe("example-forum.com", latency_s=2.26, status="ok", now=0)
+        throttle.observe("example-forum.com", latency_s=2.26, status="ok")
     assert throttle.limits("example-forum.com") == (2, 0.5)
 
 
 def test_stable_latency_distribution_does_not_exponentially_back_off() -> None:
     throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
     for index in range(200):
-        throttle.observe(
-            "example-forum.com", status="ok", now=index, latency_s=(50 + index * 37 % 151) / 1000
-        )
+        throttle.observe("example-forum.com", status="ok", latency_s=(50 + index * 37 % 151) / 1000)
     assert throttle.limits("example-forum.com") == (4, 0.25)
 
 
 @pytest.mark.parametrize(
     "status,http_status", [("blocked", 403), ("error", 429), ("ok", 503), ("timeout", None)]
 )
-def test_failures_back_off_and_retry_after_applies_across_jobs(
-    status: str, http_status: int | None
-) -> None:
+def test_failures_back_off(status: str, http_status: int | None) -> None:
 
     throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
     throttle.observe(
@@ -58,11 +54,8 @@ def test_failures_back_off_and_retry_after_applies_across_jobs(
         latency_s=1,
         status=status,
         http_status=http_status,
-        retry_after="12",
-        now=10,
     )
     assert throttle.limits("example-forum.com") == (1, 1.0)
-    assert throttle.ready_at("example-forum.com") == 22
     assert throttle.limits("another.example") == (2, 0.5)
 
 

@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from email.utils import format_datetime
 
 import httpx
@@ -49,9 +49,17 @@ async def test_single_block_shares_cooldown_without_changing_bulk_adaptation() -
     ],
 )
 async def test_retry_after_is_shared_by_every_request_scope(
-    source: str, destination: str, date: bool
+    source: str, destination: str, date: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = [0.0]
+    wall_now = datetime(2026, 11, 24, 12, 0, 0, 250_000, tzinfo=UTC)
+
+    class WallClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return wall_now
+
+    monkeypatch.setattr("hearth.throttle.datetime", WallClock)
 
     async def sleep(delay: float) -> None:
         now[0] += delay
@@ -63,7 +71,7 @@ async def test_retry_after_is_shared_by_every_request_scope(
         random=lambda: 0,
     )
     url = "https://example-forum.com/article"
-    retry = format_datetime(datetime.now(UTC) + timedelta(seconds=10)) if date else "10"
+    retry = format_datetime(wall_now + timedelta(seconds=10)) if date else "10"
     with request_scope(source):
         async with gate.slot(url):
             gate.record_response(
@@ -71,7 +79,7 @@ async def test_retry_after_is_shared_by_every_request_scope(
             )
     with request_scope(destination):
         async with gate.slot(url):
-            assert 9 <= now[0] <= 10
+            assert now[0] == (9.75 if date else 10)
 
 
 async def test_slow_429_body_cannot_delay_cooldown_of_another_request() -> None:
