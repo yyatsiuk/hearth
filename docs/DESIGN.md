@@ -513,7 +513,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
    and peer admission as other direct reads. Host pacing uses the caller's deadline,
    and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
-   take the ordinary reader. A rate limit is terminal for the original site. A
+   take the ordinary reader. A JSON 404 with a short body (up to 8 KiB) can itself answer
+   the request. Its status stays `not_found` and the reply shows the service's own
+   message, limited to 300 characters. A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an

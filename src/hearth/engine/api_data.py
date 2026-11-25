@@ -78,6 +78,10 @@ async def _typed_document(
 ) -> Document | None:
     if raw.status >= 300 and public_rate_limit(raw.status, raw.headers):
         return read_response(raw, options, deadline)
+    if raw.status == 404 and raw.body:
+        document = read_response(raw, options, deadline)
+        # An explained JSON 404 answers the API request. Other 404s still go to the page reader.
+        return document if document is not None and document.content_type == "json" else None
     if (
         raw.status != 200
         or not raw.body
