@@ -67,6 +67,69 @@ def different(left: Price, right: Price) -> bool:
     return left.number != right.number or (len(one) == len(two) == 3 and one != two)
 
 
+def _price_fragments(nodes: list[Node], *, accessible: bool = False) -> list[str]:
+    parts: list[str] = []
+    size = 0
+    for node in nodes:
+        for child in walk(node):
+            if child.tag not in {
+                "#text",
+                "span",
+                "div",
+                "bdi",
+                "b",
+                "i",
+                "em",
+                "strong",
+                "small",
+                "sup",
+            } or (accessible and child.attrs.get("aria-hidden", "").lower() == "true"):
+                return []
+            if text := child.text.strip():
+                size += len(text)
+                if size > 80:  # money() only accepts bounded, standalone amounts.
+                    return []
+                parts.append(text)
+    return parts
+
+
+def _repeats_price(neighbor: Node, fragments: list[str]) -> bool:
+    label = "".join(_price_fragments([neighbor], accessible=True))
+    if not money(label):
+        return False
+    if label == "".join(fragments):
+        return True
+    # CSS can supply the decimal point between separately drawn major and minor units.
+    major, dot, minor = label.rpartition(".")
+    return bool(dot and fragments[-1] == minor and "".join(fragments[:-1]) == major)
+
+
+def without_duplicate_prices(children: list[Node]) -> list[Node]:
+    """Keep the accessible amount when adjacent aria-hidden siblings draw the same price."""
+    if not any(c.attrs.get("aria-hidden", "").lower() == "true" for c in children):
+        return children
+    siblings = [(i, c) for i, c in enumerate(children) if c.tag != "#text" or c.text.strip()]
+    drop: set[int] = set()
+    start = 0
+    while start < len(siblings):
+        end = start
+        while (
+            end < len(siblings) and siblings[end][1].attrs.get("aria-hidden", "").lower() == "true"
+        ):
+            end += 1
+        if end > start:
+            run = siblings[start:end]
+            parts = _price_fragments([node for _, node in run])
+            if parts and any(
+                _repeats_price(siblings[n][1], parts)
+                for n in (start - 1, end)
+                if 0 <= n < len(siblings)
+            ):
+                drop.update(i for i, _ in run)
+        start = end + 1
+    return [c for i, c in enumerate(children) if i not in drop]
+
+
 def split_price(node: Node) -> Price | None:
     """Use explicitly marked currency, major and minor units from one displayed amount."""
     if not (

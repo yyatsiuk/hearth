@@ -146,6 +146,43 @@ def test_listing_with_multiple_products_is_never_promoted(read: Reader, kind: st
     assert "**Price** USD" not in doc.markdown and "**Seller**" not in doc.markdown
 
 
+@pytest.mark.parametrize(
+    "read",
+    [
+        "public",
+        pytest.param(
+            "connected",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="Connected body redaction strips aria-hidden before distillation",
+            ),
+        ),
+    ],
+    indirect=True,
+)
+def test_price_copies_collapse_only_with_matching_hidden_siblings(read: Reader) -> None:
+    body = (
+        '<div><span>$348.00</span><span aria-hidden="true">$</span>'
+        '<span aria-hidden="true">348</span><span aria-hidden="true">00</span></div>'
+        '<p><span>$89.99</span><span aria-hidden="true">$89.99</span></p>'
+    )
+    doc = read(page(product([offer("Maker", "123")]), body))
+    text = doc.markdown.partition(".*")[2]
+    assert text.count("$348.00") == 1 and "$34800" not in text
+    assert text.count("$89.99") == 1
+
+
+def test_real_second_prices_survive_even_next_to_screen_reader_text(read: Reader) -> None:
+    body = (
+        '<div><span class="sr-only">$348.00</span> <span aria-hidden="true">$458.00</span></div>'
+        "<p><span>$89.99</span> <span>$89.99</span></p>"
+        '<p><span>$14.99</span> <span aria-hidden="true">€14.99</span></p>'
+    )
+    text = read(page(product([]), body)).markdown.partition(".*")[2]
+    assert "$348.00 $458.00" in text and "$89.99 $89.99" in text
+    assert "$14.99 €14.99" in text
+
+
 def test_consensus_without_a_primary_seller_keeps_each_sellers_stock(read: Reader) -> None:
     offers = [offer("East", "e", "348.00", availability="OutOfStock"), offer("West", "w")]
     facts = read(page(product(offers))).markdown.partition("*Product facts")[0]
@@ -213,6 +250,12 @@ def test_sku_selects_price_even_when_another_offer_does_not_name_a_seller(read: 
     facts = read(page(product(offers))).markdown.partition("*Product facts")[0]
     assert "- **Price** USD 348\n" in facts
     assert "**Other sellers** USD 305" in facts and "**Other offers** USD 199" in facts
+
+
+def test_labels_do_not_hide_second_price_with_a_different_decimal_position(read: Reader) -> None:
+    body = '<p><span>$34.80</span> <span aria-hidden="true">$348.0</span></p>'
+    text = read(page(product([]), body)).markdown.partition(".*")[2]
+    assert "$34.80 $348.0" in text
 
 
 def test_one_sellers_different_skus_stay_identifiable(read: Reader) -> None:
