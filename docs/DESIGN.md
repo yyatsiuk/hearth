@@ -3412,16 +3412,28 @@ by its session and runs in a separate process so it survives the runner being ki
   nothing about the page and counts as not read. When at least three reads, and half of
   those that came back, fail with errors, the cause is this machine (no network, a
   crashed browser) rather than that many dead pages: those reads are not used and the
-  response carries a warning. A deep search that read fewer than half its pages before
-  the deadline also carries a warning; either warning keeps the response out of the
-  search cache, so the same search reads again instead of repeating an order with no page
-  evidence. Each result that was read carries `page` (status, block kind, words),
+  response carries a warning. A deep search also warns when fewer than half the pages
+  supplied ranking evidence or when an admission queue kept any page from being requested.
+  It counts reads held at host admission, reads held by the reader queue, reads unfinished
+  after site work began, and rate limits when present. Host admission includes pacing and
+  policy checks. An unfinished wait before any transport reached a host slot is marked `Deep read: not requested` with its queue
+  and a suggestion to scrape the address separately. These pages supply no ranking
+  evidence. Warnings keep the response out of the search cache so the next search can
+  read again. Each result that was read carries `page` (status, block kind, words),
   rendered as `Page: read, 1,840 words`, `Page: nearly empty, 12 words` (under 25 words
   the ranker counts a page as unreadable) or
   `Page: unreadable, blocked (cloudflare_challenge)`, so an agent does not open a dead
   link. Where the model does not apply, a deep search keeps the formula's order and moves
   the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
+  In an offline fixture with default pacing and the 10 s budget (2026-11-24), ten fast
+  pages on distinct hosts all finished in under 0.1 s. Ten fast pages on one host gave eight
+  reads in 10.01 s, with two still in host admission. Five competing callers filling
+  the eight-slot reader pool gave one read in 10.00 s, with nine still in the reader
+  queue. With no competing callers and nine responses taking longer than the budget,
+  one read finished in 10.02 s and nine had started a site request. Counts and timings
+  matched before and after the diagnostic change. The old receipt gave the same
+  1-of-10 warning for the last two cases and no warning for the two skipped starts.
 - A readable deep result keeps its engine snippet and can append a labelled page
   passage selected against the query (the item's query for a comparison). The selector
   has a 1,200-character budget over the same first 60,000 characters already used for
@@ -3611,11 +3623,16 @@ unless it enters the caller's requested `scrape_top` results.
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
 one, and has the daemon read the first `pages` of the rest with one deadline, in the same
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
-and Reading while the search runs, below). The receipt says `timeout` for a read that
-ran out of time and `not waited for` for an unfinished read dropped once enough pages
-were in hand. When a host's pause prevented a read, the receipt names that host and its
-UTC reset time. The hint points to another source or a read after the reset.
-Only timeouts show phase timings. Only successful reads supply page text. With
+and Reading while the search runs, below). The receipt identifies a page that hearth
+did not ask for while waiting for host admission or reader capacity and suggests a separate
+`scrape(url, query)` of its address. It says `timeout` with phase timings for a read
+that ran out of time after site work began or whose phase could not be established.
+A read dropped once enough pages were in hand says `not waited for`. When a host's
+pause prevented a read, the receipt names the host and its UTC reset time. The hint
+points to another source or a read after the reset.
+Only successful reads supply page text. A reply with no successful reads and available
+snippets opens with `Search snippets only`. Individual excerpts carry a `Snippet:` label,
+including a snippet whose source also supplied a page passage. With
 `urls` (up to five; CLI `--url`, repeatable) there is no search: the named pages are read
 the same way, their given order stands in for the search rank, and no snippets exist, so
 every source speaks through its passages. Every listing can supply an engine snippet,
@@ -3694,8 +3711,9 @@ trying shorter searches together, including local wording, if the fact is still 
 competing values and points to their source numbers. For example, an album catalog may
 say March 8 while a discography says March 9. If the search listing states a competing
 date that the selected page passage omits, the client can include the attributed listing
-within the same character budget. The receipt still distinguishes snippets from page
-readings. A government publisher or a site explicitly named by domain is identified
+within the same character budget. A mixed disagreement labels each cited figure as a
+search snippet or page passage alongside the source number. A government publisher or a
+site explicitly named by domain is identified
 when available. For conflicting metric weights the line can also check a source's
 parenthesized pound-to-kilogram conversion. When a single source labels the requested
 weight with both whole pounds and whole kilograms, a discrepancy beyond whole-unit
@@ -4349,12 +4367,20 @@ search's own time):
 
 - Each time an engine answers, the lists so far are fused (`fusion.py`); a page within the
   first `top` (3) results of `engines` (2) lists begins to be read at once, as any page of
-  the call is read, at most `most` (5) such pages a call.
+  the call is read, at most `most` (5) such pages a call. A site-restricted search starts
+  at most one speculative read per hostname while the ranking is provisional.
 - When the search ends, its final order decides. A page begun early that is among the first
   `pages` distinct results keeps its read in that place (matched by `result_copies.page_key`,
   so another address of the same page counts); any other is stopped at once. The rest of
   the first `pages` start then, and the call goes on as before: spares, enough readings, one
   deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
+  If a site restriction produces two or more of the requested distinct pages on one
+  hostname, the daemon adds the smaller of `wait_s` and six seconds to that deadline.
+  Spares may replace failed reads or copies. They do not race pending reads in this
+  case, leaving admissions for the requested results. The call still returns as soon
+  as its reads are in hand, and the same gate applies its concurrency, spacing and
+  HTTP Retry-After rules throughout. General searches and named URLs use their
+  existing budgets. The allowance also applies when the site itself is slow.
 - The preference window opens when the first read begins, so a plain reading of a page begun
   early can stand in as soon as the search ends.
 - For a general search, a second stopping condition takes effect `[evidence_reply] after_s`
@@ -4374,13 +4400,21 @@ search's own time):
 - A search served from the cache, or one whose engines never agree, begins nothing early. A
   failed search, a caller that goes away, or an order that leaves a page out ends its read at
   once; nothing of the call runs on after the reply, as before.
-- A result left unstarted above one that was started (possible only when the deadline leaves
-  no time to start it) is returned as not read in time, so documents still pair with results
-  by position.
-- Old and new code together: a session from before this release never asks for
-  `/v1/evidence` and `/v1/search` and `/v1/evidence-read` are unchanged for it; this
-  release's client meeting a daemon without the endpoint gets 404 and searches, then reads,
-  as before (`evidence_client.search_and_read`).
+- A requested result left unstarted is reported that way, so documents still pair with
+  results by position.
+- The request and reply shapes, settings fingerprint and health reply are unchanged.
+  A client meeting a daemon without `/v1/evidence` still searches and calls
+  `/v1/evidence-read` with the original page-only budget (`evidence_client.search_and_read`).
+
+With the default five requested pages and default host pacing, a synthetic reader taking
+2.35 s per page through the real gate read four of five in 5.79 s before the allowance
+and five of five in 7.14 s after. With eight listings it read four of the five requested
+pages in 5.79 s before and all five in 7.14 s after. The test fixes the jitter draw at its
+midpoint. On eight distinct hosts, the median of 20 calls was 0.053 s per revision.
+These times include the stub search. Five competing calls held or waited for the same
+two host slots throughout a separate run. That read zero of five in 5.76 s before and
+zero of five in 11.75 s after. The receipt now names the admission wait and gives the
+URLs for separate reads, up to the reply's character limit.
 
 On 80 public questions (2026-11-20), replaying the same engine arrivals and rereading the
 public pages, the 0.6 s grace with the first rank and three primary readings took the
