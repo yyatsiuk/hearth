@@ -2211,7 +2211,13 @@ When a navigation from a non-home path lands at the same site's bare root, home 
 index page, Hearth ignores known tracking parameters. If the destination has no
 functional query or fragment, Hearth returns `not_found` with
 `home_redirect` evidence. A named shop item that merely changes its product slug remains
-readable. Stronger evidence of a visitor check or login still determines its own status.
+readable. When a product or article detail path lands on a same-site catalogue or article
+index and the page title names that listing, the listing is returned with one warning
+that the requested detail page was not returned. The reader compares the requested and
+observed final URLs. A canonical slug change, a generic title alone, or a destination
+query or fragment that could identify an item is insufficient. The landing page cannot
+establish whether the item is available elsewhere. Stronger evidence of a visitor check
+or login still determines its own status.
 
 On 2026-11-19 ordinary Chrome reads of Walmart item 10450114 and Amazon item B09B8V1LZ3
 returned full product pages as well as visitor checks. The Walmart milk's visible price
@@ -2348,6 +2354,20 @@ and Markdown are identical to main's on all 129 cases.
 ### Block detection
 
 Evidence: HTTP status, response headers, final URL, title, visible text, DOM markers.
+
+After specific wall and missing-page checks, a final 4xx or 5xx with a short notice is
+an `error` carrying the status and, when available, the short visible message. An
+otherwise unmarked 403 retains its `blocked` classification. A substantial 5xx article
+can still be read with a status warning. When main text is measured, both the page and
+the extraction need at least 350 words for that exception. HTTP probes can still defer
+400, 405 and 415 to Chrome for negotiation.
+
+A successful HTTP status can also carry a request validation notice. For a rendered
+reading under 60 words, the complete extracted text (up to 400 characters) must open
+with “Invalid” and a field name, give the received value, and state what that same
+field must be. The resulting `error_page` quotes the original message. An article
+mentioning an invalid value, a list of help links or a search with no matches supplies
+insufficient evidence for that verdict.
 
 A short browser-verification notice is a passable `waf_generic` block with an empty
 body. A check title can accompany the verification and redirect instructions, as on

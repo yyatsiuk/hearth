@@ -44,7 +44,7 @@ from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
 from hearth.engine.checks import archived_check, passable, with_unlock_hint
-from hearth.engine.detect import network_kind
+from hearth.engine.detect import network_kind, stale_page_verdict
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.direct import DirectClient, RawResource, looks_direct
 from hearth.engine.documents import from_snapshot
@@ -288,6 +288,7 @@ class Engine:
         # A cache may coalesce fragments, but adapters can render distinct fragment views.
         if (
             cached
+            and not stale_page_verdict(cached)
             and not stale_cached_read(cached, options)
             and (
                 SUMMARY_CHARS in cached.meta
