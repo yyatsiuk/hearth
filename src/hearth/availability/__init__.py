@@ -10,7 +10,7 @@ from hearth.availability.calendar import (
     calendar_dates,
     calendar_months,
 )
-from hearth.availability.cars import car_offers
+from hearth.availability.cars import car_selection
 from hearth.availability.direct_hotel import HotelReader, comparison, read_direct
 from hearth.availability.flight_results import flight_reply, kayak_offers
 from hearth.availability.offers import Offer
@@ -112,10 +112,12 @@ async def read_lookup(
     return primary, other
 
 
-def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
+def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str, str]:
+    why = ""
     if trip.kind == "car":
-        rows = car_offers(
-            doc.meta.get("travel_cars", ""), trip.url, trip.adults, trip.car_class == "suv"
+        rows, why = car_selection(
+            doc.meta.get("travel_cars", ""), trip.url, trip.adults, trip.car_class,
+            trip.max_price, doc.markdown,
         )
         basis = (
             f"{trip.destination.upper()} pickup {trip.pickup_hour:02}:00"
@@ -142,9 +144,9 @@ def _offers(trip: Lookup, doc: Document) -> tuple[list[Offer], str]:
             basis += " · fees included"
         elif trip.kind == "rental":
             basis += " · fees not stated"
-    if trip.kind in {"car", "train"} and trip.max_price is not None:
+    if trip.kind == "train" and trip.max_price is not None:
         rows = [r for r in rows if r.price <= trip.max_price]
-    return rows, basis
+    return rows, basis, why
 
 
 def render_lookup(
@@ -168,8 +170,8 @@ def _primary_reply(trip: Lookup, doc: Document) -> str:
         return "\n".join([*header, "No confirmed options.", why])
     if not verified_primary(trip, doc):
         return "\n".join([*header, "No confirmed options for the requested search."])
-    rows, basis = _offers(trip, doc)
+    rows, basis, why = _offers(trip, doc)
     header.append(
         (f"{trip.start} to {trip.end}" if trip.end else f"{trip.start} one way") + f" · {basis}"
     )
-    return rows_reply(trip, doc, header, rows, [])
+    return rows_reply(trip, doc, header, rows, [], empty_reason=why)

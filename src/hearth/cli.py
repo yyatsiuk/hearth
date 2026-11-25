@@ -273,7 +273,7 @@ def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     distance_m: int | None = None,
     pickup_hour: int = 12,
     dropoff_hour: int = 12,
-    car_class: CarClass | None = None,
+    car_class: Annotated[CarClass | None, typer.Option(case_sensitive=False)] = None,
 ) -> None:
     """Read dated public offers. Use --max-stops 0 for nonstop and --end for checkout or return."""
     _reply("availability", locals())

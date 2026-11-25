@@ -60,7 +60,7 @@ def source(url: str, doc: Document) -> str:
     return f"{url} · {stamp}"
 
 
-def rows_reply(
+def rows_reply(  # noqa: PLR0913 - rendering options are keyword-only
     trip: Lookup,
     doc: Document | None,
     header: list[str],
@@ -69,6 +69,7 @@ def rows_reply(
     *,
     source: str = "",
     matched: bool = False,
+    empty_reason: str = "",
 ) -> str:
     if trip.sort == "price":
         rows = sorted(rows, key=lambda row: row.price)
@@ -87,7 +88,7 @@ def rows_reply(
             *header,
             "No independently matched fares."
             if trip.compare and not trip.end
-            else "No confirmed options matched the dates, party, place and filters.",
+            else empty_reason or "No confirmed options matched the dates, party, place and filters.",
         ]
     shared_tax = show[0].tax if show and all(r.tax == show[0].tax for r in show) else ""
     if not show and not notes:

@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import Field, TypeAdapter
 from starlette.responses import StreamingResponse
 
-from hearth.availability_types import CarClass, Kind, Order
+from hearth.availability_types import CarClassInput, Kind, Order
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -120,7 +120,7 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     distance_m: int | None = None,
     pickup_hour: int = 12,
     dropoff_hour: int = 12,
-    car_class: CarClass | None = None,
+    car_class: CarClassInput | None = None,
 ) -> Reply:
     values = locals()
     from hearth.availability import Lookup, read_lookup, render_lookup  # noqa: PLC0415

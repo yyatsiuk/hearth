@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hearth.availability.airports import airports, search_place
 from hearth.availability.compare import google_url
 from hearth.availability.rail import STATIONS
-from hearth.availability_types import CarClass, Kind, Order
+from hearth.availability_types import CarClassInput, Kind, Order
 from hearth.daemon.schemas import ScrapeRequest
 from hearth.models import ScrapeOptions
 
@@ -38,7 +38,7 @@ class Lookup(BaseModel):
     distance_m: int | None = Field(default=None, gt=0, le=100_000)
     pickup_hour: int = Field(default=12, ge=0, le=23)
     dropoff_hour: int = Field(default=12, ge=0, le=23)
-    car_class: CarClass | None = None
+    car_class: CarClassInput | None = None
 
     @model_validator(mode="after")
     def valid_trip(self) -> Self:
