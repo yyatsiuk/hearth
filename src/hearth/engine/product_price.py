@@ -53,6 +53,13 @@ def money(text: str) -> Price | None:
     return Price(text.strip(), Decimal(number), currency)
 
 
+def declared_money(text: str) -> Price | None:
+    """An offer may state an amount without identifying the currency."""
+    if len(text) <= 40 and re.fullmatch(_NUMBER, text):
+        return Price(text, Decimal(text.replace(",", "")), "")
+    return money(text)
+
+
 def different(left: Price, right: Price) -> bool:
     # A currency symbol can be shared by countries. Compare ISO currencies when stated.
     codes = {"€": "EUR", "£": "GBP"}
