@@ -45,6 +45,15 @@ def test_an_auction_trim_selector_matches_words_in_the_lot_title() -> None:
     assert not _parse(_query(trim="Touring")).rows
 
 
+def test_a_trim_word_no_lot_title_shows_says_so_and_counts_the_lots_without_it() -> None:
+    # 2026-11-26: --trim E46 with years 2001:2006 returned 0 rows and no reason; neither
+    # Cars & Bids nor Bring a Trailer prints the chassis code in its lot titles.
+    batch = _parse(_query(trim="E46", years=(2001, 2006)))
+    assert not batch.rows
+    assert batch.coverage[0].reason == "No lot title shows E46; 2 lots match without it."
+    assert "lot title" not in _parse(_query(trim="E46", years=(2010, 2012))).coverage[0].reason
+
+
 def test_sold_reply_states_its_window_and_labels_an_after_auction_sale() -> None:
     q = _query()
     batch = _parse(q)

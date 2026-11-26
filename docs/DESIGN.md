@@ -3454,7 +3454,9 @@ lots with unchecked geography into a separate group. For enthusiast listings, `-
 includes completed sales and ended auctions with a reported high bid. The reply preserves the
 publisher's sale and reserve labels, names a Cars & Bids "Sold After" a sale agreed after the
 auction ended, and states the dates its sold lots cover. For auctions `trim` matches words in
-the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. Only confirmed sales enter sold-price comparables. An
+the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. A
+trim word no lot title shows says so, with the count of lots that match without it: neither
+site's titles printed E46 for 2001-2006 M3s (2026-11-26). Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 
