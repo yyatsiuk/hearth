@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref, Report, Row
 from hearth.cars.geo import city_distance_mi
+from hearth.cars.model_variants import variant_split
 
 from .asking_fit import PricedListing, group_ask, rate_listings
 from .evidence import (
@@ -23,7 +24,7 @@ from .evidence import (
     uncertain_odometer,
     us_location,
 )
-from .offer_identity import joined_offer, offer_groups
+from .offer_identity import ModelKey, joined_offer, name_key, offer_groups
 
 
 def listing_anchor(row: Row, claim: Claim) -> Ref | None:
@@ -223,9 +224,16 @@ def retail_cars(
         if checked is not None:
             selected.append((checked, group_ask(group)))
     sample = tuple((row, group_ask((row,))) for row in training) if training is not None else None
-    return tuple(
-        sorted(rate_listings(tuple(selected), sample), key=lambda row: _retail_sort_key(q, row))
-    )
+    rated = rate_listings(tuple(selected), sample, asked=_variant_model(q))
+    return tuple(sorted(rated, key=lambda row: _retail_sort_key(q, row)))
+
+
+def _variant_model(q: CarQuery) -> tuple[ModelKey, str] | None:
+    # Every row of a variant search shows the variant, whether filed under CR-V or CR-V Hybrid:
+    # fit them as one market and name what was fitted.
+    if not q.make or not q.model or variant_split(q.model) is None:
+        return None
+    return (name_key(q.make), name_key(q.model)), norm(f"{q.make} {q.model}")
 
 
 def retail_listing_view(q: CarQuery, report: Report) -> Report:

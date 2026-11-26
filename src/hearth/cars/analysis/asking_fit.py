@@ -109,11 +109,20 @@ def _listing_model_key(row: Row) -> tuple[ModelKey, bool] | None:
 
 
 def rate_listings(
-    items: tuple[PricedListing, ...], training: tuple[PricedListing, ...] | None = None
+    items: tuple[PricedListing, ...],
+    training: tuple[PricedListing, ...] | None = None,
+    *,
+    asked: tuple[ModelKey, str] | None = None,
 ) -> tuple[Row, ...]:
+    """Fit one market per model; asked names the model every row was already checked against."""
+
+    def key_of(row: Row) -> tuple[ModelKey, bool] | None:
+        found = _listing_model_key(row)
+        return (asked[0], found[1]) if asked and found else found
+
     groups: dict[tuple[ModelKey, bool], list[PricedListing]] = defaultdict(list)
     for row, amount in items if training is None else training:
-        if (key := _listing_model_key(row)) is not None:
+        if (key := key_of(row)) is not None:
             groups[key].append((row, amount))
     models = {}
     for key, group in groups.items():
@@ -130,11 +139,12 @@ def rate_listings(
             }.values()
         )
         first = group[0][0]
-        name = f"{label(first, 'make')} {label(first, 'model')} ({'new' if new else 'used'})"
+        vehicle = asked[1] if asked else f"{label(first, 'make')} {label(first, 'model')}"
+        name = f"{vehicle} ({'new' if new else 'used'})"
         models[key] = (model, evidence, name)
     rated: dict[Row, Row] = {}
     for row, amount in items:
-        if (key := _listing_model_key(row)) and (fit := models.get(key)):
+        if (key := key_of(row)) and (fit := models.get(key)):
             model, evidence, name = fit
             point = market_point(row, amount)
             if (
