@@ -3146,21 +3146,24 @@ travel `compare` switch.
 | Kind | Selectors and return |
 |---|---|
 | `flight` | Airport or metro, origin and date. Dated airfares. |
-| `calendar` | Route and date range. Observed daily lows. |
-| `hotel` | City and dates. Rooms with the selected filters, including `distance_m` in metres. |
+| `calendar` | Route and date range of at most 31 days. Observed daily lows. |
+| `hotel` | City or `landmark, city` and dates. Rooms with the selected filters, including `distance_m` in metres. Comparison requires `property_name`. |
 | `rental` | City and dates. Entire vacation homes. |
 | `car_rental` | Airport and local dates and hours. Rental vehicle quotes. |
 | `train` | Route and date. Direct one-way London–Paris fares. |
-| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit`. Uses the listings query. |
-| `car_check` | One public listing in `urls` or one `vin`. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
-| `car_compare` | Two to five public listings in `urls` or two to five `vins`. Uses the vehicle comparison query. |
-| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide and median asks), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `cost` and `problems` report that they are unavailable until integration. |
+| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit`. Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
+| `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
+| `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. |
+| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide and median asks), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of model years. |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
 paid report options follow the history. Fair pricing, history and facts run concurrently
-inside one call deadline and share host pacing and refusals. Each unfinished part gets
-one line. The overview fits within 2,500 characters. CLI `--json` returns the structured
+inside one call deadline and share host pacing and refusals. The VIN record search, listing badges,
+chronology and price-aware warning signs use the general search and original public reader.
+The exact-car recall result links to the official VIN lookup when the public reader cannot verify
+repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
+CLI `--json` returns the structured
 parts and per-part failures.
 
 Use a five-digit ZIP or `City, ST` for car `destination`. The daemon selects the closest
@@ -3179,8 +3182,8 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **2,877 characters** for the description and compact input
-schema combined. The first folded catalog was 2,683 characters.
+The catalog definition is **3,061 characters** for the description and compact input
+schema combined. The first folded catalog was 2,683 characters and the second was 2,877.
 
 ### Travel availability
 
@@ -3300,10 +3303,20 @@ an identity-bound inventory card, then caller input. Listings remember the inven
 address so a later fair-price request can re-read the public cards that advertised an
 outbound link. The bounded index stores public discovery addresses and vehicle scope.
 Each verdict reads fresh public evidence under the normal source policy. For an address-free
-subject use `cars value --topic fair --make Honda --model Civic --years 2020 --miles 42000
---price-usd 18000 --zip 90001`. A single year, mileage and ask can also be passed as equal
-bounds in MCP. Trim is optional. A search page passed as the subject reports the number of
-distinct cars read and asks for a listing, VIN or subject attributes.
+subject use `offers car_check --make Honda --model Civic --years 2020 --miles 42000
+--max-price 18000 --destination 90001`. Use equal bounds for the exact year and mileage in
+MCP. Trim is optional. A search page passed as the subject reports the number of distinct
+cars read and asks for a listing, VIN or subject attributes.
+
+For `car_model` depreciation, provide one model year and the current mileage. The fitted
+model reports the expected ask now and each of the next five years at 12,000 miles a year,
+alongside its sample size and typical error. A point outside the observed year or mileage
+range gets a refusal. Ownership cost uses that same projection for the depreciation row
+when it can, and labels cohort medians when it uses those instead. Without an odometer it
+uses the same-year sample median for the model estimate. The US ownership-cost table shows
+its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
+recall and investigation records by model year and identify older generations separately.
+The record series paces multiple requests to each publisher and marks unread years as unknown.
 
 Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
 lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`
