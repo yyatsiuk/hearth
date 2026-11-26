@@ -121,39 +121,6 @@ def test_builtin_cards_take_the_employer_above_and_dates_from_the_tracking_call(
     assert found.next_url is None  # fewer than 25 cards: the last page
 
 
-def _flight(cards: list[dict[str, object]]) -> tuple[dict[str, str], str]:
-    text = '1:"x"\n2:{"jobCards":' + json.dumps(cards) + "}"
-    return {}, f"self.__next_f.push([1,{json.dumps(text)}])"
-
-
-def test_ziprecruiter_keeps_visible_pay_only_and_flags_inactive_cards() -> None:
-    def card(seat: str, visible: bool, active: bool) -> dict[str, object]:
-        return {
-            "title": "Senior Backend Engineer",
-            "rawCanonicalZipJobPageUrl": f"/c/Acme/Job/Senior-Backend-Engineer/-in-SF?jid={seat}",
-            "openSeatId": seat,
-            "company": {"name": "Acme"},
-            "location": {"city": "San Francisco", "stateCode": "CA"},
-            "status": {"isActive": active, "postedAtUtc": {"seconds": "$n1791862582"}},
-            "pay": {"interval": 1, "min": 80, "max": 80, "metadata": {"visible": visible}},
-            "locationTypes": [{"name": 2}],
-        }
-
-    url = "https://www.ziprecruiter.com/jobs-search?search=x&location=SF"
-    shown = page(
-        "ziprecruiter",
-        url,
-        title="560 Jobs",
-        scripts=(_flight([card("a1", True, True), card("b2", False, False)]),),
-    )
-    found = builtin.ziprecruiter(shown, query())
-    first, second = found.rows
-    assert first.pay is not None and first.pay.text == "$80 an hour" and first.remote
-    assert first.place == "San Francisco, CA" and first.posted == date(2026, 10, 13)
-    assert second.pay is None and second.closed == "ZipRecruiter marks it inactive"
-    assert found.total == 560 and found.next_url == url + "&page=2"
-
-
 _USAJOBS_MD = """# Search results
 
 1 \u2013 25 of 170 IT specialist jobs in Washington, DC

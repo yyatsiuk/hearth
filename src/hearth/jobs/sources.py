@@ -1,9 +1,10 @@
 """The sources a job call asks, the address each is asked at, and when it is asked.
 
-Read with the public reader on 2026-11-26 (paid fallback off): Indeed, SimplyHired, Built In
-and ZipRecruiter search pages carry their cards as page data or card Markdown; the USAJOBS
-search page and its announcement API carry federal postings; Remote OK's API remote ones;
-Greenhouse, Lever and Ashby feeds an employer's own board. linkedin.com is never asked.
+Read with the public reader on 2026-11-26 (paid fallback off): Indeed, SimplyHired and Built
+In search pages carry their cards as page data or card Markdown; the USAJOBS search page and
+its announcement API carry federal postings; Remote OK's API remote ones; Greenhouse, Lever and
+Ashby feeds an employer's own board. ZipRecruiter answered one search and refused the next with
+a Cloudflare challenge (HTTP 403), so it is not asked. linkedin.com is never asked.
 """
 
 import re
@@ -76,12 +77,6 @@ def _builtin(q: JobQuery, today: date) -> str:
     return f"https://builtin.com/jobs?{search}&{urlencode(where)}"
 
 
-def _ziprecruiter(q: JobQuery, today: date) -> str:
-    radius = f"&radius={q.radius_mi}" if q.radius_mi else ""
-    query = urlencode({"search": _what(q), "location": _where(q)})
-    return f"https://www.ziprecruiter.com/jobs-search?{query}{radius}"
-
-
 def _usajobs(q: JobQuery, today: date) -> str | None:
     if q.employer:
         return None
@@ -150,7 +145,6 @@ SOURCES: dict[str, Source] = {
         Source("indeed", "Indeed", "aggregator", indeed.indeed, _indeed),
         Source("simplyhired", "SimplyHired", "aggregator", indeed.simplyhired, _simplyhired),
         Source("builtin", "Built In", "aggregator", builtin.builtin, _builtin),
-        Source("ziprecruiter", "ZipRecruiter", "aggregator", builtin.ziprecruiter, _ziprecruiter),
     )
 }
 # An employer's board is looked for on each host in turn; the first that has one is read.

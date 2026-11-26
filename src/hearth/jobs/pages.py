@@ -17,7 +17,6 @@ from hearth.models import Document
 log = logging.getLogger(__name__)
 _TEXT_CAP = 1500
 _MAX_SCRIPT = 5_000_000
-_FLIGHT = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', re.S)
 _TAGS = re.compile(r"<[^>]+>")
 # Descriptions can name a recruiter's e-mail or phone; neither is ever kept.
 _CONTACT = re.compile(r"\S+@\S+|\+?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}")
@@ -79,15 +78,6 @@ def json_body(page: Page) -> Any:
         return None
 
 
-def flight(snapshot: PageSnapshot | None) -> str:
-    """The text a Next.js app streams into `self.__next_f.push([1, "..."])` scripts."""
-    parts: list[str] = []
-    for _, text in scripts(snapshot):
-        if "self.__next_f.push" in text:
-            parts.extend(json.loads(chunk) for chunk in _FLIGHT.findall(text))
-    return "".join(parts)
-
-
 def value_after(text: str, marker: str) -> Any:
     """The JSON value that follows `marker` in a larger text, or None."""
     start = text.find(marker)
@@ -121,9 +111,3 @@ def from_us(value: str) -> date | None:
         return datetime.strptime(value, "%m/%d/%Y").replace(tzinfo=UTC).date()
     except ValueError:
         return None
-
-
-def count(text: str | None) -> int | None:
-    """The first whole number in a heading such as "1 - 25 of 170" or "2,375 jobs"."""
-    match = re.search(r"\d[\d,]*", text or "")
-    return int(match[0].replace(",", "")) if match else None

@@ -23,7 +23,6 @@ _HOSTS = {
     "www.indeed.com",
     "www.simplyhired.com",
     "builtin.com",
-    "www.ziprecruiter.com",
 }
 
 
