@@ -13,6 +13,7 @@ from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
 from hearth.passage_listing_cards import listing_cards
 from hearth.passage_offer_cards import rental_cards
+from hearth.passage_ranking import coverage
 from hearth.passage_records import field_pairs, footnoted_fields, headed_prices, priced_list
 from hearth.passage_table_blocks import (
     IMAGE,
@@ -386,18 +387,17 @@ def _focus_rows(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block,
     return _fit_matches(ranked, limit, q)
 
 
-def _named(visible: Sequence[Block], q: Question) -> int:
-    return len(q.words.intersection(_words(" ".join(block.text for block in visible))))
-
-
 def _rows_or_cards(
     page: tuple[Block, ...], query: str, q: Question, limit: int
 ) -> tuple[Block, ...]:
     rows = _focus_rows(page, query, limit)
     cards = listing_cards(page, q.words, _words, limit)
-    # A row matched on one acronym ("LE Auto (SE)") in a trim table is weaker than listing
-    # cards naming the model, year and trim. Ties keep the labelled rows.
-    return cards if cards and (not rows or _named(cards, q) > _named(rows, q)) else rows
+    if not cards or not rows:
+        return cards or rows
+    # The answer covering more of the question wins and ties keep the labelled rows: a
+    # trim table matched on one code ("LE Auto (SE)") loses to cards with year, model,
+    # price and mileage; a spec row "Battery life" beats a grid of accessories.
+    return cards if len(coverage(cards, query)) > len(coverage(rows, query)) else rows
 
 
 def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:

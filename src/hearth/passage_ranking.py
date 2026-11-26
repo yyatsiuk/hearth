@@ -215,6 +215,13 @@ def _stated(text: str) -> frozenset[str]:
     return frozenset().union(*(words for pattern, words in _STATED if pattern.search(text)))
 
 
+def coverage(focused: Sequence[Block], query: str) -> frozenset[str]:
+    """Question terms a focused answer covers, with its headings and stated values."""
+    match = _matcher(query)
+    text = assemble(focused)[0]
+    return (match(text).terms | _stated(text)) & match(query).terms
+
+
 def competing_passages(
     page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
 ) -> tuple[Block, ...]:
@@ -223,8 +230,7 @@ def competing_passages(
     # (a list of abbreviations has that shape) that only name words of the question.
     match = _matcher(query)
     asked = match(query).terms
-    text = assemble(focused)[0]
-    covered = (match(text).terms | _stated(text)) & asked
+    covered = coverage(focused, query)
     missing = asked - covered
     if not missing:
         return ()

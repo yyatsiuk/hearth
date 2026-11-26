@@ -97,3 +97,22 @@ def test_an_activity_timeline_is_not_a_listing() -> None:
     reply = selection(page, "harbor pods stuck terminating finalizer issue", 300).excerpt.text
 
     assert "harbor-bot" not in reply and "Terminating after the node" in reply
+
+
+def test_a_spec_row_keeps_its_place_against_a_grid_of_accessories() -> None:
+    # The product's own table answers; a related-items grid only shares the product name.
+    accessories = "".join(
+        f"- [Larkspur GT {name}](https://example.com/acc/{n})\n\n  ${n}9.00\n\n  4.{n} stars\n\n"
+        for n, name in enumerate(("spare battery", "pedal set", "bottle cage", "rear rack"), 1)
+    )
+    page = (
+        "# Larkspur GT electric bike\n\n"
+        "| Spec | Value |\n| --- | --- |\n| Frame size | 54 cm |\n| Battery life | 6 hours |\n\n"
+        + "Assembly notes and care advice. " * 60
+        + "\n\n## Similar items\n\n"
+        + accessories
+    )
+
+    reply = selection(page, "Larkspur GT battery life", 400).excerpt.text
+
+    assert "| Battery life | 6 hours |" in reply and "spare battery" not in reply
