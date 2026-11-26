@@ -21,6 +21,7 @@ from hearth.availability.responses import OfferResponses
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
+from hearth.connected_browser.after_check import BulkAfterCheck
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
@@ -206,6 +207,8 @@ class Engine:
         self, url: str, options: ScrapeOptions | None = None
     ) -> ScrapeResult:
         options = options or ScrapeOptions()
+        if isinstance(read := after_check.get(), BulkAfterCheck):
+            read.in_ladder = True
         start = time.monotonic()
         # Bulk reads leave queued time out of a page's limit; an evidence call's reads end
         # with the call, on the wall clock (read_set.py).
@@ -439,14 +442,14 @@ class Engine:
         retry_on_block: bool,
     ) -> ScrapeResult:
         read = after_check.get()
-        # Only an ordinary single scrape carries `after_check` (daemon/app.py); these
-        # conditions keep any other read public even if it inherited the context.
+        # Only the caller's single scrape or an opted-in bulk page may use the profile.
+        bulk = isinstance(read, BulkAfterCheck)
         if (
             read is None
             or not retry_on_block
-            or current_job.get() != "scrape"
-            or glancing.get()
-            or standing_in.get() is not None
+            or current_job.get() != ("batch" if bulk else "scrape")
+            or (glancing.get() and (not bulk or standing_in.get() is None))
+            or (not bulk and standing_in.get() is not None)
             or not copies_allowed.get()
         ):
             return failed

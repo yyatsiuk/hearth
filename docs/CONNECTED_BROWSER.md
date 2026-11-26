@@ -46,10 +46,11 @@ reading from your Chrome replaces the public one only when it holds more words. 
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below, and when they are used up the public ladder continues as
-before. Pages supplied to `evidence(urls=…)` get the same retry on their public result,
+before. Pages supplied to `evidence(urls=…)` get the same retry,
 up to two attempts in sequence within the call's `wait_s` and the shared hourly limits.
-In any-site mode, `batch_scrape` retries qualifying public results from caller-supplied
-URLs through Chrome under the same CLI and MCP access rules as a single scrape.
+In any-site mode, both named evidence pages and `batch_scrape` offer a qualifying public
+result to Chrome before using an archived copy. A copy still carries its source label.
+Batch calls use the same CLI and MCP access rules as a single scrape.
 Retries run one at a time while public reads continue, with up to ten attempts per
 batch within its 120-second deadline and the shared hourly limits. A page skipped
 at a limit keeps its public result and says why, with the suggestion to read that
