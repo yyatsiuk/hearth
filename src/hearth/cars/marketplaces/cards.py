@@ -155,18 +155,19 @@ def pieces(line: Line) -> list[str]:
     return _SPLIT.split(text)
 
 
-def _name_prefix(remaining: str, candidates: tuple[str | None, ...]) -> str:
-    for entry in candidates:
-        if entry and (
-            remaining.casefold() == entry.casefold()
-            or remaining.casefold().startswith(entry.casefold() + " ")
-        ):
-            return remaining[: len(entry)]
-    return remaining.split(" ", 1)[0]
-
-
 def _name_key(value: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (value or "").casefold())
+
+
+def _name_prefix(remaining: str, candidates: tuple[str | None, ...]) -> str:
+    # Spellings differ only in spaces and hyphens ("F150" for "F-150", "Mercedes Benz").
+    words = remaining.split(" ")
+    for entry in candidates:
+        key = _name_key(entry)
+        for count in range(1, min(len(words), 6) + 1):
+            if key and _name_key(" ".join(words[:count])) == key:
+                return " ".join(words[:count])
+    return words[0]
 
 
 def _known(found: str, names: tuple[str | None, ...]) -> bool:
@@ -176,19 +177,20 @@ def _known(found: str, names: tuple[str | None, ...]) -> bool:
 def identity(
     text: str, q: CarQuery, *, stated: tuple[str | None, str | None] = (None, None)
 ) -> Identity | None:
-    """Year, make, model and trim of a title; `stated` is the page's own make and model."""
+    """Year, make, model and trim of a title; `stated` is the page's make and model."""
     text = _SPLIT.split(text, maxsplit=1)[0]
     text = re.sub(r"^(?:Sponsored(?: Ad| Listing)?)\s*[-:]\s*", "", text, flags=re.I)
     match = _AUTO_TITLE.fullmatch(text)
     if not match or not WORDS.fullmatch(match[3]) or int(match[2]) < 1886:
         return None
     condition = match[1].casefold() if match[1] else None
-    makes = (q.make, stated[0], *_MULTIWORD_MAKES)
+    # The page's own names stand in only for names the caller did not ask for.
+    makes = (q.make or stated[0], *_MULTIWORD_MAKES)
     make = _name_prefix(match[3], makes)
     rest = match[3][len(make) :].strip()
     if not rest:
         return None
-    models = (q.model, stated[1], *_MULTIWORD_MODELS)
+    models = (q.model or stated[1], *_MULTIWORD_MODELS)
     model = _name_prefix(rest, models)
     split = variant_split(q.model) if q.model else None
     # With the model boundary known, the rest of the title is the trim; else known words only.

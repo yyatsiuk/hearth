@@ -1,10 +1,14 @@
 """Trims past a known model boundary, and VINs a card carries only in its attributes."""
 
+import json
+
 from tests.unit.cars.marketplaces.fixtures import STAMP, values
 
 from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.marketplaces.card_vins import with_card_vins
+from hearth.cars.marketplaces.autotrader_state import state_cards
+from hearth.cars.marketplaces.card_vins import CardVinDocument, with_card_vins
 from hearth.cars.marketplaces.cards import identity
+from hearth.cars.marketplaces.structured import InventoryDocument, project
 from hearth.cars.marketplaces.trims import title_trim
 from hearth.cars.registry import providers
 from hearth.engine.snapshot import Node, PageSnapshot
@@ -114,3 +118,86 @@ def test_aggregator_mileage_survives_every_listing_age_shape() -> None:
 
     for age in ("3 days ago", "Today", "Yesterday", "Sep 2nd", "Oct 12th", "Oct 3rd"):
         assert miles(age) == [52775], age
+
+
+def test_structured_names_with_packages_or_a_long_model_field_keep_vin_and_trim() -> None:
+    url = "https://www.autotrader.com/cars-for-sale/ford/f150/dallas-tx?zip=75201"
+
+    def item(name: str, model: str, vin: str, listing: int) -> dict[str, object]:
+        link = f"https://www.autotrader.com/cars-for-sale/vehicle/{listing}"
+        return {
+            "@type": "Car",
+            "name": name,
+            "brand": {"@type": "Brand", "name": "Ford"},
+            "model": model,
+            "url": link,
+            "vehicleIdentificationNumber": vin,
+            "offers": {"@type": "Offer", "price": "26503.00", "priceCurrency": "USD", "url": link},
+        }
+
+    items = [
+        item("Used 2019 Ford F150 XL w/ Equipment Group 101A Mid", "F150", VIN, 794812209),
+        item("2021 Ford F150 SuperCrew Cab XLT", "F150 SuperCrew Cab", OTHER_VIN, 794812210),
+    ]
+    script = Node(
+        "script",
+        attrs={"type": "application/ld+json"},
+        children=(Node("#text", text=json.dumps(items)),),
+    )
+    snapshot = PageSnapshot(url, url, Node("html", children=(script,)), captured_at=STAMP)
+    doc = Document(url=url, final_url=url, status="ok", fetched_at=STAMP)
+    target = ReadTarget(source="autotrader", url=url, role="inventory")
+    projected = project(F150, target, doc, snapshot)
+    assert isinstance(projected, InventoryDocument)
+    found = {
+        str(values(row, "vin")[0]): (values(row, "model"), values(row, "trim"))
+        for row in projected.inventory
+    }
+    assert found == {VIN: (["F150"], ["XL"]), OTHER_VIN: (["F150"], ["XLT"])}
+
+
+def test_autotrader_page_state_names_vin_and_trim_for_cards_without_json_ld() -> None:
+    url = "https://www.autotrader.com/cars-for-sale/ford/f150/dallas-tx?zip=75201"
+    text = "Confidence at every turn — ✓"  # a text row's length counts UTF-8 bytes
+    listings = {
+        "listings": [
+            {"id": 792878271, "trim": {"name": "XLT"}, "vin": VIN},
+            {"id": 792878272, "vin": VIN[:8] + "0" + VIN[9:]},  # fails the check digit
+        ]
+    }
+    payload = (
+        f'1:"$Sreact.fragment"\n3e:T{len(text.encode()):x},{text}'
+        f':HL["/fonts/a.woff2","font"]\n4:{json.dumps(listings)}\n'
+    )
+    pushes = (payload[:40], payload[40:])  # a row may continue in the next push
+    scripts = tuple(
+        Node(
+            "script",
+            children=(Node("#text", text=f"self.__next_f.push({json.dumps([1, part])})"),),
+        )
+        for part in pushes
+    )
+    snapshot = PageSnapshot(url, url, Node("html", children=scripts), captured_at=STAMP)
+    facts = state_cards(snapshot, url)
+    card = "https://www.autotrader.com/cars-for-sale/vehicle/792878271"
+    assert facts.vins == ((card, VIN),)
+    assert facts.trims == ((card, "XLT"),)
+    markdown = f"""
+## 18 results
+- [Used 2022 Ford F150]({card})
+    96K mi
+    $28,201
+"""
+    doc = CardVinDocument(
+        url=url,
+        final_url=url,
+        status="ok",
+        markdown=markdown,
+        fetched_at=STAMP,
+        card_vins=facts.vins,
+        card_trims=facts.trims,
+    )
+    provider = next(p for p in providers() if p.key == "autotrader")
+    target = ReadTarget(source="autotrader", url=url, role="inventory")
+    (row,) = provider.parse(F150, target, doc).rows
+    assert (values(row, "vin"), values(row, "trim")) == ([VIN], ["XLT"])

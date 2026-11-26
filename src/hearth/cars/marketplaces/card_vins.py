@@ -8,6 +8,7 @@ share call and 81 the drawer. The decoded snapshot keeps both attributes.
 
 import re
 from collections.abc import Iterator
+from typing import NamedTuple
 
 from hearth.cars.marketplaces.addresses import listing_link
 from hearth.cars.vin import join_vin
@@ -19,10 +20,18 @@ _SHARE = re.compile(r"shareListing\(\s*`[a-z]{1,12}`\s*,\s*`([^`]{1,40})`")
 _PARTNERS = ("carvana", "cars_com", "autotrader", "truecar", "autolist", "cargurus")
 
 
-class CardVinDocument(Document):
-    """A results page plus the VIN each card's attributes carry, keyed by its listing link."""
+class CardFacts(NamedTuple):
+    """Per-card values the Markdown drops, as (listing link, value) pairs."""
 
-    card_vins: tuple[tuple[str, str], ...]
+    vins: tuple[tuple[str, str], ...] = ()
+    trims: tuple[tuple[str, str], ...] = ()
+
+
+class CardVinDocument(Document):
+    """A results page plus the VIN (and trim) each card carries outside its text."""
+
+    card_vins: tuple[tuple[str, str], ...] = ()
+    card_trims: tuple[tuple[str, str], ...] = ()
 
 
 def _card_nodes(root: Node) -> Iterator[Node]:
@@ -61,5 +70,7 @@ def with_card_vins(doc: Document, snapshot: PageSnapshot) -> Document:
     return CardVinDocument(**doc.model_dump(), card_vins=pairs)
 
 
-def vin_by_link(doc: Document) -> dict[str, str]:
-    return dict(doc.card_vins) if isinstance(doc, CardVinDocument) else {}
+def by_link(doc: Document) -> CardFacts:
+    if isinstance(doc, CardVinDocument):
+        return CardFacts(doc.card_vins, doc.card_trims)
+    return CardFacts()

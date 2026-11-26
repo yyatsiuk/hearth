@@ -11,7 +11,8 @@ from hearth.cars.dealers.addresses import Source
 from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.enthusiast._bat_state import completed_cards
 from hearth.cars.marketplaces.addresses import listing_link
-from hearth.cars.marketplaces.card_vins import with_card_vins
+from hearth.cars.marketplaces.autotrader_state import state_cards
+from hearth.cars.marketplaces.card_vins import CardFacts, CardVinDocument, with_card_vins
 from hearth.cars.marketplaces.cards import Identity, identity
 from hearth.cars.marketplaces.truecar_state import read_state
 from hearth.cars.vin import normalize_vin
@@ -25,7 +26,7 @@ _NESTED = ("@graph", "about", "mainEntity", "offers", "itemOffered", "itemListEl
 _US_MILE = {"smi", "mile", "miles", "mi"}
 
 
-class InventoryDocument(Document):
+class InventoryDocument(CardVinDocument):
     """Sanitized card evidence, kept in process until the requested source is projected."""
 
     inventory: tuple[Row, ...]
@@ -86,6 +87,9 @@ def _vehicle(item: dict[str, Any], q: CarQuery) -> Identity | None:
     name = item.get("name")
     if not isinstance(name, str):
         return None
+    # Autotrader names options after the trim ("F150 XL w/ Equipment Group 101A Mid"); the
+    # package is not the trim, and a "/" left in the name made the whole row unreadable.
+    name = re.split(r"\s+w/\s", name, maxsplit=1)[0]
     # The item's own make and model fields mark where the trim starts in its name.
     stated = (_stated(item.get("brand") or item.get("manufacturer")), _stated(item.get("model")))
     return identity(" ".join(name.split()), q, stated=stated)
@@ -176,9 +180,12 @@ def project(q: CarQuery, target: ReadTarget, doc: Document, snapshot: PageSnapsh
             if subject is None or row.key == f"{target.source}/{subject[1]}"
         )
     )
-    if not rows:
-        return doc
-    return InventoryDocument(**doc.model_dump(), inventory=rows)
+    # Autotrader's JSON-LD can leave cards out; its page state still names their VINs.
+    facts = state_cards(snapshot, doc.final_url) if target.source == "autotrader" else CardFacts()
+    extra = {"card_vins": facts.vins, "card_trims": facts.trims}
+    if rows:
+        return InventoryDocument(**doc.model_dump(), **extra, inventory=rows)
+    return CardVinDocument(**doc.model_dump(), **extra) if facts.vins or facts.trims else doc
 
 
 def _offers(
