@@ -38,9 +38,15 @@ def _summary(s: Summary) -> str:
 
 def _place(job: Job) -> str:
     head = next((p for p in job.postings if p.place), job.postings[0])
+    remote = any(p.remote for p in job.postings)
     if head.place:
-        return head.place
-    return "Remote" if any(p.remote for p in job.postings) else "place not stated"
+        # A remote-or-hybrid card names its office; the reply says it is remote too.
+        return (
+            f"{head.place} (remote)"
+            if remote and "remote" not in head.place.casefold()
+            else head.place
+        )
+    return "Remote" if remote else "place not stated"
 
 
 def _row(index: int, job: Job) -> str:
@@ -68,7 +74,7 @@ def _row(index: int, job: Job) -> str:
 
 def _sources(r: JobReport) -> list[str]:
     read = []
-    for s in r.sources:
+    for s in (s for s in r.sources if s.read):
         total = f" of {s.total:,}" if s.total is not None else ""
         pages = f" ({s.pages} pages)" if s.pages > 1 else ""
         read.append(f"{name(s.source)} {s.read}{total} read{pages}, {s.matched} matched")
@@ -77,7 +83,8 @@ def _sources(r: JobReport) -> list[str]:
     failed: dict[str, list[str]] = {}
     for c in r.coverage:
         if c.status in _FAILED:
-            failed.setdefault(_FAILED[c.status], []).append(f"{name(c.source)} ({c.reason})")
+            reason = c.reason.rstrip(".")
+            failed.setdefault(_FAILED[c.status], []).append(f"{name(c.source)} ({reason})")
         elif c.status in {"empty", "not_found"} and c.source not in seen:
             empty.append(f"{name(c.source)} ({c.reason.rstrip('.').casefold()})")
     lines = ["Sources · " + " · ".join(read)] if read else []

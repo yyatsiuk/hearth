@@ -113,6 +113,11 @@ class Posting(Frozen):
     text: str = ""
     ident: str | None = None
 
+    @field_validator("title")
+    @classmethod
+    def _title(cls, value: str) -> str:
+        return " ".join(value.split())
+
 
 class Job(Frozen):
     """One distinct posting after joining, its listings in link order, and how it fits."""

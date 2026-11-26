@@ -35,9 +35,10 @@ def _coverage(
 def _failure(source: Source, target: ReadTarget, doc: Document) -> Coverage:
     code = f" (HTTP {doc.http_status})" if doc.http_status else ""
     if wall := wall_status(doc):
-        reason = doc.meta.get("remembered_refusal") or f"Refused this read{code}."
-        if doc.block and doc.block.kind and doc.block.kind not in reason:
-            reason = f"{reason.rstrip('.')} ({doc.block.kind})."
+        parts = [f"HTTP {doc.http_status}"] if doc.http_status else []
+        if doc.block and doc.block.kind:
+            parts.append(doc.block.kind.replace("_", " "))
+        reason = doc.meta.get("remembered_refusal") or (", ".join(parts) or "refused this read")
         return _coverage(target, wall, reason, doc)
     if doc.status == "not_found":
         what = "No board for this employer here" if source.group == "board" else "Not found"
