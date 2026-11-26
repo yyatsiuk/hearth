@@ -26,6 +26,7 @@ from hearth.connected_browser import catalog
 from hearth.connected_browser import install as staging
 from hearth.connected_browser.install import install
 from hearth.connected_browser.protocol import Authorize, Capture, Hello
+from hearth.connected_browser.reader import TRACE_KEY
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.daemon.client import ServiceClient
 from hearth.daemon.lifecycle import ensure_running, stop_daemon
@@ -34,6 +35,7 @@ from hearth.daemon.schemas import ScrapeRequest
 from hearth.engine.browser import ChromeManager
 from hearth.engine.snapshot import STYLES
 from hearth.models import Document, ScrapeOptions
+from hearth.output import render_document
 from hearth.policy import PolicyGate
 
 pytestmark = pytest.mark.browser
@@ -197,6 +199,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/plain")
             self.end_headers()
             self.wfile.write(connected_settle.LATE.encode())
+            return
+        elif path in connected_settle.ASSETS:
+            delay, kind, payload = connected_settle.ASSETS[path]
+            time.sleep(delay)
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                self.wfile.write(payload)
             return
         elif path == "/settle":
             self.send_response(200)
@@ -519,6 +530,27 @@ async def _settling(client: ServiceClient, origin: str) -> None:
             assert all(f"Detail number {i}." in doc.markdown for i in range(1, 11))
         assert "connected_browser_incomplete" not in doc.diagnostics.warnings
         assert time.monotonic() - started < 6  # Both the old 8 s cap and early capture fail.
+
+    page = f"{origin}/settle?activity="
+    # The data answers 1.7 s after the old 2 s release, and a timer draws it 0.6 s later.
+    late = await cli_read(page + "chain", connected=True)
+    assert late.ok and connected_settle.RESULT in late.markdown
+    assert "connected_browser_incomplete" not in late.diagnostics.warnings
+    # The JSON names the data requests and why the wait ended; the text reply does not.
+    trace = json.loads(late.meta[TRACE_KEY])
+    assert trace["ended_by"] == "settled" and trace["settled"] and not trace["incomplete"]
+    results = next(r for r in trace["requests"] if r["path"] == "/results")
+    assert results["status"] == 200 and results["method"] == "GET" and results["data"]
+    assert results["start_ms"] > 1400 and results["end_ms"] - results["start_ms"] >= 2000
+    assert "QUERY_MUST_NOT_LEAK" not in late.model_dump_json()
+    assert TRACE_KEY not in render_document(late)
+    # A data request that never answers releases the read once it is three seconds old.
+    started = time.monotonic()
+    poll = await client.scrape(
+        ScrapeRequest(cwd=str(Path.cwd()), url=page + "poll", browser="connected")
+    )
+    assert poll.ok and "connected_browser_incomplete" in poll.diagnostics.warnings
+    assert time.monotonic() - started < 4.5
 
     partial = await client.scrape(
         ScrapeRequest(

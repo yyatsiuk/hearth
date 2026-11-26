@@ -1,16 +1,34 @@
 """Synthetic content, independent background traffic and layout-only motion."""
 
+import json
 from urllib.parse import parse_qs
 
 DESCRIPTION = "The fixture lamp has a linen shade, a brass base and a replaceable bulb."
 LATE = "The late specification gives the lamp a three year warranty."
+RESULT = "The stock search found the lamp in two of three warehouses."
+# The measured page (2026-11-25): its data request starts at 1.5 s, the answer arrives at
+# 3.7 s and a timer shows it at 4.3 s; an image holds the load event until 2.7 s. A session
+# check stands for whatever the page loads before it asks for the data.
+ASSETS = {
+    "/settle-session": (1.5, "application/json", b"{}"),
+    "/results": (2.2, "application/json", json.dumps({"result": RESULT}).encode()),
+    "/settle-pixel": (2.7, "image/gif", b""),
+}
 
 
 def page(query: str) -> bytes:
     options = parse_qs(query)
-    flags = {"hang", "beacon", "carousel", "late", "grow", "data", "fetch"}.intersection(
-        options.get("activity", [""])[0].split(",")
-    )
+    flags = {
+        "hang",
+        "beacon",
+        "carousel",
+        "late",
+        "grow",
+        "data",
+        "fetch",
+        "chain",
+        "poll",
+    }.intersection(options.get("activity", [""])[0].split(","))
     count = min(20_000, int(options.get("nodes", ["0"])[0])) // 2
     paragraphs = "".join(f"<p>Fixture detail {i}.</p>" for i in range(count))
     return f"""<!doctype html><title>Fixture lamp</title><main><h1>Fixture lamp</h1>
@@ -31,10 +49,19 @@ document.addEventListener('DOMContentLoaded', () => {{
     void el.offsetWidth;
   }}, 400);
   if (flags.has('fetch')) void fetch('/hang');
+  if (flags.has('poll')) void fetch('/hang', {{headers: {{Accept: 'application/json'}}}});
   if (flags.has('data')) fetch('/specs', {{headers: {{Accept: 'text/plain'}}}})
     .then(r => r.text()).then(text => {{
       document.querySelector('#updates').textContent = text; mark();
     }});
+  if (flags.has('chain')) {{
+    const json = url => fetch(url, {{headers: {{Accept: 'application/json'}}}}).then(r => r.json());
+    json('/settle-session').then(() => json('/results?token=QUERY_MUST_NOT_LEAK'))
+      .then(data => setTimeout(() => {{
+        document.querySelector('#updates').textContent = data.result; mark();
+      }}, 600));
+    const pixel = new Image(); pixel.src = '/settle-pixel'; document.body.append(pixel);
+  }}
   if (flags.has('late')) setTimeout(() => {{
     document.querySelector('#description').textContent = '{DESCRIPTION} {LATE}'; mark();
   }}, 1500);

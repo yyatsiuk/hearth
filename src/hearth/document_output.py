@@ -44,6 +44,10 @@ _WARNING_NOTES = {
     "connected_subscription_preview": (
         "The signed-in browser also sees only the preview. A subscription is needed."
     ),
+    # The extension took the page before its text settled or its data requests answered.
+    "connected_browser_incomplete": (
+        "The page was still loading when it was read: content it had yet to show may be missing."
+    ),
     "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "

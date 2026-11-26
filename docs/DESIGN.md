@@ -1155,9 +1155,16 @@ subresource. A restrictive appended CSP blocks form submission, popups, download
 frames. Service-worker interception is bypassed. Form values and editable drafts are
 omitted before extraction; static form labels remain. The extension compares rendered
 text in successive CDP snapshots 500 ms apart and sends the final sample through the
-native host. A heading-only shell or pending data gets a two-second grace. Layout-only
+native host. A heading-only shell or pending data gets a two-second grace. Past it, a data
+request still loading keeps the read waiting while it is under three seconds old, so a
+long poll cannot hold the read. Text unchanged since a data response counts as settled
+only one second after it, because a page can draw the answer from a timer. Layout-only
 changes and background media or beacon traffic do not extend it. A 4.5-second cap
-covers the three-second text-growth fixture plus a matching sample. The daemon reviews
+covers the three-second text-growth fixture plus a matching sample; a page still loading
+data at the two-second mark may settle until six seconds. For diagnosis, the JSON of a
+connected read carries `meta.connected_read_trace`: which rule ended the wait, and the
+origin, path, method, status and timings of up to 20 tracked content requests, never
+their query strings or bodies. The text reply leaves it out. The daemon reviews
 the settled snapshot using its ordinary detector. On a recognized visitor check, the
 tab watches for a page-initiated main-frame navigation until the read's capture deadline.
 Each new document is admitted and settled normally. The extension confirms tab closure
@@ -1170,7 +1177,8 @@ that acquired their parent's URL, produce `connected_browser_frames_omitted`.
 A missing or ambiguous main frame produces `frame_isolation_failed` when the read
 command advertises support for that reason, and `capture_failed` with an older
 daemon. Top-level MIME and attachment refusals retain `unsupported_document`.
-A forced capture and outstanding recognized data also produce warnings. HTTP 429 or Retry-After stops
+A forced capture and outstanding recognized data also produce warnings; the reply says in
+one line that the page was still loading. HTTP 429 or Retry-After stops
 document redirects. No click, form fill or arbitrary
 CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
 read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`
