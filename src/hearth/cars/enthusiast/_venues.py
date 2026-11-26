@@ -188,9 +188,12 @@ def _terms(e: Evidence) -> tuple[Claim, ...]:
     )
     label = seller_label or Label("auction card", "", e.section.start)
     claims = [e.claim("seller_type", seller, label)]
+    for reserve in e.section.labels("Reserve Status"):
+        if _RESERVED.fullmatch(reserve.value):
+            claims.append(e.claim("reserve_label", reserve.value.rstrip(".!"), reserve))
     for number, line in e.section.visible():
         if _RESERVED.fullmatch(line):
-            claims.append(e.claim("reserve_label", line.rstrip("."), Label("reserve", "", number)))
+            claims.append(e.claim("reserve_label", line.rstrip(".!"), Label("reserve", "", number)))
     return tuple(claims)
 
 

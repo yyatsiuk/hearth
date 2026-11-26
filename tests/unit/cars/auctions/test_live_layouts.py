@@ -1,12 +1,14 @@
 """Synthetic regressions for the layouts the anonymous browser actually returned."""
 
+import pytest
 from tests.unit.cars.auctions.test_auctions import parse, values
 
 from hearth.cars.contracts import CarQuery
 from hearth.cars.registry import providers
 
 
-def test_cars_bids_query_binds_outcomes_to_canonical_card_links() -> None:
+@pytest.mark.parametrize("reserve", ["Reserve Not Met", "Reserve Status: Reserve Not Met"])
+def test_cars_bids_query_binds_outcomes_to_canonical_card_links(reserve: str) -> None:
     url = "https://carsandbids.com/search?q=bmw+m3"
     session = "00000000-1111-2222-3333-444444444444"
     first = "https://carsandbids.com/auctions/demo48aZ/2011-bmw-m3"
@@ -25,7 +27,7 @@ def test_cars_bids_query_binds_outcomes_to_canonical_card_links() -> None:
 
           [2015 BMW M3]({second}?ss_id={session}&ref=pr_1_2)
 
-          Reserve Not Met
+          {reserve}
 
           Ended 11/22/26
     """
@@ -44,6 +46,7 @@ def test_cars_bids_query_binds_outcomes_to_canonical_card_links() -> None:
     assert values(batch, 1)["high_bid_usd"] == 26000
     assert values(batch, 1)["event_date"] == "2026-11-22"
     assert values(batch, 1)["auction_state"] == "ended"
+    assert values(batch, 1)["reserve_label"] == "Reserve Not Met"
     assert "sold_price_usd" not in values(batch, 1)
     assert session not in batch.model_dump_json()
     pretty = "https://carsandbids.com/search/bmw/m3"

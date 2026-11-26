@@ -15,7 +15,7 @@ _COUNTDOWN = re.compile(
 )
 _RANGE_CLOCK = re.compile(r"^(?:\d{1,2}:)?\d{1,2}:\d{2}(?::\d{2})?$")
 _ENDING = re.compile(r"^(Sold for|Sold|Bid to|For Sale)\s*:?\s*((?:\$|USD\s+).+)$", re.I)
-_RESERVED = re.compile(r"^(?:Reserve Not Met|Reserve Was Not Met|No Reserve)[.!]?$", re.I)
+_RESERVED = re.compile(r"^(?:Reserve (?:Not |Was Not )?Met|No Reserve)[.!]?$", re.I)
 _SOLD_TO = re.compile(r"^Sold to [^\r\n]{1,100} for (\$[\d,.]+)$", re.I)
 _FLAT_BID = re.compile(
     r"^(?P<amount>.+?)\s+(?P<clock>\d{1,2}\s+(?:days?|hours?|minutes?|seconds?))$",
