@@ -10,7 +10,8 @@ from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
-from hearth.passages import Selection, selection
+from hearth.passage_excerpt import Selection
+from hearth.passages import selection
 from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
@@ -492,6 +493,8 @@ def _passage_lines(
         lines.append("No matching block fits the character budget.")
     if excerpt.matched and excerpt.absent:
         lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
+    if excerpt.note:
+        lines.append(excerpt.note)
     opening, closing = _delimiters("page content")
     lines.extend(("", opening, body, closing))
     if chosen.earlier:
