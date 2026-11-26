@@ -12,6 +12,7 @@ from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
 from hearth.passage_page_map import MAP_CHARS, asks_for_images, page_map, without_image_lines
 from hearth.passage_preformatted import prepare_preformatted
+from hearth.passage_product_facts import facts_block, product_facts
 from hearth.passage_ranking import (
     Candidate,
     Evidence,
@@ -398,7 +399,9 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
-    chosen = _selection(markdown, query, max_chars, names=names, seen=seen)
+    chosen = _with_product_facts(markdown, query, max_chars, names, seen) or _selection(
+        markdown, query, max_chars, names=names, seen=seen
+    )
     if asks_for_images(query):
         return chosen
     # Photo captions and image links answer nothing a focused read asks for.
@@ -407,6 +410,32 @@ def selection(
     if not removed:
         return chosen
     excerpt = replace(excerpt, text=text, shown_words=max(0, excerpt.shown_words - removed))
+    return replace(chosen, excerpt=excerpt)
+
+
+def _with_product_facts(
+    markdown: str,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection | None:
+    """On a product page cut to passages, the buyer's facts come first, whatever was asked."""
+    if len(markdown) <= max_chars or not (facts := product_facts(markdown)):
+        return None
+    block = facts_block(facts, blocks(facts.rest, max_chars))
+    room = max_chars - len(block) - 2
+    if room < len(block):
+        return None
+    chosen = _selection(facts.rest, query, room, names=names, seen=seen)
+    excerpt = chosen.excerpt
+    text = block + ("\n\n" + excerpt.text if excerpt.text else "")
+    excerpt = replace(
+        excerpt,
+        text=text,
+        shown_words=excerpt.shown_words + len(block.split()),
+        total_words=len(markdown.split()),
+    )
     return replace(chosen, excerpt=excerpt)
 
 

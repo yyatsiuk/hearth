@@ -103,3 +103,43 @@
   query: [private text removed]
   needles: ["7:15pm", "10:30pm"]
   max_reply: 7000
+
+# Shopping, 2026-11-26 (program-2026-11-26/shopping). Product pages are read again from
+# their stored snapshots so the product facts come from this checkout's reader.
+
+- id: [private text removed]       # item 1: "No identifiable price", buy box before the h1
+  pages: [newegg-s85h]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["**Price** $1,197.99"]
+  absent: ["No identifiable price"]
+  max_reply: 8600
+
+- id: newegg-buyer-facts         # item 2: price, seller and shipping lines first
+  pages: [newegg-sony]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["**Price** $386.99", "[private text removed]", "[private text removed]", "- Free Shipping"]
+  absent: ["No identifiable price", "2-Year$"]
+  max_reply: 8600
+
+- id: [private text removed]     # item 3: "In stock" beside "Pickup Not available"
+  pages: [walmart-switch2]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["**Price** USD 499", "[private text removed]", "[private text removed]", "Availability is stated two ways"]
+  max_reply: 9000
+
+- id: policy-category-row        # item 4: a category word in a policy table keeps its row
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["| 15 Days |", "2-in-1 Laptops"]
+  max_reply: 3600
+
+- id: [private text removed]       # item 4: Best Buy names no laptop rule; the general row
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["| [private text removed] |"]
+  max_reply: 8600

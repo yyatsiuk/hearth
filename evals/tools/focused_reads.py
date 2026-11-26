@@ -7,7 +7,8 @@ question an agent asked, as `scrape --query` prints it, or, for `kind: evidence`
 `evidence` reply built from those pages in order. A case passes when every needle is in
 the reply, no `absent` string is, and the reply is at most `max_reply` characters. The
 pages are third-party content: they live in ~/.hearth/evals/focused-reads, written with
-`hearth scrape <url> --no-fallback --json > <page>.json`, and are never committed.
+`hearth scrape <url> --no-fallback --json > <page>.json`, and are never committed. A page
+with a rendered snapshot beside it (`<page>.json.zst`) is read again from the snapshot.
 Exits 1 when a case fails or a page is missing.
 """
 
@@ -22,8 +23,10 @@ from pathlib import Path
 import yaml
 
 from hearth.document_output import render_document
+from hearth.engine.documents import from_snapshot
+from hearth.engine.snapshot import PageSnapshot
 from hearth.evidence import render as render_evidence
-from hearth.models import Document, SearchResponse, SearchResult
+from hearth.models import Document, ScrapeOptions, SearchResponse, SearchResult
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "focused-reads" / "cases.yaml"
@@ -59,11 +62,18 @@ def load_cases(path: Path = CASES) -> list[Case]:
     ]
 
 
+def _document(pages: Path, name: str) -> Document:
+    saved = Document.model_validate(json.loads((pages / f"{name}.json").read_text()))
+    snapshot = pages / f"{name}.json.zst"
+    if not snapshot.exists():
+        return saved
+    # A stored rendering is read again, so reader rules (product facts) apply too.
+    read = from_snapshot(PageSnapshot.load(snapshot), ScrapeOptions())
+    return read.model_copy(update={"url": saved.url, "fetched_at": saved.fetched_at})
+
+
 def reply(case: Case, pages: Path) -> str:
-    docs = tuple(
-        Document.model_validate(json.loads((pages / f"{name}.json").read_text()))
-        for name in case.pages
-    )
+    docs = tuple(_document(pages, name) for name in case.pages)
     if case.kind == "evidence":
         results = tuple(SearchResult(url=d.url, title=d.title or d.url) for d in docs)
         response = SearchResponse(query=case.query, results=results)

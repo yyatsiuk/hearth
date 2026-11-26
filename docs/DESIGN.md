@@ -2249,6 +2249,14 @@ the reading shows both and warns `product_price_mismatch`. A declared product wi
 warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
 seller. A shop's structured availability belongs to its offer.
 
+A shop's buy box can come before the item's heading in the document: Newegg draws its right
+column, with the current price, before the item's h1 (2026-11-26), so the heading's section
+held no price and the reading said "No identifiable price". When no declared offer price and
+no price in the heading's section exist, the current-price element of the page's own product
+price or buy box supplies the price, anywhere on the page, if it shows exactly one amount.
+Other sellers' rows, related-item carousels, financing and protection plan amounts are not
+read this way.
+
 The distiller keeps the accessible price when adjacent `aria-hidden="true"` siblings draw
 the same currency and digits. Separate whole and fractional spans sometimes rely on CSS
 for the decimal point. Different amounts, currencies and two ordinary price spans survive.
@@ -3189,7 +3197,16 @@ headings. It names the next step: ask with words the page uses, read one section
 the page in order without a query. Before, the page start filled the whole budget (30,182
 characters for a Redfin list asked about days on market). A focused reply leaves out
 lines that hold only images (photo captions, Markdown images) unless the question asks for
-images; a line with an image and a link keeps both. An
+images; a line with an image and a link keeps both. On a product page (the reader wrote
+product facts for it) cut to passages, the reply opens with at most a dozen lines whatever
+the question: the facts' price, availability, seller, pickup, delivery and shipping fields,
+then the page's own price, stock, seller and delivery, pickup or assembly lines from the
+item's part of the page (before headings such as "Similar products" or "Customers also
+viewed"), each as the page words it, without other items' cards, protection plans or
+financing. When the record says in stock and the page says unavailable or not available, or
+the reverse, the reply says availability is stated two ways and quotes both. Before, a
+question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
