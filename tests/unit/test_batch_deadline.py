@@ -127,9 +127,7 @@ async def test_installed_batch_reply_fails_only_when_no_page_was_read(
             json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS[1:])}},
             headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
         )
-    reply = (
-        await read_rendered_batch(response) if stream else Reply.model_validate(response.json())
-    )
+    reply = await read_rendered_batch(response) if stream else Reply.model_validate(response.json())
     assert reply.failed and URLS[2] in reply.text and "blocked" in reply.text.lower()
 
 
