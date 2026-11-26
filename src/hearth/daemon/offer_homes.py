@@ -6,12 +6,14 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from hearth.cars.contracts import LIMIT_CAP, ReadTarget, _exact_json
+from hearth.cars.contracts import LIMIT_CAP, ReadTarget
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.engine.snapshot import PageSnapshot
+from hearth.homes.buildings import buildings
 from hearth.homes.contracts import HomeQuery
+from hearth.homes.export import report_json
 from hearth.homes.places import parse_destination
 from hearth.homes.reader import read_page
 from hearth.homes.render import render
@@ -134,7 +136,8 @@ async def home_offers(body: ReplyCall) -> Reply:
 
     report = await research_homes(q, read)
     if body.json_output:
-        text = await asyncio.to_thread(_exact_json, report.model_dump(mode="python"))
+        parents = buildings(report.homes)
+        text = await asyncio.to_thread(report_json, q, report, parents)
         return Reply(text=text, failed=not report.homes)
     text = await asyncio.to_thread(render, q, report)
     if capped:
