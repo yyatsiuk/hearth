@@ -136,5 +136,7 @@ def in_place(
     if city is not None and not same_name(city, place.city):
         return False
     if place.hood is not None:
-        return in_area
+        if in_area is not None:
+            return in_area  # the site's own data for the listing
+        return True if zip_code is not None and zip_code in place.zips else None
     return None if city is None else True

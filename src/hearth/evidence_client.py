@@ -25,6 +25,7 @@ from hearth.engine.urls import with_https
 from hearth.evidence import render
 from hearth.evidence_official import with_companion
 from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
+from hearth.read_window import NAMED_PACING_S
 from hearth.result_copies import collapse
 
 log = logging.getLogger(__name__)
@@ -45,9 +46,18 @@ class EvidenceReader(Protocol):
 
 
 async def answer(
-    client: EvidenceReader, request: SearchRequest, *, pages: int, wait_s: float, max_chars: int
+    client: EvidenceReader,
+    request: SearchRequest,
+    *,
+    pages: int,
+    wait_s: float,
+    max_chars: int,
+    extend: bool = False,
 ) -> str:
-    shown, documents = await search_and_read(client, request, pages=pages, wait_s=wait_s)
+    """`extend`: the caller left `wait_s` at its default (`EvidenceRequest.extend`)."""
+    shown, documents = await search_and_read(
+        client, request, pages=pages, wait_s=wait_s, extend=extend
+    )
     # A spare can read a result below the fifth: every reading the daemon returned is used.
     return await asyncio.to_thread(
         render, shown, documents, request.query, max_chars, page_limit=len(documents)
@@ -55,7 +65,12 @@ async def answer(
 
 
 async def search_and_read(
-    client: EvidenceReader, request: SearchRequest, *, pages: int, wait_s: float
+    client: EvidenceReader,
+    request: SearchRequest,
+    *,
+    pages: int,
+    wait_s: float,
+    extend: bool = False,
 ) -> tuple[SearchResponse, tuple[Document, ...]]:
     """The results as the reply shows them and their readings, as `read_results` gives them.
 
@@ -68,6 +83,7 @@ async def search_and_read(
         options=request.options,
         pages=pages,
         wait_s=wait_s,
+        extend=extend,
     )
     try:
         reply = await client.evidence(body)
@@ -106,13 +122,20 @@ async def answer_pages(
     *,
     wait_s: float,
     max_chars: int,
+    named: bool = False,
 ) -> str:
-    """The same reply for pages the caller names: no search, the given order is the rank."""
-    named = SearchResponse(
+    """The same reply for pages the caller names: no search, the given order is the rank.
+
+    `named`: the caller left `wait_s` at its default, so hearth's own queueing between the
+    pages does not count against it (`EvidenceReadRequest.named`).
+    """
+    named_response = SearchResponse(
         query=request.query,
         results=tuple(SearchResult(title=url, url=url) for url in map(with_https, urls)),
     )
-    shown, documents = await read_results(client, request, named, pages=len(urls), wait_s=wait_s)
+    shown, documents = await read_results(
+        client, request, named_response, pages=len(urls), wait_s=wait_s, named=named
+    )
     results = tuple(
         SearchResult(title=document.title or result.url, url=result.url)
         for result, document in zip(shown.results, documents, strict=False)
@@ -129,6 +152,7 @@ async def read_results(
     pages: int,
     wait_s: float,
     enough: bool = False,
+    named: bool = False,
 ) -> tuple[SearchResponse, tuple[Document, ...]]:
     """The results as the reply shows them, and the readings of the first `pages` of them.
 
@@ -144,7 +168,7 @@ async def read_results(
     if not candidates:
         return response.model_copy(update={"results": results}), ()
     pages = min(pages, len(candidates))
-    read = await _read(client, request, candidates, pages, wait_s, enough=enough)
+    read = await _read(client, request, candidates, pages, wait_s, enough=enough, named=named)
     return _shown(response, results, read)
 
 
@@ -170,12 +194,15 @@ async def _read(
     wait_s: float,
     *,
     enough: bool,
+    named: bool = False,
 ) -> tuple[EvidencePage, ...]:
     body = EvidenceReadRequest(
-        cwd=request.cwd, source=request.source, urls=urls, pages=pages, wait_s=wait_s
+        cwd=request.cwd, source=request.source, urls=urls, pages=pages, wait_s=wait_s, named=named
     )
+    # Named pages may wait in hearth's queues up to that much per named page of one host.
+    queued_s = len(urls) * NAMED_PACING_S if named else 0
     try:
-        async with asyncio.timeout(wait_s + GRACE_S):
+        async with asyncio.timeout(wait_s + queued_s + GRACE_S):
             read = (await client.evidence_read(body, enough=enough)).pages
         if len(read) == len(urls):
             return read

@@ -12,6 +12,7 @@ from hearth.daemon import evidence as daemon_evidence
 from hearth.daemon.client import ServiceError
 from hearth.daemon.schemas import (
     EvidenceAnswer,
+    EvidencePage,
     EvidenceRead,
     EvidenceReadRequest,
     EvidenceRequest,
@@ -493,3 +494,35 @@ async def test_more_than_five_urls_are_refused(monkeypatch: pytest.MonkeyPatch) 
         await mcp_server.server.call_tool(
             "evidence", {"question": QUESTION, "urls": [URL + str(i) for i in range(6)]}
         )
+
+
+@pytest.mark.parametrize(("more", "stretch"), [({}, True), ({"wait_s": 6}, False)])
+async def test_only_a_wait_the_caller_left_unset_may_stretch(
+    monkeypatch: pytest.MonkeyPatch, more: dict[str, object], stretch: bool
+) -> None:
+    sent: list[EvidenceRequest | EvidenceReadRequest] = []
+
+    async def evidence(_: object, request: EvidenceRequest) -> EvidenceAnswer:
+        sent.append(request)
+        return EvidenceAnswer(
+            search=SearchResponse(query=QUESTION), pages=(), search_ms=0, elapsed_ms=0
+        )
+
+    async def evidence_read(
+        _: object, request: EvidenceReadRequest, enough: bool = False
+    ) -> EvidenceRead:
+        sent.append(request)
+        return EvidenceRead(pages=tuple(EvidencePage(url=u) for u in request.urls), elapsed_ms=0)
+
+    installed_replies(monkeypatch)
+    monkeypatch.setattr(ToolCall, "evidence", evidence)
+    monkeypatch.setattr(ToolCall, "evidence_read", evidence_read)
+    for urls in ({}, {"urls": [URL + "1"]}):
+        reply = await mcp_server.server.call_tool(
+            "evidence", {"question": QUESTION, **more, **urls}
+        )
+        assert isinstance(reply, CallToolResult) and not reply.is_error
+    searched, named = sent
+    assert isinstance(searched, EvidenceRequest) and isinstance(named, EvidenceReadRequest)
+    assert searched.wait_s == named.wait_s == 6
+    assert searched.extend is stretch and named.named is stretch

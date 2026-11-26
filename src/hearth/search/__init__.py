@@ -15,6 +15,7 @@ from hearth.config import SearchSettings
 from hearth.daemon.http import BoundedTransport
 from hearth.models import (
     EngineHealth,
+    ScrapeOptions,
     SearchOptions,
     SearchResponse,
     SearchResult,
@@ -133,7 +134,9 @@ class SearxngClient:
         if not options.scrape_top or self._engine is None:
             return response
         # A primary listing can have entered the requested top pages after the engine search.
-        results, _ = await self._scrape_top(response.results, options.scrape_top, table_query=query)
+        results, _ = await self._scrape_top(
+            response.results, options.scrape_top, table_query=query, fallback=options.fallback
+        )
         return response.model_copy(update={"results": results})
 
     async def _search(
@@ -153,7 +156,9 @@ class SearxngClient:
                 and options.scrape_top
                 and any(r.page and table_url(r.url) for r in cached.results)
             ):
-                return await self._refresh_cached_pages(cached, options.scrape_top)
+                return await self._refresh_cached_pages(
+                    cached, options.scrape_top, fallback=options.fallback
+                )
         if row_queries := comparison.comparison_queries(query):
             listings = options.model_copy(update={"deep": False, "scrape_top": 0})
             # Started together: the shared slots and start pacing still space them for the
@@ -233,7 +238,9 @@ class SearxngClient:
             ordered = await asyncio.to_thread(annotate, ordered, reads, pages, by_url)
         elif options.deep:
             warnings.append("deep requires a configured scrape engine.")
-        results, notes = await self._scrape_top(ordered[: options.max_results], options.scrape_top)
+        results, notes = await self._scrape_top(
+            ordered[: options.max_results], options.scrape_top, fallback=options.fallback
+        )
         return SearchResponse(
             query=query,
             results=results,
@@ -275,7 +282,7 @@ class SearxngClient:
         # option adds: that is how a site-restricted query looked in training.
         ordered, unread = await self._ordered(sent, fused, requested, frozenset(failed), options)
         results, warnings = await self._scrape_top(
-            ordered[: options.max_results], options.scrape_top
+            ordered[: options.max_results], options.scrape_top, fallback=options.fallback
         )
         return SearchResponse(
             query=query, results=results, engines=health, warnings=(*unread, *warnings)
@@ -309,7 +316,9 @@ class SearxngClient:
         results = tuple(f.result for f in ordered)
         return await asyncio.to_thread(annotate, results, reads, pages, query), warnings
 
-    async def _refresh_cached_pages(self, response: SearchResponse, count: int) -> SearchResponse:
+    async def _refresh_cached_pages(
+        self, response: SearchResponse, count: int, *, fallback: bool | None
+    ) -> SearchResponse:
         if not count or self._engine is None:
             return response
         from hearth.engine.adapters.official_register import (  # noqa: PLC0415
@@ -327,17 +336,24 @@ class SearxngClient:
             result.model_copy(update={"document": None}) if i in stale else result
             for i, result in enumerate(response.results)
         )
-        results, _ = await self._scrape_top(pending, count)
+        results, _ = await self._scrape_top(pending, count, fallback=fallback)
         return response.model_copy(update={"results": results})
 
     async def _scrape_top(
-        self, results: tuple[SearchResult, ...], count: int, *, table_query: str | None = None
+        self,
+        results: tuple[SearchResult, ...],
+        count: int,
+        *,
+        table_query: str | None = None,
+        fallback: bool | None = None,
     ) -> tuple[tuple[SearchResult, ...], tuple[str, ...]]:
+        """Read the first `count` results; `fallback` as `scrape` takes it (None: config)."""
         if not count:
             return results, ()
         if self._engine is None:
             return results, ("scrape_top requires a configured scrape engine.",)
         engine = self._engine
+        options = ScrapeOptions(fallback=fallback)
         tasks = {}
         for i, r in enumerate(results[:count]):
             if table_url(r.url):
@@ -345,9 +361,9 @@ class SearxngClient:
                 # listings may still carry a whole file or a size refusal.
                 if table_query:
                     with focused(table_query, TABLE_RESULT_LIMIT):
-                        tasks[i] = asyncio.create_task(engine.scrape(r.url))
+                        tasks[i] = asyncio.create_task(engine.scrape(r.url, options))
             elif r.document is None:
-                tasks[i] = asyncio.create_task(engine.scrape(r.url))
+                tasks[i] = asyncio.create_task(engine.scrape(r.url, options))
         try:
             await asyncio.gather(*tasks.values())
         finally:

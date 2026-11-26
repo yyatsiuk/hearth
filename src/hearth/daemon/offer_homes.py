@@ -1,4 +1,4 @@
-"""Run the housing kinds of `offers`: home_rent and home_sale."""
+"""Run the housing kinds of `offers`: home_rent, home_sale and home_check."""
 
 import asyncio
 from decimal import Decimal
@@ -6,16 +6,18 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from hearth.cars.contracts import LIMIT_CAP, ReadTarget, _exact_json
+from hearth.cars.contracts import LIMIT_CAP, ReadTarget
+from hearth.daemon.offer_home_check import home_check
 from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.engine.snapshot import PageSnapshot
 from hearth.homes.contracts import HomeQuery
+from hearth.homes.export import report_json
 from hearth.homes.places import parse_destination
 from hearth.homes.reader import read_page
 from hearth.homes.render import render
-from hearth.homes.service import research_homes
+from hearth.homes.service import ReadPage, research_homes
 from hearth.models import Document
 from hearth.ports import ScrapeEngine
 
@@ -104,6 +106,17 @@ def home_query(arguments: dict[str, Any]) -> tuple[HomeQuery, bool]:
     return query, capped
 
 
+def _reader() -> ReadPage:
+    # The installed reply service always has one; a test's fixture service may not.
+    engine = cast(ScrapeEngine, getattr(current.get().reads.service, "engine", None))
+    pool = PublicReads()
+
+    async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
+        return await read_page(engine, pool, target)
+
+    return read
+
+
 def _argument_error(error: ValidationError) -> str:
     issue = error.errors(include_input=False, include_url=False)[0]
     path = [str(p) for p in issue["loc"] if isinstance(p, str)]
@@ -117,6 +130,8 @@ def _argument_error(error: ValidationError) -> str:
 
 
 async def home_offers(body: ReplyCall) -> Reply:
+    if body.arguments.get("kind") == "home_check":
+        return await home_check(body.arguments, _reader(), json_output=body.json_output)
     try:
         q, capped = home_query(body.arguments)
     except ValidationError as exc:
@@ -125,16 +140,9 @@ async def home_offers(body: ReplyCall) -> Reply:
         return Reply(text=str(exc), tool_error=True)
     except ValueError as exc:
         return Reply(text=f"Check destination: {exc}.", tool_error=True)
-    # The installed reply service always has one; a test's fixture service may not.
-    engine = cast(ScrapeEngine, getattr(current.get().reads.service, "engine", None))
-    pool = PublicReads()
-
-    async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
-        return await read_page(engine, pool, target)
-
-    report = await research_homes(q, read)
+    report = await research_homes(q, _reader())
     if body.json_output:
-        text = await asyncio.to_thread(_exact_json, report.model_dump(mode="python"))
+        text = await asyncio.to_thread(report_json, q, report)
         return Reply(text=text, failed=not report.homes)
     text = await asyncio.to_thread(render, q, report)
     if capped:

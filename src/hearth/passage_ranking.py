@@ -11,7 +11,9 @@ from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise
 
 from hearth.passage_blocks import Block, assemble, prefix, table_passages, without_captions
+from hearth.passage_field_values import stated
 from hearth.passage_units import Unit, passages, units
+from hearth.passage_value_runs import value_runs
 from hearth.search.features import quoted_phrases, tokens
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
@@ -44,6 +46,13 @@ _TABLE_POINTER = re.compile(
 )
 
 
+_MONEY = re.compile(r"[$€£¥]\s?(\d+)")
+_CURRENCY = re.compile(r"[$€£¥]\s?$")
+_REFERENCE = re.compile(
+    r"\b(?:figure|fig\.|table|section|chapter|exhibit|appendix|panel)\s+[a-z]?\d+(?:\.\d+)*[a-z]?\b"
+)
+
+
 def _plain(text: str) -> str:
     if text.isdecimal():
         return text
@@ -57,8 +66,10 @@ def _plain(text: str) -> str:
 
 def _pattern(query: str) -> re.Pattern[str]:
     plain = _plain(query)
-    # The shared tokenizer preserves C++ and dotted names. Also search the component words.
-    terms = set(tokens(plain)) | set(tokens(re.sub(r"[.-]", " ", plain)))
+    # The shared tokenizer preserves C++ and dotted names. Also search the component words,
+    # except a short number: "10" of "10-Q" matched milestone 10 in a filing's tables.
+    parts = {w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)}
+    terms = set(tokens(plain)) | parts
     terms.update(w for w in re.findall(r"[^\W_]+", plain) if not w.isascii())
     terms -= _QUERY_HELPERS
     options = "|".join(map(re.escape, sorted(terms, key=lambda w: (-len(w), w))))
@@ -81,13 +92,25 @@ _EMPTY = Hit(frozenset(), 0.0, ())
 def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
     pattern = _pattern(query)
+    # "Figure 9" names one figure; its number alone is too short a word to be matched.
+    named = (m[0] for m in _REFERENCE.finditer(_plain(query)))
     phrases = {
         f'"{p}"': re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, p.split())) + r"(?!\w)")
-        for p in quoted_phrases(_plain(query))
+        for p in (*quoted_phrases(_plain(query)), *named)
         if p.strip()
     }
 
     query_pairs = set(pairwise(pattern.findall(_plain(query))))
+    # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
+    # not write as money does not match money (irs.gov Publication 15-T, 2026-11-26).
+    money = {m[1] for m in _MONEY.finditer(_plain(query))}
+
+    def counted(text: str, m: re.Match[str]) -> bool:
+        return not (
+            m[0].isdecimal()
+            and m[0] not in money
+            and _CURRENCY.search(text, max(0, m.start() - 2), m.start())
+        )
 
     @cache
     def match(text: str) -> Hit:
@@ -97,7 +120,7 @@ def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[s
         # A photo caption repeats the product name once per photo. It is never the answer,
         # and it outranked a listing's own price lines (cars.com results, 2026-11-25).
         plain = _plain(without_captions(text))
-        found = list(pattern.finditer(plain))
+        found = [m for m in pattern.finditer(plain) if counted(plain, m)]
         quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
         if not found and not references and not quoted:
             return _EMPTY
@@ -202,28 +225,26 @@ def supporting_facts(
     return visible
 
 
-# A record states a price or a distance as the value itself ("$22,326", "46,691 mi."),
-# without the word the question used for it (cars.com results, 2026-11-25).
-_STATED = (
-    (re.compile(r"[$€£¥]\s?\d"), frozenset({"price", "prices", "priced", "cost", "costs"})),
-    (re.compile(r"\d\s?(?:mi\b|miles\b)", re.I), frozenset({"miles", "mileage"})),
-    (re.compile(r"\d\s?(?:km\b|kilomet)", re.I), frozenset({"km", "kilometers", "mileage"})),
-)
-
-
-def _stated(text: str) -> frozenset[str]:
-    return frozenset().union(*(words for pattern, words in _STATED if pattern.search(text)))
-
-
 def coverage(focused: Sequence[Block], query: str) -> frozenset[str]:
     """Question terms a focused answer covers, with its headings and stated values."""
     match = _matcher(query)
     text = assemble(focused)[0]
-    return (match(text).terms | _stated(text)) & match(query).terms
+    return (match(text).terms | stated(text)) & match(query).terms
+
+
+# Words that ask for a list ("top 10 holdings", "list of topics") rather than name a fact.
+_LIST_CUES = frozenset(
+    ("list", "lists", "top", "first", "all", "every", "largest", "biggest", "leading")
+)
 
 
 def competing_passages(
-    page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
+    page: tuple[Block, ...],
+    focused: tuple[Block, ...],
+    query: str,
+    limit: int,
+    *,
+    listed: bool = False,
 ) -> tuple[Block, ...]:
     """Return rankable source blocks when they offer stronger evidence than a focused answer."""
     # Any focused form can be incidental: a table row, or lines read as label and value
@@ -231,6 +252,9 @@ def competing_passages(
     match = _matcher(query)
     asked = match(query).terms
     covered = coverage(focused, query)
+    if listed:
+        # The rows of the list asked for answer its cue words.
+        covered |= asked & _LIST_CUES
     missing = asked - covered
     if not missing:
         return ()
@@ -271,12 +295,27 @@ def _hit(block: Block, match: Callable[[str], Hit]) -> Hit:
     return Hit(label.terms, 0.4 * label.quality, label.occurrences)
 
 
+def _carried(page: tuple[Block, ...], hits: list[Hit], match: Callable[[str], Hit]) -> list[Hit]:
+    """A run of short values opening a section is named by the section's heading."""
+    result = list(hits)
+    for start, run in value_runs(page).items():
+        block = page[start]
+        if any(hits[k].terms for k in run) or not block.path:
+            continue
+        if start and page[start - 1].path == block.path and page[start - 1].text:
+            continue
+        # "#### Clinic hours" over "Monday / 8 a.m. - 12 a.m. / ...": the heading is the
+        # only text that can match, and the lines below it are the answer.
+        result[start] = match(block.path[-1].title)
+    return result
+
+
 def _evidence(
     page: tuple[Block, ...],
     match: Callable[[str], Hit],
     corpus: tuple[int, Counter[str]] | None = None,
 ) -> Evidence:
-    hits = [_hit(b, match) for b in page]
+    hits = _carried(page, [_hit(b, match) for b in page], match)
     body = [hit.terms for hit in hits]
     size, df = (
         corpus if corpus is not None else (len(page), Counter(w for terms in body for w in terms))
@@ -353,15 +392,19 @@ def _scorer(page: tuple[Block, ...], evidence: Evidence) -> Callable[[Unit], Can
 
 def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Unit]:
     """The first identical passage in a section has at least as much heading support."""
-    seen: set[str | tuple[str, ...]] = set()
+    seen: set[tuple[str, ...]] = set()
     section = 0
     for unit in candidates:
         first = page[unit.indices[0]]
-        current = first.path[-1].number if first.path else 0
+        # Copies of one table in a section (irs.gov Publication 15-T prints a wage table
+        # per pay period) repeat the same rows under the same column labels.
+        outline = [h for h in first.path if not h.table and not h.caption]
+        current = outline[-1].number if outline else 0
         if current != section:
             seen.clear()
             section = current
-        key = first.text if len(unit.indices) == 1 else tuple(page[i].text for i in unit.indices)
+        labels = tuple(h.line for h in first.path if h.table)
+        key = (*labels, *(page[i].text for i in unit.indices))
         if key not in seen:
             seen.add(key)
             yield unit

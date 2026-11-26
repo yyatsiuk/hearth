@@ -10,7 +10,9 @@ from itertools import chain
 from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
+from hearth.passage_page_map import MAP_CHARS, asks_for_images, page_map, without_image_lines
 from hearth.passage_preformatted import prepare_preformatted
+from hearth.passage_product_facts import facts_block, product_facts
 from hearth.passage_ranking import (
     Candidate,
     Evidence,
@@ -22,7 +24,7 @@ from hearth.passage_ranking import (
     supporting_facts,
 )
 from hearth.passage_records import product_price_history, product_prices
-from hearth.passage_tables import focus
+from hearth.passage_tables import Question, focus
 from hearth.sections import fence_after_line, section_names
 
 
@@ -35,6 +37,7 @@ class Excerpt:
     more: tuple[str, ...]
     omitted_rows: int = 0
     omitted_items: int = 0
+    outline: bool = False  # nothing matched: the text maps the page's headings
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +323,14 @@ def _phrase_plurals(query: str, markdown: str) -> str:
     return " ".join((query, *plurals)) if plurals else query
 
 
+_QUANTITY_ASKED = re.compile(
+    r"\b(?:shares?|percent(?:age)?s?|how (?:many|much)|number of|counts?|rates?|averages?|"
+    r"median|totals?|amounts?|prices?|costs?|fees?|ratios?|weights?|yields?)\b|%",
+    re.I,
+)
+_DIGIT = re.compile(r"\d")
+
+
 def focus_or_rank(
     page: tuple[Block, ...],
     query: str,
@@ -329,10 +340,15 @@ def focus_or_rank(
 ) -> tuple[tuple[Block, ...], tuple[Block, ...]]:
     """Return a focused answer, or the source blocks eligible for passage ranking."""
     focused = focus(page, query, limit)
-    if not focused:
+    if not focused or (
+        _QUANTITY_ASKED.search(query) and not any(_DIGIT.search(b.text) for b in focused)
+    ):
+        # Labels without a single number do not answer a question asking for shares or
+        # counts (nber.org w34255: a topic mapping table instead of the figure's shares).
         return (), ranked_page
     focused = supporting_facts(page, focused, query, limit)
-    if competing := competing_passages(ranked_page, focused, query, limit):
+    listed = bool(Question.parse(query).listed) and any(b.kind == "table" for b in focused)
+    if competing := competing_passages(ranked_page, focused, query, limit, listed=listed):
         return (), competing
     for i in product_prices(page, query):
         price = page[i]
@@ -383,6 +399,68 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
+    chosen = _with_product_facts(markdown, query, max_chars, names, seen) or _selection(
+        markdown, query, max_chars, names=names, seen=seen
+    )
+    if asks_for_images(query):
+        return chosen
+    # Photo captions and image links answer nothing a focused read asks for.
+    excerpt = chosen.excerpt
+    text, removed = without_image_lines(excerpt.text)
+    if not removed:
+        return chosen
+    excerpt = replace(excerpt, text=text, shown_words=max(0, excerpt.shown_words - removed))
+    return replace(chosen, excerpt=excerpt)
+
+
+def _with_product_facts(
+    markdown: str,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection | None:
+    """On a product page cut to passages, the buyer's facts come first, whatever was asked."""
+    if len(markdown) <= max_chars or not (facts := product_facts(markdown)):
+        return None
+    block = facts_block(facts, blocks(facts.rest, max_chars))
+    room = max_chars - len(block) - 2
+    if room < len(block):
+        return None
+    chosen = _selection(facts.rest, query, room, names=names, seen=seen)
+    excerpt = chosen.excerpt
+    text = block + ("\n\n" + excerpt.text if excerpt.text else "")
+    excerpt = replace(
+        excerpt,
+        text=text,
+        shown_words=excerpt.shown_words + len(block.split()),
+        total_words=len(markdown.split()),
+    )
+    return replace(chosen, excerpt=excerpt)
+
+
+def _unmatched(
+    markdown: str, original: tuple[Block, ...], total: int, max_chars: int, seen: History | None
+) -> Selection:
+    """A short map of the page, or its start when it has fewer than two headings."""
+    limit = min(MAP_CHARS, max_chars)
+    if outline := page_map(original, limit):
+        return Selection(Excerpt(outline, False, len(outline.split()), total, (), outline=True), ())
+    start, end = _start(markdown, original, limit)
+    received = Excerpt(start, False, len(markdown[:end].split()), total, ())
+    prefix_blocks = _prefix_blocks(markdown, start, end, original, limit, seen)
+    page, copies = previously_shown(prefix_blocks, seen)
+    return _unseen_selection(received, page, copies, limit)
+
+
+def _selection(
+    markdown: str,
+    query: str,
+    max_chars: int,
+    *,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection:
     original = product_price_history(blocks(markdown, max_chars), query)
     total = len(markdown.split())
     expanded, required = prepare_preformatted(original, query, max_chars)
@@ -406,11 +484,7 @@ def selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )
     if not matched:
-        start, end = _start(markdown, original, max_chars)
-        received = Excerpt(start, False, len(markdown[:end].split()), total, ())
-        prefix_blocks = _prefix_blocks(markdown, start, end, original, max_chars, seen)
-        page, copies = previously_shown(prefix_blocks, seen)
-        return _unseen_selection(received, page, copies, max_chars)
+        return _unmatched(markdown, original, total, max_chars, seen)
     chosen, omitted, neighbors_seen = _choose(
         page,
         ranked,
