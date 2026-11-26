@@ -130,6 +130,9 @@ def _auction_line(row: Row) -> str:
         details[0] = "Reserve not met"
     if outcome:
         label = _values(fields, "sale_label") if "sale_label" in fields else outcome[0]
+        # Cars & Bids marks a sale agreed after the auction ended as "Sold After for".
+        if label.casefold() == "sold after for":
+            label = "Sold after the auction ended for"
         details.insert(0, f"{label} {outcome[1]}")
     return "- " + " · ".join((heading, *details, seller))
 
@@ -345,3 +348,18 @@ def value_legend(rows: tuple[Row, ...], q: CarQuery) -> str:
     if accuracy:
         notes.extend((*accuracy, MARKET_CAVEAT))
     return " · ".join(("Market estimates", *notes))
+
+
+def sold_window(rows: tuple[Row, ...]) -> str | None:
+    """The dates the sold lots cover, so a caller knows the period it has."""
+    sold = [
+        row
+        for row in rows
+        if any(c.field == "auction_state" and c.value == "sold" for c in row.claims)
+    ]
+    days = sorted({str(c.value) for row in sold for c in row.claims if c.field == "event_date"})
+    if not days:
+        return None
+    window = f"sold {days[0]}" if len(days) == 1 else f"sold {days[0]} to {days[-1]}"
+    undated = sum(not any(c.field == "event_date" for c in row.claims) for row in sold)
+    return f"{window} ({undated} undated)" if undated else window

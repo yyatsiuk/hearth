@@ -3230,9 +3230,9 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,114 characters** for the description and compact input
+The catalog definition is **3,164 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
-third 3,061; stating the `limit` maximum added 53.
+third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50.
 
 ### Travel availability
 
@@ -3393,7 +3393,9 @@ unknown counts.
 Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
 lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`
 includes completed sales and ended auctions with a reported high bid. The reply preserves the
-publisher's sale and reserve labels. Only confirmed sales enter sold-price comparables. An
+publisher's sale and reserve labels, names a Cars & Bids "Sold After" a sale agreed after the
+auction ended, and states the dates its sold lots cover. For auctions `trim` matches words in
+the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 

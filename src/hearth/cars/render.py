@@ -15,6 +15,7 @@ from hearth.cars.render_offers import (
     card_prices,
     offer_lines,
     retail_lines,
+    sold_window,
     value_legend,
 )
 from hearth.cars.render_text import _text
@@ -106,6 +107,9 @@ def _reply(
     content.extend(coverage)
     content.extend(cites.lines())
     lines = [_header(report, q, shown)]
+    window = sold_window(report.rows) if q.effective_state == "sold" else None
+    if q.kind == "listings" and window:
+        lines[0] += f" · {window}"
     if report.rows and q.kind == "listings" and not _compact_retail(report, q):
         lines.append(f"{sum(c.status == 'refused' for c in report.coverage)} sources refused.")
     if not report.rows and not _compact_retail(report, q):

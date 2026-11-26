@@ -280,8 +280,26 @@ def _extract(
             if isinstance(doc, CompletedAuctions):
                 title = Claim(field="auction_title", value=section.title, refs=(ref,), unit=None)
                 row = row.model_copy(update={"claims": (*row.claims, title)})
-            result.append(row)
+            result.append(_title_trim(_q, row, section.title, ref))
     return tuple(result)
+
+
+_TITLE_WORD = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def _title_trim(q: CarQuery, row: Row, title: str, ref: Ref) -> Row:
+    """An auction's trim selector is words of its lot title ("6-Speed", "Coupe")."""
+    # Lot titles carry body and gearbox ("2003 BMW M3 Coupe 6-Speed") but rarely a trim.
+    wanted = _TITLE_WORD.findall((q.trim or "").casefold())
+    if not wanted or any(c.field == "trim" for c in row.claims):
+        return row
+    if not set(wanted) <= set(_TITLE_WORD.findall(title.casefold())):
+        return row
+    source = ref.model_copy(update={"locator": f"{ref.locator} · lot title"})
+    claim = Claim(
+        field="trim", value=q.trim, refs=(source,), unit=None, qualifier="words in the lot title"
+    )
+    return row.model_copy(update={"claims": (*row.claims, claim)})
 
 
 def _enthusiast(q: CarQuery) -> bool:
