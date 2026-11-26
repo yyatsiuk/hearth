@@ -56,9 +56,10 @@ document.addEventListener('DOMContentLoaded', () => {{
     }});
   if (flags.has('chain')) {{
     const json = url => fetch(url, {{headers: {{Accept: 'application/json'}}}}).then(r => r.json());
-    json('/settle-session').then(() => json('/results')).then(data => setTimeout(() => {{
-      document.querySelector('#updates').textContent = data.result; mark();
-    }}, 600));
+    json('/settle-session').then(() => json('/results?token=QUERY_MUST_NOT_LEAK'))
+      .then(data => setTimeout(() => {{
+        document.querySelector('#updates').textContent = data.result; mark();
+      }}, 600));
     const pixel = new Image(); pixel.src = '/settle-pixel'; document.body.append(pixel);
   }}
   if (flags.has('late')) setTimeout(() => {{

@@ -2,6 +2,7 @@
 // debugger commands, and only to the tab it created. No caller can supply a CDP command.
 import {webOrigin} from './origins.js';
 import {projectMainDocument} from './main-document.js';
+import {RequestLog} from './request-log.js';
 
 const STYLES = ['display', 'visibility', 'opacity', 'position', 'font-size', 'font-weight',
   'white-space', 'content-visibility']; // hearth.engine.snapshot.STYLES, in column order
@@ -71,6 +72,8 @@ export class OwnedTab {
     this.contentRequests = new Map();
     this.dataAt = 0;
     this.lateData = false;
+    // Only a daemon that validates the record asks for it.
+    this.requests = message.trace === true ? new RequestLog() : null;
   }
 
   command(method, params = {}) {
@@ -185,20 +188,29 @@ export class OwnedTab {
     if (method === 'Network.responseReceived' && event.type === 'Document' &&
         event.frameId === this.mainFrame) this.response = event.response;
     if (method === 'Page.domContentEventFired' && this.response) this.domAt = Date.now();
+    if (method === 'Network.requestWillBeSent' && event.type === 'Document' &&
+        event.frameId === this.mainFrame && !event.redirectResponse) {
+      this.requests?.reset(event.timestamp);
+    }
     if (method === 'Network.requestWillBeSent' && event.frameId === this.mainFrame &&
         ['Script', 'Stylesheet', 'XHR', 'Fetch'].includes(event.type)) {
       const accept = Object.entries(event.request.headers)
         .find(([key]) => key.toLowerCase() === 'accept')?.[1] ?? '';
       // Chrome's load event can precede a product-data fetch. An explicit data request
       // gets the same bounded chance to finish as a response already carrying text.
-      this.contentRequests.set(event.requestId, {data: /json|xml|text\//i.test(accept), since: Date.now()});
+      const data = /json|xml|text\//i.test(accept);
+      this.contentRequests.set(event.requestId, {data, since: Date.now()});
+      this.requests?.start(event, data);
     }
     if (method === 'Network.responseReceived' && this.contentRequests.has(event.requestId)) {
       const mime = event.response.mimeType;
+      this.requests?.update(event.requestId, {status: event.response.status});
       if (/^(text\/event-stream|(?:image|video|audio|font)\/)/i.test(mime)) {
         this.contentRequests.delete(event.requestId);
+        this.requests?.forget(event.requestId);
       } else if (/json|xml|javascript|^text\//i.test(mime)) {
         this.contentRequests.set(event.requestId, {...this.contentRequests.get(event.requestId), data: true});
+        this.requests?.update(event.requestId, {data: true});
       }
     }
     if (['Network.loadingFinished', 'Network.loadingFailed'].includes(method)) {
@@ -206,6 +218,8 @@ export class OwnedTab {
         this.dataAt = Date.now();
       }
       this.contentRequests.delete(event.requestId);
+      this.requests?.update(event.requestId,
+        {end: event.timestamp, failed: method === 'Network.loadingFailed'});
     }
     if (method === 'Page.loadEventFired' && this.response) this.loadedAt = Date.now();
   }
@@ -249,6 +263,7 @@ export class OwnedTab {
         && now - sampleTime >= QUIET_MS;
       // The growth fixture changes for 3 s. Leave time for another matching sample,
       // and preserve the caller's shorter capture/cleanup deadline.
+      const cap = this.lateData ? 'data_cap' : 'settle_cap';
       const deadline = Math.min(this.captureDeadline,
         this.domAt + (this.lateData ? DATA_CAP_MS : SETTLE_CAP_MS));
       if (!settled && now < deadline) {
@@ -276,7 +291,9 @@ export class OwnedTab {
       const result = {type: 'result', id: this.id, url: this.url, final_url: finalUrl,
         title: (snapshot.strings[doc.title] ?? '').slice(0, 8192), http_status: this.response.status,
         headers, incomplete: !settled || waitingForData,
-        ...projectMainDocument(doc, snapshot.strings, snapshot.documents.length > 1)};
+        ...projectMainDocument(doc, snapshot.strings, snapshot.documents.length > 1),
+        ...(this.requests && {trace: this.requests.report(settled ? 'settled'
+          : deadline === this.captureDeadline ? 'deadline' : cap, settled)})};
       return {result, version};
     }
   }

@@ -1,5 +1,6 @@
 """Use the ordinary extractor without caching signed-in page content."""
 
+import json
 from dataclasses import replace
 
 from hearth.connected_browser.origins import normalize_origin
@@ -10,6 +11,10 @@ from hearth.engine.form_checks import visitor_check_prompt
 from hearth.engine.shop_listing import listing_text
 from hearth.engine.snapshot import Node, PageSnapshot, decode_snapshot, walk
 from hearth.models import Document, ScrapeOptions
+
+# A JSON string in Document.meta: a new model field would break running older clients.
+# The text reply never renders meta wholesale, so only JSON output carries it.
+TRACE_KEY = "connected_read_trace"
 
 _SAFE_ATTRS = frozenset(
     [
@@ -125,6 +130,13 @@ def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
     )
 
 
+def _trace_meta(capture: Capture) -> dict[str, str]:
+    if capture.trace is None:
+        return {}
+    record = {"incomplete": capture.incomplete, **capture.trace.model_dump(mode="json")}
+    return {TRACE_KEY: json.dumps(record, separators=(",", ":"))}
+
+
 def document_from_capture(
     capture: Capture,
     options: ScrapeOptions,
@@ -191,6 +203,7 @@ def document_from_capture(
     return document.model_copy(
         update={
             "tier": "connected_browser",
+            "meta": {**document.meta, **_trace_meta(capture)},
             "diagnostics": document.diagnostics.model_copy(
                 update={
                     "egress": "connected_browser",

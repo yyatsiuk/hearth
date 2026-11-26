@@ -1144,7 +1144,10 @@ long poll cannot hold the read. Text unchanged since a data response counts as s
 only one second after it, because a page can draw the answer from a timer. Layout-only
 changes and background media or beacon traffic do not extend it. A 4.5-second cap
 covers the three-second text-growth fixture plus a matching sample; a page still loading
-data at the two-second mark may settle until six seconds. The daemon reviews
+data at the two-second mark may settle until six seconds. For diagnosis, the JSON of a
+connected read carries `meta.connected_read_trace`: which rule ended the wait, and the
+origin, path, method, status and timings of up to 20 tracked content requests, never
+their query strings or bodies. The text reply leaves it out. The daemon reviews
 the settled snapshot using its ordinary detector. On a recognized visitor check, the
 tab watches for a page-initiated main-frame navigation until the read's capture deadline.
 Each new document is admitted and settled normally. The extension confirms tab closure

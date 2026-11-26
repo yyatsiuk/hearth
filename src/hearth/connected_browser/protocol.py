@@ -82,6 +82,29 @@ class Authorize(Message):
     method: Literal["GET"]
 
 
+class TracedRequest(Message):
+    """One content request of the owned tab: where it went and when, never its query."""
+
+    origin: str = Field(max_length=300, pattern=r"^https?://[^/?#\s]+$")
+    path: str = Field(max_length=512, pattern=r"^/[^?#]*$")
+    method: str = Field(min_length=1, max_length=16)
+    type: Literal["Script", "Stylesheet", "XHR", "Fetch"]
+    data: bool
+    status: int | None = Field(default=None, ge=0, le=999)
+    failed: bool = False
+    start_ms: int | None = Field(default=None, ge=0, le=600_000)
+    end_ms: int | None = Field(default=None, ge=0, le=600_000)
+
+
+class CaptureTrace(Message):
+    """Why the extension stopped waiting, and the content requests it saw meanwhile."""
+
+    ended_by: Literal["settled", "data_cap", "settle_cap", "deadline"]
+    settled: bool
+    requests: tuple[TracedRequest, ...] = Field(default=(), max_length=20)
+    requests_dropped: int = Field(default=0, ge=0)
+
+
 class Capture(Message):
     type: Literal["result"] = "result"
     id: str = Field(min_length=1, max_length=64)
@@ -93,6 +116,7 @@ class Capture(Message):
     snapshot: dict[str, Any]
     incomplete: bool = False
     frames_omitted: bool = False
+    trace: CaptureTrace | None = None
 
     @field_validator("url", "final_url")
     @classmethod
