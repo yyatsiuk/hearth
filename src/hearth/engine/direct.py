@@ -170,6 +170,7 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
 
 class DirectClient:
     _public_html = False  # Other admitted transports also reuse the redirect loop.
+    _plain_attempt = False  # So do they for the pacing feedback (request_feedback.py).
 
     def __init__(
         self,
