@@ -220,3 +220,15 @@ async def test_official_weather_expires_before_ordinary_pages(
     assert await cache.get(doc.url, options)
     now[0] += 2
     assert await cache.get(doc.url, options) is None
+
+
+async def test_a_market_record_names_its_own_cache_limit(tmp_path: Path) -> None:
+    now = [1000.0]
+    cache = SQLiteCache(tmp_path / "cache.db", clock=lambda: now[0])
+    doc = document(tier="adapter", meta={"record_ttl_s": "60"})
+    options = ScrapeOptions()
+    await cache.put(doc.url, options, doc)
+    now[0] += 59
+    assert await cache.get(doc.url, options)
+    now[0] += 2
+    assert await cache.get(doc.url, options) is None
