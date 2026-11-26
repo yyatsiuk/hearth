@@ -20,7 +20,7 @@ from hearth.cars.contracts import (
     Row,
 )
 from hearth.cars.inventory_hints import InventoryHint, hint_scope, remember
-from hearth.cars.marketplaces.alternate import alternate_targets
+from hearth.cars.marketplaces.alternate import alternate_targets, base_receipts, retry_scope
 from hearth.cars.marketplaces.listings import listings
 from hearth.cars.official.reconcile import reconcile_investigations
 from hearth.cars.source_reads import (
@@ -282,9 +282,15 @@ async def _research_standard(
     )
     if retail_listings and (alternates := alternate_targets(q, batches)):
         # Only distinct model alternatives get these slots; detail followups keep the usual cap.
-        batches += await _stage(
-            q, read, queue, providers, alternates, read_cap=queue.total + len(alternates)
+        retried = await _stage(
+            retry_scope(q),
+            read,
+            queue,
+            providers,
+            alternates,
+            read_cap=queue.total + len(alternates),
         )
+        batches += base_receipts(q, retried)
     if retail_listings and (inventory := listings(q, batches)).rows:
         return await asyncio.to_thread(remember, q, inventory)
     followups = tuple(

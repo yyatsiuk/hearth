@@ -49,6 +49,7 @@ def _why(c: Coverage) -> str:
         ("policy", "policy denied"),
         ("resolve", "DNS failure"),
         ("budget", "read budget reached"),
+        ("does not list this model", "model not listed"),
     ):
         if match in reason:
             return label
@@ -71,7 +72,8 @@ def _when(c: Coverage) -> str:
     return ""
 
 
-def source_lines(report: Report) -> list[str]:
+def source_lines(report: Report, base_pages: str | None = None) -> list[str]:
+    """Group reads by source; base_pages names a variant label's base-model retries."""
     by_source: dict[str, list[Coverage]] = {}
     for read in report.coverage:
         by_source.setdefault(read.source, []).append(read)
@@ -86,8 +88,11 @@ def source_lines(report: Report) -> list[str]:
         checked = sum(c.in_bounds for c in counts)
         total = sum(c.unchecked for c in counts) + checked if counts else row_counts[key]
         if total:
-            detail = f" ({checked} in bounds)" if counts and total != checked else ""
-            cars.append(f"{name} {total}{detail}")
+            notes = [f"{checked} in bounds"] if counts and total != checked else []
+            # A base-model retry only follows a miss, so this source's cars came from it.
+            if base_pages and any(c.reason.startswith(base_pages) for c in reads):
+                notes.append(base_pages)
+            cars.append(f"{name} {total}" + (f" ({'; '.join(notes)})" if notes else ""))
         refused = [c for c in reads if c.status in _REFUSED]
         if refused:
             refusals.extend(f"{name}{_when(c)} <{c.url}>" for c in refused)

@@ -7,6 +7,7 @@ from hearth.cars.analysis.presentation import render_market
 from hearth.cars.contracts import CarQuery, Report
 from hearth.cars.history.display import HistoryReport, render_history
 from hearth.cars.marketplaces.summary import refused_names, retail_receipts, source_lines
+from hearth.cars.model_variants import base_note
 from hearth.cars.render_evidence import _Citations, _comparison, _coverage_line, _row_lines
 from hearth.cars.render_offers import (
     card_fields,
@@ -209,7 +210,7 @@ def _bounded(report: Report, q: CarQuery, *, max_chars: int) -> str:
         )
     )
     if _compact_retail(report, q):
-        coverage = source_lines(report)
+        coverage = source_lines(report, base_note(q.model) if q.model else None)
     elif not coverage:
         coverage = ["Source total unknown"]
     for shown in range(wanted, -1, -1):
