@@ -205,6 +205,37 @@ def test_epoch_times_and_compact_dates_read_as_iso_in_time_named_fields() -> Non
     assert reply.count("epoch milliseconds") == 1
 
 
+def test_rows_lead_with_the_fields_that_describe_a_record() -> None:
+    recalls = [
+        {
+            "city": "Davie",
+            "state": "FL",
+            "event_id": f"7527{i}",
+            "status": "Terminated",
+            "product_description": f"Vitamin gummies, lot {i}. " * 8,
+            "classification": "Class II",
+            "reason_for_recall": "Undeclared allergen. " * 5,
+            "recall_number": f"F-027{i}-2017",
+        }
+        for i in range(3)
+    ]
+    for row in _rows(render_document(_doc({"results": recalls}))):
+        labels = [pair.split(": ")[0] for pair in row.split("] ", 1)[1].split(" · ")]
+        assert labels[:4] == [
+            "status",
+            "product_description",
+            "classification",
+            "reason_for_recall",
+        ]
+        assert labels[4:7] == ["city", "state", "event_id"]
+    # A list whose first field already names the record keeps its order.
+    titled = [
+        {"title": f"T{i}", "city": "Davie", "description": "Long text. " * 20} for i in range(3)
+    ]
+    for row in _rows(render_document(_doc(titled))):
+        assert row.index("city:") < row.index("description:")
+
+
 def test_with_little_room_matching_records_come_first_with_their_positions() -> None:
     records = [
         {"id": f"R{i}", "name": f"Record number {i} with a long name " * 3} for i in range(12)

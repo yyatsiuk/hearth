@@ -145,6 +145,22 @@ def name_of(item: dict[str, Data]) -> str | None:
     return next((t for k in _FALLBACK_KEYS if (t := _name_value(lowered.get(k)))), None)
 
 
+def describing(cell: Cell) -> bool:
+    """A field that says what the record is about: a description, summary, reason or status.
+
+    openFDA recalls start with city, state and event id; the product and the reason came
+    last or not at all (2026-11-26 live check).
+    """
+    keys = [key for key in cell.path if key != "value"]
+    words = key_words(keys[-1]) if keys else ()
+    return bool(words) and (
+        "description" in words
+        or "summary" in words
+        or words[0] == "reason"
+        or keys[-1].casefold() in {"status", "classification"}
+    )
+
+
 def naming_rank(cell: Cell) -> tuple[int, int] | None:
     """How well a field names its record: an exact naming key first, then a *_name or *title."""
     keys = [key for key in cell.path if key != "value"]
