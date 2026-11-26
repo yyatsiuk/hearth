@@ -28,7 +28,7 @@ def test_stable_windows_ramp_and_latency_spike_backs_off() -> None:
     throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
     for _ in range(10):
         throttle.observe("example-forum.com", latency_s=1, status="ok")
-    assert throttle.limits("example-forum.com") == (3, 0.375)
+    assert throttle.limits("example-forum.com") == (3, 0.25)
     for _ in range(10):
         throttle.observe("example-forum.com", latency_s=1.5, status="ok")
     assert throttle.limits("example-forum.com") == (4, 0.25)
@@ -59,6 +59,70 @@ def test_failures_back_off(status: str, http_status: int | None) -> None:
     )
     assert throttle.limits("example-forum.com") == (1, 1.0)
     assert throttle.limits("another.example") == (2, 0.5)
+
+
+def test_repeated_failures_stop_at_the_interval_ceiling() -> None:
+    throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
+    for _ in range(10):
+        throttle.observe("example-forum.com", latency_s=30, status="timeout")
+    # Unbounded doubling left 512 s between starts after ten timeouts (2026-11-25).
+    assert throttle.limits("example-forum.com") == (1, 8.0)
+
+
+def test_successes_halve_a_backed_off_interval_to_the_floor() -> None:
+    throttle = AdaptiveThrottle(max_concurrency=4, min_interval_s=0.25)
+    for _ in range(10):
+        throttle.observe("example-forum.com", latency_s=30, status="timeout")
+    windows = []
+    for _ in range(5):
+        for _ in range(10):
+            throttle.observe("example-forum.com", latency_s=0.2, status="ok")
+        windows.append(throttle.limits("example-forum.com"))
+    # Fifty successes take the ceiling back to the floor; subtracting 0.125 s per window
+    # needed 620 from 8 s and about 41,000 from 512 s.
+    assert windows == [(2, 4.0), (3, 2.0), (4, 1.0), (4, 0.5), (4, 0.25)]
+
+
+def slowed_gate() -> tuple[PolicyGate, list[float]]:
+    clock = [0.0]
+
+    async def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    return PolicyGate(settings, clock=lambda: clock[0], sleep=sleep, random=lambda: 0), clock
+
+
+async def test_slowed_host_returns_to_defaults_after_quiet_period() -> None:
+    gate, clock = slowed_gate()
+    with request_scope("batch"):
+        for _ in range(10):
+            gate.record_response("http://127.0.0.1/a", status="timeout", latency_s=30)
+        clock[0] = 599.0
+        assert gate._limits("127.0.0.1") == (1, 8.0)
+        clock[0] = 600.0
+        assert gate._limits("127.0.0.1") == (2, 0.5)
+
+
+async def test_retry_after_pause_outlasts_the_quiet_period() -> None:
+    gate, clock = slowed_gate()
+    with request_scope("batch"):
+        gate.record_response(
+            "http://127.0.0.1/a",
+            status="blocked",
+            latency_s=0.2,
+            http_status=429,
+            retry_after="1200",
+        )
+        clock[0] = 700.0
+        assert gate._limits("127.0.0.1") == (1, 1.0)
+        async with gate.slot("http://127.0.0.1/a"):
+            assert clock[0] == 1200  # the pause is obeyed in full
+        # The quiet period counts from the end of the pause, not from the 429.
+        clock[0] = 1799.0
+        assert gate._limits("127.0.0.1") == (1, 1.0)
+        clock[0] = 1800.0
+        assert gate._limits("127.0.0.1") == (2, 0.5)
 
 
 def test_retry_after_http_date_and_invalid_values() -> None:
@@ -397,5 +461,5 @@ async def test_api_probe_limit_is_not_a_site_timeout(
         urls = tuple(f"https://api.example.test/v1/items?year={y}" for y in (2009, 2010, 2011))
         docs = await batch_scrape(engine, BatchRequest(urls=urls, cwd=str(tmp_path)), settings)
     assert [doc.status for doc in docs] == ["ok", "ok", "ok"]
-    # Three recorded timeouts would leave (1, 4.0): one request every 4 s, then 8, 16 ...
+    # Three recorded timeouts would leave (1, 4.0): one request every 4 s, then every 8 s.
     assert gate._throttle.limits("api.example.test") == (2, 0.5)

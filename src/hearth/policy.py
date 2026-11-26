@@ -469,7 +469,7 @@ class PolicyGate:
         defaults, rule = self.settings.policy_defaults, self._rule(host)
         bulk = current_job.get() in {"crawl", "batch"}
         if bulk:
-            limit, spacing = self._throttle.limits(host)
+            limit, spacing = self._throttle.limits(host, now=self._clock())
             # Built-in single-scrape defaults are not bulk caps. Explicit defaults and
             # effective home/machine host rules remain hard restrictions.
             if "default_max_concurrency" in defaults.model_fields_set:
@@ -529,6 +529,7 @@ class PolicyGate:
             status=status,
             latency_s=latency_s,
             http_status=http_status,
+            now=self._clock(),
         )
 
     def record_cooldown(
