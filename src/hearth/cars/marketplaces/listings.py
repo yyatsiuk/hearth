@@ -4,7 +4,6 @@ import re
 from collections import Counter
 from datetime import datetime
 from typing import Literal
-from urllib.parse import urlsplit
 
 from hearth.cars.analysis.evidence import claims, labels, number, refs
 from hearth.cars.analysis.selection import (
@@ -13,15 +12,18 @@ from hearth.cars.analysis.selection import (
     _retail_sort_key,
     in_bounds,
 )
-from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Report, Row
+from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Report, Row
+from hearth.cars.dealers.addresses import Source
+from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.marketplaces.addresses import address, search_url
+from hearth.cars.marketplaces.coverage import InventoryCoverage
 from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.retailers.delivery import delivery_offer
 
 _PLATFORM = "origin_platform"
 _INVENTORY_TITLE = re.compile(r"^(Used|New) .+ for Sale\b", re.I)
 type _Condition = Literal["used", "new"]
-type _Read = tuple[str, str, datetime | None]
+_USED_RETAIL: dict[str, Source] = {"lithia": "lithia", "carmax": "carmax", "carvana": "carvana"}
 
 
 def platform(row: Row) -> str:
@@ -111,21 +113,21 @@ def _candidate(q: CarQuery, row: Row) -> str | None:  # noqa: PLR0911
     return None
 
 
-def _search_scope(q: CarQuery, read: Coverage) -> _Condition | None:
-    if read.status not in {"ok", "partial"}:
+def _search_scope(q: CarQuery, read: Coverage | None, ref: Ref) -> _Condition | None:
+    if not read or read.status not in {"ok", "partial"}:
         return None
-    parts = urlsplit(read.url)
-    if (
-        read.source == "lithia"
-        and parts.hostname in {"lithia.com", "www.lithia.com"}
-        and parts.path == "/used-inventory/index.htm"
+    # A provider may retain the landing address in the row's provenance after a redirect.
+    if (source := _USED_RETAIL.get(read.source)) and all(
+        (route := retail_address(source, url)) and route.role == "inventory"
+        for url in {read.url, ref.url}
     ):
         return "used"
-    if read.source in {"carvana", "carmax"} and parts.hostname == f"www.{read.source}.com":
-        # Structured cards from these used-car retailers sometimes omit itemCondition.
-        return "used"
     # The verified AutoTempest make/model form is the publisher's used-car search.
-    if read.source == "autotempest" and not q.urls and read.url == search_url("autotempest", q):
+    if (
+        read.source == "autotempest"
+        and not q.urls
+        and read.url in {search_url("autotempest", q), search_url("autotempest", q, alternate=True)}
+    ):
         return "used"
     return None
 
@@ -159,100 +161,115 @@ def _scoped_row(row: Row, condition: _Condition | None) -> Row:
     return row.model_copy(update={"claims": (*row.claims, claim)})
 
 
+def _receipt(ref: Ref, batch: Batch) -> Coverage | None:
+    reads = [c for c in batch.coverage if c.source == ref.source and c.read_at == ref.read_at]
+    exact = next((c for c in reads if c.url == ref.url), None)
+    return exact or (reads[0] if len(reads) == 1 else None)
+
+
+def _check_offer(q: CarQuery, delivered: CarQuery, row: Row, excluded: Counter[str]) -> Row | None:
+    if "delivered" not in labels(row, "fulfillment"):
+        return _check_listing(q, row, excluded)
+    checked = _check_listing(delivered, row, excluded)
+    # A joined car can also have local stock distances verified on other offers.
+    distances = claims(row, "checked_distance_mi")
+    if checked and distances:
+        return checked.model_copy(update={"claims": (*checked.claims, *distances)})
+    return checked
+
+
+def _eligible_offer(
+    q: CarQuery, delivered: CarQuery, row: Row, read: Coverage | None, rejected: Counter[str]
+) -> Row | None:
+    if reason := _candidate(q, row):
+        rejected[reason] += 1
+        return None
+    scoped = _scoped_row(row, _search_scope(q, read, row.refs[0]))
+    return _check_offer(q, delivered, delivery_offer(q, scoped, platform(row)), rejected)
+
+
+def _offer_rank(row: Row) -> tuple[int, bool, int, datetime, str, str]:
+    # Prefer a checked card, then the originating publisher; never fill one card's
+    # unchecked bounds with measurements copied from another publisher.
+    ref = row.refs[0]
+    return (
+        -len(claims(row, "unchecked_bound")),
+        ref.source == platform(row),
+        len({c.field for c in row.claims}),
+        ref.read_at,
+        ref.url,
+        row.key,
+    )
+
+
 def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
     excluded: Counter[str] = Counter()
     found: dict[tuple[str, str], Row] = {}
-    seen: Counter[str] = Counter()
-    rejected: dict[str, Counter[str]] = {}
-    coverage = tuple(dict.fromkeys(c for batch in batches for c in batch.coverage))
-    scopes: dict[_Read, _Condition] = {
-        (c.source, c.url, c.read_at): condition
-        for c in coverage
-        if (condition := _search_scope(q, c)) is not None
-    }
+    seen: Counter[Coverage] = Counter()
+    scoped: Counter[Coverage] = Counter()
+    unchecked: Counter[Coverage] = Counter()
+    rejected: dict[Coverage, Counter[str]] = {}
+    delivered = q.model_copy(update={"zip": None, "radius_mi": None})
     for batch in batches:
         for row in batch.rows:
-            if not row.refs:
-                excluded["missing vehicle identity"] += 1
+            read = _receipt(row.refs[0], batch) if row.refs else None
+            if read:
+                seen[read] += 1
+            rejected_row: Counter[str] = Counter()
+            offer = _eligible_offer(q, delivered, row, read, rejected_row)
+            if not offer:
+                excluded.update(rejected_row)
+                if read:
+                    rejected.setdefault(read, Counter()).update(rejected_row)
                 continue
-            source = row.refs[0].source
-            seen[source] += 1
-            if reason := _candidate(q, row):
-                excluded[reason] += 1
-                rejected.setdefault(source, Counter())[reason] += 1
-                continue
-            link = _offer_id(row)
+            if read:
+                counts = unchecked if claims(offer, "unchecked_bound") else scoped
+                counts[read] += 1
+            link = _offer_id(offer)
             assert link is not None
-            key = (platform(row), link)
-            if key in found:
+            key = (platform(offer), link)
+            if prior := found.get(key):
                 excluded["duplicate offer"] += 1
-                continue
-            ref = row.refs[0]
-            scoped_row = _scoped_row(row, scopes.get((ref.source, ref.url, ref.read_at)))
-            found[key] = delivery_offer(q, scoped_row, platform(row))
-    checked, rows = _checked_cars(q, tuple(found.values()), excluded)
-    report = Report(
+                if _offer_rank(prior) >= _offer_rank(offer):
+                    continue
+            found[key] = offer
+    originals = set(found.values())
+    cars = (
+        car
+        for group in _retail_groups(tuple(found.values()))
+        if (car := group if group in originals else _check_offer(q, delivered, group, excluded))
+        is not None
+    )
+    rows = tuple(sorted(cars, key=lambda row: _retail_sort_key(q, row)))
+    reads = dict.fromkeys(c for batch in batches for c in batch.coverage)
+    return Report(
         rows=rows,
-        coverage=coverage,
+        coverage=tuple(_retail_receipt(c, seen, rejected, scoped, unchecked) for c in reads),
         eligible=len(rows),
         shown=min(q.limit, len(rows)),
         excluded=tuple(excluded.items()),
         sources=refs(rows),
     )
-    scoped = Counter(
-        source
-        for row in checked
-        if not claims(row, "unchecked_bound")
-        for source in {ref.source for ref in row.refs}
-    )
-    unchecked = Counter(
-        source
-        for row in checked
-        if claims(row, "unchecked_bound")
-        for source in {ref.source for ref in row.refs}
-    )
-    coverage = tuple(_retail_receipt(c, seen, rejected, scoped, unchecked) for c in coverage)
-    return report.model_copy(update={"coverage": coverage})
-
-
-def _checked_cars(
-    q: CarQuery, rows: tuple[Row, ...], excluded: Counter[str]
-) -> tuple[tuple[Row, ...], tuple[Row, ...]]:
-    delivered = q.model_copy(update={"zip": None, "radius_mi": None})
-
-    def check(row: Row) -> Row | None:
-        if "delivered" not in labels(row, "fulfillment"):
-            return _check_listing(q, row, excluded)
-        checked = _check_listing(delivered, row, excluded)
-        # A joined car can still have local stock distances verified on other offers.
-        distances = claims(row, "checked_distance_mi")
-        if checked and distances:
-            return checked.model_copy(update={"claims": (*checked.claims, *distances)})
-        return checked
-
-    offers = tuple(offer for row in rows if (offer := check(row)) is not None)
-    original = set(offers)
-    grouped = (
-        car
-        for group in _retail_groups(offers)
-        if (car := group if group in original else check(group)) is not None
-    )
-    return offers, tuple(sorted(grouped, key=lambda row: _retail_sort_key(q, row)))
 
 
 def _retail_receipt(
     read: Coverage,
-    seen: Counter[str],
-    rejected: dict[str, Counter[str]],
-    scoped: Counter[str],
-    unchecked: Counter[str],
+    seen: Counter[Coverage],
+    rejected: dict[Coverage, Counter[str]],
+    scoped: Counter[Coverage],
+    unchecked: Counter[Coverage],
 ) -> Coverage:
     if read.status not in {"ok", "partial", "empty"}:
         return read
-    source = read.source
-    notes = f"{scoped[source]} in bounds, {unchecked[source]} unchecked"
-    if skips := rejected.get(source):
+    notes = f"{seen[read]} cards read · {scoped[read]} in bounds, {unchecked[read]} unchecked"
+    if skips := rejected.get(read):
         notes += " · " + ", ".join(f"{count} {why}" for why, count in skips.most_common(2))
-    if not seen[source]:
+    if not seen[read]:
         notes += " · no usable rows for this model"
-    return read.model_copy(update={"reason": f"{read.reason} {notes}".strip()})
+    return InventoryCoverage(
+        **read.model_dump(exclude={"reason"}),
+        reason=f"{read.reason} {notes}".strip(),
+        cards_read=seen[read],
+        in_bounds=scoped[read],
+        unchecked=unchecked[read],
+    )
