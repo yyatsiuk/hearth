@@ -23,6 +23,7 @@ from hearth.engine.adapters.official_urls import Record, target
 from hearth.engine.direct import DirectClient, RawResource
 from hearth.engine.router import ScrapeResult
 from hearth.models import Document, ScrapeOptions
+from hearth.request_context import original_public
 from tests.support.engine_defaults import NullCache, SchemeGate
 
 PAGE = "https://clinicaltrials.gov/study/NCT07372144"
@@ -279,3 +280,36 @@ async def test_empty_api_answer_continues_to_the_original_page(
         monkeypatch.setattr(engine, "_browser_scrape", page)
         result = await engine.scrape(url)
     assert result.ok and result.markdown == "Ordinary vehicle page"
+
+
+@pytest.mark.parametrize(
+    ("body", "valid"),
+    [
+        ({"Count": 0, "results": []}, True),
+        ({"Count": 1, "results": []}, False),
+        ({"Count": False, "results": []}, False),
+        ({"Count": 0, "results": {}}, False),
+    ],
+)
+async def test_original_public_recalls_accepts_a_valid_empty_answer(
+    body: dict[str, object], valid: bool
+) -> None:
+    url = "https://www.nhtsa.gov/vehicle/2019/HONDA/CR-V#recalls"
+    endpoint = "https://api.nhtsa.gov/recalls/recallsByVehicle?make=HONDA&model=CR-V&modelYear=2019"
+    calls = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET" and str(request.url) == endpoint
+        calls.append(str(request.url))
+        return httpx.Response(200, json=body)
+
+    gate = SchemeGate()
+    async with Engine(cache=NullCache(), gate=gate) as engine:
+        await engine.direct.close()
+        engine.direct = DirectClient(gate, transport=httpx.MockTransport(respond))
+        with original_public(lambda _: False):
+            doc = await engine.scrape(url)
+    assert calls == [endpoint]
+    assert doc.ok is valid
+    if valid:
+        assert "0 model-year campaigns" in doc.markdown

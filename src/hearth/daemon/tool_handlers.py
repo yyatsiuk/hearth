@@ -5,10 +5,12 @@ from dataclasses import replace
 from datetime import date
 from typing import Annotated
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 from starlette.responses import StreamingResponse
 
-from hearth.availability_types import KIND_HELP, CarClassInput, Kind, Order
+from hearth.availability_types import CarClassInput, Kind, Order
+from hearth.cars.contracts import CarQuery, ListingSort, Market, SaleState, Topic, report_json
+from hearth.cars.contracts import Kind as CarKind
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -93,14 +95,7 @@ _CONNECTED_BROWSER = (
 )
 
 
-@tool(
-    description=(
-        KIND_HELP + " Flights take an airport name or code, one adult, max_stops=0 for nonstop. "
-        "compare adds a second source (hotel requires property_name). Stays take a city or "
-        "'landmark, city' for hotels, max_price/night. Car hours are local, adults=seats. "
-        "Calendars cover up to 31 days. USD except train GBP."
-    ),
-)
+@tool(description="Public travel lookup.")
 async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     kind: Kind,
     destination: str,
@@ -137,6 +132,70 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     pages = await read_lookup(call, trip, call.body.source)
     text = await asyncio.to_thread(render_lookup, trip, *pages)
     return Reply(text=text, failed=not any(d and d.ok for d in pages))
+
+
+@tool(description="Public car lookup.")
+async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
+    kind: CarKind,
+    make: StrictStr | None = None,
+    model: StrictStr | None = None,
+    trim: StrictStr | None = None,
+    years: tuple[StrictInt | None, StrictInt | None] | None = None,
+    price_usd: tuple[StrictInt | None, StrictInt | None] | None = None,
+    miles: tuple[StrictInt | None, StrictInt | None] | None = None,
+    zip: StrictStr | None = None,
+    radius_mi: StrictInt | None = None,
+    market: Market | None = None,
+    state: SaleState | None = None,
+    vin: StrictStr | None = None,
+    vins: tuple[StrictStr, ...] | None = None,
+    sort: ListingSort | None = None,
+    urls: tuple[StrictStr, ...] | None = None,
+    topic: Topic | None = None,
+    limit: StrictInt | None = None,
+) -> Reply:
+    arguments = locals().copy()
+    arguments.pop("vins")
+    if limit is None:
+        arguments["limit"] = 10 if kind == "listings" else 5
+    from hearth.cars.reader import PublicReader, argument_error  # noqa: PLC0415
+    from hearth.cars.registry import require_providers  # noqa: PLC0415
+    from hearth.cars.render import render  # noqa: PLC0415
+    from hearth.cars.service import CarArgumentError, research  # noqa: PLC0415
+
+    call = current.get()
+    try:
+        if vins is not None:
+            if kind != "compare" or urls or vin or not 2 <= len(vins) <= 5:
+                raise CarArgumentError("Compare accepts 2 to 5 VINs or URLs.")
+            arguments["vin"] = vins[0]
+        query = CarQuery.model_validate(arguments)
+        from hearth.daemon.offer_history import history_web  # noqa: PLC0415
+        from hearth.daemon.offer_model import model_reply, model_topic  # noqa: PLC0415
+        from hearth.daemon.offer_reads import PublicReads  # noqa: PLC0415
+
+        families = require_providers()
+        engine = call.reads.service.engine
+        if model_topic(query, legacy=True):
+            return await model_reply(
+                query, engine, families, json_output=call.body.json_output, legacy=True
+            )
+        pool = PublicReads()
+        read = pool.wrap(PublicReader(engine, query, families=families))
+        web = history_web(call, pool) if query.kind == "history" and query.topic is None else None
+        report = await research(
+            query, read, families=families, vin_selectors=vins or (), history_web=web
+        )
+    except ValidationError as error:
+        return Reply(text=argument_error(error), tool_error=True)
+    except CarArgumentError as error:
+        return Reply(text=str(error), tool_error=True)
+    text = await (
+        asyncio.to_thread(report_json, report)
+        if call.body.json_output
+        else asyncio.to_thread(render, report, query)
+    )
+    return Reply(text=text, failed=not report.rows)
 
 
 @tool(

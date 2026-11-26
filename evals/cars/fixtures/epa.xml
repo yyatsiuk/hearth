@@ -1,0 +1,8 @@
+<vehicle>
+  <id>31873</id><year>2012</year><make>Ford</make><model>E150 Van FFV</model>
+  <displ>4.6</displ><cylinders>8</cylinders><trany>Automatic 4-spd</trany>
+  <drive>Rear-Wheel Drive</drive><fuelType>Gasoline or E85</fuelType>
+  <fuelType1>Regular Gasoline</fuelType1><fuelType2>E85</fuelType2>
+  <city08>13</city08><highway08>17</highway08><comb08>15</comb08>
+  <cityA08>9</cityA08><highwayA08>12</highwayA08><combA08>10</combA08>
+</vehicle>

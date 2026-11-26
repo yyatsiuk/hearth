@@ -66,6 +66,24 @@ async def test_batch_keeps_results_in_order_at_the_call_deadline(
     assert docs[3].block and docs[3].block.kind == "not_started"
 
 
+async def test_unreached_page_names_its_queue_in_this_batch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Pages waiting for their host's turn behind this batch's own pages on that host.
+    urls = ("https://fast.test/one", QUEUED, "https://paced.test/five")
+    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.1)
+    async with asyncio.timeout(1):
+        docs = await batch_scrape(
+            MixedReads(), BatchRequest(cwd=str(tmp_path), urls=urls), Settings()
+        )
+    assert [d.status for d in docs] == ["ok", "error", "ok"]
+    assert docs[1].block and docs[1].block.kind == "not_started"
+    assert docs[1].block.suggestion == (
+        "Read it again in a separate call or a smaller batch: 2 of this batch's 3 addresses "
+        "are on paced.test, and hearth spaces requests to one host."
+    )
+
+
 @pytest.mark.parametrize("stream", [False, True])
 async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stream: bool

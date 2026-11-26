@@ -49,6 +49,24 @@ def live_only() -> Iterator[None]:
         copies_allowed.reset(token)
 
 
+# A car read gets one original, anonymous attempt. Only genuine HTTP redirects to
+# supported forms on the same publisher are eligible to continue that navigation.
+original_redirect: ContextVar[Callable[[str], bool] | None] = ContextVar(
+    "hearth_original_redirect", default=None
+)
+PUBLIC_REFUSALS = frozenset({401, 403, 405, 406, 407, 429, 451})
+
+
+@contextmanager
+def original_public(redirect_allowed: Callable[[str], bool]) -> Iterator[None]:
+    token = original_redirect.set(redirect_allowed)
+    try:
+        with live_only():
+            yield
+    finally:
+        original_redirect.reset(token)
+
+
 # True for a read that needs only what a page shows once it is still: the pages a deep
 # search reads to order its results. Such a read skips the scroll pass, does not wait out a
 # challenge, and is not written to the page cache (engine/settle.py, engine/router.py).

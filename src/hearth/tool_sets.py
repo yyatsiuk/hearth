@@ -10,7 +10,7 @@ ToolSet = Literal["all", "small", "research"]
 # `batch_scrape` (one call in 208) is left out: its definition costs as much as `changes`.
 SMALL_TOOLS: tuple[str, ...] = ("evidence", "scrape", "changes", "search")
 # Every tool called across the 203 sessions in the 2026-11-23 graded panel comparison.
-RESEARCH_TOOLS = (*SMALL_TOOLS, "batch_search", "batch_scrape", "availability")
+RESEARCH_TOOLS = (*SMALL_TOOLS, "batch_search", "batch_scrape", "offers")
 
 # The server instructions say which tool fits which job. With the small set listed, the
 # lines about tools it does not list are dropped and the first line names only listed

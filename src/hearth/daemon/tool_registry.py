@@ -47,16 +47,21 @@ def load_tools() -> None:
 
 @cache
 def catalog(tool_set: ToolSet) -> ToolCatalog:
+    from hearth.offers import FAMILY_KINDS, offer_tool  # noqa: PLC0415
+
     load_tools()
     names = listed(tool_set)
-    tools = tuple(
+    registered = _tools.list_tools()
+    schemas = {item.name: item.parameters for item in registered if item.name in FAMILY_KINDS}
+    offers = (offer_tool(schemas),) if names is None or "offers" in names else ()
+    tools = offers + tuple(
         Tool(
             name=item.name,
             description=item.description,
             input_schema=lean_schema(item.parameters),
         )
-        for item in _tools.list_tools()
-        if names is None or item.name in names
+        for item in registered
+        if item.name not in FAMILY_KINDS and (names is None or item.name in names)
     )
     return ToolCatalog(
         revision=sha256(_tool_list.dump_json(tools, by_alias=True)).hexdigest()[:16],
@@ -65,16 +70,35 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
 
 
 async def run(name: str, body: ReplyCall) -> ToolResult:
+    from hearth.offers import CAR_TOPICS, offer_arguments, offer_family  # noqa: PLC0415
+
+    family = offer_family(name, body.arguments)
     if body.source == "mcp":
         names = listed(body.tool_set)
-        if names is not None and name not in names and _tools.get_tool(name) is not None:
+        published = "offers" if family else name
+        if (
+            names is not None
+            and published not in names
+            and (published == "offers" or _tools.get_tool(name) is not None)
+        ):
             raise ToolError(
                 f"{name} is outside the {body.tool_set} tool set. "
                 "Reconnect with hearth mcp --tools all."
             )
+    if name == "offers":
+        if family is None:
+            raise ToolError("Provide a supported offers kind.")
+        if family == "cars" and body.arguments.get("kind") in CAR_TOPICS:
+            from hearth.daemon.offer_cars import car_offers  # noqa: PLC0415
+
+            return await car_offers(body)
+        name = family
+        arguments = offer_arguments(family, body.arguments)
+    else:
+        arguments = body.arguments
     manager = _cli_tools if body.source == "cli" and _cli_tools.get_tool(name) else _tools
     context: Context[None, None] = Context()
-    result = await manager.call_tool(name, body.arguments, context)
+    result = await manager.call_tool(name, arguments, context)
     if not isinstance(result, (Reply, StreamingResponse)):
         raise UnexpectedToolError(f"Error executing tool {name}")
     return result

@@ -16,22 +16,35 @@ from hearth.daemon.reads import Reads
 from hearth.daemon.reply_protocol import Reply, ReplyCall, ToolCatalog
 from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import ToolCall, current
+from hearth.offers import offer_family
 from hearth.output import OutputPathError
 from hearth.tool_errors import could_not_complete, output_refusal
 from hearth.tool_sets import ToolSet
 
 log = logging.getLogger(__name__)
-_DISCONNECT_SENSITIVE = {"batch_scrape", "library_sync", "cli_library_sync", "cli_library_refresh"}
+_DISCONNECT_SENSITIVE = {
+    "batch_scrape",
+    "cars",
+    "offers",
+    "library_sync",
+    "cli_library_sync",
+    "cli_library_refresh",
+}
 
 
-async def _run(name: str, body: ReplyCall) -> ToolResult:
+async def _run(name: str, body: ReplyCall) -> ToolResult:  # noqa: PLR0911 - distinct error envelopes
     try:
         return await tool_registry.run(name, body)
     except ToolError as error:
         cause = error.__cause__
+        family = offer_family(name, body.arguments)
+        if family == "cars" and isinstance(cause, ValidationError):
+            from hearth.cars.reader import argument_error as car_argument_error  # noqa: PLC0415
+
+            return Reply(text=car_argument_error(cause), tool_error=True)
         # The SDK validates the public arguments before the availability handler runs.
         if (
-            name == "availability"
+            family == "availability"
             and isinstance(cause, ValidationError)
             and not isinstance(error, UnexpectedToolError)
         ):

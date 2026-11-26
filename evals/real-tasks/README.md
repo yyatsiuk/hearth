@@ -35,7 +35,9 @@ To print or compare saved rows offline, use `--show path/to/run.json` and option
 
 Pass `--arms hearth hearth-research` to compare `--tools all` and `--tools research`
 on one checkout. Both arms use the same Hearth tool names and grading rules, each with
-its own scratch home. The first arm rotates per question. Add `--hard` for the hard panel.
+its own scratch home. Both use `offers` for live travel and US car lookups. Saved runs
+predating the rename record `availability` as it was called at the time. The first arm
+rotates per question. Add `--hard` for the hard panel.
 
 Pass `--arms hearth tavily ddg` to the same command. Each question is answered in a fresh process per arm before the runner advances. The first arm rotates, and all arms see the same UTC timestamp for a moving question. Each uses the same answer prompt, model, eight-turn limit, evidence eligibility and blind protocol 3 votes. Read the arm's `run.json`, `answers.jsonl` and `traces/` under its own subdirectory. Hearth-only runs keep the original output layout.
 

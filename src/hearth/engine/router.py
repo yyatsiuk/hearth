@@ -36,6 +36,7 @@ from hearth.engine.adapters.cooldown import EndpointCooldown
 from hearth.engine.adapters.fetch import AdapterEndpointError, FetchContext
 from hearth.engine.adapters.fetch import fetch as fetch_adapter
 from hearth.engine.adapters.official_register import stale_cached_read
+from hearth.engine.adapters.official_urls import target as official_target
 from hearth.engine.adapters.official_view import SUMMARY_CHARS
 from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
@@ -80,6 +81,7 @@ from hearth.request_context import (
     copy_host_scope,
     current_job,
     glancing,
+    original_redirect,
     standing_in,
 )
 from hearth.shopping import mark_remote_shopping
@@ -233,6 +235,8 @@ class Engine:
                     raise PermissionError(admission.reason or "Denied by policy")
                 with reader_phase("route_selection"):
                     route = await selected_route_name(self.gate, normalized)
+                if original_redirect.get() is not None and route != "direct":
+                    raise PermissionError("Original-public reads require a direct route")
                 with route_scope(route, route_partition(self.gate)) as trace:
                     return await self._read_admitted(
                         normalized, options, budget, start, admission, trace
@@ -280,6 +284,10 @@ class Engine:
         admission: Admission,
         trace: RouteTrace,
     ) -> ScrapeResult:
+        if original_redirect.get() is not None:
+            with reader_phase("ordinary"):
+                result = await self._original_page(url, options, budget.deadline)
+            return replace(result, document=self._stamped(trace, result.document, started))
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -401,6 +409,21 @@ class Engine:
             if document.tier == "fallback"
             else replace(result, document=document)
         )
+
+    async def _original_page(
+        self, url: str, options: ScrapeOptions, deadline: float
+    ) -> ScrapeResult:
+        # The tested vehicle recall adapter makes a single anonymous direct API GET.
+        # Generic adapters can make several requests and some use credentials.
+        record = official_target(url)
+        if record is not None and record.kind == "vehicle":
+            if await selected_route_name(self.gate, record.endpoint) != "direct":
+                raise PermissionError("Original-public reads require a direct route")
+            adapted = await self._adapter(url, options, deadline)
+            if adapted is not None:
+                return adapted.result
+            raise ValueError("The public recall adapter returned no response")
+        return await self._browser_scrape(url, options, deadline)
 
     async def _page_or_copy(
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
@@ -841,7 +864,7 @@ class Engine:
             prefetched=prefetched,
         )
         result = await attempt(ad_hosts=self.ad_hosts)
-        if ad_block_notice(result.document) is None:
+        if original_redirect.get() is not None or ad_block_notice(result.document) is None:
             return result
         # The page answered its refused ads by withholding its text: that thin reading is a
         # wall, not the page. Read it once more with every request, within the same deadline;
@@ -887,7 +910,11 @@ class Engine:
                 used = await self.passes.apply(page.context, url)
             else:
                 used = ()
-            offers = OfferResponses.observe(reader.session, url) if not used else None
+            offers = (
+                OfferResponses.observe(reader.session, url)
+                if not used and original_redirect.get() is None
+                else None
+            )
             result = await self._read_page(page, reader, url, options, deadline, public=not used)
             if offers and result.snapshot:
                 document = await offers.enrich(
@@ -946,7 +973,7 @@ class Engine:
         if isinstance(response, PendingCheck):
             return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
         if reader.raw:
-            document = await asyncio.to_thread(
+            document = reader.original_refusal() or await asyncio.to_thread(
                 from_raw,
                 reader.raw,
                 deadline=request_deadline(deadline),
@@ -968,7 +995,8 @@ class Engine:
                     glance=glancing.get(),
                     data_pending=reader.data_pending,
                 )
-                await wait_for_results(page, url, request_deadline(deadline), public=public)
+                if original_redirect.get() is None:
+                    await wait_for_results(page, url, request_deadline(deadline), public=public)
                 snapshot_start = time.monotonic()
                 remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
                 diagrams = await svg_labels(page, page.url, remaining_ms / 4)
@@ -1036,7 +1064,7 @@ class Engine:
         seconds = min(3.0, request_deadline(deadline) - time.monotonic() - 0.5)
         served = (
             await read_served(response, snapshot, document, options, seconds)
-            if response is not None
+            if response is not None and original_redirect.get() is None
             else None
         )
         if served is not None:
@@ -1062,7 +1090,7 @@ class Engine:
     async def _browser_page(
         self,
     ) -> AsyncIterator[tuple[Page, ProxyBridge | None, ChromeManager]]:
-        if routing_active(self.gate):
+        if original_redirect.get() is None and routing_active(self.gate):
             async with ProxyBridge(self.gate) as bridge:
                 config = bridge.proxy
                 proxy = ProxySettings(

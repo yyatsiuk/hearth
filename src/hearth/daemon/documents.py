@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from hearth.changes.models import ChangesReport, Target
 from hearth.egress.context import RouteTrace
@@ -15,6 +15,9 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import save_document
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
+
+if TYPE_CHECKING:
+    from hearth.engine.router import ScrapeResult
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +121,15 @@ class AdmittedEngine:
         if read is None:
             raise ValueError("This engine does not read package changes")
         return await cast(Callable[[Target, date], Awaitable[ChangesReport]], read)(target, since)
+
+    async def inventory_artifact(self, url: str, options: ScrapeOptions) -> "ScrapeResult | None":
+        """Use the engine's admitted artifact path when it supports snapshots."""
+        read = getattr(self._engine, "scrape_with_artifact", None)
+        if read is None:
+            return None
+        return await cast(Callable[[str, ScrapeOptions], Awaitable["ScrapeResult"]], read)(
+            url, options
+        )
 
     async def close(self) -> None:
         await self._engine.close()

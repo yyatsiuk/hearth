@@ -97,3 +97,24 @@ async def test_rate_limit_on_json_404_keeps_precedence_over_its_message() -> Non
     doc = await _typed_document(raw, ScrapeOptions(), time.monotonic() + 1)
     assert doc and doc.status == "blocked" and doc.block and doc.block.kind == "rate_limited"
     assert not raw.body and "No matches" not in render_document(doc)
+
+
+_COUNTED = b'{"Count":0,"Message":"Results returned successfully","results":[]}'
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        (b"", " with an empty body"),
+        (_COUNTED, ". JSON body: " + _COUNTED.decode()),
+        (b'{"error":{"message":"Unknown model"}}', ". JSON response: Unknown model"),
+    ],
+)
+def test_api_error_names_status_address_and_body(body: bytes, said: str) -> None:
+    # A 400 whose body counted zero records used to read only "HTTP 400".
+    url = "https://api.example.test/recalls?make=example&model=one&modelYear=2009"
+    raw = RawResource(url, url, 400, {"content-type": "application/json"}, body, datetime.now(UTC))
+    doc = from_raw(raw)
+    assert doc and doc.status == "error" and doc.block
+    assert doc.block.evidence == f"HTTP 400 from {url}{said}"
+    assert f"Evidence: HTTP 400 from {url}{said}" in render_document(doc)

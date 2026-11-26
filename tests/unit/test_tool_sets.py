@@ -1,5 +1,6 @@
 """Tool catalogs keep their definitions and give stale prompts an actionable reply."""
 
+import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -38,6 +39,7 @@ async def test_off_by_default_and_switching_back_lists_every_tool_exactly_as_bef
     assert Settings().mcp.tools == "all"
     before = await _listing()
     assert len(before) == 15
+    assert {"availability", "cars"}.isdisjoint(tool["name"] for tool in before)
     assert server.instructions == ALL_INSTRUCTIONS
 
     server.use_tools("small")
@@ -78,7 +80,7 @@ async def test_a_call_to_an_unlisted_tool_explains_how_to_get_it(tool_set: ToolS
     assert str(unknown.value) == "Unknown tool: no_such_tool"
 
 
-async def test_the_research_set_keeps_all_seven_tools_used_on_the_panels() -> None:
+async def test_the_research_set_keeps_tools_used_on_the_panels() -> None:
     full = await _listing()
     server.use_tools("research")
     retained = {
@@ -88,7 +90,7 @@ async def test_the_research_set_keeps_all_seven_tools_used_on_the_panels() -> No
         "batch_search",
         "batch_scrape",
         "changes",
-        "availability",
+        "offers",
     }
     research = await _listing()
     assert {tool["name"] for tool in research} == retained
@@ -96,6 +98,39 @@ async def test_the_research_set_keeps_all_seven_tools_used_on_the_panels() -> No
     assert not {tool["name"] for tool in full if tool["name"] not in retained} & set(
         re.findall(r"\b[a-z_]+\b", server.instructions or "")
     )
+
+
+async def test_offers_schema_keeps_one_set_of_shared_fields_within_budget() -> None:
+    offers = next(tool for tool in await server.list_tools() if tool.name == "offers")
+    schema = offers.input_schema
+    fields = schema["properties"]
+    shared = {
+        "destination",
+        "distance_m",
+        "radius_mi",
+        "min_price",
+        "max_price",
+        "sort",
+        "limit",
+        "urls",
+    }
+    assert shared <= fields.keys()
+    assert {"zip", "price_usd"}.isdisjoint(fields)
+    size = len(offers.description or "") + len(
+        json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    )
+    assert size <= 3100
+    assert "value" in fields["sort"]["enum"]
+    assert "31 days" in fields["end"]["description"]
+    assert "landmark, city" in fields["destination"]["description"]
+    assert "property_name" in fields["compare"]["description"]
+
+
+@pytest.mark.parametrize("name", ["offers", "availability", "cars"])
+async def test_offers_aliases_obey_the_connection_tool_set(name: str) -> None:
+    server.use_tools("small")
+    with pytest.raises(ToolError, match="outside the small tool set"):
+        await server.call_tool(name, {})
 
 
 async def test_a_listed_tool_answers_the_same_in_both_sets() -> None:

@@ -154,10 +154,23 @@ Never more than the requested page limit is fetched.
 
 The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
 between starts. After each ten successful responses, stable median latency permits
-one concurrency step and a 0.125-second interval reduction, to defaults of four and
-0.25 seconds. A median more than 50% above the previous window, HTTP 429/503, a
-timeout or a blocked result halves concurrency and doubles the interval. Comparing
-medians prevents normal 50–200 ms variation from causing repeated slowdown.
+one concurrency step and halves the interval, to defaults of four and 0.25 seconds.
+A median more than 50% above the previous window, HTTP 429/503, a timeout or a blocked
+result halves concurrency and doubles the interval, up to 8 seconds. Comparing medians
+prevents normal 50–200 ms variation from causing repeated slowdown. The 8-second ceiling
+is four doublings from the start: a ten-page batch on a host slowed to one request at a
+time still starts its last page at 72 seconds, inside the 120-second batch deadline.
+Waiting longer than that is the job of a pause (`Retry-After`, the address backoff
+below), not of spacing. Recovery mirrors the backoff, so fifty successes bring a host
+from the ceiling to the floor. A slowed host that sees no failure signal for ten minutes,
+counted from the end of any pause in force, starts again from two requests and
+0.5 seconds; speed it earned back since is kept. Before these three rules the interval
+doubled without limit and came back 0.125 seconds per ten successes, and the state lives
+as long as the daemon: on 2026-11-25 an official data service was left minutes apart,
+ten-page batches returned 0–2 pages in two minutes, and later three-page batches on the
+same host took 90 seconds. An API data probe that reaches its own short limit is not a
+site timeout and is not reported: ten cut-off probes of large JSON replies once
+stretched one host's spacing past two minutes and stopped a ten-page batch (2026-11-25).
 `Retry-After` delays are shared across jobs. Cached documents do not provide latency
 samples. Robots `Crawl-delay` is a floor for bulk work, not for a single scrape.
 Each actual direct/API/redirect hop acquires a host slot. Browser main-document
@@ -512,10 +525,14 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    After adapters, an extensionless URL on an `api.` hostname can answer from a short,
    cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
    and peer admission as other direct reads. Host pacing uses the caller's deadline,
-   and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
+   and the probe's own short limit applies to the transfer; reaching it says nothing
+   about the site, so it does not slow bulk pacing for the host. Redirects, HTML and unusable responses
    take the ordinary reader. A JSON 404 with a short body (up to 8 KiB) can itself answer
    the request. Its status stays `not_found` and the reply shows the service's own
-   message, limited to 300 characters. A rate limit is terminal for the original site. A
+   message, limited to 300 characters. Any other HTTP error with a JSON body or no body
+   names the status, the address that answered and the service's message or its body
+   (up to 300 characters), or says the body was empty and that this does not show that
+   no records exist. A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -2662,6 +2679,22 @@ rejected because its anonymous pool answered 429 to every request on 2026-11-16.
 12,229 words in 2.4 s. Re-measured 2026-11-16 after the PDF-link and author-note fixes: the
 `/abs/` link 6,471 words, the `/pdf/` link 6,554 words, every eval needle of both cases on both.
 
+**US car sources.** The `hearth.cars` registry contains fixed provider families for retail
+inventory, classifieds, enthusiast and salvage auctions, official records, history report
+menus, value guides and manufacturer terms. Providers construct and validate public addresses
+and project documents into field-level claims. Each claim names its publisher, locator and read
+time. A VIN can join offers when its checksum passes. Auction appearances keep distinct IDs.
+Platform ratings, cash asks, bids, completed sales and guide estimates carry separate fields.
+
+Car research uses an internal original-public scope. It starts with a fresh browser context
+or the single public NHTSA recall API call. The reader ends at a refusal and blocks
+client-initiated replacement navigations and non-read browser methods. HTTP redirects must
+stay within supported publisher forms and pass the ordinary gate. The scope bypasses cache
+reuse and disables passes, connected reads, recovery transports, copies and paid reads.
+The NHTSA investigation archive is the sole saved-binary input. The reader validates the
+fresh publisher ZIP and calls the bounded local projection before parsing, reconciling its
+case count with the model page when both exist.
+
 ## 7. Policy
 
 Host concurrency caps and pacing apply to page navigations and direct fetches. Browser
@@ -2853,7 +2886,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | `flight` reads dated airfares, `calendar` finds the cheapest departure day, `hotel` finds rooms, `rental` finds entire vacation homes, and `car` finds airport rental cars by local hour, seats and class. `train` covers direct London–Paris trips in either direction, one adult, one way (GBP, other kinds USD). Accepts qualified cities and recognizable airport names or codes. Use a one-way flight comparison per leg when return stops cannot be checked. |
+| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car `radius_mi`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -2896,14 +2929,14 @@ catalog the host already listed changes, naming the affected tools once per revi
 Refreshing the list shows the installed definitions. A host that caches definitions can
 reconnect to refresh them. Code changes that keep the catalog the same add no note.
 
-**Tool sets.** `hearth mcp --tools research` lists the seven tools called across 203
-sessions in the November 23 graded panels: `scrape` (236), `evidence` (111), `search` (44),
-`batch_search` (8), `batch_scrape` (4), `changes` (2) and `availability` (2). `outline`,
-`map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All fifteen
+**Tool sets.** `hearth mcp --tools research` lists `scrape`, `evidence`, `search`, `batch_search`,
+`batch_scrape`, `changes` and `offers`. These cover the tools called across 203 sessions
+in the November 23 graded panels, including two calls to the former `availability` tool.
+`outline`, `map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All fifteen
 remain on `all`, the default. The existing four-tool `small` set still lists `evidence`,
 `scrape`, `changes` and `search`. Known tools outside a connection's set return a one-line
-error with the command for reconnecting with all tools. Advertised tools keep their names,
-schemas and behavior.
+error with the command for reconnecting with all tools. A tool has the same definition
+in every set that lists it.
 
 A registration selects a set through its command arguments; setup writes none, so the
 default applies. Profiles share the same daemon and policy. Existing registrations keep their command, and the shared config and
@@ -2998,6 +3031,15 @@ fields, and a dated statistical summary with the requested figures. Short defini
 labels and their measures, ranges and units compete as one passage. Recurring plan
 cards can return each name with its displayed price and billing period. Vehicle cards
 can keep a displayed total with its model, class, location and adjacent provider.
+A grid of listing cards, list items that open with a link to the item's own page and
+continue with short lines such as a price, a distance and a place, returns the cards
+whose titles name the most words of the question, at least two or half of a short
+question, as compact records: the title link, then the card's lines joined by middle
+dots. Photo captions, carousel dots, "1 of 6" counters and a link repeated on most
+cards (a button) are left out, and matching cards that do not fit are counted as
+omitted list items. The grid replaces a table match only
+when its cards name more words of the question. A stated amount or distance counts as
+answering "price" or "miles" when a focused answer is compared with other passages.
 An explicit price question reserves the amount from the product facts at the start
 of the source before ranking the other passages. A request for a displayed or declared
 price gives that label priority. Figure captions can carry the adjacent diagram text,
@@ -3020,7 +3062,8 @@ terms in the extract. A sentence that merely points back to the table supplies n
 competing evidence. A competing table too large for the budget can contribute individual
 rows with their column headings and adjacent units or periods. If no compact answer
 takes precedence, the client shows a page that fits whole. On longer pages it ranks passages
-by words and quoted phrases in their bodies, including parts of identifiers.
+by words and quoted phrases in their bodies, including parts of identifiers. Image alt
+captions are not body text: a gallery repeating a product name is never a match.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
 blocks gives no credit. A body match at the start can receive twice its lexical score for
@@ -3040,8 +3083,10 @@ word positions for skipped-word counts. Tagged fences stay whole.
 Short related blocks compete together. Introductions stay with examples and a short
 connecting sentence can join two matches.
 A table larger than the budget competes row by row, each row under its column
-headings. A unit or period line immediately above the table travels with it even
-when the reader emitted a divider between the line and the column labels.
+headings. A row whose first cell is empty continues the labelled row above it, up to
+four lines, so a row of values never competes without the name it belongs to. A unit
+or period line immediately above the table travels with it even when the reader
+emitted a divider between the line and the column labels.
 Of those rows, only the ones naming the most words of the question compete:
 a word every row shares (a column label, ".com") would otherwise make every row a match.
 The next passage earns
@@ -3065,7 +3110,15 @@ A glob such as `17.*-bookworm` matches a string field. The reply shows selected
 fields with zero-based source paths. Arrays report the number shown, the number
 received, and the match count when the budget or display limit leaves matches
 out. Nested arrays keep their own counts and remain attached to their parent
-record. A relative date window uses the document's fetch time. When a
+record. A field the query names exactly, such as `parkIt`, is selected even when its
+name holds a stop word. Records share the character budget, so long early records do
+not leave later ones out; within a record the date and requested fields come first and
+short values before long ones. Text over 900 characters, or over its share, is cut at a
+sentence end and marked ` […]`; numbers, booleans and objects are never cut, and a
+field that cannot fit is named in `(fields omitted: …)`. When a query names a field of
+an official record's own API response exactly, the reply lists that field for every
+record from the response, not passages of the written summary, and names a path for a
+record that did not fit. A relative date window uses the document's fetch time. When a
 collection has comparable dates, `newest` selects one record by default.
 A standalone number after it can set the count unless that number identifies
 a record family in the data. A supplied date field takes precedence over the
@@ -3079,8 +3132,8 @@ labels the issue and shows the available data shape. Without a question,
 a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
 is shown in full when it fits. When such a reply does
 not fit, a record array can show values from up to three rows within a 2,400-character
-preview. Short complete fields share the space and a partial row identifies omitted
-fields. Other large typed documents show their shape and samples. `offset=0` starts raw paging
+preview. Short complete fields share the space and a partial row names its omitted
+fields when the names fit. Other large typed documents show their shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
 The text reply bounds the document title, search result descriptions, and other
@@ -3120,9 +3173,83 @@ system temp directories, `~/.hearth/out`, or roots added in config. `save_to` wi
 or library index longer than 30 pages comes back as counts by status, the failed pages and
 the first pages, with the path of the full `index.md`.
 
-### Availability lookups
+### Live offers
 
-The CLI and MCP availability lookup use the daemon’s fresh public scrape with paid fallback disabled. A flight
+Use `search` to find ordinary research pages and `scrape` to read them. When a topic is hard
+to research this way, fix the general reader. A topic earns a kind inside `offers` when live
+inventory sits behind sites' search forms and the answer requires joining offers across sites.
+The same tool can check a specific offer and its supporting records. Future topics use this
+tool for live inventory.
+
+The flat schema keeps travel arguments and selects validation by `kind`. Nested topic
+inputs would make travel callers rewrite requests. A conditional schema for each kind
+would repeat shared fields. The catalog instead spells out the car kinds and groups topic
+names in the `topic` description. `car_rental` names the airport rental search, and
+`car_sale` names the inventory search for cars to buy. `car_compare` is distinct from the
+travel `compare` switch.
+
+| Kind | Selectors and return |
+|---|---|
+| `flight` | Airport or metro, origin and date. Dated airfares. |
+| `calendar` | Route and date range of at most 31 days. Observed daily lows. |
+| `hotel` | City or `landmark, city` and dates. Rooms with the selected filters, including `distance_m` in metres. Comparison requires `property_name`. |
+| `rental` | City and dates. Entire vacation homes. |
+| `car_rental` | Airport and local dates and hours. Rental vehicle quotes. |
+| `train` | Route and date. Direct one-way London–Paris fares. |
+| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit`. Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
+| `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
+| `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. |
+| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide and median asks), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years. |
+
+The one-car report starts with identity and any observed price position, including the
+number of comparables. Attributed warning signs precede the history. The public gaps and
+paid report options follow the history. History and fair pricing share a verified subject and one call deadline with host pacing and
+refusals. The VIN decode and a subject-bound live detail or inventory card supply the price
+inputs. A deterministic TrueCar VIN address is read once. VIN search can add other verified
+public listing evidence. A missing ask does not stop an expected-price estimate when the
+mileage and a fitted sample are available. Model checks use the resolved year, make and
+model. The VIN record search, listing badges,
+chronology and price-aware warning signs use the general search and original public reader.
+The exact-car recall result links to the official VIN lookup when the public reader cannot verify
+repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
+CLI `--json` returns the structured
+parts and per-part failures.
+
+Use a five-digit ZIP or `City, ST` for car `destination`. The daemon uses the supported
+central ZIP for known metros or the nearest Census ZIP-area point to the named place. It
+also passes a city selector to publishers that use a city path.
+Use an explicit ZIP if the location is ambiguous or precision matters. `radius_mi` counts
+whole miles. `distance_m` retains the hotel distance filter in metres. The price ceiling
+`max_price` is shared, with `min_price` for the lower car price bound. Car `years` describe
+model years, and `start` and `end` describe travel dates.
+
+Add a kind and its topic names in `offers.py`, then map it to a query or a set of parts in
+`daemon/offer_car_plan.py` or the travel adapter. The CLI and MCP catalog read the shared
+kind list. Keep provider imports on the execution path and test the mapping through
+`server.call_tool`. Ordinary research continues to use the general search and reader.
+
+EPA's published configuration catalog supplies model-year fuel economy and model cost
+inputs in one read. Where several vehicles match the trim, the check keeps their engine
+and ratings separate and cost uses the range. With no supplied odometer, cost depreciation
+starts at 12,000 miles per year of age. Model-year recall replies show every returned
+campaign with its received date, component, urgent flag and a short summary.
+
+The old MCP names `availability` and `cars` and the old CLI commands still work. `offers`
+accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
+as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
+
+The catalog definition is **3,061 characters** for the description and compact input
+schema combined. The first folded catalog was 2,683 characters and the second was 2,877.
+
+### Travel availability
+
+Use `flight`, `calendar`, `hotel`, `rental`, `car_rental` or `train` with `destination` and ISO
+`start`. Optional fields include `end`, `origin`, `adults`, `compare`, `sort`, `limit`,
+`max_stops` and `max_price`. Hotel filters include `free_cancellation`, `min_rating`,
+`breakfast`, `property_name` and `distance_m`. Airport rentals take `pickup_hour`,
+`dropoff_hour` and `car_class`.
+
+The CLI and MCP travel kinds use the daemon’s fresh public scrape with paid fallback disabled. A flight
 with no usable primary fare, a flight comparison or a supported named-hotel comparison can read
 two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each calendar month can use two carrier sources. The final URL and the source’s links, active search controls
 or completed search state must establish the request. The daemon checks each card before sorting
@@ -3204,9 +3331,77 @@ Travel projections are bounded fields in existing Document metadata. Only the or
 rendered reader creates them. The raw document and health schemas stay unchanged.
 [Usage](USAGE.md#travel-availability) · [November 23 panel](evals/availability-2026-11-23.md) · [Round 3 measurements](evals/availability-round3.md)
 
+### US car research
+
+Use `hearth offers car_sale`, `car_check`, `car_compare` or `car_model`. Repeat
+`--url` for listing comparisons or `--vin` for VIN comparisons. Retail listings accept
+`--sort price|mileage|year|distance|value`. Year sorts newest first. Value sorts by the
+difference from the expected ask. The fit uses a distinct same-model sample covering the
+requested years plus three on either end and up to 200 miles from the origin. Marketplace
+sample reads omit asking-price and mileage limits. Shopper bounds apply when selecting
+the displayed offers. The legend counts fitted, ranked and unranked cars. A tag needs
+a cash ask, exact mileage and model year in the sample. Use `--min-price` and `--max-price`
+for cash USD bounds. In MCP, `years` and `miles` are inclusive pairs. The CLI accepts
+`--years 2019:2022`, `--years 2019` and `--miles 25000:100000`. Use `--radius-mi 50`
+for a 50-mile car search.
+Checking a radius requires evidence of a physical location relative to the requested ZIP. A
+delivered offer is checked against the remaining bounds and carries a delivery fee only if
+the card quotes one.
+
+Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
+eight reads across providers, allows two hosts at once and caps each host at two spaced
+reads. Generated retail searches may use one additional spelling per source after a publisher
+error page or zero cards, within the same host cap and call deadline. Those spelling attempts
+can bring the six-source search to twelve reads. Other followups share the usual eight.
+It follows public, bound records or details one hop. A refusal ends that publisher's
+queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
+the window it keeps an origin that refused both readers, capped at 256 publishers. A later
+call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
+snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
+Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie
+together the price links for the same car on different platforms. Listings default to ten rows and
+other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
+normalized rows and coverage. A VIN history read starts with public vehicle identification
+and reports attributed history and model-level records. Fair-price verdicts fit advertised cash asks by model year, mileage and supported trim.
+A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply reports the
+middle half of leave-one-out errors and the typical error. A thin sample uses the median
+of cars within one model year. Fair price first uses a complete detail observation, then
+an identity-bound inventory card, then caller input. Listings remember the inventory
+address so a later fair-price request or comparison can re-read the public cards that
+advertised an outbound link. A comparison resolves such an address from the card on that
+remembered page, as a check does, and never reads the outbound address itself. The bounded
+index stores public discovery addresses and vehicle scope.
+Each verdict reads fresh public evidence under the normal source policy. For an address-free
+subject use `offers car_check --make Honda --model Civic --years 2020 --miles 42000
+--max-price 18000 --destination 90001`. Use equal bounds for the exact year and mileage in
+MCP. Trim is optional. A search page passed as the subject reports the number of distinct
+cars read and asks for a listing, VIN or subject attributes.
+
+For `car_model` depreciation, provide one model year and the current mileage. The fitted
+model reports the expected ask now and each of the next five years at 12,000 miles a year,
+alongside its sample size and typical error. A point outside the observed year or mileage
+range gets a refusal. Ownership cost uses that same projection for the depreciation row
+when it can, and labels cohort medians when it uses those instead. Without an odometer it
+uses the same-year sample median for the model estimate. The US ownership-cost table shows
+its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
+recall and investigation records by model year and identify older generations separately.
+The record series covers at most 12 model years per call. It has its own budget: one
+`api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
+recalls, three seconds apart, while every other host keeps the cap of two. No year starts
+after 240 seconds, which leaves the rest of the 360-second call for the dated investigation
+release. Years the deadline or a refusal stopped are listed as not reached, never shown as
+unknown counts.
+
+Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
+lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`
+includes completed sales and ended auctions with a reported high bid. The reply preserves the
+publisher's sale and reserve labels. Only confirmed sales enter sold-price comparables. An
+explicit zero current bid counts as a price. An empty salvage read shows what each publisher
+returned and offers a browser handoff or a lookup by lot URL or VIN.
+
 ### CLI
 
-`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | unlock | passes | browser | mcp |
+`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | offers | unlock | passes | browser | mcp |
 daemon start|stop|status | setup | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and
@@ -3399,7 +3594,9 @@ by its session and runs in a separate process so it survives the runner being ki
 - `/v1/batch` takes up to 120 seconds from daemon receipt to finish the reads, including
   queueing. Each page still has its own active read budget. At the deadline the daemon
   cancels unfinished reads, keeps completed documents and marks each outstanding URL as
-  timed out or unstarted. Legacy clients get an ordered JSON array. Clients that request
+  timed out or unstarted. An unstarted page that shared its host with other pages of the
+  same batch says how many and suggests a separate call or a smaller batch, because the
+  queue it waited in was its own batch's. Legacy clients get an ordered JSON array. Clients that request
   `application/x-ndjson` receive indexed documents as they finish and restore input order.
   A client whose transfer ends early keeps the documents it received and reports the
   received count. The rendered batch path also streams indexed documents, followed by
