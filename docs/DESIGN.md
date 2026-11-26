@@ -3346,14 +3346,21 @@ reads. Generated retail searches may use one additional spelling per source afte
 error page or no card for the asked make and model, within the same host cap and call deadline.
 Those spelling attempts can bring the six-source search to twelve reads. Other followups share
 the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
-`PHEV`, `Prime`, `Electric`, `EV`) uses that slot for the base model instead: sites file a CR-V
-Hybrid under CR-V and mark it in trim or fuel, and the host cap leaves room for one retry. A
-base-model row counts only when its trim or model shows the variant, or, for the hybrids, its
-fuel; plain `Hybrid` excludes plug-ins and `EV` never matches on fuel alone. The same rule
-selects the price-model sample, the fair-price and compare cohorts, and the cost market. A
-search that the publisher redirects to its make and city page counts as a miss. The source line
-names base-model pages ("CR-V pages, hybrid rows only"). Cost guides without a page for the
-variant (CarEdge, RepairPal) are read once for the base model, with a note on the row.
+`PHEV`, `Prime`, `Electric`, `EV`) reads the base model's page first, because sites file a
+CR-V Hybrid under CR-V and mark it in trim or fuel (the full label missed on 6 of 6 sites). The
+full label is the one retry, only where the base page showed no variant row: AutoTempest files
+RAV4 Hybrid as its own model. A base-model row counts only when its trim or model shows the
+variant, or, for the hybrids and `Electric`, its fuel; plain `Hybrid` excludes plug-ins and `EV`
+never matches on fuel alone. The same rule selects the price-model sample, the fair-price and
+compare cohorts, and the cost market; the listing fit treats all variant rows as one market and
+names it after the asked model. A search that the publisher redirects to its make and city page
+counts as a miss. The source line names base-model pages ("CR-V pages, hybrid rows only") for
+the sources whose cars came from them. Cost guides without a page for the variant (CarEdge,
+RepairPal) are read once for the base model, with a note on the row. A variant sold for only a
+few model years cannot give a five-year projection on its own, so its depreciation fits the
+asking-price model on the base model's rows and sets the level as the median log ratio of at
+least five variant cars to that fit; the row's note names both counts. An ownership-cost call
+stops its reads at 100 s and replies at 115 s with the parts that finished.
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
