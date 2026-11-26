@@ -59,6 +59,7 @@ from hearth.engine.navigation_check import PendingCheck, navigate
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
+from hearth.engine.recent_failures import RecentFailures
 from hearth.engine.recovery import routes as recovery
 from hearth.engine.refusal_exit import read_at_once
 from hearth.engine.resources import from_raw
@@ -139,6 +140,8 @@ class Engine:
         self._checks = (
             recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
         )
+        # Timeouts and resets of an address, answered for two minutes (recent_failures.py).
+        self._failures = RecentFailures()
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._browser_queue = BrowserQueue()
         self.browser = ChromeManager(self.settings.browser, slots=slots)
@@ -239,9 +242,11 @@ class Engine:
                 if original_redirect.get() is not None and route != "direct":
                     raise PermissionError("Original-public reads require a direct route")
                 with route_scope(route, route_partition(self.gate)) as trace:
-                    return await self._read_admitted(
+                    result = await self._read_admitted(
                         normalized, options, budget, start, admission, trace
                     )
+            self._remember(normalized, result.document, options, budget.timing)
+            return result
         except HostCooldown as pause:
             trace = trace or RouteTrace(route, "")
             return ScrapeResult(self._stamped(trace, pause.document(url), start))
@@ -272,9 +277,19 @@ class Engine:
             trace = trace or RouteTrace(route, "")
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
-                return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
-            error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
+                error = self._refused(url, refusal, elapsed_ms)
+            else:
+                error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
+            self._remember(normalized, error, options, budget.timing)
             return ScrapeResult(trace.stamp(error))
+
+    def _remember(
+        self, url: str, document: Document, options: ScrapeOptions, timing: ReadTiming
+    ) -> None:
+        # A read that ran out of time before it reached the site says nothing about it.
+        if document.block and document.block.kind == "timeout" and not timing.site.started:
+            return
+        self._failures.remember(url, document, options.budget_s)
 
     async def _read_admitted(
         self,
@@ -289,6 +304,9 @@ class Engine:
             with reader_phase("ordinary"):
                 result = await self._original_page(url, options, budget.deadline)
             return replace(result, document=self._stamped(trace, result.document, started))
+        if (remembered := self._failures.answer(url, options)) is not None:
+            # This address timed out or reset moments ago: do not pay again.
+            return ScrapeResult(self._stamped(trace, remembered, started))
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -1145,7 +1163,13 @@ class Engine:
             block=BlockInfo(
                 kind=error.kind,
                 evidence=str(error),
-                suggestion="Try the original URL again later.",
+                suggestion=(
+                    # Chrome had already tried twice; it is remembered (recent_failures.py).
+                    "The site reset the connection on each try; use another source. An "
+                    "immediate retry answers from memory for two minutes; fresh=true asks again."
+                    if error.kind == "connection_reset"
+                    else "Try the original URL again later."
+                ),
             ),
         )
 
@@ -1169,7 +1193,7 @@ class Engine:
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
                 if kind == "private_address"
                 else (
-                    timeout_step(timing)
+                    timeout_step(timing, remembered=bool(timing and timing.site.started))
                     if kind == "timeout"
                     else "Check the URL and network connection."
                 ),

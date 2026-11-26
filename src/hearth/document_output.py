@@ -362,7 +362,13 @@ def _failure(doc: Document) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
-    if doc.cached:
+    if doc.cached and doc.meta.get("recent_failure"):
+        # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
+        status += (
+            f" (remembered, {cache_age(doc)} old; fresh=true or a longer timeout asks the site "
+            "again)"
+        )
+    elif doc.cached:
         # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
         refresh = "" if doc.meta.get("host_pause_until") else "; fresh=true asks the site again"
