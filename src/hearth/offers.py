@@ -31,19 +31,23 @@ CAR_TOPICS: dict[str, tuple[str, ...]] = {
         "incentives",
     ),
 }
+HOME_KINDS = ("home_rent", "home_sale")
 PUBLIC_KINDS = {
     "availability": ("flight", "calendar", "hotel", "rental", "car_rental", "train"),
     "cars": tuple(CAR_TOPICS),
+    "homes": HOME_KINDS,
 }
+# Homes have no older tool of their own: the family exists only inside `offers`.
 _FAMILY = {
     kind: family
     for family, kinds in FAMILY_KINDS.items()
     for kind in (*kinds, *PUBLIC_KINDS[family])
-}
+} | dict.fromkeys(HOME_KINDS, "homes")
 _MILLIMETRES_PER_MILE = 1_609_344
 DESCRIPTION = (
     "Find, compare or check live priced offers behind search forms for flights, hotels, "
-    "vacation homes, airport rental cars, one way London-Paris trains and US cars for sale. "
+    "vacation homes, airport rental cars, one way London-Paris trains, US cars for sale "
+    "and homes. "
     "Use search and scrape for ordinary research."
 )
 
@@ -127,9 +131,15 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     fields = {
         **travel,
         **{key: val for key, val in cars.items() if key not in {"zip", "price_usd", "topic"}},
-        "kind": {"type": "string", "enum": [*PUBLIC_KINDS["availability"], *CAR_TOPICS]},
+        "kind": {
+            "type": "string",
+            "enum": [*PUBLIC_KINDS["availability"], *CAR_TOPICS, *HOME_KINDS],
+        },
         "destination": cars["zip"],
         "min_price": {"type": ["integer", "null"]},
+        "beds": {"type": ["integer", "array", "null"]},
+        "baths": {"type": ["number", "null"]},
+        "features": {"type": ["array", "null"], "items": {"type": "string"}},
     }
     props = {key: _compact(value) for key, value in fields.items()}
     props["kind"]["description"] = (
@@ -137,17 +147,23 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         "car_compare checks 2-5; car_model needs make and model."
     )
     props["destination"]["description"] = (
-        "City or airport; hotel: landmark, city also; car ZIP or City, ST."
+        "City or airport; hotel: landmark, city also; car ZIP or City, ST; home: Area, City, ST."
     )
     props["end"]["description"] = "Calendar: at most 31 days from start."
     props["compare"]["description"] = "Hotel comparison needs property_name."
     props["distance_m"]["description"] = "Hotel only, metres."
-    props["radius_mi"]["description"] = "Car radius, whole miles."
+    props["radius_mi"]["description"] = "Car/home radius, whole miles."
     props["limit"]["description"] = "At most 20; cars cap a larger value."
     props["trim"]["description"] = "Auctions: words in the lot title."
-    props["max_price"]["description"] = "Travel fare/night/rental total (train GBP); car whole USD."
+    props["max_price"]["description"] = (
+        "Travel fare/night/rental total (train GBP); car/home whole USD."
+    )
     props["adults"]["description"] = "Flight/train: 1; car_rental: seats."
     props["sort"]["enum"].insert(1, "site")
+    props["sort"]["enum"][-1:-1] = ["newest", "price_per_sqft"]
+    props["beds"]["description"] = "n or [low, high]; 0 studio."
+    props["baths"]["description"] = "At least."
+    props["features"]["description"] = "Words each listing must show."
     props["topic"] = {
         "type": ["string", "null"],
         "description": "car_check (omit for all): "

@@ -88,6 +88,10 @@ async def run(name: str, body: ReplyCall) -> ToolResult:
     if name == "offers":
         if family is None:
             raise ToolError("Provide a supported offers kind.")
+        if family == "homes":
+            from hearth.daemon.offer_homes import home_offers  # noqa: PLC0415
+
+            return await home_offers(body)
         if family == "cars" and body.arguments.get("kind") in CAR_TOPICS:
             from hearth.daemon.offer_cars import car_offers  # noqa: PLC0415
 
