@@ -3245,6 +3245,7 @@ travel `compare` switch.
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 | `home_rent` | `destination` (ZIP, `City, ST` or `Neighbourhood, City, ST`), `radius_mi` with a ZIP, monthly `min_price` and `max_price`, `beds`, `baths`, `features`, `sort`, `limit`. Homes and apartments for rent across six sites (US housing listings below). |
 | `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
+| `product` | `model` as a person names it (required), `make`, `features` every offer must show, `market` `new` or `used`, USD `min_price` and `max_price`, `limit`. One product's current offers across six stores, joined by identity (Product offers below). |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3285,11 +3286,12 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,510 characters** for the description and compact input
+The catalog definition is **3,569 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
 third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
 housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
-sort values and short notes on `destination`, `radius_mi` and `max_price`.
+sort values and short notes on `destination`, `radius_mi` and `max_price`. The product kind
+added 59 (budget 120): its name, "product needs model" and a few words of description.
 
 ### Travel availability
 
@@ -3512,8 +3514,9 @@ returned and offers a browser handoff or a lookup by lot URL or VIN.
 `src/hearth/products/` answers what one product costs at several stores: the current offers
 for one product, joined by product identity. It is a package with one entry function,
 `products.service.research(query, read) -> ProductReport`, a text and JSON renderer
-(`products.render`) and a live script (`evals/products/run.py`). It is not yet a kind of
-`offers`; wiring it adds the kind `product` to the plan, schema, CLI and MCP.
+(`products.render`, `products.reply_json`) and a live script (`evals/products/run.py`).
+It answers as the `offers` kind `product` (`daemon/offer_products.py`), and on the CLI as
+`hearth offers product "Sony WH-1000XM6" --feature black`.
 
 The query (`products.query.ProductQuery`) holds `model` as a person names it, an optional
 `make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
