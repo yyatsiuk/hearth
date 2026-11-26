@@ -1,0 +1,226 @@
+"""Exercise decisions over synthetic official records, inventory and public tables."""
+
+import json
+from collections import Counter
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+
+from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.cost import Assumptions, ownership_cost, render_cost
+from hearth.cars.cost.economy import resolve_vehicle
+from hearth.cars.cost.market import depreciation_cost, market_curve
+from hearth.cars.cost.models import Vehicle
+from hearth.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
+from hearth.cars.official.economy import BASE
+from hearth.cars.registry import require_providers
+from hearth.models import Document
+
+STAMP = datetime(2026, 7, 17, 16, tzinfo=UTC)
+_GAS_SERIES = "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_NUS_DPG&f=W"
+GAS = f"""
+Dollars per Gallon
+
+| Series | 07/13/26 | 07/06/26 | Week change | View History |
+|---|---|---|---|---|
+| Regular | 4.125 | 4.170 | -.045 | [Series]({_GAS_SERIES}) |
+"""
+ELECTRIC = """
+Cents per Kilowatthour
+
+| State | Commercial | Residential | Residential |
+|---|---|---|---|
+| Region | May 2026 | May 2025 | May 2026 |
+| California | 18.20 | 20.40 | 21.10 |
+| U.S. Total | 12.90 | 15.10 | 17.25 |
+"""
+PETROL = BASE + "301"
+BEV = BASE + "302"
+
+
+def _doc(t: ReadTarget, body: str) -> Document:
+    return Document(
+        url=t.url, final_url=t.url, status="ok", markdown=body, fetched_at=STAMP, http_status=200
+    )
+
+
+def _epa(identifier: str, model: str, fuel: str, metric: str) -> str:
+    return (
+        f"<vehicle><id>{identifier}</id><year>2024</year><make>Toyota</make>"
+        f"<model>{model}</model><fuelType1>{fuel}</fuelType1>"
+        f"{metric}<drive>Front-Wheel Drive</drive></vehicle>"
+    )
+
+
+@pytest.mark.asyncio
+async def test_comparison_uses_shared_assumptions_and_energy_units() -> None:
+    q = CarQuery(kind="value", topic="ownership_cost", urls=(PETROL, BEV))
+    bodies = {
+        PETROL: _epa("301", "Camry", "Regular Gasoline", "<comb08>25</comb08>"),
+        BEV: _epa("302", "bZ4X FWD", "Electricity", "<comb08>110</comb08><combE>30.1255</combE>"),
+        GAS_URL: GAS,
+        ELECTRIC_URL: ELECTRIC,
+    }
+
+    async def read(target: ReadTarget) -> Document:
+        if target.source == "repairpal":
+            return _doc(target, "").model_copy(update={"status": "blocked", "http_status": 403})
+        if target.source == "caredge_maintenance":
+            return _doc(target, "").model_copy(update={"status": "not_found", "http_status": 404})
+        return _doc(target, bodies[target.url])
+
+    report = await ownership_cost(
+        q, read, assumptions=Assumptions(years=3, miles_per_year=10_000), families=()
+    )
+    sedan, bev = report.cases
+    assert sedan.total_usd == Decimal("4950")
+    assert bev.total_usd == Decimal("1558.994625")
+    assert "2026-07-13" in render_cost(report)
+    assert "May 2026" in render_cost(report)
+    assert "3 years, 10,000 mi/year" in render_cost(report)
+    assert "Partial totals" in render_cost(report)
+    assert "403" in sedan.coverage[0].reason
+    assert all(item.status != "refused" for item in bev.coverage)
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_options_never_fetch_the_first_config() -> None:
+    q = CarQuery(
+        kind="value", topic="ownership_cost", make="Toyota", model="Camry", years=(2024, 2024)
+    )
+    seen = []
+
+    async def read(target: ReadTarget) -> Document:
+        seen.append(target.url)
+        return _doc(
+            target,
+            "<menuItems><menuItem><text>Auto, 4 cyl, 2.1 L</text><value>301</value></menuItem>"
+            "<menuItem><text>Auto, 6 cyl, 3.2 L</text><value>302</value></menuItem></menuItems>",
+        )
+
+    selected = await resolve_vehicle(q, read)
+    assert selected.rating is None
+    assert len(seen) == 1 and "/menu/options?" in seen[0]
+    assert selected.coverage[0].status == "partial"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (_epa("302", "Camry", "Regular Gasoline", "<comb08>25</comb08>"), "configuration"),
+        (
+            _epa(
+                "301",
+                "Camry",
+                "Regular Gasoline",
+                "<comb08>25</comb08><fuelType2>Electricity</fuelType2>",
+            ),
+            "charging",
+        ),
+    ],
+)
+async def test_wrong_id_and_plug_in_hybrid_withhold_energy(body: str, reason: str) -> None:
+    q = CarQuery(kind="value", topic="ownership_cost", urls=(PETROL,))
+
+    async def read(target: ReadTarget) -> Document:
+        assert target.url == PETROL
+        return _doc(target, body)
+
+    selected = await resolve_vehicle(q, read)
+    assert selected.rating is None
+    assert reason in (selected.note or selected.coverage[0].reason)
+
+
+@pytest.mark.asyncio
+async def test_wide_carmax_search_feeds_both_endpoints_and_ignores_unpriced_cards() -> None:
+    q = CarQuery(
+        kind="value", topic="ownership_cost", make="Toyota", model="Camry", years=(2024, 2024)
+    )
+    cards = ["- [2019 Toyota Camry SE](https://www.carmax.com/car/9999)\n  25K mi"]
+    for year, level in ((2024, 26000), (2019, 19000)):
+        for index in range(5):
+            cards.append(
+                f"- [{year} Toyota Camry LE](https://www.carmax.com/car/{year}{index})\n"
+                f"  LE·{30 + index}K mi\n  $149 shipping • Jul 20-22\n  ·\n"
+                f"  ${level + index * 500:,}"
+            )
+    seen: Counter[str] = Counter()
+
+    async def read(target: ReadTarget) -> Document:
+        seen[target.url] += 1
+        return _doc(target, "\n\n".join(cards))
+
+    vehicle = Vehicle(year=2024, make="Toyota", model="Camry")
+    market = await market_curve(
+        q,
+        vehicle,
+        read,
+        families=tuple(p for p in require_providers() if p.key == "carmax"),
+        year=2026,
+    )
+    assert seen == {"https://www.carmax.com/cars/toyota/camry": 1}
+    assert market.curve and [(p.age, p.count) for p in market.curve.points] == [(2, 5), (7, 5)]
+    dep = depreciation_cost(market, vehicle, 5)
+    assert dep and dep.period_usd == 7000
+    assert dep.source[0].read_at == STAMP
+
+
+def test_eia_disagreed_series_is_withheld() -> None:
+    q = CarQuery(kind="value", topic="ownership_cost", make="Toyota", model="Camry")
+    target = ReadTarget(source="eia", url=GAS_URL, role="record")
+    result = EIA.parse(q, target, _doc(target, GAS + "\n" + GAS.replace("4.125", "5.125")))
+    assert result.coverage[0].status == "empty"
+    assert not result.rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("vin_drive", "found"), [("FWD/Front-Wheel Drive", True), ("AWD", False)])
+async def test_vin_energy_requires_the_selected_drivetrain(vin_drive: str, found: bool) -> None:
+    vin = "ZZZ000001TEST0001"
+    q = CarQuery(kind="value", topic="ownership_cost", vin=vin)
+    bodies = {
+        "vpic": json.dumps(
+            {
+                "Count": 1,
+                "Results": [
+                    {
+                        "VIN": vin,
+                        "ErrorCode": "0",
+                        "ModelYear": "2024",
+                        "Make": "Toyota",
+                        "Model": "Camry",
+                        "DriveType": vin_drive,
+                        "EngineCylinders": "4",
+                        "DisplacementL": "2.1",
+                        "FuelTypePrimary": "Gasoline",
+                    }
+                ],
+            }
+        )
+    }
+
+    async def read(target: ReadTarget) -> Document:
+        if target.source == "vpic":
+            return _doc(target, bodies["vpic"])
+        if "/menu/options?" in target.url:
+            return _doc(
+                target,
+                "<menuItems><menuItem><text>4 cyl, 2.1 L</text><value>301</value></menuItem>"
+                "</menuItems>",
+            )
+        assert target.url == PETROL
+        return _doc(
+            target,
+            _epa(
+                "301",
+                "Camry",
+                "Regular Gasoline",
+                "<comb08>25</comb08><displ>2.1</displ><cylinders>4</cylinders>",
+            ),
+        )
+
+    selected = await resolve_vehicle(q, read)
+    assert selected.vehicle == Vehicle(year=2024, make="Toyota", model="Camry")
+    assert (selected.rating is not None) is found
