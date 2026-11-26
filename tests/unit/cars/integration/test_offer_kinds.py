@@ -53,6 +53,7 @@ async def test_catalog_distinguishes_rental_from_sale(monkeypatch: pytest.Monkey
         "home_rent",
         "home_sale",
         "home_check",
+        "product",
     ]
     assert "radius_mi" in fields
     assert "car_check" in fields["topic"]["description"]
@@ -310,8 +311,11 @@ def test_check_displays_whole_dollar_difference() -> None:
         ("difference_usd", Decimal("-1110.60")),
         ("difference_pct", Decimal("-4.4")),
         ("market_typical_error_pct", Decimal("4.5")),
+        ("unique_vehicles", 12),
+        ("sample_area", "within 200 mi of ZIP 98402"),
     )
     reply = offer_cars.render_check({"Price": price}, ())
+    assert "12 comparables within 200 mi of ZIP 98402" in reply
     assert "expected $25,101" in reply
     assert "$1,111 below expected, 4.4%" in reply
     assert "4.5%" not in reply

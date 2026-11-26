@@ -26,6 +26,7 @@ from hearth.changes.target import (
     MAX_MAX_CHARS,
     MIN_MAX_CHARS,
 )
+from hearth.cli_cars import with_selector_help
 from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceError, reply_once
@@ -395,11 +396,33 @@ def home_check(  # noqa: PLR0913, PLR0917 - public home check selectors
     _reply("offers", arguments, json_output=json_output)
 
 
+def product(  # noqa: PLR0913, PLR0917 - public product query selectors
+    kind: str,
+    name: Annotated[str | None, typer.Argument(help='The product, e.g. "Sony WH-1000XM6".')] = None,
+    model: Annotated[str | None, typer.Option(help="The product, if not given first.")] = None,
+    make: Annotated[str | None, typer.Option(help="Brand, if the name lacks it.")] = None,
+    features: Annotated[
+        list[str] | None, typer.Option("--feature", "--features", help="Words every offer shows.")
+    ] = None,
+    market: Annotated[str | None, typer.Option(help="new, or used with refurbished.")] = None,
+    min_price: Annotated[int | None, typer.Option(help="USD.")] = None,
+    max_price: Annotated[int | None, typer.Option(help="USD.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
+    destination: Annotated[str | None, typer.Option(help="US ZIP; not yet used.")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """The current offers for one product across several stores."""
+    arguments = locals().copy()
+    arguments.pop("json_output")
+    arguments["model"] = arguments.pop("name") or model
+    _reply("offers", arguments, json_output=json_output)
+
+
 def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., None]:
     # Typer needs the annotations. inspect.signature then shows the unbound arguments.
     callback = update_wrapper(partial(command, kind), command)
     callback.__dict__.pop("__wrapped__")
-    return callback
+    return with_selector_help(kind, callback)
 
 
 _OFFER_HELP = {
@@ -414,12 +437,14 @@ _OFFER_HELP = {
     "home_rent": "Find US homes and apartments for rent.",
     "home_sale": "Find US homes for sale; --state sold for recent sales.",
     "home_check": "Check one home's rent (or --topic sale price) against comparable listings.",
+    "product": "Compare one product's current offers across stores.",
 }
 for offer_kind in PUBLIC_KINDS["homes"]:
     home_command = home_check if offer_kind == "home_check" else homes
     offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(
         _offer_command(offer_kind, home_command)
     )
+offers_app.command("product", help=_OFFER_HELP["product"])(_offer_command("product", product))
 for offer_family, offer_command in (("availability", availability), ("cars", cars)):
     for offer_kind in PUBLIC_KINDS[offer_family]:
         offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(

@@ -1,0 +1,196 @@
+"""Rows from result cards: Best Buy, Target, Newegg and B&H.
+
+Pickup, local stock and delivery dates are left out: each store answers them for a store or
+ZIP it picked itself (Target showed "Only 2 left at Tanforan" for a ZIP nobody asked for).
+"""
+
+import re
+from collections.abc import Callable
+from decimal import Decimal
+
+from hearth.products.contracts import Card, Listing, ProductPage
+from hearth.products.rows import (
+    PRICE_PIECE,
+    absolute,
+    after,
+    list_price,
+    listing,
+    membership,
+    shipping,
+    stock,
+    struck,
+    title,
+)
+from hearth.products.text import amounts, money, split_price
+
+CardParse = Callable[[ProductPage, int, Card], Listing | None]
+
+
+def _first_price(texts: tuple[str, ...]) -> Decimal | None:
+    return next((money(t) for t in texts if PRICE_PIECE.match(t)), None)
+
+
+def _common(card: Card) -> dict[str, object]:
+    return {
+        "stock": stock(card.texts),
+        "shipping": shipping(card.texts),
+        "membership": membership(card.texts),
+        "list_price": list_price(card.texts),
+    }
+
+
+def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
+    name, url = title(card), absolute(page, card.href, "bestbuy")
+    price = _first_price(card.texts)
+    if not name or not url or price is None:
+        return None
+    regular = after(card.texts, "Comp. Value") or after(card.texts, "Was ")
+    label = "comp. value" if after(card.texts, "Comp. Value") else "was"
+    sale = any(re.match(r"^Save \$", t) for t in card.texts)
+    sold = any(re.match(r"^Sold by\b", t, re.I) for t in card.texts)
+    return listing(
+        page,
+        "bestbuy",
+        "Best Buy",
+        f"card {index}",
+        title=name,
+        price=price,
+        url=url,
+        regular=regular if regular and regular > price else None,
+        regular_label=label if regular and regular > price else None,
+        sale=sale,
+        sold_by="marketplace seller" if sold else None,
+        item_id=url.rstrip("/").rsplit("/", 1)[-1],
+        **_common(card),
+    )
+
+
+def _range(text: str) -> tuple[Decimal, bool] | None:
+    found = amounts(text)
+    if not found or not re.fullmatch(r"\$[\d,.]+(?: - \$[\d,.]+)?", text):
+        return None
+    return found[0], len(found) > 1
+
+
+def target(page: ProductPage, index: int, card: Card) -> Listing | None:
+    name, url = title(card), absolute(page, card.href, "target")
+    priced = next((r for t in card.texts if (r := _range(t))), None)
+    item = re.search(r"/A-(\d+)", card.href)
+    if not name or not url or priced is None or item is None:
+        return None
+    price, spread = priced
+    regular = None
+    for i, text in enumerate(card.texts[:-1]):
+        if text.casefold() == "reg" and (found := _range(card.texts[i + 1])):
+            regular = found[0]
+    sold = any(re.match(r"^Sold (?:&|and) shipped by\b", t, re.I) for t in card.texts)
+    return listing(
+        page,
+        "target",
+        "Target",
+        f"card {index}",
+        title=name,
+        price=price,
+        price_range=spread,
+        url=url,
+        regular=regular if regular and regular > price else None,
+        regular_label="reg" if regular and regular > price else None,
+        sale="Sale" in card.texts,
+        sold_by="marketplace seller" if sold else None,
+        item_id=item[1],
+        **_common(card),
+    )
+
+
+def _split(texts: tuple[str, ...]) -> Decimal | None:
+    for i, text in enumerate(texts):
+        if text == "$" and (found := split_price(texts[i : i + 3])):
+            return found
+        if re.fullmatch(r"\$\d[\d,]*", text) and (found := split_price(texts[i : i + 2])):
+            return found
+    return _first_price(texts)
+
+
+def _condition_piece(texts: tuple[str, ...]) -> str | None:
+    pattern = re.compile(r"^(?:refurbished|open box|used|renewed|pre-owned)\b", re.I)
+    return next((t for t in texts if pattern.match(t)), None)
+
+
+def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
+    name, url = title(card), absolute(page, card.href, "newegg")
+    price = _split(card.texts)
+    if not name or not url or price is None:
+        return None
+    was = next((money(s) for t in card.texts if (s := struck(t))), None)
+    ends = next(
+        (m[1] for t in card.texts if (m := re.search(r"\bends (\d{1,2}/\d{1,2})", t))), None
+    )
+    return listing(
+        page,
+        "newegg",
+        "Newegg",
+        f"card {index}",
+        title=name,
+        price=price,
+        url=url,
+        regular=was if was and was > price else None,
+        regular_label="was" if was and was > price else None,
+        sale=bool(ends) or bool(was and was > price),
+        sale_end=ends,
+        condition_text=_condition_piece(card.texts),
+        item_id=url.rstrip("/").rsplit("/", 1)[-1],
+        **_common(card),
+    )
+
+
+def _labelled(texts: tuple[str, ...], label: str) -> str | None:
+    for i, text in enumerate(texts):
+        if text.startswith(label):
+            value = text.removeprefix(label).strip() or (texts[i + 1] if i + 1 < len(texts) else "")
+            return value.strip() or None
+    return None
+
+
+def bhphoto(page: ProductPage, index: int, card: Card) -> Listing | None:
+    name, url = title(card), absolute(page, card.href, "bhphoto")
+    current = tuple(t for t in card.texts if not struck(t))
+    price = _split(current)
+    item = re.search(r"/c/product/(\d+)-", card.href)
+    if not name or not url or price is None or item is None:
+        return None
+    was = next((money(s) for t in card.texts if (s := struck(t))), None)
+    ids = tuple(
+        (kind, value)
+        for kind, label in (("mpn", "MFR #"), ("sku", "BH #"))
+        if (value := _labelled(card.texts, label))
+    )
+    ends = _labelled(card.texts, "Offer ends")
+    return listing(
+        page,
+        "bhphoto",
+        "B&H Photo",
+        f"card {index}",
+        title=name,
+        price=price,
+        url=url,
+        regular=was if was and was > price else None,
+        regular_label="was" if was and was > price else None,
+        sale=bool(was and was > price) or any("savings" in t.casefold() for t in card.texts),
+        sale_end=ends if ends and re.search(r"\d", ends) else None,
+        # B&H cards end with "Used from $163.95", another offer; the title states condition.
+        item_id=item[1],
+        ids=ids,
+        **_common(card),
+    )
+
+
+def cards_parser(parse: CardParse) -> Callable[[ProductPage], tuple[Listing, ...]]:
+    def rows(page: ProductPage) -> tuple[Listing, ...]:
+        found: dict[str, Listing] = {}
+        for index, card in enumerate(page.cards, start=1):
+            row = parse(page, index, card)
+            if row is not None and row.url not in found:
+                found[row.url] = row
+        return tuple(found.values())
+
+    return rows

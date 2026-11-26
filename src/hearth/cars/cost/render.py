@@ -107,6 +107,19 @@ def _coverage(case: VehicleCost) -> str:
     return " · ".join(dict.fromkeys(issues))
 
 
+def _medians(case: VehicleCost) -> str:
+    """Say what the age medians are: a buyer read them against the fitted figure (2026-11-26)."""
+    label = f"Asking-price medians by age (min n={MIN_COHORT})"
+    cohort = any(
+        line.name == "Depreciation" and line.basis.startswith("Cohort medians")
+        for line in case.lines
+    )
+    if cohort:
+        return f"{label}, the basis of the depreciation row"
+    fitted = any(line.name == "Depreciation" for line in case.lines)
+    return f"{label}, for reference, not the basis of the depreciation row" if fitted else label
+
+
 def _curve(case: VehicleCost, assumptions: Assumptions) -> str:
     curve = case.curve
     if curve is None:
@@ -144,7 +157,7 @@ def _curve(case: VehicleCost, assumptions: Assumptions) -> str:
         f"Listings · {count} cars/{len(case.listings_platforms)} platforms ({platforms}), {dates}. "
         f"{case.listings_scope}. Within ±{mileage_pct:.0f}% of year-median miles "
         f"(min ±{MILEAGE_FLOOR:,}). One median ask per VIN. "
-        f"Asks (min n={MIN_COHORT}) · {' · '.join(snippets)}.{sweet} "
+        f"{_medians(case)} · {' · '.join(snippets)}.{sweet} "
         "Full curve in JSON."
     )
 

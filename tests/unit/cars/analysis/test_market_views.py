@@ -109,6 +109,9 @@ def test_compare_shares_wide_sample_and_discloses_unsupported_inputs() -> None:
     assert tuple(numeric(r, "unique_vehicles") for r in report.rows) == (32, 32, 32)
     assert len({numeric(r, "market_typical_error_pct") for r in report.rows}) == 1
     output = render(report, q)
+    # 2026-11-26: one car's expected ask differed between a check and a compare because the
+    # comparables were searched around different places; each position now names its place.
+    assert output.count("32 cars within 200 mi of ZIP 98101") == 3
     assert "rough estimate" in output
     assert "mileage adjustment beyond the sample not applied" in output
     assert "fewer than five cars with that trim, priced at the sample's mix of trims" in output

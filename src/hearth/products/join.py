@@ -1,0 +1,290 @@
+"""Join one call's listings into confirmed offers, variants, a summary and counts."""
+
+import re
+from collections import Counter
+from collections.abc import Iterable
+from decimal import ROUND_HALF_EVEN, Decimal
+from statistics import median
+
+from hearth.cars.contracts import Coverage
+from hearth.products.contracts import (
+    Listing,
+    Offer,
+    ProductReport,
+    SourceLine,
+    Summary,
+    Variant,
+    VariantLine,
+)
+from hearth.products.identity import classify, condition, missing_feature, variant
+from hearth.products.query import ProductQuery
+from hearth.products.text import words
+
+# An offer under 60% of its variant's median is more often a part, a used unit or a wrong
+# listing than a deal (the Restored XM6 at $266 against $348 new, 2026-11-26), so it is shown
+# with a check and left out of the summary rather than trusted or dropped.
+_FAR_BELOW = Decimal("0.6")
+_FLAG = "check: far below the others"
+_CENT = Decimal("0.01")
+_LEFT_OUT = {
+    "bundle": "bundles",
+    "accessory": "accessories",
+    "other": "other products",
+    "unconfirmed": "unconfirmed",
+}
+_USED = frozenset(("refurbished", "open box", "used"))
+_UNSTATED = {"region": "not marked international"}
+
+
+def _verdicts(q: ProductQuery, rows: Iterable[Listing]) -> list[Offer]:
+    offers = []
+    for row in rows:
+        verdict, reason = classify(q, row)
+        offers.append(Offer(listing=row, verdict=verdict, reason=reason, variant=variant(q, row)))
+    return offers
+
+
+def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
+    row = offer.listing
+    if offer.verdict != "match":
+        return _LEFT_OUT[offer.verdict]
+    # Stores label refurbished, open box and used offers; an unlabelled one is sold as new.
+    used = condition(row) in _USED
+    if used != (q.market == "used"):
+        return "refurbished, open box or used" if used else "new"
+    if feature := missing_feature(q, row, offer.variant):
+        return f"without {feature!r}"
+    low, high = q.min_price, q.max_price
+    if (low is not None and row.price < low) or (high is not None and row.price > high):
+        return "outside the price bounds"
+    return None
+
+
+def _pinned(q: ProductQuery) -> frozenset[str]:
+    """Variant dimensions the asked features already fix, so they do not split groups."""
+    asked = " ".join(words(" ".join(q.features)))
+    dims = set()
+    if re.search(r"\b\d+ ?(?:gb|tb)\b", asked):
+        dims.add("storage")
+    if re.search(r"\bwi ?fi\b|\bcellular\b", asked):
+        dims.add("connectivity")
+    if any(w in asked.split() for w in ("black", "white", "silver", "blue", "gray", "grey")):
+        dims.add("colour")
+    return frozenset(dims)
+
+
+def _key(offer: Offer, pinned: frozenset[str]) -> Variant:
+    return tuple((k, v) for k, v in offer.variant if k not in pinned)
+
+
+def _single_colour(offers: list[Offer], pinned: frozenset[str]) -> frozenset[str]:
+    """Colour splits variants only when titles state two colours and no version: a colour only
+    some titles state ("White") is the same item, and a version's colourway follows it."""
+    colours = {dict(o.variant).get("colour") for o in offers} - {None}
+    versioned = any("version" in dict(o.variant) for o in offers)
+    return pinned | {"colour"} if len(colours) < 2 or versioned else pinned
+
+
+def _name(key: Variant) -> str:
+    return " · ".join(v for _, v in key) or "no other variant words"
+
+
+def _compatible(a: Offer, b: Offer) -> bool:
+    """No variant dimension both rows state with different values."""
+    left, right = dict(a.variant), dict(b.variant)
+    return all(right[k] == v for k, v in left.items() if k in right)
+
+
+def _join_aggregators(offers: list[Offer]) -> list[Offer]:
+    """An aggregator row joins the merchant's own row at the same price and a compatible
+    variant; the store's own row, with its condition and seller, is the one kept."""
+    joined = list(offers)
+    dropped: set[int] = set()
+    for index, offer in enumerate(offers):
+        row = offer.listing
+        if row.via is None or offer.verdict != "match":
+            continue
+        match = next(
+            (
+                i
+                for i, own in enumerate(offers)
+                if own.listing.via is None
+                and own.verdict == "match"
+                and (own.listing.store, own.listing.price) == (row.store, row.price)
+                and _compatible(own, offer)
+            ),
+            None,
+        )
+        if match is not None:
+            target = joined[match]
+            also = tuple(dict.fromkeys((*target.also_via, row.via)))
+            joined[match] = target.model_copy(update={"also_via": also})
+            dropped.add(index)
+    return [o for i, o in enumerate(joined) if i not in dropped]
+
+
+def _flag(offers: list[Offer], pinned: frozenset[str]) -> list[Offer]:
+    """Each offer against its variant's median, or the product's when the variant is thin."""
+    groups: dict[Variant, list[Decimal]] = {}
+    for offer in offers:
+        groups.setdefault(_key(offer, pinned), []).append(offer.listing.price)
+    every = [o.listing.price for o in offers]
+    flagged = []
+    for offer in offers:
+        prices = groups[_key(offer, pinned)]
+        prices = prices if len(prices) >= 3 else every
+        far = len(prices) >= 3 and offer.listing.price < _FAR_BELOW * median(prices)
+        flagged.append(offer.model_copy(update={"flags": (_FLAG,)}) if far else offer)
+    return flagged
+
+
+def _where(offer: Offer) -> str:
+    row = offer.listing
+    return f"{row.store} via {row.via}" if row.via else row.store
+
+
+def _usd(amount: Decimal) -> str:
+    return f"${amount:,.2f}"
+
+
+def _differs(offers: list[Offer]) -> list[Offer]:
+    """An aggregator price for a store whose own page, read in this call, shows the same
+    product and variant at another price gives way: the store row keeps a short note."""
+    kept = list(offers)
+    dropped: set[int] = set()
+    for index, offer in enumerate(offers):
+        row = offer.listing
+        if row.via is None:
+            continue
+        own = [
+            i
+            for i, o in enumerate(kept)
+            if o.listing.via is None and o.listing.store == row.store and _compatible(o, offer)
+        ]
+        if not own:
+            continue
+        target = min(own, key=lambda i: kept[i].listing.price)
+        page = kept[target].listing.price
+        note = f"{row.via} lists {_usd(row.price)}; {row.store}'s page says {_usd(page)}"
+        if kept[target].note is None:
+            kept[target] = kept[target].model_copy(update={"note": note})
+        dropped.add(index)
+    return [o for i, o in enumerate(kept) if i not in dropped]
+
+
+def _not_stated(offer: Offer) -> Offer:
+    row = offer.listing
+    fields = {
+        "condition": row.condition,
+        "stock": row.stock,
+        "shipping": row.shipping,
+        "sold_by": row.sold_by,
+    }
+    return offer.model_copy(update={"not_stated": tuple(k for k, v in fields.items() if v is None)})
+
+
+def _summary(offers: list[Offer], groups: int) -> Summary | None:
+    trusted = [o for o in offers if not o.flags]
+    if not trusted:
+        return None
+    pages = [o for o in trusted if o.listing.via is None]
+    others = [o for o in trusted if o.listing.via is not None]
+    best = min(pages, key=lambda o: o.listing.price) if pages else None
+    cheaper = min(others, key=lambda o: o.listing.price) if others else None
+    if cheaper and best and cheaper.listing.price >= best.listing.price:
+        cheaper = None
+    middle = median(o.listing.price for o in pages) if pages and groups == 1 else None
+    listed = next((o for o in pages if o.listing.list_price), None)
+    return Summary(
+        stores=len({o.listing.store for o in trusted}),
+        store_pages=len({o.listing.store for o in pages}),
+        lowest=best.listing.price if best else None,
+        lowest_store=best.listing.store if best else None,
+        median=middle.quantize(_CENT, ROUND_HALF_EVEN) if middle is not None else None,
+        median_of=len(pages) if middle is not None else 0,
+        unconfirmed=cheaper.listing.price if cheaper else None,
+        unconfirmed_store=cheaper.listing.store if cheaper else None,
+        unconfirmed_via=cheaper.listing.via if cheaper else None,
+        list_price=listed.listing.list_price if listed else None,
+        list_price_store=listed.listing.store if listed else None,
+    )
+
+
+def _variant_line(name: str, members: list[Offer]) -> VariantLine:
+    pages = [o for o in members if o.listing.via is None]
+    best = min(pages or members, key=lambda o: o.listing.price)
+    return VariantLine(
+        name=name,
+        offers=len(members),
+        lowest=best.listing.price,
+        store=_where(best),
+        confirmed=bool(pages),
+    )
+
+
+def _variant_lines(offers: list[Offer], pinned: frozenset[str]) -> tuple[VariantLine, ...]:
+    groups: dict[Variant, list[Offer]] = {}
+    for offer in offers:
+        if not offer.flags:
+            groups.setdefault(_key(offer, pinned), []).append(offer)
+    if len(groups) < 2:
+        return ()
+    dims = dict.fromkeys(k for key in groups for k, _ in key)
+    unstated = " · ".join(_UNSTATED.get(d, f"{d} not stated") for d in dims)
+    lines = [_variant_line(_name(key) if key else unstated, m) for key, m in groups.items()]
+    return tuple(sorted(lines, key=lambda line: (not line.confirmed, line.lowest)))
+
+
+def _products(offers: list[Offer], pinned: frozenset[str]) -> int:
+    """Distinct products, estimated: the asked one by variant, others by model number."""
+    keys: set[tuple[str, str]] = set()
+    for offer in offers:
+        if offer.verdict == "match":
+            keys.add(("asked", _name(_key(offer, pinned))))
+            continue
+        title = words(offer.listing.title)
+        number = next((w for w in title if re.search(r"\d", w) and re.search(r"[a-z]", w)), None)
+        keys.add((offer.verdict, number or " ".join(title[:4])))
+    return len(keys)
+
+
+def assemble(
+    q: ProductQuery,
+    rows: tuple[Listing, ...],
+    coverage: tuple[Coverage, ...],
+    notes: tuple[str, ...],
+) -> ProductReport:
+    # Joined before the filters, so an aggregator row takes the store row's condition.
+    offers = _join_aggregators(_verdicts(q, rows))
+    pinned = _pinned(q)
+    left: Counter[str] = Counter()
+    confirmed: list[Offer] = []
+    for offer in offers:
+        if reason := _exclusion(q, offer):
+            left[reason] += 1
+        else:
+            confirmed.append(offer)
+    pinned = _single_colour(confirmed, pinned)
+    confirmed = [_not_stated(o) for o in _flag(_differs(confirmed), pinned)]
+    # Store-page rows first, then rows seen only through an aggregator; in each, offers with
+    # a check follow the trusted ones, cheapest first.
+    confirmed.sort(
+        key=lambda o: (o.listing.via is not None, bool(o.flags), o.listing.price, o.listing.store)
+    )
+    variants = _variant_lines(confirmed, pinned)
+    sources = Counter(r.source for r in rows)
+    matched = Counter(o.listing.source for o in confirmed)
+    return ProductReport(
+        query=q,
+        offers_read=len(rows),
+        products=_products(offers, pinned),
+        matched=len(confirmed),
+        stores=len({o.listing.store for o in confirmed}),
+        offers=tuple(confirmed),
+        summary=_summary(confirmed, max(1, len(variants))),
+        variants=variants,
+        left_out=tuple(sorted(left.items(), key=lambda item: -item[1])),
+        sources=tuple(SourceLine(source=s, read=n, matched=matched[s]) for s, n in sources.items()),
+        coverage=coverage,
+        notes=notes,
+    )
