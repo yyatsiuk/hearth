@@ -416,6 +416,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "--deep", help="Read the first results to rank them and show short matching passages"
         ),
     ] = False,
+    fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search the web, mark matched primary records, and report engine health."""
@@ -429,6 +430,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
+            "fallback": fallback,
         },
         json_output=json_output,
     )
@@ -498,6 +500,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "--deep", help="Read the first results to rank them and show short matching passages"
         ),
     ] = False,
+    fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search 1-10 queries concurrently and report each query's engine health."""
@@ -513,6 +516,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
+            "fallback": fallback,
         },
         json_output=json_output,
     )
@@ -527,7 +531,15 @@ def batch_scrape(
     query: Annotated[
         str | None, typer.Option(help="Select passages or CSV/XLSX rows from each URL.")
     ] = None,
-    max_chars_each: Annotated[int, typer.Option(min=1, help="Character budget per page")] = 8000,
+    max_chars_each: Annotated[
+        int,
+        typer.Option(
+            "--max-chars-each",
+            "--max-chars",
+            min=1,
+            help="Character budget per page (--max-chars is the same option)",
+        ),
+    ] = 8000,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(
