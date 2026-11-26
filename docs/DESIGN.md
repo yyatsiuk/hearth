@@ -3360,8 +3360,12 @@ RepairPal) are read once for the base model, with a note on the row. A variant s
 few model years cannot give a five-year projection on its own, so its depreciation fits the
 asking-price model on the base model's rows (searched over the projection years plus one, so
 the variant's rows are not crowded off the page) and sets the level as the median log ratio of
-at least five variant cars to that fit; the row's note names both counts. An ownership-cost call
-stops its reads at 100 s and replies at 115 s with the parts that finished.
+at least five variant cars to that fit; the row's note names both counts. Every search a car kind
+makes for a model label (listings, the value-sorted display and sample, the car_check and
+car_compare comparables, the VIN market, the cost and depreciation markets) goes through one
+read order, `alternate.model_search`. A value-sorted variant search rates its listings the same
+way: the base model's sample sets the slope and the variant's rows the level. Ownership-cost and
+depreciation calls stop their reads at 100 s and reply at 115 s with the parts that finished.
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
