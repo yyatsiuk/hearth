@@ -277,13 +277,15 @@ def test_a_buy_box_drawn_before_the_item_heading_supplies_its_price() -> None:
         "</ul></div></div>"
     )
     related = (
-        '<div class="swiper-slide"><ul class="price"><li class="price-current">$99.95</li></ul></div>'
+        '<div class="swiper-slide"><ul class="price">'
+        '<li class="price-current">$99.95</li></ul></div>'
     )
     html = (
         "<html><head><title>Desk lamp | Store</title>"
         f'<script type="application/ld+json">{json.dumps(item())}</script></head>'
         f"<body><main><h2>Item#: 9SIA3Y</h2>{box}<h1>Desk lamp</h1>"
-        f"<p>A lamp made for small desks.</p><h2>Similar products</h2>{related}</main></body></html>"
+        "<p>A lamp made for small desks.</p>"
+        f"<h2>Similar products</h2>{related}</main></body></html>"
     )
     doc = reading(html)
     facts = doc.markdown.split("*Product facts")[0]
