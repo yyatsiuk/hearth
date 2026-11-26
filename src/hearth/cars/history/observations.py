@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from hearth.cars.analysis.evidence import mileage_interval, uncertain_odometer
 from hearth.cars.contracts import CarQuery, Ref, Row, _public_url
 from hearth.cars.enthusiast._markdown import cells, clean
+from hearth.cars.history.listing_details import dealer_id, description_terms, history_companies
 from hearth.cars.marketplaces.cards import Line, autotrader_detail, cards, identity, lines, pieces
 from hearth.cars.marketplaces.facts import _LOCATION
 from hearth.cars.privacy import has_contact, mentions_private_name, private_names
@@ -83,8 +84,8 @@ _OWNER = re.compile(
     re.I,
 )
 _ACCIDENT = re.compile(
-    r"(?:no|\d{1,2}) (?:accidents?(?: or damage)?|damage records?)"
-    r"(?: reported(?: to carfax)?)?|"
+    r"(?:no|\d{1,2}) (?:accidents?(?: or damage)?|damage records?|damage)"
+    r"(?: reported(?: (?:to|by) (?:carfax|autocheck))?)?|"
     r"(?:accident|damage)(?:(?: was)? reported| free)|"
     r"accident/damage\s*:\s*(?:none reported|reported)",
     re.I,
@@ -95,7 +96,9 @@ _USE = re.compile(
     re.I,
 )
 _SERVICE = re.compile(
-    r"(\d{1,3}) (?:service(?: history)?|maintenance) records?(?: reported)?", re.I
+    r"(\d{1,3}) (?:service(?: history)?|maintenance) records?(?: reported)?|"
+    r"(?:service(?: history)?|maintenance) records?\s*:\s*(\d{1,3})",
+    re.I,
 )
 _TITLE_WORD = (
     r"clean|clear|salvage|rebuilt(?: salvage)?|reconstructed|branded|flood(?: damage)?|"
@@ -155,6 +158,10 @@ class Observation(Frozen):
     salvage_venue: bool = False
     lot: str | None = None
     terms: tuple[str, ...] = ()
+    description_flags: tuple[str, ...] = ()
+    history_companies: tuple[str, ...] = ()
+    dealer_id: str | None = None
+    model_year: int | None = None
 
 
 def public_page(url: str) -> str | None:
@@ -261,12 +268,23 @@ def owners(text: tuple[str, ...]) -> int | None:
     return only({int(m[1] or m[2] or "1") for m in matches(_OWNER, text)})
 
 
+def no_accident(label: str) -> bool:
+    return label.casefold().startswith(("no ", "0 ", "accident free", "accident/damage: none"))
+
+
+def _accident_badge(text: tuple[str, ...]) -> str | None:
+    labels = tuple(dict.fromkeys(m[0].lower() for m in matches(_ACCIDENT, text)))
+    if labels and all(no_accident(label) for label in labels):
+        return labels[0]
+    return only(set(labels))
+
+
 def badges(text: tuple[str, ...]) -> dict[str, int | str | None]:
     return {
         "owners": owners(text),
-        "accident": only({m[0].lower() for m in matches(_ACCIDENT, text)}),
+        "accident": _accident_badge(text),
         "use_type": only({m[1].lower() for m in matches(_USE, text)}),
-        "service_records": only({int(m[1]) for m in matches(_SERVICE, text)}),
+        "service_records": only({int(m[1] or m[2]) for m in matches(_SERVICE, text)}),
         "title": only({(m[1] or m[2]).capitalize() for m in matches(_TITLE, text)}),
     }
 
@@ -390,6 +408,9 @@ def projection(doc: Document, region: tuple[Line, ...], url: str) -> Observation
         (Decimal(m[1].replace(",", "")), Decimal(m[2].replace(",", "")))
         for m in matches(_PRICE_CHANGE, text)
     }
+    seller = _seller(text, auction)
+    dealer = dealer_id(region) if not auction and seller != "private" else None
+    model = re.match(r"(?:used |new )?((?:19|20)\d{2}) ", region[0].text, re.I)
     return Observation(
         ref=Ref(
             source=host.removeprefix("www."),
@@ -404,7 +425,11 @@ def projection(doc: Document, region: tuple[Line, ...], url: str) -> Observation
         miles=only(mileage or rounded),
         exact_mileage=exact,
         location=_location(region, text),
-        seller_type=_seller(text, auction),
+        seller_type="dealer" if dealer else seller,
+        dealer_id=dealer,
+        description_flags=description_terms(region) if not auction else (),
+        history_companies=history_companies(region) if not auction else (),
+        model_year=int(model[1]) if model else None,
         auction=auction,
         price_change=only(changes),
         salvage_venue=host.removeprefix("www.") in {"copart.com", "iaai.com"},
@@ -426,7 +451,11 @@ def report_link(region: tuple[Line, ...], listing_url: str, vin: str) -> str | N
             r"\b(?:carfax|autocheck|free (?:vehicle )?history report)\b", line.text, re.I
         )
         for href in line.links:
-            if not (url := public_page(urljoin(listing_url, href))):
+            try:
+                url = public_page(urljoin(listing_url, href))
+            except ValueError:
+                continue
+            if not url:
                 continue
             parts = urlsplit(url)
             host = (parts.hostname or "").removeprefix("www.")
@@ -506,6 +535,7 @@ def from_row(row: Row) -> Observation:
         date_kind=date_kind,
         event="Auction appearance" if auction else "Listing",
         auction=auction,
+        model_year=int(year) if (year := val(fields, "year")).isdigit() else None,
         salvage_venue=val(fields, "venue").lower() in {"copart", "iaa", "iaai"},
         miles=only(mileage),
         exact_mileage=bool(
@@ -527,6 +557,9 @@ def from_row(row: Row) -> Observation:
         owners=int(val(fields, "owners")) if val(fields, "owners").isdigit() else None,
         accident=val(fields, "accident_label") or None,
         use_type=val(fields, "use_type") or None,
+        service_records=int(records[1] or records[2])
+        if (records := _SERVICE.fullmatch(val(fields, "service_records_label")))
+        else None,
         lot=lot if re.fullmatch(r"[0-9]{1,16}", lot) else None,
         terms=terms,
     )

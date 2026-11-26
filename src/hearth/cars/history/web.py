@@ -3,13 +3,14 @@
 import asyncio
 import logging
 import re
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
-from hearth.cars.contracts import CarQuery, Coverage, Provider, ReadTarget, Row
+from hearth.cars.contracts import CarQuery, Coverage, Provider, ReadTarget, Row, _public_url
 from hearth.cars.history.addresses import PUBLIC_SOURCES, known
+from hearth.cars.history.listing_details import listing_detail
 from hearth.cars.history.observations import (
     Observation,
     from_row,
@@ -20,7 +21,8 @@ from hearth.cars.history.observations import (
     subject_lines,
     visible_lines,
 )
-from hearth.cars.history.reports import FreeReport, RecallReader, exact_recalls, free_report
+from hearth.cars.history.recalls import RecallReader, exact_recalls
+from hearth.cars.history.reports import FreeReport, free_report
 from hearth.cars.service import _Queue, _result, host_key, wall_status
 from hearth.models import Document, Frozen, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.ports import ScrapeEngine
@@ -45,6 +47,7 @@ _OPTIONS = ScrapeOptions(
 _LISTING_PATH = re.compile(r"auction|lot|listing|inventory|/used[/-]|/veh(?:icle)?/", re.I)
 _FORM_PATH = re.compile(r"(?:/search|/vin-?check|/vinlookup|/report/?)$", re.I)
 _REPORT_PATH = re.compile(r"^/vehiclehistory(?:/|$)", re.I)
+_PURCHASE_PATH = re.compile(r"/(?:checkout|purchase|order|pricing)(?:/|$|\.)", re.I)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +70,17 @@ def public_reader(engine: ScrapeEngine) -> ReadURL:
     async def read(url: str) -> Document:
         def redirect_allowed(other: str) -> bool:
             candidate = public_page(other)
+            if not candidate and _REPORT_PATH.match(urlsplit(url).path):
+                # A sponsor's original link may redirect to its publisher's visible
+                # purchase screen. Admit that GET as evidence, with no follow-up action.
+                try:
+                    landing = _public_url(other)
+                except ValueError:
+                    return False
+                if host_key(url) in {"carfax.com", "autocheck.com"} and _PURCHASE_PATH.search(
+                    urlsplit(landing).path
+                ):
+                    candidate = landing
             return candidate is not None and host_key(candidate) == host_key(url)
 
         with request_scope("scrape"), original_public(redirect_allowed):
@@ -189,9 +203,9 @@ class _Scan:
 
 def _project(
     doc: Document, q: CarQuery, vin: str, providers: dict[str, Provider]
-) -> tuple[Observation | None, str | None]:
+) -> tuple[Observation | None, str | None, str | None]:
     if not doc.ok or wall_status(doc) or not (url := public_page(doc.final_url)):
-        return None, None
+        return None, None, None
     region = subject_lines(doc, vin, q)
     # The specialist adapters also bind subjects in auction tables and publisher-specific
     # headings. A URL-only VIN cannot establish that the page showed this vehicle.
@@ -200,15 +214,18 @@ def _project(
         if len(known) == 1 and vin in mentioned_vins(
             " ".join(line.text for line in visible_lines(doc.markdown))
         ):
-            return from_row(known[0]), None
-        return None, None
+            return from_row(known[0]), None, None
+        return None, None, None
     generic = projection(doc, region, url)
     if generic is None:
-        return None, None
+        return None, None, None
     # Existing adapters contribute exact auction and card fields when present.
     if len(known) == 1:
         generic = _enrich(generic, from_row(known[0]))
-    return generic, report_link(region, url, vin) if not generic.auction else None
+    if generic.auction:
+        return generic, None, None
+    detail = listing_detail(region, url)
+    return generic, report_link(region, url, vin), public_page(detail) if detail else None
 
 
 def _provider_rows(
@@ -264,18 +281,25 @@ class WebEvidence:
 async def lookup(
     web: HistoryWeb,
     q: CarQuery,
-    vin: str,
     make: str,
     prior: _Queue,
     providers: dict[str, Provider],
     supplied: Iterable[Document],
+    *,
+    detail: str | None = None,
 ) -> WebEvidence:
+    vin = q.vin
+    assert vin is not None
     loop = asyncio.get_running_loop()
     deadline = min(prior.deadline, loop.time() + 75)
     providers = {key: p for key, p in providers.items() if key in PUBLIC_SOURCES}
     urls, hits, search_results, incomplete = await _search(web, vin, make, deadline, providers)
     previous = await asyncio.to_thread(known, vin, providers)
-    urls = tuple(dict.fromkeys((*urls, *(target.url for target in previous))))
+    leads = tuple(target.url for target in previous)
+    # Put proven addresses ahead of general-search candidates. A generated VIN detail
+    # is a lower-priority lead, behind sourced listings but ahead of decoder pages.
+    direct = (detail,) if detail else ()
+    pending = deque(dict.fromkeys((*leads, *urls[:4], *direct, *urls[4:])))
     scan = _Scan(
         web,
         deadline,
@@ -288,17 +312,16 @@ async def lookup(
     sponsored: dict[str, str] = {}
     verified = readable = 0
     for supplied_doc in supplied:
-        if record := _observe(supplied_doc, q, vin, providers, seen, sponsored):
+        if record := _observe(supplied_doc, q, vin, providers, seen, sponsored, pending):
             seen[record.ref.url] = record
-    for url in urls:
-        if len(scan.coverage) >= _PAGE_CAP:
-            break
+    while pending and len(scan.coverage) < _PAGE_CAP:
+        url = pending.popleft()
         if url in sponsored:
             continue
         doc = await scan.fetch(url)
         if doc and doc.ok and not wall_status(doc):
             readable += 1
-            if record := _observe(doc, q, vin, providers, seen, sponsored):
+            if record := _observe(doc, q, vin, providers, seen, sponsored, pending):
                 verified += 1
                 seen[record.ref.url] = record
                 scan.coverage[-1] = scan.coverage[-1].model_copy(update={"url": record.ref.url})
@@ -306,13 +329,19 @@ async def lookup(
     reports = []
     for url, listing in sponsored.items():
         doc = await scan.fetch(url, report=True)
-        reports.append(
-            free_report(doc, url, listing, vin)
-            if doc is not None
-            else FreeReport(
-                url=url, listing=listing, status="unavailable within the public read budget"
-            )
-        )
+        if doc is not None:
+            item = free_report(doc, url, listing, vin)
+            # A report company refused this public read. Site coverage already records it.
+            if not item.status.startswith("refused"):
+                reports.append(item)
+            if item.status == "paywall":
+                scan.stopped.add(host_key(url))
+                scan.coverage[-1] = scan.coverage[-1].model_copy(
+                    update={
+                        "status": "paywall",
+                        "reason": "Sponsored link reached a purchase screen.",
+                    }
+                )
     counts = WebCoverage(
         vin_hits=hits,
         search_results=search_results,
@@ -331,11 +360,14 @@ def _observe(
     providers: dict[str, Provider],
     seen: dict[str, Observation],
     sponsored: dict[str, str],
+    pending: deque[str],
 ) -> Observation | None:
-    record, report = _project(doc, q, vin, providers)
+    record, report, detail = _project(doc, q, vin, providers)
     if record and record.ref.url not in seen:
         if report:
             sponsored.setdefault(report, record.ref.url)
+        if detail:
+            pending.appendleft(detail)
         return record
     return None
 

@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report
 from hearth.cars.history.menus import _AUTOCHECK, _CARFAX, _NMVTIS
 from hearth.cars.history.observations import Observation
-from hearth.cars.history.reports import FreeReport, RecallLookup
+from hearth.cars.history.recalls import RecallLookup
+from hearth.cars.history.reports import FreeReport
 from hearth.cars.history.timeline import TimelineNote
 from hearth.cars.history.web import WebCoverage
 from hearth.cars.history.web_display import render_web

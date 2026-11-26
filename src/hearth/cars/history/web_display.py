@@ -1,10 +1,12 @@
 """Fit vehicle history flags and dated, linked observations into one short reply."""
 
+import re
 from hashlib import blake2s
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Ref
-from hearth.cars.history.observations import Observation
+from hearth.cars.history.observations import Observation, no_accident
 from hearth.cars.history.timeline import price_text, spotlight, states_seen
 from hearth.cars.render_text import _text
 from hearth.document_output import _delimiters
@@ -74,7 +76,15 @@ def _reports(report: "HistoryReport") -> list[str]:
     result = []
     for item in report.free_reports:
         link = f"[Report](<{item.url}>)"
-        if item.summary:
+        if item.status == "paywall":
+            publisher = (urlsplit(item.url).hostname or "Report company").removeprefix("www.")
+            count = (
+                f"{publisher} lists {item.historical_records:,} records for this VIN · "
+                if item.historical_records is not None
+                else ""
+            )
+            result.append(f"{count}free report: open it from the [listing page](<{item.listing}>).")
+        elif item.summary:
             result.append("Free report · " + " · ".join(map(_text, item.summary)) + " · " + link)
         else:
             result.append(
@@ -84,15 +94,76 @@ def _reports(report: "HistoryReport") -> list[str]:
 
 
 def _recalls(report: "HistoryReport") -> str:
-    if (result := report.recall) is None:
-        return "VIN repair status unknown."
+    result = report.recall
+    assert result is not None
     if result.open_count is None:
-        text = f"VIN repair status unknown · {_text(result.status)}"
-    else:
-        text = f"{result.open_count} open recalls for this VIN"
-        if result.campaigns:
-            text += " · " + ", ".join(result.campaigns)
-    return "Recalls · " + text + " · " + _source(result.ref)
+        return f"Open recalls for this VIN: {_source(result.ref)} (opens the official lookup)"
+    flag = "Flag · " if result.open_count else ""
+    return f"{flag}{result.open_count} open recalls for this VIN · {_source(result.ref)}"
+
+
+def _recall_details(report: "HistoryReport") -> list[str]:
+    if not (lookup := report.recall):
+        return []
+    return [
+        " · ".join(
+            map(
+                _text,
+                filter(
+                    None,
+                    (
+                        str(item.date) if item.date else "",
+                        f"NHTSA {item.nhtsa_number}",
+                        f"manufacturer {item.manufacturer_number}"
+                        if item.manufacturer_number
+                        else "",
+                        item.status,
+                        item.summary,
+                    ),
+                ),
+            )
+        )
+        + " · "
+        + _source(lookup.ref)
+        for item in lookup.recalls
+    ]
+
+
+def _listing_badges(entries: tuple[Observation, ...]) -> str:
+    shown: dict[tuple[str, ...], list[Ref]] = {}
+    observed: dict[str, set[str]] = {}
+    for entry in entries:
+        facts = (
+            ("owners", entry.owners, f"{entry.owners} owners"),
+            ("accident or damage", entry.accident, entry.accident or ""),
+            ("use", entry.use_type, f"use {entry.use_type}"),
+            ("title", entry.title, f"title {entry.title}"),
+            ("service records", entry.service_records, f"{entry.service_records} service records"),
+        )
+        values = []
+        for key, field, text in facts:
+            if field is None:
+                continue
+            normalized = str(field).lower()
+            if key == "accident or damage":
+                clear = no_accident(normalized)
+                if count := re.match(r"^\d+(?= accidents?\b)", normalized):
+                    observed.setdefault("accident count", set()).add(count[0])
+                normalized = "none reported" if clear else "reported"
+            if key == "title" and normalized.removesuffix(" title") in {"clean", "clear"}:
+                normalized = "clean"
+            observed.setdefault(key, set()).add(normalized)
+            values.append(_text(text))
+        if values:
+            label = " / ".join(entry.history_companies)
+            group = (*values, *((label,) if label else ()))
+            shown.setdefault(group, []).append(entry.ref)
+    if not shown:
+        return "Listing history badges unavailable."
+    disagree = ", ".join(key for key, values in observed.items() if len(values) > 1)
+    prefix = f"Listing history (sources differ on {disagree})" if disagree else "Listing history"
+    readings = (" · ".join((*values, _links(tuple(refs)))) for values, refs in shown.items())
+    return prefix + " · " + " | ".join(readings)
 
 
 def render_web(
@@ -126,41 +197,20 @@ def render_web(
         if not note.priority
     ]
     refusal_by_host = {
-        item.source: item
-        for item in reversed(report.coverage)
-        if item.status in {"refused", "paywall"}
+        item.source: item for item in reversed(report.coverage) if item.status == "refused"
     }
     refusal = []
     if refusal_by_host:
         sources = ", ".join(_text(source) for source in refusal_by_host)
         refusal = [f"Sources refused · {sources}"]
-    listing = []
-    for entry in report.timeline:
-        badges = tuple(
-            filter(
-                None,
-                (
-                    f"{entry.owners} owners" if entry.owners is not None else "",
-                    entry.accident or "",
-                    f"use {entry.use_type}" if entry.use_type else "",
-                    f"{entry.service_records} service records"
-                    if entry.service_records is not None
-                    else "",
-                ),
-            )
-        )
-        if badges:
-            listing.append(
-                "Listing badges · " + " · ".join(map(_text, badges)) + " · " + _source(entry.ref)
-            )
-    if not (listing or report.free_reports):
-        listing = ["Listing history badges unavailable."]
+    listing = _listing_badges(report.timeline)
     details = [
         section
         for key, section in model_sections
         if key not in {"listing", "odometer", "auction", "red_flag"}
     ]
-    extra = [*_reports(report), *refusal, *other, *listing, *report.notes, *details]
+    first = [*_recall_details(report), *_reports(report), listing, *refusal]
+    extra = [*first, *other, *report.notes, *details]
     wanted = min(limit, len(report.timeline))
     chosen = wanted
 
@@ -183,7 +233,7 @@ def render_web(
     clipped = chosen < len(report.timeline)
     while len(reply()) > cutoff and (extra or chosen or flags):
         clipped = True
-        if len(extra) > len(report.free_reports) + len(refusal):
+        if len(extra) > len(first):
             extra.pop()
         elif chosen:
             chosen -= 1

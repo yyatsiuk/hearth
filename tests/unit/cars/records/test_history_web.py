@@ -1,15 +1,18 @@
 """Synthetic replays for the public VIN workflow."""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 
-from hearth.cars.contracts import CarQuery
+from hearth.cars.contracts import CarQuery, Ref
 from hearth.cars.history.display import HistoryReport
-from hearth.cars.history.reports import exact_recalls
+from hearth.cars.history.flags import ExpectedPrice
+from hearth.cars.history.recalls import exact_recalls, recall_reader
 from hearth.cars.history.web import HistoryWeb
 from hearth.cars.render import render
 from hearth.cars.service import research
+from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, SearchResponse, SearchResult
 
 VIN = "VINREMOVED0000000"
@@ -18,10 +21,10 @@ SEEN = datetime(2026, 11, 24, 18, tzinfo=UTC)
 LOT = f"https://auction.example.com/lot/{VIN}"
 LISTING = "https://dealer.example.com/inventory/123"
 REPORT = f"https://www.carfax.com/VehicleHistory/p/Report.cfx?partner=ABC&vin={VIN}"
-RECALL = f"https://www.nhtsa.gov/recalls?vin={VIN}"
+RECALL = f"https://www.nhtsa.gov/recalls?vymm={VIN}"
 
 
-async def replay(pages, *, limit=5, refused=()):
+async def replay(pages, *, limit=5, refused=(), expected_price=None, recall_body=None):
     calls, queries = [], []
 
     async def search(query, options):
@@ -51,7 +54,7 @@ async def replay(pages, *, limit=5, refused=()):
             fetched_at=SEEN,
             status="ok",
             http_status=200,
-            markdown="Enter a VIN to look up unrepaired recalls.",
+            markdown=recall_body or "Enter a VIN to look up unrepaired recalls.",
         )
 
     async def unexpected(target):
@@ -59,7 +62,11 @@ async def replay(pages, *, limit=5, refused=()):
 
     query = CarQuery(kind="history", vin=VIN, make="Honda", limit=limit)
     report = await research(
-        query, unexpected, families=(), history_web=HistoryWeb(search, read, recall)
+        query,
+        unexpected,
+        families=(),
+        history_web=HistoryWeb(search, read, recall),
+        expected_price=expected_price,
     )
     assert isinstance(report, HistoryReport)
     return report, render(report, query), calls, queries
@@ -120,7 +127,7 @@ async def test_no_verified_public_history(body):
     assert "No verified public vehicle history" in text
     assert "Absence of public records does not establish a clean history" in text
     assert "222 mi" not in text
-    assert "VIN form" in text
+    assert "opens the official lookup" in text
 
 
 @pytest.mark.parametrize(
@@ -163,8 +170,11 @@ async def test_matching_vin_in_recommendations_does_not_date_other_vehicle():
     ("body", "open_count"),
     [
         (f"Enter your VIN, for example {VIN}. A result may say 0 open recalls.", None),
-        (f"VIN: {VIN}\n1 open recall\n26V123456", 1),
-        (f"VIN: {VIN}\n0 unrepaired recalls", 0),
+        (
+            f"VIN: {VIN}\n1 unrepaired recall associated with this VIN\nNHTSA Recall Number 26V123",
+            1,
+        ),
+        (f"VIN: {VIN}\n0 unrepaired recalls associated with this VIN", 0),
     ],
 )
 async def test_plain_get_requires_an_explicit_vehicle_result(body, open_count):
@@ -183,7 +193,7 @@ async def test_plain_get_requires_an_explicit_vehicle_result(body, open_count):
     result = await exact_recalls(read, VIN)
     assert result.open_count == open_count
     if open_count == 1:
-        assert result.campaigns == ("26V123456",)
+        assert tuple(item.nhtsa_number for item in result.recalls) == ("26V123",)
 
 
 async def test_lookup_observes_page_cap_and_stops_a_refusing_host(monkeypatch):
@@ -210,3 +220,201 @@ async def test_listing_can_sponsor_another_public_report_publisher(monkeypatch):
     )
     assert calls.count(address) == 1
     assert "2 owners · 5 service records" in reply
+
+
+async def test_exact_recall_parses_two_separately_dated_records():
+    async def read(_):
+        return Document(
+            url=RECALL,
+            final_url=RECALL,
+            fetched_at=SEEN,
+            status="ok",
+            http_status=200,
+            markdown=f"""## 2003 Example
+VIN: {VIN}
+Recall data refreshed on Nov 24, 2026
+2 Unrepaired Recalls associated with this VIN
+### Oct 28, 2020
+Manufacturer Recall Number 20TA02
+NHTSA Recall Number 20V682
+Recall Status Recall Incomplete
+Summary
+The pump can stop working. The dealer will replace it.
+### Nov 4, 2021
+Manufacturer Recall Number 21X10
+NHTSA Recall Number 21V011
+Recall Status Recall Incomplete
+Summary
+A bracket can crack.
+""",
+        )
+
+    lookup = await exact_recalls(read, VIN)
+    assert lookup.open_count == 2
+    first, second = lookup.recalls
+    assert first.date.isoformat() == "2020-10-28"
+    assert first.manufacturer_number == "20TA02" and first.nhtsa_number == "20V682"
+    assert first.status == "Recall Incomplete" and first.summary == "The pump can stop working."
+    assert second.date.isoformat() == "2021-11-04" and second.nhtsa_number == "21V011"
+
+
+async def test_listing_card_detail_badges_and_paywall_are_attributed(monkeypatch):
+    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    detail = "https://dealer.example.com/cars-for-sale/vehicle/12345"
+    other = "https://market.example.com/listing/678"
+    pages = {
+        LISTING: f"## [2003 Honda Accord]({detail})\nVIN: {VIN}\n$12,500",
+        detail: (
+            f"# 2003 Honda Accord\nVIN: {VIN}\n## Vehicle History Report\n"
+            f"No Accident or Damage Reported\nSingle Owner\n[View CARFAX Report]({REPORT})"
+        ),
+        other: (
+            f"# 2003 Honda Accord\nVIN: {VIN}\n## Vehicle History Report\n"
+            "2 previous owners\n1 accident reported by AutoCheck\nUse type: rental"
+        ),
+        REPORT: "# Purchase a report\nWe found 16 historical records for this vehicle\n$19.99",
+    }
+    report, reply, calls, _ = await replay(pages)
+    assert calls.count(detail) == calls.count(REPORT) == 1
+    assert report.free_reports[0].historical_records == 16
+    assert report.free_reports[0].status == "paywall"
+    assert "sources differ on owners" in reply
+    badges = next(line for line in reply.splitlines() if line.startswith("Listing history"))
+    assert "CARFAX" in badges and detail in badges and other in badges
+    assert "no accident or damage reported" in badges
+    assert "lists 16 records for this VIN" in reply and "open it from the" in reply
+
+
+async def test_report_refusal_is_not_offered_as_a_browser_handoff(monkeypatch):
+    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    _, reply, calls, _ = await replay(
+        {LISTING: f"VIN: {VIN}\n[CARFAX Report]({REPORT})", REPORT: ""},
+        refused=(REPORT,),
+    )
+    assert calls.count(REPORT) == 1
+    assert "Sources refused ·" in reply and "open it from" not in reply and REPORT not in reply
+
+
+async def test_new_flags_use_listing_and_market_evidence(monkeypatch):
+    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    second = "https://other.example.com/inventory/456"
+    market = Ref(
+        source="estimate",
+        url="https://market.example.com/estimate",
+        read_at=SEEN,
+        locator="Comparable asking prices",
+    )
+    cases = {
+        LISTING: f"""# 2016 Honda Accord
+VIN: {VIN}
+Listed on: 2026-11-01
+Mileage: 25,000 mi
+Dealer name: Example Cars East
+Location: Albany, NY
+Asking price: $7,000
+## Dealer Description
+Sold as-is with a rebuilt salvage title. Frame damage and flood history reported.
+""",
+        second: f"""# 2016 Honda Accord
+VIN: {VIN}
+Listed on: 2026-11-11
+Mileage: 26,000 mi
+Dealer name: Example Cars South
+Location: Miami, FL
+Asking price: $9,000
+## Dealer Description
+No flood damage.
+""",
+    }
+    report, text, _, _ = await replay(
+        cases,
+        expected_price=ExpectedPrice(usd=Decimal(10_000), refs=(market,)),
+        recall_body=f"VIN: {VIN}\n1 unrepaired recall associated with this VIN",
+    )
+    flags = [item for item in report.timeline_notes if item.priority >= 90]
+    assert any("2,600 mi/year" in item.text and item.refs[0].url == second for item in flags)
+    assert any("10 days apart" in item.text and len(item.refs) == 2 for item in flags)
+    description = next(item for item in flags if item.text.startswith("Dealer description"))
+    assert all(
+        word in description.text for word in ("as-is", "rebuilt", "salvage", "frame", "flood")
+    )
+    assert description.refs[0].url == LISTING
+    assert any("30% below" in item.text and market in item.refs for item in flags)
+    assert "Flag · 1 open recalls for this VIN" in text
+
+
+@pytest.mark.parametrize("public_count", [None, 0])
+async def test_recall_reader_uses_existing_hook_once_when_the_result_is_missing(
+    monkeypatch, public_count
+):
+    calls = []
+
+    class Engine:
+        async def scrape(self, url, options):
+            calls.append(("public", url))
+            assert not options.fallback and not options.browser_recovery
+            body = (
+                f"VIN: {VIN}\n{public_count} unrepaired recalls associated with this VIN"
+                if public_count is not None
+                else "Official recalls lookup"
+            )
+            return Document(
+                url=url,
+                final_url=url,
+                fetched_at=SEEN,
+                status="ok",
+                markdown=body,
+            )
+
+    class ExistingHook:
+        def __init__(self, browser, *, requested_url):
+            assert requested_url == RECALL
+
+        async def __call__(self, url, options, public, deadline):
+            assert any("official VIN lookup" in item for item in public.diagnostics.warnings)
+            calls.append(("after-check", url))
+            return SignedIn(
+                document=public.model_copy(
+                    update={
+                        "tier": "connected_browser",
+                        "markdown": f"VIN: {VIN}\n0 unrepaired recalls associated with this VIN",
+                    }
+                )
+            )
+
+    monkeypatch.setattr("hearth.cars.history.recalls.AfterCheck", ExistingHook)
+    result = await exact_recalls(recall_reader(Engine(), object()), VIN)
+    expected = [("public", RECALL)]
+    if public_count is None:
+        expected.append(("after-check", RECALL))
+    assert calls == expected and result.open_count == 0
+
+
+async def test_recall_records_stop_at_another_vehicle():
+    async def read(_):
+        return Document(
+            url=RECALL,
+            final_url=RECALL,
+            fetched_at=SEEN,
+            status="ok",
+            markdown=(
+                f"VIN: {VIN}\n1 unrepaired recall associated with this VIN\n"
+                f"VIN: {OTHER}\n1 unrepaired recall associated with this VIN\n"
+                "NHTSA Recall Number 26V123"
+            ),
+        )
+
+    lookup = await exact_recalls(read, VIN)
+    assert lookup.open_count == 1 and not lookup.recalls
+
+
+async def test_paywall_without_teaser_still_hands_off_to_the_listing(monkeypatch):
+    monkeypatch.setattr("hearth.cars.history.web._SPACING_S", 0)
+    _, reply, _, _ = await replay(
+        {
+            LISTING: f"VIN: {VIN}\n[View CARFAX Report]({REPORT})",
+            REPORT: "# Buy This Vehicle Report\nChoose a package\n$19.99",
+        }
+    )
+    assert "free report: open it from the [listing page]" in reply
+    assert "records for this VIN" not in reply and REPORT not in reply

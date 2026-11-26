@@ -10,9 +10,10 @@ from hearth.cars.analysis.evidence import is_vehicle, refs
 from hearth.cars.contracts import Batch, CarQuery, Claim, Provider, ReadTarget, Row, Topic
 from hearth.cars.history.addresses import PUBLIC_SOURCES, known, listing_lookup, remember
 from hearth.cars.history.display import GAPS, MENUS, HistoryReport, render_history
+from hearth.cars.history.flags import ExpectedPrice, evidence_flags
 from hearth.cars.history.observations import Observation, from_row
 from hearth.cars.history.pages import ARCHIVE_DIRECTORY, HistoryPage
-from hearth.cars.history.reports import RecallLookup
+from hearth.cars.history.recalls import RecallLookup
 from hearth.cars.history.summary import (
     identity,
     official_lines,
@@ -292,7 +293,12 @@ async def _model_rows(
 
 
 async def history_report(
-    q: CarQuery, read: Read, *, families: tuple[Provider, ...], web: HistoryWeb | None = None
+    q: CarQuery,
+    read: Read,
+    *,
+    families: tuple[Provider, ...],
+    web: HistoryWeb | None = None,
+    expected_price: ExpectedPrice | None = None,
 ) -> HistoryReport:
     providers: dict[str, Provider] = {
         p.key: HistoryPage(p) if p.key in PUBLIC_SOURCES else p for p in families
@@ -318,7 +324,12 @@ async def history_report(
     if open_web and vin:
         make = val(values(source), "make") if source else q.make or ""
         documents = _nonconflicting_documents(reads.documents or (), vehicles, source)
-        public = await lookup(open_web, selected, vin, make, queue, providers, documents)
+        detail = (
+            listing_lookup(vin, years[0], make, scope.model)
+            if ("truecar" in providers and years and scope and scope.model)
+            else None
+        )
+        public = await lookup(open_web, selected, make, queue, providers, documents, detail=detail)
         recall = await exact_recalls(open_web.recall, vin)
     else:
         vehicles = await _discover(selected, scope, reads, vehicles)
@@ -363,7 +374,19 @@ async def history_report(
         sources=refs(rows),
         web=public.counts if public else None,
         timeline=entries,
-        timeline_notes=insights(entries),
+        timeline_notes=tuple(
+            sorted(
+                (
+                    *insights(entries),
+                    *evidence_flags(
+                        entries,
+                        model_year=years[0] if len(years) == 1 else None,
+                        expected_price=expected_price,
+                    ),
+                ),
+                key=lambda note: -note.priority,
+            )
+        ),
         free_reports=public.reports if public else (),
         recall=recall,
     )

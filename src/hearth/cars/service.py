@@ -35,6 +35,7 @@ from hearth.models import Document
 from hearth.request_context import PUBLIC_REFUSALS
 
 if TYPE_CHECKING:
+    from hearth.cars.history.flags import ExpectedPrice
     from hearth.cars.history.web import HistoryWeb
 
 Read = Callable[[ReadTarget], Awaitable[Document]]
@@ -336,12 +337,15 @@ async def research(
     families: tuple[Provider, ...],
     vin_selectors: tuple[str, ...] = (),
     history_web: "HistoryWeb | None" = None,
+    expected_price: "ExpectedPrice | None" = None,
 ) -> Report:
     """Read only the selected public forms, then analyze the complete bounded sample."""
     if q.kind == "history" and q.topic is None:
         from hearth.cars.history_report import history_report  # noqa: PLC0415
 
-        return await history_report(q, read, families=families, web=history_web)
+        return await history_report(
+            q, read, families=families, web=history_web, expected_price=expected_price
+        )
     vins = tuple(normalize_vin(vin) for vin in vin_selectors)
     if vins and (
         q.kind != "compare"
