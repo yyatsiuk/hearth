@@ -10,7 +10,9 @@ from hearth.cars.analysis.evidence import is_vehicle, refs
 from hearth.cars.contracts import Batch, CarQuery, Claim, Provider, ReadTarget, Row, Topic
 from hearth.cars.history.addresses import PUBLIC_SOURCES, known, listing_lookup, remember
 from hearth.cars.history.display import GAPS, MENUS, HistoryReport, render_history
+from hearth.cars.history.observations import Observation, from_row
 from hearth.cars.history.pages import ARCHIVE_DIRECTORY, HistoryPage
+from hearth.cars.history.reports import RecallLookup
 from hearth.cars.history.summary import (
     identity,
     official_lines,
@@ -19,11 +21,14 @@ from hearth.cars.history.summary import (
     values,
     vehicle_lines,
 )
+from hearth.cars.history.timeline import insights, timeline
+from hearth.cars.history.web import HistoryWeb, exact_recalls, lookup
 from hearth.cars.official.common import history_target
 from hearth.cars.official.investigations import ARCHIVE_URL, CATALOG_URL
 from hearth.cars.official.overview import overview_url
 from hearth.cars.service import _CALL_DEADLINE_S, CarArgumentError, Read, _explicit, _Queue, _stage
 from hearth.cars.vin import join_vin
+from hearth.models import Document
 
 __all__ = ["history_report", "render_history"]
 
@@ -84,15 +89,48 @@ def _report_row(key: str, notes: list[Claim]) -> Row:
     return Row(key=key, kind="record", refs=sources, claims=tuple(dict.fromkeys(notes)))
 
 
+def _public_claims(
+    model_rows: list[Row], entries: tuple[Observation, ...], recall: RecallLookup | None
+) -> list[Claim]:
+    facts = [
+        c.model_copy(update={"value": str(c.value).removesuffix(" · VIN repair status unknown")})
+        if c.field == "recalls"
+        else c
+        for row in model_rows
+        for c in row.claims
+    ]
+    facts.extend(
+        Claim(field="public_vehicle_observation", value=entry.event, unit=None, refs=(entry.ref,))
+        for entry in entries
+    )
+    if recall and recall.open_count is not None:
+        facts.append(
+            Claim(
+                field="vin_open_recall_count",
+                value=recall.open_count,
+                unit="count",
+                refs=(recall.ref,),
+            )
+        )
+    return facts
+
+
 @dataclass(frozen=True, slots=True)
 class _Reads:
     read: Read
     providers: dict[str, Provider]
     queue: _Queue
     batches: list[Batch] = field(default_factory=list)
+    documents: list[Document] | None = None
+
+    async def capture(self, target: ReadTarget) -> Document:
+        doc = await self.read(target)
+        if self.documents is not None and target.source in PUBLIC_SOURCES:
+            self.documents.append(doc)
+        return doc
 
     async def stage(self, q: CarQuery, targets: Iterable[ReadTarget]) -> tuple[Batch, ...]:
-        result = await _stage(q, self.read, self.queue, self.providers, tuple(targets))
+        result = await _stage(q, self.capture, self.queue, self.providers, tuple(targets))
         self.batches.extend(result)
         return result
 
@@ -113,7 +151,7 @@ async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, .
     vin = q.vin or (_vin(first[0]) if first else None)
     if vin and join_vin(vin):
         vehicles = tuple(r for r in pages if _vin(r) == vin)
-        known_urls = await asyncio.to_thread(known, vin, public)
+        known_urls = await asyncio.to_thread(known, vin, public) if reads.documents is None else ()
         distinct = (t for t in known_urls if t.url not in reads.queue.seen)
         vehicles += await reads.vehicles(q.model_copy(update={"vin": vin, "urls": None}), distinct)
     else:
@@ -154,6 +192,34 @@ def _same_model(row: Row, subject: Row) -> bool:
     observed, expected = values(row), values(subject)
     keys = ("year", "make", "model")
     return all(val(observed, k).casefold() == val(expected, k).casefold() for k in keys)
+
+
+async def _verified_vehicles(
+    vehicles: tuple[Row, ...], source: Row | None, providers: dict[str, Provider]
+) -> tuple[tuple[Row, ...], list[str]]:
+    matching = tuple(r for r in vehicles if not source or _same_model(r, source))
+    notes = []
+    for vehicle in vehicles:
+        if vehicle not in matching:
+            ref = vehicle.refs[0]
+            day = ref.read_at.astimezone(_PACIFIC).date()
+            notes.append(
+                f"{ref.source} {day} · conflicting vehicle identity. Listing or lot omitted."
+            )
+    if matching:
+        await asyncio.to_thread(remember, matching, providers)
+    return matching, notes
+
+
+def _nonconflicting_documents(
+    documents: Iterable[Document], vehicles: tuple[Row, ...], source: Row | None
+) -> tuple[Document, ...]:
+    conflicting = {
+        ref.url for row in vehicles if source and not _same_model(row, source) for ref in row.refs
+    }
+    return tuple(
+        doc for doc in documents if doc.url not in conflicting and doc.final_url not in conflicting
+    )
 
 
 async def _past(
@@ -226,16 +292,17 @@ async def _model_rows(
 
 
 async def history_report(
-    q: CarQuery, read: Read, *, families: tuple[Provider, ...]
+    q: CarQuery, read: Read, *, families: tuple[Provider, ...], web: HistoryWeb | None = None
 ) -> HistoryReport:
     providers: dict[str, Provider] = {
         p.key: HistoryPage(p) if p.key in PUBLIC_SOURCES else p for p in families
     }
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
-    reads = _Reads(read, providers, queue)
+    reads = _Reads(read, providers, queue, documents=[] if web else None)
     vin, vehicles, decoded = await _subject(q, reads)
     selected = q.model_copy(update={"vin": vin})
-    if not decoded and not vehicles:
+    open_web = web if vin and join_vin(vin) else None
+    if not open_web and not decoded and not vehicles:
         vehicles = await _past(selected, reads, vehicles)
     source = decoded or next(iter(vehicles), None)
     scope = _model(q, source)
@@ -247,34 +314,45 @@ async def history_report(
         notes.append("Supplied page did not establish a matching vehicle.")
     if vin and not decoded:
         notes.append("vPIC identity unverified.")
-    vehicles = await _discover(selected, scope, reads, vehicles)
-    vehicles = await _past(selected, reads, vehicles, directory_only=True)
+    public = recall = None
+    if open_web and vin:
+        make = val(values(source), "make") if source else q.make or ""
+        documents = _nonconflicting_documents(reads.documents or (), vehicles, source)
+        public = await lookup(open_web, selected, vin, make, queue, providers, documents)
+        recall = await exact_recalls(open_web.recall, vin)
+    else:
+        vehicles = await _discover(selected, scope, reads, vehicles)
+        vehicles = await _past(selected, reads, vehicles, directory_only=True)
     rows, model_notes = await _model_rows(scope, years, decoded, reads, q.limit)
     notes.extend(model_notes)
-    vehicles = await _past(selected, reads, vehicles)
-    if source:
-        matching = tuple(r for r in vehicles if _same_model(r, source))
-        for r in vehicles:
-            if r not in matching:
-                ref = r.refs[0]
-                day = ref.read_at.astimezone(_PACIFIC).date()
-                notes.append(
-                    f"{ref.source} {day} · conflicting vehicle identity. Listing or lot omitted."
-                )
-        vehicles = matching
-    if vehicles:
-        await asyncio.to_thread(remember, vehicles, providers)
+    if not open_web:
+        vehicles = await _past(selected, reads, vehicles)
+    vehicles, identity_notes = await _verified_vehicles(vehicles, source, providers)
+    notes.extend(identity_notes)
+    pages = public.pages if public else ()
+    page_urls = {p.ref.url for p in pages}
+    entries = (
+        timeline(
+            (*pages, *(from_row(r) for r in vehicles if r.refs and r.refs[0].url not in page_urls))
+        )
+        if public
+        else ()
+    )
     if vin or q.urls:
-        data = [c for row in rows for c in row.claims]
+        data = (
+            _public_claims(rows, entries, recall)
+            if public
+            else [*(c for row in rows for c in row.claims), *vehicle_lines(vehicles, vin)]
+        )
         if source:
             data.insert(0, identity(source))
-        data.extend(vehicle_lines(vehicles, vin))
         rows = [_report_row(vin or "vehicle", data)] if data else []
     if not years:
         notes.append("Model-year checks need a verified year, make and model.")
     return HistoryReport(
         rows=tuple(rows),
-        coverage=tuple(c for b in reads.batches for c in b.coverage),
+        coverage=tuple(c for b in reads.batches for c in b.coverage)
+        + (public.coverage if public else ()),
         vin=vin,
         unchecked=GAPS if vin or q.urls else "",
         paid_menus=MENUS if vin or q.urls else (),
@@ -283,4 +361,9 @@ async def history_report(
         shown=len(rows),
         excluded=(),
         sources=refs(rows),
+        web=public.counts if public else None,
+        timeline=entries,
+        timeline_notes=insights(entries),
+        free_reports=public.reports if public else (),
+        recall=recall,
     )
