@@ -3717,16 +3717,16 @@ The query (`products.query.ProductQuery`) holds `model` as a person names it, an
 `make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
 or `used`, which includes refurbished and open box), `min_price`, `max_price`, `limit`
 (default 10, at most 20) and `sort` (`price`). `destination` is accepted, and the reply says
-it was not used: none of the stores below takes a ZIP in its search address.
+plainly that stock and pickup for a ZIP are not available (round 3 below).
 
 Stores, measured 2026-11-26 through the public reader with the paid fallback off:
 
 | Store | Search address | Rows from |
 |---|---|---|
 | Walmart | `/search?q=` | the page's own state (`__NEXT_DATA__` item stacks): price lines, comparison price, condition code, seller, stock, shipping badges |
-| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest load on scroll): price, "Save", "Comp. Value" |
+| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest fill only after they scroll into view, round 3): price, "Save", "Comp. Value"; the seller from the page's server data (1P or 3P) |
 | Target | `/s?searchTerm=` | result cards: price or range, "reg", "Sale"; a card often names no colour ("Available in 3 colors") |
-| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07" |
+| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07"; the seller from the page's data (`window.__initialState__`) |
 | B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
 | Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
 
@@ -3735,8 +3735,9 @@ Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A 
 largest element that links to exactly one product; its visible text pieces keep their order,
 which Target's Markdown loses (it joins price, title and rating into one link text).
 
-Each store's search page is read once. Reads go through the car call's queue (`cars.service`
-`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, nine
+Each store's search page is read once, and once more with a second wording when no store
+page has the product (round 3). Reads go through the car call's queue (`cars.service`
+`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, 15
 reads and 110 seconds a call, 45 seconds a read, and a refusal ends that store for the call;
 the daemon's `PublicReads` adds its ten-minute refusal memory. A product page is read only
 for a row that is the asked model but whose card does not show an asked variant (the Target
@@ -3833,6 +3834,84 @@ gets `query` instead of `model` (`hearth offers product --query "65 inch OLED TV
 OLED --max-price 1500`); both together are refused, and a `make` given with `query` is one
 more word every title must show. On 2026-11-26 that call returned 14 distinct 65-inch OLED
 TVs under $1,500 from six sources in 22 seconds.
+
+Round 3 (2026-11-26, after the twelve shopping tasks still answered 4 of 12 on round 2).
+A game, software or an accessory names itself first and carries the asked model as a
+trailing or bracketed label; the product's own titles name it at the head
+(`products/head.py`). The rule takes the tightest run of title words that holds the model
+without its brand, steps back over the brand, and counts the words before it that are not a
+condition, carrier, year or number: none is the product's own title; three or more is
+another product; one or two are another product when a separator (" - ", ":", "(") sets the
+model apart and, for one word, nothing but label words (Edition, Digital, Exclusive) follow
+it. "Donkey Kong Bananza - Nintendo Switch 2" and "Minecraft - Nintendo Switch 2" are other
+products; "Nintendo Switch 2 Console", "Restored Nintendo Switch 2 System" and the edition
+console "Nintendo Switch 2 The Legend of Zelda 40th Anniversary Edition" are the product, as
+is Best Buy's brandless "Switch 2 System" (a title that leaves out the brand and starts with
+the rest of the model, two words at least). A matched title that names one of the call's
+label products ("... Gaming Console with Mario Kart World", beside Target's "Mario Kart World
+- Nintendo Switch 2") is a bundle, and a camera "with 28-70mm ... Lens" is the lens kit, not
+the body. NFKC had spelled "™" as "TM", so Newegg's "Nintendo Switch™ 2 System" read
+"switchtm 2"; marks are removed first. A colour or storage size that only some titles state
+(the Switch 2's "256GB") no longer splits variants, as a lone colour already did. The
+round-2 code had matched 33 offers for "Nintendo Switch 2", its six cheapest rows all games
+at Target; the live call on the new code matched 13 offers at 5 stores (lowest $499.00 at
+Walmart, median $499.99 of 11 store-page prices) and left out 72 bundles, 62 other products
+and 45 accessories. On the saved pages those 13 are 12 consoles and Newegg's $54.99 "Switch
+2 Camera", which a part word does not catch and the far-below check keeps out of the
+summary.
+
+The first search carries the asked features that narrow it as a person types them: storage,
+size, colour, "unlocked", Wi-Fi or cellular (`products/wording.py`; "Apple iPhone 17 256GB
+unlocked"). When no store page shows the product after the product pages settled the
+undecided rows, each store that read is asked once more with the other wording (features
+dropped if they were sent, added if they were not), only while 50 seconds remain, and the
+queue still reads a store at most twice; the call's cap is 15 reads. The first line says
+what was searched and why a second wording was or was not sent. On 2026-11-26 the iPhone 17
+call used the second wording at 6 stores and found no store-page offer with either wording
+(48 seconds, 12 reads), so it says "none with a store page"; the Sony WH-1000XM6 black call
+did not need one. So far the second wording found a store-page offer in 0 of 1 call.
+
+A size or capacity in a kind-of-product query ("65 inch", "6 quart", "512GB") is required on
+every row whether or not features are given, and a TV's size class without its unit
+("Samsung 65 Class S90H") reads as its size. The live "65 inch OLED TV" call left out 10
+rows without "65 inch" and showed none under 65 inches. A number with a unit (8000Pa, 120Hz,
+6.5 inch) is never a series or a model number; a label is the brand and the series as the
+title writes it ("Roborock Q7 L5", "Roborock QV 35S"), the brand and the model number, or
+the brand and the first words of the title cut at a comma or a product word, and keeps a
+size only when the question names one. The robot-vacuum call's summary, "8000PA $119.99 at
+Walmart" before, now reads "Roborock Q7 $119.99 at Walmart; Roborock Q10 $149.99 at Target;
+Roborock Q10 $169.99 at Best Buy". A kind-of-product row sold with an add-on (a protection
+plan, a speaker) is a bundle there too.
+
+Who sells it comes from each store's own field: Walmart's seller (an absent one says
+nothing), Best Buy's server data (Apollo's SSR transport script marks each rendered product
+1P or 3P), Newegg's page data (`window.__initialState__` names a marketplace seller and
+leaves Newegg's own items empty), Target's "Sold & shipped by", and Bing's merchant: a
+marketplace seller on a marketplace platform ("eBay US" included), the shop itself
+otherwise, and unsaid for a retailer that mixes its own and marketplace offers (Walmart,
+Amazon, Best Buy, Target, Newegg, Macy's) or a delivery app. B&H's cards state no seller. On
+the saved Switch 2 pages: Best Buy 3 sold by the store and 1 marketplace seller (the $638.43
+"Choose Your Game Bundle"), Newegg 9 and 27 with 17 unstated, Bing 5 shops and 28 unstated.
+
+Best Buy's grid is not fixed here; its cause is in the shared reader. The search page lists
+18 cards, and the snapshot holds the first four filled and 14 skeletons (product link "#",
+an empty title, a price drawn as "Loading..."). The page's server data carries the 14 SKU
+ids, conditions and contents but no names or prices. A read that waited 42 seconds on the
+page for a sixth filled card timed out, with the ad-host list on and again with it off (it
+had refused only doubleclick, googleadservices, demdex and adsafeprotected requests), so the
+cards fill only once they scroll into view. The reader's one scroll pass (12 steps in at
+most 4 seconds; 4.0 seconds on the read above) moves on before their requests return, and
+text stability sees nothing change, because a skeleton's text is stable. The fix belongs in
+the settle and scroll pass (`engine/settle.py`), outside this package.
+
+Stock and pickup for a ZIP are not available. On the six stores' search pages and their
+data read on 2026-11-26 no link or parameter sets a store or ZIP: Walmart's data names the
+store and ZIP it picked from the network location (pickup store 2648, ZIP 00000) and its
+only store parameter sits in ad click links; Target prints "Ship to 00000" and its filter
+links carry none; Best Buy's server data leaves its store and ZIP undefined and its facet
+links carry none; Newegg and B&H only ship. Choosing another store needs each page's
+location form, which hearth does not fill. The reply and the CLI help say so, and the note
+names the ZIP each page picked ("Target: 00000, Walmart: 00000").
 
 ### Job postings
 
