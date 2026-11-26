@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
-from hearth.data_output import named_value
+from hearth.data_output import named_fields, named_value
 from hearth.engine.adapters import (
     arxiv,
     github,
@@ -117,7 +117,10 @@ class AdapterCapture:
             view = record_view(doc)
             if focus and not (view and view.identifier(focus.query)):
                 room = focus.limit - (len(view.reference) + 2 if view else 0)
-                if room > 0 and (value := named_value(raw.body, focus.query, room)):
+                if room > 0 and (
+                    value := named_value(raw.body, focus.query, room)
+                    or named_fields(raw.body, focus.query, room, raw.fetched_at)
+                ):
                     return _focused_document(doc, value)
 
             return doc.model_copy(update={"meta": {**doc.meta, "native_record": "true"}})

@@ -390,3 +390,66 @@ def test_four_small_records_with_tags_fit_without_a_query() -> None:
         update={"content_type": "json"}
     )
     assert source in render_document(doc)
+
+
+def _campaigns(count: int, remedy: str) -> list[dict[str, object]]:
+    return [
+        {
+            "NHTSACampaignNumber": f"2{i}V00{i}000",
+            "parkIt": False,
+            "parkOutSide": i % 2 == 0,
+            "Component": "ELECTRICAL SYSTEM",
+            "Remedy": remedy,
+        }
+        for i in range(count)
+    ]
+
+
+_REMEDY = "Dealers will replace the battery modules, free of charge. " * 18
+
+
+def test_a_named_field_survives_a_stop_word_in_its_name() -> None:
+    # "it" is a stop word; naming parkOutSide as well used to drop parkIt from every record.
+    text = _json_read({"results": _campaigns(3, "Replace it.")}, "parkOutSide parkIt")
+    assert text.count('"parkIt":false') == 3 and text.count('"parkOutSide":') == 3
+
+
+def test_long_text_is_cut_at_a_sentence_and_every_record_keeps_its_short_fields() -> None:
+    records = {"results": _campaigns(8, _REMEDY)}
+    roomy = _json_read(records, "Remedy parkOutSide", 30_000)
+    # Over 900 characters: shortened at a sentence end, not dropped as "fields omitted".
+    assert roomy.count('free of charge. […]"') == 8 and "fields omitted" not in roomy
+    tight = _json_read(records, "Remedy parkOutSide", 3_000)
+    assert "$.results: 8 of 8 items." in tight
+    assert tight.count('"parkOutSide":') == 8 and tight.count('free of charge. […]"') == 8
+
+
+@pytest.mark.parametrize("count", [3, 25])
+def test_adapter_record_answers_named_fields_for_every_record(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    url = "https://example.com/recalls.json"
+    body = json.dumps({"Count": count, "results": _campaigns(count, "Replace it.")})
+    raw = RawResource(
+        url, url, 200, {"content-type": "application/json"}, body.encode(), datetime.now(UTC)
+    )
+    capture = AdapterCapture("record", url, (raw,))
+    summary = page(url, text="A written summary of the campaigns, without their flags.")
+    monkeypatch.setattr(AdapterCapture, "_summary", lambda self, options: summary)
+    query = "parkOutSide parkIt"
+    with focused(query, 3000):
+        reply = render_document(capture.parse(ScrapeOptions()), 3000, query=query)
+    shown = min(count, 20)
+    assert reply.count('"parkIt":false') == shown and reply.count('"parkOutSide":') == shown
+    if count > 20:
+        assert "$.results: 20 of 25 items. 25 matched." in reply
+        assert "Query a left-out record by its path, such as $.results[20]." in reply
+
+
+def test_a_sample_record_names_the_fields_it_leaves_out() -> None:
+    source = json.dumps({"results": _campaigns(4, _REMEDY)})
+    doc = page("https://api.example.test/recalls", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    reply = render_document(doc, 3000)
+    assert "Data sample:" in reply and reply.count("(fields omitted: Remedy)") >= 2

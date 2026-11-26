@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from lxml import etree, html
 
-from hearth.engine.adapters.official_data import obj
+from hearth.engine.adapters.official_data import obj, recall_flags
 from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import Record, target, vehicle_record
 
@@ -86,9 +86,10 @@ def campaign(record: Record, body: bytes) -> Summary:
         raise ValueError("No matching recall campaign")
     fields = []
     for row in rows:
+        flags = recall_flags(row)
         fields.append(
             f"{row['ModelYear']} {row['Make']} {row['Model']} · {row['Component']} · "
-            f"received (DD/MM/YYYY) {row['ReportReceivedDate']}"
+            f"received (DD/MM/YYYY) {row['ReportReceivedDate']}" + (f" · {flags}" if flags else "")
         )
     first = rows[0]
     # Vehicle rows can carry distinct recall descriptions; do not apply the first to all.

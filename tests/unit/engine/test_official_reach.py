@@ -98,6 +98,44 @@ def test_campaign_number_limits_the_notice_to_matching_vehicles() -> None:
         official.parse(url.replace("19V865000", "19V001000"), (page,), ScrapeOptions())
 
 
+def _recall(number: int, park_outside: bool) -> dict[str, object]:
+    sentence = "Dealers will replace the battery modules, free of charge. "
+    return {
+        "ModelYear": "2020",
+        "Make": "EXAMPLE",
+        "Model": "EV ONE",
+        "NHTSACampaignNumber": f"2{number}V00{number}000",
+        "parkIt": False,
+        "parkOutSide": park_outside,
+        "overTheAirUpdate": False,
+        "ReportReceivedDate": f"0{number + 1}/01/202{number % 5}",
+        "Component": "ELECTRICAL SYSTEM:PROPULSION SYSTEM:TRACTION BATTERY",
+        "Summary": "Example Motors is recalling certain vehicles. " + sentence * 4,
+        "Consequence": "A battery fire increases the risk of injury.",
+        "Remedy": "Owners are advised to park outside after charging. " + sentence * 6,
+    }
+
+
+def test_vehicle_recalls_keep_every_campaign_and_its_flags() -> None:
+    url = "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=ev+one&modelYear=2020"
+    rows = [_recall(i, park_outside=i % 3 == 0) for i in range(9)]
+    body = json.dumps({"Count": 9, "results": rows}).encode()
+    md = official.parse(url, (raw(url, body),), ScrapeOptions()).markdown
+    for row in rows:
+        flags = f"Park it: no · Park outside: {'yes' if row['parkOutSide'] else 'no'}"
+        assert f"## {row['NHTSACampaignNumber']} · ELECTRICAL" in md and flags in md
+    assert md.count("Park outside: yes") == 3 and "Additional fields omitted" not in md
+    remedies = [line for line in md.splitlines() if line.startswith("Remedy: ")]
+    assert remedies and all(line.endswith("free of charge. […]") for line in remedies)
+    note = next(line for line in md.splitlines() if "not shown for size" in line)
+    listed = note.split(": ", 1)[1].split(". ", 1)[0].split(", ")
+    assert len(listed) == 9 - len(remedies) and "campaignNumber=" + listed[0] in note
+    single = "https://api.nhtsa.gov/recalls/campaignNumber?campaignNumber=20V000000"
+    body = json.dumps({"Count": 1, "results": rows[:1]}).encode()
+    campaign = official.parse(single, (raw(single, body),), ScrapeOptions()).markdown
+    assert "Park it: no · Park outside: yes · Over-the-air update: no" in campaign
+
+
 def test_explicit_treasury_year_and_branded_page_aliases() -> None:
     url = (
         "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"

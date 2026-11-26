@@ -53,7 +53,7 @@ class APIData:
             return None
         try:
             # The parent still bounds the whole read, including a paced single request.
-            async with RequestBudget(seconds, exclude_queue=True):
+            async with RequestBudget(seconds, exclude_queue=True, probe=True):
                 raw = await self.client.fetch_data(url, timeout=seconds)
         except (TimeoutError, httpx.HTTPError, BodyTooLarge, UnusablePublicBody) as exc:
             log.debug("API data probe deferred to ordinary reader (%s)", type(exc).__name__)
