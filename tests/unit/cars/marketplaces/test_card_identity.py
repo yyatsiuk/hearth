@@ -94,3 +94,23 @@ def test_aggregator_card_vin_needs_one_valid_vin_and_one_link() -> None:
     ]
     assert _parse(_card(_share(bad_check_digit), link)) == [[], []]
     assert _parse(_card(_share(VIN), link, other)) == [[], []]
+
+
+def test_aggregator_mileage_survives_every_listing_age_shape() -> None:
+    def miles(age: str) -> list[object]:
+        markdown = f"""
+## Other Results
+- [2020 Ford F-150 XLT]({GURUS})
+
+  $31,000
+
+  52,775 mi.{age}
+"""
+        doc = Document(url=AT, final_url=AT, status="ok", markdown=markdown, fetched_at=STAMP)
+        target = ReadTarget(source="autotempest", url=AT, role="inventory")
+        provider = next(p for p in providers() if p.key == "autotempest")
+        (row,) = provider.parse(F150, target, doc).rows
+        return values(row, "miles")
+
+    for age in ("3 days ago", "Today", "Yesterday", "Sep 2nd", "Oct 12th", "Oct 3rd"):
+        assert miles(age) == [52775], age

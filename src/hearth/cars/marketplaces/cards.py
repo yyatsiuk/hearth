@@ -78,6 +78,13 @@ _PLATFORMS = {
     "carvana": "Carvana",
 }
 _PLATFORM = re.compile(r"(?:(.+?) Results|Results from (.+?))(?:\s*\([\d,]+\))?", re.I)
+# Listing ages seen after the odometer on the 2026-11-26 Dallas F-150 results (164 cards):
+# "3 days ago" 127, "Oct 12th" 20, "Yesterday" 11, "Today" 6.
+_LISTING_AGE = re.compile(
+    r"(\bmi\.)\s*(?=(?:\d+\s+(?:minutes?|hours?|days?|weeks?|months?)\b|today\b|yesterday\b"
+    r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b))",
+    re.I,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,8 +150,8 @@ def lines(markdown: str) -> tuple[Line, ...]:
 
 
 def pieces(line: Line) -> list[str]:
-    # AutoTempest puts the mileage and listing age in adjacent spans.
-    text = re.sub(r"(\bmi\.)\s*(?=\d+\s+days?\b)", r"\1 · ", line.text, flags=re.I)
+    # AutoTempest puts the mileage and listing age in adjacent spans ("91,694 mi.Yesterday").
+    text = _LISTING_AGE.sub(r"\1 · ", line.text)
     return _SPLIT.split(text)
 
 
