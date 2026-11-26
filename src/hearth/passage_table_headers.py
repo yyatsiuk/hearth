@@ -20,6 +20,10 @@ _UNIT = re.compile(
     re.I,
 )
 _RULE = re.compile(r"(?:-{3,}|_{3,}|\*{3,})")
+# "Table 3: General top 5 ranks for Topic and Intent." names the table below it, period or not.
+NUMBERED_CAPTION = re.compile(
+    r"^\**(?:Table|Exhibit|Schedule)\s+[A-Z]?\d+[A-Za-z]?\**\s*[.:]", re.I
+)
 _MAX_HEADER_LINES = 8
 
 
@@ -83,6 +87,12 @@ def table_caption(page: Sequence["Block"], i: int) -> tuple["Block", ...]:
         if _RULE.fullmatch(text) and not parts:
             continue
         qualifier = is_table_qualifier(text)
+        # A caption can be split for size; its sentences share one source paragraph.
+        source = previous.source or text
+        if NUMBERED_CAPTION.match(source) and len(source) <= 300 and "\n" not in source:
+            pieces = [b for b in page[max(0, i - 6) : i] if b.source == source]
+            parts.extend(reversed(pieces or [previous]))
+            break
         if (
             len(text) > 130
             or ("\n" in text and not all(is_table_qualifier(line) for line in text.splitlines()))

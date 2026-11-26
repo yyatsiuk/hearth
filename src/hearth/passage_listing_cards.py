@@ -2,10 +2,11 @@
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from hearth.passage_blocks import Block, Heading, assemble, is_list_item, without_captions
+from hearth.passage_field_values import asked_values, satisfied, stated
 
 type Words = Callable[[str], tuple[str, ...]]
 
@@ -115,6 +116,34 @@ def _cards(page: Sequence[Block]) -> Iterator[_Card]:
             yield _Card(item, marker[0], _HEADING.sub("", title), tuple(fields[:_MAX_FIELDS]))
 
 
+def _prose_cards(page: Sequence[Block]) -> Iterator[_Card]:
+    """Cards written as separate lines: a title link, then short lines up to the next photo.
+
+    Badges above the title ("2h ago", "Verified") follow the photo and are left out.
+    """
+    i = 0
+    while i < len(page):
+        item = page[i]
+        text = item.text.strip()
+        if item.kind != "prose" or is_list_item(text) or not _LINK.fullmatch(text):
+            i += 1
+            continue
+        fields: list[str] = []
+        j = i + 1
+        while j < len(page) and page[j].path == item.path and len(fields) < _MAX_FIELDS:
+            line = page[j].text.strip()
+            if page[j].kind != "prose" or "\n" in line or is_list_item(line) or _filler(line):
+                break
+            if _LINK.fullmatch(line) or len(_shown(line)) > _FIELD_CHARS:
+                break
+            fields.append(_clean(line))
+            j += 1
+        title = _clean(text)
+        if _titled(title):
+            yield _Card(item, "- ", title, tuple(fields))
+        i = max(j, i + 1)
+
+
 def _without_calls_to_action(cards: Sequence[_Card]) -> list[_Card]:
     # A link or checkbox repeated on most cards ("Check Availability", "[ ] Compare") is a
     # control, not an attribute.
@@ -130,9 +159,9 @@ def _without_calls_to_action(cards: Sequence[_Card]) -> list[_Card]:
     ]
 
 
-def _grids(page: Sequence[Block]) -> Iterator[list[_Card]]:
+def _grids(page: Sequence[Block], found: Iterable[_Card]) -> Iterator[list[_Card]]:
     groups: dict[tuple[Heading, ...], list[_Card]] = defaultdict(list)
-    for card in _cards(page):
+    for card in sorted(found, key=lambda c: c.item.start):
         groups[card.item.path].append(card)
     for group in groups.values():
         # A bare link is a shortcut ("MacBook Air 13\"") above the results, not a card.
@@ -165,22 +194,62 @@ def _record(cards: Sequence[_Card], omitted: int) -> Block:
     return replace(first, text=text, source=text, words=len(text.split()), omitted_records=omitted)
 
 
+def _top(named: Sequence[tuple[_Card, frozenset[str]]]) -> list[_Card]:
+    """The cards whose matched terms no other card's terms strictly contain."""
+    sets = {terms for _, terms in named if terms}
+    top = {terms for terms in sets if not any(terms < other for other in sets)}
+    return [card for card, terms in named if terms in top]
+
+
+def _fields_named(
+    card: _Card, query: frozenset[str], words: Words, values: dict[str, int]
+) -> frozenset[str]:
+    # A bare number is bound to its field ("2 bedroom"); "1-2 baths" does not answer it.
+    text = " ".join(card.fields)
+    named = query.intersection(words(text)) | (stated(text) & query)
+    named = frozenset(w for w in named if not w.isdecimal())
+    return named | {label for label, value in values.items() if satisfied(text, label, value)}
+
+
+def _by_fields(
+    cards: Sequence[_Card], query: frozenset[str], words: Words, raw: str
+) -> list[_Card]:
+    """Cards matched by the fields the question names: price, beds, area, address."""
+    values = asked_values(raw)
+    named = [(card, _fields_named(card, query, words, values)) for card in cards]
+    # Two values most cards state ("$3,739", "2 beds", "100 Example St") make the grid the
+    # answer. Words alone do not: forum posts and issue timelines also open with a link.
+    states = [stated(" ".join(card.fields)) | values.keys() for card in cards]
+    common = {
+        w
+        for w in (query | values.keys())
+        if 2 * sum(w in t and w in v for (_, t), v in zip(named, states, strict=True)) >= len(named)
+    }
+    return _top(named) if len(common) >= 2 else []
+
+
 def listing_cards(
-    page: Sequence[Block], query: frozenset[str], words: Words, limit: int
+    page: Sequence[Block], query: frozenset[str], words: Words, limit: int, raw: str = ""
 ) -> tuple[Block, ...]:
     """Cards naming the most question words, in page order, without captions or carousel dots."""
     best: tuple[int, list[_Card]] = (0, [])
-    for cards in _grids(page):
-        named = [(card, _named(card, query, words)) for card in cards]
-        sets = {terms for _, terms in named if terms}
-        top = {terms for terms in sets if not any(terms < other for other in sets)}
-        matching = [card for card, terms in named if terms in top]
+    listed = list(_cards(page))
+    for cards in _grids(page, listed):
+        matching = _top([(card, _named(card, query, words)) for card in cards])
         # The titles must name the question's subject. One shared word is incidental: a
         # timeline entry by "kubernetes-prow" on a Kubernetes issue is not a listing.
         titled = max((len(query.intersection(words(c.title))) for c in matching), default=0)
         if titled > best[0] and (titled >= 2 or 2 * titled >= len(query)):
             best = (titled, matching)
-    matching = best[1]
+    # Cards written as lines are only read by their fields; a grid split by section
+    # headings ("Sweet deals near ...") is one grid of results.
+    fielded = [
+        card
+        for cards in _grids(page, (*listed, *_prose_cards(page)))
+        if _by_fields(cards, query, words, raw)
+        for card in cards
+    ]
+    matching = best[1] or (_by_fields(fielded, query, words, raw) if fielded else [])
     if not matching:
         return ()
     shown: list[_Card] = []

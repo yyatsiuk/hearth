@@ -11,6 +11,7 @@ from itertools import chain
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
+from hearth.passage_list_requests import TABLE_NUMBER, list_request, nouns
 from hearth.passage_listing_cards import listing_cards
 from hearth.passage_offer_cards import rental_cards
 from hearth.passage_ranking import coverage
@@ -87,11 +88,16 @@ class Question:
     words: frozenset[str]
     phrase: str
     raw: str
+    count: int | None = None  # "top 10": how many rows of a list the question asks for
+    counted: frozenset[str] = frozenset()  # the noun that count applies to, singular
+    listed: frozenset[str] = frozenset()  # every noun naming a list asked for, singular
 
     @classmethod
     def parse(cls, query: str) -> "Question":
         words = _words(query)
-        return cls(frozenset(words), " " + " ".join(words) + " ", query.lower())
+        raw = query.lower()
+        count, counted, listed = list_request(raw, _words)
+        return cls(frozenset(words), " " + " ".join(words) + " ", raw, count, counted, listed)
 
 
 def _column(table: Table, q: Question) -> tuple[int | None, int]:
@@ -118,6 +124,8 @@ class Match:
     row: Row | None = None
     column: int | None = None
     neighbors: bool = False
+    listed: bool = False  # the question asks for this table's rows as a list
+    first: int | None = None  # at most this many of them, from the top
 
 
 def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
@@ -137,10 +145,14 @@ def _label_match(label: str, q: Question) -> tuple[float, frozenset[str], bool]:
         if _phrase(spelled, q.phrase):
             return 14.5, frozenset(spelled), True
     ids = frozenset(label.split("/")) if _CODE_LIST.fullmatch(label) else frozenset({first})
-    if ids & q.words and (
-        len(ids) > 1
-        or _ROW_ID.fullmatch(first)
-        or (len(words) == 1 and len(first) > 1 and first.isdecimal())
+    if (
+        ids & q.words
+        and ids != {str(q.count)}
+        and (
+            len(ids) > 1
+            or _ROW_ID.fullmatch(first)
+            or (len(words) == 1 and len(first) > 1 and first.isdecimal())
+        )
     ):
         # Form and date identifiers distinguish the subject from conditions that cite it.
         return 14 + len(shared) / 2, ids & q.words, True
@@ -229,6 +241,17 @@ def _counted_cohort(headers: Sequence[str], table: Table, q: Question) -> frozen
     return frozenset()
 
 
+def _listed(table: Table, q: Question) -> tuple[frozenset[str], int | None]:
+    """The list nouns naming this table by heading, caption or column, and its row count."""
+    if not q.listed:
+        return frozenset(), None
+    heading = table.block.path[-1].title if table.block.path else ""
+    named = q.listed & nouns(" ".join((heading, table.caption, *cells(table.headers[0]))), _words)
+    if number := TABLE_NUMBER.match(table.caption.lower()):
+        named |= q.listed & {f"table {number[1]}"}
+    return named, q.count if named & q.counted else None
+
+
 def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     column, column_score = _column(table, q)
     headings = [h.title for h in table.block.path]
@@ -239,6 +262,11 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
         len(words := _words(name)) >= 2 and _phrase(words, q.phrase) for name in owners
     )
     score += 3 if owner_match else 0
+    listed, first = _listed(table, q)
+    if listed:
+        # A list asked for by name is answered by its rows from the top, ahead of
+        # the rows the question happens to name.
+        yield Match(20 + score, listed, True, table=table, listed=True, first=first)
     headers = cells(table.headers[0])
     age = column is not None and _AGE.fullmatch(" ".join(_words(headers[column])))
     project = column if age or len(headers) > 20 else None
@@ -303,7 +331,7 @@ def _render_matches(
                     )
                 ]
             else:
-                tables[key] = list(match.table.rows)
+                tables[key] = list(match.table.rows[: match.first])
         elif match.block:
             yield match.block
     for (table, column), rows in tables.items():
@@ -391,7 +419,7 @@ def _rows_or_cards(
     page: tuple[Block, ...], query: str, q: Question, limit: int
 ) -> tuple[Block, ...]:
     rows = _focus_rows(page, query, limit)
-    cards = listing_cards(page, q.words, _words, limit)
+    cards = listing_cards(page, q.words, _words, limit, q.raw)
     if not cards or not rows:
         return cards or rows
     # The answer covering more of the question wins and ties keep the labelled rows: a
@@ -478,8 +506,24 @@ def _fit_matches(
     visible = render(selected)
     if len(assemble(visible)[0]) > limit:
         if best.table and best.row is None and best.column is None:
-            return _fit_cohort(best.table, limit)
+            return _fit_cohort(best.table, limit, first=best.first)
         return ()
+    if best.listed:
+        # Each other table the question lists by name joins while it fits. Facts the
+        # question asks for besides the list are then matched as usual.
+        for match in ranked[1:]:
+            if match.listed and len(assemble(trial := render([*selected, match]))[0]) <= limit:
+                selected.append(match)
+                visible = trial
+        tables = {m.table for m in selected}
+        ranked = [m for m in ranked if not m.listed and m.table not in tables]
+        if not ranked or not (ranked[0].exact or ranked[0].score >= 9):
+            return visible
+        best = ranked[0]
+        if len(assemble(trial := render([*selected, best]))[0]) > limit:
+            return visible
+        selected.append(best)
+        visible = trial
     covered = set(best.label)
     requested = question.words if question else frozenset()
     for match in ranked[1:]:
@@ -501,11 +545,13 @@ def _fit_matches(
     return visible
 
 
-def _fit_cohort(table: Table, limit: int, *, compact: bool = False) -> tuple[Block, ...]:
+def _fit_cohort(
+    table: Table, limit: int, *, compact: bool = False, first: int | None = None
+) -> tuple[Block, ...]:
     # The same heading can cover more rows than fit at a caller's smaller budget.
     rows: list[Row] = []
     visible: tuple[Block, ...] = ()
-    for row in table.rows:
+    for row in table.rows[:first]:
         trial = (table.render([*rows, row], None, compact=compact),)
         if len(assemble(trial)[0]) > limit:
             break

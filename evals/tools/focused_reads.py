@@ -1,0 +1,109 @@
+"""Check focused replies for real questions against stored pages, offline.
+
+    uv run python evals/tools/focused_reads.py [--pages DIR] [--only ID,ID] [--show ID]
+
+Cases are in `evals/focused-reads/cases.yaml`. Each renders stored Document JSON with the
+question an agent asked, as `scrape --query` prints it, or, for `kind: evidence`, as the
+`evidence` reply built from those pages in order. A case passes when every needle is in
+the reply, no `absent` string is, and the reply is at most `max_reply` characters. The
+pages are third-party content: they live in ~/.hearth/evals/focused-reads, written with
+`hearth scrape <url> --no-fallback --json > <page>.json`, and are never committed.
+Exits 1 when a case fails or a page is missing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from hearth.document_output import render_document
+from hearth.evidence import render as render_evidence
+from hearth.models import Document, SearchResponse, SearchResult
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ROOT / "focused-reads" / "cases.yaml"
+PAGES = Path.home() / ".hearth" / "evals" / "focused-reads"
+
+
+@dataclass(frozen=True)
+class Case:
+    id: str
+    pages: tuple[str, ...]
+    query: str
+    needles: tuple[str, ...]
+    max_reply: int
+    absent: tuple[str, ...] = ()
+    kind: str = "scrape"
+    max_chars: int = 30_000
+
+
+def load_cases(path: Path = CASES) -> list[Case]:
+    raw = yaml.safe_load(path.read_text())
+    return [
+        Case(
+            id=item["id"],
+            pages=tuple(item["pages"]),
+            query=" ".join(item["query"].split()),
+            needles=tuple(item["needles"]),
+            max_reply=int(item["max_reply"]),
+            absent=tuple(item.get("absent", ())),
+            kind=item.get("kind", "scrape"),
+            max_chars=int(item.get("max_chars", 30_000)),
+        )
+        for item in raw
+    ]
+
+
+def reply(case: Case, pages: Path) -> str:
+    docs = tuple(
+        Document.model_validate(json.loads((pages / f"{name}.json").read_text()))
+        for name in case.pages
+    )
+    if case.kind == "evidence":
+        results = tuple(SearchResult(url=d.url, title=d.title or d.url) for d in docs)
+        response = SearchResponse(query=case.query, results=results)
+        return render_evidence(response, docs, case.query, case.max_chars)
+    return render_document(docs[0], case.max_chars, query=case.query)
+
+
+def check(case: Case, text: str) -> list[str]:
+    problems = [f"missing {needle!r}" for needle in case.needles if needle not in text]
+    problems += [f"present {absent!r}" for absent in case.absent if absent in text]
+    if len(text) > case.max_reply:
+        problems.append(f"{len(text):,} characters > {case.max_reply:,}")
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--pages", type=Path, default=PAGES)
+    parser.add_argument("--only", default="", help="comma-separated case ids")
+    parser.add_argument("--show", default="", help="print this case's reply")
+    args = parser.parse_args()
+    wanted = set(filter(None, args.only.split(",")))
+    failed = 0
+    for case in load_cases():
+        if wanted and case.id not in wanted:
+            continue
+        missing = [p for p in case.pages if not (args.pages / f"{p}.json").exists()]
+        if missing:
+            print(f"MISSING {case.id}: no stored page {', '.join(missing)} in {args.pages}")
+            failed += 1
+            continue
+        text = reply(case, args.pages)
+        if case.id == args.show:
+            print(text)
+        problems = check(case, text)
+        failed += bool(problems)
+        verdict = "ok  " if not problems else "FAIL"
+        print(f"{verdict} {case.id:28s} {len(text):7,} chars  " + "; ".join(problems))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
