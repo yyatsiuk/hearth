@@ -8,6 +8,7 @@ from hearth.cars.contracts import CarQuery
 
 _LINK = re.compile(r"(?<!!)\[((?:\\.|[^\]\\])*)\]\(<?([^\s()<>]+)>?\)")
 _HEADING = re.compile(r"^(#{1,6})\s+")
+_LINKED_HEADING = re.compile(r"^(Used|New|Certified(?: Pre-Owned)?)\s*\[#{1,6}\s+(?=\d{4}\s)", re.I)
 _BULLET = re.compile(r"^(?:[-+*]|\d{1,4}[.)])\s+")
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _SPLIT = re.compile(r"\s*[·|•]\s*")
@@ -135,6 +136,8 @@ def lines(markdown: str) -> tuple[Line, ...]:
         heading = _HEADING.match(stripped)
         bullet = _BULLET.match(stripped)
         content = _HEADING.sub("", _BULLET.sub("", stripped, count=1), count=1)
+        # Autotrader can concatenate its condition badge with a linked heading.
+        content = _LINKED_HEADING.sub(r"[\1 ", content, count=1)
         links = tuple(m[2] for m in _LINK.finditer(content))
         plain = _LINK.sub(r"\1", content).replace("**", "").replace("__", "")
         plain = re.sub(r"\\([\\*`_\[\]|<>&])", r"\1", plain)
@@ -267,6 +270,13 @@ def autotrader_detail(data: tuple[Line, ...], q: CarQuery) -> Card | None:
     )
 
 
+def _conflicting_condition(car: Identity, details: list[Line]) -> bool:
+    badges = {part.casefold() for line in details for part in pieces(line)}
+    used = car.condition == "used" or bool(badges & {"used", "certified pre-owned"})
+    new = car.condition == "new" or "new" in badges
+    return used and new
+
+
 def cards(data: tuple[Line, ...], q: CarQuery) -> Iterator[Card]:
     platform: str | None = None
     beyond_level = 0
@@ -276,6 +286,14 @@ def cards(data: tuple[Line, ...], q: CarQuery) -> Iterator[Card]:
         if found := identity(line.text, q):
             end = _card_end(data, index, q)
             sections = _sections(data[index + 1 : end])
+            index = end
+            # Keep conflicting badges out of automated retail inventory scope inference.
+            if (
+                q.kind == "listings"
+                and not q.urls
+                and _conflicting_condition(found, sections["listing"])
+            ):
+                continue
             yield Card(
                 found,
                 line,
@@ -285,7 +303,6 @@ def cards(data: tuple[Line, ...], q: CarQuery) -> Iterator[Card]:
                 platform,
                 bool(beyond_level),
             )
-            index = end
             continue
         if line.heading and line.heading <= beyond_level:
             beyond_level = 0

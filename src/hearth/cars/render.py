@@ -7,7 +7,7 @@ from decimal import Decimal
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
-from hearth.cars.analysis.selection import listing_anchor, retail_listing_view
+from hearth.cars.analysis.selection import listing_anchor
 from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row, _public_url
 from hearth.cars.render_offers import offer_lines
 from hearth.cars.render_text import _source, _text, _value
@@ -291,6 +291,14 @@ def _stated(claim: Claim) -> bool:
     }
 
 
+def _card_fields(row: Row) -> dict[str, list[Claim]]:
+    fields: dict[str, list[Claim]] = {}
+    for claim in row.claims:
+        if _stated(claim):
+            fields.setdefault(claim.field, []).append(claim)
+    return fields
+
+
 def _card_source(anchor: Ref, fields: dict[str, list[Claim]], row: Row) -> tuple[str, str]:
     platform = next(
         (_value(c) for c in fields.get("origin_platform", ()) if listing_anchor(row, c) == anchor),
@@ -398,10 +406,7 @@ def _retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
     unknown: dict[str, None] = {}
     missing: dict[str, set[str]] = {}
     for row in rows:
-        fields: dict[str, list[Claim]] = {}
-        for claim in row.claims:
-            if _stated(claim):
-                fields.setdefault(claim.field, []).append(claim)
+        fields = _card_fields(row)
         for anchor in row.refs:
             source, via = _card_source(anchor, fields, row)
             absent = missing.setdefault(source + via, set())
@@ -420,8 +425,13 @@ def _retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
             sorted(unknown, key=lambda name: _BOUND_ORDER.get(name, len(_BOUND_ORDER)))
         )
         checked.extend(("Could not be checked against " + bounds + note, *unchecked))
-    if legend := _missing_fields(missing):
-        checked.append(legend)
+    legend = [_missing_fields(missing)]
+    if any(
+        c.field == "condition" and c.qualifier == "search scope" for r in rows for c in r.claims
+    ):
+        legend.append("condition from the search scope")
+    if note := " · ".join(filter(None, legend)):
+        checked.append(note)
     return checked
 
 
@@ -437,9 +447,16 @@ def _header(report: Report, q: CarQuery, shown: int) -> str:
         unit = "offers"
     if _compact_retail(report, q):
         unchecked = sum(any(c.field == "unchecked_bound" for c in r.claims) for r in report.rows)
+        grouped = any(row.key.startswith("vin/") for row in report.rows)
+        unit = "cars" if grouped else "vehicles"
+        price_count = ""
+        if grouped:
+            offers = sum(len(_card_prices(row, _card_fields(row))) for row in report.rows)
+            if offers != report.eligible:
+                price_count = f" · {offers:,} price offers"
         return (
-            f"Showing {shown:,} of {report.eligible:,} verified vehicles"
-            f" · {report.eligible - unchecked:,} in bounds · {unchecked:,} unchecked"
+            f"Showing {shown:,} of {report.eligible:,} verified {unit}"
+            f" · {report.eligible - unchecked:,} in bounds · {unchecked:,} unchecked{price_count}"
         )
     header = f"Showing {shown:,} of {report.eligible:,} verified {unit}"
     if q.kind == "compare" and shown == 1:
@@ -501,8 +518,6 @@ def _reply(
 
 def render(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Fit complete rows with their citations and price terms into the text budget."""
-    if _compact_retail(report, q) and report.rows:
-        report = retail_listing_view(q, report)
     wanted = min(report.shown, q.limit, len(report.rows))
     read_counts = Counter(item.source for item in report.coverage)
     coverage = list(

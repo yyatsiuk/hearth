@@ -356,6 +356,8 @@ def _distances(q: CarQuery, row: Row) -> tuple[Claim, ...]:
 def _listing_geography(q: CarQuery, row: Row, distances: tuple[Claim, ...]) -> bool | None:
     if labels(row, "country") and not us_location(row):
         return False
+    if claims(row, "beyond_requested_radius") and labels(row, "origin_zip") == {q.zip}:
+        return False
     if q.radius_mi is None:
         physical = labels(row, "location_zip") or labels(row, "vehicle_zip")
         if physical:
