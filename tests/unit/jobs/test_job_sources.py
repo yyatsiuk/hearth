@@ -1,0 +1,307 @@
+"""Each source's row parse on a small synthetic page shaped like the source's own data."""
+
+import json
+from datetime import date
+from decimal import Decimal
+
+from tests.unit.jobs.fixtures import mosaic, page, query
+
+from hearth.jobs.sites import boards, builtin, indeed, usajobs
+
+_INDEED = "https://www.indeed.com/jobs?q=senior+backend+engineer&l=San+Francisco%2C+CA"
+
+
+def test_indeed_cards_keep_stated_pay_and_flag_expired_postings() -> None:
+    card = {
+        "jobkey": "abc123",
+        "displayTitle": "Senior Backend Engineer",
+        "company": "Example Co",
+        "formattedLocation": "Hybrid work in San Francisco, CA",
+        "salarySnippet": {"text": "$180,000 - $240,000 a year", "source": "EXTRACTION"},
+        "createDate": 1795219200000,
+        "pubDate": 1748840400000,
+        "snippet": "<ul><li>Build <b>AI</b> services</li></ul>",
+    }
+    estimated = {**card, "jobkey": "def456", "expired": True}
+    estimated["salarySnippet"] = {"text": "Estimated $150K a year", "source": "ESTIMATE"}
+    found = indeed.indeed(page("indeed", _INDEED, scripts=(mosaic(card, estimated),)), query())
+    first, second = found.rows
+    assert first.url == "https://www.indeed.com/viewjob?jk=abc123"
+    assert first.pay is not None and first.pay.high == Decimal(240000)
+    assert first.posted == date(2026, 11, 21)  # createDate: the age the page shows
+    assert "AI" in first.text and first.closed is None
+    assert second.pay is None and second.closed == "Indeed marks it expired"
+    assert found.total == 120 and found.next_url == _INDEED + "&start=10"
+
+
+def test_simplyhired_reads_next_data_and_the_next_cursor() -> None:
+    props = {
+        "jobs": [
+            {
+                "jobKey": "K1",
+                "title": "Senior Backend Engineer",
+                "company": "Yendo",
+                "location": "San Francisco, CA",
+                "salaryInfo": "$170,000 - $220,000 a year",
+                "dateOnIndeed": 1785357158723,
+                "remoteAttributes": ["Remote"],
+                "requirements": ["Python"],
+            }
+        ],
+        "resultCount": 449,
+        "currentPageNumber": 1,
+        "pageCursors": {"2": "CUR2"},
+    }
+    script = ({"id": "__NEXT_DATA__"}, json.dumps({"props": {"pageProps": props}}))
+    url = "https://www.simplyhired.com/search?q=x&l=San+Francisco%2C+CA"
+    found = indeed.simplyhired(page("simplyhired", url, scripts=(script,)), query())
+    (row,) = found.rows
+    assert row.remote and row.pay is not None and row.pay.low == Decimal(170000)
+    assert "Python" in row.text and found.total == 449
+    assert found.next_url == url + "&cursor=CUR2"
+
+
+_BUILTIN_MD = """# Top Tech Jobs
+
+[Affirm](https://builtin.com/company/affirm)
+
+## [Senior Software Engineer, Backend \\(Payments\\)](https://builtin.com/job/senior-backend/12298336)
+
+9 Days Ago
+
+Remote or Hybrid
+
+94104, San Francisco, CA, USA
+
+Easy Apply
+
+173K-255K Annually
+
+Senior level
+
+[[Image: Raydar Logo]](https://builtin.com/company/raydar)
+
+[Raydar](https://builtin.com/company/raydar)
+
+## [Senior Backend Engineer](https://builtin.com/job/senior-backend-engineer/12490655)
+
+15 Hours Ago
+
+Remote
+
+United States
+
+Senior level
+"""
+
+
+def test_builtin_cards_take_the_employer_above_and_dates_from_the_tracking_call() -> None:
+    tracking = (
+        "logBuiltinTrackEvent('job_board_view', {'jobs':[{'id':12298336,"
+        "'published_date':'2026-11-17T22:10:56','featured':false}]})"
+    )
+    url = "https://builtin.com/jobs?search=x&city=San+Francisco"
+    found = builtin.builtin(
+        page("builtin", url, markdown=_BUILTIN_MD, scripts=(({}, tracking),)), query()
+    )
+    first, second = found.rows
+    assert (first.employer, first.title) == (
+        "Affirm",
+        "Senior Software Engineer, Backend (Payments)",
+    )
+    assert first.place == "94104, San Francisco, CA, USA" and first.remote
+    assert first.pay is not None and first.pay.text == "173K-255K Annually"
+    assert first.posted == date(2026, 11, 17)
+    assert (second.employer, second.place, second.pay, second.posted) == (
+        "Raydar",
+        "United States",
+        None,
+        None,
+    )
+    assert found.next_url is None  # fewer than 25 cards: the last page
+
+
+def _flight(cards: list[dict[str, object]]) -> tuple[dict[str, str], str]:
+    text = '1:"x"\n2:{"jobCards":' + json.dumps(cards) + "}"
+    return {}, f"self.__next_f.push([1,{json.dumps(text)}])"
+
+
+def test_ziprecruiter_keeps_visible_pay_only_and_flags_inactive_cards() -> None:
+    def card(seat: str, visible: bool, active: bool) -> dict[str, object]:
+        return {
+            "title": "Senior Backend Engineer",
+            "rawCanonicalZipJobPageUrl": f"/c/Acme/Job/Senior-Backend-Engineer/-in-SF?jid={seat}",
+            "openSeatId": seat,
+            "company": {"name": "Acme"},
+            "location": {"city": "San Francisco", "stateCode": "CA"},
+            "status": {"isActive": active, "postedAtUtc": {"seconds": "$n1791862582"}},
+            "pay": {"interval": 1, "min": 80, "max": 80, "metadata": {"visible": visible}},
+            "locationTypes": [{"name": 2}],
+        }
+
+    url = "https://www.ziprecruiter.com/jobs-search?search=x&location=SF"
+    shown = page(
+        "ziprecruiter",
+        url,
+        title="560 Jobs",
+        scripts=(_flight([card("a1", True, True), card("b2", False, False)]),),
+    )
+    found = builtin.ziprecruiter(shown, query())
+    first, second = found.rows
+    assert first.pay is not None and first.pay.text == "$80 an hour" and first.remote
+    assert first.place == "San Francisco, CA" and first.posted == date(2026, 10, 13)
+    assert second.pay is None and second.closed == "ZipRecruiter marks it inactive"
+    assert found.total == 560 and found.next_url == url + "&page=2"
+
+
+_USAJOBS_MD = """# Search results
+
+1 \u2013 25 of 170 IT specialist jobs in Washington, DC
+
+## [IT Specialist](https://www.usajobs.gov/job/893420200)
+
+**Treasury, Departmental Offices** • Department of the Treasury
+
+Washington, District of Columbia
+
+Open 11/19/2026 to 11/27/2026
+
+Competitive service
+
+Starting at $143,913 Per year (GS 14)PermanentFull-time
+"""
+
+
+def test_usajobs_cards_read_dates_the_low_end_of_pay_and_the_grade() -> None:
+    url = "https://www.usajobs.gov/search/results/?k=IT+specialist&l=Washington%2C+DC"
+    found = usajobs.search(page("usajobs", url, markdown=_USAJOBS_MD), query("IT specialist"))
+    (row,) = found.rows
+    assert row.employer == "Treasury, Departmental Offices"
+    assert row.place == "Washington, District of Columbia"
+    assert (row.posted, row.closes) == (date(2026, 11, 19), date(2026, 11, 27))
+    assert row.pay is not None and row.pay.open_top and row.pay.low == Decimal(143913)
+    assert row.grade == "GS 14" and row.ident == "usajobs:893420200"
+    assert found.total == 170 and found.next_url is None  # one card: not a full page
+
+
+def test_usajobs_announcements_give_the_range_series_and_closed_status() -> None:
+    item = {
+        "usajobsControlNumber": 893420200,
+        "positionTitle": "IT Specialist",
+        "hiringAgencyName": "Treasury, Departmental Offices",
+        "salaryType": "Per Year",
+        "minimumSalary": 143913.0,
+        "maximumSalary": 187093.0,
+        "payScale": "GS",
+        "minimumGrade": "14",
+        "maximumGrade": "14",
+        "positionOpenDate": "2026-11-19",
+        "positionCloseDate": "2026-11-27",
+        "positionOpeningStatus": "Accepting applications",
+        "jobcategories": [{"series": "2210"}],
+        "positionlocations": [
+            {"positionLocationCity": "Washington", "positionLocationState": "District of Columbia"}
+        ],
+    }
+    closed = {**item, "usajobsControlNumber": 1, "positionOpeningStatus": "Job closed"}
+    url = "https://data.usajobs.gov/api/historicjoa?PositionSeries=2210"
+    found = usajobs.announcements(page("usajobs_api", url, data={"data": [item, closed]}), query())
+    first, second = found.rows
+    assert first.pay is not None and first.pay.text == "$143,913 - $187,093 per year"
+    assert first.grade == "GS 14" and "series 2210" in first.text and first.own
+    assert first.ident == "usajobs:893420200" and first.closed is None
+    assert second.closed == "USAJOBS says job closed"
+
+
+def test_greenhouse_board_counts_every_posting_against_the_stated_total() -> None:
+    job = {
+        "id": 5,
+        "title": "Staff Software Engineer, Inference",
+        "absolute_url": "https://job-boards.greenhouse.io/acme/jobs/5",
+        "location": {"name": "San Francisco, CA | New York City, NY"},
+        "first_published": "2026-11-13T10:00:00-05:00",
+        "company_name": "Acme",
+        "metadata": [{"name": "Location Type", "value": "Hybrid"}],
+    }
+    url = "https://boards-api.greenhouse.io/v1/boards/acme/jobs"
+    found = boards.greenhouse(
+        page("greenhouse", url, data={"jobs": [job], "meta": {"total": 1}}), query()
+    )
+    (row,) = found.rows
+    assert row.own and row.pay is None and row.posted == date(2026, 11, 13)
+    assert found.total == 1 and found.next_url is None
+
+
+def test_lever_pages_by_limit_and_reads_salary_ranges() -> None:
+    def item(n: int) -> dict[str, object]:
+        return {
+            "id": f"id{n}",
+            "text": "Backend Engineer",
+            "hostedUrl": f"https://jobs.lever.co/acme/id{n}",
+            "categories": {"location": "Austin, TX", "team": "Platform"},
+            "createdAt": 1795219200000,
+            "salaryRange": {
+                "min": 150000,
+                "max": 190000,
+                "currency": "USD",
+                "interval": "per-year-salary",
+            },
+        }
+
+    url = "https://api.lever.co/v0/postings/acme?mode=json&limit=100"
+    found = boards.lever(
+        page("lever", url, data=[item(n) for n in range(100)]), query(employer="Acme")
+    )
+    assert len(found.rows) == 100 and found.rows[0].employer == "Acme"
+    assert found.rows[0].pay is not None and found.rows[0].pay.text == "$150,000 - $190,000 a year"
+    assert found.next_url == url + "&skip=100"
+
+
+def test_ashby_reads_salary_components_and_skips_unlisted_postings() -> None:
+    job = {
+        "id": "a1",
+        "title": "Product Designer",
+        "jobUrl": "https://jobs.ashbyhq.com/acme/a1",
+        "location": "Remote",
+        "isRemote": True,
+        "publishedAt": "2026-11-20T16:21:55.393+00:00",
+        "compensation": {
+            "summaryComponents": [
+                {
+                    "compensationType": "Salary",
+                    "interval": "1 YEAR",
+                    "currencyCode": "USD",
+                    "minValue": 160000,
+                    "maxValue": 200000,
+                }
+            ]
+        },
+    }
+    hidden = {**job, "id": "a2", "isListed": False}
+    url = "https://api.ashbyhq.com/posting-api/job-board/acme"
+    found = boards.ashby(page("ashby", url, data={"jobs": [job, hidden]}), query(employer="Acme"))
+    (row,) = found.rows
+    assert row.remote and row.pay is not None and row.pay.high == Decimal(200000)
+
+
+def test_remoteok_skips_the_terms_entry_and_unstated_pay() -> None:
+    terms = {"last_updated": 1, "legal": "Please link back"}
+    job = {
+        "id": "9",
+        "position": "Product Designer",
+        "company": "Tebra",
+        "location": "US Only",
+        "salary_min": 0,
+        "salary_max": 0,
+        "date": "2026-11-20T02:00:13+00:00",
+        "url": "https://remoteOK.com/remote-jobs/9",
+        "tags": ["design"],
+        "description": "<p>Write to jobs@example.com or call 415-555-0100.</p>",
+    }
+    found = boards.remoteok(
+        page("remoteok", "https://remoteok.com/api?tag=design", data=[terms, job]), query()
+    )
+    (row,) = found.rows
+    assert row.url == "https://remoteok.com/remote-jobs/9" and row.pay is None
+    assert row.place == "Remote · US Only" and row.remote
+    assert "@" not in row.text and "555" not in row.text  # contact details are never kept

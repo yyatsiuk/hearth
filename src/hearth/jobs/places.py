@@ -1,0 +1,113 @@
+"""Where a posting is, as its text states it, and whether that fits the asked place."""
+
+import re
+from functools import lru_cache
+from typing import Literal
+
+from hearth.cars import geo
+from hearth.homes.places import STATES
+from hearth.jobs.contracts import Place
+
+Fit = Literal["in", "remote", "out", "unknown"]
+City = tuple[str, str]
+_CODES = {name.casefold(): code for code, name in STATES.items()}
+_NAMES = "|".join(sorted((re.escape(n) for n in STATES.values()), key=len, reverse=True))
+# A city is one to four capitalised words before its state, so "Hybrid work in San
+# Francisco, CA" gives San Francisco (the lower-case "in" ends the run).
+_CITY = re.compile(
+    r"((?:[A-Z][A-Za-z.'-]*\s+){0,3}[A-Z][A-Za-z.'-]*)\s*,\s*"
+    rf"({_NAMES}|[A-Z]{{2}})\b"
+)
+_REMOTE = re.compile(r"\bremote\b|\banywhere in the u\.?s\b|\bwork from home\b", re.I)
+# Gazetteer names for the ways postings write some cities.
+_ALIASES = {("NY", "new york city"): "new york", ("NY", "nyc"): "new york"}
+
+
+def destination(text: str) -> Place:
+    """ "City, ST", a state ("CA" or "California"), or "remote"; ValueError otherwise."""
+    value = " ".join(text.split())
+    if value.casefold() in {"remote", "anywhere", "remote, us", "us remote"}:
+        return Place(remote=True)
+    if value.upper() in STATES:
+        return Place(state=value.upper())
+    if value.casefold() in _CODES:
+        return Place(state=_CODES[value.casefold()])
+    city, _, state = value.rpartition(",")
+    code = state.strip().upper() if state.strip().upper() in STATES else None
+    code = code or _CODES.get(state.strip().casefold())
+    if not city.strip() or code is None:
+        raise ValueError("use City, ST, a state or remote")
+    return Place(city=" ".join(city.split()), state=code)
+
+
+def cities(text: str | None) -> tuple[City, ...]:
+    """Every "City, ST" a place line names, states written out folded to their codes."""
+    found: list[City] = []
+    for match in _CITY.finditer(text or ""):
+        state = match[2] if match[2] in STATES else _CODES.get(match[2].casefold())
+        if state:
+            found.append((" ".join(match[1].split()), state))
+    return tuple(dict.fromkeys(found))
+
+
+def is_remote(text: str | None) -> bool:
+    return bool(_REMOTE.search(text or ""))
+
+
+def _name(city: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", city.casefold()).split())
+
+
+# San Francisco's Census point is in the Pacific (the city counts the Farallon Islands), 46
+# miles from Oakland's and nearest a Marin ZIP; its central ZIP (as car searches use) stands in.
+_CENTRES = {("CA", "san francisco"): "94103"}
+
+
+@lru_cache(maxsize=1024)
+def _point(city: str, state: str) -> tuple[float, float] | None:
+    name = _name(city)
+    name = _ALIASES.get((state, name), name)
+    if centre := _CENTRES.get((state, name)):
+        return geo._points().get(("", centre))
+    return geo._points().get((state, name))
+
+
+def same_city(city: City, asked: City) -> bool:
+    left, right = _name(city[0]), _name(asked[0])
+    left = _ALIASES.get((city[1], left), left)
+    right = _ALIASES.get((asked[1], right), right)
+    return city[1] == asked[1] and left == right
+
+
+def _near(city: City, asked: City, radius_mi: int) -> bool | None:
+    here, there = _point(*city), _point(*asked)
+    if here is None or there is None:
+        return None
+    return geo._distance(here, there) <= radius_mi
+
+
+def fit(  # noqa: PLR0911 - one answer per shape of the asked place
+    place: Place | None, radius_mi: int | None, named: tuple[City, ...], remote: bool
+) -> Fit:
+    """`in` the asked place, `remote`, `out`, or `unknown` when the posting does not say."""
+    if place is None:
+        return "in"
+    if place.remote:
+        return "in" if remote else ("out" if named else "unknown")
+    if not named:
+        return "remote" if remote else "unknown"
+    if place.city is None:
+        return "in" if any(c[1] == place.state for c in named) else _elsewhere(remote)
+    asked = (place.city, str(place.state))
+    if any(same_city(c, asked) for c in named):
+        return "in"
+    if radius_mi is None:
+        return _elsewhere(remote)
+    near = [_near(c, asked, radius_mi) for c in named]
+    if any(n is True for n in near):
+        return "in"
+    return "unknown" if any(n is None for n in near) else _elsewhere(remote)
+
+
+def _elsewhere(remote: bool) -> Fit:
+    return "remote" if remote else "out"
