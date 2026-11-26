@@ -311,6 +311,13 @@ def test_refused_only_reply_links_human_path_without_inventory_claim() -> None:
     assert f"Open this public page in your browser. · <{LOT_URL}>" in result
 
 
+def test_listing_sort_is_optional_and_scoped_to_listings() -> None:
+    assert CarQuery(kind="listings").sort is None
+    assert CarQuery(kind="listings", sort="distance").sort == "distance"
+    with pytest.raises(ValidationError, match="sort is available for listings"):
+        CarQuery(kind="history", vin=VIN, sort="price")
+
+
 def test_usd_json_numbers_are_exact_and_require_evidence() -> None:
     ref = Ref(source="example", url=LOT_URL, read_at=AT, locator="anonymous report menu")
     amount = Decimal("12345.6789012345678901234")
