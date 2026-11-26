@@ -1,0 +1,123 @@
+"""Fair price obtains bounded comparable searches and binds fallback rows exactly."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
+from hearth.cars.marketplaces.structured import InventoryDocument
+from hearth.cars.registry import require_providers
+from hearth.cars.service import research
+from hearth.models import Document
+
+_EVALS = Path(__file__).resolve().parents[4] / "evals" / "cars"
+_NOW = datetime(2026, 11, 25, 21, tzinfo=UTC)
+_VIN = "VINREMOVED0000000"
+_TRUECAR = f"https://www.truecar.com/used-cars-for-sale/listing/{_VIN}/2020-toyota-camry/"
+
+
+@pytest.mark.parametrize("count", (5, 4))
+async def test_replay_fair_lifecycle(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(_EVALS))
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    from fair_market_replay import replay, score  # noqa: PLC0415 - evaluator script path
+
+    query, report = await replay(count)
+    assert score(query, report, count) == []
+
+
+async def test_refused_detail_uses_already_read_same_publisher_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    query = CarQuery(kind="value", topic="fair", urls=(_TRUECAR,), zip="98101", radius_mi=50)
+    families = tuple(p for p in require_providers() if p.key == "truecar")
+    calls: list[ReadTarget] = []
+
+    async def read(target: ReadTarget) -> Document:
+        calls.append(target)
+        if target.url == _TRUECAR:
+            return Document(
+                url=target.url,
+                final_url=target.url,
+                status="blocked",
+                http_status=403,
+                fetched_at=_NOW,
+            )
+        ref = Ref(source=target.source, url=target.url, read_at=_NOW, locator="Exact VIN card")
+        found = Row(
+            key=f"truecar/{_VIN}",
+            kind="listing",
+            refs=(ref,),
+            claims=(
+                Claim(field="vin", value=_VIN, unit=None, refs=(ref,)),
+                Claim(field="listing_url", value=_TRUECAR, unit=None, refs=(ref,)),
+                Claim(field="ask_usd", value=20500, unit="USD", refs=(ref,)),
+            ),
+        )
+        return InventoryDocument(
+            url=target.url,
+            final_url=target.url,
+            status="ok",
+            fetched_at=_NOW,
+            markdown="# Used Toyota Camry",
+            inventory=(found,),
+        )
+
+    report = await research(query, read, families=families)
+    assert [call.role for call in calls] == ["inventory", "subject"]
+    assert [(c.source, c.status) for c in report.coverage] == [
+        ("truecar", "partial"),
+        ("truecar", "refused"),
+    ]
+    (subject,) = report.rows
+    assert all(ref.url != _TRUECAR for ref in subject.refs)
+    assert [(c.value, c.refs[0].url) for c in subject.claims if c.field == "ask_usd"] == [
+        (20500, calls[0].url)
+    ]
+    assert any(c.value == "Not enough comparables (0)" for c in subject.claims)
+
+
+async def test_compare_vin_selectors_share_one_exact_inventory_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(_EVALS))
+    from methodology import MarketFixture, synthetic_vin  # noqa: PLC0415 - evaluator script path
+
+    from hearth.cars.analysis.presentation import render_market  # noqa: PLC0415 - exercise reply
+
+    first, second = synthetic_vin(101), synthetic_vin(102)
+    query = CarQuery(
+        kind="compare",
+        vin=first,
+        make="Toyota",
+        model="Camry",
+        years=(2018, 2020),
+        zip="98101",
+        radius_mi=50,
+    )
+    calls: list[str] = []
+    families = tuple(p for p in require_providers() if p.key == "truecar")
+
+    async def read(target: ReadTarget) -> Document:
+        calls.append(target.url)
+        fixture = MarketFixture(_TRUECAR, target.url, _NOW)
+        return InventoryDocument(
+            url=target.url,
+            final_url=target.url,
+            status="ok",
+            fetched_at=_NOW,
+            markdown="# Used Toyota Camry",
+            inventory=(fixture.row("second", second, 20000), fixture.row("first", first, 22800)),
+        )
+
+    report = await research(query, read, families=families, vin_selectors=(first, second))
+    assert len(calls) == 1
+    assert [row.key for row in report.rows] == [f"vin/{first}", f"vin/{second}"]
+    reply = render_market(report, query)
+    assert "| Price | $22,800 [1] ask" in reply
+    assert (
+        "| Market position | Not enough comparables (1) [1] | Not enough comparables (1) [1] |"
+        in reply
+    )
