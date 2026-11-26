@@ -62,6 +62,11 @@ COLOURS = frozenset(
     "sandstone starlight midnight beige orange brown graphite titanium iron teal champagne "
     "cream lavender sage".split()
 )
+# The carriers' names as title words: a carrier before the model is not another product.
+CARRIER_WORDS = frozenset(
+    "verizon at t mobile tmobile sprint cricket boost straight talk tracfone total wireless "  # noqa: SIM905
+    "xfinity spectrum us cellular mint metro by".split()
+)
 # A phone sold through a carrier is locked to it and often priced by the month.
 CARRIER = re.compile(
     r"\b(verizon|at&t|at ?& ?t|t-mobile|tmobile|sprint|cricket|boost mobile|straight talk|"

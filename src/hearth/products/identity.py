@@ -10,9 +10,10 @@ import re
 from collections.abc import Callable
 
 from hearth.products.contracts import Listing, Verdict
+from hearth.products.head import another_product, brandless, core_words
 from hearth.products.lexicon import ADD_ONS, BUNDLE, CONNECTORS, OWN_CASE, PARTS, TIERS
 from hearth.products.query import ProductQuery
-from hearth.products.text import compact, normalize, phrase_span, words
+from hearth.products.text import compact, normalize, phrase_span, word_gaps, word_span, words
 
 _UNITS = frozenset(("inch", "quart"))
 _MEASURE = re.compile(r"^\d+(?:gb|tb|hz|mm|ms|w|k|p|mah|nits|inch|quart)$")
@@ -43,23 +44,10 @@ def _series(word: str) -> bool:
     return bool(re.search(r"[a-z]", text) and re.search(r"\d", text)) and not _MEASURE.match(text)
 
 
-def _span(title: tuple[str, ...], token: str) -> Span | None:
-    if (found := phrase_span(title, token)) is not None:
-        return found
-    target = compact(token)
-    if target.isdigit():
-        # "AirPods Pro (3rd generation)" names the same model as "AirPods Pro 3".
-        for i, word in enumerate(title):
-            ordinal = word in {f"{target}{s}" for s in ("st", "nd", "rd", "th")}
-            if ordinal and i + 1 < len(title) and title[i + 1].startswith("gen"):
-                return i, i + 1
-    return None
-
-
 def _spans(required: tuple[str, ...], title: tuple[str, ...]) -> list[Span] | str:
     spans = []
     for word in required:
-        if (span := _span(title, word)) is None:
+        if (span := word_span(title, word)) is None:
             return word
         spans.append(span)
     return spans
@@ -146,6 +134,10 @@ def _named_bundle(raw: str) -> str | None:
         return "a bundle"
     if re.search(r"\+\s*(?!cellular|lte|5g|unlocked)[a-z0-9]", text):
         return "a bundle (+)"
+    # A camera "with 28-70mm f/3.5-5.6 II Lens" is the lens kit; the body is sold alone
+    # (B&H, Walmart and Abt titles for "Sony a7 IV", read 2026-11-26).
+    if re.search(r"\b(?:with|w)\b[^,|]{0,40}?\blens(?:es)?\b", text):
+        return "a bundle (with a lens)"
     return None
 
 
@@ -171,17 +163,33 @@ def _identifiers(q: ProductQuery, listing: Listing) -> str | None:
     return "its stated model number is another product"
 
 
-def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
-    title = words(listing.title)
+def _placed(
+    q: ProductQuery, listing: Listing, title: tuple[str, ...]
+) -> tuple[tuple[str, ...], list[Span] | str, Verdict, str]:
+    """The words the title must hold and where they stand; Best Buy may leave out the brand."""
     required, verdict, reason = _required(q, listing)
     if verdict == "other":
-        return verdict, reason
+        return required, reason, verdict, reason
     spans = _spans(required, title)
+    brand = model_words(q)[0]
+    if isinstance(spans, str) and compact(spans) == compact(brand):
+        core = core_words(required, brand)
+        if brandless(required, brand, title) and not isinstance(found := _spans(core, title), str):
+            return core, found, verdict, reason
+    return required, spans, verdict, reason
+
+
+def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
+    title = words(listing.title)
+    required, spans, verdict, reason = _placed(q, listing, title)
+    if verdict == "other":
+        return verdict, reason
     if isinstance(spans, str):
         return "other", f"title lacks {spans!r}"
     start, last = max(s[0] for s in spans), max(s[1] for s in spans)
     by_number = reason == "title shows the model number"
     cut = listing.title.rstrip().endswith(("…", "..."))
+    brand = model_words(q)[0]
     # A named bundle that lists spare pads is still the product with extras, so the bundle
     # check comes before the part words that follow the model.
     checks: tuple[tuple[Verdict, Callable[[], str | None]], ...] = (
@@ -194,6 +202,14 @@ def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
         ("bundle", lambda: _named_bundle(listing.title)),
         ("accessory", lambda: _accessory(listing.title, title, last)),
         ("bundle", lambda: _with_bundle(title, last)),
+        (
+            "other",
+            lambda: (
+                None
+                if by_number
+                else another_product(required, brand, title, word_gaps(listing.title))
+            ),
+        ),
         ("other", lambda: _identifiers(q, listing)),
         ("unconfirmed", lambda: reason if verdict == "unconfirmed" else None),
         ("unconfirmed", lambda: "the title is cut short" if cut else None),

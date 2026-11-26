@@ -16,7 +16,8 @@ from hearth.products.contracts import (
     Variant,
     VariantLine,
 )
-from hearth.products.identity import classify
+from hearth.products.head import LABEL, holds_name, label_name
+from hearth.products.identity import classify, model_words
 from hearth.products.query import ProductQuery
 from hearth.products.text import normalize, words
 from hearth.products.variants import condition, missing_feature, variant
@@ -42,7 +43,27 @@ def _verdicts(q: ProductQuery, rows: Iterable[Listing]) -> list[Offer]:
     for row in rows:
         verdict, reason = classify(q, row)
         offers.append(Offer(listing=row, verdict=verdict, reason=reason, variant=variant(q, row)))
-    return offers
+    return _with_named(q, offers)
+
+
+def _with_named(q: ProductQuery, offers: list[Offer]) -> list[Offer]:
+    """A match that names one of the call's label products ("Nintendo Switch 2 Gaming Console
+    with Mario Kart World", beside Target's "Mario Kart World - Nintendo Switch 2") is the
+    product with a game: a bundle."""
+    asked = model_words(q)
+    names = frozenset(
+        name
+        for o in offers
+        if o.reason == LABEL and (name := label_name(asked, asked[0], words(o.listing.title)))
+    )
+    if not names:
+        return offers
+    marked = []
+    for offer in offers:
+        found = holds_name(words(offer.listing.title), names) if offer.verdict == "match" else None
+        update = {"verdict": "bundle", "reason": f"a bundle (with {found})"}
+        marked.append(offer.model_copy(update=update) if found else offer)
+    return marked
 
 
 def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
@@ -82,12 +103,17 @@ def _key(offer: Offer, pinned: frozenset[str]) -> Variant:
     return tuple((k, v) for k, v in offer.variant if k not in pinned)
 
 
-def _single_colour(offers: list[Offer], pinned: frozenset[str]) -> frozenset[str]:
-    """Colour splits variants only when titles state two colours and no version: a colour only
-    some titles state ("White") is the same item, and a version's colourway follows it."""
-    colours = {dict(o.variant).get("colour") for o in offers} - {None}
-    versioned = any("version" in dict(o.variant) for o in offers)
-    return pinned | {"colour"} if len(colours) < 2 or versioned else pinned
+def _single_valued(offers: list[Offer], pinned: frozenset[str]) -> frozenset[str]:
+    """A colour or storage size only some titles state ("White", "256GB" for a Switch 2) is
+    the same item; a dimension splits variants once titles state two values. A version's
+    colourway follows the version."""
+    found = set(pinned)
+    for dim in ("colour", "storage"):
+        values = {dict(o.variant).get(dim) for o in offers} - {None}
+        versioned = dim == "colour" and any("version" in dict(o.variant) for o in offers)
+        if len(values) < 2 or versioned:
+            found.add(dim)
+    return frozenset(found)
 
 
 def _name(key: Variant) -> str:
@@ -308,7 +334,7 @@ def assemble(
             left[reason] += 1
         else:
             confirmed.append(offer)
-    pinned = _single_colour(confirmed, pinned)
+    pinned = _single_valued(confirmed, pinned)
     confirmed = [_not_stated(o) for o in _flag(_differs(confirmed), pinned)]
     # Store-page rows first, then rows seen only through an aggregator; in each, offers with
     # a check follow the trusted ones, cheapest first.

@@ -21,8 +21,9 @@ _QUART = re.compile(r"(\d+(?:\.\d+)?)\s*-?\s*(?:quarts?|qts?)\b\.?")
 
 
 def normalize(text: str) -> str:
-    text = unicodedata.normalize("NFKC", text).translate(_DASHES)
-    text = _MARKS.sub("", text).casefold()
+    # Marks go first: NFKC spells "™" as "TM", which made Newegg's "Switch™ 2" "switchtm 2".
+    text = unicodedata.normalize("NFKC", _MARKS.sub("", text)).translate(_DASHES)
+    text = text.casefold()
     return _QUART.sub(r"\1 quart", _INCH.sub(r"\1 inch", text))
 
 
@@ -54,6 +55,29 @@ def phrase_span(haystack: tuple[str, ...], phrase: str) -> tuple[int, int] | Non
 def has_phrase(haystack: tuple[str, ...], phrase: str) -> int | None:
     span = phrase_span(haystack, phrase)
     return span[0] if span else None
+
+
+def word_span(title: tuple[str, ...], token: str) -> tuple[int, int] | None:
+    """Where one asked word stands in a title; "3" also stands as "3rd generation"."""
+    if (found := phrase_span(title, token)) is not None:
+        return found
+    target = compact(token)
+    if target.isdigit():
+        # "AirPods Pro (3rd generation)" names the same model as "AirPods Pro 3".
+        for i, word in enumerate(title):
+            ordinal = word in {f"{target}{s}" for s in ("st", "nd", "rd", "th")}
+            if ordinal and i + 1 < len(title) and title[i + 1].startswith("gen"):
+                return i, i + 1
+    return None
+
+
+def word_gaps(text: str) -> tuple[str, ...]:
+    """The raw text before each word `words` returns: where the title puts " - " or "("."""
+    normalized, gaps, last = normalize(text), [], 0
+    for match in _WORD.finditer(normalized):
+        gaps.append(normalized[last : match.start()])
+        last = match.end()
+    return tuple(gaps)
 
 
 def money(text: str) -> Decimal | None:

@@ -200,3 +200,20 @@ def test_stores_not_read_are_named_in_the_first_line() -> None:
     assert "1 of 4 stores read; Walmart and Target not asked: refused 6 minutes ago" in first
     assert "Best Buy: read timed out" in first
     assert "lowest $348.00 at Shop B of the stores read" in second
+
+
+def test_a_console_with_a_game_the_call_also_found_is_a_bundle() -> None:
+    switch = ProductQuery(model="Nintendo Switch 2")
+    rows = (
+        _row("walmart", "Walmart", "Nintendo Switch 2 System", "499.00"),
+        _row("target", "Target", "Mario Kart World - Nintendo Switch 2", "79.99"),
+        _row(
+            "walmart",
+            "Walmart",
+            "Nintendo Switch 2 Gaming Console with Mario Kart World & Super Mario Party Jamboree",
+            "668.95",
+        ),
+    )
+    report = assemble(switch, rows, (), ())
+    assert [o.listing.price for o in report.offers] == [Decimal("499.00")]
+    assert dict(report.left_out) == {"bundles": 1, "other products": 1}
