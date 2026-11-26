@@ -262,3 +262,27 @@ def test_vin_scoped_followup_preserves_decode_provenance():
     )
     zero = SOURCES["nhtsa"].parse(q, next_read, doc)
     assert {r.url for r in zero.rows[0].refs} == {t.url, next_read.url}
+
+
+def test_model_overview_binds_stars_to_displayed_test_configuration():
+    q = CarQuery(kind="history", make="Honda", model="Accord", years=(2005, 2005))
+    url = "https://www.nhtsa.gov/vehicle/2005/HONDA/ACCORD"
+    body = "# 2005 HONDA ACCORD4 DR \\| FWD\n4/5 Overall Safety Rating\n**Investigations**0"
+    records = parse("nhtsa", q, url, body)
+    fields = {c.field: c.value for r in records.rows for c in r.claims}
+    assert fields["overall_stars"] == 4 and fields["investigations_count"] == 0
+    assert fields["body"] == "4 DR" and fields["drivetrain"] == "FWD"
+    assert not parse("nhtsa", q, url, body.replace("ACCORD4", "ACCORD HYBRID4")).rows
+
+
+def test_model_count_rejects_an_unrelated_heading_even_if_title_matches():
+    q = CarQuery(kind="history", make="Demo", model="Example", years=(2010, 2010))
+    url = "https://www.nhtsa.gov/vehicle/2010/DEMO/EXAMPLE"
+    result = parse(
+        "nhtsa",
+        q,
+        url,
+        "# 2011 OTHER VEHICLE\nInvestigations: 12",
+        title="2010 Demo Example | NHTSA",
+    )
+    assert not result.rows
