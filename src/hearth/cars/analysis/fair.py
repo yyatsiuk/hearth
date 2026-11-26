@@ -25,7 +25,16 @@ from .evidence import (
     us_location,
 )
 from .flags import red_flags
-from .market import Comparable, channel, class_description, comp, price_terms, scope, title
+from .market import (
+    Comparable,
+    channel,
+    class_description,
+    comp,
+    comparables_area,
+    price_terms,
+    scope,
+    title,
+)
 from .market_model import Residuals
 from .selection import choose, exclusion, in_bounds, miles_match, price
 
@@ -246,6 +255,7 @@ def _verdict(
             scope(q, group) + window + ("" if tiered else " · year ±1, mileage ±15,000 mi"),
             evidence,
         ),
+        sourced("sample_area", comparables_area(q.zip, q.radius_mi), evidence),
         sourced("unique_vehicles", len(group), operands, "count"),
         sourced("sample_median_usd", middle, operands, "USD"),
         sourced("sample_min_usd", group[0].amount, group[0].evidence, "USD"),

@@ -90,13 +90,15 @@ def _price(report: Report | None) -> str:
             pieces.append(
                 f"{cash} {direction} expected, {relative}" if delta.value else "at expected"
             )
+    where = _claims(report, "sample_area", subject=True)[:1]  # "within 200 mi of ZIP 98101"
     if sample and (
         expected or (position and not str(position[0].value).startswith("Not enough comparables"))
     ):
         named = _claims(report, "model", subject=True)[:1]  # "5 CR-V Hybrid comparables"
-        pieces.append(" ".join((_value(sample[0]), *map(_value, named), "comparables")))
+        counted = (_value(sample[0]), *map(_value, named), "comparables", *map(_value, where))
+        pieces.append(" ".join(counted))
     scope = _claims(report, "sample_scope", subject=True)
-    if scope and "no local radius verified" in str(scope[0].value):
+    if scope and "no local radius verified" in str(scope[0].value) and not where:
         pieces.append("U.S. sample, local radius unverified")
     return " · ".join(pieces)
 

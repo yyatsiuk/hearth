@@ -3400,6 +3400,8 @@ normalized rows and coverage. A VIN history read starts with public vehicle iden
 and reports attributed history and model-level records. Fair-price verdicts fit advertised cash asks by model year, mileage and supported trim.
 A trim with five or more cars gets its own effect, measured against the commonest such trim;
 an unknown trim, or one with fewer than five cars, is priced at the sample's mix of trims.
+Every price position names where its comparables came from ("107 cars within 200 mi of ZIP
+98101"): a check and a compare can centre the same car's sample on different places.
 A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply reports the
 middle half of leave-one-out errors and the typical error. A thin sample uses the median
 of cars within one model year. Fair price first uses a complete detail observation, then
