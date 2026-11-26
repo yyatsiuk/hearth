@@ -67,7 +67,9 @@ def test_no_split_without_a_whole_trailing_phrase_and_a_base(label: str) -> None
         ("RAV4 Plug-in Hybrid", ["RAV4"], ["Hybrid LE"], ["Hybrid"], False),
         ("Niro PHEV", ["Niro"], [], ["Plug-in Hybrid"], True),
         ("Escape Plug-in Hybrid", ["Escape"], ["PHEV SE"], [], True),
-        # EV is never shown by fuel alone: a Bolt EUV is electric too.
+        # Electric may show on the fuel; EV never by fuel alone: a Bolt EUV is electric too.
+        ("Kona Electric", ["Kona"], ["SEL"], ["Electric"], True),
+        ("Kona Electric", ["Kona"], ["SEL"], ["Gasoline"], False),
         ("Bolt EV", ["Bolt"], ["LT"], ["Electric"], False),
         ("Bolt EV", ["Bolt"], ["EUV Premier"], ["Electric"], False),
         ("Bolt EV", ["Bolt"], ["EV LT"], [], True),
