@@ -3435,7 +3435,11 @@ A model-year complaint read leaves out reports whose products all name another m
 `focus` endpoint returns FOCUS ELECTRIC reports too) and says how many.
 The record series covers at most 12 model years per call. It has its own budget: one
 `api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
-recalls, three seconds apart, while every other host keeps the cap of two. No year starts
+recalls, while every other host keeps the cap of two. That host is official JSON, so its reads
+are one second apart instead of the three seconds every other car host keeps: the 30 reads of
+the Focus 2009-2018 call answered at that spacing with no 403, 429 or cool-down (2026-11-26),
+and the call took 84 s in the daemon instead of 100 to 111 s; the large complaint downloads now
+take most of it. No year starts
 after 240 seconds, which leaves the rest of the 360-second call for the dated investigation
 release. Years the deadline or a refusal stopped are listed as not reached, never shown as
 unknown counts.

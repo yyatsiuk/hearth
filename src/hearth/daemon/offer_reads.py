@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from hearth.cars.contracts import ReadTarget
 from hearth.cars.history.web import ReadURL
+from hearth.cars.pacing import spacing_s
 from hearth.cars.service import _SPACING_S, Read, _host, host_key, wall_status
 from hearth.daemon.offer_refusals import PublisherRefusals, daemon_refusals
 from hearth.models import Document
@@ -58,7 +59,7 @@ class PublicReads:
                     fetched_at=datetime.now(UTC),
                 )
             loop = asyncio.get_running_loop()
-            wait = self.started.get(host, 0) + _SPACING_S - loop.time()
+            wait = self.started.get(host, 0) + spacing_s(host, _SPACING_S) - loop.time()
             if wait > 0:
                 await asyncio.sleep(wait)
             async with self.slots:
