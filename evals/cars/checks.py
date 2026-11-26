@@ -10,6 +10,7 @@ from panel import Case, url_key
 from scoring_math import claims, median_arithmetic, money_math, norm, numbers, values
 from transport import Attempt, refused
 
+from hearth.cars.analysis.evidence import mileage_interval, uncertain_odometer
 from hearth.cars.contracts import CarQuery, Report, Row
 from hearth.cars.vin import join_vin
 
@@ -145,17 +146,70 @@ def _filter_row(q: CarQuery, row: Row) -> bool:
     return True
 
 
+def _retail_filter_row(q: CarQuery, row: Row) -> bool:
+    if not numbers(row, "ask_usd") or not values(row, "listing_url"):
+        return False
+    flags = values(row, "unchecked_bound")
+    unchecked: dict[str, None] = {}
+    if q.miles and "mileage" in flags:
+        lo, hi = q.miles
+        intervals = [mileage_interval(c) for c in claims(row, "miles")]
+        if (
+            not uncertain_odometer(row)
+            and intervals
+            and all(
+                interval is not None
+                and ((lo is not None and interval[1] < lo) or (hi is not None and interval[0] > hi))
+                for interval in intervals
+            )
+        ):
+            return False
+        unchecked["miles"] = None
+    if q.radius_mi and norm(f"{q.radius_mi} mi from {q.zip}") in flags:
+        radius = q.radius_mi
+        physical = tuple(
+            c
+            for c in claims(row, "distance_mi")
+            if not any(form in norm(c.qualifier) for form in ("delivery", "shipping", "ship to"))
+        )
+        if values(row, "origin_zip") == {q.zip} and (
+            claims(row, "beyond_requested_radius")
+            or (physical and all(Decimal(c.value) > radius for c in physical))
+        ):
+            return False
+        unchecked["radius_mi"] = None
+    return _filter_row(q.model_copy(update=unchecked), row)
+
+
 def filters(case: Case, report: Report, *, synthetic: bool) -> bool:
     q = case.query()
     if q.kind not in {"listings", "value"} or q.effective_topic not in {None, "median"}:
         return True
     rows = tuple(r for r in report.rows if r.kind in {"lot", "listing"})
-    if not all(_filter_row(q, r) for r in rows):
+    retail = (
+        q.kind == "listings"
+        and q.effective_market in {"new", "used"}
+        and q.effective_state == "active"
+    )
+    check = _retail_filter_row if retail else _filter_row
+    if not all(check(q, r) for r in rows):
         return False
     if synthetic and case.id == "C01":
-        return len(rows) == 1 and values(rows[0], "location") == {"auburn, wa"}
+        checked = tuple(r for r in rows if not claims(r, "unchecked_bound"))
+        return (
+            len(rows) == 7
+            and len(checked) == 1
+            and rows[0] == checked[0]
+            and values(checked[0], "location") == {"auburn, wa"}
+            and dict(report.excluded).get("50 mi from 98101 outside bound") == 1
+            and dict(report.excluded).get("mileage outside bound") == 1
+        )
     if synthetic and case.id == "C03":
-        return rows == () and dict(report.excluded).get("geographic scope", 0) == 2
+        return len(rows) == 2 and all(
+            {ref.source for ref in row.refs} == {"carmax"}
+            and values(row, "unchecked_bound") == {"25 mi from 98101"}
+            for row in rows
+        )
     return True
 
 

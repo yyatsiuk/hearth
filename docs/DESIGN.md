@@ -3218,15 +3218,19 @@ rendered reader creates them. The raw document and health schemas stay unchanged
 Use `hearth cars KIND` with the same selectors as MCP. Repeat `--url` for up to five
 public pages. For MCP, pass inclusive bounds as pairs with at least one populated end.
 The CLI accepts `--years 2019:2022`, `--years 2019`, `--price-usd :25000`
-and `--miles 25000:100000`. Keep ZIP codes as five-character strings. A radius requires
-evidence of a physical location relative to the requested ZIP.
+and `--miles 25000:100000`. Keep ZIP codes as five-character strings. Checking a radius
+requires evidence of a physical location relative to the requested ZIP.
 
 Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
 eight reads across providers, allows two hosts at once and caps each host at two spaced
 reads. It follows public, bound records or details one hop. A refusal ends that publisher's
-queue. The default five-row text summarizes the complete eligible set under a 6,000-character
-budget. CLI `--json` returns all eligible normalized rows and coverage. Medians use the full
-eligible sample. Fair-price verdicts require cited, comparable observations with distinct VINs.
+queue. Active retail searches use priced, linked offers with a year, make and model. The public
+snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
+Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie
+together the price links for the same car on different platforms. Listings default to ten rows and
+other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
+normalized rows and coverage. Medians use the full eligible sample. Fair-price verdicts require
+cited, comparable observations with distinct VINs.
 
 ### CLI
 

@@ -19,9 +19,10 @@ Repeat `--only` to select multiple cases. Use `--json` for field-level and named
 Synthetic replay feeds authored Markdown, JSON, XML, and a small generated ZIP into the installed
 providers. The fixture prices recreate the specified dated observations. The text, neighboring
 vehicles, and the rest of the complaint distribution are synthetic. The numbers have no live
-market meaning. The eligibility test for C01 expects one precise Auburn offer. C03 independently
-expects both CarMax cards to be excluded for geography, including the Seattle card whose distance
-uses a different ZIP. AutoNation's unrelated model cannot establish local Camry stock.
+market meaning. C01 expects one fully checked Auburn offer first, six offers with unchecked
+bounds, and counted exclusions for known mileage and radius contradictions. C03 expects two
+CarMax offers with unchecked geography, including the Seattle card whose distance uses a
+different ZIP. AutoNation's unrelated model contributes no Camry offer.
 
 An authorized capture directory contains `<probe-id>.json` files in the full
 `hearth.models.Document` format. The original URL, landed URL and UTC read time must match the
