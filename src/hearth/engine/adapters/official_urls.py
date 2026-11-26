@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
-from hearth.engine.adapters import ownership, patents, research_urls
+from hearth.engine.adapters import finance_urls, ownership, patents, research_urls
 from hearth.engine.adapters.official_queries import Record, company_query, studies
 
 __all__ = ["Record", "target", "vehicle_record"]
@@ -232,6 +232,8 @@ def _medical(host: str, path: str, q: dict[str, str], url: str) -> Record | None
 
 
 def _sec(host: str, path: str, q: dict[str, str], url: str) -> Record | None:  # noqa: PLR0911
+    if host == "www.sec.gov" and (insiders := finance_urls.own_disp(path, q)):
+        return insiders
     if (
         host == "www.sec.gov"
         and not q
@@ -371,6 +373,8 @@ _MATCHERS = {
     "api.bls.gov": _bls,
     "home.treasury.gov": _treasury,
     "www.federalregister.gov": _register,
+    "www.nasdaq.com": finance_urls.nasdaq,
+    "nasdaq.com": finance_urls.nasdaq,
 }
 
 
