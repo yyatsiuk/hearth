@@ -2,7 +2,7 @@
 
 import json
 
-from tests.unit.cars.marketplaces.fixtures import STAMP, values
+from tests.unit.cars.marketplaces.fixtures import AUTO, STAMP, parse, values
 
 from hearth.cars.contracts import CarQuery, ReadTarget
 from hearth.cars.marketplaces.autotrader_state import state_cards
@@ -242,3 +242,23 @@ def test_a_model_spelled_without_its_hyphen_takes_the_asked_spelling() -> None:
     assert (found.make, found.model, found.trim) == ("Ford", "F-150", "XLT")
     other = identity("2021 Ford Ranger XLT", F150)
     assert other is not None and other.model == "Ranger"
+
+
+def test_a_detail_history_list_keeps_its_owner_and_recall_badges() -> None:
+    # Autotrader's detail lists "Safety Recall" beside "Single Owner" (2026-11-26).
+    vin = "VINREMOVED0000000"
+    markdown = f"""
+# Used 2021 Ford F150 XLT
+$15,600
+130,863 mi
+## More from the seller
+Stock#: PL1|VIN: {vin}
+A clean truck.
+## Vehicle History Report
+- Single Owner
+- Safety Recall
+"""
+    q = CarQuery(kind="history", urls=(AUTO,))
+    (row,) = parse("autotrader", AUTO, markdown, q=q).rows
+    assert values(row, "recall_label") == ["Safety Recall"]
+    assert values(row, "owners") == [1]

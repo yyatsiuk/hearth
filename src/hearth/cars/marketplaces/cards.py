@@ -50,6 +50,8 @@ _SUBSECTIONS = {
     "vehicle details": "listing",
     "vehicle specifications": "listing",
     "vehicle history": "listing",
+    # Autotrader's detail lists its history badges ("Single Owner", "Safety Recall") here.
+    "vehicle history report": "listing",
     "pricing": "listing",
     "features and specs": "listing",
     "dealer information": "listing",

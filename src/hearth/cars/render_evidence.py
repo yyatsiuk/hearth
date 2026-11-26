@@ -20,6 +20,7 @@ _LABELS = {
     "miles": "Mileage",
     "title_label": "Title",
     "accident_label": "Accidents",
+    "recall_label": "Recall badge",
     "service_records_label": "Service records",
     "deal_label": "Deal rating",
     "fee_basis": "Fees",
@@ -50,6 +51,7 @@ _HISTORY = (
     "primary_damage",
     "owners",
     "accident_label",
+    "recall_label",
     "service_records_label",
 )
 _PREFERENCE = (*_PRICE_FIELDS, "miles", "odometer_qualifier", *_HISTORY)

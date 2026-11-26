@@ -108,6 +108,7 @@ def _flags(history: Report | None, price: Report | None) -> tuple[str, ...]:
             ("title_label", "Title wording"),
             ("accident_label", "Accident wording"),
             ("reported_open_recalls", "Listing-reported open recalls"),
+            ("recall_label", "Listing recall badge"),
         ):
             for claim in _claims(report, field, subject=report is price):
                 flags.setdefault(str(claim.value).casefold(), _line(label, claim))

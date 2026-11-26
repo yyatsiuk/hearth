@@ -3203,7 +3203,9 @@ mileage and a fitted sample are available. Model checks use the resolved year, m
 model. The VIN record search, listing badges,
 chronology and price-aware warning signs use the general search and original public reader.
 The exact-car recall result links to the official VIN lookup when the public reader cannot verify
-repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
+repair status. A listing that prints a recall badge (Autotrader's history list says
+"Safety Recall") keeps that wording with its source, as it does accident and owner badges;
+it is not read as a repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
 CLI `--json` returns the structured
 parts and per-part failures.
 

@@ -57,6 +57,8 @@ _LABELS = {
     ),
     "title_label": r"(?:clean|salvage|rebuilt|branded|clear|lemon|flood) title",
     "accident_label": r"(?:no|[0-9]{1,2}) accidents?(?: reported)?|accident free",
+    # Printed by Autotrader's history list (2026-11-26); the wording, not a repair status.
+    "recall_label": r"safety recalls?(?: reported)?",
     "fuel": r"(?:fuel(?: type)?\s*:\s*)?(?:gasoline|diesel|hybrid|electric|plug-in hybrid)",
     "drivetrain": r"(?:drive(?:train)?\s*:\s*)?(?:AWD|FWD|RWD|4WD|4x4|4x2)",
 }
