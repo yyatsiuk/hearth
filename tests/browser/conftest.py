@@ -208,6 +208,18 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"<title>Just a moment...</title><p>Checking your browser</p>")
             return
+        if path == "/vendor-check":
+            # A DataDome-shaped 403: the vendor's host in the markup, and an image that keeps
+            # the document loading as the vendor's frame does. Nothing leaves the machine.
+            self.send_response(403)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(
+                b"<title>shop.example</title><p>Please enable JS and disable any ad blocker</p>"
+                b'<div data-host="geo.captcha-delivery.com"></div>'
+                b'<img src="/slow-image?delay=6000" alt="">'
+            )
+            return
         if path.startswith("/gate/"):
             self._gate(path)
             return

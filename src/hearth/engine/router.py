@@ -60,6 +60,7 @@ from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
 from hearth.engine.recovery import routes as recovery
+from hearth.engine.refusal_exit import read_at_once
 from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
@@ -941,7 +942,7 @@ class Engine:
                 result = replace(result, document=settled)
             return result
 
-    async def _read_page(  # noqa: PLR0915 - ordered navigation, capture and result checks
+    async def _read_page(  # noqa: PLR0912, PLR0915 - ordered navigation, capture, checks
         self,
         page: Page,
         reader: BrowserFetch,
@@ -983,6 +984,9 @@ class Engine:
                 reader.observe(document)
                 return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
             raise ValueError("HTML attachment cannot be rendered without a page navigation")
+        if (refusal := await read_at_once(page, reader, url, response, options)) is not None:
+            # The response is itself the refusal: nothing to wait out (refusal_exit.py).
+            return ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
         for attempt in range(2):
             try:
                 settled = await settle(
