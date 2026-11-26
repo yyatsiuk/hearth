@@ -25,6 +25,27 @@ _READ_DEADLINE_S = 45.0
 _CALL_DEADLINE_S = 110.0
 # A product page is only worth starting while a slow one (Target took 20-78 s) can finish.
 _DETAIL_ROOM_S = 40.0
+_BOT_CHECK = re.compile(
+    r"robot or human|press (?:&|and) hold|confirm you are (?:a )?human|pardon our interruption|"
+    r"access to this page has been denied|are you a robot",
+    re.I,
+)
+_FAILURES = {
+    "timeout": "read timed out",
+    "error_page": "error page",
+    "network": "network error",
+    "dns": "host did not resolve",
+    "policy": "denied by policy",
+}
+
+
+def _failure(doc: Document) -> str:
+    if "host admission" in (doc.error or ""):
+        return "waited for host admission"
+    kind = doc.block.kind if doc.block else ""
+    return _FAILURES.get(kind, "read failed")
+
+
 _NO_RESULTS = re.compile(
     r"\b(?:we have found|found|showing) 0 (?:items|results|products)\b|\b0 results for\b|"
     r"\bno results for\b|\bdid not match any products\b",
@@ -62,8 +83,15 @@ def _outcome(
         check = f" with a {doc.block.kind} check" if doc.block and doc.http_status == 200 else code
         reason = doc.meta.get("remembered_refusal") or f"Public source refused this read{check}."
         return None, _coverage(target, wall, reason, doc.fetched_at).coverage[0]
+    if doc.ok and _BOT_CHECK.search(f"{doc.title or ''}\n{doc.markdown[:600]}"):
+        # A page that answers 200 with a bot check is a refusal, never content.
+        queue.stopped.update((target.source, host))
+        reason = "Public source refused this read with a bot check page."
+        return None, _coverage(target, "refused", reason, doc.fetched_at).coverage[0]
     if not doc.ok:
-        failed = _coverage(target, "error", f"Public read failed{code}.", doc.fetched_at)
+        failed = _coverage(
+            target, "error", f"Public read failed: {_failure(doc)}{code}.", doc.fetched_at
+        )
         if doc.status == "not_found":
             failed = _coverage(target, "not_found", f"Page unavailable{code}.", doc.fetched_at)
         return None, failed.coverage[0]

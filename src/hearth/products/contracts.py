@@ -119,3 +119,6 @@ class ProductReport(Frozen):
     sources: tuple[SourceLine, ...]
     coverage: tuple[Coverage, ...]
     notes: tuple[str, ...] = ()
+    # Search pages asked for, and each store whose page gave nothing readable, with why.
+    stores_asked: int = 0
+    not_read: tuple[tuple[str, str], ...] = ()

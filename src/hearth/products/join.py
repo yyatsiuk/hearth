@@ -271,6 +271,27 @@ def _products(offers: list[Offer], pinned: frozenset[str]) -> int:
     return len(keys)
 
 
+def _why(c: Coverage) -> str:
+    """Why a store's search page gave nothing, in a few words."""
+    reason = c.reason.rstrip(".")
+    if reason.startswith("Refused ") and reason.endswith("not asked again"):
+        return "not asked: refused " + reason.removeprefix("Refused ").split(",")[0]
+    if reason == "Publisher already refused a read":
+        return "not asked: refused earlier in this call"
+    if c.status in {"refused", "paywall"}:
+        detail = reason.removeprefix("Public source refused this read").strip(" ()")
+        return f"refused ({detail.removeprefix('with a ')})" if detail else "refused"
+    if c.status == "skipped":
+        return "not asked: read budget reached"
+    return reason.removeprefix("Public read failed: ").casefold() or "read failed"
+
+
+def _not_read(coverage: tuple[Coverage, ...]) -> tuple[int, tuple[tuple[str, str], ...]]:
+    searches = [c for c in coverage if not c.reason.startswith("Product page")]
+    missing = tuple((c.source, _why(c)) for c in searches if c.status not in {"ok", "empty"})
+    return len(searches), missing
+
+
 def assemble(
     q: ProductQuery,
     rows: tuple[Listing, ...],
@@ -314,4 +335,6 @@ def assemble(
         sources=tuple(SourceLine(source=s, read=n, matched=matched[s]) for s, n in sources.items()),
         coverage=coverage,
         notes=notes,
+        stores_asked=_not_read(coverage)[0],
+        not_read=_not_read(coverage)[1],
     )
