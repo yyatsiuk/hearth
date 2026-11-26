@@ -481,7 +481,8 @@ def _passage_lines(
             if excerpt.outline
             else " Showing the page start."
         )
-        lines.append("Nothing matched the query." + (what if excerpt.text else ""))
+        absent = f": {excerpt.absent}" if excerpt.absent else "."
+        lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
             lines.append(
                 "Next step: ask again with words this page uses, read one heading's section"
@@ -489,6 +490,8 @@ def _passage_lines(
             )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
+    if excerpt.matched and excerpt.absent:
+        lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
     opening, closing = _delimiters("page content")
     lines.extend(("", opening, body, closing))
     if chosen.earlier:

@@ -1,7 +1,6 @@
 """Pure lexical selection of question-relevant Markdown in source order."""
 
 import re
-from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -9,9 +8,18 @@ from itertools import chain
 
 from hearth.paging import page_end
 from hearth.passage_addresses import nearby_addresses
-from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
+from hearth.passage_blocks import Block, assemble, blocks, is_list_item
+from hearth.passage_budget import Budget as _Budget
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
+from hearth.passage_literal import (
+    Asked,
+    absent_line,
+    absent_terms,
+    asked_terms,
+    literal_blocks,
+    terms_pattern,
+)
 from hearth.passage_page_map import MAP_CHARS, asks_for_images, page_map, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_preformatted import prepare_preformatted
@@ -41,6 +49,7 @@ class Excerpt:
     omitted_rows: int = 0
     omitted_items: int = 0
     outline: bool = False  # nothing matched: the text maps the page's headings
+    absent: str = ""  # what the text read does not contain, of the words a question names
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,53 +57,6 @@ class Selection:
     excerpt: Excerpt
     visible: tuple[Block, ...]
     earlier: tuple[str, ...] = ()
-
-
-class _Budget:
-    """Insert disjoint source ranges. Only the separators on either side change."""
-
-    def __init__(self, page: tuple[Block, ...], limit: int) -> None:
-        self.page = page
-        self.limit = limit
-        self.remaining = limit
-        self.chosen: list[int] = []
-
-    def add(self, *indices: int) -> bool:
-        # Appending cannot reclaim an internal gap. This also makes a page of tiny
-        # matching blocks cheap once its uninterrupted prefix has filled the budget.
-        if self.chosen and indices[0] > self.chosen[-1]:
-            first = self.page[indices[0]]
-            cost = len(first.text)
-            if first.path and first.path[-1] not in self.page[self.chosen[-1]].path:
-                cost += len(first.path[-1].line) + 2
-            if cost > self.remaining:
-                return False
-            pos = len(self.chosen)
-        else:
-            pos = bisect_left(self.chosen, indices[0])
-        if pos < len(self.chosen) and indices[-1] >= self.chosen[pos]:
-            # A ranked unit can surround an already reserved product price.
-            merged = sorted(set(self.chosen).union(indices))
-            size = len(assemble(tuple(self.page[i] for i in merged))[0])
-            if size > self.limit:
-                return False
-            self.chosen = merged
-            self.remaining = self.limit - size
-            return True
-        left = self.page[self.chosen[pos - 1]] if pos else None
-        right = self.page[self.chosen[pos]] if pos < len(self.chosen) else None
-        change = -len(prefix(left, right)) if right else 0
-        for i in indices:
-            block = self.page[i]
-            change += len(prefix(left, block)) + len(block.text)
-            left = block
-        if right:
-            change += len(prefix(left, right))
-        if change > self.remaining:
-            return False
-        self.remaining -= change
-        self.chosen[pos:pos] = indices
-        return True
 
 
 _LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
@@ -407,16 +369,34 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
-    chosen = (
-        _with_product_facts(markdown, query, max_chars, names, seen)
-        or _with_place_facts(markdown, query, max_chars, names, seen)
-        or _selection(markdown, query, max_chars, names=names, seen=seen)
-    )
+    asked = asked_terms(query)
+    absent = absent_terms(markdown, asked)
+    if asked.whole and absent and set(absent) == set(asked.terms):
+        # Nothing of a short question is on the page: say so, with a map, never the page.
+        chosen = _unmatched(
+            markdown,
+            blocks(markdown, max_chars),
+            len(markdown.split()),
+            max_chars,
+            seen,
+            whole=False,
+        )
+    else:
+        chosen = (
+            _with_product_facts(markdown, query, max_chars, names, seen)
+            or _with_place_facts(markdown, query, max_chars, names, seen)
+            or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
+        )
+    if absent:
+        note = absent_line(absent, asked, query, len(markdown.split()))
+        chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
     if asks_for_images(query):
         return chosen
     # Photo captions and image links answer nothing a focused read asks for.
     excerpt = chosen.excerpt
-    text, removed = without_image_lines(excerpt.text)
+    text, removed = without_image_lines(
+        excerpt.text, terms_pattern(asked.terms) if asked.whole else None
+    )
     if not removed:
         return chosen
     excerpt = replace(excerpt, text=text, shown_words=max(0, excerpt.shown_words - removed))
@@ -478,9 +458,19 @@ def _led(
 
 
 def _unmatched(
-    markdown: str, original: tuple[Block, ...], total: int, max_chars: int, seen: History | None
+    markdown: str,
+    original: tuple[Block, ...],
+    total: int,
+    max_chars: int,
+    seen: History | None,
+    *,
+    whole: bool = True,
 ) -> Selection:
     """A short map of the page, or its start when it has fewer than two headings."""
+    if whole and len(markdown) <= max_chars:
+        return _unseen_selection(
+            Excerpt(markdown, False, total, total, ()), original, {}, max_chars
+        )
     limit = min(MAP_CHARS, max_chars)
     if outline := page_map(original, limit):
         return Selection(Excerpt(outline, False, len(outline.split()), total, (), outline=True), ())
@@ -491,6 +481,23 @@ def _unmatched(
     return _unseen_selection(received, page, copies, limit)
 
 
+def _literal(page: tuple[Block, ...], asked: Asked, total: int, max_chars: int) -> Selection | None:
+    """Every block holding a word a short question names, then their neighbours."""
+    found = literal_blocks(page, asked.terms)
+    if not found:
+        return None
+    budget = _Budget(page, max_chars)
+    for i in found:
+        budget.add(i)
+    for i in found:
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(page) and page[j].path == page[i].path and j not in budget.chosen:
+                budget.add(j)
+    visible = tuple(page[i] for i in budget.chosen)
+    text, shown = assemble(visible)
+    return Selection(Excerpt(text, True, shown, total, ()), visible)
+
+
 def _selection(
     markdown: str,
     query: str,
@@ -498,6 +505,7 @@ def _selection(
     *,
     names: dict[int, str] | None,
     seen: History | None,
+    asked: Asked | None = None,
 ) -> Selection:
     original = product_price_history(blocks(markdown, max_chars), query)
     total = len(markdown.split())
@@ -511,18 +519,22 @@ def _selection(
     page, copies = previously_shown(page, seen)
     pinned = tuple((i,) for i in product_prices(page, query)) + hours_lists(page, query, max_chars)
     query = _phrase_plurals(query, markdown)
-    ranked, evidence = rank(page, query, max_chars, copies, required=required)
+    ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
     if required is not None and not ranked:
         # Every line holding the reference was already shown in this conversation.
         required = None
-        ranked, evidence = rank(page, query, max_chars, copies)
+        ranked, evidence = rank(page, query, max_chars, copies, phrases=True)
     matched = bool(ranked or pinned)
+    asked = asked or asked_terms(query)
+    # The word is there, only where ranking does not look (a caption, a heading).
+    if not matched and asked.whole and (literal := _literal(original, asked, total, max_chars)):
+        return literal
     if len(markdown) <= max_chars:
         return _unseen_selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )
     if not matched:
-        return _unmatched(markdown, original, total, max_chars, seen)
+        return _unmatched(markdown, original, total, max_chars, seen, whole=False)
     chosen, omitted, neighbors_seen = _choose(
         page,
         ranked,

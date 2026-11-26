@@ -47,6 +47,7 @@ _TABLE_POINTER = re.compile(
 
 
 _MONEY = re.compile(r"[$€£¥]\s?(\d+)")
+_QUOTED_PHRASE = re.compile(r'"[^"]{3,}"')
 _CURRENCY = re.compile(r"[$€£¥]\s?$")
 _REFERENCE = re.compile(
     r"\b(?:figure|fig\.|table|section|chapter|exhibit|appendix|panel)\s+[a-z]?\d+(?:\.\d+)*[a-z]?\b"
@@ -89,9 +90,14 @@ class Hit:
 _EMPTY = Hit(frozenset(), 0.0, ())
 
 
-def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[str], Hit]:
+def _matcher(
+    query: str, required: re.Pattern[str] | None = None, printed: Sequence[str] = ()
+) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
-    pattern = _pattern(query)
+    words = query
+    for phrase in printed:
+        words = words.replace(phrase, " ")
+    pattern = _pattern(words)
     # "Figure 9" names one figure; its number alone is too short a word to be matched.
     named = (m[0] for m in _REFERENCE.finditer(_plain(query)))
     phrases = {
@@ -100,7 +106,7 @@ def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[s
         if p.strip()
     }
 
-    query_pairs = set(pairwise(pattern.findall(_plain(query))))
+    query_pairs = set(pairwise(pattern.findall(_plain(words))))
     # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
     # not write as money does not match money (irs.gov Publication 15-T, 2026-11-26).
     money = {m[1] for m in _MONEY.finditer(_plain(query))}
@@ -417,8 +423,33 @@ def rank(
     copies: dict[int, str],
     *,
     required: re.Pattern[str] | None = None,
+    phrases: bool = False,
 ) -> tuple[list[Candidate], Evidence]:
-    return _rank(page, _evidence(page, _matcher(query, required)), limit, copies)
+    # Only the passages a reply shows use phrase-only matching. A focused answer is
+    # compared with competing passages by their words, as before.
+    match = _matcher(query, required, _printed_phrases(page, query) if phrases else ())
+    return _rank(page, _evidence(page, match), limit, copies)
+
+
+def _printed_phrases(page: tuple[Block, ...], query: str) -> tuple[str, ...]:
+    """The quoted phrases of the query that the page prints as phrases.
+
+    Such a phrase is matched only as a phrase: "artificial intelligence" matched FISA
+    bills on "intelligence" alone (api.congress.gov, 2026-11-26). A phrase the page never
+    prints keeps its words: on the public pairs, requiring every quoted phrase lost 2.8
+    points of quotes held on pages longer than the budget.
+    """
+    if '"' not in query:
+        return ()
+    text = _plain(" ".join(block.text for block in page))
+    found = []
+    for match in _QUOTED_PHRASE.finditer(query):
+        words = _plain(match[0].strip('"')).split()
+        if len(words) > 1 and re.search(
+            r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)", text
+        ):
+            found.append(match[0])
+    return tuple(found)
 
 
 def rank_collection(
