@@ -47,8 +47,9 @@ async def test_a_product_page_settles_the_colour_and_a_refusal_is_reported(
     assert ("walmart", "refused") in statuses
     assert ("target", "ok") in statuses
     text = render(report)
-    assert "1. $349.99 at Target · sale, reg $458.99 · condition not stated" in text
-    assert "seller not stated" in text and f"<{ITEM}>" in text
+    assert f"1. $349.99 at Target · sale, reg $458.99 · <{ITEM}>" in text
+    assert "Not stated on most rows: condition, stock, shipping, seller." in text
+    assert report.offers[0].not_stated == ("condition", "stock", "shipping", "sold_by")
     assert "Refused · Walmart (Public source refused this read with a perimeterx check.)" in text
     assert "Product pages read · Target 1" in text
 

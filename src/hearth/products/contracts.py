@@ -66,6 +66,10 @@ class Offer(Frozen):
     variant: Variant = ()
     flags: tuple[str, ...] = ()
     also_via: tuple[str, ...] = ()
+    # An aggregator's different price for this store row ("Bing Shopping lists $295.99").
+    note: str | None = None
+    # Record fields the page did not state: condition, stock, shipping, sold_by.
+    not_stated: tuple[str, ...] = ()
 
 
 class VariantLine(Frozen):
@@ -73,13 +77,23 @@ class VariantLine(Frozen):
     offers: int
     lowest: Decimal
     store: str
+    # False when the variant's lowest price was seen only through an aggregator.
+    confirmed: bool = True
 
 
 class Summary(Frozen):
+    """Lowest and median come only from store pages read in this call."""
+
     stores: int
-    lowest: Decimal
-    lowest_store: str
+    store_pages: int
+    lowest: Decimal | None
+    lowest_store: str | None
     median: Decimal | None
+    median_of: int
+    # A lower price seen only through an aggregator, never the summary's lowest.
+    unconfirmed: Decimal | None = None
+    unconfirmed_store: str | None = None
+    unconfirmed_via: str | None = None
     list_price: Decimal | None = None
     list_price_store: str | None = None
 

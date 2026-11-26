@@ -29,12 +29,23 @@ def _header(r: ProductReport) -> str:
     )
 
 
+def _unconfirmed(s: Summary) -> str:
+    where = f"through {s.unconfirmed_via} only, not confirmed on a store page"
+    price = f"{_usd(s.unconfirmed)} at {s.unconfirmed_store}" if s.unconfirmed else ""
+    return f"lower {where}: {price}" if s.lowest is not None else f"{where}: lowest {price}"
+
+
 def _summary(s: Summary, r: ProductReport) -> str:
-    parts = [f"{s.stores} stores", f"lowest {_usd(s.lowest)} at {s.lowest_store}"]
+    pages = f"{s.store_pages} with a store page" if s.store_pages else "none with a store page"
+    parts = [f"{s.stores} stores, {pages}"]
+    if s.lowest is not None:
+        parts.append(f"lowest {_usd(s.lowest)} at {s.lowest_store}")
     if s.median is not None:
-        parts.append(f"median {_usd(s.median)}")
-    elif r.variants:
+        parts.append(f"median {_usd(s.median)} of {s.median_of} store-page prices")
+    elif r.variants and s.lowest is not None:
         parts.append("prices by variant below")
+    if s.unconfirmed is not None:
+        parts.append(_unconfirmed(s))
     if s.list_price is not None:
         parts.append(f"list price {_usd(s.list_price)} ({s.list_price_store})")
     flagged = sum(1 for o in r.offers if o.flags)
@@ -43,47 +54,76 @@ def _summary(s: Summary, r: ProductReport) -> str:
     return "Summary · " + " · ".join(parts)
 
 
-def _sale(o: Offer) -> str:
+def _sale(o: Offer) -> str | None:
     row = o.listing
     if not row.sale:
-        return "no sale marked"
+        return None
     text = f"sale, {row.regular_label} {_usd(row.regular)}" if row.regular else "sale"
     return f"{text}, ends {row.sale_end}" if row.sale_end else text
 
 
-def _seller(o: Offer) -> str:
-    return {"store": "sold by the store", "marketplace seller": "marketplace seller"}.get(
-        o.listing.sold_by or "", "seller not stated"
-    )
+def _condition(o: Offer) -> str | None:
+    row = o.listing
+    if row.condition is None:
+        return None
+    text: str = row.condition
+    if row.condition_text and row.condition_text.casefold() != text:
+        text += f" ({row.condition_text})"
+    return text
 
 
 def _row(index: int, o: Offer, variants: bool) -> str:
+    """Only what the page states; the JSON names what it did not (`not_stated`)."""
     row = o.listing
     price = f"from {_usd(row.price)}" if row.price_range else _usd(row.price)
-    store = f"{row.store} via {row.via}" if row.via else row.store
-    if o.also_via:
-        store += f" (also on {', '.join(o.also_via)})"
-    condition: str = row.condition or "condition not stated"
-    if row.condition_text and row.condition_text.casefold() != condition:
-        condition += f" ({row.condition_text})"
+    store = row.store + (f" (also on {', '.join(o.also_via)})" if o.also_via else "")
+    seller = {"store": "sold by the store", "marketplace seller": "marketplace seller"}
     fields = [
         f"{price} at {store}",
         _sale(o),
-        condition,
-        row.stock or "stock not stated",
-        row.shipping or "shipping not stated",
-        _seller(o),
+        _condition(o),
+        row.stock,
+        row.shipping,
+        seller.get(row.sold_by or ""),
+        row.membership,
+        " · ".join(v for _, v in o.variant) if variants and o.variant else None,
+        *o.flags,
+        o.note,
     ]
-    if row.membership:
-        fields.append(row.membership)
-    if variants:
-        fields.append(" · ".join(v for _, v in o.variant) or "variant not stated")
-    fields.extend(o.flags)
-    return f"{index}. " + " · ".join(fields) + f" · <{row.url}>"
+    return f"{index}. " + " · ".join(f for f in fields if f) + f" · <{row.url}>"
+
+
+_FIELDS = {"condition": "condition", "stock": "stock", "shipping": "shipping", "sold_by": "seller"}
+
+
+def _legend(shown: tuple[Offer, ...]) -> str | None:
+    counts = Counter(field for o in shown for field in o.not_stated)
+    missing = [name for field, name in _FIELDS.items() if counts[field] * 2 > len(shown)]
+    return f"Not stated on most rows: {', '.join(missing)}." if missing else None
+
+
+def _rows(r: ProductReport) -> list[str]:
+    shown = r.offers[: r.query.limit]
+    variants = bool(r.variants)
+    lines: list[str] = []
+    for index, offer in enumerate(shown, 1):
+        via = offer.listing.via
+        if via and (index == 1 or shown[index - 2].listing.via is None):
+            vias = ", ".join(dict.fromkeys(o.listing.via for o in shown if o.listing.via))
+            lines.append(f"Through {vias} only, not confirmed on a store page:")
+        lines.append(_row(index, offer, variants))
+    if len(r.offers) > len(shown):
+        lines.append(f"{len(r.offers) - len(shown)} more offers in the JSON reply.")
+    if legend := _legend(shown):
+        lines.append(legend)
+    return lines
 
 
 def _variants(lines: tuple[VariantLine, ...]) -> str:
-    items = (f"{v.name}: {_usd(v.lowest)} at {v.store} ({v.offers})" for v in lines)
+    items = (
+        f"{v.name}: {_usd(v.lowest)} at {v.store}{'' if v.confirmed else ' only'} ({v.offers})"
+        for v in lines
+    )
     return "Variants · " + " · ".join(items)
 
 
@@ -118,9 +158,7 @@ def render(r: ProductReport) -> str:
         lines.append(f"No offer for {q.search_text} at the stores read.")
     else:
         lines.append(_summary(r.summary, r))
-        lines.extend(_row(i, o, bool(r.variants)) for i, o in enumerate(r.offers[: q.limit], 1))
-        if len(r.offers) > q.limit:
-            lines.append(f"{len(r.offers) - q.limit} more offers in the JSON reply.")
+        lines.extend(_rows(r))
         if r.variants:
             lines.append(_variants(r.variants))
     if r.left_out:

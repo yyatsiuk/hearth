@@ -117,3 +117,41 @@ def test_aggregator_row_takes_the_store_rows_condition() -> None:
     report = assemble(q, (own, via), (), ())
     assert report.offers == ()
     assert dict(report.left_out) == {"refurbished, open box or used": 1}
+
+
+def test_lowest_is_a_store_page_price_and_an_aggregator_only_price_is_a_clause() -> None:
+    rows = (
+        _row("shopb", "Shop B", BLACK, "348.00"),
+        _row("shopc", "Shop C", BLACK, "350.00"),
+        _row("agg", "Walmart", BLACK, "295.99", via="Aggregator"),
+        _row("agg", "Shop D", BLACK, "359.99", via="Aggregator"),
+    )
+    report = assemble(SONY, rows, (), ())
+    summary = report.summary
+    assert summary is not None
+    assert (summary.lowest, summary.lowest_store) == (Decimal("348.00"), "Shop B")
+    assert (summary.median, summary.median_of) == (Decimal("349.00"), 2)
+    assert (summary.unconfirmed, summary.unconfirmed_store, summary.unconfirmed_via) == (
+        Decimal("295.99"),
+        "Walmart",
+        "Aggregator",
+    )
+    assert (summary.stores, summary.store_pages) == (4, 2)
+    assert [o.listing.via for o in report.offers] == [None, None, "Aggregator", "Aggregator"]
+
+
+def test_an_aggregator_price_the_store_page_contradicts_gives_way_with_a_note() -> None:
+    own = _row("walmart", "Walmart", BLACK, "348.00")
+    via = _row("agg", "Walmart", BLACK, "295.99", via="Aggregator")
+    report = assemble(SONY, (own, via), (), ())
+    assert [(o.listing.price, o.note) for o in report.offers] == [
+        (Decimal("348.00"), "Aggregator lists $295.99; Walmart's page says $348.00")
+    ]
+    assert report.summary is not None and report.summary.unconfirmed is None
+
+
+def test_only_aggregator_prices_leave_no_confirmed_lowest() -> None:
+    via = _row("agg", "Shop D", BLACK, "359.99", via="Aggregator")
+    report = assemble(SONY, (via,), (), ())
+    assert report.summary is not None
+    assert (report.summary.lowest, report.summary.unconfirmed) == (None, Decimal("359.99"))

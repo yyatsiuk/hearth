@@ -33,6 +33,7 @@ _LEFT_OUT = {
     "unconfirmed": "unconfirmed",
 }
 _USED = frozenset(("refurbished", "open box", "used"))
+_UNSTATED = {"region": "not marked international"}
 
 
 def _verdicts(q: ProductQuery, rows: Iterable[Listing]) -> list[Offer]:
@@ -142,20 +143,82 @@ def _where(offer: Offer) -> str:
     return f"{row.store} via {row.via}" if row.via else row.store
 
 
+def _usd(amount: Decimal) -> str:
+    return f"${amount:,.2f}"
+
+
+def _differs(offers: list[Offer]) -> list[Offer]:
+    """An aggregator price for a store whose own page, read in this call, shows the same
+    product and variant at another price gives way: the store row keeps a short note."""
+    kept = list(offers)
+    dropped: set[int] = set()
+    for index, offer in enumerate(offers):
+        row = offer.listing
+        if row.via is None:
+            continue
+        own = [
+            i
+            for i, o in enumerate(kept)
+            if o.listing.via is None and o.listing.store == row.store and _compatible(o, offer)
+        ]
+        if not own:
+            continue
+        target = min(own, key=lambda i: kept[i].listing.price)
+        page = kept[target].listing.price
+        note = f"{row.via} lists {_usd(row.price)}; {row.store}'s page says {_usd(page)}"
+        if kept[target].note is None:
+            kept[target] = kept[target].model_copy(update={"note": note})
+        dropped.add(index)
+    return [o for i, o in enumerate(kept) if i not in dropped]
+
+
+def _not_stated(offer: Offer) -> Offer:
+    row = offer.listing
+    fields = {
+        "condition": row.condition,
+        "stock": row.stock,
+        "shipping": row.shipping,
+        "sold_by": row.sold_by,
+    }
+    return offer.model_copy(update={"not_stated": tuple(k for k, v in fields.items() if v is None)})
+
+
 def _summary(offers: list[Offer], groups: int) -> Summary | None:
     trusted = [o for o in offers if not o.flags]
     if not trusted:
         return None
-    best = min(trusted, key=lambda o: o.listing.price)
-    middle = median(o.listing.price for o in trusted) if groups == 1 else None
-    listed = next((o for o in trusted if o.listing.list_price), None)
+    pages = [o for o in trusted if o.listing.via is None]
+    others = [o for o in trusted if o.listing.via is not None]
+    best = min(pages, key=lambda o: o.listing.price) if pages else None
+    cheaper = min(others, key=lambda o: o.listing.price) if others else None
+    if cheaper and best and cheaper.listing.price >= best.listing.price:
+        cheaper = None
+    middle = median(o.listing.price for o in pages) if pages and groups == 1 else None
+    listed = next((o for o in pages if o.listing.list_price), None)
     return Summary(
         stores=len({o.listing.store for o in trusted}),
-        lowest=best.listing.price,
-        lowest_store=_where(best),
+        store_pages=len({o.listing.store for o in pages}),
+        lowest=best.listing.price if best else None,
+        lowest_store=best.listing.store if best else None,
         median=middle.quantize(_CENT, ROUND_HALF_EVEN) if middle is not None else None,
+        median_of=len(pages) if middle is not None else 0,
+        unconfirmed=cheaper.listing.price if cheaper else None,
+        unconfirmed_store=cheaper.listing.store if cheaper else None,
+        unconfirmed_via=cheaper.listing.via if cheaper else None,
         list_price=listed.listing.list_price if listed else None,
         list_price_store=listed.listing.store if listed else None,
+    )
+
+
+def _variant_line(name: str, members: list[Offer]) -> VariantLine:
+    pages = [o for o in members if o.listing.via is None]
+    best = min(pages or members, key=lambda o: o.listing.price)
+    return VariantLine(
+        name=name,
+        offers=len(members),
+        lowest=best.listing.price,
+        store=_where(best),
+        confirmed=bool(pages),
     )
 
 
@@ -167,17 +230,9 @@ def _variant_lines(offers: list[Offer], pinned: frozenset[str]) -> tuple[Variant
     if len(groups) < 2:
         return ()
     dims = dict.fromkeys(k for key in groups for k, _ in key)
-    unstated = " · ".join(f"{d} not stated" for d in dims)
-    lines = []
-    for key, members in groups.items():
-        best = min(members, key=lambda o: o.listing.price)
-        name = _name(key) if key else unstated
-        lines.append(
-            VariantLine(
-                name=name, offers=len(members), lowest=best.listing.price, store=_where(best)
-            )
-        )
-    return tuple(sorted(lines, key=lambda line: line.lowest))
+    unstated = " · ".join(_UNSTATED.get(d, f"{d} not stated") for d in dims)
+    lines = [_variant_line(_name(key) if key else unstated, m) for key, m in groups.items()]
+    return tuple(sorted(lines, key=lambda line: (not line.confirmed, line.lowest)))
 
 
 def _products(offers: list[Offer], pinned: frozenset[str]) -> int:
@@ -210,9 +265,12 @@ def assemble(
         else:
             confirmed.append(offer)
     pinned = _single_colour(confirmed, pinned)
-    confirmed = _flag(confirmed, pinned)
-    # Offers with a check follow the trusted ones; each group is cheapest first.
-    confirmed.sort(key=lambda o: (bool(o.flags), o.listing.price, o.listing.store))
+    confirmed = [_not_stated(o) for o in _flag(_differs(confirmed), pinned)]
+    # Store-page rows first, then rows seen only through an aggregator; in each, offers with
+    # a check follow the trusted ones, cheapest first.
+    confirmed.sort(
+        key=lambda o: (o.listing.via is not None, bool(o.flags), o.listing.price, o.listing.store)
+    )
     variants = _variant_lines(confirmed, pinned)
     sources = Counter(r.source for r in rows)
     matched = Counter(o.listing.source for o in confirmed)
