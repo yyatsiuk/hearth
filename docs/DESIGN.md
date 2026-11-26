@@ -3430,7 +3430,9 @@ year (expected ask now at the assumed mileage, the drop to the next older year i
 and percent, and the cars of that year behind the fit), then the average drop per year. A
 year with fewer than five cars, or outside the observed years or mileage, says so in its
 row; the call still answers. Ownership cost uses that same projection for the depreciation row
-when it can, and labels cohort medians when it uses those instead. Without an odometer it
+when it can, and labels cohort medians when it uses those instead. The row names its sample
+(the model's cars of all trims and their model years), and the asking-price medians by age
+below it say whether they are the row's basis or shown for reference. Without an odometer it
 uses the same-year sample median for the model estimate. The US ownership-cost table shows
 its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
 recall and investigation records by model year and identify older generations separately.
