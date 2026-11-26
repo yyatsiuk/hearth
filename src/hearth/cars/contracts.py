@@ -26,6 +26,7 @@ from hearth.models import Document, Frozen
 from hearth.policy import _tracking
 
 Kind = Literal["listings", "value", "facts", "history", "compare"]
+ListingSort = Literal["price", "mileage", "year", "distance"]
 Market = Literal["new", "used", "enthusiast", "salvage"]
 SaleState = Literal["active", "sold"]
 Topic = Literal[
@@ -199,6 +200,7 @@ class CarQuery(Frozen):
     urls: Annotated[tuple[_PublicURL, ...], Field(min_length=1, max_length=5)] | None = None
     topic: Topic | None = None
     limit: Annotated[StrictInt, Field(ge=1, le=20)] = 5
+    sort: ListingSort | None = None
 
     @field_validator("years", "price_usd", "miles")
     @classmethod
@@ -239,6 +241,8 @@ class CarQuery(Frozen):
     def _validate_scope(self) -> Self:
         if self.radius_mi is not None and self.zip is None:
             raise ValueError("radius_mi requires zip")
+        if self.sort is not None and self.kind != "listings":
+            raise ValueError("sort is available for listings")
         if self.topic is not None and self.topic not in _TOPICS.get(self.kind, frozenset()):
             raise ValueError(f"change topic or kind: {self.topic} is unavailable for {self.kind}")
         self._validate_selector()
