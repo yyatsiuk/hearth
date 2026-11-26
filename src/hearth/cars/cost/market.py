@@ -1,23 +1,37 @@
-"""Adapt the existing used-listings result to asking-price cohorts."""
+"""Build depreciation cohorts from the joined active-listings service."""
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
+from decimal import Decimal
+from statistics import median
 from typing import cast
 
-from hearth.cars.analysis.evidence import identity, label, numeric, uncertain_odometer
+from hearth.cars.analysis.evidence import (
+    claims,
+    identity,
+    labels,
+    mileage_interval,
+    numeric,
+    sale_state,
+    uncertain_odometer,
+)
+from hearth.cars.analysis.selection import price
 from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Ref, Row
 from hearth.cars.cost.carmax import CARMAX
-from hearth.cars.cost.curve import Curve, Listing, depreciation_curve
-from hearth.cars.cost.models import Assumptions, CostLine, Vehicle
-from hearth.cars.cost.reader import InventoryTarget
+from hearth.cars.cost.curve import Curve, Listing, depreciation_curve, typical_mileage_sample
+from hearth.cars.cost.models import CostLine, Vehicle
 from hearth.cars.dealers.addresses import Source as RetailSource
 from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.marketplaces.addresses import address
-from hearth.cars.marketplaces.listings import UNCHECKED
 from hearth.cars.service import Read, research
+from hearth.cars.vin import normalize_vin
 from hearth.models import Document
 
-_MARKETPLACES = ("autotempest", "autotrader", "truecar")
+_MARKETPLACES = ("autotempest", "autotrader", "truecar", "autolist", "cargurus")
+_WIDE_ZIP = "75201"
+_WIDE_RADIUS = 3000
+_ZIP_RADIUS = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,11 +39,14 @@ class Market:
     curve: Curve | None = None
     sources: tuple[Ref, ...] = ()
     coverage: tuple[Coverage, ...] = ()
+    platforms: tuple[str, ...] = ()
+    scope: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class _InventoryOnly:
     provider: Provider
+    explicit: str | None
 
     @property
     def key(self) -> str:
@@ -39,7 +56,18 @@ class _InventoryOnly:
         return _inventory(self.provider, url)
 
     def targets(self, q: CarQuery) -> tuple[ReadTarget, ...]:
-        return self.provider.targets(q)
+        if self.explicit:
+            return (ReadTarget(source=self.key, url=self.explicit, role="inventory"),)
+        if not q.zip and self.key in {"autotrader", "truecar"}:
+            # These public forms require a city. The reference ZIP enables their widest request.
+            q = q.model_copy(update={"zip": _WIDE_ZIP, "radius_mi": _WIDE_RADIUS})
+        if self.key == "autotrader" and ((q.make or "").casefold(), (q.model or "").casefold()) == (
+            "ford",
+            "f-150",
+        ):
+            # Autotrader's public inventory slug is f150; displayed rows still match F-150.
+            q = q.model_copy(update={"model": "F150"})
+        return tuple(t for t in self.provider.targets(q) if self.matches(t.url))
 
     def parse(self, q: CarQuery, target: ReadTarget, doc: Document) -> Batch:
         return self.provider.parse(q, target, doc).model_copy(update={"followups": ()})
@@ -52,8 +80,8 @@ def _inventory(provider: Provider, url: str) -> bool:
     if key in {"carmax", "carvana", "lithia"}:
         selected = retail_address(cast(RetailSource, key), url)
         return selected is not None and selected.role == "inventory"
-    if provider.key in _MARKETPLACES:
-        result = address(provider.key, url)
+    if key in _MARKETPLACES:
+        result = address(key, url)
         return result is not None and result.listing_id is None
     return False
 
@@ -62,108 +90,135 @@ def inventory_url(url: str, families: tuple[Provider, ...]) -> bool:
     return any(_inventory(provider, url) for provider in families)
 
 
-def _name(value: str | None) -> str:
-    return re.sub(r"[^a-z0-9]", "", (value or "").casefold())
+@dataclass(frozen=True, slots=True)
+class _Observed:
+    year: int
+    miles: tuple[Decimal, Decimal]
+    prices: frozenset[Decimal]
+    platforms: frozenset[str]
+    refs: tuple[Ref, ...]
 
 
-def _listing(record: Row, vehicle: Vehicle) -> Listing | None:
-    if (
-        any(claim.field == UNCHECKED for claim in record.claims)
-        or _name(label(record, "make")) != _name(vehicle.make)
-        or _name(label(record, "model")) != _name(vehicle.model)
-        or uncertain_odometer(record)
-    ):
+def _observed(row: Row) -> _Observed | None:
+    if row.kind != "listing" or sale_state(row) not in {None, "active"}:
         return None
-    year = numeric(record, "year")
-    odometer = numeric(record, "miles", "mi")
-    ask = numeric(record, "ask_usd", "USD")
-    if (
-        year is None
-        or year < 1886
-        or int(year) != year
-        or odometer is None
-        or odometer < 0
-        or int(odometer) != odometer
-        or ask is None
-        or ask <= 0
-    ):
+    if claims(row, "unchecked_bound") or uncertain_odometer(row):
         return None
-    return Listing(model_year=int(year), mileage=int(odometer), asking_price=ask)
+    year = numeric(row, "year")
+    miles = [mileage_interval(c) for c in claims(row, "miles")]
+    known = [m for m in miles if m is not None]
+    if year is None or year < 1886 or year != int(year) or not known or len(known) != len(miles):
+        return None
+    low, high = max(m[0] for m in known), min(m[1] for m in known)
+    if low > high:
+        return None
+    asks = frozenset(
+        amount
+        for item in claims(row, "ask_usd")
+        if (amount := price(row.model_copy(update={"claims": (item,)}))) is not None
+    )
+    if not asks:
+        return None
+    direct = {ref.source for ref in row.refs if ref.source != "autotempest"}
+    platforms = {re.sub(r"[^a-z0-9]", "", name) for name in direct | labels(row, "origin_platform")}
+    return _Observed(
+        int(year), (low, high), asks, frozenset(platforms or {"autotempest"}), row.refs
+    )
 
 
-def _sample(rows: tuple[Row, ...], vehicle: Vehicle, year: int) -> tuple[Listing, ...]:
-    groups: dict[str, list[Listing]] = {}
-    for record in rows:
-        listing = _listing(record, vehicle)
-        url = label(record, "listing_url")
-        if listing and url and listing.model_year <= year:
-            key = identity(record) or url
-            groups.setdefault(key, []).append(listing)
-    # Repeated VINs with differing prices, model years or mileage have no single observation.
-    return tuple(values[0] for values in groups.values() if len(set(values)) == 1)
+def _urls(row: Row) -> frozenset[str]:
+    return frozenset(str(c.value).rstrip("/") for c in claims(row, "listing_url"))
+
+
+def _groups(rows: tuple[Row, ...]) -> list[list[_Observed]]:
+    url_vins: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        if vin := identity(row, checksum=False):
+            for url in _urls(row):
+                url_vins[url].add(vin)
+
+    grouped: dict[str, list[_Observed]] = defaultdict(list)
+    for row in rows:
+        urls = _urls(row)
+        if not urls or (observation := _observed(row)) is None:
+            continue
+        vins = {vin for url in urls for vin in url_vins[url]} | {
+            vin for value in labels(row, "vin") if (vin := normalize_vin(value))
+        }
+        if len(vins) > 1:
+            continue  # An inconsistent listing identity cannot represent a car.
+        key = next(iter(vins)) if vins else min(urls)
+        grouped[key].append(observation)
+    return list(grouped.values())
+
+
+def _listing(group: list[_Observed]) -> Listing | None:
+    years = {item.year for item in group}
+    low, high = max(item.miles[0] for item in group), min(item.miles[1] for item in group)
+    if len(years) != 1 or low > high:
+        return None
+    asks = {amount for item in group for amount in item.prices}
+    # Take one value per car. Distinct observed cash asks get equal weight within its VIN.
+    return Listing(model_year=years.pop(), mileage=int((low + high) / 2), asking_price=median(asks))
+
+
+def _sample(
+    rows: tuple[Row, ...],
+) -> tuple[tuple[Listing, ...], tuple[str, ...], tuple[Ref, ...]]:
+    pairs = [(listing, group) for group in _groups(rows) if (listing := _listing(group))]
+    relevant = set(typical_mileage_sample(listing for listing, _ in pairs))
+    groups = [group for listing, group in pairs if listing in relevant]
+    observations = [item for group in groups for item in group]
+    platforms = tuple(sorted({name for item in observations for name in item.platforms}))
+    refs = tuple(
+        dict.fromkeys(
+            ref.model_copy(update={"locator": "Used inventory search"})
+            for item in observations
+            for ref in item.refs
+        )
+    )
+    return tuple(listing for listing, _ in pairs if listing in relevant), platforms, refs
+
+
+def _inventory_sources(q: CarQuery, families: tuple[Provider, ...]) -> tuple[Provider, ...]:
+    return tuple(
+        _InventoryOnly(
+            CARMAX if provider.key == "carmax" else provider,
+            next((url for url in q.urls or () if _inventory(provider, url)), None),
+        )
+        for provider in families
+    )
 
 
 async def market_curve(
-    q: CarQuery,
-    vehicle: Vehicle,
-    read: Read,
-    *,
-    families: tuple[Provider, ...],
-    year: int,
-    assumptions: Assumptions,
+    q: CarQuery, vehicle: Vehicle, read: Read, *, families: tuple[Provider, ...], year: int
 ) -> Market:
     if vehicle.year > year:
         return Market()
-    first = max(1886, min(vehicle.year - assumptions.years, year - 10))
-    urls = tuple(url for url in q.urls or () if inventory_url(url, families))
-    listing_query = CarQuery(
+    first = max(1886, vehicle.year - 10)
+    radius = (q.radius_mi or _ZIP_RADIUS) if q.zip else None
+    query = CarQuery(
         kind="listings",
+        market="used",
         make=vehicle.make,
         model=vehicle.model,
-        years=(first, year),
+        years=(first, vehicle.year),
         zip=q.zip,
-        radius_mi=q.radius_mi,
-        urls=urls or None,
+        radius_mi=radius,
     )
-    by_key = {p.key: p for p in families}
-    preferred = ("autotrader", "autotempest") if q.zip else ("carmax", "autotempest")
-    candidates = (
-        tuple(p for p in families if _inventory(p, urls[0]))
-        if urls
-        else tuple(by_key[key] for key in preferred if key in by_key)
-    )
-    provider = next((p for p in candidates if urls or p.targets(listing_query)), None)
-    if provider is None:
-        return Market()
-
-    async def inventory(target: ReadTarget) -> Document:
-        return await read(
-            InventoryTarget(
-                query=listing_query,
-                source=target.source,
-                url=target.url,
-                role=target.role,
-            )
-        )
-
-    source = _InventoryOnly(CARMAX if provider.key == "carmax" else provider)
-    report = await research(listing_query, inventory, families=(source,))
-    sampled = _sample(report.rows, vehicle, year)
-    citations = tuple(
-        Ref(source=c.source, url=c.url, read_at=c.read_at, locator="Used inventory search")
-        for c in report.coverage
-        if c.read_at is not None and c.status in {"ok", "partial"}
-    )
-    coverage = tuple(
-        c.model_copy(update={"status": "empty", "reason": "No verified used asks with mileage."})
-        if not sampled and c.status in {"ok", "partial"}
-        else c
-        for c in report.coverage
+    report = await research(query, read, families=_inventory_sources(q, families))
+    sampled, platforms, citations = _sample(report.rows)
+    scope = (
+        f"{radius:,} mi from ZIP {q.zip}, checked distances"
+        if q.zip and radius is not None
+        else "U.S. publisher coverage (Dallas 3,000-mi request for ZIP-only sites)"
     )
     return Market(
-        curve=depreciation_curve(sampled, as_of_year=year) if sampled and citations else None,
+        curve=depreciation_curve(sampled, as_of_year=year) if sampled else None,
         sources=citations,
-        coverage=coverage,
+        coverage=report.coverage,
+        platforms=platforms,
+        scope=scope,
     )
 
 
@@ -181,5 +236,5 @@ def depreciation_cost(market: Market, vehicle: Vehicle, years: int) -> CostLine 
         period_usd=before.median_ask - after.median_ask,
         source=market.sources,
         basis=f"Age {start} minus age {end} median asks (n={before.count}, {after.count}). "
-        "Uses today's older cohort as a resale proxy. Model-wide, no mileage adjustment.",
+        "Estimate from today's asking prices, mixed trims.",
     )

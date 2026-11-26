@@ -1,10 +1,11 @@
 """Compact Markdown for an ownership estimate or a side-by-side comparison."""
 
+import re
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from hearth.cars.contracts import Ref
-from hearth.cars.cost.curve import MIN_COHORT
+from hearth.cars.cost.curve import MILEAGE_FLOOR, MILEAGE_SHARE, MIN_COHORT, SWEET_SPOT_PCT
 from hearth.cars.cost.models import Assumptions, CostKind, CostLine, CostReport, VehicleCost
 
 _PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -21,6 +22,10 @@ _SOURCES = {
     "carmax": "CarMax",
     "carvana": "Carvana",
     "lithia": "Lithia",
+    "cargurus": "CarGurus",
+    "autolist": "Autolist",
+    "carscom": "Cars.com",
+    "cars_com": "Cars.com",
 }
 _ORDER: tuple[CostKind, ...] = (
     "Fuel",
@@ -63,61 +68,82 @@ def _name(case: VehicleCost) -> str:
 
 
 def _line_source(line: CostLine) -> str:
-    return f"{_references(line.source)}. {_text(line.basis)}"
+    evidence = "Listings below" if line.name == "Depreciation" else _references(line.source)
+    return f"{evidence}. {_text(line.basis)}"
+
+
+_MARKET_READS = frozenset(
+    {"autotempest", "autotrader", "truecar", "carmax", "carvana", "lithia", "cargurus", "autolist"}
+)
 
 
 def _coverage(case: VehicleCost) -> str:
     issues = []
     for item in case.coverage:
-        if item.status == "ok" or (
-            item.status == "partial"
-            and item.source in _SOURCES
-            and any(ref.url == item.url for ref in case.listings_sources)
-        ):
+        if item.status == "ok":
             continue
         name = _SOURCES.get(item.source, item.source)
         when = f" {item.read_at.astimezone(_PACIFIC).date()}" if item.read_at else ""
-        label = _text(item.reason.rstrip("."))
-        issues.append(f"[{name}]({item.url}){when} {label}")
+        reason = _text(item.reason.rstrip("."))
+        if item.source in _MARKET_READS:
+            if item.status not in {"refused", "paywall"}:
+                continue  # The complete inventory receipts are available in the JSON report.
+            code = re.search(r"HTTP \d{3}", reason)
+            status = f"refused ({code[0]})" if code else "refused"
+            issues.append(f"{name}{when} {status}")
+        elif item.status == "not_found":
+            code = re.search(r"HTTP \d{3}", reason)
+            status = code[0] if code else "not found"
+            issues.append(f"{name}{when} {status}")
+        else:
+            issues.append(f"[{name}]({item.url}){when} {reason}")
     return " · ".join(dict.fromkeys(issues))
 
 
 def _curve(case: VehicleCost, assumptions: Assumptions) -> str:
     curve = case.curve
     if curve is None:
-        return ""
-    start = curve.as_of_year - case.vehicle.year if case.vehicle else 0
-    end = start + assumptions.years
-    candidates = sorted(
-        curve.points,
-        key=lambda p: (p.age not in {start, end}, p.median_ask is None, p.age),
-    )
-    snippets = []
-    for point in sorted(candidates[:4], key=lambda p: p.age):
-        ask = _money(point.median_ask) if point.median_ask is not None else "withheld"
-        drop = (
-            f", next-year drop {_money(point.drop_usd)} ({point.drop_pct:.1f}%)"
-            if point.drop_usd is not None and point.drop_pct is not None
+        return (
+            f"Listings · 0 cars from 0 platforms · {case.listings_scope}."
+            if case.listings_scope
             else ""
         )
-        snippets.append(f"age {point.age} {ask} (n={point.count}){drop}")
+    start = curve.as_of_year - case.vehicle.year if case.vehicle else 0
+    end = start + assumptions.years
+    points = {p.age: p for p in curve.points}
+    ages = [start, end]
+    snippets = []
+    for age in ages:
+        point = points.get(age)
+        ask = _money(point.median_ask) if point and point.median_ask is not None else "withheld"
+        drop = (
+            f", next-year drop {_money(point.drop_usd)} ({point.drop_pct:.1f}%)"
+            if age == start and point and point.drop_usd is not None and point.drop_pct is not None
+            else ""
+        )
+        snippets.append(f"age {age} {ask} (n={point.count if point else 0}){drop}")
     sweet = (
-        f"age {curve.sweet_spot_age} (two drops at most half the prior loss)"
+        f" Sweet spot age {curve.sweet_spot_age} (observed later losses below {SWEET_SPOT_PCT}%)."
         if curve.sweet_spot_age is not None
-        else "undetermined"
+        else ""
     )
-    more = f" · {len(candidates) - 4} more cohorts in JSON" if len(candidates) > 4 else ""
+    dates = ", ".join(
+        sorted({str(r.read_at.astimezone(_PACIFIC).date()) for r in case.listings_sources})
+    )
+    platforms = ", ".join(_SOURCES.get(key, key) for key in case.listings_platforms)
+    mileage_pct = MILEAGE_SHARE * 100
+    count = sum(point.count for point in curve.points)
     return (
-        f"Median asks ({curve.as_of_year} minus model year, min n={MIN_COHORT}) · "
-        f"{' · '.join(snippets)}{more}. Sweet spot {sweet}. Mixed configurations. "
-        f"{_references(case.listings_sources)}"
+        f"Listings · {count} cars/{len(case.listings_platforms)} platforms ({platforms}), {dates}. "
+        f"{case.listings_scope}. Within ±{mileage_pct:.0f}% of year-median miles "
+        f"(min ±{MILEAGE_FLOOR:,}). One median ask per VIN. "
+        f"Asks (min n={MIN_COHORT}) · {' · '.join(snippets)}.{sweet} "
+        "Full curve in JSON."
     )
 
 
 def _details(case: VehicleCost, assumptions: Assumptions, *, curve: bool) -> list[str]:
     omissions = f"Not included — {', '.join(case.omitted)}."
-    if "Depreciation" in case.omitted and case.curve:
-        omissions += f" Depreciation needs both age cohorts with n≥{MIN_COHORT}."
     result = [omissions]
     result.extend(_text(note) for note in case.notes)
     if issues := _coverage(case):

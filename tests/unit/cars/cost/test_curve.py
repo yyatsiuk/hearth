@@ -15,8 +15,8 @@ def test_adjacent_asking_price_drops_and_sustained_flattening() -> None:
         (
             *_listings(0, 30_000),
             *_listings(1, 20_000),
-            *_listings(2, 18_000),
-            *_listings(3, 17_000),
+            *_listings(2, 19_500),
+            *_listings(3, 19_000),
         ),
         as_of_year=2026,
     )
@@ -40,4 +40,18 @@ def test_sparse_or_missing_ages_never_create_an_annual_drop() -> None:
     assert curve.points[1].count == 4
     assert curve.points[1].median_ask is None
     assert [point.drop_usd for point in curve.points] == [None, None, -1000, None]
+    assert curve.sweet_spot_age is None
+
+
+def test_a_later_large_drop_withholds_the_sweet_spot() -> None:
+    curve = depreciation_curve(
+        (
+            *_listings(0, 30_000),
+            *_listings(1, 20_000),
+            *_listings(2, 19_500),
+            *_listings(3, 19_000),
+            *_listings(4, 15_000),
+        ),
+        as_of_year=2026,
+    )
     assert curve.sweet_spot_age is None

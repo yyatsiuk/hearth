@@ -154,7 +154,11 @@ async def test_wide_carmax_search_feeds_both_endpoints_and_ignores_unpriced_card
 
     vehicle = Vehicle(year=2024, make="Toyota", model="Camry")
     market = await market_curve(
-        q, vehicle, read, families=require_providers(), year=2026, assumptions=Assumptions()
+        q,
+        vehicle,
+        read,
+        families=tuple(p for p in require_providers() if p.key == "carmax"),
+        year=2026,
     )
     assert seen == {"https://www.carmax.com/cars/toyota/camry": 1}
     assert market.curve and [(p.age, p.count) for p in market.curve.points] == [(2, 5), (7, 5)]

@@ -58,7 +58,7 @@ async def _case(
 
     guide = CarQuery(kind="value", topic="ownership_cost", make=vehicle.make, model=vehicle.model)
     market, (benchmarks, guide_coverage) = await asyncio.gather(
-        market_curve(q, vehicle, read, families=families, year=year, assumptions=assumptions),
+        market_curve(q, vehicle, read, families=families, year=year),
         guide_costs(guide, read, families, assumptions, age=year - vehicle.year),
     )
     coverage.extend((*market.coverage, *guide_coverage))
@@ -90,6 +90,8 @@ async def _case(
         notes=tuple(notes),
         curve=market.curve,
         listings_sources=market.sources,
+        listings_platforms=market.platforms,
+        listings_scope=market.scope,
     )
 
 

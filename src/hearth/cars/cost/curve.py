@@ -11,6 +11,9 @@ from pydantic import Field, StrictInt
 from hearth.models import Frozen
 
 MIN_COHORT = 5
+SWEET_SPOT_PCT = Decimal(5)
+MILEAGE_FLOOR = 10_000
+MILEAGE_SHARE = Decimal("0.5")
 
 
 class Listing(Frozen):
@@ -33,20 +36,39 @@ class Curve(Frozen):
     sweet_spot_age: int | None
 
 
+def typical_mileage_sample(rows: Iterable[Listing]) -> tuple[Listing, ...]:
+    """Retain mileage near the model-year median, with a floor for low-mileage cohorts."""
+    cohorts: dict[int, list[Listing]] = defaultdict(list)
+    for row in rows:
+        cohorts[row.model_year].append(row)
+    selected: list[Listing] = []
+    for cohort in cohorts.values():
+        center = median(Decimal(row.mileage) for row in cohort)
+        width = max(Decimal(MILEAGE_FLOOR), center * MILEAGE_SHARE)
+        selected.extend(row for row in cohort if abs(row.mileage - center) <= width)
+    return tuple(selected)
+
+
 def _sweet_spot(points: dict[int, AgePoint]) -> int | None:
-    # Two sustained, nonnegative losses at most half the previous loss resist one noisy year.
+    # A gap or a single small change cannot establish sustained flattening.
     for age, point in points.items():
-        before, after = points.get(age - 1), points.get(age + 1)
+        before = points.get(age - 1)
+        after = points.get(age + 1)
         if before is None or after is None:
             continue
-        previous, current, following = before.drop_usd, point.drop_usd, after.drop_usd
+        previous, current, following = before.drop_pct, point.drop_pct, after.drop_pct
         if (
             previous is not None
-            and previous > 0
+            and previous >= SWEET_SPOT_PCT
             and current is not None
             and following is not None
-            and 0 <= current <= previous / 2
-            and 0 <= following <= previous / 2
+            and 0 <= current < SWEET_SPOT_PCT
+            and 0 <= following < SWEET_SPOT_PCT
+            and all(
+                0 <= later.drop_pct < SWEET_SPOT_PCT
+                for later in points.values()
+                if later.age > age + 1 and later.drop_pct is not None
+            )
         ):
             return age
     return None

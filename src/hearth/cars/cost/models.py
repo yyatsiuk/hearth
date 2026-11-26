@@ -45,6 +45,8 @@ class VehicleCost(Frozen):
     notes: tuple[str, ...] = ()
     curve: Curve | None = None
     listings_sources: tuple[Ref, ...] = ()
+    listings_platforms: tuple[str, ...] = ()
+    listings_scope: str = ""
 
     @property
     def total_usd(self) -> Decimal | None:
