@@ -280,16 +280,20 @@ class ProxyBridge:
         self._closed = True
         if self._server:
             self._server.close()
-            await self._server.wait_closed()
         if self._watcher:
             self._watcher.cancel()
             await asyncio.gather(self._watcher, return_exceptions=True)
+        # Connections end before the server is awaited: since Python 3.12 wait_closed()
+        # waits for every open connection, and a site can keep an idle keep-alive tunnel
+        # open for a minute. That held a finished recovery read for 28-36 s (2026-11-26).
         for writer in tuple(self._writers):
             writer.close()
         tasks = tuple(self._tasks)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self._server:
+            await self._server.wait_closed()
 
     async def __aenter__(self) -> ProxyBridge:
         return await self.start()
