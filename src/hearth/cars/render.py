@@ -4,6 +4,7 @@ from collections import Counter
 from hashlib import blake2s
 
 from hearth.cars.analysis.ask_summary import ask_summary
+from hearth.cars.analysis.evidence import claims, number
 from hearth.cars.analysis.presentation import render_market
 from hearth.cars.compare_gaps import render_compare
 from hearth.cars.contracts import CarQuery, Report
@@ -73,6 +74,18 @@ def _header(report: Report, q: CarQuery, shown: int) -> str:
     return header
 
 
+def _shortened(report: Report, q: CarQuery, shown: int, wanted: int) -> str:
+    """How many rows the size budget cut, and the one call that shows the next ones."""
+    cut = f": {wanted - shown:,} of {wanted:,} rows did not fit" if shown < wanted else ""
+    following = report.rows[shown] if shown < len(report.rows) else None
+    asks = [a for c in claims(following, "ask_usd") if (a := number(c, "USD"))] if following else []
+    # Price order (the default) pages by price; any other order has no band to continue from.
+    if shown and asks and q.sort in {None, "price"} and _compact_retail(report, q):
+        band = f"limit {shown}, min_price {int(min(asks))} (CLI --min-price)"
+        return f"Reply shortened{cut}. Next price band: {band}."
+    return f"Reply shortened{cut}. All {report.eligible:,} with CLI --json."
+
+
 def _reply(
     report: Report,
     q: CarQuery,
@@ -80,6 +93,7 @@ def _reply(
     coverage: list[str],
     *,
     clipped: bool,
+    wanted: int = 0,
 ) -> str:
     cites = _Citations()
     rows = report.rows[:shown]
@@ -120,7 +134,7 @@ def _reply(
             f"{len(attempts)} source reads · {refused} refused · No usable rows from these reads."
         )
     if clipped:
-        lines.append("Reply shortened. Narrow the filters or supply fewer URLs.")
+        lines.append(_shortened(report, q, shown, wanted))
     if content:
         body = "\n".join(content)
         # The boundary is deterministic for offline evaluation and cannot be closed by a field.
@@ -222,11 +236,11 @@ def _bounded(report: Report, q: CarQuery, *, max_chars: int) -> str:
     elif not coverage:
         coverage = ["Source total unknown"]
     for shown in range(wanted, -1, -1):
-        reply = _reply(report, q, shown, coverage, clipped=shown < wanted)
+        reply = _reply(report, q, shown, coverage, clipped=shown < wanted, wanted=wanted)
         if len(reply) <= max_chars:
             return reply
     for end in range(len(coverage) - 1, -1, -1):
-        reply = _reply(report, q, 0, coverage[:end], clipped=True)
+        reply = _reply(report, q, 0, coverage[:end], clipped=True, wanted=wanted)
         if len(reply) <= max_chars:
             return reply
     # For pathological budgets, return a complete header or nothing, never a partial claim.
