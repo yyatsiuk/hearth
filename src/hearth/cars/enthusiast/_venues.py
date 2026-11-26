@@ -277,7 +277,8 @@ def _extract(
         item_id = card or f"{path.strip('/')}/line-{section.start}"
         ref = Ref(source=source.key, url=target.url, read_at=doc.fetched_at, locator=locator)
         if row := _lot(Evidence(ref, section), f"{source.key}/{item_id}", venue, detail=False):
-            if isinstance(doc, CompletedAuctions):
+            # Cars & Bids titles print the body ("2003 BMW M3 Convertible"); keep it on the row.
+            if isinstance(doc, CompletedAuctions) or source.key == "cars_bids":
                 title = Claim(field="auction_title", value=section.title, refs=(ref,), unit=None)
                 row = row.model_copy(update={"claims": (*row.claims, title)})
             result.append(_title_trim(_q, row, section.title, ref))

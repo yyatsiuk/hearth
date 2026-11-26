@@ -60,3 +60,5 @@ def test_sold_reply_states_its_window_and_labels_an_after_auction_sale() -> None
     assert "sold 2026-11-16 to 2026-11-25" in text.splitlines()[0]
     assert "Sold after the auction ended for $22,000" in text
     assert "Sold for $31,500" in text
+    # The row keeps the body word its card title prints, not one taken from the address.
+    assert "[2004 BMW M3 Convertible SMG]" in text
