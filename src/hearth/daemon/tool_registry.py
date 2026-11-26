@@ -96,6 +96,10 @@ async def run(name: str, body: ReplyCall) -> ToolResult:
             from hearth.daemon.offer_products import product_offers  # noqa: PLC0415
 
             return await product_offers(body)
+        if family == "jobs":
+            from hearth.daemon.offer_jobs import job_offers  # noqa: PLC0415
+
+            return await job_offers(body)
         if family == "cars" and body.arguments.get("kind") in CAR_TOPICS:
             from hearth.daemon.offer_cars import car_offers  # noqa: PLC0415
 

@@ -33,11 +33,13 @@ CAR_TOPICS: dict[str, tuple[str, ...]] = {
 }
 HOME_KINDS = ("home_rent", "home_sale", "home_check")
 PRODUCT_KINDS = ("product",)
+JOB_KINDS = ("job",)
 PUBLIC_KINDS = {
     "availability": ("flight", "calendar", "hotel", "rental", "car_rental", "train"),
     "cars": tuple(CAR_TOPICS),
     "homes": HOME_KINDS,
     "products": PRODUCT_KINDS,
+    "jobs": JOB_KINDS,
 }
 # Homes have no older tool of their own: the family exists only inside `offers`.
 _FAMILY = {
@@ -46,11 +48,12 @@ _FAMILY = {
     for kind in (*kinds, *PUBLIC_KINDS[family])
 } | dict.fromkeys(HOME_KINDS, "homes")
 _FAMILY |= dict.fromkeys(PRODUCT_KINDS, "products")  # Products, likewise.
+_FAMILY |= dict.fromkeys(JOB_KINDS, "jobs")  # And job postings.
 _MILLIMETRES_PER_MILE = 1_609_344
 DESCRIPTION = (
     "Find, compare or check live priced offers behind search forms for flights, hotels, "
     "vacation homes, airport rental cars, one way London-Paris trains, US cars for sale, "
-    "homes and one product's store prices. "
+    "homes, one product's store prices and job postings. "
     "Use search and scrape for ordinary research."
 )
 
@@ -136,22 +139,32 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         **{key: val for key, val in cars.items() if key not in {"zip", "price_usd", "topic"}},
         "kind": {
             "type": "string",
-            "enum": [*PUBLIC_KINDS["availability"], *CAR_TOPICS, *HOME_KINDS, *PRODUCT_KINDS],
+            "enum": [
+                *PUBLIC_KINDS["availability"],
+                *CAR_TOPICS,
+                *HOME_KINDS,
+                *PRODUCT_KINDS,
+                *JOB_KINDS,
+            ],
         },
         "destination": cars["zip"],
         "min_price": {"type": ["integer", "null"]},
         "beds": {"type": ["integer", "array", "null"]},
         "baths": {"type": ["number", "null"]},
         "features": {"type": ["array", "null"], "items": {"type": "string"}},
+        "query": {"type": ["string", "null"]},
+        "employer": {"type": ["string", "null"]},
         "sqft": {"type": ["integer", "null"]},
     }
     props = {key: _compact(value) for key, value in fields.items()}
     props["kind"]["description"] = (
         "Travel needs destination and start. car_sale finds cars; car_check checks one; "
-        "car_compare checks 2-5; car_model needs make and model; product needs model."
+        "car_compare checks 2-5; car_model needs make and model; product needs model; "
+        "job needs query."
     )
     props["destination"]["description"] = (
-        "City or airport; hotel: landmark, city also; car ZIP or City, ST; home: Area, City, ST."
+        "City or airport; hotel: landmark, city also; car ZIP or City, ST; home: Area, City, ST; "
+        "job: City, ST, state or remote."
     )
     props["end"]["description"] = "Calendar: at most 31 days from start."
     props["compare"]["description"] = "Hotel comparison needs property_name."
@@ -164,7 +177,7 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     )
     props["adults"]["description"] = "Flight/train: 1; car_rental: seats."
     props["sort"]["enum"].insert(1, "site")
-    props["sort"]["enum"][-1:-1] = ["newest", "price_per_sqft"]
+    props["sort"]["enum"][-1:-1] = ["newest", "price_per_sqft", "pay"]
     props["beds"]["description"] = "n or [low, high]; 0 studio."
     props["baths"]["description"] = "At least."
     props["features"]["description"] = "Words each listing must show."

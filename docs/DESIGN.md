@@ -2937,7 +2937,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, and US homes for rent, for sale and recently sold. The reply names its sources, observations and gaps. |
+| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, and job postings. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3332,6 +3332,7 @@ travel `compare` switch.
 | `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
 | `home_check` | One listing address in `urls`, or `destination`, `beds`, `baths`, `sqft` and the asked price in `max_price`; `topic` is `rent` (default) or `sale`. Where the asked rent or price stands among comparable listings. |
 | `product` | `model` as a person names it (required), `make`, `features` every offer must show, `market` `new` or `used`, USD `min_price` and `max_price`, `limit`. One product's current offers across six stores, joined by identity (Product offers below). |
+| `job` | `query` as a person types the title (required), `employer`, `destination` (`City, ST`, a state or `remote`), `radius_mi` with a city, yearly `min_price`, `start`, `features` every posting must show, `limit`, `sort` `newest` or `pay`. Postings across job sites and the employer's own board, joined (Job postings below). |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3372,14 +3373,15 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,646 characters** for the description and compact input
+The catalog definition is **3,794 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
 third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
 housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
 sort values and short notes on `destination`, `radius_mi` and `max_price`. The product kind
 added 59 (budget 120): its name, "product needs model" and a few words of description.
-`home_check` added 77 (budget 150): the kind name, `sqft`, and notes on `topic` and `urls`;
-the definition is now **3,646 characters**.
+`home_check` added 77 (budget 150): the kind name, `sqft`, and notes on `topic` and `urls`.
+The job kind added 148 (budget 170): its name, `query` and `employer`, the `pay` sort,
+"job needs query" and a note on `destination`. The definition is now **3,794 characters**.
 
 ### Travel availability
 
@@ -3687,6 +3689,99 @@ opened the same product and merchant offer on 2026-11-26; the card carries no me
 only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
 each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
 the note names that ZIP.
+
+### Job postings
+
+`src/hearth/jobs/` answers job searches: postings for a title across job sites and, with
+`employer`, that company's own board, joined across sites. It is a package with one entry
+function, `jobs.service.research(query, read) -> JobReport`, and a text and JSON renderer
+(`jobs.render`). It answers as the `offers` kind `job` (`daemon/offer_jobs.py`), and on the
+CLI as `hearth offers job "senior backend engineer" --destination "San Francisco, CA"
+--features AI`. Twelve real job tasks with the general tools on 2026-11-26 ended 5 answered in
+about 65 calls: list pages came back as text whose cards lost their links, a company board
+looked complete at 10 postings a department of 634, search results pointed at postings gone
+minutes later, and closed federal postings read as current. Career advice, pay statistics and
+company reviews stay ordinary research.
+
+The query (`jobs.contracts.JobQuery`) holds `query` (every word must be in a posting's title
+once "Back-End", "Sr." and "Information Technology" are folded to backend, senior and IT, so
+"senior backend engineer" finds "Sr. Software Engineer, Back-End" and not "Backend
+Engineer"), `employer`, `destination` (`City, ST`, a state, or `remote`), `radius_mi` with a
+city, `min_price` (yearly pay), `start` (posted on or after), `features` (words or phrases
+each posting must show in its title, its card's text, tags or grade; "AI" is not found in
+"OpenAI"), `limit` (default 10, at most 20) and `sort` (`newest`, the default, or `pay`).
+
+Sources, measured 2026-11-26 through the public reader with the paid fallback off:
+
+| Source | Asked | Address | Rows from |
+|---|---|---|---|
+| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs` | the board's JSON: every posting and `meta.total` in one read (634 of 634); no pay, since `?content=true` passed the reader's 5 MB cap on that board |
+| Ashby | with `employer`, no Greenhouse board | `api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | JSON with salary components; a large board passed the 5 MB cap, and the feed has no paging |
+| Lever | with `employer`, neither of the above | `api.lever.co/v0/postings/<name>?mode=json&limit=100`, then `&skip=100` | JSON, `salaryRange` or a range stated in the description; the whole feed of a large board passed 5 MB, a page of 100 was 1.9 MB |
+| USAJOBS announcements | a feature is a four-digit occupational series (2210) | `data.usajobs.gov/api/historicjoa?PositionSeries=…&StartPositionCloseDate=<today>` | JSON, no key: the full pay range, grade, open and close dates and the announcement's status; it held postings opened the day before |
+| USAJOBS | without `employer` | `www.usajobs.gov/search/results/?k=…&l=…` | card Markdown: agency, place, open and close dates, "Starting at" pay and grade, "1 – 25 of 170" |
+| Remote OK | `destination` remote | `remoteok.com/api?tag=` | JSON with yearly pay numbers (0 when not stated) |
+| Indeed | always | `www.indeed.com/jobs?q=…&l=…` | the `mosaic-provider-jobcards` page data: the pay line as shown, dates, an `expired` flag |
+| SimplyHired | always | `www.simplyhired.com/search?q=…&l=…` | `__NEXT_DATA__`, `resultCount` and a cursor per further page |
+| Built In | always | `builtin.com/jobs?search=…&city=…&state=…&country=USA`, `/jobs/remote` | card Markdown; dates from the page's own tracking call, short descriptions from JSON-LD; no total |
+
+linkedin.com is never asked. ZipRecruiter answered one search (its cards are Next.js data with
+an active flag and pay marked visible or not) and refused the next read in the same session
+with a Cloudflare challenge (HTTP 403), so it is not asked. Lever and Ashby looked like network errors in the reader before
+this work: both answered with JSON larger than the 5 MB cap. The board name is the employer
+lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404 moves the
+search to the next, any other answer ends it. Glassdoor, levels.fyi and Y Combinator's board
+answered an earlier probe and are not asked yet.
+
+The USAJOBS search page loads its results with its own POST after it opens; the original
+public read that the other sources get lets a page send only GET requests, and showed the
+search form without results (684 characters against 25 cards from an ordinary read of the same
+address), so that page alone is read as an ordinary scrape: live only, fresh, no paid fallback,
+no browser recovery (`jobs/reader.py`).
+
+Reads go through the car offers read pool (`daemon/offer_reads.PublicReads`): two at a time,
+two per host, spaced, and a refusal remembered for ten minutes. A call reads at most 12 pages
+in 100 seconds, 50 seconds a page. Every page of an employer's board is read inside those caps;
+a further page of a job site or of the USAJOBS search is read only while fewer postings match
+than `limit`, at most four of them and only with 25 seconds left. Each source line says how
+many postings the source states against how many were read ("Greenhouse board 634 of 634
+read", "Indeed 45 of 2,375 read"); a source that states no total says only what was read.
+
+Only pay a posting states is kept, exactly as posted; a pay line that says it is estimated is
+left out. For the floor, the sort and the summary,
+hourly pay counts 2,080 hours a year, monthly 12, weekly 52 and daily 260. `min_price` is met
+by the top of a stated range ($120,000 - $160,000 meets $150,000); a posting without stated
+pay, or one stating only "Starting at" a lower figure, counts as "pay not stated", not as a
+match. The pay sort is by the same yearly top.
+
+Listings join when a source numbers them alike (the USAJOBS card and its announcement share
+the control number) or when the employer (legal suffixes dropped), the title (folded as
+above) and a place agree, a place by a shared city or by both being remote. A listing that
+could join two jobs, or would put two listings of one site in one job, stays apart. The
+employer's own posting leads its links, then the sites that list it. When the employer's
+board was read in full, a job site's listing for that employer that the board does not hold
+is left out as "not on the employer's board". A posting is shown only from a list read in
+this call. One whose list says it is closed (an announcement with any status but "Accepting
+applications": in the 2026-11-26 sample 49 of those 50 carried a past expire date; Indeed's
+`expired` flag) or whose closing date has passed is dropped and counted
+as "closed or gone".
+
+A place fits when a city the posting names is the asked one (or, with `radius_mi`, within that
+many straight-line miles of it, from the Census place points; San Francisco's point is in the
+Pacific, so its central ZIP stands in), when its state is the asked state, or when the posting
+is remote for `remote`. Remote postings seen for a city are counted apart ("remote, not in the
+place").
+
+The reply is one header line (postings read, distinct after joining, matching, how many of
+those state pay), one summary line (count, stated pay, the median and middle half of the
+yearly midpoints of stated ranges, newest and oldest posting date), then rows: title,
+employer, place or remote, pay as posted (with the site it came from when that is not the
+first link), federal grade, date posted, closing date when stated, the employer's own link
+first and where else it was seen. Then what was left out and why, the source lines, sources
+that gave nothing and why, failures and refusals. `--json` gives every matching posting
+compactly, each page read named once with postings pointing at it by index. A recruiter's or
+hiring manager's name, e-mail or phone is never kept: descriptions are read only for words,
+cut to 1,500 characters, with e-mail addresses and phone numbers removed, and never shown.
 
 ### US housing listings
 

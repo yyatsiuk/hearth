@@ -418,6 +418,33 @@ def product(  # noqa: PLR0913, PLR0917 - public product query selectors
     _reply("offers", arguments, json_output=json_output)
 
 
+def job(  # noqa: PLR0913, PLR0917 - public job query selectors
+    kind: str,
+    text: Annotated[
+        str | None, typer.Argument(help='Title or keywords, e.g. "data engineer".')
+    ] = None,
+    query: Annotated[
+        str | None, typer.Option(help="Title or keywords, if not given first.")
+    ] = None,
+    employer: Annotated[str | None, typer.Option(help="One company; its own board first.")] = None,
+    destination: Annotated[str | None, typer.Option(help="City, ST, a state or remote.")] = None,
+    radius_mi: Annotated[int | None, typer.Option(help="Miles around the city.")] = None,
+    min_price: Annotated[int | None, typer.Option(help="Minimum yearly pay in USD.")] = None,
+    start: Annotated[str | None, typer.Option(help="Posted on or after (YYYY-MM-DD).")] = None,
+    features: Annotated[
+        list[str] | None, typer.Option("--features", "--feature", help="Words each posting shows.")
+    ] = None,
+    sort: Annotated[str | None, typer.Option(help="newest (default) or pay.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Job postings across job sites and an employer's own board."""
+    arguments = locals().copy()
+    arguments.pop("json_output")
+    arguments["query"] = arguments.pop("text") or query
+    _reply("offers", arguments, json_output=json_output)
+
+
 def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., None]:
     # Typer needs the annotations. inspect.signature then shows the unbound arguments.
     callback = update_wrapper(partial(command, kind), command)
@@ -438,6 +465,7 @@ _OFFER_HELP = {
     "home_sale": "Find US homes for sale; --state sold for recent sales.",
     "home_check": "Check one home's rent (or --topic sale price) against comparable listings.",
     "product": "Compare one product's current offers across stores.",
+    "job": "Find job postings across job sites and an employer's own board.",
 }
 for offer_kind in PUBLIC_KINDS["homes"]:
     home_command = home_check if offer_kind == "home_check" else homes
@@ -445,6 +473,7 @@ for offer_kind in PUBLIC_KINDS["homes"]:
         _offer_command(offer_kind, home_command)
     )
 offers_app.command("product", help=_OFFER_HELP["product"])(_offer_command("product", product))
+offers_app.command("job", help=_OFFER_HELP["job"])(_offer_command("job", job))
 for offer_family, offer_command in (("availability", availability), ("cars", cars)):
     for offer_kind in PUBLIC_KINDS[offer_family]:
         offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(
