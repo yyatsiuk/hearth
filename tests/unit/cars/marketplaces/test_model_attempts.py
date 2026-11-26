@@ -19,6 +19,7 @@ from hearth.models import BlockInfo, Document
         ("404", 2),
         ("403", 1),
         ("verification", 1),
+        ("wall_with_application_error", 1),
         ("timeout", 1),
         ("policy", 1),
     ],
@@ -35,6 +36,7 @@ async def test_only_an_empty_or_failed_search_page_gets_a_distinct_form(
         status: Literal["ok", "error", "not_found"] = "ok"
         code = 200
         block = None
+        title = ""
         body = "# No matches"
         if t.source == "truecar":
             body = (
@@ -49,9 +51,13 @@ async def test_only_an_empty_or_failed_search_page_gets_a_distinct_form(
             elif outcome in {"403", "404"}:
                 status = "not_found" if outcome == "404" else "error"
                 code = int(outcome)
+            elif outcome == "wall_with_application_error":
+                title = "CAPTCHA verification"
+                body = "## Application error: cannot load inventory"
             elif outcome == "verification":
                 body = "# Verify you are human"
         return Document(
+            title=title,
             url=t.url,
             final_url=t.url,
             status=status,

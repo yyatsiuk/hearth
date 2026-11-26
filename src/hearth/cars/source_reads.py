@@ -127,9 +127,9 @@ def _public_result(  # noqa: PLR0911 - each read outcome has its own coverage re
         if addr and addr.listing_id:
             doc = autotrader_detail.subject_document(q, doc)
         batch = provider.parse(q, target, doc)
-        if isinstance(doc, InventoryDocument) and not any(
-            c.status in {"refused", "paywall", "unsupported"} for c in batch.coverage
-        ):
+        if any(c.status in {"refused", "paywall", "unsupported"} for c in batch.coverage):
+            return batch
+        if isinstance(doc, InventoryDocument):
             batch = merge_inventory(batch, doc)
         if not batch.rows and doc.markdown.startswith("## Application error:"):
             return _coverage(
