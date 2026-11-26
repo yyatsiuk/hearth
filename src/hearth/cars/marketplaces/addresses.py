@@ -204,7 +204,9 @@ def address(source: str, url: str, *, card_link: bool = False) -> Address | None
         if not card_link and (parts.fragment or params is None):
             return None
         zip_values = [v for k, v in parse_qsl(parts.query) if k == "zip" and re.fullmatch(_ZIP, v)]
-        origin = zip_values[0] if source == "cargurus" and len(zip_values) == 1 else None
+        # Both publishers' card links name the ZIP the card's distance was computed from.
+        linked = source in {"cargurus", "autotrader"}
+        origin = zip_values[0] if linked and len(zip_values) == 1 else None
         listing_id = detail[1].upper() if source == "truecar" else detail[1].lower()
         path = parts.path.rstrip("/") + ("/" if source == "truecar" else "")
         return Address(
