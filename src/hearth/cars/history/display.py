@@ -6,6 +6,12 @@ from zoneinfo import ZoneInfo
 
 from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report
 from hearth.cars.history.menus import _AUTOCHECK, _CARFAX, _NMVTIS
+from hearth.cars.history.observations import Observation
+from hearth.cars.history.recalls import RecallLookup
+from hearth.cars.history.reports import FreeReport
+from hearth.cars.history.timeline import TimelineNote
+from hearth.cars.history.web import WebCoverage
+from hearth.cars.history.web_display import render_web
 from hearth.cars.render_text import _source, _text
 from hearth.cars.vin import join_vin
 from hearth.document_output import _delimiters
@@ -54,6 +60,11 @@ class HistoryReport(Report):
     notes: tuple[str, ...]
     unchecked: str
     paid_menus: tuple[Claim, ...]
+    web: WebCoverage | None = None
+    timeline: tuple[Observation, ...] = ()
+    timeline_notes: tuple[TimelineNote, ...] = ()
+    free_reports: tuple[FreeReport, ...] = ()
+    recall: RecallLookup | None = None
 
 
 def _name(key: str) -> str:
@@ -75,9 +86,11 @@ def _denied(c: Coverage) -> str:
     return f"{_name(c.source)} {c.status}{at}"
 
 
-def render_history(report: Report, q: CarQuery, *, max_chars: int = 2100) -> str:
+def render_history(report: Report, q: CarQuery, *, max_chars: int = 2500) -> str:
     if not isinstance(report, HistoryReport):
         raise TypeError("Expected a history report")
+    if report.web is not None:
+        return render_web(report, _sections(report, q), q.limit, min(max_chars, 2500))
     vin = report.vin
     header = "Vehicle history" + (f" · {vin}" if vin else " · model year" if not q.urls else "")
     core = []
