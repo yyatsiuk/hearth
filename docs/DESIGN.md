@@ -2624,7 +2624,9 @@ reading the named records when the call begins, lists them first, marked `[Prima
 and titled as the publisher's own record, and counts them toward `pages`, so web results
 fill the remaining places; the search still runs. A search restricted to one site gets
 none, and a question the helper names nothing for reads exactly as before (it names
-nothing for any of the 90 real-task questions). Company names are not resolved: no cached
+nothing for any of the 90 real-task questions, nor, since the call rule of section 10,
+Publisher records named by the question, for any of the 63 hard-task questions). Company
+names are not resolved: no cached
 copy of the SEC ticker record exists, and reading it on each call would add a request.
 Asked live: insider transactions at NVDA read the SEC report first in 5.7 s, MSFT's price
 and market cap the Nasdaq quote record in 2.9 s, the December 1 calendar Nasdaq's in 3.3 s.
@@ -2639,6 +2641,41 @@ to the other sources as before. Asked again: the MSFT quote record whole (market
 "Not in Nasdaq's summary record: P/E ratio, forward P/E, EPS"), 4,010 characters in all
 against 1,608; the NVDA report's first 13 transactions and "18 more rows of this record
 left out", against none.
+
+**Publisher records for evidence** (2026-11-26). The records section 10 (Publisher records
+named by the question) reads have these views; the addresses are in
+`adapters/public_records.py` and the readings in `adapters/public_views.py` unless named.
+
+- OpenAlex author records give total citations and works beside the h-index
+  (`works_count` and `cited_by_count` added to the select). "h-index and total citations"
+  asks for both; the view had the h-index only.
+- ClinicalTrials.gov's study search accepts `filter.geo=distance(<lat>,<lon>,<n>mi)`
+  (`official_queries.studies`), the registry's own search by distance.
+- openFDA drug label (`api.fda.gov/drug/label.json` with `search`,
+  `sort=effective_time:desc`, `limit=1`). Read as JSON, the apixaban label was 297 KB and
+  the rows view cut each section to a line, losing its NSAID warnings. The view gives the
+  effective date, version, labeler and whether it is the original packager, application
+  numbers, set ID and the DailyMed address of the label of record; then the twelve sections
+  a label question asks about (boxed warning to overdosage, the first 1,500 characters of
+  adverse reactions) as paragraphs of about 900 characters at most, each named by its
+  section; then the sections it leaves out, by name. Like a patent's XML it is exempt from
+  the 4,950-character field cap: 36,279 characters for apixaban. The newest apixaban label
+  by effective date was a repackager's (Aphena, 2026-09-24); `openfda.is_original_packager`,
+  present only on the maker's label, selects E.R. Squibb's of 2026-08-17.
+- openFDA drug enforcement reports (`/drug/enforcement.json`, sorted by report date): the
+  match count and the data's update date, then one line per report, newest first (report
+  date, class, status, firm, product, reason, recall number), 15 shown and the rest counted.
+- USGS event service (`earthquake.usgs.gov/fdsnws/event/1/query`, `format=geojson`, the
+  documented time, magnitude, box, circle, `orderby` and `limit` controls). Read as JSON,
+  the rows view showed 6 of 20 events in 2,500 characters with epoch-millisecond times,
+  and the read went to the browser. The view gives one line per event (magnitude, UTC time,
+  place, depth, review status, event link), 25 shown, and says when the query's `limit`
+  may hide more. Cached for five minutes.
+- ECB reference rates (`data-api.ecb.europa.eu/service/data/EXR/D.<CUR>[+<CUR>].EUR.SP00.A`,
+  `format=jsondata`). The value and its date sit in different parts of the SDMX structure.
+  The view gives each currency per euro with its dates, newest first, the reciprocal
+  marked as computed, and the ECB's own note (2.15 pm C.E.T.) with "not a live or trading
+  quote". Cached for an hour, like the recall reports.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -5707,6 +5744,92 @@ and 15 of 15 first results read in 86.8 s; with it 40 and 15 in 79.2 s. It lost 
 first-three result in four calls, three of them never started because a host's second
 result now waited behind every other host's first (www.bls.gov's second result for the
 unemployment question), and gained one in two. Reads start in rank order, as before.
+
+### Publisher records named by the question
+
+Four real-task runs on 2026-11-26 (finance, research material, fresh facts, health) showed
+one pattern: the publisher's own record existed and read in a second or two, and `evidence`
+did not go to it. Testers wrote OpenAlex addresses by hand for papers citing a paper, the
+most cited works on a topic and an author's h-index, and aggregator counts differed up to
+twofold; a bare trial number returned another trial, trials near a city returned aggregator
+pages, and 2016 and 2017 label PDFs ranked first for a current drug label; a zone forecast
+answered for a place, an earthquake question got no USGS list.
+
+`publisher_records.records(question, today)` asks a fixed list of phrase helpers, finance
+first (`finance_records.py`), and the first that names a record answers: at most three
+records, except a finance week's five calendars. A record is an address and the title the
+reply lists it under, `[Primary source] <publisher>'s own ...`. The daemon
+(`daemon/evidence_answer.py`) begins reading the records when the call begins, lists them
+first and counts them in `pages`; the search still runs and the other sources follow; a
+`site` restriction gets none. Each helper is a pure function of the question and the day.
+Places come from the Census Gazetteer points already in the repository (`record_places.py`
+reads `cars/census_2025_points.tsv.gz`; no outside geocoder): "City, ST" or "City, State",
+never a city alone (there are 30-odd Bostons), coordinates written in the question, or a
+state named in full, whose box is that of its places padded by 0.3 degrees.
+
+| Helper | Answers | Record |
+|---|---|---|
+| papers (`records_papers.py`) | an author's h-index or citations; the most cited works on a topic since a year; the works citing a titled paper; a titled paper's citations; a DOI | OpenAlex `authors?search=` by citations; `works?filter=title_and_abstract.search:<topic>,from_publication_date:` by citations, eight a page (`search=` matches full text: the GPT-4 report led a RAG query); `works?filter=title.search:`; `doi.org/<doi>`, or Crossref's `api.crossref.org/works/<doi>` when the question names Crossref |
+| trials (`records_health.py`) | an `NCT` number anywhere (up to three); recruiting trials for a condition near a US place | `clinicaltrials.gov/study/<NCT>`; `api/v2/studies?query.cond=&filter.overallStatus=RECRUITING&filter.geo=distance(<lat>,<lon>,50mi)&countTotal=true` |
+| labels | an FDA or drug label, prescribing information, package insert, boxed warning or medication guide of a named drug | openFDA's newest label by effective date among the original packagers' |
+| recalls | FDA drug recalls in a stated window ("the last 90 days") | openFDA enforcement reports by report date, of the drug when one is named |
+| weather (`records_fresh.py`) | a forecast or the weather for a US place or point, with a day, tonight, tomorrow or the weekend | `api.weather.gov/points/<lat>,<lon>` |
+| quakes | earthquakes in a state or near a place, with a magnitude, a time span or a word asking for a list | the USGS event query: M2.5 and seven days unless asked, 100 km around a place, newest first, at most 50 |
+| rates | an exchange rate between two currencies the ECB publishes | the ECB's daily reference rate per euro |
+
+**Strictness.** A helper names a record only for a question that plainly asks for it. A
+question naming another index (Google Scholar, Semantic Scholar, Scopus, Web of Science)
+gets no OpenAlex record, which does not have that index's number (hard panel,
+`bengio-h-index`). An unquoted title for "papers citing" needs three words ("papers citing
+BERT" would list papers titled BERT). A forecast beside "earnings", "revenue" or "GDP" is
+not weather; an earthquake question needs a magnitude, a span or a word asking for a list
+("earthquake insurance in California" is none). One parametrized test runs every helper
+over the 153 panel questions (`evals/real-tasks`, 90; `evals/hard-tasks`, 63). Each is
+silent except on three its record answers: `finance-euro-dollar` (rates: the ECB's own
+reference rate), `local-tahoe-high` and `local-tahoe-low` (weather: the NWS point forecast
+at the coordinates the question gives). Finance fired on four hard-panel questions about
+what was said on an earnings call (a calendar for the call's date, a quote record for the
+token "URL" in "cite a supporting URL"). An earnings question about a call's transcript or
+what management said now names neither, and URL is not a symbol.
+
+**A record that needs another's id.** The works citing a paper are found by its OpenAlex id.
+The paper's own record (`title.search`) is read from the start of the call; when its
+reading arrives, at most 3 s after the search ends, its first work, if its title is the one
+asked, names the citing list (`filter=cites:<id>|<id>`, every record of the paper with that
+title, most cited first). It is listed second and read as one of the call's pages. ReAct's
+preprint (14,332 citations) and conference paper (209) are separate records with different
+first-author ids, so both ids are cited. Without the reading in time, the reply has the
+paper's record alone.
+
+**How a record is shown.** A list or a short record is shown whole, or its first lines when
+long, as finance records are. A label (36,279 characters for apixaban) or a forecast of
+fourteen periods keeps its opening paragraphs, which carry the record's date, then the
+paragraphs that hold the question's rarest words, in record order, and counts the rest
+(`evidence_records.record_focus`). Words naming the record do not count: for "FDA label for
+apixaban: does it warn about NSAIDs" the reply first kept the paragraph with the FDA's
+telephone number and the publisher link; without "FDA" and "label" it keeps the boxed
+warning and the drug-interaction paragraph, both naming NSAIDs. A forecast's title ends with
+the asked days, so "this weekend" keeps Saturday and Sunday and "tomorrow" the weekday.
+
+Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`), each record listed first
+and read:
+
+| Question | Seconds | Shown |
+|---|---:|---|
+| Yoshua Bengio h-index and total citations | 4.6 | h-index 238, 754,833 citations, 1,443 works |
+| most cited papers on retrieval-augmented generation since 2023 | 5.0 | 7 of 8 works, the RAG survey first (9,039 citations) |
+| which papers cite ReAct: Synergizing Reasoning and Acting in Language Models the most | 3.8 | the paper (14,332 citations), then its citing works, The Llama 3 Herd of Models first |
+| status and primary completion date of clinical trial NCT04368728 | 4.9 | Completed; primary completion 2023-02-10 |
+| recruiting clinical trials for type 1 diabetes near Boston, MA | 2.7 | 10 of 30 matching studies |
+| FDA label for apixaban: does it warn about NSAIDs | 2.7 | effective 2026-08-17; the boxed warning and 7.3, both naming NSAIDs (the label read from a minute-old copy; cold, 4.1 s) |
+| weather forecast for Truckee, CA on Saturday | 4.7 | issued 2026-11-26 18:30 UTC; Saturday "Mostly cloudy, with a high near 52" |
+| earthquakes of magnitude 4 or larger in California in the last 7 days | 1.8 | one event, M 4.98 near Pinnacles, 2026-11-20 |
+| USD to EUR exchange rate today | 2.8 | 1.0975 US dollars per euro on 2026-11-26, the reference rate |
+| FDA drug recalls of metformin in the last 180 days | 1.8 | one report, 2026-07-08, Class II |
+
+Not used: Semantic Scholar's API answered 429 on every try (section 6, Research records).
+DailyMed's `spls.json` list would give the maker's label version too; openFDA's original
+packager flag gives the same label in one read.
 
 ### Installation
 
