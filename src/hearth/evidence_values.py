@@ -87,6 +87,9 @@ _HOLDING_COHORT = re.compile(r"\btop\s+(\d{1,3})\s+(?=holdings?\b)", re.I)
 type Amount = Literal["bag", "money", "rate", "quantity"]
 _FEE = re.compile(r"\b(?:fees?|prices?|pricing|costs?)\b", re.I)
 _RATE_REQUEST = re.compile(r"\b(?:rates?|target range)\b", re.I)
+# A price index, its level or its inflation is a percentage or an index value, not a sum:
+# "latest PCE price index year over year" kept only blocks with a dollar figure (2026-11-26).
+_PRICE_INDEX = re.compile(r"\b(?:price|cost)[- ](?:index|indices|indexes|level|inflation)\b", re.I)
 _EXPLANATION = re.compile(r"^\s*(?:why|what (?:causes|happens)|how (?:do|does|can|to))\b", re.I)
 _BAG_AMOUNT = re.compile(
     _BAG.pattern
@@ -112,7 +115,7 @@ def amount_request(question: str) -> Amount | None:
         return None
     if _BAG.search(question) and _FEE.search(question):
         return "bag"
-    if _FEE.search(question):
+    if _FEE.search(_PRICE_INDEX.sub(" ", question)):
         return "money"
     if _RATE_REQUEST.search(question) and not re.search(r"\brate limit", question, re.I):
         return "rate"

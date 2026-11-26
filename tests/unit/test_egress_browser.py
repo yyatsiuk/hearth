@@ -1,5 +1,6 @@
 """Only the configured relay peer is accepted, and proxied Chrome prevents UDP escape."""
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -12,7 +13,8 @@ from hearth.egress.errors import EgressUnavailable
 from hearth.engine.browser import ChromeManager, hidden_launch_args
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.policy import PolicyGate
-from hearth.request_context import copy_host_scope, host_place
+from hearth.request_budget import RequestBudget, network_slot
+from hearth.request_context import copy_host_scope, host_place, standing_in
 from tests.unit.test_host_order import Place
 
 
@@ -103,3 +105,34 @@ def test_browser_callbacks_carry_the_page_place_of_the_read_that_made_them() -> 
         # A render a plain reading may still stand in for goes after the call's other requests.
         assert rendering.key(urgent=False) == (1, 0)
     assert host_place.get() is stale
+
+
+class _Slot:
+    """An evidence page as a request budget sees it: only its call's deadline."""
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+
+
+async def test_browser_callbacks_wait_by_their_own_calls_deadline() -> None:
+    # The Chrome-launching read's page, from a call long over, must not refuse a short host
+    # pause that the rendering page's own call has time for.
+    async def resolve(host: str) -> tuple[str, ...]:
+        return ("93.184.216.34",)
+
+    gate = PolicyGate(Settings(), resolver=resolve)
+    url = "https://pages.example.org/page"
+    gate.record_cooldown(url, "0.3", http_status=503)
+    now = asyncio.get_running_loop().time()
+    token = standing_in.set(_Slot(now + 5))  # type: ignore[arg-type]
+    try:
+        routing = BrowserRouting(gate, None)
+    finally:
+        standing_in.reset(token)
+    standing_in.set(_Slot(now - 1))  # type: ignore[arg-type]
+    with routing.request_scope():
+        async with (
+            RequestBudget(5, exclude_queue=False) as budget,
+            network_slot(gate, url, budget=budget) as lease,
+        ):
+            assert lease.admission.allowed

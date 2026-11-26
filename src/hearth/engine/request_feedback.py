@@ -13,6 +13,23 @@ from hearth.ports import Gatekeeper
 from hearth.request_budget import RequestBudget
 from hearth.request_context import Job, current_job, request_scope
 
+# Statuses that ask any client to slow down; they count on every attempt (throttle.py).
+RATE_STATUSES = frozenset({429, 503})
+
+
+def pacing_status(status: str, http_status: int | None, *, plain: bool) -> str:
+    """What one response teaches the host's adaptive pacing (throttle.py).
+
+    A refusal or a wall answering hearth's own plain request for a page (401, 403, 406, a
+    challenge) says the site wants a browser, which hearth then renders; it is not a rate
+    signal. Counted as one, it took a host to one request every few seconds and cut off the
+    first result in 8 of 16 evidence calls (docs/DESIGN.md section 10, Rank order at a
+    host). A rate status, a timeout, and anything the render meets still count.
+    """
+    if plain and status == "blocked" and http_status not in RATE_STATUSES:
+        return "refused_plain"
+    return status
+
 
 @dataclass(frozen=True)
 class RequestFeedback:
@@ -21,6 +38,7 @@ class RequestFeedback:
     budget: RequestBudget | None = None
     started: float = field(default_factory=time.monotonic)
     job: Job = field(default_factory=current_job.get)
+    plain: bool = False  # hearth's own plain request for a page the browser can read
 
     def headers(
         self, http_status: int, headers: Mapping[str, str], *, responding_url: str | None = None
@@ -41,7 +59,7 @@ class RequestFeedback:
             with request_scope(self.job):
                 self.gate.record_response(
                     self.url,
-                    status=status,
+                    status=pacing_status(status, http_status, plain=self.plain),
                     http_status=http_status,
                     latency_s=max(
                         0.001,

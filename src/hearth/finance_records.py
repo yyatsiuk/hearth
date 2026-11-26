@@ -1,4 +1,4 @@
-"""The publisher records that answer a plainly financial question. Not wired in yet.
+"""The publisher records that answer a plainly financial question.
 
 A US-listed company's quote or valuation figures, its next earnings date, the earnings
 calendar of a named day or week, and its insider transactions each have one record
@@ -113,6 +113,14 @@ _NOT_SYMBOLS = frozenset(
 _QUOTE = re.compile(
     r"\b(?:price|quote|stock|market cap(?:itali[sz]ation)?|p/?e\b|price[- ]to[- ]earnings"
     r"|valuation|dividends?|yield|eps|earnings per share|52[- ]week|trading at|volume)",
+    re.I,
+)
+# A share price, not just a price: with only bare capitalised tokens for symbols, "price"
+# alone is a fuel, product or index price ("PCE price index", "LG ... TV (ASIN ...)" in
+# evals/real-tasks), so the quote record needs one of these or a symbol marked as one.
+_STOCK = re.compile(
+    r"\b(?:stock|shares?|market cap(?:itali[sz]ation)?|p/?e\b|price[- ]to[- ]earnings"
+    r"|valuation|dividends?|eps|earnings per share|52[- ]week|trading at|quote)",
     re.I,
 )
 _EARNINGS = re.compile(
@@ -256,8 +264,17 @@ def finance_records(
     day = today or _eastern_today()
     # The quote record holds today's figures only; a price on a past date is elsewhere.
     past = any((d := _day(h, day)) and d < day for p in _DATES for h in p.finditer(question))
-    if (_QUOTE.search(question) and not (past and not earnings)) or (
-        earnings and _TIMING.search(question)
-    ):
+    quote = _QUOTE.search(question) and (_STOCK.search(question) or _EXPLICIT.search(question))
+    if (quote and not (past and not earnings)) or (earnings and _TIMING.search(question)):
         out.extend(f"{_NASDAQ}stocks/{symbol.lower()}" for symbol in symbols)
     return tuple(dict.fromkeys(out))[: 5 if week else 3]
+
+
+def record_title(url: str) -> str:
+    """How an `evidence` reply lists a record: the publisher's own, and what it holds."""
+    if url.startswith(_OWN_DISP):
+        return f"SEC's own insider transactions report · {url.removeprefix(_OWN_DISP)}"
+    if url.startswith(_NASDAQ + "earnings"):
+        _, _, day = url.partition("date=")
+        return f"Nasdaq's own earnings calendar · {day or 'today'}"
+    return f"Nasdaq's own quote record · {url.rstrip('/').rsplit('/', 1)[-1].upper()}"
