@@ -66,8 +66,10 @@ def _plain(text: str) -> str:
 
 def _pattern(query: str) -> re.Pattern[str]:
     plain = _plain(query)
-    # The shared tokenizer preserves C++ and dotted names. Also search the component words.
-    terms = set(tokens(plain)) | set(tokens(re.sub(r"[.-]", " ", plain)))
+    # The shared tokenizer preserves C++ and dotted names. Also search the component words,
+    # except a short number: "10" of "10-Q" matched milestone 10 in a filing's tables.
+    parts = {w for w in tokens(re.sub(r"[.-]", " ", plain)) if not (w.isdecimal() and len(w) < 3)}
+    terms = set(tokens(plain)) | parts
     terms.update(w for w in re.findall(r"[^\W_]+", plain) if not w.isascii())
     terms -= _QUERY_HELPERS
     options = "|".join(map(re.escape, sorted(terms, key=lambda w: (-len(w), w))))

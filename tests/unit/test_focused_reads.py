@@ -186,3 +186,11 @@ def test_a_number_in_a_name_does_not_match_a_money_amount() -> None:
     )
     text = select(page, "2026 401(k) contribution limits", 1500).text
     assert "401(k) plan" in text and "$401" not in text
+    # tsla-20260930 10-Q: "10" of "10-Q" matched the tranche and milestone numbered 10.
+    milestones = "\n".join(f"| {n} | ${n * 50} billion of revenue |" for n in range(1, 13))
+    filing = (
+        f"# Form 10-Q\n\n## Milestones\n\n| Milestone # | Target |\n| --- | --- |\n{milestones}"
+        "\n\n## Results\n\nNet income for the quarter was $804 million, down 42% from a year ago."
+    )
+    text = select(filing, "Tesla 10-Q net income quarter", 400).text
+    assert "Net income for the quarter" in text and "| 10 |" not in text
