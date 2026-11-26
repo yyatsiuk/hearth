@@ -142,9 +142,11 @@ async def _answer(
         response = await search.search(
             body.query, body.options, on_answer=agree if early.enabled else None
         )
-        named = await _followed(reads, named, loop.time() + min(FOLLOW_S, body.wait_s))
-        response = _with_records(response, body.options, named)
+        # The read budget starts at the end of the search; a record that names another
+        # waits for its reading inside that budget.
         searched = loop.time()
+        named = await _followed(reads, named, searched + min(FOLLOW_S, body.wait_s))
+        response = _with_records(response, body.options, named)
         candidates = collapse(response.results)[:CANDIDATES]
         urls = tuple(result.url for result in candidates)
         reads.order(
@@ -183,10 +185,12 @@ async def _followed(
         if task is None or record.follow is None:
             continue
         left = until - asyncio.get_running_loop().time()
-        try:
-            doc: Document = await asyncio.wait_for(asyncio.shield(task), max(0.0, left))
-        except (TimeoutError, asyncio.CancelledError):
+        # Waits without taking the read over: a caller that goes away still cancels this
+        # call, and a read that fails or runs out of time leaves the record alone.
+        await asyncio.wait({task}, timeout=max(0.0, left))
+        if not task.done() or task.cancelled() or task.exception() is not None:
             continue
+        doc: Document = task.result()
         if doc.ok and (then := record.follow(doc.markdown)):
             out.append(then)
             reads.begin(then.url)
