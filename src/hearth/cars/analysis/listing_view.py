@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref, Report, Row
 from hearth.cars.geo import city_distance_mi
+from hearth.cars.model_variants import model_fits, variant_split
 
 from .asking_fit import PricedListing, group_ask, rate_listings
 from .evidence import (
@@ -23,7 +24,7 @@ from .evidence import (
     uncertain_odometer,
     us_location,
 )
-from .offer_identity import joined_offer, offer_groups
+from .offer_identity import ModelKey, joined_offer, name_key, offer_groups
 
 
 def listing_anchor(row: Row, claim: Claim) -> Ref | None:
@@ -223,9 +224,29 @@ def retail_cars(
         if checked is not None:
             selected.append((checked, group_ask(group)))
     sample = tuple((row, group_ask((row,))) for row in training) if training is not None else None
-    return tuple(
-        sorted(rate_listings(tuple(selected), sample), key=lambda row: _retail_sort_key(q, row))
-    )
+    asked = _variant_model(q)
+    # A value search samples the base model's rows for a variant: fit those at the variant's level.
+    shows = _shows(q) if asked and training is not None else None
+    rated = rate_listings(tuple(selected), sample, asked=asked, variant=shows)
+    return tuple(sorted(rated, key=lambda row: _retail_sort_key(q, row)))
+
+
+def _shows(q: CarQuery) -> Callable[[Row], bool]:
+    asked = q.model or ""
+
+    def shows(row: Row) -> bool:
+        trims, fuels = labels(row, "trim"), labels(row, "fuel")
+        return model_fits(asked, labels(row, "model"), trims, fuels, key=name_key)
+
+    return shows
+
+
+def _variant_model(q: CarQuery) -> tuple[ModelKey, str] | None:
+    # Every row of a variant search shows the variant, whether filed under CR-V or CR-V Hybrid:
+    # fit them as one market and name what was fitted.
+    if not q.make or not q.model or variant_split(q.model) is None:
+        return None
+    return (name_key(q.make), name_key(q.model)), norm(f"{q.make} {q.model}")
 
 
 def retail_listing_view(q: CarQuery, report: Report) -> Report:

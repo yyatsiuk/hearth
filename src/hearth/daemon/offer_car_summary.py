@@ -93,7 +93,8 @@ def _price(report: Report | None) -> str:
     if sample and (
         expected or (position and not str(position[0].value).startswith("Not enough comparables"))
     ):
-        pieces.append(f"{_value(sample[0])} comparables")
+        named = _claims(report, "model", subject=True)[:1]  # "5 CR-V Hybrid comparables"
+        pieces.append(" ".join((_value(sample[0]), *map(_value, named), "comparables")))
     scope = _claims(report, "sample_scope", subject=True)
     if scope and "no local radius verified" in str(scope[0].value):
         pieces.append("U.S. sample, local radius unverified")

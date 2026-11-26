@@ -1,8 +1,12 @@
 import re
+from datetime import UTC, datetime
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Ref, Row
 from hearth.cars.marketplaces.addresses import dropped_model
+from hearth.cars.marketplaces.alternate import alternate_targets, first_scope
 from hearth.cars.model_variants import model_fits, variant_split
 
 
@@ -63,7 +67,9 @@ def test_no_split_without_a_whole_trailing_phrase_and_a_base(label: str) -> None
         ("RAV4 Plug-in Hybrid", ["RAV4"], ["Hybrid LE"], ["Hybrid"], False),
         ("Niro PHEV", ["Niro"], [], ["Plug-in Hybrid"], True),
         ("Escape Plug-in Hybrid", ["Escape"], ["PHEV SE"], [], True),
-        # EV is never shown by fuel alone: a Bolt EUV is electric too.
+        # Electric may show on the fuel; EV never by fuel alone: a Bolt EUV is electric too.
+        ("Kona Electric", ["Kona"], ["SEL"], ["Electric"], True),
+        ("Kona Electric", ["Kona"], ["SEL"], ["Gasoline"], False),
         ("Bolt EV", ["Bolt"], ["LT"], ["Electric"], False),
         ("Bolt EV", ["Bolt"], ["EUV Premier"], ["Electric"], False),
         ("Bolt EV", ["Bolt"], ["EV LT"], [], True),
@@ -135,3 +141,54 @@ def test_only_a_landing_without_the_model_segment_is_a_dropped_model(
     requested: str, landed: str, dropped: bool
 ) -> None:
     assert dropped_model(requested, landed) is dropped
+
+
+def _batch(source: str, status: str, reason: str, *rows: dict[str, str]) -> Batch:
+    ref = Ref(source=source, url=f"https://www.{source}.com/", read_at=_AT, locator="card")
+    return Batch(
+        rows=tuple(
+            Row(
+                key=f"{source}/{index}",
+                kind="listing",
+                refs=(ref,),
+                claims=tuple(
+                    Claim(field=field, value=value, unit=None, refs=(ref,))
+                    for field, value in row.items()
+                ),
+            )
+            for index, row in enumerate(rows)
+        ),
+        coverage=(Coverage(source=source, url=ref.url, read_at=_AT, status=status, reason=reason),),
+    )
+
+
+_AT = datetime(2026, 11, 26, tzinfo=UTC)
+_SEARCH = {"kind": "listings", "zip": "98101", "place": "seattle-wa", "radius_mi": 100}
+
+
+def test_a_variant_label_reads_the_base_model_first() -> None:
+    variant = CarQuery.model_validate({**_SEARCH, "make": "Honda", "model": "CR-V Hybrid"})
+    assert first_scope(variant).model == "CR-V"
+    plain = CarQuery.model_validate({**_SEARCH, "make": "Toyota", "model": "Camry"})
+    assert first_scope(plain) is plain
+
+
+def test_the_full_label_is_retried_only_where_the_base_page_showed_no_variant() -> None:
+    q = CarQuery.model_validate({**_SEARCH, "make": "Honda", "model": "CR-V Hybrid"})
+    plain = {"make": "Honda", "model": "CR-V", "trim": "EX"}
+    hybrid = {"make": "Honda", "model": "CR-V", "trim": "Hybrid EX"}
+    batches = (
+        _batch("autotempest", "partial", "Read cards.", plain),
+        _batch("truecar", "partial", "Read cards.", plain, hybrid),
+        _batch("autotrader", "error", "Public read reached its deadline."),
+    )
+    retries = alternate_targets(q, batches)
+    assert [(t.source, parse_qs(urlsplit(t.url).query)["model"]) for t in retries] == [
+        ("autotempest", ["crvhybrid"])
+    ]
+
+
+def test_a_label_without_a_variant_still_retries_its_other_spelling() -> None:
+    q = CarQuery.model_validate({**_SEARCH, "make": "Ford", "model": "F-150"})
+    (retry,) = alternate_targets(q, (_batch("autotempest", "empty", "No cards."),))
+    assert parse_qs(urlsplit(retry.url).query)["model"] == ["f-150"]

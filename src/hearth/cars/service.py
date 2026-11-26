@@ -20,7 +20,13 @@ from hearth.cars.contracts import (
     Row,
 )
 from hearth.cars.inventory_hints import InventoryHint, hint_scope, remember
-from hearth.cars.marketplaces.alternate import alternate_targets, base_receipts, retry_scope
+from hearth.cars.marketplaces.alternate import (
+    Pick,
+    Run,
+    first_scope,
+    model_search,
+    retry_missed,
+)
 from hearth.cars.marketplaces.listings import listings
 from hearth.cars.official.reconcile import reconcile_investigations
 from hearth.cars.source_reads import (
@@ -163,6 +169,20 @@ async def _stage(
     return tuple(batches[index] for index in sorted(batches))
 
 
+def _runner(read: Read, queue: _Queue, providers: dict[str, Provider], cap: int = _READ_CAP) -> Run:
+    async def run(
+        q: CarQuery, targets: tuple[ReadTarget, ...], extra: int | None
+    ) -> tuple[Batch, ...]:
+        limit = cap if extra is None else queue.total + extra
+        return await _stage(q, read, queue, providers, targets, read_cap=limit)
+
+    return run
+
+
+def _generated(providers: dict[str, Provider], q: CarQuery) -> tuple[ReadTarget, ...]:
+    return tuple(dict.fromkeys(t for p in providers.values() for t in p.targets(q)))
+
+
 async def _value_search(
     q: CarQuery,
     read: Read,
@@ -182,27 +202,38 @@ async def _value_search(
             "radius_mi": 200 if q.zip else None,
         }
     )
-    primary = {"autotempest", "autotrader", "truecar"}
-    display = tuple(t for t in targets if t.source not in {"autotrader", "truecar"})
-    sample = tuple(t for key, p in providers.items() if key in primary for t in p.targets(wide))
-    initial_sample = tuple(t for t in sample if t.source != "autotempest")
-    first = tuple(t for t in display if t.source != "carmax")
-    batches = await _stage(q, read, queue, providers, first)
-    fit_batches = await _stage(wide, read, queue, providers, initial_sample)
-    aggregate = tuple(t for t in sample if t.source == "autotempest")
-    if aggregate and aggregate[0] in first:
-        fit_batches += tuple(
-            b for b in batches if any(c.url == aggregate[0].url for c in b.coverage)
+    run = _runner(read, queue, providers)
+
+    def pick(*sources: str, excluded: bool = False) -> Pick:
+        def chosen(scope: CarQuery) -> tuple[ReadTarget, ...]:
+            return tuple(
+                t for t in _generated(providers, scope) if (t.source in sources) != excluded
+            )
+
+        return chosen
+
+    first = pick("autotrader", "truecar", "carmax", excluded=True)
+    batches = await model_search(q, first, run)
+    fit_batches = await model_search(wide, pick("autotrader", "truecar"), run)
+    aggregate = next(iter(pick("autotempest")(first_scope(wide))), None)
+    if aggregate and aggregate in first(first_scope(q)):
+        fit_batches += tuple(b for b in batches if any(c.url == aggregate.url for c in b.coverage))
+    elif aggregate:
+        count = len(first(first_scope(q)))
+        fit_batches += await model_search(
+            wide, pick("autotempest"), _runner(read, queue, providers, count + 4)
         )
-    else:
-        fit_batches += await _stage(
-            wide, read, queue, providers, aggregate, read_cap=len(first) + 4
-        )
-    delayed = tuple(t for t in display if t.source == "carmax")
-    batches += await _stage(q, read, queue, providers, delayed)
+    batches += await model_search(q, pick("carmax"), run)
+    # A variant's sample is all of its base model's rows plus any filed under the full label:
+    # the price model takes its slope from them and its level from the variant's rows.
+    sampled = {
+        r.key: r
+        for scope in dict.fromkeys((wide, first_scope(wide)))
+        for r in listings(scope, fit_batches, training=()).rows
+    }
     training = tuple(
         r
-        for r in listings(wide, fit_batches, training=()).rows
+        for r in sampled.values()
         if not claims(r, "unchecked_bound") and not (q.zip and claims(r, "fulfillment"))
     )
     observed = tuple(dict.fromkeys((*batches, *fit_batches)))
@@ -255,6 +286,28 @@ async def research(
     return await _research_standard(q, read, queue, providers, targets)
 
 
+def _carmax_last(q: CarQuery, targets: tuple[ReadTarget, ...]) -> tuple[ReadTarget, ...]:
+    if q.urls or q.kind != "listings":
+        return targets
+    return tuple(sorted(targets, key=lambda t: t.source == "carmax"))
+
+
+async def _retail_reads(
+    q: CarQuery,
+    read: Read,
+    queue: _Queue,
+    providers: dict[str, Provider],
+    targets: tuple[ReadTarget, ...],
+) -> tuple[Batch, ...]:
+    """A variant label reads its base model first, then retries the full label (alternate.py)."""
+
+    def pick(scope: CarQuery) -> tuple[ReadTarget, ...]:
+        return _carmax_last(q, targets if scope is q else _generated(providers, scope))
+
+    # Only distinct model alternatives get extra slots; detail followups keep the usual cap.
+    return await model_search(q, pick, _runner(read, queue, providers))
+
+
 async def _research_standard(
     q: CarQuery,
     read: Read,
@@ -270,27 +323,17 @@ async def _research_standard(
     ):
         return await _value_search(q, read, queue, providers, targets)
     subject_targets = tuple(t for t in targets if t.role == "subject")
-    rest = tuple(t for t in targets if t.role != "subject")
-    if not q.urls and q.kind == "listings":
-        rest = tuple(sorted(rest, key=lambda t: t.source == "carmax"))
+    rest = _carmax_last(q, tuple(t for t in targets if t.role != "subject"))
     batches = await _stage(q, read, queue, providers, subject_targets)
-    batches += await _stage(q, read, queue, providers, rest)
     retail_listings = (
         q.kind == "listings"
         and q.effective_market in {"used", "new"}
         and q.effective_state == "active"
     )
-    if retail_listings and (alternates := alternate_targets(q, batches)):
-        # Only distinct model alternatives get these slots; detail followups keep the usual cap.
-        retried = await _stage(
-            retry_scope(q),
-            read,
-            queue,
-            providers,
-            alternates,
-            read_cap=queue.total + len(alternates),
-        )
-        batches += base_receipts(q, retried)
+    if retail_listings:
+        batches += await _retail_reads(q, read, queue, providers, rest)
+    else:
+        batches += await _stage(q, read, queue, providers, rest)
     if retail_listings and (inventory := listings(q, batches)).rows:
         return await asyncio.to_thread(remember, q, inventory)
     followups = tuple(
@@ -313,7 +356,9 @@ class _MarketReads:
     batches: tuple[Batch, ...] = ()
     scheduled: set[str] = field(default_factory=set)
 
-    async def extend(self, q: CarQuery, targets: tuple[ReadTarget, ...]) -> None:
+    async def stage(
+        self, q: CarQuery, targets: tuple[ReadTarget, ...], extra: int | None = None
+    ) -> tuple[Batch, ...]:
         # Later subjects share observed search pages within this bounded request.
         unseen = tuple(
             {
@@ -323,7 +368,15 @@ class _MarketReads:
             }.values()
         )
         self.scheduled.update(t.url for t in unseen)
-        self.batches += await _stage(q, self.read, self.queue, self.providers, unseen)
+        cap = _READ_CAP if extra is None else self.queue.total + extra
+        return await _stage(q, self.read, self.queue, self.providers, unseen, read_cap=cap)
+
+    async def extend(self, q: CarQuery, targets: tuple[ReadTarget, ...]) -> None:
+        self.batches += await self.stage(q, targets)
+
+    async def search(self, q: CarQuery, pick: Pick) -> None:
+        """A model-label search: the base model first for a variant, then one retry."""
+        self.batches += await model_search(q, pick, self.stage)
 
 
 def _market_selectors(
@@ -397,7 +450,9 @@ async def _vin_market(q: CarQuery, reads: _MarketReads) -> None:
             None,
         )
     if hint := subjects.search(q, selector, decoded):
-        await reads.extend(hint, subjects.sources(hint, selector, reads.providers, finding=True))
+        await reads.search(
+            hint, lambda scope: subjects.sources(scope, selector, reads.providers, finding=True)
+        )
 
 
 async def _market_searches(
@@ -409,21 +464,29 @@ async def _market_searches(
         if (row := subjects.resolve(selector, reads.batches))
     )
     for wide in (False, True):
+        # A variant label's first reads are its base model's pages (alternate.model_search).
         proposed = tuple(
             (
                 hint,
-                subjects.sources(hint, selector, reads.providers, finding=not subjects.usable(row)),
+                subjects.sources(
+                    first_scope(hint), selector, reads.providers, finding=not subjects.usable(row)
+                ),
             )
             for selector, row in resolved
             if (hint := subjects.search(q, selector, row, wide=wide)) and hint.zip
         )
+        first: dict[CarQuery, tuple[Batch, ...]] = {}
         for index in range(max((len(items) for _, items in proposed), default=0)):
             wave: dict[CarQuery, list[ReadTarget]] = {}
             for hint, items in proposed:
                 if index < len(items):
                     wave.setdefault(hint, []).append(items[index])
+            # Subjects take turns, one source each, under the shared read cap.
             for hint, items_at_scope in wave.items():
-                await reads.extend(hint, tuple(items_at_scope))
+                found = await reads.stage(first_scope(hint), tuple(items_at_scope))
+                first[hint] = first.get(hint, ()) + found
+        for hint, found in first.items():
+            reads.batches += await retry_missed(hint, first_scope(hint), found, reads.stage)
 
 
 async def _research_market(

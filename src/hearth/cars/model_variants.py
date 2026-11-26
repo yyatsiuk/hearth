@@ -41,7 +41,7 @@ def _shown(phrases: tuple[str, ...], texts: tuple[str, ...]) -> bool:
 
 
 def shows_variant(variant: str, names: Iterable[str], fuels: Iterable[str]) -> bool:
-    """Whether trim or model names show the variant; fuel counts only for hybrids."""
+    """Whether trim or model names show the variant; fuel counts for hybrids and Electric."""
     texts, fuel = tuple(names), tuple(fuels)
     plug_in = _shown(_PLUG_IN_NAMES, texts) or _shown(_PLUG_IN, fuel)
     if variant in _PLUG_IN:
@@ -49,7 +49,9 @@ def shows_variant(variant: str, names: Iterable[str], fuels: Iterable[str]) -> b
     if variant == "Hybrid":
         # The everyday "X Hybrid" is the non-plug-in car; plug-ins are sold and priced apart.
         return not plug_in and _shown(("Hybrid",), (*texts, *fuel))
-    # Never by fuel: a Bolt EUV is "Electric" too.
+    if variant == "Electric":
+        return _shown(("Electric",), (*texts, *fuel))
+    # EV and Prime by name only: a Bolt EUV's fuel is "Electric" too.
     return _shown((variant,), texts)
 
 

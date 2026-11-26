@@ -89,8 +89,10 @@ def source_lines(report: Report, base_pages: str | None = None) -> list[str]:
         total = sum(c.unchecked for c in counts) + checked if counts else row_counts[key]
         if total:
             notes = [f"{checked} in bounds"] if counts and total != checked else []
-            # A base-model retry only follows a miss, so this source's cars came from it.
-            if base_pages and any(c.reason.startswith(base_pages) for c in reads):
+            # Name the base-model pages only when this source's cars came from them.
+            if base_pages and any(
+                c.reason.startswith(base_pages) and c.in_bounds + c.unchecked for c in counts
+            ):
                 notes.append(base_pages)
             cars.append(f"{name} {total}" + (f" ({'; '.join(notes)})" if notes else ""))
         refused = [c for c in reads if c.status in _REFUSED]

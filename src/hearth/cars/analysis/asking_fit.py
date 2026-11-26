@@ -1,6 +1,7 @@
 """Use the same fitted market for price judgments and listing annotations."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 
 from hearth.cars.contracts import Claim, Ref, Row
@@ -8,6 +9,7 @@ from hearth.cars.contracts import Claim, Ref, Row
 from .evidence import claims, exact_miles, label, labels, model_year, price, sourced
 from .market_model import MarketModel, MarketPoint, fit_market_model
 from .offer_identity import ModelKey, active_listing, model_key, row_trim
+from .variant_level import level_shift, shifted_model
 
 MARKET_CAVEAT = (
     "asking prices, not sale prices; condition, options and accident history are not in the model"
@@ -108,12 +110,37 @@ def _listing_model_key(row: Row) -> tuple[ModelKey, bool] | None:
     return key, new
 
 
+def _variant_fit(
+    model: MarketModel,
+    observations: tuple[tuple[Row, MarketPoint], ...],
+    shows: Callable[[Row], bool],
+) -> tuple[MarketModel, str] | None:
+    # A base-model sample prices a variant at the variant's own level (variant_level.py).
+    level = level_shift(
+        model, tuple(p for row, p in observations if shows(row)), None, own_trims=True
+    )
+    if level is None:
+        return None
+    return shifted_model(model, level), f"slope from the base model, level from {level.cars} cars"
+
+
 def rate_listings(
-    items: tuple[PricedListing, ...], training: tuple[PricedListing, ...] | None = None
+    items: tuple[PricedListing, ...],
+    training: tuple[PricedListing, ...] | None = None,
+    *,
+    asked: tuple[ModelKey, str] | None = None,
+    variant: Callable[[Row], bool] | None = None,
 ) -> tuple[Row, ...]:
+    """Fit one market per model; asked names the model every row was already checked against.
+    With variant, the training is the base model's and the fit takes the variant's level."""
+
+    def key_of(row: Row) -> tuple[ModelKey, bool] | None:
+        found = _listing_model_key(row)
+        return (asked[0], found[1]) if asked and found else found
+
     groups: dict[tuple[ModelKey, bool], list[PricedListing]] = defaultdict(list)
     for row, amount in items if training is None else training:
-        if (key := _listing_model_key(row)) is not None:
+        if (key := key_of(row)) is not None:
             groups[key].append((row, amount))
     models = {}
     for key, group in groups.items():
@@ -130,11 +157,17 @@ def rate_listings(
             }.values()
         )
         first = group[0][0]
-        name = f"{label(first, 'make')} {label(first, 'model')} ({'new' if new else 'used'})"
+        vehicle = asked[1] if asked else f"{label(first, 'make')} {label(first, 'model')}"
+        name = f"{vehicle} ({'new' if new else 'used'})"
+        if variant is not None:
+            if (shifted := _variant_fit(model, observations, variant)) is None:
+                continue
+            model, method = shifted
+            name = f"{name}, {method}"
         models[key] = (model, evidence, name)
     rated: dict[Row, Row] = {}
     for row, amount in items:
-        if (key := _listing_model_key(row)) and (fit := models.get(key)):
+        if (key := key_of(row)) and (fit := models.get(key)):
             model, evidence, name = fit
             point = market_point(row, amount)
             if (
