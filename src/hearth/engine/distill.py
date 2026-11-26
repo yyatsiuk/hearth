@@ -20,6 +20,7 @@ from hearth.engine.drawn_tables import (
     tooltip_label,
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
+from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
 from hearth.engine.selected_state import with_selected_state
@@ -338,7 +339,12 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     children: list[Node] = []
     removed = 0
     in_cell = in_cell or is_cell(node)
+    # Open times written as a group of buttons are reading material (open_times.py, Resy).
+    groups = open_time_groups(node, in_link)
     for child in node.children:
+        if id(child) in groups:
+            children.extend(time_items(groups[id(child)], child))
+            continue
         kept, count = _visible_tree(
             child,
             reveal or semantic,
@@ -352,6 +358,7 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
             children.append(kept)
     if node.rect is None and not children and not reveal and not semantic and not deferred_layout:
         return None, removed + 1
+    children = as_lists(node, children)
     unique = without_duplicate_prices(children)
     removed += len(children) - len(unique)
     result = _with_children(node, tuple(unique))

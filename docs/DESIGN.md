@@ -1911,6 +1911,16 @@ skips steps 3 to 7.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
    A ticket link's displayed time and a dated hours tab's time or closure are content.
+   So are open times written as a group of buttons (`engine/open_times.py`): an enabled
+   button whose label starts with a clock time, followed by at most four words (a seating
+   area, a service, a price), when two or more stand under one parent, bare or each in a
+   wrapper that shows nothing else. Each becomes a list item where it stood, in page order.
+   Resy's venue page (`fw-pizzeria-north-beach`, 2026-11-26) writes each open table as
+   "11:30 AM" over "Dining room"; the reading kept the headings "lunch" and "dinner" and
+   none of the 14 times. A lone time button, a disabled one, a control ("Notify") and a
+   longer label stay out: BBC News writes each video as a button "0:18 Robert Pattinson
+   asked about...", the only clock-led buttons in 297 stored snapshots. On the 107 eval
+   captures no reading changed, in either mode.
    Explicit split-price parts and accessible amounts that agree with the visible digits
    keep their decimal point. A graphical star rating can use the control's rating label.
    Repeated cards with independent title links and price, rating, address or time evidence
