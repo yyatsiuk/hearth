@@ -17,6 +17,7 @@ from hearth.evidence_ranking import (
     lookup_snippets,
     offers,
 )
+from hearth.evidence_records import RECORD_CHARS, named_record, record_excerpt
 from hearth.evidence_sources import (
     Source,
     health,
@@ -470,6 +471,26 @@ def _whole(items: Sequence[Source], room: int) -> str | None:
     return body if len(body) <= room else None
 
 
+def _record_views(response: SearchResponse, items: Sequence[Source], room: int) -> dict[int, View]:
+    """The records the call named from the question, each whole or its first rows
+    (evidence_records.py), sharing at most the reply's room."""
+    named = [
+        i
+        for i, result in enumerate(response.results[: len(items)])
+        if items[i].read and items[i].whole and named_record(result)
+    ]
+    views: dict[int, View] = {}
+    for k, i in enumerate(named):
+        left = room - (len(_sections(items, views)) + 2 if views else 0)
+        size = min(RECORD_CHARS, left // (len(named) - k)) - len(items[i].header) - 1
+        if size < 200:
+            break
+        text = record_excerpt(items[i].whole, size)
+        block = Block(text, "prose", 0, 0, len(text.split()), ())
+        views[i] = View((block,), answer=True, primary=True)
+    return views
+
+
 def _amount_left_nothing(items: Sequence[Source], question: str) -> bool:
     """Whether the requested amount left every page read without a passage to offer.
 
@@ -559,14 +580,26 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
 
+    records = _record_views(response, items, room)
+    shown_records = _sections(items, records) if records else ""
+    room -= len(shown_records) + 2 if records else 0
     ranked, weights = offers(items, question, limit, indexes, amounts=amounts)
+    ranked = [offer for offer in ranked if offer.source not in records]
     figures, witnesses = _figure_summary(figure_conflicts(ranked, items), items, room // 2)
     room -= len(figures) + 2 if figures else 0
 
     second = follow_up(question)
     leads, cited = linked_sources(docs, items, question, room // 9, compound=bool(second))
     room -= len(leads) + 2 if leads else 0
-    followups = offers(items, second, limit, indexes, amounts=amounts)[0] if second else []
+    followups = (
+        [
+            o
+            for o in offers(items, second, limit, indexes, amounts=amounts)[0]
+            if o.source not in records
+        ]
+        if second
+        else []
+    )
 
     def select_passages(room: int, pinned: tuple[int, ...] = ()) -> _Pack:
         pack = _Pack(items, question, room, amounts=amounts)
@@ -610,9 +643,10 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
                 note = ""
         if not note:
             pack = original
-    shown = sum(v.page[1] for v in pack.views.values())
+    views = pack.views | records
+    shown = sum(v.page[1] for v in views.values())
     return _frame(
-        "\n\n".join(filter(None, (note, figures, leads, pack.body))),
+        "\n\n".join(filter(None, (shown_records, note, figures, leads, pack.body))),
         advice,
-        footer(len(items) - len(pack.views), total - shown, len(unrequested - pack.views.keys())),
+        footer(len(items) - len(views), total - shown, len(unrequested - views.keys())),
     )
