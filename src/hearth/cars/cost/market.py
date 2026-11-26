@@ -328,7 +328,10 @@ def _plain_depreciation(market: Market, vehicle: Vehicle, terms: Terms) -> CostL
             miles_per_year=terms.miles_per_year,
         )
         if estimate and market.fit_sources:
-            return projection_line(market.fit_sources, estimate, current, terms)
+            low, high = market.fit.year_bounds
+            # A CR-V asked with trim Hybrid AWD is fitted on every CR-V trim (2026-11-26).
+            sample = f"Sample: {vehicle.model} cars of all trims, model years {low} to {high}. "
+            return projection_line(market.fit_sources, estimate, current, terms, sample)
     if market.curve is None:
         return None
     start = market.curve.as_of_year - vehicle.year

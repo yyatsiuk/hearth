@@ -11,10 +11,10 @@ import pytest
 from hearth.cars.analysis.market_model import MarketPoint, fit_market_model
 from hearth.cars.contracts import CarQuery, ReadTarget, Ref
 from hearth.cars.cost import Assumptions, ownership_cost, render_cost
-from hearth.cars.cost.curve import depreciation_curve
+from hearth.cars.cost.curve import AgePoint, Curve, depreciation_curve
 from hearth.cars.cost.economy import resolve_vehicle
 from hearth.cars.cost.market import Market, depreciation_cost, market_curve
-from hearth.cars.cost.models import Vehicle
+from hearth.cars.cost.models import CostLine, CostReport, Vehicle, VehicleCost
 from hearth.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
 from hearth.cars.official.economy import BASE
 from hearth.cars.registry import require_providers
@@ -295,3 +295,32 @@ def test_ownership_uses_age_for_starting_mileage() -> None:
     )
     derived = depreciation_cost(market, Vehicle(year=2023, make="Honda", model="CR-V"), 5)
     assert derived and "36,000 mi (assumed 12,000 mi/year of age)" in derived.basis
+    # 2026-11-26: a buyer could not tell whether a CR-V Hybrid's figure came from hybrids only.
+    assert derived.basis.startswith("Sample: CR-V cars of all trims, model years 2014 to 2023.")
+
+
+def test_age_medians_are_labelled_by_their_role_in_the_depreciation_row() -> None:
+    receipt = Ref(source="truecar", url="https://www.truecar.com/x", read_at=STAMP, locator="x")
+    points = (
+        AgePoint(age=3, count=6, median_ask=Decimal(26000), drop_usd=None, drop_pct=None),
+        AgePoint(age=8, count=5, median_ask=Decimal(15000), drop_usd=None, drop_pct=None),
+    )
+
+    def reply(basis: str) -> str:
+        line = CostLine(
+            name="Depreciation", period_usd=Decimal(9000), source=(receipt,), basis=basis
+        )
+        case = VehicleCost(
+            vehicle=Vehicle(year=2023, make="Honda", model="CR-V"),
+            lines=(line,),
+            omitted=(),
+            curve=Curve(as_of_year=2026, points=points, sweet_spot_age=None),
+            listings_sources=(receipt,),
+            listings_platforms=("truecar",),
+        )
+        return render_cost(CostReport(assumptions=Assumptions(), cases=(case,)))
+
+    fitted = reply("Fitted asking-price model · 197 cars · 5.4% typical error.")
+    assert "Asking-price medians by age (min n=5), for reference, not the basis" in fitted
+    cohort = reply("Cohort medians · Age 3 minus age 8 median asks (n=6, 5).")
+    assert "Asking-price medians by age (min n=5), the basis of the depreciation row" in cohort

@@ -40,6 +40,16 @@ def exact_point(bounds: tuple[int | None, int | None] | None) -> int | None:
     return bounds[0] if bounds and bounds[0] == bounds[1] else None
 
 
+def default_years(current: int) -> tuple[int, int]:
+    """The six latest model years at least one year old: a buyer asking what a model loses a
+    year names none (2026-11-26)."""
+    return current - 6, current - 1
+
+
+def _year_now() -> int:
+    return datetime.now(ZoneInfo("America/Los_Angeles")).year
+
+
 def _span(q: CarQuery) -> tuple[int, int]:
     low, high = q.years or (None, None)
     if low is None or high is None or not q.make or not q.model:
@@ -233,6 +243,20 @@ def _range(q: CarQuery, years: tuple[int, int], market: Market, *, json_output: 
 
 
 async def depreciation_reply(
+    q: CarQuery, engine: ScrapeEngine, families: tuple[Provider, ...], *, json_output: bool
+) -> Reply:
+    assumed = q.years is None
+    if assumed:
+        q = q.model_copy(update={"years": default_years(_year_now())})
+    reply = await _fitted(q, engine, families, json_output=json_output)
+    if not assumed or json_output:
+        return reply
+    low, high = _span(q)
+    note = f"Model years {low}-{high}: none were given, so the six latest at least a year old."
+    return reply.model_copy(update={"text": f"{note}\n{reply.text}"})
+
+
+async def _fitted(
     q: CarQuery, engine: ScrapeEngine, families: tuple[Provider, ...], *, json_output: bool
 ) -> Reply:
     low, high = _span(q)

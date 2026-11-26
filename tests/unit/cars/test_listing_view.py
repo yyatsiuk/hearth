@@ -291,3 +291,28 @@ Tacoma, WA
         )
         for row in result.rows
     ] == [("used", 20000, 42300), ("new", 24000, 10)]
+
+
+def test_a_reply_cut_for_size_says_how_many_and_the_next_price_band() -> None:
+    # 2026-11-26: "Reply shortened. Narrow the filters or supply fewer URLs." with 17 of 48 shown.
+    q = CarQuery(kind="listings", make="Toyota", model="Camry", limit=20)
+    rows = tuple(
+        _listing("truecar", f"car{n:02d}", ask_usd=15000 + 100 * n, trim="SE", miles=30000 + n)
+        for n in range(30)
+    )
+    report = retail_listing_view(q, _report(*rows))
+    full = render(report, q, max_chars=100_000)
+    budget = len(full) // 2
+    clipped = render(report, q, max_chars=budget)
+    head = clipped.splitlines()[0]
+    shown = int(head.split()[1])
+    assert 0 < shown < 20 and len(clipped) <= budget
+    (line,) = [line for line in clipped.splitlines() if line.startswith("Reply shortened")]
+    next_ask = 15000 + 100 * shown
+    assert line == (
+        f"Reply shortened: {20 - shown} of 20 rows did not fit. "
+        f"Next price band: limit {shown}, min_price {next_ask} (CLI --min-price)."
+    )
+    by_year = q.model_copy(update={"sort": "year"})
+    clipped = render(retail_listing_view(by_year, _report(*rows)), by_year, max_chars=budget)
+    assert "did not fit. All 30 with CLI --json." in clipped

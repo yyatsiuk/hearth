@@ -3447,6 +3447,8 @@ normalized rows and coverage. A VIN history read starts with public vehicle iden
 and reports attributed history and model-level records. Fair-price verdicts fit advertised cash asks by model year, mileage and supported trim.
 A trim with five or more cars gets its own effect, measured against the commonest such trim;
 an unknown trim, or one with fewer than five cars, is priced at the sample's mix of trims.
+Every price position names where its comparables came from ("107 cars within 200 mi of ZIP
+98101"): a check and a compare can centre the same car's sample on different places.
 A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply reports the
 middle half of leave-one-out errors and the typical error. A thin sample uses the median
 of cars within one model year. Fair price first uses a complete detail observation, then
@@ -3465,7 +3467,8 @@ MCP. Trim is optional. A search page passed as the subject reports the number of
 cars read and asks for a listing, VIN or subject attributes.
 
 For `car_model` depreciation, provide one model year or a range of up to 11 model years;
-the mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
+without years it takes the six latest model years at least one year old (2020-2025 in 2026)
+and says so in its first line. The mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
 ownership cost, and the reply says so. For one model year the fitted model reports the
 expected ask now and each of the next five years at 12,000 miles a year, alongside its
 sample size and typical error. A point outside the observed year or mileage range gets a
@@ -3474,7 +3477,9 @@ year (expected ask now at the assumed mileage, the drop to the next older year i
 and percent, and the cars of that year behind the fit), then the average drop per year. A
 year with fewer than five cars, or outside the observed years or mileage, says so in its
 row; the call still answers. Ownership cost uses that same projection for the depreciation row
-when it can, and labels cohort medians when it uses those instead. Without an odometer it
+when it can, and labels cohort medians when it uses those instead. The row names its sample
+(the model's cars of all trims and their model years), and the asking-price medians by age
+below it say whether they are the row's basis or shown for reference. Without an odometer it
 uses the same-year sample median for the model estimate. The US ownership-cost table shows
 its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
 recall and investigation records by model year and identify older generations separately.
@@ -3496,7 +3501,9 @@ lots with unchecked geography into a separate group. For enthusiast listings, `-
 includes completed sales and ended auctions with a reported high bid. The reply preserves the
 publisher's sale and reserve labels, names a Cars & Bids "Sold After" a sale agreed after the
 auction ended, and states the dates its sold lots cover. For auctions `trim` matches words in
-the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. Only confirmed sales enter sold-price comparables. An
+the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. A
+trim word no lot title shows says so, with the count of lots that match without it: neither
+site's titles printed E46 for 2001-2006 M3s (2026-11-26). Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 

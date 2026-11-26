@@ -95,6 +95,11 @@ def _difference(row: Row) -> str:
     return f"{amount} ({delta})"
 
 
+def _counted(row: Row, unit: str) -> str:
+    """The sample size with where it came from: "107 cars within 200 mi of ZIP 98101"."""
+    return " ".join(filter(None, (_show(row, "unique_vehicles"), unit, _show(row, "sample_area"))))
+
+
 def _typical(row: Row) -> str:
     low = _show(row, "market_typical_low_usd")
     high = _show(row, "market_typical_high_usd")
@@ -104,10 +109,8 @@ def _typical(row: Row) -> str:
 
 def _sample(row: Row, sources: _Sources) -> list[str]:
     if expected := _show(row, "market_expected_usd", sources=sources):
-        count = _show(row, "unique_vehicles")
-        lines = [
-            f"Expected ask {expected} · {_difference(row)} vs expected · {count} distinct cars"
-        ]
+        count = _counted(row, "distinct cars")
+        lines = [f"Expected ask {expected} · {_difference(row)} vs expected · {count}"]
         lines.extend((_typical(row), _show(row, "sample_scope")))
         if adjustments := _show(row, "market_adjustments"):
             lines.append(adjustments)
@@ -120,8 +123,7 @@ def _sample(row: Row, sources: _Sources) -> list[str]:
     if middle := _show(row, "sample_median_usd", sources=sources):
         method = _show(row, "market_method")
         result = [
-            f"{method} · {middle} · {_show(row, 'unique_vehicles')} comparables · "
-            f"{_difference(row)} vs median",
+            f"{method} · {middle} · {_counted(row, 'comparables')} · {_difference(row)} vs median",
             _typical(row),
         ]
         if tier := _show(row, "market_tier"):
@@ -204,10 +206,10 @@ def _compare_position(row: Row, sources: _Sources) -> str:
             f"{position} · {expected} expected · {_difference(row)} · typical range {low} to {high}"
         )
         details = _show(row, "market_adjustments")
-        count = _show(row, "unique_vehicles")
-        return " · ".join(filter(None, (summary, details, f"{count} cars")))
+        return " · ".join(filter(None, (summary, details, _counted(row, "cars"))))
     if median := _show(row, "sample_median_usd"):
-        return f"{position} · {_show(row, 'market_method')} {median} · {_typical(row)}"
+        method = _show(row, "market_method")
+        return f"{position} · {method} {median} · {_typical(row)} · {_counted(row, 'cars')}"
     return " · ".join(filter(None, (position, _show(row, "tier_counts"))))
 
 
