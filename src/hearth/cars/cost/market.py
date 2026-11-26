@@ -211,13 +211,22 @@ def _inventory_sources(q: CarQuery, families: tuple[Provider, ...]) -> tuple[Pro
 
 
 async def market_curve(
-    q: CarQuery, vehicle: Vehicle, read: Read, *, families: tuple[Provider, ...], year: int
+    q: CarQuery,
+    vehicle: Vehicle,
+    read: Read,
+    *,
+    families: tuple[Provider, ...],
+    year: int,
+    horizon: int = 5,
 ) -> Market:
+    """Asking prices for the model; horizon is the projection length in years."""
     if vehicle.year > year:
         return Market()
-    first = max(1886, vehicle.year - 10)
-    radius = (q.radius_mi or _ZIP_RADIUS) if q.zip else None
     split = variant_split(vehicle.model)
+    # A variant's level needs its own rows on the base pages. Model years the projection never
+    # reaches crowd them off the page: 7 hybrids among 202 CR-V rows for 2012-2022 (2026-11-26).
+    first = max(1886, vehicle.year - (horizon + 1 if split else 10))
+    radius = (q.radius_mi or _ZIP_RADIUS) if q.zip else None
     asked = CarQuery(
         kind="listings",
         market="used",

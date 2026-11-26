@@ -124,7 +124,9 @@ async def _case(
         )
 
     guide = CarQuery(kind="value", topic="ownership_cost", make=vehicle.make, model=vehicle.model)
-    market_task = asyncio.create_task(market_curve(q, vehicle, read, families=families, year=year))
+    market_task = asyncio.create_task(
+        market_curve(q, vehicle, read, families=families, year=year, horizon=assumptions.years)
+    )
     guide_task = asyncio.create_task(
         guide_costs(guide, read, families, assumptions, age=year - vehicle.year)
     )
