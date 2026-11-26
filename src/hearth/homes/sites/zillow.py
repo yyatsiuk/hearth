@@ -1,6 +1,5 @@
 """Zillow search pages: the Next.js page data lists units, buildings and sold homes."""
 
-from decimal import Decimal
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
@@ -60,7 +59,7 @@ def _building(q: HomeQuery, item: dict[str, Any], url: str) -> Listing | None:
         listing_id=str(item.get("lotId") or item.get("zpid")),
         url=url,
         street=street,
-        unit="",
+        unit="",  # a building: its street line can carry one unit's number
         price_field="rent_usd",
         price=min(p for _, p in chosen),
         basis="from",
@@ -127,7 +126,3 @@ def parse(q: HomeQuery, target: ReadTarget, doc: Document, snapshot: PageSnapsho
         else None
     )
     return Page(tuple(rows), as_int(listing.get("totalResultCount")), next_url)
-
-
-def per_sqft(price: Decimal, sqft: int) -> Decimal:
-    return (price / sqft).quantize(Decimal(1))
