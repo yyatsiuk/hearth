@@ -1,0 +1,93 @@
+"""What a focused reply shows when nothing matched, and what it leaves out when something did."""
+
+import re
+from collections.abc import Sequence
+
+from hearth.passage_blocks import Block, Heading, without_captions
+from hearth.sections import fence_after_line
+
+MAP_CHARS = 1500
+_FIRST_LINE = 120
+_SENTENCE = re.compile(r"(?<=[.!?])\s")
+_MARKDOWN_IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
+_EMPTY_LINK = re.compile(r"\[\s*\]\([^)\n]*\)")
+_LIST_MARK = re.compile(r"^\s*(?:[-+*]|\d{1,9}[.)])\s*")
+_IMAGES_ASKED = re.compile(
+    r"\b(?:images?|photos?|pictures?|screenshots?|logos?|thumbnails?)\b", re.I
+)
+
+
+def _first_line(block: Block) -> str:
+    text = " ".join(block.text.split())
+    if len(text) <= _FIRST_LINE:
+        return text
+    if (end := _SENTENCE.search(text, 0, _FIRST_LINE)) and end.start() >= 24:
+        return text[: end.start()]
+    return text[: text.rfind(" ", 0, _FIRST_LINE)] + " …"
+
+
+def page_map(page: Sequence[Block], limit: int) -> str:
+    """Each heading with the first line under it, within `limit`; empty below two headings."""
+    firsts: dict[int, str] = {}
+    order: list[Heading] = []
+    for block in page:
+        for heading in block.path:
+            if heading.table or heading.caption or heading.number in firsts:
+                continue
+            firsts[heading.number] = ""
+            order.append(heading)
+        first = (
+            block.path
+            and block.text
+            and block.kind == "prose"
+            and not firsts[block.path[-1].number]
+        )
+        if first and (line := _first_line(block)):
+            firsts[block.path[-1].number] = line
+    if len(order) < 2:
+        return ""
+    parts: list[str] = []
+    size = 0
+    for heading in order:
+        entry = heading.line + (f"\n\n{firsts[heading.number]}" if firsts[heading.number] else "")
+        if size + len(entry) + 2 > limit:
+            break
+        parts.append(entry)
+        size += len(entry) + 2
+    return "\n\n".join(parts)
+
+
+def asks_for_images(query: str) -> bool:
+    return bool(_IMAGES_ASKED.search(query))
+
+
+def _image_only(line: str) -> bool:
+    if "Image: " not in line and "![" not in line:
+        return False
+    rest = _EMPTY_LINK.sub("", without_captions(_MARKDOWN_IMAGE.sub("", line)))
+    return not _LIST_MARK.sub("", rest).strip(" []()")
+
+
+def without_image_lines(text: str) -> tuple[str, int]:
+    """The text without lines that hold only images, and the number of words removed."""
+    if "Image: " not in text and "![" not in text:
+        return text, 0
+    kept: list[str] = []
+    removed = 0
+    fence = None
+    dropped = False
+    for line in text.split("\n"):
+        opened = fence
+        fence = fence_after_line(fence, line)
+        if opened is None and fence is None and _image_only(line):
+            removed += len(line.split())
+            dropped = True
+            continue
+        # The blank line that separated a dropped line goes with it.
+        if dropped and not line.strip() and (not kept or not kept[-1].strip()):
+            continue
+        dropped = False
+        kept.append(line)
+    while kept and not kept[-1].strip() and not text.endswith("\n"):
+        kept.pop()
+    return "\n".join(kept), removed

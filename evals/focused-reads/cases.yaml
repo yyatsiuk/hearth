@@ -1,0 +1,145 @@
+# Focused reads: real questions from the 2026-11-26 real-task runs, checked offline.
+#
+# Each case renders a stored page (or, for `evidence`, several pages) with the question
+# the agent asked and checks the reply it would read: every `needles` string must be in
+# it, no `absent` string may be, and it must be at most `max_reply` characters long.
+# Stored pages are Document JSON in ~/.hearth/evals/focused-reads/<page>.json, written
+# by `hearth scrape <url> --no-fallback --json`; they are third-party content and never
+# committed. Run: uv run python evals/tools/focused_reads.py
+
+- id: holdings-top-10            # case 1: one row ("24 table rows omitted")
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["| 1 | [AAPL]", "| 10 | [TSLA]", "Updated Oct 31, 2026"]
+  absent: ["| 11 |"]
+  max_reply: 4000
+
+- id: rental-cards-by-fields     # case 2: an average-rent table instead of the cards
+  pages: [zumper-mission-bay]
+  query: 2 bedroom in-unit laundry price sqft address
+  needles: ["100 Example St, San Francisco, CA 00000", "100 Example St", "$7,300", "In-unit laundry"]
+  absent: ["[Image:"]
+  max_reply: 4500
+
+- id: pdf-figure-numbers         # case 3: captions only, the numbers skipped
+  pages: [nber-w34255]
+  query: [private text removed]
+  needles: ["Figure 9 disaggregates", "10.2% of all user", "[private text removed]"]
+  max_reply: 7000
+
+- id: paper-topic-tables         # case 4: tables cut with "[... 408 words skipped ...]"
+  pages: [arxiv-2512-11879]
+  query: [private text removed]
+  needles: ["[private text removed]", "| Work and Career |", "| No Intent |", "[private text removed]"]
+  max_reply: 7000
+
+- id: [private text removed]      # case 5: middle rates skipped, Publication 15-T rows
+  kind: evidence
+  pages: [[private text removed], [private text removed], [private text removed], irs-p15t]
+  query: >-
+    IRS 2026 federal income tax brackets standard deduction single married filing jointly;
+    2026 401(k) and IRA contribution limits
+  max_chars: 9000
+  needles: ["**35%** for income", "**24%** for income", "**22%** for income", "$32,200"]
+  absent: ["| $3,340 | $3,390 |"]
+  max_reply: 9100
+
+- id: [private text removed]    # case 6: repeated statement tables for a few numbers
+  kind: evidence
+  pages: [tesla-10q-2026-q3, [private text removed]]
+  query: >-
+    Tesla 10-Q third quarter 2026 total revenues net income cash and investments free cash
+    flow automotive gross margin excluding regulatory credits
+  max_chars: 8000
+  needles: ["$28,046", "$804", "$45,447", "18.5%"]
+  absent: ["Tranche #", "Milestone #"]
+  max_reply: 8200
+
+- id: fund-compare-page          # case 7: the whole page in spite of the question
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["10Y annualized", "19.05%", "[private text removed]"]
+  max_reply: 12000
+
+- id: [private text removed]    # case 8: "Nothing matched", then 30,182 characters
+  pages: [redfin-78704]
+  query: days on market
+  needles: ["Nothing matched the query", "100 Example St"]
+  max_reply: 2500
+
+- id: car-listing-fields         # case 9: 625 of 625 words for three fields
+  pages: [cargurus-463085915]
+  query: price mileage VIN
+  needles: ["$20,195", "70,998 miles", "[private text removed]"]
+  max_reply: 3000
+
+- id: [private text removed]     # case 10: whole pages, 15,000 to 23,000 characters
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["[private text removed]"]
+  max_reply: 8000
+
+- id: [private text removed]
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["$3,500 (23)", "$7,678 (146)"]
+  max_reply: 8000
+
+- id: housing-statute
+  pages: [leginfo-civ-1947-12]
+  query: [private text removed]; 5 percent plus CPI rent cap
+  needles: ["[private text removed]"]
+  max_reply: 8000
+
+- id: [private text removed]     # case 11: hours and open times cut by the query
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3500
+  needles: ["1:00 pm", "5:40 pm", "Monday\n\n8 a.m. - 12 a.m.", "Sunday\n\n9 a.m. - 6 p.m."]
+  max_reply: 3600
+
+- id: showtimes-page             # case 12: titles and times missing (the reader's text)
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["7:15pm", "10:30pm"]
+  max_reply: 7000
+
+# Shopping, 2026-11-26 (program-2026-11-26/shopping). Product pages are read again from
+# their stored snapshots so the product facts come from this checkout's reader.
+
+- id: [private text removed]       # item 1: "No identifiable price", buy box before the h1
+  pages: [newegg-s85h]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["**Price** $1,197.99"]
+  absent: ["No identifiable price"]
+  max_reply: 8600
+
+- id: newegg-buyer-facts         # item 2: price, seller and shipping lines first
+  pages: [newegg-sony]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["**Price** $386.99", "[private text removed]", "[private text removed]", "- Free Shipping"]
+  absent: ["No identifiable price", "2-Year$"]
+  max_reply: 8600
+
+- id: [private text removed]     # item 3: "In stock" beside "Pickup Not available"
+  pages: [walmart-switch2]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["**Price** USD 499", "[private text removed]", "[private text removed]", "Availability is stated two ways"]
+  max_reply: 9000
+
+- id: policy-category-row        # item 4: a category word in a policy table keeps its row
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["| 15 Days |", "2-in-1 Laptops"]
+  max_reply: 3600
+
+- id: [private text removed]       # item 4: Best Buy names no laptop rule; the general row
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["| [private text removed] |"]
+  max_reply: 8600

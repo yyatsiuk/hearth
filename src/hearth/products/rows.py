@@ -1,0 +1,91 @@
+"""Shared pieces for turning one card or state item into a Listing."""
+
+import re
+from decimal import Decimal
+from urllib.parse import urljoin
+
+from hearth.cars.contracts import ReadTarget, Ref
+from hearth.products.contracts import Card, Listing, ProductPage
+from hearth.products.identity import condition
+from hearth.products.text import money
+
+PRICE_PIECE = re.compile(r"^\$\d[\d,]*(?:\.\d{2})?$")
+_STOCK = re.compile(
+    r"^(?:in stock|out of stock|temporarily out of stock|sold out|coming soon|"
+    r"pre-?order|back-?ordered|not available|unavailable)\b",
+    re.I,
+)
+_FREE = re.compile(r"\bfree (?:shipping|delivery)\b|^free$|^ships free\b", re.I)
+_MEMBER = re.compile(r"\bmembers? (?:only|price)\b|\bwith (?:circle|walmart\+)\b", re.I)
+_LIST = re.compile(r"\b(?:msrp|list price)\b", re.I)
+_STRUCK = re.compile(r"^~~(.*)~~$")
+
+
+def absolute(page: ProductPage, href: str, source: str) -> str | None:
+    """The card's product link as a public HTTPS address without tracking parameters."""
+    try:
+        return ReadTarget(source=source, url=urljoin(page.final_url, href), role="detail").url
+    except ValueError:
+        return None
+
+
+def ref(page: ProductPage, source: str, locator: str) -> Ref:
+    return Ref(source=source, url=page.url, read_at=page.fetched_at, locator=locator)
+
+
+def title(card: Card) -> str | None:
+    """The longest full name the card gives its product (labels keep it when text is cut)."""
+    names = []
+    for label in card.labels:
+        text = " ".join(label.split())
+        text = (
+            text.removeprefix("Front. ").removesuffix(".") if text.startswith("Front. ") else text
+        )
+        cut = text.endswith(("…", "...")) or re.match(r"^\d|^Rating\b", text)
+        # A link that wraps the whole card carries its price; that is not a name.
+        if text and not cut and not re.search(r"\$\d", text):
+            names.append(text)
+    return max(names, key=len) if names else None
+
+
+def stock(texts: tuple[str, ...]) -> str | None:
+    return next((t for t in texts if _STOCK.match(t)), None)
+
+
+def shipping(texts: tuple[str, ...]) -> str | None:
+    if any(_FREE.search(t) for t in texts):
+        return "free shipping"
+    return None
+
+
+def membership(texts: tuple[str, ...]) -> str | None:
+    return next((t for t in texts if _MEMBER.search(t)), None)
+
+
+def list_price(texts: tuple[str, ...]) -> Decimal | None:
+    for index, text in enumerate(texts):
+        if _LIST.search(text):
+            nearby = " ".join(texts[index : index + 2])
+            return money(nearby)
+    return None
+
+
+def struck(text: str) -> str | None:
+    match = _STRUCK.match(text)
+    return match[1] if match else None
+
+
+def after(texts: tuple[str, ...], label: str) -> Decimal | None:
+    """The amount in or right after the piece that holds the label ("Comp. Value:")."""
+    for index, text in enumerate(texts):
+        if label.casefold() in text.casefold():
+            return money(" ".join(texts[index : index + 2]))
+    return None
+
+
+def listing(page: ProductPage, source: str, store: str, locator: str, **fields: object) -> Listing:
+    row = Listing.model_validate(
+        {"source": source, "store": store, "ref": ref(page, source, locator), **fields}
+    )
+    # A condition the card writes in words ("Refurbished", "Open Box") is a stated one.
+    return row if row.condition else row.model_copy(update={"condition": condition(row)})

@@ -99,7 +99,8 @@ def numbers(text: str) -> list[Decimal]:
 def _feature_words(text: str) -> set[str]:
     plain = _LAUNDRY.sub(" laundry ", text.casefold())
     plain = _PARKING.sub(" garage parking ", plain)
-    plain = re.sub(r"\bin[\s-]+unit\b", " inunit ", plain)
+    # "In-home washers and dryers" (Rent., 2026-11-26) says in-unit laundry too.
+    plain = re.sub(r"\bin[\s-]+(?:unit|home|suite)\b", " inunit ", plain)
     words = set(re.sub(r"[^a-z0-9]+", " ", plain).split())
     return words - {"and", "the", "a", "an", "of", "with"}
 

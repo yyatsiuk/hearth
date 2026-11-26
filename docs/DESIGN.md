@@ -2260,6 +2260,14 @@ the reading shows both and warns `product_price_mismatch`. A declared product wi
 warns `product_price_missing`. The reader never adds up prices or chooses a cheapest
 seller. A shop's structured availability belongs to its offer.
 
+A shop's buy box can come before the item's heading in the document: Newegg draws its right
+column, with the current price, before the item's h1 (2026-11-26), so the heading's section
+held no price and the reading said "No identifiable price". When no declared offer price and
+no price in the heading's section exist, the current-price element of the page's own product
+price or buy box supplies the price, anywhere on the page, if it shows exactly one amount.
+Other sellers' rows, related-item carousels, financing and protection plan amounts are not
+read this way.
+
 The distiller keeps the accessible price when adjacent `aria-hidden="true"` siblings draw
 the same currency and digits. Separate whole and fractional spans sometimes rely on CSS
 for the decimal point. Different amounts, currencies and two ordinary price spans survive.
@@ -3119,6 +3127,29 @@ It fits matched rows before adding their neighbors and counts omitted rows or it
 link labels without their destinations unless the question asks for links, then fit
 whole rows in source order.
 
+A question that asks for a list gets the list's rows from the top. "top 10 holdings",
+"5 largest banks", "list of topics and intents", "topics list", "all fees" and "Table 3"
+name a table when the listed noun appears in its heading, numbered caption or column
+labels; the reply is that table's first rows (the counted number, or as many as fit),
+and the other facts the question asks for are matched as before. The number in a count
+is not a row name: "top 10" once returned only the row numbered 10 of a holdings table
+(stockanalysis.com, 2026-11-26). A numbered caption ("Table 2: ...", even when it ends
+with a period or was split for size) belongs to the tables directly below it, competes
+with them as one passage and is never joined to the table above as its explanation.
+
+Cards can also be written as separate lines: a photo line, badges, then a title link and
+short lines such as an address, amenities, beds, baths and a price, up to the next
+photo. Such a grid is selected by the fields a question names rather than by titles:
+when most cards state two values the question asks for (a price, beds, baths, an area,
+a street address), the cards whose named fields no other card's fields contain come
+back as compact records. "2 bedroom" is matched against the beds a card states,
+including a range such as "Studio-2 beds". Words alone never select such a grid, because
+forum posts and issue timelines also open with a link (zumper.com, 2026-11-26).
+
+A question asking for shares, counts, rates, amounts or prices is not answered by a
+focused extract without a single number; it goes to passage ranking instead (a topic
+mapping table was returned for a question about a figure's shares, nber.org w34255).
+
 A compact structured reply can leave budget unused once its confident matches fit.
 Named rows and distinct supported values get the room first. When a summary table
 matches multiple requested numeric fields, nearby prose that states another requested
@@ -3150,7 +3181,24 @@ prefix can also identify a passage when the complete reference is absent. Excerp
 word positions for skipped-word counts. Tagged fences stay whole.
 
 Short related blocks compete together. Introductions stay with examples and a short
-connecting sentence can join two matches.
+connecting sentence can join two matches. A bold or colon label and the list items
+directly below it are one passage, with its opening items as the fallback when the
+whole list cannot fit: ranked in pieces, the 2026 tax-bracket list showed 37% and
+skipped the rest as repeats (irs.gov in an evidence reply, 2026-11-26). A run of at
+least three short lines in one section, at least half of them carrying a number (days
+and their hours, a list of open times, a price list), is one passage with the label line
+that opens it, and a run that opens a section is named by that section's heading: the
+lines themselves rarely contain a word of the question (zoomcare.com clinic hours).
+Sentences, settings and code examples are not such runs. When a PDF gives each printed
+line its own block, lines that leave a sentence open are read as one paragraph, past
+page numbers, page markers and floating "Figure N:" captions when the next line visibly
+continues the sentence; a note mark after a sentence ("issue.[1](#footnote-1)") closes it.
+"Figure 9" or "Table 3" in a question is matched as a phrase, since its number alone is
+too short a word to match. A number the question does not write as money does not match
+a money amount ("401(k)" is not "$401"), and a one- or two-digit part of a hyphenated or
+dotted name is not a term of its own ("10" of "10-Q" matched milestone 10 in a filing).
+Identical rows under identical column labels in one section compete once, so copies of
+one table printed per period do not repeat the same row.
 A table larger than the budget competes row by row, each row under its column
 headings. A row whose first cell is empty continues the labelled row above it, up to
 four lines, so a row of values never competes without the name it belongs to. A unit
@@ -3168,7 +3216,23 @@ These context paragraphs cannot pull in further neighbors. The reply shows the p
 in page order, with their headings, skipped-word counts, and the number
 of source words shown. It names up to four omitted matching sections, excludes a root
 enclosing the entire outline, and points to `save_to`. Later pages in the reply refer to the
-earlier URL for repeated passages. With no match the reply labels the page start. An
+earlier URL for repeated passages. With no match on a page longer than the budget, the
+reply says so and shows a map of the page within 1,500 characters: each heading with the
+first sentence or line under it, or the page start when the page has fewer than two
+headings. It names the next step: ask with words the page uses, read one section, or read
+the page in order without a query. Before, the page start filled the whole budget (30,182
+characters for a Redfin list asked about days on market). A focused reply leaves out
+lines that hold only images (photo captions, Markdown images) unless the question asks for
+images; a line with an image and a link keeps both. On a product page (the reader wrote
+product facts for it) cut to passages, the reply opens with at most a dozen lines whatever
+the question: the facts' price, availability, seller, pickup, delivery and shipping fields,
+then the page's own price, stock, seller and delivery, pickup or assembly lines from the
+item's part of the page (before headings such as "Similar products" or "Customers also
+viewed"), each as the page words it, without other items' cards, protection plans or
+financing. When the record says in stock and the page says unavailable or not available, or
+the reverse, the reply says availability is stated two ways and quotes both. Before, a
+question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
@@ -3231,6 +3295,27 @@ on the private pairs; the answer mostly or fully there on 73.1% for both). It sh
 furniture and returned little but the page start on some pages, so this build was kept for
 its rules. That small gap is open.
 
+Measured 2026-11-26 on the 442 public development pairs (pages of 8,000 characters or
+more), before and after the list, caption, value-run, printed-paragraph, card, labelled
+list, number and page-map rules above:
+
+| Budget | Pages | Holds the quote, before | After | Median / mean characters, before | After |
+|---|---|---|---|---|---|
+| 30,000 | 335 that fit | 96.4% | 96.4% | 14,377 / 15,326 | 14,172 / 15,135 |
+| 30,000 | 107 longer | 74.8% | 75.7% | 14,769 / 14,566 | 14,971 / 14,956 |
+| 6,000 | 442 | 67.9% | 67.6% | 5,840 / 4,653 | 5,826 / 4,701 |
+| 3,000 | 442 | 56.3% | 56.3% | 2,944 / 2,631 | 2,938 / 2,643 |
+
+A page that fits the budget still comes back whole when no compact answer takes
+precedence. Returning only its matching passages with their neighbours was measured on
+the 335 fitting pairs and not adopted: the quote was held on 86.3% with two neighbouring
+blocks on each side (median 8,245 characters), against 96.4% for the whole page. Keeping
+the page's first 6,000 characters as well held it on 94.9% (median 10,677). The misses
+included answers a lexical match does not reach, such as a ruff page's explanation of
+per-file ignores and a Go page's sentence on nil maps. Fourteen replies from the real-task
+runs of 2026-11-26 are checked offline by `evals/tools/focused_reads.py`; the four whole
+fitting pages and one long comparison page among them are the size failures left.
+
 Web content in a tool result is delimited and labelled as untrusted page content.
 Evidence replies lead with the relevant follow-up and put source passages inside
 the delimiters. When a page was read and more detail is needed, use its URL with
@@ -3271,6 +3356,8 @@ travel `compare` switch.
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 | `home_rent` | `destination` (ZIP, `City, ST` or `Neighbourhood, City, ST`), `radius_mi` with a ZIP, monthly `min_price` and `max_price`, `beds`, `baths`, `features`, `sort`, `limit`. Homes and apartments for rent across six sites (US housing listings below). |
 | `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
+| `home_check` | One listing address in `urls`, or `destination`, `beds`, `baths`, `sqft` and the asked price in `max_price`; `topic` is `rent` (default) or `sale`. Where the asked rent or price stands among comparable listings. |
+| `product` | `model` as a person names it (required), `make`, `features` every offer must show, `market` `new` or `used`, USD `min_price` and `max_price`, `limit`. One product's current offers across six stores, joined by identity (Product offers below). |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3311,11 +3398,14 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,510 characters** for the description and compact input
+The catalog definition is **3,646 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
 third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
 housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
-sort values and short notes on `destination`, `radius_mi` and `max_price`.
+sort values and short notes on `destination`, `radius_mi` and `max_price`. The product kind
+added 59 (budget 120): its name, "product needs model" and a few words of description.
+`home_check` added 77 (budget 150): the kind name, `sqft`, and notes on `topic` and `urls`;
+the definition is now **3,646 characters**.
 
 ### Travel availability
 
@@ -3533,6 +3623,97 @@ site's titles printed E46 for 2001-2006 M3s (2026-11-26). Only confirmed sales e
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 
+### Product offers
+
+`src/hearth/products/` answers what one product costs at several stores: the current offers
+for one product, joined by product identity. It is a package with one entry function,
+`products.service.research(query, read) -> ProductReport`, a text and JSON renderer
+(`products.render`, `products.reply_json`) and a live script (`evals/products/run.py`).
+It answers as the `offers` kind `product` (`daemon/offer_products.py`), and on the CLI as
+`hearth offers product "Sony WH-1000XM6" --feature black`.
+
+The query (`products.query.ProductQuery`) holds `model` as a person names it, an optional
+`make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
+or `used`, which includes refurbished and open box), `min_price`, `max_price`, `limit`
+(default 10, at most 20) and `sort` (`price`). `destination` is accepted, and the reply says
+it was not used: none of the stores below takes a ZIP in its search address.
+
+Stores, measured 2026-11-26 through the public reader with the paid fallback off:
+
+| Store | Search address | Rows from |
+|---|---|---|
+| Walmart | `/search?q=` | the page's own state (`__NEXT_DATA__` item stacks): price lines, comparison price, condition code, seller, stock, shipping badges |
+| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest load on scroll): price, "Save", "Comp. Value" |
+| Target | `/s?searchTerm=` | result cards: price or range, "reg", "Sale"; a card often names no colour ("Available in 3 colors") |
+| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07" |
+| B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
+| Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
+
+Klarna answered the same search with a visitor check (HTTP 405); Amazon, eBay, Google
+Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A card is the
+largest element that links to exactly one product; its visible text pieces keep their order,
+which Target's Markdown loses (it joins price, title and rating into one link text).
+
+Each store's search page is read once. Reads go through the car call's queue (`cars.service`
+`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, nine
+reads and 110 seconds a call, 45 seconds a read, and a refusal ends that store for the call;
+the daemon's `PublicReads` adds its ten-minute refusal memory. A product page is read only
+for a row that is the asked model but whose card does not show an asked variant (the Target
+card above), cheapest first, at most three and one a store, and only while 40 seconds remain.
+Target, Walmart and Newegg product pages declared no Product JSON-LD to the public reader on
+2026-11-26; their titles name the selected variant ("... - Black : Target"), and the row is
+re-checked against that title. Best Buy product pages are not read (they failed with
+`ERR_HTTP2_PROTOCOL_ERROR` on 11 of 12 attempts in an earlier run).
+
+Identity decides every row, in order: a model number the page states in its identifiers
+(B&H's "MFR #") must agree with the asked one; otherwise the title must hold every word of
+the make and model ("WH-1000XM6" matches "WH1000XM6/B"; "3" matches "3rd generation" but not
+"3.5mm"). A title with a connector or part word before the model ("Case for", "Earpads for")
+or that names the model family twice (a fit list) is an accessory; "bundle", "kit", "+ ..."
+or "with" an add-on (stand, tracker, warranty) is a bundle, except the earbuds' own case
+("w/ MagSafe Case"); a part word right after the model ("AirPods Pro 3 Charging Case",
+"V15 Detect Battery") is a part; a title cut short is unconfirmed. Only matches enter the
+rows and the summary; the rest are counted. Condition comes from the page's own field or
+words ("Restored", "Open Box", "Pre-Owned"); an unlabelled offer counts as new, since these
+stores label the others. Variants are version words right after the model (Absolute, Extra,
+Plus, Total Clean), colour, storage, Wi-Fi or cellular, and "International". Features fix
+their dimension; "Wi-Fi" does not match "Wi-Fi + Cellular". Colour splits variants only when
+titles state two colours and no version names the offer. With more than one variant the
+summary leaves out the median and a variants line gives each one's lowest price and store.
+
+An aggregator row joins the merchant's own row at the same price and a compatible variant
+before the filters, so it takes that row's condition: on 2026-11-26 Bing listed "Apple iPad
+Air 11-Inch With M3 Chip ... 128Gb" at Walmart for $640 with no condition word, and
+Walmart's own page showed its $640 iPad Air 11-inch M3 128GB as Pre-Owned. When the
+merchant's own page, read in the same call, shows the same product and a compatible variant
+at another price, the store's page wins: the aggregator row is dropped and the store row
+says "Bing Shopping lists $295.99; Walmart's page says $348.00". An offer under 60% of its
+variant's median (the product's, when the variant has fewer than three offers) is shown
+with "check: far below the others" after the trusted rows and left out of the summary.
+
+The summary's lowest price and median come only from store pages read in this call, and the
+median says how many prices it covers. A price seen only through an aggregator is never the
+lowest: Bing showed the Sony WH-1000XM6 at Walmart for $295.99 while Walmart's own page, in
+the same call, showed $348.00, and an unknown Bing seller listed AirPods Pro 3 at $110.50
+against $149.00 on Walmart's page. When such a price is lower, one clause says so ("lower
+through Bing Shopping only, not confirmed on a store page: $295.99 at Walmart"). Rows list
+store-page offers first, cheapest first, then the aggregator-only offers under one label;
+variant lines say "only" when a variant's lowest price is an aggregator's.
+
+The reply is a header with offers read, distinct products (the asked one by variant, others
+by model number in the title), offers for the product and stores; the summary; up to
+`limit` rows, each the same record in the same order: price, sale and the regular price
+with the page's label (was, reg, comp. value) and end date, condition, online stock,
+shipping, who sells it, the variant, a check, the differs note and the link. A row shows
+only what the page states; one line under the rows names the fields most rows did not
+state, and the JSON lists them per offer (`not_stated`). Then variants, what was left out,
+sources, failures and refusals. A marketplace seller's name is never kept. An aggregator
+row links to Bing's product page by its id alone (`/shop/productdetails?goid=...`), which
+opened the same product and merchant offer on 2026-11-26; the card carries no merchant link,
+only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
+each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
+the note names that ZIP.
+
 ### US housing listings
 
 Use `hearth offers home_rent` or `home_sale` (add `--state sold` for recent sales). Homes are
@@ -3563,34 +3744,75 @@ apartments.com (no listing text), realtor.com (HTTP 429) and padmapper (network 
 not asked. Craigslist renders its results by script and is not asked. A ZIP is read first
 on the sites that take one; Zillow, Zumper and Rent. then use the ZIP's city as most of the
 ZIP's listings on those sites state it. Zumper and Rent. are not asked when none did. One read per site
-for the first page, a second page of Redfin or Zillow only when the first was full, eight
+for the first page, a second page of Redfin or Zillow only when the first was full, ten
 reads at most, two per host, through the car offers read pool (spacing and the ten-minute
 refusal memory included). A wall gives no rows, even when the walled page carries data; a
 page that redirects to the home page or whose title names another place is a miss, said by
 name in the source line, and so is an empty page (Redfin answered HTTP 202 with no text after
-several reads on 2026-11-26; Zillow put up a PerimeterX check and Trulia answered HTTP 403
-the same day, each after a few reads).
+several reads on 2026-11-26, so an empty HTTP 202 is read once more after five seconds; Zillow
+put up a PerimeterX check and Trulia answered HTTP 403 the same day, each after a few reads).
+When no site gave a listing, the first line says so, with each site's reason and the time a
+refusal is remembered until. Sold homes have a third source, MLSListings, the San Francisco
+Bay Area MLS's public site: plain cards with the sale date, price, beds, baths and size for a
+ZIP (`/search/result/zip/<zip>/recentlySold`); other regions have no rows there. Movoto's
+guessed ZIP sold address answered 404, and the 2026-11-26 agent run found RealtyTrac's sold
+rows undated, so neither is read.
 
 A listing's place is checked by its ZIP (or, with `radius_mi`, by the straight-line miles
 from the asked ZIP's centre to the listing's own point or ZIP centre), its city and state,
 and for a neighbourhood only by the site's own data for that listing (Zumper's
 neighbourhood name, Rent.'s neighbourhood ids, Zillow's strict results, Trulia's homes as
-opposed to its nearby homes): neighbourhood pages also list nearby homes.
+opposed to its nearby homes): neighbourhood pages also list nearby homes. A site whose
+neighbourhood page lands on another place reads its city page instead, and Redfin reads the
+ZIP that holds at least half of the listings the other sites place in the neighbourhood;
+rows from those wider pages count as inside only when their own neighbourhood (Zumper names
+one) or that ZIP places them there. The header says how each site was asked.
 
 The same unit on two sites is one home with two offers: the street (postal spellings of
 suffixes and directions folded), the unit and the ZIP must agree. A building-level row (no
-unit) joins only with the same building; when in doubt, rows are not joined. Each row says
+unit) joins only with the same building; when in doubt, rows are not joined. A range address
+("100 Example St E") joins a building at one number inside it when the building names
+and ZIP also match. A unit is never merged into a building, but the reply shows it under the
+one building row at its exact street number and ZIP. Each row says
 whether its price is a unit's rent or a building's starting price ("from"), and the summary
 counts them apart. The reply is one header line (listings read, distinct homes, in bounds,
 could not be checked; for sold homes the dates the rows cover), one summary line over the
 in-bounds homes (count, median, middle half and cheapest of unit prices, starting prices
 counted apart, a breakdown by bedrooms, and for sales the median price per square foot from
-five homes with square feet), then rows, then the source line. `--json` gives every home
-with each site's row and its sourced claims. A listing agent's or landlord's name and phone
+five homes with square feet), then rows, then the source line. The summary says in words that
+a starting price is a building's lowest advertised price for that size, not an available unit.
+A row shows days listed from whichever site states them.
+
+When `features` is asked and only the feature is left to check, the cheapest few such homes
+get their own listing page read (one per site, inside the read cap): the page says the home
+has it, does not (it names that kind of feature but never this one, such as on-site laundry
+for in-unit laundry), or does not say; the header counts them. Zumper's and Rent.'s listing
+pages were read live; other sites' pages are read from JSON-LD and short list lines.
+
+`--json` carries the homes the text shows (the limit and the asked bounds apply the same
+way) and the counts of all homes read. Each page read is listed once under a short key; each
+offer has that key, its id and locator, and its claims as plain fields (units implied by the
+field names). On the saved Example District pages the wave-1 dump was 617,861 characters for 46
+homes; listing pages once and claims as fields made it 44,348 (964 a home) before the limit.
+The car kinds still dump every claim with its full reference; the same change there means
+listing each page once per report and grouping claims by row, in `cars/contracts.report_json`
+and the car JSON tests. A listing agent's or landlord's name and phone
 are never kept: descriptions are not read and any label with a phone or e-mail is dropped.
 
-Out of scope for now: checking one listing against comparables, comparing listings, rent
-trends for an area, building records and property tax records. They will reuse these rows.
+`home_check` places one home's asked rent or price among comparable listings: a unit's own
+price (a building's starting price is not one unit's), the same bedrooms, inside the place,
+baths within one and square feet within 25% when both state them. The reply gives the
+position (below, within or above the middle half), count, median, cheapest, price per square
+foot against the comparables' median, the nearest comparables, what was left out and why,
+and says rough under eight comparables. With a listing address the listing's own page gives
+its facts when the site lets the reader in; a refused page is named and the check goes on
+from the attributes given. Rent or sale is the existing `topic` field; `sqft` is the one new
+field.
+
+Not built: `home_compare`. Each compared home needs its own comparables search (six or more
+reads), so two to five homes in different places would pass the per-call read cap; and two of
+the six sites refused their listing pages on 2026-11-26. Also out of scope for now: area rent
+trends, building records and property tax records.
 
 ### CLI
 
