@@ -8,9 +8,12 @@ from dataclasses import dataclass, replace
 from itertools import chain
 
 from hearth.paging import page_end
+from hearth.passage_addresses import nearby_addresses
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
+from hearth.passage_hours import hours_lists, with_hours
 from hearth.passage_page_map import MAP_CHARS, asks_for_images, page_map, without_image_lines
+from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_facts
 from hearth.passage_ranking import (
@@ -153,14 +156,15 @@ def _choose(
     copies: dict[int, str],
     topic: _Topic | None = None,
     *,
-    pinned: tuple[int, ...] = (),
+    pinned: tuple[tuple[int, ...], ...] = (),
 ) -> tuple[list[int], set[int], tuple[str, ...]]:
     budget = _Budget(page, limit)
     omitted: set[int] = set()
-    for i in pinned:
-        if i not in copies:
-            budget.add(i)
+    for group in pinned:
+        if fresh := tuple(i for i in group if i not in copies):
+            budget.add(*fresh)
     reserved = set(budget.chosen)
+    pinned_indices = {i for group in pinned for i in group}
 
     def taker(evidence: Evidence, omitted: set[int]) -> Callable[[Candidate], Terms]:
         def take(candidate: Candidate) -> Terms:
@@ -187,7 +191,9 @@ def _choose(
 
         return take
 
-    answered = frozenset().union(*(evidence.body[i] for i in reserved | (copies.keys() & pinned)))
+    answered = frozenset().union(
+        *(evidence.body[i] for i in reserved | (copies.keys() & pinned_indices))
+    )
     choose(ranked, evidence.weights, taker(evidence, omitted), answered=answered)
     if topic and budget.chosen:
         # The lines that hold the reference come first. The room left goes to the rest of
@@ -201,6 +207,8 @@ def _choose(
         ]
         # Passages that do not fit here were never promised; do not report them as omitted.
         choose(rest, topic.evidence.weights, taker(topic.evidence, set()), answered=answered)
+    for group in nearby_addresses(page, budget.chosen):
+        budget.add(*group)
     earlier = _add_neighbors(budget, evidence, copies)
     return budget.chosen, omitted, earlier
 
@@ -358,7 +366,7 @@ def focus_or_rank(
         if len(assemble(trial)[0]) > limit:
             return (), ranked_page
         focused = trial
-    return focused, ranked_page
+    return with_hours(page, focused, query, limit), ranked_page
 
 
 def _focused_selection(focused: tuple[Block, ...], seen: History | None, total: int) -> Selection:
@@ -399,8 +407,10 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
-    chosen = _with_product_facts(markdown, query, max_chars, names, seen) or _selection(
-        markdown, query, max_chars, names=names, seen=seen
+    chosen = (
+        _with_product_facts(markdown, query, max_chars, names, seen)
+        or _with_place_facts(markdown, query, max_chars, names, seen)
+        or _selection(markdown, query, max_chars, names=names, seen=seen)
     )
     if asks_for_images(query):
         return chosen
@@ -424,10 +434,38 @@ def _with_product_facts(
     if len(markdown) <= max_chars or not (facts := product_facts(markdown)):
         return None
     block = facts_block(facts, blocks(facts.rest, max_chars))
+    return _led(block, facts.rest, markdown, query, max_chars, names, seen)
+
+
+def _with_place_facts(
+    markdown: str,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection | None:
+    """A place page's own facts lead the reply, then the passages for the question."""
+    if not (facts := place_facts(markdown)):
+        return None
+    block, rest = facts
+    if len(block) > max_chars // 2:
+        block = first_place(block)
+    return _led(block, rest, markdown, query, max_chars, names, seen)
+
+
+def _led(
+    block: str,
+    rest: str,
+    markdown: str,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection | None:
     room = max_chars - len(block) - 2
     if room < len(block):
         return None
-    chosen = _selection(facts.rest, query, room, names=names, seen=seen)
+    chosen = _selection(rest, query, room, names=names, seen=seen)
     excerpt = chosen.excerpt
     text = block + ("\n\n" + excerpt.text if excerpt.text else "")
     excerpt = replace(
@@ -471,7 +509,7 @@ def _selection(
     # one, each under the table's column headings.
     page = answering_rows(page, query, max_chars)
     page, copies = previously_shown(page, seen)
-    pinned = tuple(product_prices(page, query))
+    pinned = tuple((i,) for i in product_prices(page, query)) + hours_lists(page, query, max_chars)
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required)
     if required is not None and not ranked:
@@ -496,7 +534,7 @@ def _selection(
     )
     more = _more(page, ranked, omitted, names) if omitted else ()
     ranked_copies = (copies[i] for c in ranked for i in c.unit.indices if i in copies)
-    reserved_copies = (copies[i] for i in pinned if i in copies)
+    reserved_copies = (copies[i] for group in pinned for i in group if i in copies)
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
     visible = tuple(page[i] for i in chosen)
     text, shown = assemble(visible)

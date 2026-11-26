@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from hearth.passage_blocks import Block, is_list_item
 from hearth.passage_facts import bindings
+from hearth.passage_stamps import stamped_values
 from hearth.passage_table_headers import NUMBERED_CAPTION
 from hearth.passage_value_runs import value_runs
 
@@ -195,11 +196,17 @@ def _labelled_list(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
     runs = value_runs(page)
+    stamped = stamped_values(page)
     i = 0
     while i < len(page):
         if listed := _labelled_list(page, i, limit):
             yield listed
             i = listed.indices[-1] + 1
+            continue
+        if dated := stamped.get(i):
+            # A value with the line that dates it, and its label (passage_stamps.py).
+            yield Unit(dated)
+            i = dated[-1] + 1
             continue
         if (run := runs.get(i)) and not _example(page, i, limit):
             # Hours under their days, times under their label: one passage, or its start.

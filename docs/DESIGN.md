@@ -1940,6 +1940,8 @@ skips steps 3 to 7.
    longer label stay out: BBC News writes each video as a button "0:18 Robert Pattinson
    asked about...", the only clock-led buttons in 297 stored snapshots. On the 107 eval
    captures no reading changed, in either mode.
+   A table of weekdays showing only today's row keeps every day (Place pages, Hours
+   behind a click).
    Explicit split-price parts and accessible amounts that agree with the visible digits
    keep their decimal point. A graphical star rating can use the control's rating label.
    Repeated cards with independent title links and price, rating, address or time evidence
@@ -2068,7 +2070,21 @@ Rules the emitter must satisfy (each has unit tests):
 
 - ATX headings; minimal escaping; at most one blank line between blocks.
 - Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
-  links reduced to their text.
+  links reduced to their text. A `tel:` link is reduced to its label too, so a label that
+  does not show the number gets the number after it ("Call Us (510) 575-3340"): a
+  plumber's only number on thumbsuprooter.com was in such a link and the reading said
+  "Phone" with nothing after it (2026-11-26). An icon link with no label adds nothing.
+- Items of a flex or grid row are separate boxes. When the markup puts no space between
+  two inline items whose touching characters are letters, or a letter and a digit, the
+  reading puts one there (`engine/inline_text.py`); never in code, never between a digit
+  and a digit or a currency sign ("$" "19" stays "$19"), and not in scripts written
+  without spaces. victorymed.com drew "Saturday" and "9:00 am – 5:00 pm" as two flex
+  items and the reading said "Saturday9:00 am", which a question for Saturday did not
+  match. Of 477 stored snapshots (the 107 eval captures, 181 archived articles, 93
+  product pages and 96 follow-up captures) 62 readings changed, each only by such spaces
+  ("serdev1.0.229" to "serde v1.0.229" on crates.io, "PrevioususeRef" to "Previous
+  useRef" on react.dev, "ViewSpecSheet PDF" on Newegg, "tomorrowShipping" on Walmart);
+  3 of the 181 articles changed, and no eval case's scores changed.
 - Fenced code with the language taken from the element's class; whitespace preserved
   exactly; line-number gutters removed; fence longer than any backtick run inside. A gutter
   is named as one (`line-numbers`, `gutter`...) or is a list inside the code block whose
@@ -2320,6 +2336,69 @@ only data already in the document. WooCommerce's Bulbasaur declared GBP 63.00 an
 Adafruit's METRO 328 declared USD 17.5000, matching their displayed £63.00 and $17.50.
 Peak Design's Everyday Backpack declared USD 299.95 in JSON-LD while displaying $223.89
 on sale and $279.95 regular. The reading labels the disagreement.
+
+### Place pages
+
+A page whose own schema.org data (JSON-LD or microdata) describes a business or a place
+starts with that data's facts, then its ordinary Markdown (`engine/place_facts.py`,
+`engine/place_hours.py`, `engine/place_types.py`). A place is a top-level item of type
+`LocalBusiness` or any of its subtypes (`Restaurant`, `Store`, `MedicalClinic`,
+`AutoRepair`, `Library`, `GovernmentOffice`...) or a civic place that publishes hours
+(`Park`, `Museum`, `CityHall`...); `Organization` alone is not one. The block gives the
+name and type, address, phone (or a contact point's), the week's hours in one line with
+one part per distinct schedule and consecutive days as ranges ("Mon-Thu 8:00-20:00 ·
+Fri-Sat 8:00-18:00 · Sun 13:00-18:00", from `openingHoursSpecification` or the
+`openingHours` text), dated special hours with their dates
+(`specialOpeningHoursSpecification`, or a regular entry with `validFrom`), rating with
+its scale and counts as stated, price range, coordinates, departments that state their
+own phone or hours (costco.com's pharmacy), and one closing line, "*Place facts from
+this page's own structured data (JSON-LD).*". Times are printed as given; following
+Google's structured-data guide, 00:00 to 00:00 is "closed" and 00:00 to 23:59 "24
+hours". A day the data does not list is not shown, and nothing is computed. Under the
+first hours shown, "Read on Thursday, 2026-11-26 (UTC)" names the weekday of the
+capture: the capture time is a field of the snapshot, so the reader stays a pure
+function of the page and never reads the clock. A place with neither address, phone
+nor hours is not shown (State Bird's Squarespace data has an empty `openingHours` of
+", , , , , , "). A chain's page with several places gives the first five and a count. A
+product page keeps its product facts instead, and a page whose data declares an
+article type (a plumber's blog post carrying the plumber's `LocalBusiness`) is left as
+it was.
+
+On 2026-11-26 the local tasks' replies dropped exactly these facts on pages that carry
+them: sjpl.org's King Library page answered "hours address phone closed Thanksgiving
+holiday" with the holiday line alone, and its weekly hours and phone came back only on
+a second, full read; its JSON-LD `Library` held all of them. Of the pages read that
+day, the library, costco.com's Mountain View warehouse, Restaurant Guru's Ramen Danbo,
+Vanity Fur, State Bird Provisions and Victory Medical's clinic now open with the block; CareNow's clinic page
+has no structured data, and its week is only in the app's own page data
+(`__NEXT_DATA__`, Sitecore fields `sundayOpen` and `sundayClose`), which no rule reads.
+
+**Hours behind a click.** A table whose rows name three or more weekdays, with some
+rows shown and some hidden, is read whole (`engine/schedule_rows.py`): Restaurant Guru
+hides six of its seven opening-hours rows until a click, and the reading had an
+"Opening hours" heading over "Thursday 11AM-11PM" alone. The parts the shown rows also
+hide (a short day name beside the full one) stay out; hidden rows of any other table
+(a filter's, a pager's) stay hidden. `<details>`, tab panels and accordions were already
+kept (Distill, step 2): costco.com's pharmacy hours are in a collapsed MUI accordion
+and were in the reading. None of the 107 eval captures has such a table and no eval
+reading changed. On the same 477 stored snapshots no reading gained a place block, a
+hidden row or an app line.
+
+**An empty search or map app.** A store locator or map app read before anything was
+searched shows a "no results" line or only its controls, and that read as an answer:
+walgreens.com's 24-hour locator for Denver said "No locations within 50 miles of
+"denver, co" match your search.", cvs.com's said "No result found", and a tester nearly
+reported that Denver has no 24-hour pharmacy; quickmap.dot.ca.gov read as its menu and
+map legend (2026-11-26). When a successful read has fewer than 200 words, a "no
+results" line (no results, locations, stores, matches...) and a locator address
+(`store-locator`, `storelocator`, `/find-a-`) or a visible field for a place (location,
+address, ZIP, city), or fewer than 150 words, a canvas or frame covering a quarter of
+the viewport and such a field, its first content line says that the page is an app that
+shows results after a search is entered, that hearth entered nothing, that its quoted
+"no results" line is not an answer, and where to read next (`engine/empty_app.py`). The
+read stays successful with the warning `empty_search_app`. An address that already
+carries a typed search (`q`, `query`, `search`...) is left as it was, since its "no
+results" can be the answer, and a site-wide search box is not a field for a place.
 
 ### Dates
 
@@ -2989,7 +3068,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
@@ -3248,7 +3327,29 @@ viewed"), each as the page words it, without other items' cards, protection plan
 financing. When the record says in stock and the page says unavailable or not available, or
 the reverse, the reply says availability is stated two ways and quotes both. Before, a
 question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
-"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. An
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a place page (the reader
+wrote place facts for it) the reply opens with those facts whatever the question, and
+the passages come from the page after them; past half the budget only the first
+place's lines and the closing line are kept. A question that names hours, a day, open
+or closed (`passage_hours.py`) keeps each hours list on the page whole, with the short
+label above it ("Hours of Operation"), beside any focused answer and ahead of ranked
+passages, while they fit in 60% of the budget: a run of short lines in one section that
+name at least two days and give a time ("Monday" over "8:00AM - 8:00PM", "Saturday 9:00
+am - 5:00 pm", "Closed All Day"), or a table whose rows start with days. Before,
+victorymed.com answered "hours Sunday" at a small budget with "Hours of Operation" and
+"[… 19 words skipped …]", and sjpl.org's holiday line was a focused answer that left out
+the regular week; a day name inside that holiday line is not taken for the list, which
+is matched by position. An address run (a street line, a "City, ST 12345" line, a phone
+line and their "Address" or "Phone" labels) within six blocks of a chosen block in the
+same section comes with it: walgreens.com's store page answered a question about its
+Thanksgiving hours without the address and phone under the store's name (2026-11-26).
+A value and the line that dates it are one passage
+(`passage_stamps.py`): a short line with a date or time and "as of", "updated" or "rate
+at", or holding little else ("2 PM MST Nov 26"), binds the short value line above it,
+and a short label above a bare value ("Today's AAA California Avg." over "$5.3872" over
+"Price as of 11/26/26"). Before, AAA's California page kept its label and its "Price as
+of" line and skipped the price between them, and Xe's kept "Mid-market rate at 21:16
+UTC" and skipped the rate. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
