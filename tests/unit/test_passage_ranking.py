@@ -127,3 +127,13 @@ def test_prose_neighbors_use_spare_budget_after_direct_matches() -> None:
     furniture = ("Phone edition", "[Panel manual.](guide) [Read the log.](log)", "- Buy a spare.")
     for label in furniture:
         assert select(label + "\n\n" + anchor + tail, "copper", 260).text == anchor
+
+
+def test_image_captions_do_not_count_as_matching_text() -> None:
+    gallery = "[" + "[Image: Brass storm lantern]" * 5 + "](https://example.com/p/7)"
+    answer = "The brass storm lantern burns nine hours on one filling."
+    spacer = "Our shop also sells rope and canvas. " * 30
+    page = f"{gallery}\n\n{spacer}\n\n{answer}"
+
+    assert select(page, "brass storm lantern", 70).text == answer
+    assert not select(f"{gallery}\n\n{spacer}", "brass storm lantern", 300).matched

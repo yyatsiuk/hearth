@@ -14,6 +14,19 @@ _TABLE_CELL = re.compile(r":?-+:?")
 _SPACE = re.compile(r"\s")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d+[.)])[ \t]+")
+# The reader writes an image's alt text as "[Image: alt]", escaping brackets inside it.
+_IMAGE_ALT = re.compile(r"\[Image: (?:\\.|[^\\\]\n])*\]")
+# An oversized gallery is cut into pieces, leaving a caption's tail or head at an edge.
+_CAPTION_EDGES = re.compile(
+    r"^(?:\\.|[^\\\[\]\n])*\](?=\[Image: |\]\()|\[Image: (?:\\.|[^\\\]\n])*$"
+)
+
+
+def without_captions(text: str) -> str:
+    """Text with image alt captions removed. A caption is never the text that answers."""
+    if "Image: " not in text and "](" not in text:
+        return text
+    return _IMAGE_ALT.sub(" ", _CAPTION_EDGES.sub(" ", text))
 
 
 @dataclass(frozen=True, slots=True)
