@@ -325,5 +325,34 @@ class _Emitter:
         return "\n\n" + text.strip() + "\n\n" if tag in _CONTAINERS and text.strip() else text
 
 
+_PLACEHOLDER = re.compile(r"\$\{[^{}\n]{1,80}\}|\{\{[^{}\n]{1,80}\}\}")
+# A script's template literal that never ran: `${cardName} not available for the seller you
+# chose` (an Amazon buy box read on 2026-11-26). Shell variables are upper case (`${HOME}`).
+_UNRENDERED = re.compile(r"^\W{0,4}\$\{[a-z]+[A-Z][A-Za-z0-9]*(?:\\?[._][A-Za-z0-9]+)*\}")
+
+
+def _without_templates(text: str) -> str:
+    """Drop prose lines that are only unrendered template placeholders; code is untouched."""
+    kept: list[str] = []
+    in_fence = ""
+    for line in text.split("\n"):
+        match = re.match(r"^(?:\s*> ?)*\s*(`{3,}|~{3,})", line)
+        if match:
+            if not in_fence:
+                in_fence = match[1]
+            elif match[1].startswith(in_fence):
+                in_fence = ""
+        template = (
+            not in_fence
+            and "`" not in line
+            and not line.lstrip().startswith("|")  # a table keeps its rows
+            and _PLACEHOLDER.search(line)
+            and (_UNRENDERED.match(line) or not re.search(r"\w", _PLACEHOLDER.sub("", line)))
+        )
+        if not template:
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def to_markdown(tree: ContentTree, options: ScrapeOptions | None = None) -> str:
-    return _tidy(_Emitter(tree, options or ScrapeOptions()).render(tree.root))
+    return _tidy(_without_templates(_Emitter(tree, options or ScrapeOptions()).render(tree.root)))

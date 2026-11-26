@@ -207,10 +207,13 @@ the reader cannot identify is reported in the opening facts. The product parser 
 read Product/Offer JSON-LD and microdata. The body is extracted from the redacted
 document, and form fields and unrelated script contents stay out of the reply.
 On supported shop layouts the facts include the item's delivery and pickup wording,
-the page's stated location, and its rating and count. Separate membership or shipping
+and its rating and count. Separate membership or shipping
 options retain their qualifiers. A short buy-box promise such as “Tomorrow” stands alone
-even when a nearby recommendation shows a cutoff. Location comes from the displayed
-page and is never supplied by Hearth as a request parameter. Connected replies bypass
+even when a nearby recommendation shows a cutoff. The account holder's name, e-mail,
+saved delivery address or ZIP, saved store, card label and member number are withheld
+before the page is read, and counted as `connected_browser_identity_omitted:N`; a delivery
+promise says `[the account's saved delivery location is withheld]` where its address was.
+Hearth never supplies a location as a request parameter. Connected replies bypass
 the cache.
 
 A product rule grants no automatic reads by itself. The existing fallback lists and
