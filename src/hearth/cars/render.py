@@ -156,8 +156,10 @@ def _card_line(row: Row, fields: dict[str, list[Claim]], q: CarQuery) -> str:
 def _missing_fields(missing: dict[str, set[str]]) -> str:
     absent = set().union(*missing.values()) if missing else set()
     fields = ", ".join(label for key, label in _CARD_FIELDS if key in absent)
-    sources = ", ".join(name for name, keys in missing.items() if keys)
-    return f"{fields} not stated on every card ({sources})" if fields else ""
+    sources = [name for name, keys in missing.items() if keys]
+    # Beyond a pair of publishers the union of omitted fields no longer identifies a source.
+    attribution = f" ({', '.join(sources)})" if len(sources) <= 2 else ""
+    return f"{fields} not stated on every card{attribution}" if fields else ""
 
 
 def _card_anchor(row: Row, claim: Claim) -> Ref | None:

@@ -76,3 +76,11 @@ def test_omission_legend_does_not_repeat_aggregator_routes() -> None:
     )
     reply = render(_report(*rows), CarQuery(kind="listings"))
     assert reply.count("via AutoTempest") == 2
+
+
+def test_multi_source_omissions_do_not_repeat_the_source_list() -> None:
+    names = ("autotrader", "truecar", "lithia", "carvana")
+    rows = tuple(_listing(name, str(i)) for i, name in enumerate(names))
+    reply = render(_report(*rows), CarQuery(kind="listings"))
+    omissions = next(line for line in reply.splitlines() if "not stated on every card" in line)
+    assert "Autotrader, TrueCar, Lithia, Carvana" not in omissions
