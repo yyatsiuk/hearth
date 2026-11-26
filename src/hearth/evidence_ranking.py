@@ -355,10 +355,15 @@ def _priority(
 
 
 def offers(
-    items: Sequence[Source], question: str, limit: int, indexes: frozenset[int] = frozenset()
+    items: Sequence[Source],
+    question: str,
+    limit: int,
+    indexes: frozenset[int] = frozenset(),
+    *,
+    amounts: bool = True,
 ) -> tuple[list[Offer], dict[str, float]]:
     figure = figure_target(question)
-    amount = amount_request(question)
+    amount = amount_request(question) if amounts else None
     # Holding weights can be identified by a column label even if the question says "holdings".
     q = parse(
         figure.row_query() + " holding weight" if figure and figure.kind == "holdings" else question

@@ -152,6 +152,9 @@ default) and returns the passages that bear on the question inside `--max-chars`
 default). With `--url` (up to five) it asks the question of those pages and does not search.
 Left unset, the limit can stretch a little for a top-three result still being read and for
 hearth's own pacing between named pages; a `--wait-s` you set is a hard limit.
+For a question that plainly asks for a US-listed company's quote, an earnings date or
+calendar, or insider transactions by ticker (`NVDA`, `$MSFT`), it also reads the
+publisher's own record (Nasdaq, SEC) and lists it first.
 `search --scrape` and `batch-search --scrape` take `--no-fallback` as `scrape` does, and
 `batch-scrape` takes `--max-chars` as another name for `--max-chars-each` (per page).
 Every search reply ends with the health of each engine, so an empty result is never

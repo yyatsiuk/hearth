@@ -477,3 +477,17 @@ async def test_drain_ends_when_work_finished_just_before_it_was_called(
         await engine.http_first.drain()
 
         assert not engine.http_first._tasks
+
+
+async def test_after_a_refused_plain_request_the_hosts_next_pages_go_to_the_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    site = Site(monkeypatch, lambda _: httpx.Response(403, text="Forbidden"))
+    async with Engine(ON, gate=SchemeGate(), passes=None) as engine:
+        await trust(engine)
+        first = await read(engine, "/one")
+        second = await read(engine, "/two")
+    assert first.tier == second.tier == "browser"
+    assert site.renders == [HOST + "/one", HOST + "/two"]
+    # Only the first page was asked over plain HTTP; the refusal is remembered.
+    assert site.requests == [HOST + "/one"]

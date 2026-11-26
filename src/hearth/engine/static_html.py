@@ -9,7 +9,7 @@ from hearth.engine.article_preview import subscription_preview
 from hearth.engine.content import ContentNode, ContentTree, content_units, plain
 from hearth.engine.detect import Verdict, detect, standalone_verification
 from hearth.engine.direct import PUBLIC_HTML_CAP, RawResource
-from hearth.engine.documents import stats, with_product_facts
+from hearth.engine.documents import stats, with_empty_app, with_product_facts
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_dates import page_dates
@@ -346,4 +346,6 @@ def _document(
         stats=stats(markdown, links),
         fetched_at=raw.fetched_at,
     )
-    return with_product_facts(document, snapshot) if snapshot else document
+    return (
+        with_empty_app(with_product_facts(document, snapshot), snapshot) if snapshot else document
+    )

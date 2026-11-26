@@ -20,9 +20,11 @@ from hearth.engine.drawn_tables import (
     tooltip_label,
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
+from hearth.engine.inline_text import spaced
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
+from hearth.engine.schedule_rows import weekday_rows
 from hearth.engine.selected_state import with_selected_state
 from hearth.engine.side_lists import prune_side_lists
 from hearth.engine.snapshot import Node, PageSnapshot, Rect, _with_children, text_content, walk
@@ -310,6 +312,9 @@ def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context
     in_cell: bool = False,
 ) -> tuple[Node | None, int]:
     reveal = reveal or _revealable(node)
+    if (opened := weekday_rows(node)) is not None:
+        # A week of hours showing only today's row keeps every day (schedule_rows.py).
+        node, reveal = opened, True
     # Offscreen content-visibility:auto descendants have no boxes until Chrome paints them.
     deferred_layout = deferred_layout or node.styles.get("content-visibility") == "auto"
     heading = heading or re.fullmatch(r"h[1-6]", node.tag) is not None
@@ -568,7 +573,7 @@ def distill(
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     return DistillResult(
-        ContentTree(_content(selected, base), base, snapshot.diagrams),
+        ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
         confidence,
         removed,
         warnings,

@@ -156,7 +156,11 @@ The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
 between starts. After each ten successful responses, stable median latency permits
 one concurrency step and halves the interval, to defaults of four and 0.25 seconds.
 A median more than 50% above the previous window, HTTP 429/503, a timeout or a blocked
-result halves concurrency and doubles the interval, up to 8 seconds. Comparing medians
+result halves concurrency and doubles the interval, up to 8 seconds. A refusal or wall
+answering HTTP first's own plain request for a page (401, 403, 406, a challenge) is not
+one: it says the site wants a browser, which hearth then renders (2026-11-26, Rank order at
+a host in section 10); a 429 or 503, a `Retry-After` and a timeout on that request still
+count, and so does anything the render meets. Comparing medians
 prevents normal 50–200 ms variation from causing repeated slowdown. The 8-second ceiling
 is four doublings from the start: a ten-page batch on a host slowed to one request at a
 time still starts its last page at 72 seconds, inside the 120-second batch deadline.
@@ -786,6 +790,13 @@ second attempts, no pass for the site (its cookies belong to the browser) and no
 connected-browser login-fallback origin. `browser_http` must be omitted: `false` forces
 Chrome (also for a cached plain read), `true` selects the public-HTML path above, and so
 does `[browser_http] public_html`; the two never both ask.
+
+**A host that refuses plain requests** (`engine/http_first/refusals.py`; 2026-11-26). A
+401, 403 or 406, or a challenge, answering the plain request for a page is remembered for
+the host for the adaptive scheduler's quiet period (ten minutes, `throttle.QUIET_S`); its
+next pages skip the plain attempt and the background comparison and go to the browser at
+once. A rate limit is not remembered: the same request may be answered after it. Kept in
+memory, per daemon, like the scheduler's own state.
 
 **Untrusted host.** The page is read in the browser exactly as without the setting, and
 that is the reply. After it, without delaying it, a background comparison asks the same URL
@@ -1929,6 +1940,8 @@ skips steps 3 to 7.
    longer label stay out: BBC News writes each video as a button "0:18 Robert Pattinson
    asked about...", the only clock-led buttons in 297 stored snapshots. On the 107 eval
    captures no reading changed, in either mode.
+   A table of weekdays showing only today's row keeps every day (Place pages, Hours
+   behind a click).
    Explicit split-price parts and accessible amounts that agree with the visible digits
    keep their decimal point. A graphical star rating can use the control's rating label.
    Repeated cards with independent title links and price, rating, address or time evidence
@@ -2057,7 +2070,21 @@ Rules the emitter must satisfy (each has unit tests):
 
 - ATX headings; minimal escaping; at most one blank line between blocks.
 - Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
-  links reduced to their text.
+  links reduced to their text. A `tel:` link is reduced to its label too, so a label that
+  does not show the number gets the number after it ("Call Us (510) 575-3340"): a
+  plumber's only number on thumbsuprooter.com was in such a link and the reading said
+  "Phone" with nothing after it (2026-11-26). An icon link with no label adds nothing.
+- Items of a flex or grid row are separate boxes. When the markup puts no space between
+  two inline items whose touching characters are letters, or a letter and a digit, the
+  reading puts one there (`engine/inline_text.py`); never in code, never between a digit
+  and a digit or a currency sign ("$" "19" stays "$19"), and not in scripts written
+  without spaces. victorymed.com drew "Saturday" and "9:00 am – 5:00 pm" as two flex
+  items and the reading said "Saturday9:00 am", which a question for Saturday did not
+  match. Of 477 stored snapshots (the 107 eval captures, 181 archived articles, 93
+  product pages and 96 follow-up captures) 62 readings changed, each only by such spaces
+  ("serdev1.0.229" to "serde v1.0.229" on crates.io, "PrevioususeRef" to "Previous
+  useRef" on react.dev, "ViewSpecSheet PDF" on Newegg, "tomorrowShipping" on Walmart);
+  3 of the 181 articles changed, and no eval case's scores changed.
 - Fenced code with the language taken from the element's class; whitespace preserved
   exactly; line-number gutters removed; fence longer than any backtick run inside. A gutter
   is named as one (`line-numbers`, `gutter`...) or is a list inside the code block whose
@@ -2310,6 +2337,69 @@ Adafruit's METRO 328 declared USD 17.5000, matching their displayed £63.00 and 
 Peak Design's Everyday Backpack declared USD 299.95 in JSON-LD while displaying $223.89
 on sale and $279.95 regular. The reading labels the disagreement.
 
+### Place pages
+
+A page whose own schema.org data (JSON-LD or microdata) describes a business or a place
+starts with that data's facts, then its ordinary Markdown (`engine/place_facts.py`,
+`engine/place_hours.py`, `engine/place_types.py`). A place is a top-level item of type
+`LocalBusiness` or any of its subtypes (`Restaurant`, `Store`, `MedicalClinic`,
+`AutoRepair`, `Library`, `GovernmentOffice`...) or a civic place that publishes hours
+(`Park`, `Museum`, `CityHall`...); `Organization` alone is not one. The block gives the
+name and type, address, phone (or a contact point's), the week's hours in one line with
+one part per distinct schedule and consecutive days as ranges ("Mon-Thu 8:00-20:00 ·
+Fri-Sat 8:00-18:00 · Sun 13:00-18:00", from `openingHoursSpecification` or the
+`openingHours` text), dated special hours with their dates
+(`specialOpeningHoursSpecification`, or a regular entry with `validFrom`), rating with
+its scale and counts as stated, price range, coordinates, departments that state their
+own phone or hours (costco.com's pharmacy), and one closing line, "*Place facts from
+this page's own structured data (JSON-LD).*". Times are printed as given; following
+Google's structured-data guide, 00:00 to 00:00 is "closed" and 00:00 to 23:59 "24
+hours". A day the data does not list is not shown, and nothing is computed. Under the
+first hours shown, "Read on Thursday, 2026-11-26 (UTC)" names the weekday of the
+capture: the capture time is a field of the snapshot, so the reader stays a pure
+function of the page and never reads the clock. A place with neither address, phone
+nor hours is not shown (State Bird's Squarespace data has an empty `openingHours` of
+", , , , , , "). A chain's page with several places gives the first five and a count. A
+product page keeps its product facts instead, and a page whose data declares an
+article type (a plumber's blog post carrying the plumber's `LocalBusiness`) is left as
+it was.
+
+On 2026-11-26 the local tasks' replies dropped exactly these facts on pages that carry
+them: sjpl.org's King Library page answered "hours address phone closed Thanksgiving
+holiday" with the holiday line alone, and its weekly hours and phone came back only on
+a second, full read; its JSON-LD `Library` held all of them. Of the pages read that
+day, the library, costco.com's Mountain View warehouse, Restaurant Guru's Ramen Danbo,
+Vanity Fur, State Bird Provisions and Victory Medical's clinic now open with the block; CareNow's clinic page
+has no structured data, and its week is only in the app's own page data
+(`__NEXT_DATA__`, Sitecore fields `sundayOpen` and `sundayClose`), which no rule reads.
+
+**Hours behind a click.** A table whose rows name three or more weekdays, with some
+rows shown and some hidden, is read whole (`engine/schedule_rows.py`): Restaurant Guru
+hides six of its seven opening-hours rows until a click, and the reading had an
+"Opening hours" heading over "Thursday 11AM-11PM" alone. The parts the shown rows also
+hide (a short day name beside the full one) stay out; hidden rows of any other table
+(a filter's, a pager's) stay hidden. `<details>`, tab panels and accordions were already
+kept (Distill, step 2): costco.com's pharmacy hours are in a collapsed MUI accordion
+and were in the reading. None of the 107 eval captures has such a table and no eval
+reading changed. On the same 477 stored snapshots no reading gained a place block, a
+hidden row or an app line.
+
+**An empty search or map app.** A store locator or map app read before anything was
+searched shows a "no results" line or only its controls, and that read as an answer:
+walgreens.com's 24-hour locator for Denver said "No locations within 50 miles of
+"denver, co" match your search.", cvs.com's said "No result found", and a tester nearly
+reported that Denver has no 24-hour pharmacy; quickmap.dot.ca.gov read as its menu and
+map legend (2026-11-26). When a successful read has fewer than 200 words, a "no
+results" line (no results, locations, stores, matches...) and a locator address
+(`store-locator`, `storelocator`, `/find-a-`) or a visible field for a place (location,
+address, ZIP, city), or fewer than 150 words, a canvas or frame covering a quarter of
+the viewport and such a field, its first content line says that the page is an app that
+shows results after a search is entered, that hearth entered nothing, that its quoted
+"no results" line is not an answer, and where to read next (`engine/empty_app.py`). The
+read stays successful with the warning `empty_search_app`. An address that already
+carries a typed search (`q`, `query`, `search`...) is left as it was, since its "no
+results" can be the answer, and a site-wide search box is not a field for a place.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -2523,6 +2613,13 @@ second warm run both error screens were answered this way: 3,320 words, all ten 
 case's needles, no anti-needle, its heading and link checks passed. The page's title in
 that reading is the served HTML's `<title>`, which Medium sets to "Medium".
 
+A cached reading belongs to the reader code that made it. The cache key holds a short hash of
+the reader's own source (`cache.reader_epoch`, every Python file under `engine/`, hashed once
+per process in about 17 ms), so an update that changes how pages are read does not answer
+from readings made by the old rules. On 2026-11-26, right after an update, a library page came
+back "Cached · 2 h old" without its new facts block and a store locator without its "search
+app" line; with `fresh` both read correctly. Entries made by other code are left to expire.
+
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
 that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
@@ -2611,8 +2708,31 @@ a minute, calendars and insider reports for at most an hour.
 (quote or valuation figures, an earnings date, a named day's or week's calendar, insider
 transactions). Symbols come only from the question's own words or the SEC's ticker record
 passed in by the caller. A named week returns its five weekday calendars, more than the
-three addresses allowed otherwise, because three days cannot answer for a week. It is not
-called from `evidence` yet.
+three addresses allowed otherwise, because three days cannot answer for a week. With only
+bare capitalised tokens for symbols, a quote record needs a share-price word (stock,
+shares, market cap, P/E, dividend, EPS, 52-week, quote): on the 90 real-task questions the
+word "price" alone had named records for PCE, BEA, URL, LG, TV and ASIN.
+
+`evidence` without `urls` reads them (`daemon/evidence_answer.py`; 2026-11-26): it begins
+reading the named records when the call begins, lists them first, marked `[Primary source]`
+and titled as the publisher's own record, and counts them toward `pages`, so web results
+fill the remaining places; the search still runs. A search restricted to one site gets
+none, and a question the helper names nothing for reads exactly as before (it names
+nothing for any of the 90 real-task questions). Company names are not resolved: no cached
+copy of the SEC ticker record exists, and reading it on each call would add a request.
+Asked live: insider transactions at NVDA read the SEC report first in 5.7 s, MSFT's price
+and market cap the Nasdaq quote record in 2.9 s, the December 1 calendar Nasdaq's in 3.3 s.
+Cut to passages like any page, the records lost what was asked: at 4,000 characters the
+insider report showed its header and none of its transaction rows, and at 5,000 the quote
+showed its last sale but not the market cap two lines below it, which the reply then took
+from a third party. A record the call added this way (not any primary source) is shown
+first and whole when its reading fits about 2,500 characters (`evidence_records.py`); a
+longer one keeps its first lines, a table's header and first rows newest first as the
+adapter writes them, and says how many rows it left out. The rest of the reply's room goes
+to the other sources as before. Asked again: the MSFT quote record whole (market cap, and
+"Not in Nasdaq's summary record: P/E ratio, forward P/E, EPS"), 4,010 characters in all
+against 1,608; the NVDA report's first 13 transactions and "18 more rows of this record
+left out", against none.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -2955,9 +3075,9 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
@@ -3214,7 +3334,29 @@ viewed"), each as the page words it, without other items' cards, protection plan
 financing. When the record says in stock and the page says unavailable or not available, or
 the reverse, the reply says availability is stated two ways and quotes both. Before, a
 question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
-"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. An
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a place page (the reader
+wrote place facts for it) the reply opens with those facts whatever the question, and
+the passages come from the page after them; past half the budget only the first
+place's lines and the closing line are kept. A question that names hours, a day, open
+or closed (`passage_hours.py`) keeps each hours list on the page whole, with the short
+label above it ("Hours of Operation"), beside any focused answer and ahead of ranked
+passages, while they fit in 60% of the budget: a run of short lines in one section that
+name at least two days and give a time ("Monday" over "8:00AM - 8:00PM", "Saturday 9:00
+am - 5:00 pm", "Closed All Day"), or a table whose rows start with days. Before,
+victorymed.com answered "hours Sunday" at a small budget with "Hours of Operation" and
+"[… 19 words skipped …]", and sjpl.org's holiday line was a focused answer that left out
+the regular week; a day name inside that holiday line is not taken for the list, which
+is matched by position. An address run (a street line, a "City, ST 12345" line, a phone
+line and their "Address" or "Phone" labels) within six blocks of a chosen block in the
+same section comes with it: walgreens.com's store page answered a question about its
+Thanksgiving hours without the address and phone under the store's name (2026-11-26).
+A value and the line that dates it are one passage
+(`passage_stamps.py`): a short line with a date or time and "as of", "updated" or "rate
+at", or holding little else ("2 PM MST Nov 26"), binds the short value line above it,
+and a short label above a bare value ("Today's AAA California Avg." over "$5.3872" over
+"Price as of 11/26/26"). Before, AAA's California page kept its label and its "Price as
+of" line and skipped the price between them, and Xe's kept "Mid-market rate at 21:16
+UTC" and skipped the rate. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
@@ -5662,8 +5804,10 @@ rank once it is the page's only reading (its plain request was refused, or none 
 A key can change while a request waits, and the queues look again when it does. At the
 turn, a better-ranked page of the call sets up beside a lower-ranked one that holds it; the
 gate then admits it first. Chrome's request events run in the context of the read that
-launched Chrome, so the browser path carries the page's place to them as it carries the job
-(`egress/browser.py`). Between calls, and for requests outside an evidence call, the order is
+launched Chrome, so the browser path carries the page's place and its stand-in slot to them
+as it carries the job (`egress/browser.py`); with the launching read's slot, a render's
+admission measured a host pause against that read's call, long over, and refused any
+pause at once. Between calls, and for requests outside an evidence call, the order is
 unchanged: an urgent plain request first, then first come, first served. A request defers
 only to a request of its own call that is free to start, so two calls never wait for each
 other. A page begun before the order is known has no rank and is admitted as it comes.
@@ -5675,8 +5819,16 @@ result, which halves the host's concurrency to one and doubles its interval, up 
 ten quiet minutes. On a fresh daemon, two car questions in a row: in the second, a 403 to
 result 1's plain request took www.edmunds.com from 2 to 4 s between starts (the first
 question had already slowed it), and result 1's render waited 3.7 s of that and timed out.
-Whether a refused plain request of an evidence read should
-count toward that backoff is a question for the scheduler and is left open here.
+By maintainer decision a refused plain request no longer counts (Crawl scheduling, section
+4), and the host's next pages skip the plain attempt (HTTP first, section 5).
+
+*Measured* (2026-11-26, the 13 questions below and the two car questions, the `evidence`
+call alone, one cold daemon per arm, two seconds apart, live searches): before, 34 of the 45
+first-three results and 12 of 15 first results read in 101.0 s, 33 of 133 host admissions on
+a slowed host, and two renders refused (www.edmunds.com HTTP 403, a Cloudflare challenge on
+www.cars.com); after, 40 and 15 of 15 in 76.7 s, 7 of 127 admissions on a host with a
+slower spacing, all on www.bls.gov, where the BLS adapter keeps one second between starts,
+and no refused render. No search engine or page answered 429 in either arm.
 
 **Waiting for the first results** (`[evidence_extend] extra_s`, `read_window.py`;
 2026-11-26). At the deadline, a call holding fewer readings than `pages` asks for, with one
@@ -5706,9 +5858,18 @@ Thirteen of the questions whose first results shared a host, asked again after t
 place was fixed: 33 of their 39 first-three results and 13 of 13 first results read in
 79.4 s, against 22 and 5 in 86.9 s on main and 27 and 9 in 120.8 s in the branch's first
 run. In one call a first-three result on www.bls.gov was never admitted while two
-lower-ranked pages of its host were; the log does not show whether its request was waiting
-at the gate. Keying a page's non-render requests by rank (above) came after this run and
-was not measured live.
+lower-ranked pages of its host were. It was a BLS release page, read by the official
+adapter, whose request was then keyed like a render that a plain reading may replace, so
+results 3 and 4's plain requests took the host's starts, one second apart under the
+adapter's floor; 2.5 s into its read the call held three readings and gave it up
+(`later_kept_s`). Keying a page's non-render requests by rank (above) came after this run;
+in an instrumented run afterwards the adapter's pages of that question were admitted
+first, in rank order.
+
+One call of the 90 returned 1.2 s after its extended deadline. In instrumented runs the
+read set ended within 1 ms of its deadline whenever the daemon's event loop was free, and
+the loop stalled for 0.23 to 0.46 s at times, beside PDF downloads and renders; the late
+reply waited out such a stall. The blocking code was not identified.
 
 **Pages the caller names** (`read_window.named_until`, `EvidenceReadRequest.named`;
 2026-11-26). The caller of `evidence(urls=…)` asks for every page it names, and hearth's
@@ -5724,6 +5885,43 @@ interval left by earlier work, then one behind each page before it. The client w
 long too. A page that the site itself fails, refuses or keeps busy past its window is
 reported as before. Only an unset `wait_s` gets this. The same call afterwards: `3 results
 · 3 pages read` in 8.1 s.
+
+**Named pages that fit are shown whole** (`evidence._whole`; 2026-11-26). When the readings
+of the pages the caller names, in full and in rank order, fit the reply together (one
+named page, or a few short ones), the reply shows them whole, with no skipped-words gaps;
+otherwise passages are selected as before. On the hard panel, `evidence` with the USCIS
+G-1055 page at `max_chars=8000` returned 962 characters with 600 words skipped and 911
+page words omitted, while `scrape` with a similar question showed 977 of 985 words, and
+the answerer needed two more calls. Asked again before the change: 1,021 characters, one
+skipped-words gap, 911 words omitted; after it: 6,451 characters, the whole page, 0 words
+omitted, in 3.5 s. A search reply keeps its selection even when its pages would fit: it
+also weighs listings against each other (lookalike packages, competing values with their
+disagreement line, snippets the page lacks, linked files and units), and 36 tests that pin
+those rules showed a whole reading would drop them.
+
+**A reply never leaves out every page it read for want of an amount** (`evidence.py`,
+`_amount_left_nothing`; `evidence_values.amount_request`; 2026-11-26). "latest PCE price
+index year over year" read five pages and showed none: 766 characters, one listing quoting
+"$20" and `9 sources omitted`. The word price made it a money question; a money question
+keeps only blocks that state a sum, the five pages give percentages, and offers without a
+sum were refused, so every page was dropped. A price index, its level or its inflation is no
+longer a money question. And when the requested amount leaves no page read with a passage
+to offer, the reply is chosen by relevance alone, so the pages read come before listings
+shown only by their snippet. A page that states the amount still wins as before, and a read
+page with no matching passage still gives way to its listing (both pinned by tests).
+Rendered offline over the 158 stored answer captures at 2,000 and 4,000 characters, no reply
+showed none of its pages read before or after, and the classification change touches none
+of their questions; of the 90 real-task questions it touches only the PCE one. Asked again:
+3,998 characters, BEA's own row (October 2026, +3.8% from a year ago) first, then two more
+pages read and one snippet.
+
+*Starting every host's first read before any host's second, measured and not adopted*
+(2026-11-26, another builder's candidate). On the 13 same-host questions and the two car
+questions, one cold daemon per arm, live searches: without it 41 of 45 first-three results
+and 15 of 15 first results read in 86.8 s; with it 40 and 15 in 79.2 s. It lost a
+first-three result in four calls, three of them never started because a host's second
+result now waited behind every other host's first (www.bls.gov's second result for the
+unemployment question), and gained one in two. Reads start in rank order, as before.
 
 ### Installation
 

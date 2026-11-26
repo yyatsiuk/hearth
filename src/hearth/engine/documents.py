@@ -8,12 +8,15 @@ from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
 from hearth.engine.detect import detect
 from hearth.engine.distill import distill
+from hearth.engine.empty_app import WARNING as EMPTY_APP
+from hearth.engine.empty_app import empty_app
 from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
+from hearth.engine.place_facts import place_reading
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
@@ -189,10 +192,26 @@ def from_snapshot(
     if public_travel:
         document = with_public_travel(document, snapshot)
     if product_root is not None:
-        return with_product_facts(
-            document, replace(snapshot, root=product_root), known_product=True
+        return with_empty_app(
+            with_product_facts(document, replace(snapshot, root=product_root), known_product=True),
+            snapshot,
         )
-    return with_product_facts(document, snapshot)
+    return with_empty_app(with_product_facts(document, snapshot), snapshot)
+
+
+def with_empty_app(document: Document, snapshot: PageSnapshot) -> Document:
+    """A locator or map app read before any search says so first (empty_app.py)."""
+    if not document.ok or not (app := empty_app(snapshot, document.markdown, document.stats.words)):
+        return document
+    markdown = f"{app.line}\n\n{document.markdown}" if document.markdown else app.line
+    warnings = (*document.diagnostics.warnings, EMPTY_APP)
+    return document.model_copy(
+        update={
+            "markdown": markdown,
+            "stats": document.stats.model_copy(update={"chars": len(markdown)}),
+            "diagnostics": document.diagnostics.model_copy(update={"warnings": warnings}),
+        }
+    )
 
 
 def with_product_facts(
@@ -207,7 +226,7 @@ def with_product_facts(
             )
         return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
-        return document
+        return _with_place_facts(document, snapshot)
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
     return document.model_copy(
         update={
@@ -222,5 +241,24 @@ def with_product_facts(
             "diagnostics": document.diagnostics.model_copy(
                 update={"warnings": (*document.diagnostics.warnings, *product.warnings)}
             ),
+        }
+    )
+
+
+def _with_place_facts(document: Document, snapshot: PageSnapshot) -> Document:
+    """A business or place page starts with its own facts (place_facts.py)."""
+    if (place := place_reading(snapshot)) is None:
+        return document
+    markdown = place.prefix + ("\n\n" + document.markdown if document.markdown else "")
+    return document.model_copy(
+        update={
+            "markdown": markdown,
+            "stats": document.stats.model_copy(
+                update={
+                    "words": document.stats.words + content_units(place.prefix),
+                    "chars": len(markdown),
+                }
+            ),
+            "meta": {**document.meta, "place_source": place.source},
         }
     )
