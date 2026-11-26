@@ -14,7 +14,7 @@ def _card(n: int, model: str, price: str, distance: str, town: str) -> str:
         f"    [{caption * 4}]({url})\n\n"
         "  1.\n  2.\n  3.\n  4.\n\n"
         f"  {price}\n\n  {distance}\n\n  Harbor Cycles\n\n  4.5\n\n  {town}\n\n"
-        f"  [Check Availability]({url}?lead=1)\n"
+        f"  [Check Availability]({url}?lead=1)\n\n  [ ] Compare\n"
     )
 
 
@@ -39,8 +39,8 @@ def test_matching_listing_cards_come_back_as_compact_records() -> None:
         "  $1,250 · 12,400 mi. · Harbor Cycles · 4.5 · Eugene, OR (90 mi)"
     ) in reply.text
     assert "$1,190 · 15,020 mi." in reply.text and "$1,700 · 2,050 mi." in reply.text
-    # Captions, carousel dots, counters and the repeated button are not attributes.
-    for noise in ("[Image:", "1 of 4", "1.\n", "Check Availability"):
+    # Captions, carousel dots, counters and the repeated controls are not attributes.
+    for noise in ("[Image:", "1 of 4", "1.\n", "Check Availability", "Compare"):
         assert noise not in reply.text
     assert "Road" not in reply.text and "City" not in reply.text
     assert len(reply.text) <= 1200
@@ -116,3 +116,20 @@ def test_a_spec_row_keeps_its_place_against_a_grid_of_accessories() -> None:
     reply = selection(page, "Larkspur GT battery life", 400).excerpt.text
 
     assert "| Battery life | 6 hours |" in reply and "spare battery" not in reply
+
+
+def test_category_links_above_the_cards_do_not_hide_the_grid() -> None:
+    # A results page can list a few shortcut links in the same section before its cards.
+    shortcuts = "".join(f"- [Larkspur {kind}](https://example.com/c/{kind})\n\n" for kind in "ABCD")
+    page = (
+        "# Larkspur bikes\n\n## Results (12)\n\n"
+        + shortcuts
+        + _card(1, "GT", "$1,250", "12,400 mi.", "Eugene, OR (90 mi)")
+        + _card(2, "SL", "$980", "8,100 mi.", "Salem, OR (40 mi)")
+        + _card(3, "GT", "$1,190", "15,020 mi.", "Bend, OR (120 mi)")
+        + "\nFooter links and legal text. " * 60
+    )
+
+    reply = selection(page, "2019 Larkspur GT price", 600).excerpt.text
+
+    assert "$1,250 · 12,400 mi." in reply and "$1,190 · 15,020 mi." in reply

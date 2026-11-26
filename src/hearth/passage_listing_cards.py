@@ -12,6 +12,7 @@ type Words = Callable[[str], tuple[str, ...]]
 _ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+")
 _LINK = re.compile(r"\[([^\[\]\n]*)\]\([^\s)]*\)")
 _EMPTY_LINK = re.compile(r"\[\s*\]\([^\s)]*\)")
+_CHECKBOX = re.compile(r"\[[ xX]\] (.+)")
 _LINK_TARGET = re.compile(r"\]\([^\s)]*\)")
 _DOT = re.compile(r"\d{1,2}\.")
 _COUNTER = re.compile(r"\d{1,3} of \d{1,3}")
@@ -115,9 +116,10 @@ def _cards(page: Sequence[Block]) -> Iterator[_Card]:
 
 
 def _without_calls_to_action(cards: Sequence[_Card]) -> list[_Card]:
-    # A link repeated on most cards ("Check Availability") is a button, not an attribute.
+    # A link or checkbox repeated on most cards ("Check Availability", "[ ] Compare") is a
+    # control, not an attribute.
     def label(field: str) -> str:
-        match = _LINK.fullmatch(field)
+        match = _LINK.fullmatch(field) or _CHECKBOX.fullmatch(field)
         return match[1].casefold() if match else ""
 
     counts = Counter(name for card in cards for name in {label(f) for f in card.fields} if name)
@@ -133,7 +135,8 @@ def _grids(page: Sequence[Block]) -> Iterator[list[_Card]]:
     for card in _cards(page):
         groups[card.item.path].append(card)
     for group in groups.values():
-        cards = _without_calls_to_action(group)
+        # A bare link is a shortcut ("MacBook Air 13\"") above the results, not a card.
+        cards = _without_calls_to_action([card for card in group if card.fields])
         detailed = [card for card in cards if len(card.fields) >= 2]
         valued = [card for card in cards if any(map(_DIGIT.search, card.fields))]
         # A grid repeats one shape: several cards, each with short lines such as a
