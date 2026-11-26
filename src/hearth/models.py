@@ -141,6 +141,9 @@ class SearchOptions(Frozen):
     engines: str | None = None
     scrape_top: int = Field(default=0, ge=0, le=5)
     max_chars_each: int = Field(default=6000, ge=500)
+    # The paid fallback for the `scrape_top` reads, as `ScrapeOptions.fallback`: None keeps
+    # the config's `[fallback.firecrawl] enabled`, False refuses it.
+    fallback: bool | None = None
     # Read the first results and order them by what the pages say; slower.
     deep: bool = False
 

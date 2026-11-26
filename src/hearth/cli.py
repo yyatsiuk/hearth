@@ -372,6 +372,30 @@ def homes(  # noqa: PLR0913, PLR0917 - public home query selectors
     _reply("offers", arguments, json_output=json_output)
 
 
+def home_check(  # noqa: PLR0913, PLR0917 - public home check selectors
+    kind: str,
+    url: Annotated[str | None, typer.Option("--url", help="One listing address.")] = None,
+    destination: Annotated[
+        str | None, typer.Option(help="ZIP, City, ST or Neighbourhood, City, ST.")
+    ] = None,
+    radius_mi: Annotated[int | None, typer.Option(help="Miles around a ZIP.")] = None,
+    beds: Annotated[int | None, typer.Option(help="Bedrooms (0 is a studio).")] = None,
+    baths: float | None = None,
+    sqft: Annotated[int | None, typer.Option(help="Square feet.")] = None,
+    max_price: Annotated[
+        int | None, typer.Option(help="The asked rent (monthly) or price.")
+    ] = None,
+    topic: Annotated[str | None, typer.Option(help="rent (default) or sale.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Comparables shown; 5 by default.")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Check one home's asked rent or price against comparable listings."""
+    arguments = locals().copy()
+    arguments.pop("json_output")
+    arguments["urls"] = [arguments.pop("url")] if url else None
+    _reply("offers", arguments, json_output=json_output)
+
+
 def product(  # noqa: PLR0913, PLR0917 - public product query selectors
     kind: str,
     name: Annotated[str | None, typer.Argument(help='The product, e.g. "Sony WH-1000XM6".')] = None,
@@ -412,10 +436,14 @@ _OFFER_HELP = {
     "car_model": "Check a model. Topics: " + ", ".join(CAR_TOPICS["car_model"]),
     "home_rent": "Find US homes and apartments for rent.",
     "home_sale": "Find US homes for sale; --state sold for recent sales.",
+    "home_check": "Check one home's rent (or --topic sale price) against comparable listings.",
     "product": "Compare one product's current offers across stores.",
 }
 for offer_kind in PUBLIC_KINDS["homes"]:
-    offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(_offer_command(offer_kind, homes))
+    home_command = home_check if offer_kind == "home_check" else homes
+    offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(
+        _offer_command(offer_kind, home_command)
+    )
 offers_app.command("product", help=_OFFER_HELP["product"])(_offer_command("product", product))
 for offer_family, offer_command in (("availability", availability), ("cars", cars)):
     for offer_kind in PUBLIC_KINDS[offer_family]:
@@ -470,6 +498,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "--deep", help="Read the first results to rank them and show short matching passages"
         ),
     ] = False,
+    fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search the web, mark matched primary records, and report engine health."""
@@ -483,6 +512,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
+            "fallback": fallback,
         },
         json_output=json_output,
     )
@@ -493,7 +523,16 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
     question: str,
     max_chars: Annotated[int, typer.Option(min=1000, max=30_000)] = 4000,
     pages: Annotated[int, typer.Option(min=1, max=5)] = 5,
-    wait_s: Annotated[float, typer.Option(min=1, max=30)] = 6,
+    wait_s: Annotated[
+        float | None,
+        typer.Option(
+            min=1,
+            max=30,
+            help="Seconds for the reads after the search (default 6). Unset, the reply may "
+            "wait up to 6 s more for a top-three result still being read and asks every --url "
+            "despite hearth's own pacing; set, it is a hard limit.",
+        ),
+    ] = None,
     time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
     site: str | None = None,
     lang: str | None = None,
@@ -543,6 +582,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "--deep", help="Read the first results to rank them and show short matching passages"
         ),
     ] = False,
+    fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search 1-10 queries concurrently and report each query's engine health."""
@@ -558,6 +598,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
+            "fallback": fallback,
         },
         json_output=json_output,
     )
@@ -572,7 +613,15 @@ def batch_scrape(
     query: Annotated[
         str | None, typer.Option(help="Select passages or CSV/XLSX rows from each URL.")
     ] = None,
-    max_chars_each: Annotated[int, typer.Option(min=1, help="Character budget per page")] = 8000,
+    max_chars_each: Annotated[
+        int,
+        typer.Option(
+            "--max-chars-each",
+            "--max-chars",
+            min=1,
+            help="Character budget per page (--max-chars is the same option)",
+        ),
+    ] = 8000,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(

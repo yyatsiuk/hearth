@@ -5,7 +5,8 @@ from itertools import pairwise
 
 from hearth.config import PolicySettings, Settings
 from hearth.policy import PolicyGate
-from hearth.request_context import urgent
+from hearth.request_context import host_place, urgent
+from tests.unit.test_host_order import Place
 
 URL = "https://docs.example.com/page"
 
@@ -71,3 +72,24 @@ async def test_an_urgent_request_that_gives_up_lets_the_others_start() -> None:
     plain.cancel()
     await asyncio.gather(holding, queued, plain, return_exceptions=True)
     assert started == ["render 1", "render 2"]
+
+
+async def test_a_calls_better_ranked_render_starts_before_its_lower_ranked_plain_request() -> None:
+    # Result 1's plain request was refused, so its render is its only reading; result 6's
+    # plain request, queued earlier, waits for it (host_order.py).
+    policy, started, call = gate(1), [], object()
+
+    async def request(name: str, place: Place | None, *, first: bool = False) -> None:
+        urgent.set(first)
+        host_place.set(place)
+        async with policy.slot(URL):
+            started.append(name)
+            await asyncio.sleep(0.02)
+
+    holding = asyncio.create_task(request("other work", None))
+    await asyncio.sleep(0.01)
+    sixth = asyncio.create_task(request("plain 6", Place(call, 5), first=True))
+    await asyncio.sleep(0.01)
+    first_render = asyncio.create_task(request("render 1", Place(call, 0, only_render=True)))
+    await asyncio.gather(holding, sixth, first_render)
+    assert started == ["other work", "render 1", "plain 6"]
