@@ -274,9 +274,11 @@ async def _retail_reads(
         found = dict.fromkeys(t for p in providers.values() for t in p.targets(scope))
         targets = _carmax_last(q, tuple(found))
     batches = await _stage(scope, read, queue, providers, targets)
+    # Decide the retries on the publisher's own receipts, before they name the base pages.
+    alternates = alternate_targets(q, batches)
     if scope is not q:
         batches = base_receipts(q, batches)
-    if alternates := alternate_targets(q, batches):
+    if alternates:
         # Only distinct model alternatives get these slots; detail followups keep the usual cap.
         batches += await _stage(
             q, read, queue, providers, alternates, read_cap=queue.total + len(alternates)
