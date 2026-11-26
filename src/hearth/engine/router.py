@@ -973,7 +973,7 @@ class Engine:
         if isinstance(response, PendingCheck):
             return ScrapeResult(response.observed(reader, navigation_ms), response.snapshot)
         if reader.raw:
-            document = await asyncio.to_thread(
+            document = reader.original_refusal() or await asyncio.to_thread(
                 from_raw,
                 reader.raw,
                 deadline=request_deadline(deadline),

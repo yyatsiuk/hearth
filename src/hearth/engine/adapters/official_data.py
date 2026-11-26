@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.adapters.official_text import Summary, excerpt, flat
 from hearth.engine.adapters.official_urls import Record, target
+from hearth.request_context import original_redirect
 
 
 def obj(body: bytes) -> dict[str, Any]:
@@ -64,7 +65,15 @@ def trial(record: Record, body: bytes) -> Summary:
 def vehicle(record: Record, body: bytes) -> Summary:
     data = obj(body)
     campaigns = data["results"]
-    if not campaigns or len(campaigns) != data["Count"]:
+    count = data["Count"]
+    # The ordinary ladder can try the vehicle page; the original-public recall read
+    # has only this endpoint, whose explicit, validated zero is already an answer.
+    if (
+        not isinstance(campaigns, list)
+        or type(count) is not int
+        or len(campaigns) != count
+        or (not campaigns and original_redirect.get() is None)
+    ):
         raise ValueError("No complete vehicle recall list")
     fields = [
         f"NHTSA lists {len(campaigns)} model-year campaigns. Unrepaired status requires a VIN."

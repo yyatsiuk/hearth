@@ -6,7 +6,7 @@ import asyncio
 import base64
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -21,15 +21,24 @@ from hearth.egress.errors import EgressUnavailable, OriginRefused
 from hearth.engine.ad_hosts import AdBlock
 from hearth.engine.browser import _bounded_close, _finish_cleanup
 from hearth.engine.cdp_targets import Session, TargetGuard
+from hearth.engine.detect import detect
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
 from hearth.engine.urls import clean_url
-from hearth.models import Document
+from hearth.models import BlockInfo, Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.request_budget import RequestBudget, network_slot
 from hearth.request_context import PUBLIC_REFUSALS, original_redirect
 
 log = logging.getLogger(__name__)
+
+
+def _refused_response(status: int, headers: Mapping[str, str]) -> bool:
+    return (
+        status in PUBLIC_REFUSALS
+        or headers.get("cf-mitigated", "").lower() == "challenge"
+        or "retry-after" in headers
+    )
 
 
 class _Request(BaseModel):
@@ -538,11 +547,7 @@ class BrowserFetch:
                     return False
         elif self._is_main_response(paused):
             headers = {h.name.lower(): h.value for h in paused.responseHeaders}
-            if (
-                status not in PUBLIC_REFUSALS
-                and headers.get("cf-mitigated") != "challenge"
-                and "retry-after" not in headers
-            ):
+            if not _refused_response(status, headers):
                 return False
             # Do not give a refusal's scripts a chance to run. Preserve its HTTP evidence.
             self.raw = RawResource(
@@ -554,6 +559,33 @@ class BrowserFetch:
             "Fetch.failRequest", {"requestId": paused.requestId, "errorReason": "Aborted"}
         )
         return True
+
+    def original_refusal(self) -> Document | None:
+        raw = self.raw
+        if (
+            self._original_redirect is None
+            or raw is None
+            or not _refused_response(raw.status, raw.headers)
+        ):
+            return None
+        # The browser saw the publisher's final status before aborting. The generic
+        # byte reader treats some statuses as provisional and expects to render HTML.
+        verdict = detect(raw.status, raw.headers, raw.final_url, "", "", "", 0)
+        recognized = verdict.status in {"blocked", "login_wall", "consent_wall"}
+        return Document(
+            url=raw.url,
+            final_url=raw.final_url,
+            status=verdict.status if recognized else "blocked",
+            http_status=raw.status,
+            block=verdict.block
+            if recognized
+            else BlockInfo(
+                kind=f"http_{raw.status}" if raw.status in PUBLIC_REFUSALS else "rate_limited",
+                evidence=f"HTTP {raw.status}",
+                suggestion="Respect the publisher's refusal.",
+            ),
+            fetched_at=raw.fetched_at,
+        )
 
     async def _handle_scoped(  # noqa: PLR0912 - request/response dispatch in wire order
         self, event: dict[str, Any], session: Session
