@@ -10,6 +10,7 @@ from itertools import chain
 from hearth.paging import page_end
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item, prefix
 from hearth.passage_history import History, previously_shown
+from hearth.passage_page_map import MAP_CHARS, asks_for_images, page_map, without_image_lines
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_ranking import (
     Candidate,
@@ -35,6 +36,7 @@ class Excerpt:
     more: tuple[str, ...]
     omitted_rows: int = 0
     omitted_items: int = 0
+    outline: bool = False  # nothing matched: the text maps the page's headings
 
 
 @dataclass(frozen=True, slots=True)
@@ -396,6 +398,40 @@ def selection(
 ) -> Selection:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
+    chosen = _selection(markdown, query, max_chars, names=names, seen=seen)
+    if asks_for_images(query):
+        return chosen
+    # Photo captions and image links answer nothing a focused read asks for.
+    excerpt = chosen.excerpt
+    text, removed = without_image_lines(excerpt.text)
+    if not removed:
+        return chosen
+    excerpt = replace(excerpt, text=text, shown_words=max(0, excerpt.shown_words - removed))
+    return replace(chosen, excerpt=excerpt)
+
+
+def _unmatched(
+    markdown: str, original: tuple[Block, ...], total: int, max_chars: int, seen: History | None
+) -> Selection:
+    """A short map of the page, or its start when it has fewer than two headings."""
+    limit = min(MAP_CHARS, max_chars)
+    if outline := page_map(original, limit):
+        return Selection(Excerpt(outline, False, len(outline.split()), total, (), outline=True), ())
+    start, end = _start(markdown, original, limit)
+    received = Excerpt(start, False, len(markdown[:end].split()), total, ())
+    prefix_blocks = _prefix_blocks(markdown, start, end, original, limit, seen)
+    page, copies = previously_shown(prefix_blocks, seen)
+    return _unseen_selection(received, page, copies, limit)
+
+
+def _selection(
+    markdown: str,
+    query: str,
+    max_chars: int,
+    *,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection:
     original = product_price_history(blocks(markdown, max_chars), query)
     total = len(markdown.split())
     expanded, required = prepare_preformatted(original, query, max_chars)
@@ -419,11 +455,7 @@ def selection(
             Excerpt(markdown, matched, total, total, ()), page, copies, max_chars
         )
     if not matched:
-        start, end = _start(markdown, original, max_chars)
-        received = Excerpt(start, False, len(markdown[:end].split()), total, ())
-        prefix_blocks = _prefix_blocks(markdown, start, end, original, max_chars, seen)
-        page, copies = previously_shown(prefix_blocks, seen)
-        return _unseen_selection(received, page, copies, max_chars)
+        return _unmatched(markdown, original, total, max_chars, seen)
     chosen, omitted, neighbors_seen = _choose(
         page,
         ranked,

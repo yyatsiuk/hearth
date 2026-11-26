@@ -194,3 +194,33 @@ def test_a_number_in_a_name_does_not_match_a_money_amount() -> None:
     )
     text = select(filing, "Tesla 10-Q net income quarter", 400).text
     assert "Net income for the quarter" in text and "| 10 |" not in text
+
+
+def test_nothing_matched_returns_a_short_map_of_the_page() -> None:
+    # redfin.com ZIP list, "days on market": no block matched and the reply was the
+    # first 30,000 characters of the page.
+    sections = "\n\n".join(
+        f"## Homes on street {n}\n\nCard {n}: three beds, two baths, garden. " + "Detail. " * 600
+        for n in range(8)
+    )
+    page = f"# Homes for sale\n\nUpdated daily.\n\n{sections}"
+    excerpt = select(page, "days on market", 30_000)
+    assert not excerpt.matched and excerpt.outline and len(excerpt.text) <= 1500
+    assert "## Homes on street 0\n\nCard 0: three beds" in excerpt.text
+    assert "## Homes on street 7" in excerpt.text and "Detail. Detail." not in excerpt.text
+    # A page without headings shows its start, no longer than the map would be.
+    flat = select(page.replace("## ", ""), "days on market", 30_000)
+    assert not flat.outline and len(flat.text) <= 1500 and flat.text.startswith("# Homes")
+
+
+def test_image_only_lines_are_left_out_of_a_focused_reply() -> None:
+    photos = "[Image: Kitchen - Photo 1 of 4][Image: Kitchen - Photo 2 of 4]"
+    page = (
+        f"# Unit 4B\n\n{photos}\n\nRent is $3,200 a month.\n\n![floor plan](https://x.test/p.png)"
+        "\n\n- [Image: Bedroom]\n\n[Image: Logo] [Apply now](https://x.test/apply)"
+    )
+    text = select(page, "rent per month", 30_000).text
+    assert "Rent is $3,200" in text and "[Image: Kitchen" not in text
+    assert "floor plan" not in text and "[Image: Bedroom]" not in text
+    assert "[Apply now](https://x.test/apply)" in text
+    assert "[Image: Kitchen" in select(page, "rent per month with photos", 30_000).text
