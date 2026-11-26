@@ -363,14 +363,18 @@ class ReadSet:
     def _start_next(self) -> bool:
         own = sum(page.task is not None and page.copy_of is None for page in self._pages)
         page = next((p for p in self._read_order() if p.task is None), None)
-        left = self.deadline - self.clock()
+        now = self.clock()
+        left = self.deadline - now
         if page is None or left <= 0 or own >= self._slots + self._spares.extra:
             return False
+        page.started_at = now
         self._launch(page, left)
         return True
 
     def _launch(self, page: _Page, left: float) -> None:
         """Start a page's read: batch pacing, a glance, the page as its own stand-in."""
+        if page.started_at is None:
+            page.started_at = self.clock()  # Early reads can launch before the results are ordered.
         context = contextvars.copy_context()
         # Batch pacing, as the one-page batches before this call; glances; and this page's
         # stand-in, which also makes the page's limit the call's wall clock (router.py).
@@ -383,11 +387,16 @@ class ReadSet:
                 current_focus.set, Focus(self._table_query, TABLE_RESULT_LIMIT, self.clock() + left)
             )
         options = ScrapeOptions(timeout_s=min(left, 120), fallback=False)
-        page.started_at = self.clock()
         page.task = asyncio.create_task(self._read_page(page, page.url, options), context=context)
 
     async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
         try:
+            # Tasks can sit in the event-loop queue before the engine starts its clock.
+            assert page.started_at is not None
+            remaining = page.started_at + options.budget_s - self.clock()
+            if remaining <= 0:
+                return _unread(url, "timeout", page.timing)
+            options = options.model_copy(update={"timeout_s": min(remaining, 120)})
             public = await self._engine.scrape(url, options)
             if self._after_public is None:
                 return public

@@ -9,7 +9,7 @@ import pytest
 from hearth.engine.browser import _finish_cleanup
 from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.models import Document, ScrapeOptions
-from hearth.read_set import NEED_MARGIN_S, ReadSet
+from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
 from hearth.request_context import current_job, glancing, standing_in
 from tests.support.fake_engine import page
 
@@ -139,6 +139,20 @@ async def test_the_call_returns_once_every_page_has_a_reading_not_at_the_deadlin
     assert second is not None and second.markdown.startswith("Rendered")
     await asyncio.sleep(0.1)
     assert engine.cancelled == [names[0]] and reads.unwinding() == 0
+
+
+async def test_a_queued_page_uses_the_budget_at_dispatch() -> None:
+    class DelayedReadSet(ReadSet):
+        async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
+            await asyncio.sleep(0.03)
+            return await super()._read_page(page, url, options)
+
+    names = urls(1)
+    engine = Engine({names[0]: Script()})
+    now = asyncio.get_running_loop().time()
+    reads = DelayedReadSet(engine, names, pages=1, deadline=now + 1, prefer_until=now + 0.25)
+    (reading,) = await reads.read()
+    assert reading.document is not None and reading.document.ok
 
 
 async def test_after_the_window_a_plain_reading_stands_in_while_another_page_renders() -> None:
