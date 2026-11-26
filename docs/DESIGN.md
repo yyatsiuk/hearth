@@ -1157,7 +1157,8 @@ that acquired their parent's URL, produce `connected_browser_frames_omitted`.
 A missing or ambiguous main frame produces `frame_isolation_failed` when the read
 command advertises support for that reason, and `capture_failed` with an older
 daemon. Top-level MIME and attachment refusals retain `unsupported_document`.
-A forced capture and outstanding recognized data also produce warnings. HTTP 429 or Retry-After stops
+A forced capture and outstanding recognized data also produce warnings; the reply says in
+one line that the page was still loading. HTTP 429 or Retry-After stops
 document redirects. No click, form fill or arbitrary
 CDP command is exposed. The default single-page CLI/MCP scrape can perform one signed-in
 read after a qualifying public login wall on a configured `connected_browser.login_fallback_origins`

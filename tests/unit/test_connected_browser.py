@@ -28,6 +28,7 @@ from hearth.daemon.paths import paths
 from hearth.engine.direct import RawResource
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.models import ScrapeOptions
+from hearth.output import render_document
 from hearth.policy import PolicyGate
 from tests.support.shop_page import FORM, PROMPT, URL
 
@@ -100,6 +101,21 @@ def test_capture_reuses_shared_extraction_and_refuses_extra_documents() -> None:
     raw["documents"].append(raw["documents"][0])
     with pytest.raises(ValueError, match="one document"):
         document_from_capture(capture, ScrapeOptions())
+
+
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_reply_says_the_page_was_still_loading(incomplete: bool) -> None:
+    url = "https://example-forum.com/a"
+    capture = Capture(
+        id="job",
+        url=url,
+        final_url=url,
+        http_status=200,
+        incomplete=incomplete,
+        snapshot=json.loads(Path("tests/fixtures/own-article-cdp.json").read_text()),
+    )
+    header = render_document(document_from_capture(capture, ScrapeOptions())).partition("---")[0]
+    assert ("\nThe page was still loading when it was read" in header) is incomplete
 
 
 @pytest.mark.parametrize(
