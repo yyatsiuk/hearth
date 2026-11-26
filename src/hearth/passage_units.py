@@ -107,8 +107,12 @@ _FURNITURE = re.compile(r"\d{1,4}|<!-- page \d+ -->|(?:Figure|Fig\.|Table|Exhibi
 _MAX_FURNITURE = 8
 
 
+# A note mark after a sentence ("issue.[1](#footnote-1)") does not leave it open.
+_NOTE_MARK = re.compile(r"(?:\\?\[+\d{1,3}\]?\([^)\s]*\)\]?|\[\^?\d{1,3}\]|\\?\])+$")
+
+
 def _open_line(block: Block) -> bool:
-    text = block.text
+    text = _NOTE_MARK.sub("", block.text.rstrip())
     return (
         block.kind == "prose"
         and len(text) >= _PRINTED_LINE
@@ -118,6 +122,11 @@ def _open_line(block: Block) -> bool:
     )
 
 
+def _continues(text: str) -> bool:
+    # A printed line goes on in lower case, in parentheses or as another full line.
+    return text[:1].islower() or text[:1] in "(\"'" or len(text) >= _PRINTED_LINE
+
+
 def _continuation(page: tuple[Block, ...], i: int) -> int | None:
     """The block that continues the sentence block i leaves open, past page furniture."""
     j = i + 1
@@ -125,7 +134,7 @@ def _continuation(page: tuple[Block, ...], i: int) -> int | None:
         text = page[j].text
         if not _FURNITURE.fullmatch(text):
             # Across a page break or a float the sentence must visibly continue.
-            joined = j == i + 1 or text[:1].islower()
+            joined = text[:1].islower() if j > i + 1 else _continues(text)
             ordinary = page[j].kind == "prose" and "\n" not in text and not is_list_item(text)
             return j if joined and ordinary else None
         j += 1
