@@ -86,7 +86,7 @@ def _explicit(q: CarQuery, providers: dict[str, Provider]) -> tuple[ReadTarget, 
 
 def _coverage(
     target: ReadTarget,
-    status: Literal["error", "not_found", "refused", "paywall", "skipped", "unsupported"],
+    status: Literal["error", "not_found", "refused", "paywall", "skipped", "unsupported", "empty"],
     reason: str,
     at: datetime | None = None,
 ) -> Batch:
@@ -128,9 +128,45 @@ def wall_status(doc: Document) -> Literal["refused", "paywall"] | None:
 
 
 def _result(q: CarQuery, provider: Provider, target: ReadTarget, doc: Document) -> Batch:
+    batch = _public_result(q, provider, target, doc)
+    if (
+        q.kind != "listings"
+        or q.effective_market != "salvage"
+        or target.role != "inventory"
+        or batch.rows
+    ):
+        return batch
+    action = (
+        "Open this public page in your browser. Supply a lot URL for auction history, "
+        "or a VIN for cars facts --vin."
+    )
+    return batch.model_copy(
+        update={
+            "coverage": tuple(
+                item.model_copy(update={"human_action": action}) for item in batch.coverage
+            )
+        }
+    )
+
+
+def _public_result(  # noqa: PLR0911 - each read outcome carries its own coverage
+    q: CarQuery, provider: Provider, target: ReadTarget, doc: Document
+) -> Batch:
     code = f" (HTTP {doc.http_status})" if doc.http_status is not None else ""
     if wall := wall_status(doc):
         return _coverage(target, wall, f"Public source refused this read{code}.", doc.fetched_at)
+    if (
+        target.source in {"copart", "iaa"}
+        and target.role == "inventory"
+        and doc.http_status == 200
+        and not doc.markdown.strip()
+    ):
+        return _coverage(
+            target,
+            "empty",
+            "Public page returned HTTP 200 with no readable text or lots.",
+            doc.fetched_at,
+        )
     if doc.ok:
         batch = provider.parse(q, target, doc)
         if isinstance(doc, InventoryDocument) and not any(

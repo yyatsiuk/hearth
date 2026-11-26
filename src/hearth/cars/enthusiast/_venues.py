@@ -268,7 +268,7 @@ def _extract(
 
 
 def _enthusiast(q: CarQuery) -> bool:
-    return q.effective_market == "enthusiast" and not (q.zip or q.vin)
+    return q.effective_market == "enthusiast" and q.vin is None
 
 
 def _bat_route(q: CarQuery) -> str | None:

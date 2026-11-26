@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from hearth.cars.analysis import analyze
 from hearth.cars.contracts import Batch, CarQuery, Claim, Ref, Row
+from hearth.cars.render import render
 
 DETAIL = "https://www.autotrader.com/cars-for-sale/vehicle/794503438"
 INDEX = "https://www.truecar.com/inventory/"
@@ -131,3 +132,64 @@ def test_shipping_distance_does_not_establish_locality() -> None:
     report = analyze(q, (Batch(rows=(delivery,), coverage=()),))
     assert report.rows == ()
     assert report.excluded == (("geographic scope", 1),)
+
+
+def test_auction_results_keep_labelled_bids_and_unchecked_radius() -> None:
+    url = "https://carsandbids.com/auctions/fixture/2020-bmw-m3"
+    lot = row(
+        "cars_bids/fixture",
+        url=url,
+        year=2020,
+        make="BMW",
+        model="M3",
+        market="enthusiast",
+        auction_state="ended",
+        event_date="2026-11-24",
+        high_bid_usd=21000,
+        reserve_label="Reserve not met",
+        sale_label="Bid to",
+        listing_url=url,
+    ).model_copy(update={"kind": "lot"})
+    batches = (Batch(rows=(lot,), coverage=()),)
+    query = CarQuery(kind="listings", market="enthusiast", state="sold")
+    nationwide = analyze(query, batches)
+    assert nationwide.rows == (lot,)
+    local_query = query.model_copy(update={"zip": "98101", "radius_mi": 50})
+    local = analyze(local_query, batches)
+    answer = render(local, local_query)
+    assert "Could not be checked against 50 mi from 98101" in answer
+    assert "Bid to $21,000" in answer
+    assert "Reserve not met" in answer
+    assert "2026-11-24" in answer
+    assert f"](<{url}>)" in answer
+    assert "location not stated" in answer
+    median = CarQuery(
+        kind="value", make="BMW", model="M3", market="enthusiast", state="sold", topic="median"
+    )
+    assert analyze(median, batches).eligible == 0
+
+
+def test_explicit_zero_current_bid_is_a_listing_and_missing_bid_is_excluded() -> None:
+    url = "https://www.copart.com/lot/70000001"
+    priced = row(
+        "copart/zero",
+        url=url,
+        year=2020,
+        make="Toyota",
+        model="Camry",
+        market="salvage",
+        auction_state="active",
+        listing_url=url,
+        current_bid_usd=0,
+    ).model_copy(update={"kind": "lot"})
+    unpriced = priced.model_copy(
+        update={
+            "key": "copart/missing",
+            "claims": tuple(c for c in priced.claims if c.field != "current_bid_usd"),
+        }
+    )
+    query = CarQuery(kind="listings", market="salvage")
+    report = analyze(query, (Batch(rows=(unpriced, priced), coverage=()),))
+    assert report.rows == (priced,)
+    assert report.excluded == (("incompatible price basis", 1),)
+    assert "Current bid $0" in render(report, query)

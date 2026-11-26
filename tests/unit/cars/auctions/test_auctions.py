@@ -5,6 +5,7 @@ from textwrap import dedent
 
 import pytest
 
+from hearth.cars.analysis import analyze
 from hearth.cars.contracts import Batch, CarQuery, ReadTarget
 from hearth.cars.registry import providers
 from hearth.models import Document, Status
@@ -207,22 +208,20 @@ def test_iaa_table_filters_model_year_trim_and_country() -> None:
         "| 2019 Toyota Camry SE | [46000005](/VehicleDetail/46000005) | | "
         "Seattle (WA) | 22,000 mi | Unknown | |"
     )
-    result = parse(
-        "iaa",
-        IAA,
-        body,
-        CarQuery(
-            kind="listings",
-            market="salvage",
-            make="Toyota",
-            model="Camry",
-            years=(2019, 2019),
-            trim="SE",
-            urls=(IAA,),
-        ),
+    query = CarQuery(
+        kind="listings",
+        market="salvage",
+        make="Toyota",
+        model="Camry",
+        years=(2019, 2019),
+        trim="SE",
+        urls=(IAA,),
     )
-    assert len(result.rows) == 1
-    row = values(result)
+    batch = parse("iaa", IAA, body, query)
+    result = analyze(query, (batch,))
+    assert result.eligible == 1
+    assert result.excluded == (("incompatible price basis", 1),)
+    row = {c.field: c.value for c in result.rows[0].claims}
     assert row["stock_id"] == "46000001"
     assert row["damage"] == "Left Rear"
     assert row["miles"] == 71907
@@ -382,7 +381,7 @@ def test_only_validated_routes_and_safe_automatic_sources() -> None:
     q = CarQuery(kind="listings", market="salvage", make="Toyota", model="Camry")
     assert by_key["copart"].targets(q)[0].url.endswith("/vehicle-search-model/toyota/camry")
     assert by_key["iaa"].targets(q)[0].url == IAA
-    assert not by_key["iaa"].targets(q.model_copy(update={"zip": "98101"}))
+    assert by_key["iaa"].targets(q.model_copy(update={"zip": "98101"}))[0].url == IAA
     sold = q.model_copy(update={"state": "sold"})
     assert not any(
         by_key[key].targets(sold)

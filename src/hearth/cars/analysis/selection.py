@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal
 
-from hearth.cars.contracts import CarQuery, Row
+from hearth.cars.contracts import CarQuery, Claim, Row
 
 from .evidence import (
     amount_field,
@@ -18,6 +18,7 @@ from .evidence import (
     labels,
     mileage_interval,
     norm,
+    number,
     numeric,
     sale_state,
     uncertain_odometer,
@@ -51,8 +52,14 @@ def miles_match(row: Row, bounds: tuple[int | None, int | None]) -> bool:
     return True
 
 
-def price(row: Row) -> Decimal | None:
-    field = amount_field(row)
+def _listing_amount_field(row: Row) -> str:
+    if row.kind == "lot" and sale_state(row) == "ended":
+        return "high_bid_usd"
+    return amount_field(row)
+
+
+def price(row: Row, *, listing: bool = False) -> Decimal | None:
+    field = _listing_amount_field(row) if listing else amount_field(row)
     observations = claims(row, field)
     if any(any(token in norm(c.qualifier or "") for token in _NON_CASH) for c in observations):
         return None
@@ -60,6 +67,37 @@ def price(row: Row) -> Decimal | None:
     if value is None or value < 0 or (value == 0 and field != "current_bid_usd"):
         return None
     return value
+
+
+def _auction_listing(q: CarQuery, row: Row) -> bool:
+    return q.kind == "listings" and row.kind == "lot"
+
+
+def _auction_geography(q: CarQuery, row: Row) -> bool | None:
+    if q.zip is None or in_origin(row, q.zip, q.radius_mi):
+        return True
+    if labels(row, "country") and not us_location(row):
+        return False
+    if q.radius_mi is None:
+        physical = labels(row, "location_zip") or labels(row, "vehicle_zip")
+        return False if physical and q.zip not in physical else None
+    if labels(row, "origin_zip") == {q.zip}:
+        distances = [
+            number(c, "mi")
+            for c in claims(row, "distance_mi")
+            if not any(t in norm(c.qualifier or "") for t in ("delivery", "shipping", "ship to"))
+        ]
+        if distances and all(d is not None and d > q.radius_mi for d in distances):
+            return False
+    return None
+
+
+def unchecked_auction_origin(q: CarQuery, row: Row) -> Row:
+    if not _auction_listing(q, row) or q.zip is None or _auction_geography(q, row) is not None:
+        return row
+    bound = f"{q.radius_mi} mi from {q.zip}" if q.radius_mi else f"ZIP {q.zip}"
+    flag = Claim(field="unchecked_bound", value=bound, unit=None, refs=row.refs)
+    return row.model_copy(update={"claims": (*row.claims, flag)})
 
 
 def _model_matches(row: Row, q: CarQuery, *, strict: bool) -> bool:
@@ -133,12 +171,16 @@ def exclusion(q: CarQuery, row: Row, *, identify_vin: bool = True) -> str | None
     ):
         return "identity"
     state = q.effective_state or ("active" if q.effective_topic == "median" else None)
-    if state is not None and vehicle and sale_state(row) != state:
+    auction = _auction_listing(q, row)
+    observed_state = sale_state(row)
+    bid_result = auction and state == "sold" and observed_state == "ended"
+    if state is not None and vehicle and observed_state != state and not bid_result:
         return "sale state"
-    needs_us = vehicle and (filtered or q.zip is not None)
-    if (needs_us and not us_location(row)) or (
-        q.zip is not None and vehicle and not in_origin(row, q.zip, q.radius_mi)
-    ):
+    strict_geography = not auction and (
+        (vehicle and (filtered or q.zip is not None) and not us_location(row))
+        or (q.zip is not None and vehicle and not in_origin(row, q.zip, q.radius_mi))
+    )
+    if strict_geography or (auction and _auction_geography(q, row) is False):
         return "geographic scope"
     if not vehicle and q.effective_topic == "incentives" and q.zip is not None:
         zips = labels(row, "zip") | labels(row, "origin_zip")
@@ -149,16 +191,21 @@ def exclusion(q: CarQuery, row: Row, *, identify_vin: bool = True) -> str | None
 
 def _constraint_reason(q: CarQuery, row: Row, state: str | None) -> str | None:
     vehicle = is_vehicle(row)
+    auction = _auction_listing(q, row)
     if q.trim and (vehicle or claims(row, "trim")) and not _same_trim(row, q.trim):
         return "active filters"
     if vehicle and (not _market_matches(q, row) or (q.miles and not miles_match(row, q.miles))):
         return "active filters"
-    if vehicle and (q.price_usd is not None or q.effective_topic == "median" or state == "sold"):
-        amount = price(row)
+    if vehicle and (
+        auction or q.price_usd is not None or q.effective_topic == "median" or state == "sold"
+    ):
+        amount = price(row, listing=auction)
         if amount is None:
             return "incompatible price basis"
         if q.price_usd is not None and not in_bounds(amount, q.price_usd):
             return "active filters"
+    if auction and not claims(row, "listing_url"):
+        return "identity"
     return None
 
 
@@ -227,10 +274,11 @@ def requested_order(q: CarQuery, row: Row) -> int:
     return next((i for i, url in enumerate(urls) if any(r.url == url for r in row.refs)), len(urls))
 
 
-def listing_order(row: Row) -> tuple[str, bool, Decimal, str, str]:
-    amount = price(row)
+def listing_order(row: Row) -> tuple[bool, str, bool, Decimal, str, str]:
+    amount = price(row, listing=True)
     return (
-        amount_field(row) if amount is not None else "~",
+        bool(claims(row, "unchecked_bound")),
+        _listing_amount_field(row) if amount is not None else "~",
         amount is None,
         amount or Decimal(0),
         row.refs[0].source if row.refs else "",

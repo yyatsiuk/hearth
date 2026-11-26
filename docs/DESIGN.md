@@ -3232,6 +3232,13 @@ other queries to five, within the 6,000-character budget. CLI `--json` returns a
 normalized rows and coverage. Medians use the full eligible sample. Fair-price verdicts require
 cited, comparable observations with distinct VINs.
 
+Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
+lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`
+includes completed sales and ended auctions with a reported high bid. The reply preserves the
+publisher's sale and reserve labels. Only confirmed sales enter sold-price comparables. An
+explicit zero current bid counts as a price. An empty salvage read shows what each publisher
+returned and offers a browser handoff or a lookup by lot URL or VIN.
+
 ### CLI
 
 `hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | cars | unlock | passes | browser | mcp |

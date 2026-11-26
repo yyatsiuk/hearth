@@ -3,34 +3,16 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
 from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
+from hearth.cars.render_offers import offer_lines
+from hearth.cars.render_text import _source, _text, _value
 from hearth.cars.vin import normalize_vin
 from hearth.document_output import _delimiters
-from hearth.engine.markdown import _escape
 
 _PACIFIC = ZoneInfo("America/Los_Angeles")
-_DISPLAY = {
-    "autotrader": "Autotrader",
-    "truecar": "TrueCar",
-    "autotempest": "AutoTempest",
-    "cars_bids": "Cars & Bids",
-    "cars_com": "Cars.com",
-    "bat": "Bring a Trailer",
-    "carmax": "CarMax",
-    "carfax": "CARFAX",
-    "cargurus": "CarGurus",
-    "kbb": "Kelley Blue Book",
-    "autocheck": "AutoCheck",
-    "caredge": "CarEdge",
-    "carvana": "Carvana",
-    "classic": "CLASSIC.COM",
-    "abetter": "A Better Bid",
-}
-_INITIALS = frozenset(("iaa", "iihs", "epa", "nhtsa", "nmvtis"))
 _LABELS = {
     "ask_usd": "Advertised ask",
     "selling_usd": "Selling price",
@@ -75,36 +57,6 @@ _HISTORY = (
     "service_records_label",
 )
 _PREFERENCE = (*_PRICE_FIELDS, "miles", "odometer_qualifier", *_HISTORY)
-
-
-def _text(value: str) -> str:
-    # Fold each externally supplied value onto one escaped line, inside the page boundary.
-    line = " ".join(value.split())
-    return _escape("".join(char for char in line if char.isprintable()))
-
-
-def _source(key: str) -> str:
-    return _text(
-        _DISPLAY.get(key, key.upper() if key in _INITIALS else key.replace("_", " ").title())
-    )
-
-
-def _value(claim: Claim) -> str:
-    value = claim.value
-    if isinstance(value, str):
-        return _text(value)
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    if claim.field == "year":
-        return str(value)
-    number = format(value, ",f" if isinstance(value, Decimal) else ",d")
-    if claim.unit == "USD":
-        major, dot, cents = number.lstrip("-").partition(".")
-        sign = "-" if number.startswith("-") else ""
-        return f"{sign}${major}{dot + cents if cents.strip('0') else ''}"
-    if claim.unit == "percent":
-        return f"{number}%"
-    return number if claim.unit in (None, "count") else f"{number} {claim.unit}"
 
 
 def _label(field: str) -> str:
@@ -284,83 +236,6 @@ def _comparison(rows: tuple[Row, ...], cites: _Citations) -> list[str]:
     return lines
 
 
-def _offer_anchor(row: Row, claim: Claim) -> Ref | None:
-    for root in row.refs:
-        if any(
-            ref.source == root.source
-            and ref.url == root.url
-            and ref.read_at == root.read_at
-            and ref.locator.startswith(root.locator)
-            for ref in claim.refs
-        ):
-            return root
-    return None
-
-
-def _listing_line(row: Row) -> str:
-    fields: dict[str, list[Claim]] = {}
-    for c in row.claims:
-        fields.setdefault(c.field, []).append(c)
-
-    def values(field: str) -> str:
-        return (
-            " / ".join(
-                dict.fromkeys(_value(c) for c in fields.get(field, ()) if c.value != "unknown")
-            )
-            or "not stated"
-        )
-
-    offers = []
-    for link in fields.get("listing_url", ()):
-        anchor = _offer_anchor(row, link)
-        if not anchor:
-            continue
-        origin = next(
-            (
-                str(c.value)
-                for c in fields.get("origin_platform", ())
-                if _offer_anchor(row, c) == anchor
-            ),
-            None,
-        )
-        name = _text(origin) if origin else _source(anchor.source)
-        asks = [_value(c) for c in fields.get("ask_usd", ()) if _offer_anchor(row, c) == anchor]
-        if asks:
-            note = " via AutoTempest" if origin and anchor.source == "autotempest" else ""
-            offers.append(f"[{name} {' / '.join(dict.fromkeys(asks))}](<{link.value}>){note}")
-    parts = [
-        " ".join(values(k) for k in ("year", "make", "model")),
-        *dict.fromkeys(offers),
-        f"trim {values('trim')}",
-        f"mileage {values('miles')}",
-        f"VIN {values('vin')}",
-        f"location {values('location')}",
-        "distance not stated"
-        if any(" mi from " in str(c.value) for c in fields.get("unchecked_bound", ()))
-        else f"distance {values('distance_mi')}",
-        f"seller {values('seller_type')}",
-        f"days listed {values('days_listed')}",
-        f"deal {values('deal_label')}",
-    ]
-    return "- " + " · ".join(parts)
-
-
-def _listing_lines(rows: tuple[Row, ...]) -> list[str]:
-    exact: list[str] = []
-    unknown: list[str] = []
-    labels: dict[str, None] = {}
-    for row in rows:
-        unchecked = tuple(str(c.value) for c in row.claims if c.field == "unchecked_bound")
-        if unchecked:
-            labels.update(dict.fromkeys(unchecked))
-            unknown.append(_listing_line(row))
-        else:
-            exact.append(_listing_line(row))
-    if unknown:
-        return [*exact, "Could not be checked against " + ", ".join(map(_text, labels)), *unknown]
-    return exact
-
-
 def _coverage_line(coverage: Coverage, *, include_url: bool) -> str:
     prefix = _source(coverage.source)
     if coverage.source_total is None:
@@ -407,7 +282,9 @@ def _reply(
 ) -> str:
     cites = _Citations()
     rows = report.rows[:shown]
-    if q.kind == "compare" and len(rows) > 1 and all(r.kind in {"listing", "lot"} for r in rows):
+    if q.kind == "listings" and any(r.kind == "lot" for r in rows):
+        content = offer_lines(rows)
+    elif q.kind == "compare" and len(rows) > 1 and all(r.kind in {"listing", "lot"} for r in rows):
         content = _comparison(rows, cites)
     elif (
         q.kind == "listings"
@@ -415,7 +292,7 @@ def _reply(
         and q.effective_state == "active"
         and all(any(c.field == "ask_usd" for c in row.claims) for row in rows)
     ):
-        content = _listing_lines(rows)
+        content = offer_lines(rows)
     else:
         content = ["\n".join(_row_lines(row, cites)) for row in rows]
     if report.excluded:

@@ -300,7 +300,6 @@ def _inventory_terms(q: CarQuery) -> tuple[str, str] | None:
         q.kind != "listings"
         or q.effective_market != "salvage"
         or q.effective_state != "active"
-        or q.zip
         or q.vin
     ):
         return None
@@ -322,14 +321,7 @@ def _copart_notes(_q: CarQuery, doc: Document) -> tuple[str, int | None]:
     if count and (total := int(count[1].replace(",", ""))):
         return "", total
     if count and count[0] == "Showing 0 to 0 of 0 entries":
-        note = "Public results table says “Showing 0 to 0 of 0 entries.”"
-        if re.search(r"^### Used, wholesale and salvage .+ vehicles for sale$", doc.markdown, re.M):
-            note += " The model heading is visible."
-        if "**Sort by:**" in doc.markdown:
-            note += " A sort control is visible."
-        if "**Sign in** to save your searches" in doc.markdown:
-            note += " Sign-in is offered to save searches."
-        return note, None
+        return "Public results table says “Showing 0 to 0 of 0 entries.”", None
     return "", None
 
 

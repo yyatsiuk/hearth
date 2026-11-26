@@ -19,6 +19,7 @@ from .selection import (
     listing_order,
     requested_order,
     stable_rows,
+    unchecked_auction_origin,
 )
 
 __all__ = ["analyze"]
@@ -43,7 +44,7 @@ def _ordered(q: CarQuery, rows: tuple[Row, ...]) -> tuple[Row, ...]:
     if q.kind == "compare":
         return by_vin(tuple(sorted(rows, key=lambda row: requested_order(q, row))))
     if q.kind == "listings":
-        return tuple(sorted(rows, key=listing_order))
+        return tuple(sorted((unchecked_auction_origin(q, row) for row in rows), key=listing_order))
     if q.kind == "history":
         rows = tuple(sorted(rows, key=record_order))
         return by_vin(rows) if q.effective_topic == "listing" and q.vin else rows

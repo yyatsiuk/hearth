@@ -193,17 +193,8 @@ def _eligible(q: CarQuery, row: Row) -> bool:
         state = values.get("auction_state")
         # Closed listings can report a high bid with its original outcome. It stays ended.
         expected = ("sold", "ended") if closed else (q.effective_state,)
-        amount = {"sold": "sold_price_usd", "ended": "high_bid_usd"}.get(
-            str(state), "current_bid_usd"
-        )
         country = values.get("country")
-        if (
-            state not in expected
-            or country not in (None, "US")
-            or (q.zip and country != "US")
-            or amount not in values
-            or "listing_url" not in values
-        ):
+        if state not in expected or country not in (None, "US") or "listing_url" not in values:
             return False
     if q.kind not in {"history", "listings"}:
         return True

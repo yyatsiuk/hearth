@@ -6,8 +6,34 @@ from datetime import UTC, datetime
 import pytest
 
 from hearth.cars.contracts import Batch, CarQuery, Coverage, ReadTarget
+from hearth.cars.registry import require_providers
+from hearth.cars.render import render
 from hearth.cars.service import CarArgumentError, research
 from hearth.models import Document
+
+
+async def test_empty_salvage_search_names_the_observations_and_working_next_steps() -> None:
+    query = CarQuery(kind="listings", make="Toyota", model="Camry", market="salvage")
+    families = tuple(p for p in require_providers() if p.key in {"copart", "iaa"})
+
+    async def read(target: ReadTarget) -> Document:
+        return Document(
+            url=target.url,
+            final_url=target.url,
+            status="ok",
+            http_status=200,
+            markdown="Showing 0 to 0 of 0 entries" if target.source == "copart" else "",
+            fetched_at=datetime(2026, 11, 25, tzinfo=UTC),
+        )
+
+    report = await research(query, read, families=families)
+    reply = render(report, query)
+    assert report.rows == ()
+    assert [c.status for c in report.coverage] == ["empty", "empty"]
+    assert "Showing 0 to 0 of 0 entries" in reply
+    assert "HTTP 200 with no readable text or lots" in reply
+    assert reply.count("Open this public page in your browser") == 2
+    assert "Supply a lot URL for auction history, or a VIN for cars facts --vin." in reply
 
 
 class FixtureProvider:
