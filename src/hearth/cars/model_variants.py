@@ -8,6 +8,8 @@ them said so only in trim ("Hybrid EX") or fuel ("Hybrid").
 import re
 from collections.abc import Callable, Iterable
 
+from hearth.cars.contracts import CarQuery
+
 # Powertrain words sites keep out of the model name, longest first so "Plug-in Hybrid" wins.
 VARIANTS = ("Plug-in Hybrid", "Hybrid", "PHEV", "Prime", "Electric", "EV")
 # One plug-in powertrain under two names; Toyota sells its plug-ins as "Prime".
@@ -68,6 +70,12 @@ def model_fits(
     return bool(
         split and seen == {key(split[0])} and shows_variant(split[1], (*trims, *names), fuels)
     )
+
+
+def base_query(q: CarQuery) -> CarQuery | None:
+    """The same request for the base model, when the asked model names a variant."""
+    split = variant_split(q.model) if q.model else None
+    return q.model_copy(update={"model": split[0]}) if split else None
 
 
 def base_note(asked: str) -> str | None:

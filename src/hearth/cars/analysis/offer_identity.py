@@ -5,6 +5,7 @@ from collections import defaultdict
 from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Row
+from hearth.cars.model_variants import model_fits
 
 from .evidence import (
     claims,
@@ -25,9 +26,24 @@ type ModelKey = tuple[str, str]
 type OdometerKey = tuple[ModelKey, int, int, str]
 
 
+def name_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
+
+
 def model_key(row: Row) -> ModelKey | None:
-    make, model = (re.sub(r"[^a-z0-9]", "", label(row, field) or "") for field in ("make", "model"))
+    make, model = (name_key(label(row, field) or "") for field in ("make", "model"))
     return (make, model) if make and model else None
+
+
+def fits_subject_model(subject: Row, row: Row) -> bool:
+    """Same make, and the row names the subject's model or its base showing the variant."""
+    key, found, asked = model_key(subject), model_key(row), label(subject, "model")
+    if key is None or found is None or asked is None or found[0] != key[0]:
+        return False
+    # A base-model row ("CR-V", trim "Hybrid EX") fits a subject named "CR-V Hybrid".
+    return model_fits(
+        asked, labels(row, "model"), labels(row, "trim"), labels(row, "fuel"), key=name_key
+    )
 
 
 def row_trim(row: Row) -> str | None:
