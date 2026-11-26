@@ -32,14 +32,20 @@ def _words(text: str) -> str:
 
 def _identity(doc: Document, expected: str) -> bool:
     # Tie the resolved URL to the page title or main heading, not another tested vehicle.
-    headings = (doc.title or "", *re.findall(r"^# ([^\n]+)", doc.markdown, re.M))
-    return any(" " + _words(expected) + " " in " " + _words(h) + " " for h in headings)
+    headings = re.findall(r"^# ([^\n]+)", doc.markdown, re.M) or [doc.title or ""]
+    return len(headings) == 1 and any(
+        " " + _words(expected) + " " in " " + _words(h) + " " for h in headings
+    )
 
 
-def vehicle_page(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
-    m = VEHICLE.fullmatch(t.url)
-    assert m
-    year, make, model, body, drive = (unquote(v) for v in m.groups())
+def vehicle_page(
+    q: CarQuery, t: ReadTarget, doc: Document, *, configuration: tuple[str, ...] | None = None
+) -> Batch:
+    if configuration is None:
+        m = VEHICLE.fullmatch(t.url)
+        assert m
+        configuration = tuple(unquote(v) for v in m.groups())
+    year, make, model, body, drive = configuration
     scope = " ".join((year, make, model, body, drive))
     # The rendered H1 sometimes glues the body to the model. The document title is spaced.
     if not matches_model(q, year, make, model) or not (

@@ -123,3 +123,17 @@ def test_vin_and_numbered_record_must_agree_on_engine_and_drive():
     assert {r.url for r in EPA.parse(q, detail, doc).rows[0].refs} == {url, DETAIL}
     for a, b in [("2.0", "2.4"), ("All-Wheel Drive", "Front-Wheel Drive")]:
         assert not EPA.parse(q, detail, doc.model_copy(update={"markdown": xml.replace(a, b)})).rows
+
+
+def test_electric_ratings_stay_in_miles_per_gallon_equivalent():
+    q = CarQuery(kind="facts", topic="economy", urls=(DETAIL,))
+    t = EPA.targets(q)[0]
+    body = (
+        "<vehicle><id>31873</id><year>2018</year><make>Demo</make><model>Example</model>"
+        "<fuelType1>Electricity</fuelType1><city08>91</city08><highway08>85</highway08>"
+        "<comb08>88</comb08></vehicle>"
+    )
+    doc = Document(url=t.url, final_url=t.url, status="ok", markdown=body, fetched_at=READ)
+    fields = {c.field: c for c in EPA.parse(q, t, doc).rows[0].claims}
+    assert fields["combined_mpge"].value == 88 and fields["combined_mpge"].qualifier == "MPGe"
+    assert "combined_mpg" not in fields

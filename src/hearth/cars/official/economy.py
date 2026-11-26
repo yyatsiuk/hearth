@@ -25,7 +25,7 @@ BASE = "https://www.fueleconomy.gov/ws/rest/vehicle/"
 _MENU = BASE + "menu/options"
 _ID = re.compile(r"[1-9][0-9]{0,6}")
 _DRIVE = re.compile(r" (?:AWD|4WD|2WD|RWD|FWD)$", re.I)
-_ENGINE = re.compile(r"\b([0-9](?:\.[0-9]{1,2})?)\s*L\b", re.I)
+_ENGINE = re.compile(r"\b([0-9](?:\.[0-9]{1,10})?)\s*L\b", re.I)
 
 
 class _MenuSelection(ReadTarget):
@@ -121,6 +121,9 @@ def _menu(q: CarQuery, t: ReadTarget, doc: Document, data: Data) -> Batch:
 
 
 def _includes(description: str, requested: str) -> bool:
+    if (wanted_size := _ENGINE.fullmatch(requested)) and (offered := _ENGINE.search(description)):
+        nominal = Decimal(offered[1])
+        return Decimal(wanted_size[1]).quantize(nominal) == nominal
     normalized = " ".join(re.findall(r"[a-z0-9.]+", description.casefold()))
     wanted = " ".join(re.findall(r"[a-z0-9.]+", requested.casefold()))
     return bool(wanted and f" {wanted} " in f" {normalized} ")
@@ -130,8 +133,10 @@ def _ratings(data: dict[str, Data], t: ReadTarget, doc: Document, vehicle: str) 
     claims: list[Claim] = []
     for suffix, fuel_tag in (("08", "fuelType1"), ("A08", "fuelType2")):
         fuel = label(data.get(fuel_tag))
-        # Electricity uses MPGe (and kWh); the shared contract has only MPG_US.
-        if not fuel or not re.search(r"gasoline|diesel|ethanol|\be85\b", fuel, re.I):
+        electric = fuel == "Electricity"
+        if not fuel or (
+            not electric and not re.search(r"gasoline|diesel|ethanol|\be85\b", fuel, re.I)
+        ):
             continue
         for mode, prefix in (("city", "city"), ("highway", "highway"), ("combined", "comb")):
             tag = prefix + suffix
@@ -139,7 +144,10 @@ def _ratings(data: dict[str, Data], t: ReadTarget, doc: Document, vehicle: str) 
             if isinstance(number, str) and re.fullmatch(r"[1-9][0-9]{0,2}", number):
                 r = ref(t, doc, f"vehicle {vehicle} · {tag} · {fuel_tag}")
                 name = mode + "_mpg" if suffix == "08" else "alternate_" + mode + "_mpg"
-                claims.append(claim(r, name, int(number), "MPG_US", fuel))
+                if electric:
+                    claims.append(claim(r, name + "e", int(number), qualifier="MPGe"))
+                else:
+                    claims.append(claim(r, name, int(number), "MPG_US", fuel))
     return claims
 
 
@@ -263,7 +271,10 @@ def _vehicle(q: CarQuery, t: ReadTarget, doc: Document, data: Data) -> Batch:
             claim(ref(t, doc, f"vehicle {vehicle} · displ"), "engine_l", Decimal(displacement), "L")
         )
     ratings = _ratings(data, t, doc, vehicle)
-    complete = {c.field for c in ratings} >= {"city_mpg", "highway_mpg", "combined_mpg"}
+    complete = any(
+        {c.field for c in ratings} >= {f"{mode}_{unit}" for mode in ("city", "highway", "combined")}
+        for unit in ("mpg", "mpge")
+    )
     record = row(r, vehicle, [*claims, *ratings])
     if isinstance(t, _MenuSelection):
         record = record.model_copy(update={"refs": (r, t.menu_ref)})
