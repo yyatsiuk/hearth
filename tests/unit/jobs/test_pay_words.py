@@ -1,11 +1,16 @@
 """Pay a posting's own words state, and how a range that starts below the floor is told."""
 
+import json
 from decimal import Decimal
 
 import pytest
+from tests.unit.jobs.fixtures import STAMP
 
+from hearth.cars.contracts import ReadTarget
 from hearth.jobs.pay import parse_pay, starts_below
 from hearth.jobs.pay_words import stated_pay
+from hearth.jobs.posting_pay import pay_from
+from hearth.models import Document
 
 
 @pytest.mark.parametrize(
@@ -61,3 +66,37 @@ def test_a_range_that_starts_below_the_floor_says_where_it_starts() -> None:
     assert starts_below(whole, floor) is None
     assert starts_below(hourly, floor) == Decimal(93600)
     assert starts_below(parse_pay("$100,000 - $140,000 a year"), floor) is None  # below: out
+
+
+def test_a_greenhouse_record_states_pay_in_cents_or_in_its_escaped_content() -> None:
+    url = "https://boards-api.greenhouse.io/v1/boards/acme/jobs/1?pay_transparency=true"
+    target = ReadTarget(source="greenhouse_posting", url=url, role="detail")
+
+    def record(body: dict[str, object]) -> Document:
+        text = json.dumps(body)
+        return Document(
+            url=url,
+            final_url=url,
+            status="ok",
+            markdown=text,
+            content_type="json",
+            fetched_at=STAMP,
+        )
+
+    ranged = {
+        "pay_input_ranges": [
+            {
+                "min_cents": 32000000,
+                "max_cents": 48500000,
+                "currency_type": "USD",
+                "title": "Annual Salary:",
+            }
+        ]
+    }
+    pay = pay_from(target, record(ranged))
+    assert pay is not None and (pay.low, pay.high, pay.period) == (320000, 485000, "year")
+    assert pay.text == "$320,000 - $485,000 a year"
+    escaped = "&lt;p&gt;The base salary range is $150,000 &amp;mdash; $190,000.&lt;/p&gt;"
+    described = pay_from(target, record({"content": escaped, "pay_input_ranges": []}))
+    assert described is not None and described.high == Decimal(190000)
+    assert pay_from(target, record({"content": "&lt;p&gt;About us.&lt;/p&gt;"})) is None
