@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from hearth import cache as cache_module
 from hearth.cache import SQLiteCache, document_key
 from hearth.config import CacheSettings
 from hearth.models import (
@@ -232,3 +233,21 @@ async def test_a_market_record_names_its_own_cache_limit(tmp_path: Path) -> None
     assert await cache.get(doc.url, options)
     now[0] += 2
     assert await cache.get(doc.url, options) is None
+
+
+def test_a_reading_cached_by_other_reader_code_is_not_reused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # After an update the cache answered with pages read by the old rules for hours
+    # (a library page without its facts block, "Cached · 2 h old", 2026-11-26).
+    options = ScrapeOptions()
+    before = document_key("https://example.com/a", options)
+    monkeypatch.setattr(cache_module, "reader_epoch", lambda: "other-reader")
+    assert document_key("https://example.com/a", options) != before
+
+    (tmp_path / "distill.py").write_text("RULE = 1\n")
+    first = cache_module.source_epoch(tmp_path)
+    assert first == cache_module.source_epoch(tmp_path)
+    (tmp_path / "distill.py").write_text("RULE = 2\n")
+    assert cache_module.source_epoch(tmp_path) != first
+    assert cache_module.source_epoch(tmp_path / "missing") == "unknown"

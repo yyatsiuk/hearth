@@ -1940,6 +1940,8 @@ skips steps 3 to 7.
    longer label stay out: BBC News writes each video as a button "0:18 Robert Pattinson
    asked about...", the only clock-led buttons in 297 stored snapshots. On the 107 eval
    captures no reading changed, in either mode.
+   A table of weekdays showing only today's row keeps every day (Place pages, Hours
+   behind a click).
    Explicit split-price parts and accessible amounts that agree with the visible digits
    keep their decimal point. A graphical star rating can use the control's rating label.
    Repeated cards with independent title links and price, rating, address or time evidence
@@ -2068,7 +2070,21 @@ Rules the emitter must satisfy (each has unit tests):
 
 - ATX headings; minimal escaping; at most one blank line between blocks.
 - Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
-  links reduced to their text.
+  links reduced to their text. A `tel:` link is reduced to its label too, so a label that
+  does not show the number gets the number after it ("Call Us (510) 575-3340"): a
+  plumber's only number on thumbsuprooter.com was in such a link and the reading said
+  "Phone" with nothing after it (2026-11-26). An icon link with no label adds nothing.
+- Items of a flex or grid row are separate boxes. When the markup puts no space between
+  two inline items whose touching characters are letters, or a letter and a digit, the
+  reading puts one there (`engine/inline_text.py`); never in code, never between a digit
+  and a digit or a currency sign ("$" "19" stays "$19"), and not in scripts written
+  without spaces. victorymed.com drew "Saturday" and "9:00 am – 5:00 pm" as two flex
+  items and the reading said "Saturday9:00 am", which a question for Saturday did not
+  match. Of 477 stored snapshots (the 107 eval captures, 181 archived articles, 93
+  product pages and 96 follow-up captures) 62 readings changed, each only by such spaces
+  ("serdev1.0.229" to "serde v1.0.229" on crates.io, "PrevioususeRef" to "Previous
+  useRef" on react.dev, "ViewSpecSheet PDF" on Newegg, "tomorrowShipping" on Walmart);
+  3 of the 181 articles changed, and no eval case's scores changed.
 - Fenced code with the language taken from the element's class; whitespace preserved
   exactly; line-number gutters removed; fence longer than any backtick run inside. A gutter
   is named as one (`line-numbers`, `gutter`...) or is a list inside the code block whose
@@ -2321,6 +2337,69 @@ Adafruit's METRO 328 declared USD 17.5000, matching their displayed £63.00 and 
 Peak Design's Everyday Backpack declared USD 299.95 in JSON-LD while displaying $223.89
 on sale and $279.95 regular. The reading labels the disagreement.
 
+### Place pages
+
+A page whose own schema.org data (JSON-LD or microdata) describes a business or a place
+starts with that data's facts, then its ordinary Markdown (`engine/place_facts.py`,
+`engine/place_hours.py`, `engine/place_types.py`). A place is a top-level item of type
+`LocalBusiness` or any of its subtypes (`Restaurant`, `Store`, `MedicalClinic`,
+`AutoRepair`, `Library`, `GovernmentOffice`...) or a civic place that publishes hours
+(`Park`, `Museum`, `CityHall`...); `Organization` alone is not one. The block gives the
+name and type, address, phone (or a contact point's), the week's hours in one line with
+one part per distinct schedule and consecutive days as ranges ("Mon-Thu 8:00-20:00 ·
+Fri-Sat 8:00-18:00 · Sun 13:00-18:00", from `openingHoursSpecification` or the
+`openingHours` text), dated special hours with their dates
+(`specialOpeningHoursSpecification`, or a regular entry with `validFrom`), rating with
+its scale and counts as stated, price range, coordinates, departments that state their
+own phone or hours (costco.com's pharmacy), and one closing line, "*Place facts from
+this page's own structured data (JSON-LD).*". Times are printed as given; following
+Google's structured-data guide, 00:00 to 00:00 is "closed" and 00:00 to 23:59 "24
+hours". A day the data does not list is not shown, and nothing is computed. Under the
+first hours shown, "Read on Thursday, 2026-11-26 (UTC)" names the weekday of the
+capture: the capture time is a field of the snapshot, so the reader stays a pure
+function of the page and never reads the clock. A place with neither address, phone
+nor hours is not shown (State Bird's Squarespace data has an empty `openingHours` of
+", , , , , , "). A chain's page with several places gives the first five and a count. A
+product page keeps its product facts instead, and a page whose data declares an
+article type (a plumber's blog post carrying the plumber's `LocalBusiness`) is left as
+it was.
+
+On 2026-11-26 the local tasks' replies dropped exactly these facts on pages that carry
+them: sjpl.org's King Library page answered "hours address phone closed Thanksgiving
+holiday" with the holiday line alone, and its weekly hours and phone came back only on
+a second, full read; its JSON-LD `Library` held all of them. Of the pages read that
+day, the library, costco.com's Mountain View warehouse, Restaurant Guru's Ramen Danbo,
+Vanity Fur, State Bird Provisions and Victory Medical's clinic now open with the block; CareNow's clinic page
+has no structured data, and its week is only in the app's own page data
+(`__NEXT_DATA__`, Sitecore fields `sundayOpen` and `sundayClose`), which no rule reads.
+
+**Hours behind a click.** A table whose rows name three or more weekdays, with some
+rows shown and some hidden, is read whole (`engine/schedule_rows.py`): Restaurant Guru
+hides six of its seven opening-hours rows until a click, and the reading had an
+"Opening hours" heading over "Thursday 11AM-11PM" alone. The parts the shown rows also
+hide (a short day name beside the full one) stay out; hidden rows of any other table
+(a filter's, a pager's) stay hidden. `<details>`, tab panels and accordions were already
+kept (Distill, step 2): costco.com's pharmacy hours are in a collapsed MUI accordion
+and were in the reading. None of the 107 eval captures has such a table and no eval
+reading changed. On the same 477 stored snapshots no reading gained a place block, a
+hidden row or an app line.
+
+**An empty search or map app.** A store locator or map app read before anything was
+searched shows a "no results" line or only its controls, and that read as an answer:
+walgreens.com's 24-hour locator for Denver said "No locations within 50 miles of
+"denver, co" match your search.", cvs.com's said "No result found", and a tester nearly
+reported that Denver has no 24-hour pharmacy; quickmap.dot.ca.gov read as its menu and
+map legend (2026-11-26). When a successful read has fewer than 200 words, a "no
+results" line (no results, locations, stores, matches...) and a locator address
+(`store-locator`, `storelocator`, `/find-a-`) or a visible field for a place (location,
+address, ZIP, city), or fewer than 150 words, a canvas or frame covering a quarter of
+the viewport and such a field, its first content line says that the page is an app that
+shows results after a search is entered, that hearth entered nothing, that its quoted
+"no results" line is not an answer, and where to read next (`engine/empty_app.py`). The
+read stays successful with the warning `empty_search_app`. An address that already
+carries a typed search (`q`, `query`, `search`...) is left as it was, since its "no
+results" can be the answer, and a site-wide search box is not a field for a place.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -2533,6 +2612,13 @@ response, and the manifest marks it, so the offline replay reads the same respon
 second warm run both error screens were answered this way: 3,320 words, all ten of the
 case's needles, no anti-needle, its heading and link checks passed. The page's title in
 that reading is the served HTML's `<title>`, which Medium sets to "Medium".
+
+A cached reading belongs to the reader code that made it. The cache key holds a short hash of
+the reader's own source (`cache.reader_epoch`, every Python file under `engine/`, hashed once
+per process in about 17 ms), so an update that changes how pages are read does not answer
+from readings made by the old rules. On 2026-11-26, right after an update, a library page came
+back "Cached · 2 h old" without its new facts block and a store locator without its "search
+app" line; with `fresh` both read correctly. Entries made by other code are left to expire.
 
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
@@ -3026,7 +3112,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
+| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
@@ -3285,7 +3371,29 @@ viewed"), each as the page words it, without other items' cards, protection plan
 financing. When the record says in stock and the page says unavailable or not available, or
 the reverse, the reply says availability is stated two ways and quotes both. Before, a
 question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
-"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. An
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a place page (the reader
+wrote place facts for it) the reply opens with those facts whatever the question, and
+the passages come from the page after them; past half the budget only the first
+place's lines and the closing line are kept. A question that names hours, a day, open
+or closed (`passage_hours.py`) keeps each hours list on the page whole, with the short
+label above it ("Hours of Operation"), beside any focused answer and ahead of ranked
+passages, while they fit in 60% of the budget: a run of short lines in one section that
+name at least two days and give a time ("Monday" over "8:00AM - 8:00PM", "Saturday 9:00
+am - 5:00 pm", "Closed All Day"), or a table whose rows start with days. Before,
+victorymed.com answered "hours Sunday" at a small budget with "Hours of Operation" and
+"[… 19 words skipped …]", and sjpl.org's holiday line was a focused answer that left out
+the regular week; a day name inside that holiday line is not taken for the list, which
+is matched by position. An address run (a street line, a "City, ST 12345" line, a phone
+line and their "Address" or "Phone" labels) within six blocks of a chosen block in the
+same section comes with it: walgreens.com's store page answered a question about its
+Thanksgiving hours without the address and phone under the store's name (2026-11-26).
+A value and the line that dates it are one passage
+(`passage_stamps.py`): a short line with a date or time and "as of", "updated" or "rate
+at", or holding little else ("2 PM MST Nov 26"), binds the short value line above it,
+and a short label above a bare value ("Today's AAA California Avg." over "$5.3872" over
+"Price as of 11/26/26"). Before, AAA's California page kept its label and its "Price as
+of" line and skipped the price between them, and Xe's kept "Mid-market rate at 21:16
+UTC" and skipped the rate. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
@@ -3788,16 +3896,16 @@ The query (`products.query.ProductQuery`) holds `model` as a person names it, an
 `make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
 or `used`, which includes refurbished and open box), `min_price`, `max_price`, `limit`
 (default 10, at most 20) and `sort` (`price`). `destination` is accepted, and the reply says
-it was not used: none of the stores below takes a ZIP in its search address.
+plainly that stock and pickup for a ZIP are not available (round 3 below).
 
 Stores, measured 2026-11-26 through the public reader with the paid fallback off:
 
 | Store | Search address | Rows from |
 |---|---|---|
 | Walmart | `/search?q=` | the page's own state (`__NEXT_DATA__` item stacks): price lines, comparison price, condition code, seller, stock, shipping badges |
-| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest load on scroll): price, "Save", "Comp. Value" |
+| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest fill only after they scroll into view, round 3): price, "Save", "Comp. Value"; the seller from the page's server data (1P or 3P) |
 | Target | `/s?searchTerm=` | result cards: price or range, "reg", "Sale"; a card often names no colour ("Available in 3 colors") |
-| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07" |
+| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07"; the seller from the page's data (`window.__initialState__`) |
 | B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
 | Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
 
@@ -3806,8 +3914,9 @@ Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A 
 largest element that links to exactly one product; its visible text pieces keep their order,
 which Target's Markdown loses (it joins price, title and rating into one link text).
 
-Each store's search page is read once. Reads go through the car call's queue (`cars.service`
-`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, nine
+Each store's search page is read once, and once more with a second wording when no store
+page has the product (round 3). Reads go through the car call's queue (`cars.service`
+`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, 15
 reads and 110 seconds a call, 45 seconds a read, and a refusal ends that store for the call;
 the daemon's `PublicReads` adds its ten-minute refusal memory. A product page is read only
 for a row that is the asked model but whose card does not show an asked variant (the Target
@@ -3904,6 +4013,84 @@ gets `query` instead of `model` (`hearth offers product --query "65 inch OLED TV
 OLED --max-price 1500`); both together are refused, and a `make` given with `query` is one
 more word every title must show. On 2026-11-26 that call returned 14 distinct 65-inch OLED
 TVs under $1,500 from six sources in 22 seconds.
+
+Round 3 (2026-11-26, after the twelve shopping tasks still answered 4 of 12 on round 2).
+A game, software or an accessory names itself first and carries the asked model as a
+trailing or bracketed label; the product's own titles name it at the head
+(`products/head.py`). The rule takes the tightest run of title words that holds the model
+without its brand, steps back over the brand, and counts the words before it that are not a
+condition, carrier, year or number: none is the product's own title; three or more is
+another product; one or two are another product when a separator (" - ", ":", "(") sets the
+model apart and, for one word, nothing but label words (Edition, Digital, Exclusive) follow
+it. "Donkey Kong Bananza - Nintendo Switch 2" and "Minecraft - Nintendo Switch 2" are other
+products; "Nintendo Switch 2 Console", "Restored Nintendo Switch 2 System" and the edition
+console "Nintendo Switch 2 The Legend of Zelda 40th Anniversary Edition" are the product, as
+is Best Buy's brandless "Switch 2 System" (a title that leaves out the brand and starts with
+the rest of the model, two words at least). A matched title that names one of the call's
+label products ("... Gaming Console with Mario Kart World", beside Target's "Mario Kart World
+- Nintendo Switch 2") is a bundle, and a camera "with 28-70mm ... Lens" is the lens kit, not
+the body. NFKC had spelled "™" as "TM", so Newegg's "Nintendo Switch™ 2 System" read
+"switchtm 2"; marks are removed first. A colour or storage size that only some titles state
+(the Switch 2's "256GB") no longer splits variants, as a lone colour already did. The
+round-2 code had matched 33 offers for "Nintendo Switch 2", its six cheapest rows all games
+at Target; the live call on the new code matched 13 offers at 5 stores (lowest $499.00 at
+Walmart, median $499.99 of 11 store-page prices) and left out 72 bundles, 62 other products
+and 45 accessories. On the saved pages those 13 are 12 consoles and Newegg's $54.99 "Switch
+2 Camera", which a part word does not catch and the far-below check keeps out of the
+summary.
+
+The first search carries the asked features that narrow it as a person types them: storage,
+size, colour, "unlocked", Wi-Fi or cellular (`products/wording.py`; "Apple iPhone 17 256GB
+unlocked"). When no store page shows the product after the product pages settled the
+undecided rows, each store that read is asked once more with the other wording (features
+dropped if they were sent, added if they were not), only while 50 seconds remain, and the
+queue still reads a store at most twice; the call's cap is 15 reads. The first line says
+what was searched and why a second wording was or was not sent. On 2026-11-26 the iPhone 17
+call used the second wording at 6 stores and found no store-page offer with either wording
+(48 seconds, 12 reads), so it says "none with a store page"; the Sony WH-1000XM6 black call
+did not need one. So far the second wording found a store-page offer in 0 of 1 call.
+
+A size or capacity in a kind-of-product query ("65 inch", "6 quart", "512GB") is required on
+every row whether or not features are given, and a TV's size class without its unit
+("Samsung 65 Class S90H") reads as its size. The live "65 inch OLED TV" call left out 10
+rows without "65 inch" and showed none under 65 inches. A number with a unit (8000Pa, 120Hz,
+6.5 inch) is never a series or a model number; a label is the brand and the series as the
+title writes it ("Roborock Q7 L5", "Roborock QV 35S"), the brand and the model number, or
+the brand and the first words of the title cut at a comma or a product word, and keeps a
+size only when the question names one. The robot-vacuum call's summary, "8000PA $119.99 at
+Walmart" before, now reads "Roborock Q7 $119.99 at Walmart; Roborock Q10 $149.99 at Target;
+Roborock Q10 $169.99 at Best Buy". A kind-of-product row sold with an add-on (a protection
+plan, a speaker) is a bundle there too.
+
+Who sells it comes from each store's own field: Walmart's seller (an absent one says
+nothing), Best Buy's server data (Apollo's SSR transport script marks each rendered product
+1P or 3P), Newegg's page data (`window.__initialState__` names a marketplace seller and
+leaves Newegg's own items empty), Target's "Sold & shipped by", and Bing's merchant: a
+marketplace seller on a marketplace platform ("eBay US" included), the shop itself
+otherwise, and unsaid for a retailer that mixes its own and marketplace offers (Walmart,
+Amazon, Best Buy, Target, Newegg, Macy's) or a delivery app. B&H's cards state no seller. On
+the saved Switch 2 pages: Best Buy 3 sold by the store and 1 marketplace seller (the $638.43
+"Choose Your Game Bundle"), Newegg 9 and 27 with 17 unstated, Bing 5 shops and 28 unstated.
+
+Best Buy's grid is not fixed here; its cause is in the shared reader. The search page lists
+18 cards, and the snapshot holds the first four filled and 14 skeletons (product link "#",
+an empty title, a price drawn as "Loading..."). The page's server data carries the 14 SKU
+ids, conditions and contents but no names or prices. A read that waited 42 seconds on the
+page for a sixth filled card timed out, with the ad-host list on and again with it off (it
+had refused only doubleclick, googleadservices, demdex and adsafeprotected requests), so the
+cards fill only once they scroll into view. The reader's one scroll pass (12 steps in at
+most 4 seconds; 4.0 seconds on the read above) moves on before their requests return, and
+text stability sees nothing change, because a skeleton's text is stable. The fix belongs in
+the settle and scroll pass (`engine/settle.py`), outside this package.
+
+Stock and pickup for a ZIP are not available. On the six stores' search pages and their
+data read on 2026-11-26 no link or parameter sets a store or ZIP: Walmart's data names the
+store and ZIP it picked from the network location (a pickup store and a ZIP of its own choosing) and its
+only store parameter sits in ad click links; Target prints "Ship to <ZIP>" and its filter
+links carry none; Best Buy's server data leaves its store and ZIP undefined and its facet
+links carry none; Newegg and B&H only ship. Choosing another store needs each page's
+location form, which hearth does not fill. The reply and the CLI help say so, and the note
+names the ZIP each page picked ("Target: <ZIP>, Walmart: <ZIP>").
 
 ### Job postings
 

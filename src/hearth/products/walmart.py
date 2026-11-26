@@ -7,7 +7,7 @@ from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from typing import Any
 
-from hearth.products.contracts import Condition, Listing, ProductPage
+from hearth.products.contracts import Condition, Listing, ProductPage, SoldBy
 from hearth.products.rows import absolute, listing, stock
 from hearth.products.text import plain_amount
 
@@ -65,6 +65,13 @@ def _stock(data: object, texts: tuple[str, ...]) -> str | None:
     return data
 
 
+def _seller(name: object) -> SoldBy | None:
+    """A marketplace seller's name is never kept; Walmart's own offers say Walmart.com."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    return "store" if name == "Walmart.com" else "marketplace seller"
+
+
 def _row(page: ProductPage, item: Mapping[str, Any], texts: tuple[str, ...] = ()) -> Listing | None:
     lines = _lines(item)
     price = lines.get("DISCOUNTED_PRICE") or lines.get("CURRENT_PRICE")
@@ -97,8 +104,7 @@ def _row(page: ProductPage, item: Mapping[str, Any], texts: tuple[str, ...] = ()
         condition_text=words,
         stock=_stock((item.get("availabilityStatusV2") or {}).get("display"), texts),
         shipping=shipping,
-        # A marketplace seller's name is never kept; Walmart's own offers say Walmart.com.
-        sold_by="store" if item.get("sellerName") == "Walmart.com" else "marketplace seller",
+        sold_by=_seller(item.get("sellerName")),
         item_id=item_id,
     )
 

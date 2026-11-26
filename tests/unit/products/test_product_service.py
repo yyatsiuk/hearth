@@ -72,3 +72,61 @@ async def test_a_bot_check_page_with_http_200_is_a_refusal(monkeypatch: pytest.M
 
     report = await research(ProductQuery(model="Sony WH-1000XM6"), read)
     assert ("bestbuy", "refused") in {(c.source, c.status) for c in report.coverage}
+
+
+async def test_a_second_wording_runs_at_the_stores_that_read_when_no_store_page_has_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    asked: list[str] = []
+    phone = "https://www.bestbuy.com/product/apple-iphone-17-256gb-black-unlocked/JCQ6HRFQ9X"
+    card = Card(
+        href=phone,
+        texts=("Apple - iPhone 17 256GB (Unlocked) - Black", "$799.00"),
+        labels=("Apple - iPhone 17 256GB (Unlocked) - Black",),
+    )
+
+    async def read(target: ReadTarget) -> Document:
+        url = target.url
+        asked.append(url)
+        if "walmart.com" in url:
+            block = BlockInfo(kind="perimeterx", evidence="challenge", suggestion="")
+            return Document(
+                url=url,
+                final_url=url,
+                status="blocked",
+                http_status=200,
+                block=block,
+                fetched_at=AT,
+            )
+        # Only the bare model's page at Best Buy lists the unlocked phone.
+        cards = (card,) if "bestbuy.com" in url and "unlocked" not in url else ()
+        return ProductPage(url=url, final_url=url, status="ok", cards=cards, fetched_at=AT)
+
+    q = ProductQuery(model="Apple iPhone 17", features=("256GB", "unlocked"))
+    report = await research(q, read)
+    assert [(o.listing.store, str(o.listing.price)) for o in report.offers] == [
+        ("Best Buy", "799.00")
+    ]
+    assert report.searched == ("Apple iPhone 17 256GB unlocked", "Apple iPhone 17")
+    assert report.second_stores == 5
+    assert sum("walmart.com" in url for url in asked) == 1  # A refusal is not asked again.
+    first = render(report).splitlines()[0]
+    assert first.endswith(
+        'searched "Apple iPhone 17 256GB unlocked", then "Apple iPhone 17" at 5 stores:'
+        " no store page had the first"
+    )
+    assert first.startswith("Apple iPhone 17 · 256GB · unlocked · new: 5 of 6 stores read;")
+
+
+def test_the_location_note_names_the_store_and_never_the_zip() -> None:
+    # The ZIP a store's page picks comes from the reader's network location: it is not
+    # page content and must not reach a reply (2026-11-26).
+    url = "https://www.target.com/s?searchTerm=headphones"
+    page = ProductPage(
+        url=url, final_url=url, status="ok", markdown="Ship to 00000\n", fetched_at=AT
+    )
+    target = ReadTarget(source="target", url=url, role="inventory")
+    (note,) = service.notes(None, [(target, page, None)])  # type: ignore[list-item]
+    assert "Target" in note and "the ZIP is not shown" in note
+    assert "00000" not in note

@@ -25,6 +25,7 @@ from hearth.evidence_sources import (
     receipt,
     sources,
     sparse_listings,
+    usable,
 )
 from hearth.evidence_values import (
     Citation,
@@ -548,7 +549,7 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     `response.results[i]`. A capture may hold readings of all ten results; an evidence
     call's spares can read past the fifth, and the client then raises the limit to them.
     `named`: the caller named the pages; those that fit together are shown whole."""
-    docs = documents[: min(page_limit, len(response.results))]
+    docs = usable(documents[: min(page_limit, len(response.results))])
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
     items = sources(response, docs, limit, max_chars=max_chars, question=question)

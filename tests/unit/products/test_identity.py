@@ -150,3 +150,58 @@ def test_a_carrier_locked_phone_is_a_variant_the_query_did_not_ask_for() -> None
     locked = _listing("Verizon iPhone 17 256Gb Black")
     assert dict(variant(IPHONE, locked)).get("carrier") == "verizon"
     assert "carrier" not in dict(variant(IPHONE, _listing("Apple iPhone 17 256GB Unlocked")))
+
+
+SWITCH = ProductQuery(model="Nintendo Switch 2")
+APPLE_17 = ProductQuery(model="Apple iPhone 17")
+A7 = ProductQuery(model="Sony a7 IV")
+
+
+@pytest.mark.parametrize(
+    ("q", "title", "verdict"),
+    [
+        # Titles read live on 2026-11-26. The product's own titles name it at the head.
+        (SWITCH, "Nintendo Switch 2 Console", "match"),
+        (SWITCH, "Nintendo Switch 2 System", "match"),
+        (SWITCH, "Restored Nintendo Switch 2 System - Console Only - BEESKB6AA", "match"),
+        (
+            SWITCH,
+            "Nintendo™ Switch 2 The Legend of Zelda 40th Anniversary Edition Console System",
+            "match",
+        ),
+        (SWITCH, "Switch 2 System", "match"),  # Best Buy leaves the brand out.
+        (SWITCH, "Nintendo Switch™ 2 System", "match"),
+        (APPLE_17, "Restored Premium Apple iPhone 17 - Fully Unlocked - 256 GB Black", "match"),
+        (APPLE_17, "iPhone 17 512GB Sage", "match"),
+        (IPHONE, "Apple - iPhone 17 256GB - Black (AT&T)", "match"),
+        (A7, "Sony a7 IV Mirrorless Camera", "match"),
+        (
+            A7,
+            "Sony A7 IV Ilce-7M4 - Digital Camera - Mirrorless - 33.0 MP - Full Frame - 4K / 60 Fps"
+            " - Body Only - Bluetooth, Wi-Fi",
+            "match",
+        ),
+        (A7, "Sony A7 IV Mirrorless Camera ILCE-7M4/B", "match"),
+        # Another product names itself first: a game, an accessory, a lens kit.
+        (SWITCH, "Donkey Kong Bananza - Nintendo Switch 2", "other"),
+        (SWITCH, "Minecraft - Nintendo Switch 2", "other"),
+        (SWITCH, "Nintendo Switch Sports Resort - Nintendo Switch 2 (Digital)", "other"),
+        (SWITCH, "The Legend of Zelda: Breath of the Wild - Nintendo Switch 2 Edition", "other"),
+        (SWITCH, "Nintendo™ The Legend of Zelda: Ocarina of Time - Nintendo Switch 2", "other"),
+        (SWITCH, "tomtoc FancyCase-G05 Slim Case for Nintendo Switch 2 (Black)", "accessory"),
+        (
+            SWITCH,
+            "Switch 2 Grip Case, Dockable Protective Cover with Screen Protector",
+            "accessory",
+        ),
+        (APPLE_17, "iPhone 17 Silicone Case with MagSafe", "accessory"),
+        (APPLE_17, "Apple iPhone 17 Clear Case with MagSafe", "accessory"),
+        (A7, "SmallRig HawkLock Quick Release Cage for Sony a7 V, a7R V & a7 IV", "accessory"),
+        (A7, "AOI UH-A7IV Underwater Housing for Sony a7 IV", "accessory"),
+        (A7, "Sony a7 IV Mirrorless Camera with 28-70mm f/3.5-5.6 II Lens", "bundle"),
+    ],
+)
+def test_the_product_is_named_at_the_head_of_its_own_title(
+    q: ProductQuery, title: str, verdict: str
+) -> None:
+    assert classify(q, _listing(title))[0] == verdict
