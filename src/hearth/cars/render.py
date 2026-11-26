@@ -5,6 +5,7 @@ from hashlib import blake2s
 
 from hearth.cars.analysis.ask_summary import ask_summary
 from hearth.cars.analysis.presentation import render_market
+from hearth.cars.compare_gaps import render_compare
 from hearth.cars.contracts import CarQuery, Report
 from hearth.cars.history.display import HistoryReport, render_history
 from hearth.cars.marketplaces.summary import refused_names, retail_receipts, source_lines
@@ -200,9 +201,9 @@ def render(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
         return _recalls(report, q)
     if isinstance(report, HistoryReport):
         return render_history(report, q, max_chars=max_chars)
-    if q.kind == "compare" or (
-        q.effective_topic == "fair" and report.rows and report.rows[0].kind == "listing"
-    ):
+    if q.kind == "compare":
+        return render_compare(report, q, max_chars=max_chars)
+    if q.effective_topic == "fair" and report.rows and report.rows[0].kind == "listing":
         return render_market(report, q, max_chars=max_chars)
     return _bounded(report, q, max_chars=max_chars)
 

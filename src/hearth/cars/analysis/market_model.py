@@ -6,6 +6,7 @@ from math import exp, isfinite, log
 from statistics import median, quantiles
 
 MIN_CARS = 25
+MIX_NOTE = "priced at the sample's mix of trims"
 MIN_MILEAGE_SPAN = 20_000
 _MIN_TRIM_CARS = 5
 _ITERATIONS = 25
@@ -74,10 +75,15 @@ class _Coefficients:
     mileage: float
     age: float
     trims: tuple[tuple[str, float], ...]
+    # The share-weighted mean trim effect over every car in the sample: the level of an
+    # unknown or rare trim. Cars of rare or unknown trims count with the reference's 0.
+    mix: float = 0.0
+
+    def effect(self, trim: str | None) -> float:
+        return next((value for name, value in self.trims if name == trim), self.mix)
 
     def expected(self, mile_units: float, age: int, trim: str | None) -> float:
-        effect = next((value for name, value in self.trims if name == trim), 0.0)
-        return exp(self.intercept + self.mileage * mile_units + self.age * age + effect)
+        return exp(self.intercept + self.mileage * mile_units + self.age * age + self.effect(trim))
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,9 +122,9 @@ class MarketModel:
         elif year != used_year:
             unapplied.append("model-year adjustment beyond the sample not applied")
         if word is None:
-            unapplied.append("trim adjustment not applied (trim unknown)")
+            unapplied.append(f"trim unknown, {MIX_NOTE}")
         elif all(name != word for name, _ in self.coefficients.trims):
-            unapplied.append("trim adjustment not applied (fewer than five cars with that trim)")
+            unapplied.append(f"fewer than five cars with that trim, {MIX_NOTE}")
         expected = self.coefficients.expected(
             (used_miles - self.reference_miles) / 10000, self.reference_year - used_year, word
         )
@@ -242,23 +248,26 @@ def _huber(design: tuple[_DesignRow, ...], size: int) -> list[float] | None:
 
 def _fit(data: tuple[_Observation, ...]) -> _Coefficients | None:
     counts = Counter(point.trim for point in data)
+    # The reference is the commonest qualifying trim (ties by name). It used to be the first
+    # in price order, so one cheap car's trim moved an unknown-trim price by 17% (2022 Model
+    # 3, 2026-11-26). Rare and unknown trims share the reference's column in the fit.
     common = tuple(
-        trim for trim, count in counts.items() if trim is not None and count >= _MIN_TRIM_CARS
+        sorted(
+            (trim for trim, n in counts.items() if trim is not None and n >= _MIN_TRIM_CARS),
+            key=lambda trim: (-counts[trim], trim),
+        )
     )
-    # The measured model uses the first qualifying trim as the reference. Rare
-    # and unknown trims also use that intercept, with no separately fitted effect.
     effects = common[1:]
     columns = {trim: i for i, trim in enumerate(effects, start=3)}
     design = tuple(_design_row(point, columns) for point in data)
     coefficients = _huber(design, 3 + len(effects))
     if coefficients is None:
         return None
-    return _Coefficients(
-        coefficients[0],
-        coefficients[1],
-        coefficients[2],
-        tuple((trim, coefficients[columns[trim]] if trim in columns else 0.0) for trim in common),
+    fitted = tuple(
+        (trim, coefficients[columns[trim]] if trim in columns else 0.0) for trim in common
     )
+    mix = sum(counts[trim] * value for trim, value in fitted) / len(data)
+    return _Coefficients(coefficients[0], coefficients[1], coefficients[2], fitted, mix)
 
 
 def _leave_one_out(data: tuple[_Observation, ...]) -> Residuals | None:
@@ -271,7 +280,7 @@ def _leave_one_out(data: tuple[_Observation, ...]) -> Residuals | None:
             fitted.intercept
             + fitted.mileage * held_out.miles
             + fitted.age * held_out.age
-            + next((value for trim, value in fitted.trims if trim == held_out.trim), 0.0)
+            + fitted.effect(held_out.trim)
         )
         log_ratio = held_out.log_ask - expected_log
         if not isfinite(log_ratio) or abs(log_ratio) > 700:
@@ -290,7 +299,7 @@ def fit_market_model(points: tuple[MarketPoint, ...]) -> MarketModel | None:
     low_year, high_year = min(p.year for p in points), max(p.year for p in points)
     reference_year = int(median(p.year for p in points))
     reference_miles = median(p.miles for p in points)
-    # Order the trim reference consistently across fair, compare and listing searches.
+    # One fixed order keeps the fit identical across fair, compare and listing searches.
     ordered = sorted(points, key=lambda p: (p.ask, p.year, p.miles, trim_word(p.trim) or ""))
     data = tuple(
         _Observation(

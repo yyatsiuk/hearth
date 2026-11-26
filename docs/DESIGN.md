@@ -3198,8 +3198,8 @@ travel `compare` switch.
 | `train` | Route and date. Direct one-way London–Paris fares. |
 | `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit` (at most 20; a larger limit is capped and the header says so). Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
 | `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
-| `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. |
-| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
+| `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. An address that gives no car (refused, gone, not readable by hearth) is left out by its address with the reason and the advice to give that car's VIN; the others are still compared, and fewer than two readable cars is said plainly. Without a `destination`, comparables are searched around the first listing that states a place (its ZIP, or its city's nearest ZIP, as in `car_check`) and the reply names that place; with none, the reply says a place is needed for a price position. |
+| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3390,24 +3390,35 @@ together the price links for the same car on different platforms. Listings defau
 other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
 normalized rows and coverage. A VIN history read starts with public vehicle identification
 and reports attributed history and model-level records. Fair-price verdicts fit advertised cash asks by model year, mileage and supported trim.
+A trim with five or more cars gets its own effect, measured against the commonest such trim;
+an unknown trim, or one with fewer than five cars, is priced at the sample's mix of trims.
 A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply reports the
 middle half of leave-one-out errors and the typical error. A thin sample uses the median
 of cars within one model year. Fair price first uses a complete detail observation, then
 an identity-bound inventory card, then caller input. Listings remember the inventory
 address so a later fair-price request or comparison can re-read the public cards that
 advertised an outbound link. A comparison resolves such an address from the card on that
-remembered page, as a check does, and never reads the outbound address itself. The bounded
-index stores public discovery addresses and vehicle scope.
+remembered page, as a check does, and never reads the outbound address itself when hearth
+has no reader for it (a Cars.com detail). A CarGurus listing address (`/Cars/listing/<id>`,
+as search rows print it) is read like the other detail pages: the page head gives year,
+make, model, trim, ask, mileage, VIN and place, and the similar cars below it never stand
+for the subject. The bounded index stores public discovery addresses and vehicle scope.
 Each verdict reads fresh public evidence under the normal source policy. For an address-free
 subject use `offers car_check --make Honda --model Civic --years 2020 --miles 42000
 --max-price 18000 --destination 90001`. Use equal bounds for the exact year and mileage in
 MCP. Trim is optional. A search page passed as the subject reports the number of distinct
 cars read and asks for a listing, VIN or subject attributes.
 
-For `car_model` depreciation, provide one model year and the current mileage. The fitted
-model reports the expected ask now and each of the next five years at 12,000 miles a year,
-alongside its sample size and typical error. A point outside the observed year or mileage
-range gets a refusal. Ownership cost uses that same projection for the depreciation row
+For `car_model` depreciation, provide one model year or a range of up to 11 model years;
+the mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
+ownership cost, and the reply says so. For one model year the fitted model reports the
+expected ask now and each of the next five years at 12,000 miles a year, alongside its
+sample size and typical error. A point outside the observed year or mileage range gets a
+refusal. A year range takes one fit and one set of reads: a table with one row per model
+year (expected ask now at the assumed mileage, the drop to the next older year in dollars
+and percent, and the cars of that year behind the fit), then the average drop per year. A
+year with fewer than five cars, or outside the observed years or mileage, says so in its
+row; the call still answers. Ownership cost uses that same projection for the depreciation row
 when it can, and labels cohort medians when it uses those instead. Without an odometer it
 uses the same-year sample median for the model estimate. The US ownership-cost table shows
 its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
