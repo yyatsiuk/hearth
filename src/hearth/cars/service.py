@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 
 from hearth.cars.analysis import analyze, subjects
 from hearth.cars.analysis.evidence import claims, combine, identity, labels, refs
-from hearth.cars.compare_hints import compare_targets
 from hearth.cars.contracts import (
     Batch,
     CarQuery,
@@ -25,7 +24,6 @@ from hearth.cars.marketplaces.alternate import (
     Run,
     first_scope,
     model_search,
-    retry_missed,
 )
 from hearth.cars.marketplaces.listings import listings
 from hearth.cars.official.reconcile import reconcile_investigations
@@ -268,21 +266,20 @@ async def research(
         raise CarArgumentError("Compare requires 2 to 5 distinct full VINs or public listing URLs.")
     providers = {p.key: p for p in families}
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
+    reads = _MarketReads(read, queue, providers)
     if q.effective_topic == "fair" and q.state != "sold" and q.market in {None, "used", "new"}:
         from hearth.cars.fair_service import research_fair  # noqa: PLC0415 - shared car scheduler
 
-        return await research_fair(q, _MarketReads(read, queue, providers), subject=subject)
-    hints: dict[str, InventoryHint] = {}
+        return await research_fair(q, reads, subject=subject)
+    # The market paths share this scheduler and import it (fair_service does the same).
+    from hearth.cars import market_research  # noqa: PLC0415
+
     if q.urls and q.kind == "compare" and subjects.supports_market(q):
-        targets, hints = await compare_targets(q, providers)
-    elif q.urls:
-        targets = _explicit(q, providers)
-    else:
-        targets = tuple(dict.fromkeys(t for p in families for t in p.targets(q)))
+        return await market_research.research_compare(q, reads)
+    targets = _explicit(q, providers) if q.urls else _generated(providers, q)
     if subjects.supports_market(q):
-        return await _research_market(
-            q, read, queue, providers, targets, tuple(vin for vin in vins if vin), hints
-        )
+        found = tuple(vin for vin in vins if vin)
+        return await market_research.research_market(q, reads, targets, found)
     return await _research_standard(q, read, queue, providers, targets)
 
 
@@ -453,68 +450,6 @@ async def _vin_market(q: CarQuery, reads: _MarketReads) -> None:
         await reads.search(
             hint, lambda scope: subjects.sources(scope, selector, reads.providers, finding=True)
         )
-
-
-async def _market_searches(
-    q: CarQuery, reads: _MarketReads, selectors: tuple[subjects.Selector, ...]
-) -> None:
-    resolved = tuple(
-        (selector, row)
-        for selector in selectors
-        if (row := subjects.resolve(selector, reads.batches))
-    )
-    for wide in (False, True):
-        # A variant label's first reads are its base model's pages (alternate.model_search).
-        proposed = tuple(
-            (
-                hint,
-                subjects.sources(
-                    first_scope(hint), selector, reads.providers, finding=not subjects.usable(row)
-                ),
-            )
-            for selector, row in resolved
-            if (hint := subjects.search(q, selector, row, wide=wide)) and hint.zip
-        )
-        first: dict[CarQuery, tuple[Batch, ...]] = {}
-        for index in range(max((len(items) for _, items in proposed), default=0)):
-            wave: dict[CarQuery, list[ReadTarget]] = {}
-            for hint, items in proposed:
-                if index < len(items):
-                    wave.setdefault(hint, []).append(items[index])
-            # Subjects take turns, one source each, under the shared read cap.
-            for hint, items_at_scope in wave.items():
-                found = await reads.stage(first_scope(hint), tuple(items_at_scope))
-                first[hint] = first.get(hint, ()) + found
-        for hint, found in first.items():
-            reads.batches += await retry_missed(hint, first_scope(hint), found, reads.stage)
-
-
-async def _research_market(
-    q: CarQuery,
-    read: Read,
-    queue: _Queue,
-    providers: dict[str, Provider],
-    targets: tuple[ReadTarget, ...],
-    vins: tuple[str, ...],
-    hints: dict[str, InventoryHint],
-) -> Report:
-    reads = _MarketReads(read, queue, providers)
-    selectors = (
-        tuple(subjects.Selector(vin=vin) for vin in vins)
-        if vins
-        else _market_selectors(q, targets, hints)
-    )
-    if q.urls:
-        await _named_market(q, reads, targets, hints)
-    else:
-        for selector in selectors:
-            if not subjects.resolve(selector, reads.batches):
-                await _vin_market(q.model_copy(update={"vin": selector.vin}), reads)
-    explicit_inventory = any(subjects.inventory(t) for t in targets[1:])
-    if not explicit_inventory:
-        await _market_searches(q, reads, selectors)
-    selected = tuple(subjects.resolve(selector, reads.batches) for selector in selectors)
-    return analyze(q, reads.batches, selected=selected)
 
 
 _GUIDE_PRICES = frozenset({"resale_usd", "trade_in_usd"})
