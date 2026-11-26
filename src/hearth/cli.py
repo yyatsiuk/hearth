@@ -400,6 +400,10 @@ def product(  # noqa: PLR0913, PLR0917 - public product query selectors
     kind: str,
     name: Annotated[str | None, typer.Argument(help='The product, e.g. "Sony WH-1000XM6".')] = None,
     model: Annotated[str | None, typer.Option(help="The product, if not given first.")] = None,
+    query: Annotated[
+        str | None,
+        typer.Option(help='A kind of product instead of one, e.g. "65 inch OLED TV".'),
+    ] = None,
     make: Annotated[str | None, typer.Option(help="Brand, if the name lacks it.")] = None,
     features: Annotated[
         list[str] | None, typer.Option("--feature", "--features", help="Words every offer shows.")

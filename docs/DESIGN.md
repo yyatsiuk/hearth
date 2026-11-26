@@ -2937,7 +2937,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, and job postings. The reply names its sources, observations and gaps. |
+| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, one product's store prices or the products of a kind, and job postings. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3373,7 +3373,7 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,794 characters** for the description and compact input
+The catalog definition is **3,826 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
 third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
 housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
@@ -3381,7 +3381,8 @@ sort values and short notes on `destination`, `radius_mi` and `max_price`. The p
 added 59 (budget 120): its name, "product needs model" and a few words of description.
 `home_check` added 77 (budget 150): the kind name, `sqft`, and notes on `topic` and `urls`.
 The job kind added 148 (budget 170): its name, `query` and `employer`, the `pay` sort,
-"job needs query" and a note on `destination`. The definition is now **3,794 characters**.
+"job needs query" and a note on `destination`. A kind of product by `query` added 32:
+the words "or query for a kind of product". The definition is now **3,826 characters**.
 
 ### Travel availability
 
@@ -3722,8 +3723,11 @@ or by a model number, which joins its series group when it holds that series and
 (OLED65C5PUA joins LG C5 65). Each product row gives its lowest store-page price and store
 (an aggregator-only price is labelled), how many stores list it and the specs its titles
 state (size, resolution, panel, refresh rate, year); the summary gives how many products
-match and the cheapest three, never one "the" product. It is not yet wired into `offers`; it
-waits for the shared `query` parameter.
+match and the cheapest three, never one "the" product. `offers` asks it when the product kind
+gets `query` instead of `model` (`hearth offers product --query "65 inch OLED TV" --features
+OLED --max-price 1500`); both together are refused, and a `make` given with `query` is one
+more word every title must show. On 2026-11-26 that call returned 14 distinct 65-inch OLED
+TVs under $1,500 from six sources in 22 seconds.
 
 ### Job postings
 
