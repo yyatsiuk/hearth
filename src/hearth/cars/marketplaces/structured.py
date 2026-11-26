@@ -11,6 +11,7 @@ from hearth.cars.dealers.addresses import Source
 from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.enthusiast._bat_state import completed_cards
 from hearth.cars.marketplaces.addresses import listing_link
+from hearth.cars.marketplaces.card_vins import with_card_vins
 from hearth.cars.marketplaces.cards import Identity, identity
 from hearth.cars.marketplaces.truecar_state import read_state
 from hearth.cars.vin import normalize_vin
@@ -75,11 +76,19 @@ def _decimal(value: object) -> Decimal | None:
     return amount if amount.is_finite() and 0 <= amount <= 100_000_000 else None
 
 
+def _stated(value: object) -> str | None:
+    if isinstance(value, dict):
+        value = value.get("name")
+    return value if isinstance(value, str) and len(value) <= 40 else None
+
+
 def _vehicle(item: dict[str, Any], q: CarQuery) -> Identity | None:
     name = item.get("name")
     if not isinstance(name, str):
         return None
-    return identity(" ".join(name.split()), q)
+    # The item's own make and model fields mark where the trim starts in its name.
+    stated = (_stated(item.get("brand") or item.get("manufacturer")), _stated(item.get("model")))
+    return identity(" ".join(name.split()), q, stated=stated)
 
 
 def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -> Row | None:
@@ -155,6 +164,8 @@ def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -
 def project(q: CarQuery, target: ReadTarget, doc: Document, snapshot: PageSnapshot) -> Document:
     if target.source == "bat" and target.role == "inventory":
         return completed_cards(q, doc, snapshot)
+    if target.source == "autotempest" and target.role == "inventory" and doc.ok:
+        return with_card_vins(doc, snapshot)
     if target.source not in _STRUCTURED or not doc.ok:
         return doc
     subject = _parts(target.source, target.url, doc.final_url)

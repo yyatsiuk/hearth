@@ -7,7 +7,7 @@ from typing import Any
 
 from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.cars.marketplaces.addresses import listing_link
-from hearth.cars.marketplaces.cards import trim_label
+from hearth.cars.marketplaces.trims import title_trim
 from hearth.cars.vin import normalize_vin
 from hearth.models import Document
 
@@ -98,7 +98,8 @@ def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -
         "make": _name(q.make, make),
         "model": _name(q.model, model),
         "vin": vin,
-        "trim": trim_label(trim) if isinstance(trim, str) else None,
+        # The state labels this field as the trim; only configuration words are dropped.
+        "trim": title_trim(trim) if isinstance(trim, str) else None,
         "listing_url": link.url,
         "sale_state": "active",
         "condition": status if status in {"used", "new"} else None,

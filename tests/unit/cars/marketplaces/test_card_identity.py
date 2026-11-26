@@ -1,0 +1,96 @@
+"""Trims past a known model boundary, and VINs a card carries only in its attributes."""
+
+from tests.unit.cars.marketplaces.fixtures import STAMP, values
+
+from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.marketplaces.card_vins import with_card_vins
+from hearth.cars.marketplaces.cards import identity
+from hearth.cars.marketplaces.trims import title_trim
+from hearth.cars.registry import providers
+from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.models import Document
+
+F150 = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
+AT = "https://www.autotempest.com/results?make=ford&model=f150&zip=75201&radius=50"
+GURUS = "https://www.cargurus.com/Cars/listing/464981161"
+CARS = "https://www.cars.com/vehicledetail/f4cd477f-1942-4c41-891e-a646e811ed72/"
+VIN = "VINREMOVED0000000"  # passes the check digit
+OTHER_VIN = "VINREMOVED0000000"
+
+
+def test_title_after_a_known_model_keeps_trims_outside_the_word_list() -> None:
+    def trim(title: str, q: CarQuery = F150) -> str | None:
+        found = identity(title, q)
+        return found.trim if found else None
+
+    assert trim("2019 Ford F-150 Lariat") == "Lariat"
+    assert trim("2021 Ford F-150 King Ranch") == "King Ranch"
+    assert trim("2022 Ford F150 SuperCrew Cab XLT 5 1/2 ft") == "XLT"
+    assert trim("2019 Ford F-150 PLATINUM ECOBOOST 4X4") == "PLATINUM ECOBOOST"
+    assert trim("2019 Ford F-150 SUPERCREW") is None
+    hybrid = CarQuery(kind="listings", make="Honda", model="CR-V")
+    assert trim("2023 Honda CR-V Hybrid Sport Touring AWD", hybrid) == "Hybrid Sport Touring"
+    # An asked variant's base model still marks the boundary.
+    variant = CarQuery(kind="listings", make="Honda", model="CR-V Hybrid")
+    assert trim("2022 Honda CR-V EX-L", variant) == "EX-L"
+    # Without a known model boundary only known trim words are kept.
+    unknown = CarQuery(kind="listings", make="Ford", model="Ranger")
+    assert trim("2019 Ford F-150 Lariat", unknown) is None
+    assert trim("2019 Ford F-150 XLT", unknown) == "XLT"
+
+
+def test_title_trim_drops_only_configuration_words() -> None:
+    assert title_trim("Long Range All-Wheel Drive") == "Long Range"
+    assert title_trim("EX-L 4dr SUV") == "EX-L"
+    assert title_trim("King Ranch Crew Cab Short Bed") == "King Ranch"
+    assert title_trim("4WD") is None
+
+
+def _card(*children: Node) -> Node:
+    return Node("section", attrs={"data-listing-id": "cgu-1"}, children=children)
+
+
+def _share(vin: str) -> Node:
+    return Node(
+        "button", attrs={"onclick": f"window.AT.shareListing(`cgu`, `{vin}`, `Ford`, `f150`)"}
+    )
+
+
+def _parse(*cards: Node) -> list[object]:
+    markdown = f"""
+## Other Results
+- [2020 Ford F-150 XLT]({GURUS}?sourceContext=autotempest)
+
+  $31,000
+
+  52,775 mi.3 days ago
+- [2021 Ford F-150 Lariat]({CARS}?aff=atempest)
+
+  $35,500
+
+  40,100 mi.4 days ago
+"""
+    doc = Document(url=AT, final_url=AT, status="ok", markdown=markdown, fetched_at=STAMP)
+    snapshot = PageSnapshot(AT, AT, Node("html", children=cards), captured_at=STAMP)
+    target = ReadTarget(source="autotempest", url=AT, role="inventory")
+    provider = next(p for p in providers() if p.key == "autotempest")
+    batch = provider.parse(F150, target, with_card_vins(doc, snapshot))
+    return [values(row, "vin") for row in batch.rows]
+
+
+def test_aggregator_card_vin_comes_from_its_share_button_and_drawer() -> None:
+    link = Node("a", attrs={"href": f"{GURUS}?sourceContext=autotempest&cgfv=0.5"})
+    drawer = Node("div", attrs={"data-vin": VIN})
+    assert _parse(_card(_share(VIN), drawer, link)) == [[VIN], []]
+
+
+def test_aggregator_card_vin_needs_one_valid_vin_and_one_link() -> None:
+    link = Node("a", attrs={"href": GURUS})
+    other = Node("a", attrs={"href": CARS})
+    bad_check_digit = VIN[:8] + "0" + VIN[9:]
+    assert _parse(_card(_share(VIN), Node("div", attrs={"data-vin": OTHER_VIN}), link)) == [
+        [],
+        [],
+    ]
+    assert _parse(_card(_share(bad_check_digit), link)) == [[], []]
+    assert _parse(_card(_share(VIN), link, other)) == [[], []]

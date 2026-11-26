@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref
-from hearth.cars.marketplaces.cards import Card, Line, pieces, trim_label
+from hearth.cars.marketplaces.cards import Card, Line, pieces
+from hearth.cars.marketplaces.trims import trim_label
 from hearth.cars.privacy import mentions_private_name, private_names
 from hearth.cars.vin import normalize_vin
 
