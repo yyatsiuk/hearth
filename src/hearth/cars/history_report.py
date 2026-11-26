@@ -1,6 +1,7 @@
 """Compose default vehicle history from bounded first-attempt reads on one shared queue."""
 
 import asyncio
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
@@ -231,7 +232,12 @@ async def _discover(q: CarQuery, reads: _Reads, vehicles: tuple[Row, ...]) -> tu
 def _same_model(row: Row, subject: Row) -> bool:
     observed, expected = values(row), values(subject)
     keys = ("year", "make", "model")
-    return all(val(observed, k).casefold() == val(expected, k).casefold() for k in keys)
+    # Spellings differ only in spaces and hyphens: Autotrader "F150", the VIN decode "F-150".
+    return all(_name_key(val(observed, k)) == _name_key(val(expected, k)) for k in keys)
+
+
+def _name_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
 async def _verified_vehicles(

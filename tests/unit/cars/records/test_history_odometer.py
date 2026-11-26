@@ -174,3 +174,17 @@ async def test_a_remembered_card_never_replaces_reading_the_listing_itself(monke
     result = await module.history_report(q, read, families=(AUTOTRADER,))
     assert DETAIL in asked
     assert "owners 1 · badge Safety Recall" in render_history(result, q)
+
+
+def test_a_model_spelled_without_its_hyphen_is_the_decoded_model():
+    # Autotrader's "F150" and the VIN decode's "F-150" name one vehicle (2026-11-26).
+    ref = Ref(source="autotrader", url=DETAIL, read_at=READ_AT, locator="detail")
+
+    def car(make: str, model: str, year: int = 2021) -> Row:
+        fields = {"year": year, "make": make, "model": model}
+        claims = tuple(claim(ref, k, v) for k, v in fields.items())
+        return Row(key="car", kind="listing", refs=(ref,), claims=claims)
+
+    assert module._same_model(car("Ford", "F150"), car("FORD", "F-150"))
+    assert not module._same_model(car("Ford", "F150"), car("FORD", "F-250"))
+    assert not module._same_model(car("Ford", "F150", 2020), car("FORD", "F-150"))
