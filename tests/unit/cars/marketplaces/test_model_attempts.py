@@ -1,0 +1,95 @@
+import asyncio
+from datetime import UTC, datetime
+from typing import Literal
+
+import pytest
+
+from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.marketplaces.provider import InventoryProvider
+from hearth.cars.registry import require_providers
+from hearth.cars.service import research
+from hearth.models import BlockInfo, Document
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reads"),
+    [
+        ("empty", 2),
+        ("error_page", 2),
+        ("404", 2),
+        ("403", 1),
+        ("verification", 1),
+        ("timeout", 1),
+        ("policy", 1),
+    ],
+)
+async def test_only_an_empty_or_failed_search_page_gets_a_distinct_form(
+    outcome: str, reads: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    q = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
+    seen = []
+
+    async def read(t: ReadTarget) -> Document:
+        seen.append(t)
+        status: Literal["ok", "error", "not_found"] = "ok"
+        code = 200
+        block = None
+        body = "# No matches"
+        if t.source == "truecar":
+            body = (
+                "### [Used 2021 Ford F-150](/used-cars-for-sale/listing/"
+                "VINREMOVED0000000/2021-ford-f-150/)\n"
+                "$20,000\nDallas, TX"
+            )
+        elif len(seen) == 1:
+            if outcome in {"error_page", "timeout", "policy"}:
+                status = "error"
+                block = BlockInfo(kind=outcome, evidence="", suggestion="")
+            elif outcome in {"403", "404"}:
+                status = "not_found" if outcome == "404" else "error"
+                code = int(outcome)
+            elif outcome == "verification":
+                body = "# Verify you are human"
+        return Document(
+            url=t.url,
+            final_url=t.url,
+            status=status,
+            http_status=code,
+            markdown=body,
+            block=block,
+            fetched_at=datetime.now(UTC),
+        )
+
+    report = await research(
+        q, read, families=(InventoryProvider("autotempest"), InventoryProvider("truecar"))
+    )
+    urls = [t.url for t in seen if t.source == "autotempest"]
+    assert len(set(urls)) == len(urls) == reads
+    assert report.rows
+    if outcome == "error_page":
+        assert "error page" in report.coverage[0].reason
+
+
+async def test_carmax_refusal_teardown_cannot_close_a_sibling_read() -> None:
+    q = CarQuery(kind="listings", make="Toyota", model="Camry", zip="98101")
+    families = tuple(p for p in require_providers() if p.key in {"carvana", "carmax"})
+    active: set[str] = set()
+    overlapped = []
+
+    async def read(t: ReadTarget) -> Document:
+        active.add(t.source)
+        await asyncio.sleep(0)
+        overlapped.append(len(active))
+        active.remove(t.source)
+        return Document(
+            url=t.url,
+            final_url=t.url,
+            http_status=403,
+            status="blocked",
+            fetched_at=datetime.now(UTC),
+        )
+
+    report = await research(q, read, families=families)
+    assert max(overlapped) == 1
+    assert len(report.coverage) == 2
