@@ -26,6 +26,7 @@ from hearth.changes.target import (
     MAX_MAX_CHARS,
     MIN_MAX_CHARS,
 )
+from hearth.cli_cars import with_selector_help
 from hearth.cli_unlock import register as register_unlock
 from hearth.config import Settings, paths
 from hearth.daemon.client import ServiceError, reply_once
@@ -350,7 +351,7 @@ def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., Non
     # Typer needs the annotations. inspect.signature then shows the unbound arguments.
     callback = update_wrapper(partial(command, kind), command)
     callback.__dict__.pop("__wrapped__")
-    return callback
+    return with_selector_help(kind, callback)
 
 
 _OFFER_HELP = {
