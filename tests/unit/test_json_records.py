@@ -169,6 +169,80 @@ def test_a_question_leads_each_row_with_the_fields_it_names() -> None:
     assert all("temperature. […]" in row and len(row) > 300 for row in _rows(asked))
 
 
+def test_epoch_times_and_compact_dates_read_as_iso_in_time_named_fields() -> None:
+    quakes = [
+        {
+            "id": 1795157356340 + i,
+            "properties": {
+                "title": f"M 4.{i} - Somewhere",
+                "time": 1795157356340 + i,
+                "updated": 1795727628000,
+                "count": 1795157356,
+                "price": 1234567890,
+            },
+            "created_at": 1795157356,
+            "report_date": "20261019",
+            "termination_date": "20261399",
+            "elapsed_time": 1234,
+            "modified": 99999999999999,
+        }
+        for i in range(3)
+    ]
+    reply = render_document(_doc({"features": quakes}))
+    row = _rows(reply)[0]
+    assert "properties.time: 2026-11-20T06:49:16Z" in row
+    assert "properties.updated: 2026-11-26T21:13:48Z" in row
+    assert "created_at: 2026-11-20T06:49:16Z" in row and "report_date: 2026-10-19" in row
+    # Not a time: an id, a count, a price, an impossible date, a short or too long number.
+    assert "id: 1795157356340" in row and "properties.count: 1795157356" in row
+    assert "properties.price: 1234567890" in row and "termination_date: 20261399" in row
+    assert "elapsed_time: 1234" in row and "modified: 99999999999999" in row
+    head = next(line for line in reply.splitlines() if line.startswith("$.features:"))
+    assert "from epoch milliseconds: properties.time, properties.updated." in head
+    assert "Times in UTC (to the second)" in head
+    assert "Times in UTC, from epoch seconds: created_at." in head
+    assert "Dates from YYYYMMDD: report_date." in head
+    assert reply.count("epoch milliseconds") == 1
+
+
+def test_rows_lead_with_the_fields_that_describe_a_record() -> None:
+    recalls = [
+        {
+            "city": "Davie",
+            "state": "FL",
+            "event_id": f"7527{i}",
+            "status": "Terminated",
+            "product_description": f"Vitamin gummies, lot {i}. " * 8,
+            "classification": "Class II",
+            "reason_for_recall": "Undeclared allergen. " * 5,
+            "recall_number": f"F-027{i}-2017",
+        }
+        for i in range(3)
+    ]
+    for row in _rows(render_document(_doc({"results": recalls}))):
+        labels = [pair.split(": ")[0] for pair in row.split("] ", 1)[1].split(" · ")]
+        assert labels[:4] == [
+            "status",
+            "product_description",
+            "classification",
+            "reason_for_recall",
+        ]
+        assert labels[4:7] == ["city", "state", "event_id"]
+    # A list whose first field already names the record keeps its order.
+    titled = [
+        {"title": f"T{i}", "city": "Davie", "description": "Long text. " * 20} for i in range(3)
+    ]
+    for row in _rows(render_document(_doc(titled))):
+        assert row.index("city:") < row.index("description:")
+    # The label of one coded attribute is not the record's description: source order stays.
+    coded = [
+        {"camis": f"5006{i}", "dba": "A DELI", "cuisine_description": "American", "score": i}
+        for i in range(3)
+    ]
+    for row in _rows(render_document(_doc(coded))):
+        assert row.split("] ", 1)[1].startswith("camis:")
+
+
 def test_with_little_room_matching_records_come_first_with_their_positions() -> None:
     records = [
         {"id": f"R{i}", "name": f"Record number {i} with a long name " * 3} for i in range(12)
@@ -198,16 +272,19 @@ def test_one_large_object_shows_its_fields_by_path_and_the_asked_ones_first() ->
         "author": [{"given": f"Given{i}", "family": f"Family{i}"} for i in range(48)],
         "license": [{"URL": "https://creativecommons.org/licenses/by/4.0", "delay": 0}],
         "abstract": "Long abstract text. " * 200,
+        "indexed": {"timestamp": 1795709892510},
         **{f"field-{i}": f"value {i}" for i in range(20)},
     }
     doc = _doc({"status": "ok", "message-type": "work", "message": work})
     reply = render_document(doc)
-    assert "$.message: 27 fields" in reply and "title: A study of folding" in reply
+    assert "$.message: 28 fields" in reply and "title: A study of folding" in reply
     assert "author: Given0 Family0, Given1 Family1, Given2 Family2 and 45 more" in reply
     assert "issued.date-parts: [2024,5,8]" in reply and "is-referenced-by-count: 19048" in reply
+    assert "indexed.timestamp: 2026-11-26T16:18:12Z" in reply
+    assert "Times in UTC (to the second), from epoch milliseconds: indexed.timestamp." in reply
     lone = render_document(_doc({"data": [work], "total": 1}))
     assert (
-        "$.data[0]: the only record, 27 fields" in lone and "The source reports 1 (total)" in lone
+        "$.data[0]: the only record, 28 fields" in lone and "The source reports 1 (total)" in lone
     )
     assert "offset=0" not in lone
     asked = render_document(doc, query="authors licence").splitlines()

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from hearth.data_dates import key_words
 from hearth.data_tree import Data, Number, Path, address, compact
+from hearth.json_times import readable
 from hearth.text_cut import sentence_cut
 
 TEXT_CUT = 160  # characters of a long string in a record line
@@ -33,6 +34,7 @@ class Cell:
     empty: bool = False
     items: tuple[str, ...] = ()  # every member of a list, rendered
     total: int = 0
+    unit: str = ""  # an epoch time or compact date shown as ISO: "ms", "s" or "day"
 
     @property
     def label(self) -> str:
@@ -88,6 +90,8 @@ def cells(value: Data, path: tuple[str, ...] = ()) -> tuple[Cell, ...]:
     if isinstance(value, list):
         return (_list_cell(value, path),)
     empty = value is None or value == {} or (isinstance(value, str) and not value.strip())
+    if (iso := readable(value, path)) is not None:
+        return (Cell(path, iso[0], unit=iso[1]),)
     return (Cell(path, scalar_text(value), empty),)
 
 
@@ -139,6 +143,26 @@ def name_of(item: dict[str, Data]) -> str | None:
         if words and words[-1] in {"name", "title"} and (text := _name_value(value)):
             return text
     return next((t for k in _FALLBACK_KEYS if (t := _name_value(lowered.get(k)))), None)
+
+
+# What a "<word>_description" may describe and still be the record's own description.
+_DESCRIBED = frozenset({"product", "item", "event", "study", "job", "short", "long", "brief"})
+
+
+def describing(cell: Cell) -> bool:
+    """A field that says what the record is about: a description, summary, reason or status.
+
+    openFDA recalls start with city, state and event id; the product and the reason came
+    last or not at all (2026-11-26 live check).
+    """
+    keys = [key for key in cell.path if key != "value"]
+    words = key_words(keys[-1]) if keys else ()
+    if not words:
+        return False
+    # The record's own description, not the label of one coded attribute: NYC inspection
+    # rows led with "cuisine_description: American" (2026-11-26 review).
+    about = words[-1] in {"description", "summary"} and (len(words) == 1 or words[0] in _DESCRIBED)
+    return about or words[0] == "reason" or keys[-1].casefold() in {"status", "classification"}
 
 
 def naming_rank(cell: Cell) -> tuple[int, int] | None:
