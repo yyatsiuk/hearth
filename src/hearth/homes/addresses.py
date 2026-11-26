@@ -1,7 +1,8 @@
 """Each site's search address for a place, beds and price, as the site itself writes it.
 
 Shapes were read live on 2026-11-26: Redfin takes a ZIP only (its city and neighbourhood
-pages need the site's own numeric id); Zillow's ZIP pages need the ZIP's city in the path;
+pages need the site's own numeric id); Zillow's filtered ZIP pages need the ZIP's city in
+the path, and its ZIP-only form (`/homes/recently_sold/<zip>_rb/`) is used without one;
 Zumper and Rent. have no ZIP pages, so a ZIP is read through its city's page. Filters a site
 was not seen to honour are left to the local bounds check.
 """
@@ -94,9 +95,12 @@ def _zillow_state(q: HomeQuery) -> str:
 
 def _zillow(q: HomeQuery, place: Place, town: Town | None) -> Address:
     state = (place.state or "").lower()
-    if place.zip is not None:
-        if town is None:
-            return Address(None, _NO_TOWN)
+    if place.zip is not None and (q.sold or town is None):
+        # Zillow's ZIP-only form needs no city; read live for sold homes on 2026-11-26
+        # (newest first). The rent and sale forms are its siblings; filters stay local.
+        kind = "recently_sold" if q.sold else ("for_rent" if q.kind == "rent" else "for_sale")
+        return Address(f"https://www.zillow.com/homes/{kind}/{place.zip}_rb/")
+    if place.zip is not None and town is not None:
         slug = f"{dashed(town[0])}-{town[1].lower()}-{place.zip}"
     else:
         slug = "-".join(dashed(part) for part in (place.hood, place.city, state) if part)
