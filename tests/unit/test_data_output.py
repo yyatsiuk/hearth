@@ -444,3 +444,12 @@ def test_adapter_record_answers_named_fields_for_every_record(
     if count > 20:
         assert "$.results: 20 of 25 items. 25 matched." in reply
         assert "Query a left-out record by its path, such as $.results[20]." in reply
+
+
+def test_a_sample_record_names_the_fields_it_leaves_out() -> None:
+    source = json.dumps({"results": _campaigns(4, _REMEDY)})
+    doc = page("https://api.example.test/recalls", text=source).model_copy(
+        update={"content_type": "json"}
+    )
+    reply = render_document(doc, 3000)
+    assert "Data sample:" in reply and reply.count("(fields omitted: Remedy)") >= 2
