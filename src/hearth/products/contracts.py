@@ -124,3 +124,8 @@ class ProductReport(Frozen):
     # Search pages asked for, and each store whose page gave nothing readable, with why.
     stores_asked: int = 0
     not_read: tuple[tuple[str, str], ...] = ()
+    # The words typed into the stores' search, in order, and the stores asked a second time;
+    # why a second wording that existed was not sent.
+    searched: tuple[str, ...] = ()
+    second_stores: int = 0
+    second_skipped: str | None = None

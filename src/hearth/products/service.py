@@ -16,15 +16,21 @@ from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS, Shop
 from hearth.products.variants import condition, feature_dimension, missing_feature, variant
+from hearth.products.wording import wordings
 
 log = logging.getLogger(__name__)
-# Six search pages, then product pages for the few rows a card leaves undecided.
-_READ_CAP = 9
+Searched = tuple[list[Listing], list[Coverage], list[tuple[ReadTarget, Document | None, Coverage]]]
+# Six search pages, six with the second wording, then product pages for the few rows a card
+# leaves undecided; the queue still reads a store at most twice in a call.
+_READ_CAP = 15
 _DETAIL_CAP = 3
 _READ_DEADLINE_S = 45.0
 _CALL_DEADLINE_S = 110.0
 # A product page is only worth starting while a slow one (Target took 20-78 s) can finish.
 _DETAIL_ROOM_S = 40.0
+# A second wording is only worth starting while its pages and a product page can still finish.
+_SECOND_ROOM_S = 50.0
+_SECOND = "Second wording: "
 _BOT_CHECK = re.compile(
     r"robot or human|press (?:&|and) hold|confirm you are (?:a )?human|pardon our interruption|"
     r"access to this page has been denied|are you a robot",
@@ -185,32 +191,86 @@ def notes(
     return tuple(found)
 
 
+def _store_page(q: ProductQuery, rows: list[Listing]) -> bool:
+    """Whether a store's own page already shows the asked product."""
+    return any(o.listing.via is None for o in assemble(q, tuple(rows), (), ()).offers)
+
+
+def _unique(rows: list[Listing]) -> list[Listing]:
+    found: dict[tuple[str, str], Listing] = {}
+    for row in rows:
+        found.setdefault((row.source, row.item_id or row.url), row)
+    return list(found.values())
+
+
+async def _second_wording(
+    q: ProductQuery, read: Read, shops: Mapping[str, Shop], queue: _Queue, first: Searched
+) -> tuple[Searched, str | None, int]:
+    """One more search per store that read, with the other wording, when no store page has
+    the product and the call has room; the queue keeps each store to two reads."""
+    second = wordings(q)[1]
+    rows, coverage, searched = first
+    if second is None:
+        return first, None, 0
+    if _store_page(q, rows):
+        return first, "a store page had it, so no second wording", 0
+    if queue.deadline - asyncio.get_running_loop().time() < _SECOND_ROOM_S:
+        return first, "no time left for a second wording", 0
+    again = {t.source: shops[t.source] for t, doc, _ in searched if doc is not None}
+    more, more_coverage, more_searched = await search_stores(second, read, again, queue)
+    relabelled = [c.model_copy(update={"reason": _SECOND + c.reason}) for c in more_coverage]
+    joined = (_unique(rows + more), coverage + relabelled, searched + more_searched)
+    return joined, None, len(again)
+
+
+async def _settle(
+    q: ProductQuery, read: Read, shops: Mapping[str, Shop], queue: _Queue, rows: list[Listing]
+) -> tuple[list[Listing], list[Coverage]]:
+    """Product pages for the rows a card leaves undecided, while a slow one can finish."""
+    details = _details(q, tuple(rows), shops)
+    loop = asyncio.get_running_loop()
+    if not details or queue.deadline - loop.time() < _DETAIL_ROOM_S:
+        return rows, []
+    settled = await _stage(queue, read, tuple(t for t, _ in details))
+    pages = {t.url: (doc, cov) for t, doc, cov in settled}
+    refined = {id(row): refine(row, doc) for t, row in details if (doc := pages[t.url][0])}
+    coverage = []
+    for target, _ in details:
+        doc, cov = pages[target.url]
+        status = "ok" if doc is not None else cov.status
+        reason = "read" if doc is not None else cov.reason.rstrip(".").casefold()
+        coverage.append(
+            cov.model_copy(update={"status": status, "reason": f"Product page {reason}."})
+        )
+    return [refined.get(id(row), row) for row in rows], coverage
+
+
 async def research(
     q: ProductQuery, read: Read, *, shops: Mapping[str, Shop] = SHOPS
 ) -> ProductReport:
-    """Read every store's search page once, then product pages for undecided rows."""
-    loop = asyncio.get_running_loop()
-    queue = _Queue(deadline=loop.time() + _CALL_DEADLINE_S)
-    rows, coverage, searched = await search_stores(q.search_text, read, shops, queue)
-    details = _details(q, tuple(rows), shops)
-    if details and queue.deadline - loop.time() >= _DETAIL_ROOM_S:
-        settled = await _stage(queue, read, tuple(t for t, _ in details))
-        pages = {t.url: (doc, cov) for t, doc, cov in settled}
-        for target, row in details:
-            doc, cov = pages[target.url]
-            if doc is not None:
-                rows[rows.index(row)] = refine(row, doc)
-            status = "ok" if doc is not None else cov.status
-            reason = "read" if doc is not None else cov.reason.rstrip(".").casefold()
-            coverage.append(
-                cov.model_copy(update={"status": status, "reason": f"Product page {reason}."})
-            )
-    return assemble(q, tuple(rows), tuple(coverage), notes(q.destination, searched))
+    """Each store's search page, product pages for undecided rows, then a second wording
+    with its own product pages when no store page has the product yet."""
+    queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
+    first, second = wordings(q)
+    rows, coverage, searched = await search_stores(first, read, shops, queue)
+    rows, pages = await _settle(q, read, shops, queue, rows)
+    found = (rows, coverage + pages, searched)
+    (joined, coverage, searched), skipped, again = await _second_wording(
+        q, read, shops, queue, found
+    )
+    more, pages = await _settle(q, read, shops, queue, joined[len(rows) :])
+    report = assemble(
+        q, tuple(rows + more), tuple(coverage + pages), notes(q.destination, searched)
+    )
+    used = (first, second) if again and second else (first,)
+    return report.model_copy(
+        update={"searched": used, "second_skipped": skipped, "second_stores": again}
+    )
 
 
 async def search_stores(
     text: str, read: Read, shops: Mapping[str, Shop], queue: _Queue
-) -> tuple[list[Listing], list[Coverage], list[tuple[ReadTarget, Document | None, Coverage]]]:
+) -> Searched:
     """Each store's search page for the words, read once, with its rows and coverage."""
     targets = tuple(
         ReadTarget(source=s.key, url=s.search_url(text), role="inventory") for s in shops.values()

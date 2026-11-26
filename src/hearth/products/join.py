@@ -313,7 +313,7 @@ def _why(c: Coverage) -> str:
 
 
 def _not_read(coverage: tuple[Coverage, ...]) -> tuple[int, tuple[tuple[str, str], ...]]:
-    searches = [c for c in coverage if not c.reason.startswith("Product page")]
+    searches = [c for c in coverage if not c.reason.startswith(("Product page", "Second wording"))]
     missing = tuple((c.source, _why(c)) for c in searches if c.status not in {"ok", "empty"})
     return len(searches), missing
 
