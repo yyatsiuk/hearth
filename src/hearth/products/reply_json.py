@@ -28,6 +28,7 @@ def _offer(offer: Offer, sources: dict[str, int]) -> dict[str, Any]:
         "condition": row.condition,
         "condition_text": row.condition_text,
         "stock": row.stock,
+        "stock_where": row.stock_where,
         "shipping": row.shipping,
         "sold_by": row.sold_by,
         "membership": row.membership,

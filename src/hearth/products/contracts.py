@@ -50,6 +50,8 @@ class Listing(Frozen):
     condition: Condition | None = None
     condition_text: str | None = None
     stock: str | None = None
+    # The store the page itself chose for its stock line ("Tanforan"), when it names one.
+    stock_where: str | None = None
     shipping: str | None = None
     membership: str | None = None
     sold_by: SoldBy | None = None
@@ -94,6 +96,8 @@ class Summary(Frozen):
     unconfirmed: Decimal | None = None
     unconfirmed_store: str | None = None
     unconfirmed_via: str | None = None
+    # Versions split the offers and the query named none: no single lowest, one per version.
+    by_version: bool = False
     list_price: Decimal | None = None
     list_price_store: str | None = None
 
@@ -117,3 +121,6 @@ class ProductReport(Frozen):
     sources: tuple[SourceLine, ...]
     coverage: tuple[Coverage, ...]
     notes: tuple[str, ...] = ()
+    # Search pages asked for, and each store whose page gave nothing readable, with why.
+    stores_asked: int = 0
+    not_read: tuple[tuple[str, str], ...] = ()

@@ -1,7 +1,8 @@
 """Rows from result cards: Best Buy, Target, Newegg and B&H.
 
-Pickup, local stock and delivery dates are left out: each store answers them for a store or
-ZIP it picked itself (Target showed "Only 2 left at Tanforan" for a ZIP nobody asked for).
+Pickup and delivery dates are left out: each store answers them for a store or ZIP it picked
+itself. A stock line is kept as the page words it, with the store it names ("Only 2 left" at
+Tanforan, a store Target chose for a ZIP nobody asked for).
 """
 
 import re
@@ -18,6 +19,7 @@ from hearth.products.rows import (
     membership,
     shipping,
     stock,
+    stock_where,
     struck,
     title,
 )
@@ -33,6 +35,7 @@ def _first_price(texts: tuple[str, ...]) -> Decimal | None:
 def _common(card: Card) -> dict[str, object]:
     return {
         "stock": stock(card.texts),
+        "stock_where": stock_where(card.texts),
         "shipping": shipping(card.texts),
         "membership": membership(card.texts),
         "list_price": list_price(card.texts),

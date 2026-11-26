@@ -12,9 +12,18 @@ _MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?")
 _MAX_PRICE = Decimal(1_000_000)
 
 
+# Units read one way: 27" / 27-inch / 27 in. / 27'' are "27 inch"; 6Qt / 6-quart are "6 quart".
+# "7-in-1" keeps its "in": a digit follows it.
+_INCH = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:\"|\u201d|\u2033|''|-?\s?inch(?:es)?\b|-?\s?in\b\.?(?!\s*-?\s*\d))"
+)
+_QUART = re.compile(r"(\d+(?:\.\d+)?)\s*-?\s*(?:quarts?|qts?)\b\.?")
+
+
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(_DASHES)
-    return _MARKS.sub("", text).casefold()
+    text = _MARKS.sub("", text).casefold()
+    return _QUART.sub(r"\1 quart", _INCH.sub(r"\1 inch", text))
 
 
 def words(text: str) -> tuple[str, ...]:

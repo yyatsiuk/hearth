@@ -1,0 +1,161 @@
+"""Values one job call passes between reading, joining, checking and the reply."""
+
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal, Self
+
+from pydantic import ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
+
+from hearth.cars.contracts import LIMIT_CAP, Coverage, Ref
+from hearth.models import Frozen
+
+Period = Literal["year", "month", "week", "day", "hour"]
+Sort = Literal["newest", "pay"]
+Status = Literal["match", "out", "closed"]
+DEFAULT_LIMIT = 10
+_WORDS = r"^[A-Za-z0-9][A-Za-z0-9 .,&/+#'()-]{0,79}$"
+
+
+class Place(Frozen):
+    """Where the caller wants to work: a city with its state, a state, or remote."""
+
+    city: Annotated[str, Field(min_length=2, max_length=40)] | None = None
+    state: Annotated[str, Field(pattern=r"^[A-Z]{2}$")] | None = None
+    remote: bool = False
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> Self:
+        if self.remote == bool(self.state):
+            raise ValueError("use City, ST, a state or remote")
+        return self
+
+    @property
+    def label(self) -> str:
+        if self.remote:
+            return "remote"
+        return f"{self.city}, {self.state}" if self.city else str(self.state)
+
+
+class JobQuery(Frozen):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    query: Annotated[StrictStr, Field(pattern=_WORDS)]
+    employer: Annotated[StrictStr, Field(pattern=_WORDS)] | None = None
+    place: Place | None = None
+    radius_mi: Annotated[StrictInt, Field(ge=1, le=200)] | None = None
+    min_pay: Annotated[Decimal, Field(ge=0, le=10_000_000, allow_inf_nan=False)] | None = None
+    start: date | None = None
+    features: Annotated[tuple[str, ...], Field(max_length=6)] = ()
+    limit: Annotated[StrictInt, Field(ge=1, le=LIMIT_CAP)] = DEFAULT_LIMIT
+    sort: Sort = "newest"
+
+    @field_validator("query", "employer")
+    @classmethod
+    def _spaces(cls, value: str | None) -> str | None:
+        return " ".join(value.split()) if value is not None else None
+
+    @field_validator("features")
+    @classmethod
+    def _features(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        cleaned = tuple(" ".join(item.split()) for item in value)
+        if not all(1 <= len(item) <= 40 and item.isprintable() for item in cleaned):
+            raise ValueError("use short words such as staff, python or new grad")
+        return tuple(dict.fromkeys(cleaned))
+
+    @model_validator(mode="after")
+    def _radius(self) -> Self:
+        if self.radius_mi is not None and (self.place is None or self.place.city is None):
+            raise ValueError("radius_mi needs a City, ST destination")
+        return self
+
+    @property
+    def label(self) -> str:
+        parts = [self.query]
+        if self.employer:
+            parts.append(f"at {self.employer}")
+        if self.place:
+            radius = f" within {self.radius_mi} mi" if self.radius_mi else ""
+            parts.append(self.place.label + radius)
+        return " · ".join((*parts, *self.features))
+
+
+class Pay(Frozen):
+    """Pay as the posting states it, with the numbers read from that statement."""
+
+    text: str
+    low: Decimal | None = None
+    high: Decimal | None = None
+    period: Period = "year"
+    currency: str = "USD"
+    # "Starting at $89,508": the low end only; the top of the range is not stated.
+    open_top: bool = False
+
+
+class Posting(Frozen):
+    """One posting as one source lists it."""
+
+    source: str
+    title: str
+    employer: str | None
+    url: str
+    ref: Ref
+    place: str | None = None
+    remote: bool = False
+    pay: Pay | None = None
+    posted: date | None = None
+    closes: date | None = None
+    # The employer's own board (Greenhouse, Lever, Ashby) or the official federal record.
+    own: bool = False
+    # Why the list itself says the posting is no longer open.
+    closed: str | None = None
+    grade: str | None = None
+    # Words the source shows about the posting beyond its title, for `features` only.
+    text: str = ""
+    ident: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+class Job(Frozen):
+    """One distinct posting after joining, its listings in link order, and how it fits."""
+
+    key: str
+    postings: tuple[Posting, ...]
+    status: Status
+    reason: str | None = None
+
+
+class SourceLine(Frozen):
+    source: str
+    read: int
+    matched: int
+    # The count the source states for the search or board; None when it states none.
+    total: int | None = None
+    pages: int = 1
+
+
+class Summary(Frozen):
+    count: int
+    with_pay: int
+    median: Decimal | None = None
+    low_quartile: Decimal | None = None
+    high_quartile: Decimal | None = None
+    newest: date | None = None
+    oldest: date | None = None
+
+
+class JobReport(Frozen):
+    query: JobQuery
+    read: int
+    distinct: int
+    matched: int
+    with_pay: int
+    jobs: tuple[Job, ...]
+    summary: Summary | None
+    left_out: tuple[tuple[str, int], ...]
+    sources: tuple[SourceLine, ...]
+    coverage: tuple[Coverage, ...]
+    notes: tuple[str, ...] = ()

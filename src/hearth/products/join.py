@@ -16,9 +16,10 @@ from hearth.products.contracts import (
     Variant,
     VariantLine,
 )
-from hearth.products.identity import classify, condition, missing_feature, variant
+from hearth.products.identity import classify
 from hearth.products.query import ProductQuery
-from hearth.products.text import words
+from hearth.products.text import normalize, words
+from hearth.products.variants import condition, missing_feature, variant
 
 # An offer under 60% of its variant's median is more often a part, a used unit or a wrong
 # listing than a deal (the Restored XM6 at $266 against $348 new, 2026-11-26), so it is shown
@@ -54,6 +55,10 @@ def _exclusion(q: ProductQuery, offer: Offer) -> str | None:
         return "refurbished, open box or used" if used else "new"
     if feature := missing_feature(q, row, offer.variant):
         return f"without {feature!r}"
+    carrier = dict(offer.variant).get("carrier")
+    if carrier and carrier not in normalize(" ".join((q.model, *q.features))):
+        # A carrier's phone is locked to it and Bing shows its monthly price ($25.81).
+        return "locked to a carrier"
     low, high = q.min_price, q.max_price
     if (low is not None and row.price < low) or (high is not None and row.price > high):
         return "outside the price bounds"
@@ -134,7 +139,14 @@ def _flag(offers: list[Offer], pinned: frozenset[str]) -> list[Offer]:
         prices = groups[_key(offer, pinned)]
         prices = prices if len(prices) >= 3 else every
         far = len(prices) >= 3 and offer.listing.price < _FAR_BELOW * median(prices)
-        flagged.append(offer.model_copy(update={"flags": (_FLAG,)}) if far else offer)
+        regular = offer.listing.regular
+        # A "sale" to under a quarter of the page's own regular price is a monthly or
+        # partial price (Bing: $25.81 against $879.00 for a carrier's iPhone 17).
+        partial = regular is not None and offer.listing.price * 4 < regular
+        flags = ((_FLAG,) if far else ()) + (
+            ("check: price may be monthly or partial",) if partial else ()
+        )
+        flagged.append(offer.model_copy(update={"flags": flags}) if flags else offer)
     return flagged
 
 
@@ -183,10 +195,21 @@ def _not_stated(offer: Offer) -> Offer:
     return offer.model_copy(update={"not_stated": tuple(k for k, v in fields.items() if v is None)})
 
 
-def _summary(offers: list[Offer], groups: int) -> Summary | None:
+def _summary(offers: list[Offer], groups: int, by_version: bool = False) -> Summary | None:
     trusted = [o for o in offers if not o.flags]
     if not trusted:
         return None
+    if by_version:
+        # Versions differ in price by design; one lowest across them would mislead.
+        return Summary(
+            stores=len({o.listing.store for o in trusted}),
+            store_pages=len({o.listing.store for o in trusted if o.listing.via is None}),
+            lowest=None,
+            lowest_store=None,
+            median=None,
+            median_of=0,
+            by_version=True,
+        )
     pages = [o for o in trusted if o.listing.via is None]
     others = [o for o in trusted if o.listing.via is not None]
     best = min(pages, key=lambda o: o.listing.price) if pages else None
@@ -248,6 +271,27 @@ def _products(offers: list[Offer], pinned: frozenset[str]) -> int:
     return len(keys)
 
 
+def _why(c: Coverage) -> str:
+    """Why a store's search page gave nothing, in a few words."""
+    reason = c.reason.rstrip(".")
+    if reason.startswith("Refused ") and reason.endswith("not asked again"):
+        return "not asked: refused " + reason.removeprefix("Refused ").split(",")[0]
+    if reason == "Publisher already refused a read":
+        return "not asked: refused earlier in this call"
+    if c.status in {"refused", "paywall"}:
+        detail = reason.removeprefix("Public source refused this read").strip(" ()")
+        return f"refused ({detail.removeprefix('with a ')})" if detail else "refused"
+    if c.status == "skipped":
+        return "not asked: read budget reached"
+    return reason.removeprefix("Public read failed: ").casefold() or "read failed"
+
+
+def _not_read(coverage: tuple[Coverage, ...]) -> tuple[int, tuple[tuple[str, str], ...]]:
+    searches = [c for c in coverage if not c.reason.startswith("Product page")]
+    missing = tuple((c.source, _why(c)) for c in searches if c.status not in {"ok", "empty"})
+    return len(searches), missing
+
+
 def assemble(
     q: ProductQuery,
     rows: tuple[Listing, ...],
@@ -281,10 +325,16 @@ def assemble(
         matched=len(confirmed),
         stores=len({o.listing.store for o in confirmed}),
         offers=tuple(confirmed),
-        summary=_summary(confirmed, max(1, len(variants))),
+        summary=_summary(
+            confirmed,
+            max(1, len(variants)),
+            by_version=bool(variants) and any("version" in dict(o.variant) for o in confirmed),
+        ),
         variants=variants,
         left_out=tuple(sorted(left.items(), key=lambda item: -item[1])),
         sources=tuple(SourceLine(source=s, read=n, matched=matched[s]) for s, n in sources.items()),
         coverage=coverage,
         notes=notes,
+        stores_asked=_not_read(coverage)[0],
+        not_read=_not_read(coverage)[1],
     )

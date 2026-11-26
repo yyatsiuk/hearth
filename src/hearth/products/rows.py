@@ -6,8 +6,8 @@ from urllib.parse import urljoin
 
 from hearth.cars.contracts import ReadTarget, Ref
 from hearth.products.contracts import Card, Listing, ProductPage
-from hearth.products.identity import condition
 from hearth.products.text import money
+from hearth.products.variants import condition
 
 PRICE_PIECE = re.compile(r"^\$\d[\d,]*(?:\.\d{2})?$")
 _STOCK = re.compile(
@@ -15,6 +15,7 @@ _STOCK = re.compile(
     r"pre-?order|back-?ordered|not available|unavailable)\b",
     re.I,
 )
+_LEFT = re.compile(r"^only \d+ left\b", re.I)
 _FREE = re.compile(r"\bfree (?:shipping|delivery)\b|^free$|^ships free\b", re.I)
 _MEMBER = re.compile(r"\bmembers? (?:only|price)\b|\bwith (?:circle|walmart\+)\b", re.I)
 _LIST = re.compile(r"\b(?:msrp|list price)\b", re.I)
@@ -34,7 +35,11 @@ def ref(page: ProductPage, source: str, locator: str) -> Ref:
 
 
 def title(card: Card) -> str | None:
-    """The longest full name the card gives its product (labels keep it when text is cut)."""
+    """The first full name the card gives its product; labels keep it when text is cut.
+
+    The link's own name comes before an image description, which can be a long sentence
+    about the picture ("A wall-mounted smart TV displaying a Roku interface", Target).
+    """
     names = []
     for label in card.labels:
         text = " ".join(label.split())
@@ -45,11 +50,19 @@ def title(card: Card) -> str | None:
         # A link that wraps the whole card carries its price; that is not a name.
         if text and not cut and not re.search(r"\$\d", text):
             names.append(text)
-    return max(names, key=len) if names else None
+    return next((n for n in names if len(n.split()) >= 3), names[0] if names else None)
 
 
 def stock(texts: tuple[str, ...]) -> str | None:
-    return next((t for t in texts if _STOCK.match(t)), None)
+    return next((t for t in texts if _STOCK.match(t) or _LEFT.match(t)), None)
+
+
+def stock_where(texts: tuple[str, ...]) -> str | None:
+    """The store a stock line names ("Only 2 left" / "at Tanforan"): the page's own choice."""
+    for index, text in enumerate(texts[:-1]):
+        if _LEFT.match(text) and texts[index + 1].startswith("at "):
+            return texts[index + 1].removeprefix("at ").strip() or None
+    return None
 
 
 def shipping(texts: tuple[str, ...]) -> str | None:

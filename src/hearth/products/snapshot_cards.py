@@ -44,13 +44,16 @@ def _pieces(node: Node, struck: bool = False) -> Iterator[str]:
 
 
 def _labels(node: Node, link: re.Pattern[str]) -> tuple[str, ...]:
-    found: list[str] = []
+    """The product link's own names first, then image descriptions (Bing's full titles)."""
+    links: list[str] = []
+    images: list[str] = []
     for item in walk(node):
         if item.tag == "a" and link.search(item.attrs.get("href", "")):
-            found.extend((item.attrs.get("aria-label", ""), " ".join(text_content(item).split())))
+            links.extend((item.attrs.get("aria-label", ""), " ".join(text_content(item).split())))
         elif item.tag == "img":
-            found.append(item.attrs.get("alt", ""))
-    return tuple(dict.fromkeys(label[:_MAX_PIECE] for label in found if label.strip()))
+            images.append(item.attrs.get("alt", ""))
+    found = (label[:_MAX_PIECE] for label in (*links, *images) if label.strip())
+    return tuple(dict.fromkeys(found))
 
 
 def _href(node: Node, key: str) -> str:
