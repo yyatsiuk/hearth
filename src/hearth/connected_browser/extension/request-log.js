@@ -3,6 +3,7 @@
 // for requests that owned-tab.js already tracks as content.
 const LIMIT = 20;
 const PATH_LIMIT = 512;
+const FETCHED = new Set(['Fetch', 'XHR']);
 
 export class RequestLog {
   constructor() {
@@ -21,7 +22,15 @@ export class RequestLog {
     let url;
     try { url = new URL(event.request.url); } catch { return; }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-    if (this.entries.size >= LIMIT) { this.dropped++; return; }
+    if (this.entries.size >= LIMIT) {
+      // A page loads its scripts and styles first; the requests that explain a late
+      // result are the fetches it makes afterwards, so those displace the early ones.
+      this.dropped++;
+      if (!FETCHED.has(event.type)) return;
+      const early = Array.from(this.entries).find(([, entry]) => !FETCHED.has(entry.type));
+      if (!early) return;
+      this.entries.delete(early[0]);
+    }
     this.entries.set(event.requestId, {origin: url.origin, path: url.pathname.slice(0, PATH_LIMIT),
       method: String(event.request.method).slice(0, 16), type: event.type, data,
       start: event.timestamp});
