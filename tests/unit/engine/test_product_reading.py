@@ -262,3 +262,30 @@ def test_aggregate_offer_with_only_nested_sellers_keeps_their_prices() -> None:
     assert any("EUR 10" in line and "East" in line for line in lines)
     assert any("EUR 12" in line and "West" in line for line in lines)
     assert "product_price_missing" not in doc.diagnostics.warnings
+
+
+def test_a_buy_box_drawn_before_the_item_heading_supplies_its_price() -> None:
+    # newegg.com item pages, 2026-11-26: the right column with the current price comes
+    # before the item's h1 in the document, so the heading section held no price.
+    box = (
+        '<div class="product-buy-box"><div class="product-price--x"><ul class="price">'
+        '<div class="price-current_2026"><span class="price-current-label"></span>'
+        "$<strong>1,197</strong><sup>.99</sup></div></ul><span>Free 30-day Returns</span></div>"
+        '<p class="price-financing">$100/mo suggested payments</p>'
+        '<label class="product-care-term"><span class="product-care-price">$39.99</span></label>'
+        '<div class="product-sellers"><ul class="price"><li class="price-current">$1,230.82</li>'
+        "</ul></div></div>"
+    )
+    related = (
+        '<div class="swiper-slide"><ul class="price"><li class="price-current">$99.95</li></ul></div>'
+    )
+    html = (
+        "<html><head><title>Desk lamp | Store</title>"
+        f'<script type="application/ld+json">{json.dumps(item())}</script></head>'
+        f"<body><main><h2>Item#: 9SIA3Y</h2>{box}<h1>Desk lamp</h1>"
+        f"<p>A lamp made for small desks.</p><h2>Similar products</h2>{related}</main></body></html>"
+    )
+    doc = reading(html)
+    facts = doc.markdown.split("*Product facts")[0]
+    assert "$1,197.99" in facts and "product_price_missing" not in doc.diagnostics.warnings
+    assert "$1,230.82" not in facts and "$99.95" not in facts

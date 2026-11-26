@@ -238,6 +238,48 @@ def visible_price(root: Node, headings: tuple[Node, ...]) -> Price | None:
     return next(iter(result)) if len(result) == 1 else None
 
 
+# A shop's buy box can come before the item's heading: Newegg draws its right column first
+# (2026-11-26), so the heading section holds no price. Only the current-price element of
+# the page's own product price box counts; other sellers and related items do not.
+_BUY_BOX = re.compile(
+    r"(?:^|[-_\s])(?:product[-_]{0,2}(?:buy[-_]?box|price|pricing)|buy[-_]?box)", re.I
+)
+_CURRENT = re.compile(
+    r"(?:^|[-_\s])(?:price[-_]?(?:current|now|sale|main)|(?:current|sale|main)[-_]?price)", re.I
+)
+_OTHER_OFFERS = re.compile(r"(?:^|[-_\s])(?:sellers?|offers?|bundles?)(?:$|[-_\s])", re.I)
+
+
+def _marks(node: Node) -> str:
+    return " ".join(node.attrs.get(k, "") for k in ("class", "id", "data-testid"))
+
+
+def buy_box_price(root: Node) -> Price | None:
+    """The one current price shown in the page's product price or buy box, anywhere."""
+    found: set[Price] = set()
+    stack = [(root, False)]
+    while stack:
+        node, boxed = stack.pop()
+        marks = _marks(node)
+        if (
+            node.tag in _SKIP
+            or node.frame_url
+            or node.styles.get("visibility") == "hidden"
+            or node.styles.get("opacity") == "0"
+            or _SECONDARY.search(marks)
+            or (boxed and _OTHER_OFFERS.search(marks))
+        ):
+            continue
+        if boxed and node.rect and _CURRENT.search(node.attrs.get("class", "")):
+            shown = "".join(n.text for n in _shown_text(node)).strip()
+            if price := money(shown):
+                found.add(price)
+                continue
+        boxed = boxed or bool(_BUY_BOX.search(marks))
+        stack.extend((child, boxed) for child in reversed(node.children))
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def _shown_text_elements(node: Node) -> list[Node]:
     result: list[Node] = []
     stack = [node]
