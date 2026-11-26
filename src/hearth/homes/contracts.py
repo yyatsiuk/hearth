@@ -112,3 +112,5 @@ class HomeReport(Frozen):
     listings: int
     sources: tuple[SourceCount, ...]
     window: tuple[str, str] | None = None
+    # Listing pages read to settle an asked feature: (answer, count).
+    settled: tuple[tuple[str, int], ...] = ()

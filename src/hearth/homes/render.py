@@ -154,6 +154,10 @@ def header(q: HomeQuery, report: HomeReport) -> str:
     )
     if report.window:
         line += f" · sold {report.window[0]} to {report.window[1]}"
+    if report.settled:
+        pages = sum(count for _, count in report.settled)
+        said = ", ".join(f"{count} {answer}" for answer, count in report.settled)
+        line += f" · features read on {pages} listing page{'s' if pages != 1 else ''}: {said}"
     return line
 
 

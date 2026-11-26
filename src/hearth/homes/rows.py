@@ -23,7 +23,7 @@ class Listing:
     url: str
     street: str
     price_field: str
-    price: Decimal
+    price: Decimal | None
     basis: Basis
     unit: str | None = None
     city: str | None = None
@@ -67,7 +67,8 @@ def listing_row(item: Listing, ref: Ref) -> Row | None:
     street, unit = split_unit(item.street)
     unit = unit if item.unit is None else (item.unit or None)
     street_text = _text(street)
-    if street_text is None or item.price <= 0:
+    # A listing's own page can settle a feature without stating a price.
+    if street_text is None or (item.price is not None and item.price <= 0):
         return None
     values: list[tuple[str, object]] = [
         ("listing_url", item.url),
@@ -92,8 +93,9 @@ def listing_row(item: Listing, ref: Ref) -> Row | None:
         for name, value in values
         if value is not None and isinstance(value, (str, int, Decimal, bool))
     ]
-    claims.append(Claim(field=item.price_field, value=item.price, unit="USD", refs=(ref,)))
-    if item.price_high is not None and item.price_high > item.price:
+    if item.price is not None:
+        claims.append(Claim(field=item.price_field, value=item.price, unit="USD", refs=(ref,)))
+    if item.price_high is not None and item.price is not None and item.price_high > item.price:
         claims.append(Claim(field="price_high_usd", value=item.price_high, unit="USD", refs=(ref,)))
     if item.days_on_site is not None and item.days_on_site >= 0:
         claims.append(

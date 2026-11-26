@@ -16,6 +16,7 @@ from hearth.homes.analysis import offer, text
 from hearth.homes.contracts import HomeQuery, HomeReport, SourceCount
 from hearth.homes.pages import Page
 from hearth.homes.places import dashed
+from hearth.homes.settle import candidates, page_offer, tally
 from hearth.homes.sites import hotpads, mlslistings, redfin, rentcom, trulia, zillow, zumper
 from hearth.models import Document
 
@@ -144,6 +145,7 @@ class _Run:
         self.rows: list[Row] = []
         self.coverage: list[Coverage] = []
         self.pages: dict[str, Page] = {}
+        self.answers: list[dict[str, str]] = []
         self.reads = 0
         self.deadline = asyncio.get_running_loop().time() + _CALL_DEADLINE_S
 
@@ -182,6 +184,28 @@ class _Run:
             targets.append(ReadTarget(source=name, url=address.url, role="inventory"))
         await asyncio.gather(*(self.one(t, town) for t in targets))
 
+    async def settle_features(self) -> None:
+        """Read the cheapest few listing pages when only the feature is left to check."""
+        if not self.q.features:
+            return
+        homes = checked_homes(self.q, tuple({row.key: row for row in self.rows}.values()))
+        refused = {c.source for c in self.coverage if c.status in {"refused", "paywall"}}
+        picks = candidates(self.q, homes, refused, _READ_CAP - self.reads)
+        self.answers = list(await asyncio.gather(*(self._page(row, t) for row, t in picks)))
+
+    async def _page(self, base: Row, target: ReadTarget) -> dict[str, str]:
+        self.reads += 1
+        left = self.deadline - asyncio.get_running_loop().time()
+        try:
+            async with asyncio.timeout(min(_READ_DEADLINE_S, max(left, 0.1))):
+                doc, snapshot = await self.read(target)
+        except TimeoutError:
+            return {"page": "page refused or empty"}
+        row, answers = await asyncio.to_thread(page_offer, self.q, target, doc, snapshot, base)
+        if row is not None:
+            self.rows.append(row)
+        return answers
+
     async def second_pages(self, town: Town | None) -> None:
         room = _READ_CAP - self.reads
         following = [
@@ -211,6 +235,7 @@ async def research_homes(q: HomeQuery, read: ReadPage) -> HomeReport:
     await run.stage(first, None)
     town = _town(q, run.rows) if q.place.zip else None
     await run.stage(tuple(n for n in names if n not in first), town)
+    await run.settle_features()
     await run.second_pages(town)
     # A second page can repeat a featured listing of the first.
     rows = tuple({row.key: row for row in run.rows}.values())
@@ -237,4 +262,5 @@ async def research_homes(q: HomeQuery, read: ReadPage) -> HomeReport:
             for s in sorted(counts, key=lambda s: order.get(s, 99))
         ),
         window=window,
+        settled=tally(run.answers),
     )

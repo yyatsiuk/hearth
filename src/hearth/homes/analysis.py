@@ -142,6 +142,15 @@ def features(offers: tuple[Row, ...]) -> tuple[str, ...]:
     )
 
 
+def _features(q: HomeQuery, offers: tuple[Row, ...], shown: tuple[str, ...]) -> bool | None:
+    """Every asked feature shown: True; a listing page that names the kind but never this
+    one: False; otherwise not stated (unknown is not a match)."""
+    if all(feature_match(f, shown) for f in q.features):
+        return True
+    said = {str(c.value) for row in offers for c in row.claims if c.field == "page_says"}
+    return False if any(f"{f}: does not" in said for f in q.features) else None
+
+
 def check(q: HomeQuery, offers: tuple[Row, ...]) -> tuple[Status, tuple[str, ...], tuple[str, ...]]:
     chosen = offer(offers, q.beds)
     shown = features(offers)
@@ -150,7 +159,7 @@ def check(q: HomeQuery, offers: tuple[Row, ...]) -> tuple[Status, tuple[str, ...
         "price": _price(q, chosen),
         "beds": True if q.beds is None else _within(span(chosen, "beds"), q.beds),
         "baths": _baths(q, chosen),
-        "features": all(feature_match(f, shown) for f in q.features) or None,
+        "features": _features(q, offers, shown),
     }
     misses = tuple(name for name, ok in results.items() if ok is False)
     unknown = tuple(name for name, ok in results.items() if ok is None)
