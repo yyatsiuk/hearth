@@ -156,7 +156,11 @@ The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
 between starts. After each ten successful responses, stable median latency permits
 one concurrency step and halves the interval, to defaults of four and 0.25 seconds.
 A median more than 50% above the previous window, HTTP 429/503, a timeout or a blocked
-result halves concurrency and doubles the interval, up to 8 seconds. Comparing medians
+result halves concurrency and doubles the interval, up to 8 seconds. A refusal or wall
+answering HTTP first's own plain request for a page (401, 403, 406, a challenge) is not
+one: it says the site wants a browser, which hearth then renders (2026-11-26, Rank order at
+a host in section 10); a 429 or 503, a `Retry-After` and a timeout on that request still
+count, and so does anything the render meets. Comparing medians
 prevents normal 50–200 ms variation from causing repeated slowdown. The 8-second ceiling
 is four doublings from the start: a ten-page batch on a host slowed to one request at a
 time still starts its last page at 72 seconds, inside the 120-second batch deadline.
@@ -786,6 +790,13 @@ second attempts, no pass for the site (its cookies belong to the browser) and no
 connected-browser login-fallback origin. `browser_http` must be omitted: `false` forces
 Chrome (also for a cached plain read), `true` selects the public-HTML path above, and so
 does `[browser_http] public_html`; the two never both ask.
+
+**A host that refuses plain requests** (`engine/http_first/refusals.py`; 2026-11-26). A
+401, 403 or 406, or a challenge, answering the plain request for a page is remembered for
+the host for the adaptive scheduler's quiet period (ten minutes, `throttle.QUIET_S`); its
+next pages skip the plain attempt and the background comparison and go to the browser at
+once. A rate limit is not remembered: the same request may be answered after it. Kept in
+memory, per daemon, like the scheduler's own state.
 
 **Untrusted host.** The page is read in the browser exactly as without the setting, and
 that is the reply. After it, without delaying it, a background comparison asks the same URL
@@ -2595,8 +2606,23 @@ a minute, calendars and insider reports for at most an hour.
 (quote or valuation figures, an earnings date, a named day's or week's calendar, insider
 transactions). Symbols come only from the question's own words or the SEC's ticker record
 passed in by the caller. A named week returns its five weekday calendars, more than the
-three addresses allowed otherwise, because three days cannot answer for a week. It is not
-called from `evidence` yet.
+three addresses allowed otherwise, because three days cannot answer for a week. With only
+bare capitalised tokens for symbols, a quote record needs a share-price word (stock,
+shares, market cap, P/E, dividend, EPS, 52-week, quote): on the 90 real-task questions the
+word "price" alone had named records for PCE, BEA, URL, LG, TV and ASIN.
+
+`evidence` without `urls` reads them (`daemon/evidence_answer.py`; 2026-11-26): it begins
+reading the named records when the call begins, lists them first, marked `[Primary source]`
+and titled as the publisher's own record, and counts them toward `pages`, so web results
+fill the remaining places; the search still runs. A search restricted to one site gets
+none, and a question the helper names nothing for reads exactly as before (it names
+nothing for any of the 90 real-task questions). Company names are not resolved: no cached
+copy of the SEC ticker record exists, and reading it on each call would add a request.
+Asked live: insider transactions at NVDA read the SEC report first in 5.7 s, MSFT's price
+and market cap the Nasdaq quote record in 2.9 s, the December 1 calendar Nasdaq's in 3.3 s.
+At 4,000 characters the reply showed the insider report's header but none of its
+transaction rows, and the quote's last sale but not its market cap (another source gave
+it): passage selection is unchanged.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -5047,8 +5073,10 @@ rank once it is the page's only reading (its plain request was refused, or none 
 A key can change while a request waits, and the queues look again when it does. At the
 turn, a better-ranked page of the call sets up beside a lower-ranked one that holds it; the
 gate then admits it first. Chrome's request events run in the context of the read that
-launched Chrome, so the browser path carries the page's place to them as it carries the job
-(`egress/browser.py`). Between calls, and for requests outside an evidence call, the order is
+launched Chrome, so the browser path carries the page's place and its stand-in slot to them
+as it carries the job (`egress/browser.py`); with the launching read's slot, a render's
+admission measured a host pause against that read's call, long over, and refused any
+pause at once. Between calls, and for requests outside an evidence call, the order is
 unchanged: an urgent plain request first, then first come, first served. A request defers
 only to a request of its own call that is free to start, so two calls never wait for each
 other. A page begun before the order is known has no rank and is admitted as it comes.
@@ -5060,8 +5088,16 @@ result, which halves the host's concurrency to one and doubles its interval, up 
 ten quiet minutes. On a fresh daemon, two car questions in a row: in the second, a 403 to
 result 1's plain request took www.edmunds.com from 2 to 4 s between starts (the first
 question had already slowed it), and result 1's render waited 3.7 s of that and timed out.
-Whether a refused plain request of an evidence read should
-count toward that backoff is a question for the scheduler and is left open here.
+By maintainer decision a refused plain request no longer counts (Crawl scheduling, section
+4), and the host's next pages skip the plain attempt (HTTP first, section 5).
+
+*Measured* (2026-11-26, the 13 questions below and the two car questions, the `evidence`
+call alone, one cold daemon per arm, two seconds apart, live searches): before, 34 of the 45
+first-three results and 12 of 15 first results read in 101.0 s, 33 of 133 host admissions on
+a slowed host, and two renders refused (www.edmunds.com HTTP 403, a Cloudflare challenge on
+www.cars.com); after, 40 and 15 of 15 in 76.7 s, 7 of 127 admissions on a host with a
+slower spacing, all on www.bls.gov, where the BLS adapter keeps one second between starts,
+and no refused render. No search engine or page answered 429 in either arm.
 
 **Waiting for the first results** (`[evidence_extend] extra_s`, `read_window.py`;
 2026-11-26). At the deadline, a call holding fewer readings than `pages` asks for, with one
@@ -5091,9 +5127,18 @@ Thirteen of the questions whose first results shared a host, asked again after t
 place was fixed: 33 of their 39 first-three results and 13 of 13 first results read in
 79.4 s, against 22 and 5 in 86.9 s on main and 27 and 9 in 120.8 s in the branch's first
 run. In one call a first-three result on www.bls.gov was never admitted while two
-lower-ranked pages of its host were; the log does not show whether its request was waiting
-at the gate. Keying a page's non-render requests by rank (above) came after this run and
-was not measured live.
+lower-ranked pages of its host were. It was a BLS release page, read by the official
+adapter, whose request was then keyed like a render that a plain reading may replace, so
+results 3 and 4's plain requests took the host's starts, one second apart under the
+adapter's floor; 2.5 s into its read the call held three readings and gave it up
+(`later_kept_s`). Keying a page's non-render requests by rank (above) came after this run;
+in an instrumented run afterwards the adapter's pages of that question were admitted
+first, in rank order.
+
+One call of the 90 returned 1.2 s after its extended deadline. In instrumented runs the
+read set ended within 1 ms of its deadline whenever the daemon's event loop was free, and
+the loop stalled for 0.23 to 0.46 s at times, beside PDF downloads and renders; the late
+reply waited out such a stall. The blocking code was not identified.
 
 **Pages the caller names** (`read_window.named_until`, `EvidenceReadRequest.named`;
 2026-11-26). The caller of `evidence(urls=…)` asks for every page it names, and hearth's
