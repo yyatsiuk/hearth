@@ -4,6 +4,7 @@ Once the source branches are present, run from the Hearth repository root.
 
 ```sh
 uv run python evals/cars/run.py --offline --panel ~/.hearth/research/cars-plan/questions.yaml
+uv run python evals/cars/run.py --offline --offers
 uv run python evals/cars/run.py --offline --captures /path/to/authorized-captures --only C32
 uv run python evals/cars/run.py --live --only C01
 uv run pytest -q tests/unit/cars/analysis
@@ -15,6 +16,10 @@ The panel and ledger are read in place. The default paths are the supplied `ques
 its sibling `probes.tsv`. Use `--probes` with a separately located ledger. The originally proposed
 `plans/cars/questions.yaml` command also resolves to the supplied plan directory on this worktree.
 Repeat `--only` to select multiple cases. Use `--json` for field-level and named-check results.
+With `--offers`, the panel uses the public kind planner and executes the matching part when
+it preserves the exact dated selectors. Cases such as raw sale history, package pricing
+without a selected vehicle, and the deferred ownership-cost topic retain their legacy
+selector so the original gold assertions can still run. Each case names the route it used.
 
 Synthetic replay feeds authored Markdown, JSON, XML, and a small generated ZIP into the installed
 providers. The fixture prices recreate the specified dated observations. The text, neighboring

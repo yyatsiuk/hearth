@@ -13,7 +13,33 @@ FAMILY_KINDS: dict[str, tuple[str, ...]] = {
     "availability": get_args(TravelKind),
     "cars": get_args(CarKind),
 }
-_FAMILY = {kind: family for family, kinds in FAMILY_KINDS.items() for kind in kinds}
+CAR_TOPICS: dict[str, tuple[str, ...]] = {
+    "car_sale": (),
+    "car_check": ("price", "history", "recalls", "specs", "reports"),
+    "car_compare": (),
+    "car_model": (
+        "value",
+        "depreciation",
+        "cost",
+        "problems",
+        "recalls",
+        "complaints",
+        "investigations",
+        "safety",
+        "economy",
+        "msrp",
+        "incentives",
+    ),
+}
+PUBLIC_KINDS = {
+    "availability": ("flight", "calendar", "hotel", "rental", "car_rental", "train"),
+    "cars": tuple(CAR_TOPICS),
+}
+_FAMILY = {
+    kind: family
+    for family, kinds in FAMILY_KINDS.items()
+    for kind in (*kinds, *PUBLIC_KINDS[family])
+}
 _MILLIMETRES_PER_MILE = 1_609_344
 DESCRIPTION = (
     "Find, compare or check live priced offers behind search forms for flights, hotels, "
@@ -33,9 +59,11 @@ def offer_arguments(family: str, arguments: dict[str, Any]) -> dict[str, Any]:
     from mcp.server.mcpserver.exceptions import ToolError  # noqa: PLC0415 - daemon validation
 
     if family == "availability":
+        if arguments.get("topic") is not None:
+            raise ToolError(f"{arguments['kind']} accepts no topic.")
         if arguments.get("min_price") is not None:
             raise ToolError("min_price applies to cars for sale.")
-        return arguments
+        return {**arguments, "kind": "car"} if arguments.get("kind") == "car_rental" else arguments
 
     destination = arguments.get("destination")
     distance = arguments.get("distance_m")
@@ -98,27 +126,33 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     cars = lean_schema(schemas["cars"])["properties"]
     fields = {
         **travel,
-        **{key: val for key, val in cars.items() if key not in {"zip", "radius_mi", "price_usd"}},
-        "kind": {"type": "string", "enum": list(_FAMILY)},
+        **{key: val for key, val in cars.items() if key not in {"zip", "price_usd", "topic"}},
+        "kind": {"type": "string", "enum": [*PUBLIC_KINDS["availability"], *CAR_TOPICS]},
         "destination": cars["zip"],
         "min_price": {"type": ["integer", "null"]},
     }
     props = {key: _compact(value) for key, value in fields.items()}
     props["kind"]["description"] = (
-        "Travel requires destination and start; calendar max 31 days; "
-        "compare adds a source (hotel: property_name)."
+        "Travel needs destination and start. car_sale finds cars; car_check checks one; "
+        "car_compare checks 2-5; car_model needs make and model."
     )
-    props["destination"]["description"] = "City or airport for travel; five-digit US ZIP for cars."
-    props["distance_m"]["description"] = "Metres; cars round down to miles."
-    props["max_price"]["description"] = (
-        "Travel fare/night/rental total (GBP train, else USD); whole USD for car sales."
-    )
-    props["adults"]["description"] = "Flight and train: 1; rental car: seats."
-    props["max_stops"]["description"] = "0=nonstop"
+    props["destination"]["description"] = "Travel city or airport; car ZIP or City, ST."
+    props["distance_m"]["description"] = "Hotel only, metres."
+    props["radius_mi"]["description"] = "Car radius, whole miles."
+    props["max_price"]["description"] = "Travel fare/night/rental total (train GBP); car whole USD."
+    props["adults"]["description"] = "Flight/train: 1; car_rental: seats."
     props["sort"]["enum"].insert(1, "site")
-    props["sort"]["description"] = (
-        "Travel: price or site. Car sales: price, mileage, year or distance."
-    )
+    props["topic"] = {
+        "type": ["string", "null"],
+        "description": "car_check (omit for all): "
+        + ", ".join(CAR_TOPICS["car_check"])
+        + ". car_model: "
+        + ", ".join(CAR_TOPICS["car_model"])
+        + ". Specs covers decode, safety, economy. Model value covers guide and asking median.",
+    }
+    props["urls"]["description"] = "car_check: one listing; car_compare: 2-5 listings."
+    props["vin"]["description"] = "car_check alternative to urls."
+    props["vins"]["description"] = "car_compare: 2-5 VINs."
     return Tool(
         name="offers",
         description=DESCRIPTION,

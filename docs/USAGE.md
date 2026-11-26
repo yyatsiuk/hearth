@@ -100,7 +100,7 @@ hearth offers calendar STN --origin DUB --start 2027-03-01 --end 2027-03-31
 hearth offers hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2 --free-cancellation --min-rating 8 --max-price 150
 hearth offers hotel 'Louvre, Paris' --start 2027-03-05 --end 2027-03-07 --adults 2 --breakfast --distance-m 805
 hearth offers hotel 'CITY' --property-name 'PROPERTY NAME' --start 2027-01-22 --end 2027-01-24 --adults 2 --compare
-hearth offers car LAX --start 2027-01-15 --end 2027-01-18 --pickup-hour 10 --dropoff-hour 10 --car-class suv
+hearth offers car_rental LAX --start 2027-01-15 --end 2027-01-18 --pickup-hour 10 --dropoff-hour 10 --car-class suv
 hearth offers rental 'South Lake Tahoe' --start 2027-01-29 --end 2027-02-01 --adults 4 --max-price 400
 ```
 
@@ -111,7 +111,7 @@ hearth offers rental 'South Lake Tahoe' --start 2027-01-29 --end 2027-02-01 --ad
 | `hotel` | One room, explicit adult count, current stay price, calculated nightly average and available terms. `max_price` caps the nightly average after adding separately priced taxes and fees. Each offer shows the price basis and any explicit tax or fee statement. Shared terms appear once above the affected rows. Individual nights can vary, and a property can leave charges unspecified. `distance_m` uses Booking.com’s displayed distance and its source filter. A distance from a landmark does not establish walking time. |
 | `rental` | Airbnb entire-home search for the requested party. Each listing link must repeat the dates and adults and the card must identify the place. The cap applies to the quoted stay total divided by nights. Open the listing for the final breakdown. |
 | `train` | Direct Eurostar, one adult, one way between London and Paris in either direction. Each row gives local times, duration, train number, class and GBP price. `max_price` is in GBP. |
-| `car` | One vehicle, pickup and return at the same airport. Hours use local 24-hour time and default to noon. `adults` specifies seats needed. Optional `car_class=suv` and the USD total cap are checked against the selected seller’s vehicle. Rows show the agency, seller, desk and available mileage or deposit terms. Driver age and taxes can be unspecified. |
+| `car_rental` | One vehicle, pickup and return at the same airport. Hours use local 24-hour time and default to noon. `adults` specifies seats needed. Optional `car_class=suv` and the USD total cap are checked against the selected seller’s vehicle. Rows show the agency, seller, desk and available mileage or deposit terms. Driver age and taxes can be unspecified. |
 
 For MCP, use underscores in field names. For example,
 `offers({"kind":"hotel","destination":"Lisbon","start":"2027-02-09","end":"2027-02-12","adults":2,"free_cancellation":true,"min_rating":8,"max_price":150})`.
@@ -120,16 +120,18 @@ an unmatched property leaves availability unknown. When the exact dated card say
 
 ## US cars for sale
 
-`offers` also finds US listings, checks value, compares vehicles and reads car facts and
-public history. Use a five-digit ZIP in `destination` and whole USD in `min_price` and
-`max_price`. Car providers use the whole miles within the `distance_m` radius. For one
-vehicle, supply a public listing URL or a VIN where supported.
-The reply separates asking prices from verified sale prices and identifies missing records.
+`car_sale` uses a five-digit ZIP or `City, ST` in `destination`, whole miles in
+`radius_mi`, and whole USD price bounds. `car_check` combines price, flags, public history
+and identity for one listing or VIN. Use its `price`, `history`, `recalls`, `specs` or
+`reports` topic for more detail. `car_compare` compares two to five URLs or VINs.
+`car_model` checks model records and model-level prices. [Kinds and topics](DESIGN.md#live-offers)
 
 ```bash
-hearth offers listings --make Toyota --model Camry --destination 98101 --distance-m 80468 --max-price 25000
-hearth offers value --topic fair --url "$PUBLIC_LISTING_URL" --destination 98101
-hearth offers history --vin "$VIN"
+hearth offers car_sale --make Toyota --model Camry --destination 98101 --radius-mi 50 --max-price 25000
+hearth offers car_check --url "$PUBLIC_LISTING_URL"
+hearth offers car_check --vin "$VIN" --topic specs
+hearth offers car_compare --url "$FIRST_URL" --url "$SECOND_URL" --url "$THIRD_URL"
+hearth offers car_model --make Toyota --model Camry --years 2022 --topic recalls
 ```
 
 The CLI aliases `hearth availability` and `hearth cars` still accept their original arguments.

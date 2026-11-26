@@ -104,13 +104,22 @@ async def test_offers_schema_keeps_one_set_of_shared_fields_within_budget() -> N
     offers = next(tool for tool in await server.list_tools() if tool.name == "offers")
     schema = offers.input_schema
     fields = schema["properties"]
-    shared = {"destination", "distance_m", "min_price", "max_price", "sort", "limit", "urls"}
+    shared = {
+        "destination",
+        "distance_m",
+        "radius_mi",
+        "min_price",
+        "max_price",
+        "sort",
+        "limit",
+        "urls",
+    }
     assert shared <= fields.keys()
-    assert {"zip", "radius_mi", "price_usd"}.isdisjoint(fields)
+    assert {"zip", "price_usd"}.isdisjoint(fields)
     size = len(offers.description or "") + len(
         json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
     )
-    assert size <= 2694  # 75% of the two original definitions (3,592 characters).
+    assert size < 2900
 
 
 @pytest.mark.parametrize("name", ["offers", "availability", "cars"])

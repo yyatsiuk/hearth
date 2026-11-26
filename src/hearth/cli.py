@@ -18,7 +18,7 @@ from hearth.availability_types import KIND_HELP, CarClass, Kind, Order
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.cars.contracts import Kind as CarKind
-from hearth.cars.contracts import ListingSort, Market, SaleState, Topic
+from hearth.cars.contracts import ListingSort, Market, SaleState
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -40,8 +40,8 @@ from hearth.models import (
     Document,
     TimeRange,
 )
+from hearth.offers import CAR_TOPICS, FAMILY_KINDS, PUBLIC_KINDS
 from hearth.offers import DESCRIPTION as OFFERS_DESCRIPTION
-from hearth.offers import FAMILY_KINDS
 from hearth.output import (
     allowed_roots,
     render_document,
@@ -312,7 +312,7 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     price_usd: Annotated[str | None, typer.Option(help="Cash USD bounds, e.g. :25000.")] = None,
     miles: Annotated[str | None, typer.Option(help="Inclusive mileage bounds.")] = None,
     zip: Annotated[
-        str | None, typer.Option("--destination", "--zip", help="Five-digit US ZIP code.")
+        str | None, typer.Option("--destination", "--zip", help="US ZIP code or City, ST.")
     ] = None,
     radius_mi: int | None = None,
     market: Market | None = None,
@@ -321,7 +321,7 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     urls: Annotated[
         list[str] | None, typer.Option("--url", help="Repeat for multiple sources.")
     ] = None,
-    topic: Topic | None = None,
+    topic: str | None = None,
     sort: ListingSort | None = None,
     limit: Annotated[
         int | None, typer.Option(help="Defaults to 10 for listings and 5 otherwise.")
@@ -329,9 +329,7 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     json_output: Annotated[bool, typer.Option("--json")] = False,
     min_price: Annotated[int | None, typer.Option(help="Minimum cash price in USD.")] = None,
     max_price: Annotated[int | None, typer.Option(help="Maximum cash price in USD.")] = None,
-    distance_m: Annotated[
-        int | None, typer.Option(help="Radius in metres, rounded down to whole miles.")
-    ] = None,
+    distance_m: Annotated[int | None, typer.Option(hidden=True)] = None,
 ) -> None:
     """Research US cars for sale, prices, history and model facts."""
     arguments = locals().copy()
@@ -352,9 +350,20 @@ def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., Non
     return callback
 
 
+_OFFER_HELP = {
+    "car_rental": "Find airport rental cars.",
+    "car_sale": "Find US cars for sale.",
+    "car_check": "Check one car by VIN or listing. Topics: " + ", ".join(CAR_TOPICS["car_check"]),
+    "car_compare": "Compare two to five cars by listing or VIN.",
+    "car_model": "Check a model. Topics: " + ", ".join(CAR_TOPICS["car_model"]),
+}
 for offer_family, offer_command in (("availability", availability), ("cars", cars)):
-    for offer_kind in FAMILY_KINDS[offer_family]:
-        offers_app.command(offer_kind)(_offer_command(offer_kind, offer_command))
+    for offer_kind in PUBLIC_KINDS[offer_family]:
+        offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(
+            _offer_command(offer_kind, offer_command)
+        )
+    for offer_kind in set(FAMILY_KINDS[offer_family]) - set(PUBLIC_KINDS[offer_family]):
+        offers_app.command(offer_kind, hidden=True)(_offer_command(offer_kind, offer_command))
 
 
 @app.command()

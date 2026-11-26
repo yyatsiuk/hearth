@@ -70,7 +70,7 @@ def catalog(tool_set: ToolSet) -> ToolCatalog:
 
 
 async def run(name: str, body: ReplyCall) -> ToolResult:
-    from hearth.offers import offer_arguments, offer_family  # noqa: PLC0415
+    from hearth.offers import CAR_TOPICS, offer_arguments, offer_family  # noqa: PLC0415
 
     family = offer_family(name, body.arguments)
     if body.source == "mcp":
@@ -88,6 +88,10 @@ async def run(name: str, body: ReplyCall) -> ToolResult:
     if name == "offers":
         if family is None:
             raise ToolError("Provide a supported offers kind.")
+        if family == "cars" and body.arguments.get("kind") in CAR_TOPICS:
+            from hearth.daemon.offer_cars import car_offers  # noqa: PLC0415
+
+            return await car_offers(body)
         name = family
         arguments = offer_arguments(family, body.arguments)
     else:

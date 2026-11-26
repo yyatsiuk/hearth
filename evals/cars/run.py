@@ -15,6 +15,7 @@ from typing import Literal, cast
 from checks import grade_checks, unpriced_iaa_replay
 from gold import Assertion, grade_gold
 from methodology import variants, verify_variant
+from offer_replay import offer_part
 from panel import (
     FAMILY,
     PLAN,
@@ -32,6 +33,7 @@ from transport import LiveBudget, Read, no_transport
 from hearth.cars.contracts import Provider
 from hearth.cars.registry import providers
 from hearth.cars.render import render
+from hearth.daemon.offer_cars import read_part
 
 Outcome = Literal["answered", "partial", "source unavailable", "wrong"]
 _UNPRICED_IAA = "IAA's dated fixture has no bid; the card cannot be shown as an offer."
@@ -67,6 +69,8 @@ async def _grade(
     probes: dict[str, Probe],
     families: tuple[Provider, ...],
     reader: ReplayReader | LiveBudget,
+    *,
+    through_offers: bool = False,
 ) -> Result:
     live = isinstance(reader, LiveBudget)
     synthetic = isinstance(reader, ReplayReader) and reader.captures is None
@@ -74,7 +78,12 @@ async def _grade(
     q = case.query()
     if isinstance(reader, ReplayReader):
         reader.query = q
-    report = await research_path()(q, reader, families=families)
+    routed = offer_part(q) if through_offers else None
+    report = (
+        await read_part(routed[1], lambda _: reader, families)
+        if routed
+        else await research_path()(q, reader, families=families)
+    )
     attempts = tuple(reader.attempts[mark:])
     checks = grade_checks(case, report, render(report, q), attempts, synthetic=synthetic, live=live)
     gold = grade_gold(case, report, probes, attempts, live=live)
@@ -99,6 +108,8 @@ async def _grade(
     )
     if unpriced_iaa:
         notes += (_UNPRICED_IAA,)
+    if through_offers:
+        notes += (f"Offer route: {routed[0] if routed else 'legacy selector'}.",)
     answer = (
         tuple(
             sorted(
@@ -127,11 +138,16 @@ def _options() -> argparse.Namespace:
     parser.add_argument("--captures", type=Path)
     parser.add_argument("--only", action="append", metavar="Cnn")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable scores")
+    parser.add_argument(
+        "--offers", action="store_true", help="Replay through exact offers equivalents"
+    )
     options = parser.parse_args()
     if options.live and (options.captures or not options.only):
         parser.error("--live requires one or more --only Cnn selections and no --captures")
     if options.captures and not options.captures.is_dir():
         parser.error("--captures must identify an existing directory")
+    if options.offers and not options.offline:
+        parser.error("--offers requires --offline")
     return options
 
 
@@ -157,11 +173,15 @@ async def _collect(
     probes: dict[str, Probe],
     families: tuple[Provider, ...],
     reader: ReplayReader | LiveBudget,
+    *,
+    through_offers: bool = False,
 ) -> tuple[Result, ...]:
     results: list[Result] = []
     for case in cases:
         try:
-            results.append(await _grade(case, probes, families, reader))
+            results.append(
+                await _grade(case, probes, families, reader, through_offers=through_offers)
+            )
         except Exception as exc:
             # A bad capture or parser error must not skip later cases or print page text.
             results.append(
@@ -244,7 +264,9 @@ def main() -> int:
     with context as network_attempts:
         installed = providers()
         reader = _live_reader(cases) if options.live else ReplayReader(probes, options.captures)
-        results = asyncio.run(_collect(cases, probes, installed, reader))
+        results = asyncio.run(
+            _collect(cases, probes, installed, reader, through_offers=options.offers)
+        )
         variation_json = [
             {
                 "id": variation.id,

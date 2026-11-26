@@ -1,0 +1,215 @@
+"""Public offers routing over the installed MCP reply path."""
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+from tests.support.reply_service import installed_replies
+from typer.testing import CliRunner
+
+from hearth.cars.contracts import Claim, Provider, ReadTarget, Ref, Report, Row
+from hearth.cli import app
+from hearth.daemon import offer_cars, replies
+from hearth.daemon.offer_car_plan import Part, plan
+from hearth.daemon.offer_cars import Reader
+from hearth.daemon.reply_protocol import ReplyCall
+from hearth.daemon.tool_registry import ToolResult
+from hearth.daemon.tool_support import current
+from hearth.mcp_server import server
+from hearth.models import Document
+
+_LISTING = "https://www.autotrader.com/cars-for-sale/vehicle/100001"
+_SECOND = "https://www.autotrader.com/cars-for-sale/vehicle/100002"
+_VIN = "VINREMOVED0000000"
+
+
+async def test_topic_error_lists_the_methods_for_the_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed_replies(monkeypatch)
+    with pytest.raises(ToolError) as error:
+        await server.call_tool("offers", {"kind": "car_check", "topic": "complaints"})
+    assert str(error.value) == "car_check topics: price, history, recalls, specs, reports."
+
+
+async def test_catalog_distinguishes_rental_from_sale(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed_replies(monkeypatch)
+    offers = next(t for t in await server.list_tools() if t.name == "offers")
+    fields = offers.input_schema["properties"]
+    assert fields["kind"]["enum"] == [
+        "flight",
+        "calendar",
+        "hotel",
+        "rental",
+        "car_rental",
+        "train",
+        "car_sale",
+        "car_check",
+        "car_compare",
+        "car_model",
+    ]
+    assert "radius_mi" in fields
+    assert "car_check" in fields["topic"]["description"]
+    assert "car_model" in fields["topic"]["description"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({"kind": "car_sale", "destination": "Seattle, WA", "radius_mi": 50}, [("listings", None)]),
+        ({"kind": "car_compare", "urls": [_LISTING, _SECOND]}, [("compare", None)]),
+        ({"kind": "car_check", "vin": _VIN, "topic": "price"}, [("value", "fair")]),
+        ({"kind": "car_check", "urls": [_LISTING], "topic": "history"}, [("history", None)]),
+        ({"kind": "car_check", "urls": [_LISTING], "topic": "recalls"}, [("facts", "recalls")]),
+        (
+            {"kind": "car_check", "vin": _VIN, "topic": "specs"},
+            [("facts", "decode"), ("facts", "safety"), ("facts", "economy")],
+        ),
+        ({"kind": "car_check", "vin": _VIN, "topic": "reports"}, [("history", "reports")]),
+        (
+            {"kind": "car_model", "make": "Toyota", "model": "Camry", "topic": "value"},
+            [("value", "guide"), ("value", "median")],
+        ),
+        (
+            {
+                "kind": "car_model",
+                "make": "Toyota",
+                "model": "Camry",
+                "years": [2022, 2022],
+                "topic": "recalls",
+            },
+            [("facts", "recalls")],
+        ),
+    ],
+)
+def test_new_kinds_select_existing_queries(
+    arguments: dict[str, Any], expected: list[tuple[str, str | None]]
+) -> None:
+    parts = plan(arguments)
+    assert [(p.query.kind, p.query.topic) for p in parts] == expected
+    if arguments["kind"] == "car_sale":
+        assert (parts[0].query.zip, parts[0].query.radius_mi, parts[0].query.limit) == (
+            "98121",
+            50,
+            10,
+        )
+
+
+@pytest.mark.parametrize("topic", ["cost", "problems"])
+async def test_deferred_model_topic_is_explicit(
+    monkeypatch: pytest.MonkeyPatch, topic: str
+) -> None:
+    installed_replies(monkeypatch)
+    response = await server.call_tool("offers", {"kind": "car_model", "topic": topic})
+    assert [item.text for item in response.content if item.type == "text"] == [
+        f"{topic} is not available in this build."
+    ]
+
+
+async def test_car_rental_and_old_aliases_share_the_same_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed_replies(monkeypatch)
+    fields = {"destination": "Paris", "start": "2027-02-12"}
+    expected = await server.call_tool("availability", {"kind": "car", **fields})
+    assert await server.call_tool("offers", {"kind": "car_rental", **fields}) == expected
+    assert await server.call_tool("offers", {"kind": "car", **fields}) == expected
+
+
+def _report(*fields: tuple[str, str | int | Decimal]) -> Report:
+    source = Ref(
+        source="autotrader",
+        url=_LISTING,
+        read_at=datetime(2026, 11, 25, tzinfo=UTC),
+        locator="Synthetic vehicle",
+    )
+    claims = tuple(Claim(field=k, value=v, unit=None, refs=(source,)) for k, v in fields)
+    row = Row(key="vehicle", kind="record", refs=(source,), claims=claims)
+    return Report(rows=(row,), coverage=(), eligible=1, shown=1, excluded=(), sources=(source,))
+
+
+async def test_check_keeps_finished_parts_in_order_when_facts_stall(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed_replies(monkeypatch)
+    run = replies._run
+
+    async def with_fixture_engine(name: str, call: ReplyCall) -> ToolResult:
+        current.get().reads.service.engine = None  # type: ignore[assignment] - stubbed reader
+        return await run(name, call)
+
+    monkeypatch.setattr(replies, "_run", with_fixture_engine)
+    entered: set[str] = set()
+    all_started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def read(part: Part, reader: Reader, providers: tuple[Provider, ...]) -> Report:
+        entered.add(part.name)
+        if len(entered) == 3:
+            all_started.set()
+        await all_started.wait()
+        if part.name == "Facts":
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+        if part.name == "Price":
+            return _report(("market_position", "Within the market range"), ("unique_vehicles", 6))
+        return _report(
+            ("identity", "2022 Toyota Camry"),
+            ("red_flag", "Mileage conflict"),
+            ("odometer", "35,000 mi"),
+            ("recalls", "2 model-year campaigns"),
+            ("engine_l", Decimal("2.1234567890123456789")),
+        )
+
+    monkeypatch.setattr(offer_cars, "read_part", read)
+    monkeypatch.setattr(offer_cars, "_CALL_DEADLINE_S", 0.25)
+    result = await server.call_tool("offers", {"kind": "car_check", "urls": [_LISTING]})
+    text = result.content[0].text
+    expected = (
+        "Identity",
+        "Price position",
+        "6 comparables",
+        "Mileage conflict",
+        "Odometer",
+        "Recalls",
+        "Facts did not finish before the call deadline.",
+        "Free sources",
+        "Paid reports",
+    )
+    offsets = [text.index(item) for item in expected]
+    assert offsets == sorted(offsets)
+    assert len(text) <= 2500
+    assert cancelled.is_set() and entered == {"Price", "History", "Facts"}
+
+    argv = ["offers", "car_check", "--url", _LISTING, "--json"]
+    result = await asyncio.to_thread(CliRunner().invoke, app, argv)
+    assert result.exit_code == 0
+    report = json.loads(result.stdout, parse_float=Decimal)
+    assert report["History"]["rows"][0]["claims"][-1]["value"] == Decimal("2.1234567890123456789")
+    assert report["Facts"] == {"error": "Facts did not finish before the call deadline."}
+
+
+async def test_check_parts_share_publisher_refusals() -> None:
+    pool = offer_cars._PublicReads()
+    observed: list[str] = []
+
+    async def refuse(target: ReadTarget) -> Document:
+        observed.append(target.url)
+        return Document(
+            url=target.url,
+            final_url=target.url,
+            status="blocked",
+            http_status=403,
+            fetched_at=datetime(2026, 11, 25, tzinfo=UTC),
+        )
+
+    a = ReadTarget(source="autotrader", url=_LISTING, role="subject")
+    b = ReadTarget(source="autotrader", url=_SECOND, role="record")
+    first, second = await asyncio.gather(pool.read(refuse, a), pool.read(refuse, b))
+    assert first.http_status == 403
+    assert second.error == "Publisher already refused a read."
+    assert observed == [_LISTING]
