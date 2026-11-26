@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 
+from hearth.connected_browser.identity import withhold_identity
 from hearth.connected_browser.origins import normalize_origin
 from hearth.connected_browser.protocol import Capture
 from hearth.engine.detect import detect
@@ -130,6 +131,15 @@ def _challenge(snapshot: PageSnapshot, redacted: Node) -> Document | None:
     )
 
 
+def _without_identity(snapshot: PageSnapshot) -> tuple[PageSnapshot, int]:
+    # Fail closed: a page this step cannot clean is refused, never returned as captured.
+    try:
+        root, withheld = withhold_identity(snapshot.root, snapshot.final_url)
+    except Exception as exc:
+        raise ValueError("Connected identity redaction failed") from exc
+    return replace(snapshot, root=root), withheld
+
+
 def _trace_meta(capture: Capture) -> dict[str, str]:
     if capture.trace is None:
         return {}
@@ -172,6 +182,8 @@ def document_from_capture(
         http_status=capture.http_status,
         headers=capture.headers,
     )
+    # Before every reader below: the signed-in owner's name and saved places never reach them.
+    snapshot, withheld = _without_identity(snapshot)
     root, omitted = _redact(snapshot.root)
     document = _challenge(snapshot, root)
     if document is None:
@@ -197,6 +209,7 @@ def document_from_capture(
         *document.diagnostics.warnings,
         "connected_browser_uncached",
         *([f"connected_browser_fields_omitted:{omitted}"] if omitted else []),
+        *([f"connected_browser_identity_omitted:{withheld}"] if withheld else []),
         *(["connected_browser_incomplete"] if capture.incomplete else []),
         *(["connected_browser_frames_omitted"] if capture.frames_omitted else []),
     )
