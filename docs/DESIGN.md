@@ -3358,8 +3358,9 @@ counts as a miss. The source line names base-model pages ("CR-V pages, hybrid ro
 the sources whose cars came from them. Cost guides without a page for the variant (CarEdge,
 RepairPal) are read once for the base model, with a note on the row. A variant sold for only a
 few model years cannot give a five-year projection on its own, so its depreciation fits the
-asking-price model on the base model's rows and sets the level as the median log ratio of at
-least five variant cars to that fit; the row's note names both counts. An ownership-cost call
+asking-price model on the base model's rows (searched over the projection years plus one, so
+the variant's rows are not crowded off the page) and sets the level as the median log ratio of
+at least five variant cars to that fit; the row's note names both counts. An ownership-cost call
 stops its reads at 100 s and replies at 115 s with the parts that finished.
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
