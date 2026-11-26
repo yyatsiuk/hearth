@@ -78,3 +78,22 @@ def test_cards_hold_their_place_against_a_trim_table_and_a_price_paragraph() -> 
 
     assert "$1,250 · 12,400 mi." in reply and "$1,190 · 15,020 mi." in reply
     assert "Starting at" not in reply and "depends on" not in reply
+
+
+def test_an_activity_timeline_is_not_a_listing() -> None:
+    # Each event links its author, and the bot's name shares one word with the question.
+    events = "".join(
+        f"{n}. [harbor-bot](https://example.com/apps/harbor-bot)\n\n"
+        f"   added · triage/accepted Indicates an issue is ready · {n}d ago\n\n"
+        f"   removed · needs-triage · {n}d ago\n\n"
+        for n in range(1, 6)
+    )
+    page = (
+        "# Harbor pods stuck in terminating state #4211\n\n## Description\n\n"
+        "Pods stay in Terminating after the node is lost until an admin removes the finalizer."
+        "\n\n" + "Logs and reproduction steps follow. " * 40 + "\n\n## Activity\n\n" + events
+    )
+
+    reply = selection(page, "harbor pods stuck terminating finalizer issue", 300).excerpt.text
+
+    assert "harbor-bot" not in reply and "Terminating after the node" in reply

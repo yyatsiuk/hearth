@@ -171,12 +171,14 @@ def listing_cards(
         named = [(card, _named(card, query, words)) for card in cards]
         sets = {terms for _, terms in named if terms}
         top = {terms for terms in sets if not any(terms < other for other in sets)}
-        strongest = max(map(len, top), default=0)
-        if strongest > best[0]:
-            best = (strongest, [card for card, terms in named if terms in top])
-    strongest, matching = best
-    # The cards must carry the question's subject; a lone shared word is incidental.
-    if not matching or (strongest < 2 and 2 * strongest < len(query)):
+        matching = [card for card, terms in named if terms in top]
+        # The titles must name the question's subject. One shared word is incidental: a
+        # timeline entry by "kubernetes-prow" on a Kubernetes issue is not a listing.
+        titled = max((len(query.intersection(words(c.title))) for c in matching), default=0)
+        if titled > best[0] and (titled >= 2 or 2 * titled >= len(query)):
+            best = (titled, matching)
+    matching = best[1]
+    if not matching:
         return ()
     shown: list[_Card] = []
     for card in matching:
