@@ -2992,10 +2992,11 @@ cards can return each name with its displayed price and billing period. Vehicle 
 can keep a displayed total with its model, class, location and adjacent provider.
 A grid of listing cards, list items that open with a link to the item's own page and
 continue with short lines such as a price, a distance and a place, returns the cards
-whose titles name the most words of the question as compact records: the title link,
-then the card's lines joined by middle dots. Photo captions, carousel dots, "1 of 6"
-counters and a link repeated on most cards (a button) are left out, and matching cards
-that do not fit are counted as omitted list items. The grid replaces a table match only
+whose titles name the most words of the question, at least two or half of a short
+question, as compact records: the title link, then the card's lines joined by middle
+dots. Photo captions, carousel dots, "1 of 6" counters and a link repeated on most
+cards (a button) are left out, and matching cards that do not fit are counted as
+omitted list items. The grid replaces a table match only
 when its cards name more words of the question. A stated amount or distance counts as
 answering "price" or "miles" when a focused answer is compared with other passages.
 An explicit price question reserves the amount from the product facts at the start
@@ -3042,8 +3043,9 @@ Short related blocks compete together. Introductions stay with examples and a sh
 connecting sentence can join two matches.
 A table larger than the budget competes row by row, each row under its column
 headings. A row whose first cell is empty continues the labelled row above it, up to
-four lines, so a row of values never competes without the name it belongs to. A unit or period line immediately above the table travels with it even
-when the reader emitted a divider between the line and the column labels.
+four lines, so a row of values never competes without the name it belongs to. A unit
+or period line immediately above the table travels with it even when the reader
+emitted a divider between the line and the column labels.
 Of those rows, only the ones naming the most words of the question compete:
 a word every row shares (a column label, ".com") would otherwise make every row a match.
 The next passage earns
