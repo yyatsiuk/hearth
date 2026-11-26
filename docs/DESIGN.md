@@ -3441,6 +3441,80 @@ the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but 
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 
+### Product offers
+
+`src/hearth/products/` answers what one product costs at several stores: the current offers
+for one product, joined by product identity. It is a package with one entry function,
+`products.service.research(query, read) -> ProductReport`, a text and JSON renderer
+(`products.render`) and a live script (`evals/products/run.py`). It is not yet a kind of
+`offers`; wiring it adds the kind `product` to the plan, schema, CLI and MCP.
+
+The query (`products.query.ProductQuery`) holds `model` as a person names it, an optional
+`make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
+or `used`, which includes refurbished and open box), `min_price`, `max_price`, `limit`
+(default 10, at most 20) and `sort` (`price`). `destination` is accepted, and the reply says
+it was not used: none of the stores below takes a ZIP in its search address.
+
+Stores, measured 2026-11-26 through the public reader with the paid fallback off:
+
+| Store | Search address | Rows from |
+|---|---|---|
+| Walmart | `/search?q=` | the page's own state (`__NEXT_DATA__` item stacks): price lines, comparison price, condition code, seller, stock, shipping badges |
+| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest load on scroll): price, "Save", "Comp. Value" |
+| Target | `/s?searchTerm=` | result cards: price or range, "reg", "Sale"; a card often names no colour ("Available in 3 colors") |
+| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07" |
+| B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
+| Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
+
+Klarna answered the same search with a visitor check (HTTP 405); Amazon, eBay, Google
+Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A card is the
+largest element that links to exactly one product; its visible text pieces keep their order,
+which Target's Markdown loses (it joins price, title and rating into one link text).
+
+Each store's search page is read once. Reads go through the car call's queue (`cars.service`
+`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, nine
+reads and 110 seconds a call, 45 seconds a read, and a refusal ends that store for the call;
+the daemon's `PublicReads` adds its ten-minute refusal memory. A product page is read only
+for a row that is the asked model but whose card does not show an asked variant (the Target
+card above), cheapest first, at most three and one a store, and only while 40 seconds remain.
+Target, Walmart and Newegg product pages declared no Product JSON-LD to the public reader on
+2026-11-26; their titles name the selected variant ("... - Black : Target"), and the row is
+re-checked against that title. Best Buy product pages are not read (they failed with
+`ERR_HTTP2_PROTOCOL_ERROR` on 11 of 12 attempts in an earlier run).
+
+Identity decides every row, in order: a model number the page states in its identifiers
+(B&H's "MFR #") must agree with the asked one; otherwise the title must hold every word of
+the make and model ("WH-1000XM6" matches "WH1000XM6/B"; "3" matches "3rd generation" but not
+"3.5mm"). A title with a connector or part word before the model ("Case for", "Earpads for")
+or that names the model family twice (a fit list) is an accessory; "bundle", "kit", "+ ..."
+or "with" an add-on (stand, tracker, warranty) is a bundle, except the earbuds' own case
+("w/ MagSafe Case"); a part word right after the model ("AirPods Pro 3 Charging Case",
+"V15 Detect Battery") is a part; a title cut short is unconfirmed. Only matches enter the
+rows and the summary; the rest are counted. Condition comes from the page's own field or
+words ("Restored", "Open Box", "Pre-Owned"); an unlabelled offer counts as new, since these
+stores label the others. Variants are version words right after the model (Absolute, Extra,
+Plus, Total Clean), colour, storage, Wi-Fi or cellular, and "International". Features fix
+their dimension; "Wi-Fi" does not match "Wi-Fi + Cellular". Colour splits variants only when
+titles state two colours and no version names the offer. With more than one variant the
+summary leaves out the median and a variants line gives each one's lowest price and store.
+
+An aggregator row joins the merchant's own row at the same price and a compatible variant
+before the filters, so it takes that row's condition: on 2026-11-26 Bing listed "Apple iPad
+Air 11-Inch With M3 Chip ... 128Gb" at Walmart for $640 with no condition word, and
+Walmart's own page showed its $640 iPad Air 11-inch M3 128GB as Pre-Owned. An offer under 60% of its variant's median
+(the product's, when the variant has fewer than three offers) is shown with "check: far
+below the others" after the trusted rows and left out of the summary.
+
+The reply is a header with offers read, distinct products (the asked one by variant, others
+by model number in the title), offers for the product and stores; a summary with stores,
+the lowest price and where, the median and a list price when a card labels one; up to
+`limit` rows, each the same record: price, sale and the regular price with the page's label
+(was, reg, comp. value) and end date, condition, online stock, shipping, who sells it, the
+variant and the link; then variants, what was left out, sources, failures and refusals.
+"Not stated" is said where the page says nothing. A marketplace seller's name is never kept.
+Pickup, store stock and delivery dates are left out, because each page answered them for a
+store or ZIP it picked itself (Target's page chose 00000); the note names that ZIP.
+
 ### CLI
 
 `hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | offers | unlock | passes | browser | mcp |
