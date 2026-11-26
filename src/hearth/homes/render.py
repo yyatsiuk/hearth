@@ -1,7 +1,10 @@
 """The text reply for homes: a header with counts, the summary, rows and a source line."""
 
+from datetime import timedelta
+
 from hearth.cars.contracts import Row
 from hearth.cars.render_text import _text
+from hearth.daemon.offer_refusals import _TTL_S as REFUSAL_MEMORY_S
 from hearth.document_output import _delimiters
 from hearth.homes.addresses import NAMES
 from hearth.homes.analysis import features, number, offer, per_sqft, price, span, text
@@ -122,7 +125,27 @@ def _asked(q: HomeQuery) -> str:
     return " · ".join(bits)
 
 
+def _nothing(q: HomeQuery, report: HomeReport) -> str:
+    """The first line when no site gave a listing: each site's reason, plainly."""
+    parts = []
+    for item in report.coverage:
+        if item.status == "skipped":
+            continue
+        name = NAMES.get(item.source, item.source)
+        if item.status in {"refused", "paywall"} and item.read_at is not None:
+            until = (item.read_at + timedelta(seconds=REFUSAL_MEMORY_S)).strftime("%H:%M UTC")
+            parts.append(
+                f"{name} refused ({item.reason.rstrip('.')}; not asked again until {until})"
+            )
+        else:
+            parts.append(f"{name}: {item.reason.rstrip('.')}")
+    asked = "; ".join(parts) or "no site could be asked for this place"
+    return f"{_asked(q)}: no listing was read. Every site asked refused or gave nothing: {asked}."
+
+
 def header(q: HomeQuery, report: HomeReport) -> str:
+    if report.listings == 0:
+        return _nothing(q, report)
     inside = sum(h.status == "in" for h in report.homes)
     unchecked = sum(h.status == "unchecked" for h in report.homes)
     line = (

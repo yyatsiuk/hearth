@@ -16,12 +16,13 @@ from hearth.homes.analysis import offer, text
 from hearth.homes.contracts import HomeQuery, HomeReport, SourceCount
 from hearth.homes.pages import Page
 from hearth.homes.places import dashed
-from hearth.homes.sites import hotpads, redfin, rentcom, trulia, zillow, zumper
+from hearth.homes.sites import hotpads, mlslistings, redfin, rentcom, trulia, zillow, zumper
 from hearth.models import Document
 
 log = logging.getLogger(__name__)
 _READ_CAP = 8  # first pages of six sites, then at most two second pages
 _CALL_DEADLINE_S = 100.0
+_RETRY_S = 5.0
 _READ_DEADLINE_S = 55.0
 # Sites without ZIP pages: a ZIP is read through its city's page.
 _CITY_PAGES = frozenset(("zumper", "rentcom"))
@@ -31,6 +32,7 @@ _PARSERS = {
     "trulia": trulia.parse,
     "hotpads": hotpads.parse,
     "zumper": zumper.parse,
+    "mlslistings": mlslistings.parse,
     "rentcom": rentcom.parse,
 }
 type ReadPage = Callable[[ReadTarget], Awaitable[tuple[Document, PageSnapshot | None]]]
@@ -57,6 +59,10 @@ def _coverage(
         else None,
         source_total=total if total is None or total >= 0 else None,
     )
+
+
+def _empty_answer(doc: Document) -> bool:
+    return doc.ok and doc.http_status == 202 and not doc.markdown.strip()
 
 
 def landed(q: HomeQuery, target: ReadTarget, doc: Document, town: Town | None) -> str | None:
@@ -147,10 +153,18 @@ class _Run:
         try:
             async with asyncio.timeout(min(_READ_DEADLINE_S, max(left, 0.1))):
                 doc, snapshot = await self.read(target)
+                if (again := _empty_answer(doc)) and self.reads < _READ_CAP:
+                    # Redfin's empty HTTP 202 is a "come back shortly", once (2026-11-26).
+                    await asyncio.sleep(_RETRY_S)
+                    self.reads += 1
+                    doc, snapshot = await self.read(target)
         except TimeoutError:
             self.coverage.append(_coverage(target, "error", "Public read reached its deadline."))
             return
         page, item = await asyncio.to_thread(_outcome, self.q, target, doc, snapshot, town)
+        if again and item.status == "empty":
+            reason = f"{item.reason.rstrip('.')}, also on a second read {_RETRY_S:.0f} s later."
+            item = item.model_copy(update={"reason": reason})
         self.coverage.append(item)
         self.rows.extend(page.rows)
         self.pages.setdefault(target.source, page)
@@ -185,6 +199,7 @@ _HOMES = {
     "hotpads": "https://hotpads.com/",
     "zumper": "https://www.zumper.com/",
     "rentcom": "https://www.rent.com/",
+    "mlslistings": "https://www.mlslistings.com/",
 }
 
 

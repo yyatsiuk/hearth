@@ -17,7 +17,7 @@ from hearth.homes.places import STATES, dashed
 
 RENT_SOURCES = ("redfin", "trulia", "hotpads", "zillow", "zumper", "rentcom")
 SALE_SOURCES = ("redfin", "zillow", "trulia")
-SOLD_SOURCES = ("redfin", "zillow")
+SOLD_SOURCES = ("redfin", "zillow", "mlslistings")
 # Sites whose ZIP search needs the ZIP's city: read after the others have named it.
 NEEDS_CITY = frozenset(("zillow", "zumper", "rentcom"))
 Town = tuple[str, str]
@@ -29,6 +29,7 @@ NAMES = {
     "hotpads": "HotPads",
     "zumper": "Zumper",
     "rentcom": "Rent.",
+    "mlslistings": "MLSListings",
 }
 
 
@@ -178,20 +179,25 @@ def _rentcom(q: HomeQuery, place: Place, town: Town | None) -> Address:
     return Address("https://www.rent.com" + path + (f"/{filters}" if filters else ""))
 
 
+def _mlslistings(place: Place) -> Address:
+    # The Bay Area MLS's public site; its ZIP address was read live on 2026-11-26.
+    if place.zip is None:
+        return Address(None, "its search addresses need a ZIP")
+    return Address(f"https://www.mlslistings.com/search/result/zip/{place.zip}/recentlySold")
+
+
 def search_address(source: str, q: HomeQuery, town: Town | None = None) -> Address:
     """The first page to read on one site, or why the site is not asked.
 
     `town` is the city and state of a ZIP, as the ZIP's listings on the other sites state it.
     """
-    place = q.place
-    if source == "redfin":
-        return _redfin(q, place)
-    if source == "zillow":
-        return _zillow(q, place, town)
-    if source == "trulia":
-        return _trulia(q, place)
-    if source == "hotpads":
-        return _hotpads(q, place)
-    if source == "zumper":
-        return _zumper(q, place, town)
-    return _rentcom(q, place, town)
+    builders = {
+        "redfin": lambda: _redfin(q, q.place),
+        "zillow": lambda: _zillow(q, q.place, town),
+        "trulia": lambda: _trulia(q, q.place),
+        "hotpads": lambda: _hotpads(q, q.place),
+        "mlslistings": lambda: _mlslistings(q.place),
+        "zumper": lambda: _zumper(q, q.place, town),
+        "rentcom": lambda: _rentcom(q, q.place, town),
+    }
+    return builders[source]()

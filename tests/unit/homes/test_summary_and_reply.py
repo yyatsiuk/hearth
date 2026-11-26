@@ -8,6 +8,7 @@ from tests.unit.homes.fixtures import STAMP, listing, next_data, page, query, sn
 from hearth.cars.contracts import ReadTarget
 from hearth.daemon import offer_homes
 from hearth.engine.snapshot import PageSnapshot
+from hearth.homes import service
 from hearth.homes.analysis import homes
 from hearth.homes.contracts import HomeReport, SourceCount
 from hearth.homes.render import render
@@ -179,3 +180,22 @@ def test_an_empty_answer_is_said_and_gives_no_rows() -> None:
         and item.status == "empty"
         and item.reason == "The page was empty (HTTP 202)."
     )
+
+
+async def test_an_empty_202_is_read_once_more_then_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
+        calls.append(target.source)
+        doc = Document(
+            url=target.url, final_url=target.url, fetched_at=STAMP, status="ok", http_status=202
+        )
+        return doc, snapshot(target.url)
+
+    q = query("sale", "00000", state="sold")
+    monkeypatch.setattr(service, "_RETRY_S", 0.0)
+    report = await service.research_homes(q, read)
+    assert calls.count("redfin") == 2
+    text = render(q, report)
+    first = text.splitlines()[0]
+    assert "no listing was read" in first and "also on a second read" in first
