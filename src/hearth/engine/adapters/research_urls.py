@@ -9,7 +9,10 @@ OA = "https://api.openalex.org/"
 WORK_FIELDS = (
     "id,doi,title,type,publication_date,cited_by_count,authorships,primary_location,updated_date"
 )
-AUTHOR_FIELDS = "id,display_name,orcid,summary_stats,last_known_institutions,updated_date"
+AUTHOR_FIELDS = (
+    "id,display_name,orcid,works_count,cited_by_count,summary_stats,last_known_institutions,"
+    "updated_date"
+)
 BOOKS = "https://openlibrary.org/api/books?"
 ATOM = "https://export.arxiv.org/api/query?"
 NPM_SEARCH = "https://registry.npmjs.org/-/v1/search?"
