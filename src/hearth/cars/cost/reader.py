@@ -24,14 +24,14 @@ def bind_cost_reader(
 class ReadSet:
     """Share successful and failed reads within one call, pacing each publisher."""
 
-    def __init__(self, read: Read) -> None:
+    def __init__(self, read: Read, *, deadline: float | None = None) -> None:
         self._read = read
         self._docs: dict[tuple[str, str, CarQuery | None], Document] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._started: dict[str, float] = {}
         self._stopped: set[str] = set()
         self._overall = asyncio.Semaphore(2)
-        self._deadline = asyncio.get_running_loop().time() + 110
+        self._deadline = asyncio.get_running_loop().time() + 110 if deadline is None else deadline
 
     async def __call__(self, target: ReadTarget) -> Document:
         host = host_key(target.url)

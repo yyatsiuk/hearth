@@ -13,13 +13,17 @@ from hearth.cars.cost.economy import (
     subject,
 )
 from hearth.cars.cost.guides import guide_costs
-from hearth.cars.cost.market import depreciation_cost, inventory_url, market_curve
+from hearth.cars.cost.market import Market, depreciation_cost, inventory_url, market_curve
 from hearth.cars.cost.models import Assumptions, CostLine, CostReport, VehicleCost
 from hearth.cars.cost.reader import ReadSet
 from hearth.cars.registry import require_providers
 from hearth.cars.service import CarArgumentError, Read
 
 _DEFAULTS = Assumptions()
+# Reads stop here, and the reply is built from what finished by _REPLY_S: both stay inside
+# the client's 130 s deadline (daemon/batch_protocol.BATCH_REPLY_TIMEOUT_S).
+_READS_S = 100
+_REPLY_S = 115
 _PACIFIC = ZoneInfo("America/Los_Angeles")
 _MISSING = ("Energy", "Depreciation", "Insurance", "Maintenance and repairs", "Taxes and fees")
 
@@ -81,6 +85,21 @@ async def _energy(
     ), tuple(issues)
 
 
+def _now() -> float:
+    return asyncio.get_running_loop().time()
+
+
+def _finished[T](task: asyncio.Task[T], fallback: T, notes: list[str], name: str) -> T:
+    """A finished part's result; an unfinished one is stopped and named in the notes."""
+    if task.done():
+        return task.result()
+    task.cancel()
+    # Let a stopped read unwind in the background; the reply does not wait for its teardown.
+    task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+    notes.append(f"{name} did not finish before the call deadline.")
+    return fallback
+
+
 async def _case(
     q: CarQuery,
     read: Read,
@@ -88,6 +107,7 @@ async def _case(
     families: tuple[Provider, ...],
     year: int,
     odometer_miles: int | None,
+    reply_by: float,
 ) -> VehicleCost:
     selected = await resolve_cost_vehicle(q, read)
     coverage = list(selected.coverage)
@@ -99,13 +119,20 @@ async def _case(
         )
 
     guide = CarQuery(kind="value", topic="ownership_cost", make=vehicle.make, model=vehicle.model)
-    market, (benchmarks, guide_coverage) = await asyncio.gather(
-        market_curve(q, vehicle, read, families=families, year=year),
-        guide_costs(guide, read, families, assumptions, age=year - vehicle.year),
+    market_task = asyncio.create_task(market_curve(q, vehicle, read, families=families, year=year))
+    guide_task = asyncio.create_task(
+        guide_costs(guide, read, families, assumptions, age=year - vehicle.year)
     )
+    energy_task = asyncio.create_task(_energy(guide, read, selected, assumptions))
+    parts = (market_task, guide_task, energy_task)
+    await asyncio.wait(parts, timeout=max(0.0, reply_by - _now()))
+    market = _finished(market_task, Market(), notes, "Listings")
+    benchmarks, guide_coverage = _finished(
+        guide_task, ((), ()), notes, "Insurance and repair guides"
+    )
+    energy, energy_coverage = _finished(energy_task, (None, ()), notes, "Energy prices")
     coverage.extend((*market.coverage, *guide_coverage))
     lines = []
-    energy, energy_coverage = await _energy(guide, read, selected, assumptions)
     if energy:
         lines.append(energy)
     coverage.extend(energy_coverage)
@@ -155,9 +182,14 @@ async def ownership_cost(
     subjects = _subjects(query)
     for car in subjects:
         _validate(car, providers)
-    read_set = ReadSet(read)
+    start = _now()
+    read_set = ReadSet(read, deadline=start + _READS_S)
     year = datetime.now(_PACIFIC).year
     cases = []
     for car in subjects:
-        cases.append(await _case(car, read_set, assumptions, providers, year, odometer_miles))
+        cases.append(
+            await _case(
+                car, read_set, assumptions, providers, year, odometer_miles, start + _REPLY_S
+            )
+        )
     return CostReport(assumptions=assumptions, cases=tuple(cases))
