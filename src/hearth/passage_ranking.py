@@ -45,6 +45,11 @@ _TABLE_POINTER = re.compile(
 )
 
 
+_REFERENCE = re.compile(
+    r"\b(?:figure|fig\.|table|section|chapter|exhibit|appendix|panel)\s+[a-z]?\d+(?:\.\d+)*[a-z]?\b"
+)
+
+
 def _plain(text: str) -> str:
     if text.isdecimal():
         return text
@@ -82,9 +87,11 @@ _EMPTY = Hit(frozenset(), 0.0, ())
 def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[str], Hit]:
     query = re.sub(r"(?i)(?:^|\s)(?:site|inurl|filetype|ext):\S+", " ", query)
     pattern = _pattern(query)
+    # "Figure 9" names one figure; its number alone is too short a word to be matched.
+    named = (m[0] for m in _REFERENCE.finditer(_plain(query)))
     phrases = {
         f'"{p}"': re.compile(r"(?<!\w)" + r"\s+".join(map(re.escape, p.split())) + r"(?!\w)")
-        for p in quoted_phrases(_plain(query))
+        for p in (*quoted_phrases(_plain(query)), *named)
         if p.strip()
     }
 

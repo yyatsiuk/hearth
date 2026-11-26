@@ -101,6 +101,59 @@ def _captioned_tables(page: tuple[Block, ...], i: int) -> Unit | None:
     return Unit((*range(i, j), *tables), (tables,))
 
 
+# A printed line: long, one line, not a list item. A PDF can emit each as its own block.
+_PRINTED_LINE = 60
+_FURNITURE = re.compile(r"\d{1,4}|<!-- page \d+ -->|(?:Figure|Fig\.|Table|Exhibit) \d+[.:].*")
+_MAX_FURNITURE = 8
+
+
+def _open_line(block: Block) -> bool:
+    text = block.text
+    return (
+        block.kind == "prose"
+        and len(text) >= _PRINTED_LINE
+        and "\n" not in text
+        and not is_list_item(text)
+        and not text.endswith((".", "!", "?", ":"))
+    )
+
+
+def _continuation(page: tuple[Block, ...], i: int) -> int | None:
+    """The block that continues the sentence block i leaves open, past page furniture."""
+    j = i + 1
+    while j < len(page) and j - i <= _MAX_FURNITURE and page[j].path == page[i].path:
+        text = page[j].text
+        if not _FURNITURE.fullmatch(text):
+            # Across a page break or a float the sentence must visibly continue.
+            joined = j == i + 1 or text[:1].islower()
+            ordinary = page[j].kind == "prose" and "\n" not in text and not is_list_item(text)
+            return j if joined and ordinary else None
+        j += 1
+    return None
+
+
+def _printed_paragraph(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
+    """Lines of one printed paragraph, each its own block, read as that paragraph."""
+    if not _open_line(page[i]) or (i and _open_line(page[i - 1])):
+        return None
+    pieces, piece, size = [], [i], len(page[i].text)
+    last = i
+    while _open_line(page[last]) and (j := _continuation(page, last)) is not None:
+        size += len(page[j].text) + 2
+        if size > min(2 * _MAX_RUN, limit):
+            break
+        if j != last + 1:
+            pieces.append(tuple(piece))
+            piece = []
+        piece.append(j)
+        last = j
+    pieces.append(tuple(piece))
+    indices = tuple(k for part in pieces for k in part)
+    if len(indices) < 2:
+        return None
+    return Unit(indices, tuple(p for p in pieces if len(pieces) > 1))
+
+
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
     runs = value_runs(page)
@@ -118,6 +171,14 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
         if captioned := _captioned_tables(page, i):
             yield captioned
             i = captioned.indices[-1] + 1
+            continue
+        if printed := _printed_paragraph(page, i, limit):
+            yield printed
+            # Page numbers and floating captions inside it still compete on their own.
+            yield from (
+                Unit((k,)) for k in range(i, printed.indices[-1]) if k not in printed.indices
+            )
+            i = printed.indices[-1] + 1
             continue
         if i + 1 == len(page) or page[i].path != page[i + 1].path:
             yield Unit((i,))

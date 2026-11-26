@@ -320,6 +320,14 @@ def _phrase_plurals(query: str, markdown: str) -> str:
     return " ".join((query, *plurals)) if plurals else query
 
 
+_QUANTITY_ASKED = re.compile(
+    r"\b(?:shares?|percent(?:age)?s?|how (?:many|much)|number of|counts?|rates?|averages?|"
+    r"median|totals?|amounts?|prices?|costs?|fees?|ratios?|weights?|yields?)\b|%",
+    re.I,
+)
+_DIGIT = re.compile(r"\d")
+
+
 def focus_or_rank(
     page: tuple[Block, ...],
     query: str,
@@ -329,7 +337,11 @@ def focus_or_rank(
 ) -> tuple[tuple[Block, ...], tuple[Block, ...]]:
     """Return a focused answer, or the source blocks eligible for passage ranking."""
     focused = focus(page, query, limit)
-    if not focused:
+    if not focused or (
+        _QUANTITY_ASKED.search(query) and not any(_DIGIT.search(b.text) for b in focused)
+    ):
+        # Labels without a single number do not answer a question asking for shares or
+        # counts (nber.org w34255: a topic mapping table instead of the figure's shares).
         return (), ranked_page
     focused = supporting_facts(page, focused, query, limit)
     listed = bool(Question.parse(query).listed) and any(b.kind == "table" for b in focused)

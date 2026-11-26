@@ -77,3 +77,38 @@ def test_a_matching_label_or_heading_keeps_the_short_values_below_it() -> None:
     text = select(page, "[private text removed]", 1200).text
     assert "1:00 pm\n\n1:20 pm\n\n4:40 pm\n\nEvening (PDT)\n\n5:00 pm\n\n5:40 pm" in text
     assert "Monday\n\n8 a.m. - 12 a.m." in text and "Friday\n\n8 a.m. - 12 a.m." in text
+
+
+def test_a_paragraph_printed_one_line_per_block_competes_whole() -> None:
+    # nber.org w34255 (PDF): each printed line was its own block, so the line naming
+    # "Figure 9" competed alone and the lines with its numbers, after a page break and
+    # two floating captions, were skipped.
+    lines = (
+        "Figure 9 disaggregates four of the seven conversation topics into smaller groups",
+        "and sums up messages of each type over a one-year period, which together show",
+        "14",
+        "<!-- page 17 -->",
+        "Figure 7: Share of consumer messages broken down by high level conversation topic.",
+        "15",
+        "<!-- page 18 -->",
+        "that 10.2% of all user messages and 36% of guidance messages are requests for",
+        "tutoring, and 8.5% in total is general how-to advice on a variety of topics.",
+    )
+    filler = "\n\n".join(f"Paragraph {n} reports the survey method in detail." for n in range(80))
+    page = f"# How people use chat\n\n{filler}\n\n" + "\n\n".join(lines) + f"\n\n{filler}"
+    text = select(page, "Figure 9 sub-categories breakdown", 1500).text
+    assert "Figure 9 disaggregates" in text and "10.2% of all user messages" in text
+    assert "8.5% in total" in text
+
+
+def test_a_question_for_numbers_is_not_answered_by_labels_without_any() -> None:
+    # nber.org w34255: the category labels of a mapping table (28 words, no number) were
+    # returned for a question asking for their shares.
+    labels = ("Topic Conversation Category", "Seeking Information Specific Info")
+    labels += ("Purchasable Products", "Cooking and Recipes", "Self-Expression Greetings")
+    mapping = "\n\n".join(labels)
+    shares = "Figure 9 shows the share of messages in each group: Writing 24%, Guidance 29%."
+    filler = "\n\n".join(f"Paragraph {n} reports the survey method in detail." for n in range(80))
+    page = f"# Topics\n\n{mapping}\n\n{filler}\n\n## Shares\n\n{shares}\n\n{filler}"
+    text = select(page, "share of messages Specific Info Purchasable Products Cooking", 1500).text
+    assert "Writing 24%" in text
