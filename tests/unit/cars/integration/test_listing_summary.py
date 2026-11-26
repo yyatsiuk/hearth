@@ -96,12 +96,23 @@ def test_asks_in_bounds_count_each_car_once_with_quartiles_and_trims() -> None:
     assert ask_summary(cars) == (
         "Asks in bounds · 6 cars · median $20,650 · middle half $19,340 to $21,375"
         " · from $17,995 · by trim: Standard Range Plus 2 from $17,995"
-        " · Long Range 2 from $19,120 · Performance 1 from $21,300"
+        " · Long Range 2 from $19,120 · Performance 1 from $21,300 · no trim 1"
     )
     joined = _with(_listing(8, 18000, "Long Range"), "ask_usd", Decimal(17500), "USD")
     few = (joined, _listing(9, 19000, None), _listing(10, 20000, None), cars[-1])
     assert ask_summary(few) == "Asks in bounds · 3 cars · from $17,500"
     assert ask_summary((cars[-1],)) is None
+
+
+def test_trim_counts_add_up_to_the_cars_in_bounds() -> None:
+    # 2026-11-26: an agent read the top five trims (57 cars) against 75 as a discrepancy.
+    trims = ("LE", "SE", "XLE", "XSE", "TRD", "Hybrid LE", "Nightshade")
+    cars = tuple(_listing(n, 20000 + n, trims[n % 7] if n < 20 else None) for n in range(23))
+    line = ask_summary(cars)
+    assert line is not None
+    groups = line.split(" · by trim: ")[1].split(" · ")
+    assert groups[-2:] == ["other trims 5", "no trim 3"]
+    assert sum(int(part.split()[-3 if " from " in part else -1]) for part in groups) == 23
 
 
 async def test_the_listings_reply_carries_the_summary_line(

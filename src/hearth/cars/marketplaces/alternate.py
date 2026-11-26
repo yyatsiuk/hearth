@@ -9,13 +9,19 @@ Every search a car kind makes for a model label goes through model_search.
 
 from collections.abc import Awaitable, Callable
 
+from hearth.cars.analysis.evidence import claims
 from hearth.cars.contracts import Batch, CarQuery, ReadTarget
 from hearth.cars.dealers.addresses import Source, targets
 from hearth.cars.marketplaces.addresses import search_url
-from hearth.cars.marketplaces.listings import for_vehicle
+from hearth.cars.marketplaces.listings import for_vehicle, listings
 from hearth.cars.model_variants import base_note, base_query
 
 _RETAIL: dict[str, Source] = {"lithia": "lithia", "carmax": "carmax", "carvana": "carvana"}
+# Lithia's search printed "0 Vehicles Matching" within 50 mi of 98101 and 75201 while the same
+# filters found 108 Camrys nationwide, and its cards print no place (2026-11-26). It is read
+# only when the other sources of a generated search found fewer than this many cars in bounds.
+_SPARE = frozenset({"lithia"})
+_ENOUGH_IN_BOUNDS = 20
 # The targets a search reads for a query, and a reader of targets parsed with a query. A run
 # given extra slots reads them beyond the usual cap (the retries); None keeps the cap.
 type Pick = Callable[[CarQuery], tuple[ReadTarget, ...]]
@@ -84,7 +90,21 @@ async def retry_missed(
     return found + await run(q, alternates, len(alternates))
 
 
+def _in_bounds(q: CarQuery, batches: tuple[Batch, ...]) -> int:
+    return sum(not claims(row, "unchecked_bound") for row in listings(q, batches).rows)
+
+
 async def model_search(q: CarQuery, pick: Pick, run: Run) -> tuple[Batch, ...]:
-    """Read a model label's search: the base model first for a variant, then one retry."""
+    """Read a model label's search: the base model first for a variant, then one retry.
+
+    A spare source of a generated search is read last, only if the others found too few cars.
+    """
     scope = first_scope(q)
-    return await retry_missed(q, scope, await run(scope, pick(scope), None), run)
+    picked = pick(scope)
+    spare = () if q.urls else tuple(t for t in picked if t.source in _SPARE)
+    first = tuple(t for t in picked if t not in spare)
+    found = await retry_missed(q, scope, await run(scope, first, None), run)
+    if not spare or _in_bounds(q, found) >= _ENOUGH_IN_BOUNDS:
+        return found
+    # Its own slot: before this gate the spare read counted within the first reads' cap.
+    return found + await retry_missed(q, scope, await run(scope, spare, len(spare)), run)

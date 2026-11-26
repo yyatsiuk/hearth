@@ -328,6 +328,34 @@ def test_model_year_reply_renders_every_recall_with_date_flag_and_summary() -> N
     assert "Traction battery" in reply
 
 
+def test_vin_recalls_list_every_campaign_and_counts_that_agree() -> None:
+    # 2026-11-26: a VIN check showed "Showing 5 of 7 verified records" against "6 campaigns".
+    q = CarQuery(kind="facts", vin=VIN, topic="recalls")
+    (t,) = SOURCES["vpic"].targets(q)
+    record = {"ErrorCode": "0", "VIN": VIN, "ModelYear": "2003", "Make": "HONDA", "Model": "Accord"}
+    decoded = parse("vpic", q, t.url, json.dumps({"Count": 1, "Results": [record]}))
+    (follow,) = decoded.followups
+    cards = "\n\n".join(
+        f"## 03V{i:06d} · AIR BAGS:FRONTAL\nReceived (DD/MM/YYYY): {i:02d}/02/2020\n"
+        "Honda is recalling certain 2003 Accords. The inflator may rupture."
+        for i in range(1, 7)
+    )
+    listed = "# 2003 honda accord recalls\nNHTSA lists {} model-year campaigns.\n"
+    for total in (6, 7):
+        text = listed.format(total) + cards
+        doc = Document(
+            url=follow.url, final_url=follow.url, status="ok", markdown=text, fetched_at=READ
+        )
+        recalls = SOURCES["nhtsa"].parse(q, follow, doc)
+        reply = render(analyze(q, (decoded, recalls)), q)
+        assert all(f"03V{i:06d}" in reply for i in range(1, 7))
+        assert "Showing" not in reply and "The inflator may rupture." in reply
+        count = reply.splitlines()[1]
+        first = "6 model-year campaigns" if total == 6 else "6 of the 7 model-year campaigns"
+        assert count.startswith(first)
+        assert t.url in reply
+
+
 def test_complaints_leave_out_reports_that_name_only_another_model():
     # NHTSA's "focus" endpoint also returns FOCUS ELECTRIC reports (33 of 3,805 for 2012).
     q = CarQuery(kind="facts", topic="complaints", make="Ford", model="Focus", years=(2012, 2012))

@@ -111,10 +111,14 @@ class AuctionSource:
         rows = tuple(row for row in observations if _eligible(q, row))
         note, total = self.page_notes(q, doc) if self.page_notes else ("", None)
         if not rows:
-            reason = note or (
-                "No matching auction rows on this read."
-                if observations
-                else ("No identifiable public auction rows on this read.")
+            reason = (
+                _unseen_trim(q, observations)
+                or note
+                or (
+                    "No matching auction rows on this read."
+                    if observations
+                    else ("No identifiable public auction rows on this read.")
+                )
             )
             return self.batch(target, doc, "empty", reason, source_total=total)
         status, reason = self.row_coverage(rows)
@@ -184,6 +188,17 @@ class AuctionSource:
                 ),
             ),
         )
+
+
+def _unseen_trim(q: CarQuery, observations: tuple[Row, ...]) -> str | None:
+    """Say so when a trim word no lot title shows emptied the read (--trim E46, 2026-11-26)."""
+    if q.trim is None:
+        return None
+    found = sum(_eligible(q.model_copy(update={"trim": None}), row) for row in observations)
+    if not found:
+        return None
+    lots = "1 lot matches" if found == 1 else f"{found} lots match"
+    return f"No lot title shows {q.trim}; {lots} without it."
 
 
 def _eligible(q: CarQuery, row: Row) -> bool:

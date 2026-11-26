@@ -124,6 +124,16 @@ def class_description(row: Row) -> str:
     )
 
 
+def comparables_area(zip_code: str | None, radius_mi: int | None) -> str:
+    """Where a verdict's comparables came from, in a few words. The same car's expected ask
+    differed between a check and a compare whose samples centred on different ZIPs (2026-11-26)."""
+    if zip_code is None:
+        return "from U.S. listings, no local radius verified"
+    if radius_mi is None:
+        return f"searched from ZIP {zip_code}, no radius verified"
+    return f"within {radius_mi} mi of ZIP {zip_code}"
+
+
 def scope(q: CarQuery, group: tuple[Comparable, ...]) -> str:
     area = (
         f"origin {q.zip}" if q.zip else "US multi-location sample, including shipping where shown"
@@ -189,6 +199,7 @@ def _summarize(q: CarQuery, group: tuple[Comparable, ...]) -> tuple[Claim, ...]:
     fields = (
         sourced("comparison_class", class_description(group[0].row), evidence),
         sourced("sample_scope", scope(q, group), evidence),
+        sourced("sample_area", comparables_area(q.zip, q.radius_mi), evidence),
         sourced("unique_vehicles", len(group), evidence, "count"),
     )
     if len(group) < 3:

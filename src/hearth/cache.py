@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from hearth.config import CacheSettings, paths
 from hearth.egress.context import cache_partition
+from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.policy import normalize_url
@@ -229,6 +230,8 @@ class SQLiteCache:
             "alerts",
         ):
             ttl = min(ttl, 30 if document.meta["official_weather"] == "alerts" else 300)
+        if document.tier == "adapter" and (limit := document.meta.get(RECORD_TTL, "")).isdecimal():
+            ttl = min(ttl, int(limit))
         if stock_bearing(document):
             ttl = min(ttl, STOCK_TTL_S)
         await self._store(
