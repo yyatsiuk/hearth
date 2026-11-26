@@ -20,6 +20,7 @@ from hearth.engine.drawn_tables import (
     tooltip_label,
 )
 from hearth.engine.gallery_captions import prune_gallery_captions
+from hearth.engine.inline_text import spaced
 from hearth.engine.open_times import as_lists, open_time_groups, time_items
 from hearth.engine.product_price import without_duplicate_prices
 from hearth.engine.result_cards import CARD_LIST, bind_result_cards, display_value, schedule_label
@@ -568,7 +569,7 @@ def distill(
     if include_selections:
         selected = with_selected_state(snapshot, selected)
     return DistillResult(
-        ContentTree(_content(selected, base), base, snapshot.diagrams),
+        ContentTree(_content(spaced(selected), base), base, snapshot.diagrams),
         confidence,
         removed,
         warnings,
