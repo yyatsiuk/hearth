@@ -2936,7 +2936,7 @@ that site. A host with a port and no scheme is also left alone.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown, a JSON record list as one line per record (paged by record with `offset`), a large JSON object as fields by path, or an XML preview (section 8, JSON records). `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `save_to` with a `.json` path writes a JSON answer's exact body. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, one product's store prices or the products of a kind, and job postings. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
@@ -3235,13 +3235,90 @@ appear in source order. XML uses
 element paths with repeated sibling elements shown as arrays. A `query` consisting
 of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
 exact value within the character budget. If it is missing or too large, the reply
-labels the issue and shows the available data shape. Without a question,
-a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
-is shown in full when it fits. When such a reply does
-not fit, a record array can show values from up to three rows within a 2,400-character
-preview. Short complete fields share the space and a partial row names its omitted
-fields when the names fit. Other large typed documents show their shape and samples. `offset=0` starts raw paging
-and `save_to` writes the full document. Malformed data keeps its text rendering.
+labels the issue and shows the available data shape. Malformed data keeps its text
+rendering.
+
+**JSON records.** A JSON reply shows the records, not a shape with one sample
+(`data_reply.py`, `json_records.py`, `json_rows.py`, `json_object.py`). Public JSON APIs are
+the most reliable sources an agent has, and hearth read them in about a second and then
+showed a shape: in the real-task runs of 2026-11-26 the testers' first request was this
+change ("nearly every scholarly task needed a local script"). The replies that showed it:
+
+| Read | Before | After |
+|---|---|---|
+| OpenAlex works, five ranked papers with `select` | `$.results: 1 of 5 items (sample)`, key lists | 5 rows: title, year, citations, venue, first authors, DOI (2,623 characters) |
+| OpenReview notes search, `limit=3` | `$.notes: 1 of 3 items (sample)`, one review's text | 3 rows, each with its paper's title and forum id |
+| Crossref works list, `rows=2` | the minified body; "20 words" | 2 rows with title, DOI, authors, citations, date; the source's 3,526,429 total |
+| NYC restaurant inspections (Socrata), 3 rows | the whole body, 3,401 characters | 3 rows with name, borough, street, grade, grade date, inspection date, score, violation code |
+| Photon places, 5 results | the minified body | 5 rows with name, street, city, coordinates |
+| Socrata catalog, empty `results` | `"results" : []`, read as "no complaints on record" | the sentence below, status ok |
+| Crossref work by DOI, one object | a shape: title and one author, no citation count | its fields by path: title, authors, journal, dates, DOI, licence, citations |
+
+- **Finding the records.** The records are the top-level array of objects, or the one array
+  of objects that holds most of the document (by its JSON size), found under envelope
+  objects at any depth: `results`, `message.items`, `notes`, `features`, a World Bank style
+  `[metadata, records]` pair. An object around the list is a record itself, not an
+  envelope, when it has more than 12 fields or a field that describes it (a title, name,
+  description or abstract): Crossref's work holds 44 fields beside 73 references, which are
+  65% of it, and `{title, authors: [...]}` is one paper. Under a records name (`results`,
+  `items`, `hits`, `data`, `features` and the like) the envelope may hold 24 fields, since
+  Algolia answers with 13 beside its hits. A list of one large record (over 2,400
+  characters) is shown as that record's fields by path, as an object is.
+- **One line per record**, in the source's order, each with its position (`[3]`), under one
+  header line: `N of M records shown`, the total the source states (`meta.count`,
+  `total-results`, `count`, `resultSetSize` and the like) and the paging controls it names
+  (`page`, `per_page`, `offset`, `start-index`, a cursor or next link; a control over 300
+  characters is named by path, because a cut cursor is useless). The record's name
+  (`title`, `name`, `display_name`, `label`, OpenReview's `title.value`, then a `*_name` or
+  `*title` key) leads the line; the other fields follow as `key: value`. Nested objects
+  are flattened by path (`primary_location.source.display_name`, GeoJSON `properties.name`).
+  A list of values shows its first three and a count; a list of objects shows the
+  members' names (a naming key, `given` and `family`, a nested name, else a link or id),
+  "Josh Abramson, Jonas Adler, Jack Dunger and 45 more". Text over 160 characters is cut
+  with `…`, and a note says so.
+- **Field choice.** The lines of a short list share 2,000 characters, so five records with
+  the reply's header stay near 3,000; a longer list gets 300 characters a record up to
+  `max_chars`, and a list that fits whole in lines of at least 120 characters does. Fields
+  present in most records win; among them short values (judged by the typical value, so one
+  long author list does not make the field long), fields that vary (with four or more
+  records) and fields of the record itself before nested ones, then source order. Once a
+  field is refused for room, a field most records lack is not added. Fields empty in
+  every record are named on one line, and so are the fields left out to fit; nothing is
+  dropped silently. Other fields beside the records are named by path.
+- **A question** that only names fields (`--query "grade inspection date"`) keeps this view
+  and leads each line with the fields it names, in the question's order; a partial name or
+  value match counts only for a word no full field name covers, so `record_date` does not
+  answer "date" next to `grade_date`. British and American spellings match (`licence`,
+  `license`). Those fields are cut only at a sentence end beyond 900 characters or their
+  record's share, and the other fields keep the room they have without a question. When the
+  budget cannot hold every record, records matching more of the question's words are kept
+  first, still shown in source order with their positions. A question that picks records,
+  an identifier, a quoted value, a glob, a date window or `newest`, or one that matches only
+  values and no field name, keeps the selection reply above.
+- **One large object** (over 2,400 characters) is shown as labelled lines of its leaves by
+  path, lists capped with counts, within 3,000 characters: the object's own fields before
+  nested parts, names and titles at any depth with them. When one object holds most of the
+  document beside short scalars (Crossref's `message`), those scalars share a line and the
+  labels are paths under it. With a question the fields it names come first. If the lines
+  would show less than half of the leaves, the old shape view stays: such a document is too
+  irregular for either view. A small object (up to 2,400 characters) is still shown whole.
+- **An empty list is said in words**: "The source answered with an empty list ($.results):
+  no record matched this request.", with the total the source states. The read stays ok,
+  and the reply asks to check the request's filters before concluding nothing exists.
+- **Paging.** `offset` counts records in this view: `offset=20` shows records from position
+  20, and the reply names the next one (`Next records: offset=25`). Past the end it says how
+  many records there are. For a JSON document without records, and for XML, `offset` still
+  pages raw characters.
+- **Saving.** `save_to` (CLI `-o`) with a path ending in `.json`, for a source that answered
+  JSON, writes exactly the body received, without the front matter: before, `json.load`
+  failed on line 1 of every such file. The reply names the file and its size in bytes. Other
+  paths keep the front matter and Markdown.
+- **Word count.** A JSON body's words are counted with its punctuation read as spaces:
+  minified JSON has spaces only inside strings, and the 1,075-character Crossref list
+  counted 20 words (now 101).
+
+A site adapter's own view (OpenAlex without `select`, official records, Nasdaq, SEC) is not
+JSON content and reads as before.
 
 The text reply bounds the document title, search result descriptions, and other
 header lines separately from the content budget. A shortened field ends in
