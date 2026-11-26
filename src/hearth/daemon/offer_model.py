@@ -14,8 +14,9 @@ from hearth.cars.analysis.market_model import (
 from hearth.cars.analysis.variant_level import with_level
 from hearth.cars.contracts import CarQuery, Provider, _exact_json
 from hearth.cars.cost import Assumptions, bind_cost_reader, ownership_cost, render_cost
-from hearth.cars.cost.market import market_curve
+from hearth.cars.cost.market import Market, market_curve
 from hearth.cars.cost.models import Vehicle
+from hearth.cars.cost.reader import READS_S, REPLY_S, ReadSet, finished
 from hearth.cars.cost.variant_depreciation import VariantFit
 from hearth.cars.reader import PublicReader
 from hearth.cars.service import CarArgumentError
@@ -121,13 +122,19 @@ async def _depreciation(
     if year is None or miles is None or not q.make or not q.model:
         raise CarArgumentError("Depreciation needs make, model, one model year and exact mileage.")
     year_now = datetime.now(ZoneInfo("America/Los_Angeles")).year
-    market = await market_curve(
-        q,
-        Vehicle(year=year, make=q.make, model=q.model),
+    start = asyncio.get_running_loop().time()
+    # The same call deadline as ownership cost: reads stop at READS_S, the reply by REPLY_S.
+    read = ReadSet(
         PublicReads().wrap(bind_cost_reader(engine, q, families=families)),
-        families=families,
-        year=year_now,
+        deadline=start + READS_S,
     )
+    vehicle = Vehicle(year=year, make=q.make, model=q.model)
+    task = asyncio.create_task(market_curve(q, vehicle, read, families=families, year=year_now))
+    await asyncio.wait((task,), timeout=REPLY_S)
+    late: list[str] = []
+    market = finished(task, Market(), late, "Listings")
+    if late:
+        return Reply(text=" ".join(late), failed=True)
     if not market.fit:
         return Reply(
             text=f"No fitted asking-price model for {year} {q.make} {q.model}. "

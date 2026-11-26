@@ -12,6 +12,21 @@ from hearth.models import Document
 from hearth.ports import ScrapeEngine
 
 log = logging.getLogger(__name__)
+# Reads stop here, and the reply is built from what finished by REPLY_S: both stay inside
+# the client's 130 s deadline (daemon/batch_protocol.BATCH_REPLY_TIMEOUT_S).
+READS_S = 100
+REPLY_S = 115
+
+
+def finished[T](task: asyncio.Task[T], fallback: T, notes: list[str], name: str) -> T:
+    """A finished part's result; an unfinished one is stopped and named in the notes."""
+    if task.done():
+        return task.result()
+    task.cancel()
+    # Let a stopped read unwind in the background; the reply does not wait for its teardown.
+    task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+    notes.append(f"{name} did not finish before the call deadline.")
+    return fallback
 
 
 def bind_cost_reader(
