@@ -20,6 +20,7 @@ def test_nursing_short_forms_fold_both_ways() -> None:
     assert not title_matches("new grad RN", "Registered Nurse - Med/Surg")
     # "Resident" means a new graduate only beside a nurse.
     assert words("Resident Engineer") == ("resident", "engineer")
+    assert "newgrad" not in words("RN to care for our residents; must be a local resident")
 
 
 def test_engineer_and_manager_short_forms() -> None:
@@ -50,7 +51,9 @@ def test_a_close_match_holds_all_title_words_but_one_and_the_other_in_its_text()
     close = posting(
         "indeed", "Registered Nurse - Med Surg", "Ascension", "Austin, TX", text="New grads welcome"
     )
-    other = posting("indeed", "Registered Nurse - ICU", "Ascension", "Austin, TX", text="5 years")
+    other = posting(
+        "indeed", "Registered Nurse - ICU", "Ascension", "Austin, TX", text="No new grads"
+    )
     jobs = check(q, [(exact,), (close,), (other,)], TODAY)
     assert [(j.status, j.close) for j in jobs] == [
         ("match", False),

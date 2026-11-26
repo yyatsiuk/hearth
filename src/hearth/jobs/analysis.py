@@ -9,7 +9,14 @@ from statistics import median, quantiles
 from hearth.jobs.contracts import Job, JobQuery, Pay, Posting, Status, Summary
 from hearth.jobs.pay import meets, midpoint, starts_below, top
 from hearth.jobs.places import cities, fit
-from hearth.jobs.text import missing_word, same_employer, shows, title_key, title_matches, words
+from hearth.jobs.text import (
+    holds_word,
+    missing_word,
+    same_employer,
+    shows,
+    title_key,
+    title_matches,
+)
 
 _PLACE_REASONS = {"remote": "remote, not in the place", "out": "elsewhere"}
 _PLACE_REASONS["unknown"] = "place not stated"
@@ -54,7 +61,7 @@ def _close(q: JobQuery, postings: Sequence[Posting]) -> bool:
     """A title holds every query word but one, and some listing's words hold that one."""
     for p in postings:
         if (word := missing_word(q.query, p.title)) and any(
-            word in words(text) for text in _texts(postings) if text
+            holds_word(word, text) for text in _texts(postings) if text
         ):
             return True
     return False

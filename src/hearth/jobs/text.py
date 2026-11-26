@@ -31,9 +31,13 @@ _FOLDS = (
     # Named in the round-2 brief; no "SWE" title was in the 2026-11-26 sample.
     (re.compile(r"\bswes?\b"), "software engineer"),
 )
-# "Resident" is a new graduate only beside a nurse ("New Grad RN Resident", K2); a "Resident
-# Engineer" stays one.
-_NURSING_RESIDENT = frozenset(("resident", "residents", "residency"))
+# A nursing "residency" is the new-graduate program ("HCA Healthcare Residency Program", K2).
+# "Resident" alone is not folded: beside "RN" it was a nursing home's residents and a contract's
+# "local resident" (2026-11-26); "RN Resident" and "Nurse Resident" fold above.
+_NURSING_RESIDENT = frozenset(("residency",))
+# Words that turn a close match's missing word around: "no new grads", "new grads not considered".
+_NEGATIONS = frozenset(("no", "not", "non", "nor", "without", "ineligible"))
+_NEGATION_SPAN = 3
 # PM is a product, project or program manager; only the other words can say which.
 _MANAGED = frozenset(("product", "project", "program"))
 _ABBREVIATIONS = {
@@ -81,6 +85,16 @@ def missing_word(query: str, title: str) -> str | None:
     wanted = query_words(query)
     absent = [w for w in wanted if w not in have]
     return absent[0] if len(wanted) >= 2 and len(absent) == 1 else None
+
+
+def holds_word(word: str, text: str) -> bool:
+    """Whether the text holds the folded word with no negation within three words of it."""
+    found = words(text)
+    for i, w in enumerate(found):
+        near = found[max(0, i - _NEGATION_SPAN) : i + _NEGATION_SPAN + 1]
+        if w == word and not _NEGATIONS.intersection(near):
+            return True
+    return False
 
 
 def _contains(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
