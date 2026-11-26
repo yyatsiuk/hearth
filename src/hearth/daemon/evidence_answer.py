@@ -77,6 +77,8 @@ async def run(
         spares=settings.evidence_spares,
         # A search restricted to one site reads `pages` (evidence_client.enough).
         enough=None if body.options.site else settings.evidence_enough,
+        # A site restriction has its own allowance for pages queued behind each other.
+        extend_s=settings.evidence_extend.extra_s if body.extend and not body.options.site else 0,
     )
     work = asyncio.ensure_future(_answer(search, reads, body, settings))
     gone = asyncio.ensure_future(_disconnected(request))

@@ -1,7 +1,8 @@
 import httpx
+import pytest
 
 from hearth.config import SearchSettings
-from hearth.models import SearchOptions
+from hearth.models import Document, ScrapeOptions, SearchOptions
 from hearth.search import SearxngClient
 from hearth.search.parsing import routed_options
 from tests.support.fake_engine import FakeEngine, page
@@ -116,3 +117,30 @@ def test_cjk_queries_use_the_default_engines_unless_a_cjk_set_is_configured() ->
     assert routed_options("分布式锁", default, "").engines is None
     assert routed_options("分布式锁", default, "quark,360search").engines == "quark,360search"
     assert routed_options("redis lock", default, "quark,360search").engines is None
+
+
+@pytest.mark.parametrize("fallback", [None, False, True])
+async def test_scrape_top_reads_pass_the_paid_fallback_choice(fallback: bool | None) -> None:
+    asked: list[ScrapeOptions | None] = []
+
+    class Recording(FakeEngine):
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            asked.append(options)
+            return await super().scrape(url, options)
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        engine = request.url.params["engines"]
+        return httpx.Response(
+            200,
+            json={"results": [{"title": "a", "url": "https://example.com/a", "engines": [engine]}]},
+        )
+
+    engine = Recording({"https://example.com/a": page("https://example.com/a")})
+    client = SearxngClient(
+        SearchSettings(), engine=engine, transport=httpx.MockTransport(transport)
+    )
+    try:
+        await client.search("q", SearchOptions(engines="a", scrape_top=1, fallback=fallback))
+    finally:
+        await client.close()
+    assert len(asked) == 1 and asked[0] is not None and asked[0].fallback is fallback

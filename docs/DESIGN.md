@@ -2940,9 +2940,9 @@ that site. A host with a port and no scheme is also left alone.
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
-| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query. With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=6` (1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
-| `batch_search` | `queries` (1–10), shared search options (`deep` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
+| `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
 | `crawl_status` | `job_id` | Progress or the final index, with the same scope line |
@@ -4086,7 +4086,10 @@ by its session and runs in a separate process so it survives the runner being ki
 - Zero results is reported with the list of unresponsive engines and is never cached.
   Non-empty results are cached for 15 minutes on the full parameter set.
 - `scrape_top=N` scrapes the first N results through the engine, each within its own
-  character budget.
+  character budget. `fallback` is passed to those reads as `scrape` takes it: unset follows
+  `[fallback.firecrawl] enabled`, `false` refuses a paid read (2026-11-26: a test agent's
+  `search --scrape` made a paid Firecrawl read with no way to refuse it). An unset
+  `fallback` is left out of the search cache key, so keys made before it existed still hit.
 - One daemon-owned client limits searches (and inventory reads) to two in flight; a
   search holds its slot while its per-engine requests run together, so SearXNG sees at
   most two requests per engine at once. All callers share a bucket holding two search
@@ -5090,6 +5093,90 @@ Paired live whole-time differences had a median of −0.400 s and a mean of +0.0
 The measured live p90 rose by 0.970 s. All 438 daemon checks found zero tracked
 tasks still ending one second after the reply. The experiment did not establish a tail
 improvement. The first result keeps its existing wait to the deadline.
+
+**Rank order at a host** (`host_order.py`; 2026-11-26). Results of one call can share a
+host, and each request of a page waits at two per-host queues: the gate's admission
+(`policy.py`) and, for a render, the host's turn to open a Chrome page
+(`engine/browser_queue.py`; one page of a host waits inside Chrome for admission at a time).
+Both served the call's plain requests first and everything else first come, first served,
+so a page begun early that the final order put lower, a spare, or a lower-ranked page's plain
+request took the host's start or its turn while a better-ranked page waited. On the 90
+real-task questions (`evals/real-tasks`, 2026-11-26, main at 72a49a5, the `evidence` call
+alone, an own daemon logging each admission), 25 of the first three results in 16 calls
+were cut by the deadline after time in hearth's own queues; in 9 of those calls a
+lower-ranked page of the same host, or a page begun early that the order left out, was
+admitted in the same call while the better one waited (`[1] www.lufthansa.com` behind
+`[3]`'s render at the turn, `[1] www.producthunt.com` behind `[5]` and `[10]`).
+
+Now a call's requests to one host go in key order. A page's requests go by rank (primary
+listings first, as they are read); its render goes after the call's other requests of the
+host while a plain reading may still stand in for it, as every render did before, and by
+rank once it is the page's only reading (its plain request was refused, or none is asked).
+A key can change while a request waits, and the queues look again when it does. At the
+turn, a better-ranked page of the call sets up beside a lower-ranked one that holds it; the
+gate then admits it first. Chrome's request events run in the context of the read that
+launched Chrome, so the browser path carries the page's place to them as it carries the job
+(`egress/browser.py`). Between calls, and for requests outside an evidence call, the order is
+unchanged: an urgent plain request first, then first come, first served. A request defers
+only to a request of its own call that is free to start, so two calls never wait for each
+other. A page begun before the order is known has no rank and is admitted as it comes.
+
+The rest of the wait is pacing, which this does not change. In 8 of the 16 calls the host
+was on the adaptive scheduler's slowed setting (Crawl scheduling, section 4): evidence reads
+are batch reads, and a 403 to a page's own plain request or a blocked render is a blocked
+result, which halves the host's concurrency to one and doubles its interval, up to 8 s, for
+ten quiet minutes. On a fresh daemon, two car questions in a row: in the second, a 403 to
+result 1's plain request took www.edmunds.com from 2 to 4 s between starts (the first
+question had already slowed it), and result 1's render waited 3.7 s of that and timed out.
+Whether a refused plain request of an evidence read should
+count toward that backoff is a question for the scheduler and is left open here.
+
+**Waiting for the first results** (`[evidence_extend] extra_s`, `read_window.py`;
+2026-11-26). At the deadline, a call holding fewer readings than `pages` asks for, with one
+of its three best-ranked results still being read or waiting for a host or a reader, waits
+for those results only, up to `extra_s` (6 s) more, and returns as soon as they end. Every
+other read still running ends at the deadline and says `timeout` in the receipt, as before;
+a lower-ranked straggler extends nothing, and no spare starts during the wait. The reads of
+the first three results are given the extra engine time when they start, and the call ends
+them at the deadline unless it grants it. Only a caller that leaves `wait_s` unset gets this
+(MCP `wait_s=None`, CLI without `--wait-s`, which mean 6 s; `EvidenceRequest.extend`); a set
+`wait_s` is a hard limit, and a client that does not send `extend` reads as before. A search
+restricted to one site keeps its own allowance (Reading while the search runs).
+
+*Measured* on the 90 questions, the `evidence` call alone, two seconds apart, one cold
+daemon per arm, live searches (so the arms' result lists differ): main took 384.3 s in all
+(median 3.33 s, p90 7.45 s) and read 342 pages, 200 of the 270 first-three results and 72
+first results; the branch with the wait (before the two fixes to the render's place above)
+took 374.6 s (2.97 s, 9.68 s) and read 352 pages, 203 and 78. The wait fired in 10 of 90
+calls and spent 44.8 s in them; it brought in 8 readings of first-three results, at 2.95 to
+5.28 s past the deadline, and in 4 calls nothing it waited for came (two of them the
+slowed www.producthunt.com). Replayed on those arrival times with the 13 re-checked calls
+below, a 3 s bound keeps 4 of the 10 readings seen, 4 s 7, 5 s 9 and 6 s all 10, with no
+knee; the bound stays 6 s. The 90th percentile rose by 2.2 s: the cost falls on the calls
+that already reached the deadline.
+
+Thirteen of the questions whose first results shared a host, asked again after the render's
+place was fixed: 33 of their 39 first-three results and 13 of 13 first results read in
+79.4 s, against 22 and 5 in 86.9 s on main and 27 and 9 in 120.8 s in the branch's first
+run. In one call a first-three result on www.bls.gov was never admitted while two
+lower-ranked pages of its host were; the log does not show whether its request was waiting
+at the gate. Keying a page's non-render requests by rank (above) came after this run and
+was not measured live.
+
+**Pages the caller names** (`read_window.named_until`, `EvidenceReadRequest.named`;
+2026-11-26). The caller of `evidence(urls=…)` asks for every page it names, and hearth's
+own spacing between them came out of the same 6 s: three arXiv papers named in one call
+returned `2 pages read · unread: [3] arxiv.org hearth did not ask yet while waiting for
+host admission (including pacing)` in 7.1 s, because the arXiv API is asked at most every
+3 s and each paper's read begins with it. Now the time a named page waits in hearth's own
+queues (host admission, a host's spacing, an API's pacing, a reader; the union of the
+reader and host waits in `ReadTiming.queue`) does not count against its window. The bound
+comes from the spacing: a named page may wait at most 8 s, the longest interval hearth's own
+adaptive pacing puts between two starts at one host, for each named page of its host: the
+interval left by earlier work, then one behind each page before it. The client waits that
+long too. A page that the site itself fails, refuses or keeps busy past its window is
+reported as before. Only an unset `wait_s` gets this. The same call afterwards: `3 results
+· 3 pages read` in 8.1 s.
 
 ### Installation
 

@@ -146,6 +146,7 @@ async def run(  # noqa: PLR0913 - services and per-call read policy
         spares=spares,
         enough=enough,
         after_public=_NamedPages(connected) if connected is not None else None,
+        named=body.named,
     )
     reading = asyncio.ensure_future(reads.read())
     gone = asyncio.ensure_future(_disconnected(request))

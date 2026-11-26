@@ -13,7 +13,9 @@ NOT_STARTED = "not_started"
 
 
 class Span:
-    def __init__(self) -> None:
+    def __init__(self, parent: "Span | None" = None) -> None:
+        # A parent span runs whenever this one does: the union of several waits.
+        self._parent = parent
         self._active = 0
         self._started_at: float | None = None
         self._elapsed = 0.0
@@ -38,12 +40,16 @@ class Span:
         if not self._active:
             self._started_at = time.monotonic()
         self._active += 1
+        if self._parent is not None:
+            self._parent.start()
 
     def stop(self) -> None:
         self._active -= 1
         if not self._active:
             assert self._started_at is not None
             self._elapsed += time.monotonic() - self._started_at
+        if self._parent is not None:
+            self._parent.stop()
 
     @contextmanager
     def measure(self) -> Iterator[None]:
@@ -61,8 +67,10 @@ class ReadTiming:
     def __init__(self, *, call_deadline: float | None = None) -> None:
         self.call_deadline = call_deadline
         self.started_at = time.monotonic()
-        self.reader = Span()
-        self.host = Span()
+        # Time in hearth's own queues: a reader, host admission, a host's or an API's pacing.
+        self.queue = Span()
+        self.reader = Span(self.queue)
+        self.host = Span(self.queue)
         self.site = Span()
         self.admitted = False
         self.queue_host: str | None = None
