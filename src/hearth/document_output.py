@@ -275,24 +275,15 @@ def render_document(
         and doc.content_type == "text"
         and (doc.markdown.lstrip().startswith("<?xml") or "\n<XML>" in doc.markdown)
     )
-    if section is None and offset is None and (doc.content_type in {"json", "xml"} or embedded_xml):
-        from hearth.data_output import render_data  # noqa: PLC0415 - typed reads only
+    typed = doc.content_type in {"json", "xml"} or embedded_xml
+    # A JSON record list pages by record; other typed documents page raw characters.
+    if section is None and typed and (offset is None or doc.content_type == "json"):
+        from hearth.data_reply import render_data  # noqa: PLC0415 - typed reads only
 
-        structured = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at)
-        if structured:
-            label, body = structured
+        data = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at, offset)
+        if data:
             opening, closing = _delimiters("page content")
-            return "\n".join(
-                (
-                    *lines,
-                    label,
-                    "",
-                    opening,
-                    body,
-                    closing,
-                    "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page.",
-                )
-            )
+            return "\n".join((*lines, data.label, "", opening, data.body, closing, data.footer))
     if query is not None and doc.meta.get("focused_read") != "true":
         return "\n".join(
             [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]

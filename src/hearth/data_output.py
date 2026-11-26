@@ -5,9 +5,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
-from itertools import islice
 
 from hearth.data_dates import QUOTED, DateRequest, date_field, key_words, name_field, request
+from hearth.data_shape import MAX_FIELD_CHARS, MAX_ROWS, PREVIEW_CHARS, at_path, preview
 from hearth.data_tree import (
     Array,
     Data,
@@ -22,7 +22,7 @@ from hearth.data_tree import (
     project,
     resolve_path,
 )
-from hearth.json_preview import few_records, sample_rows
+from hearth.json_terms import singular
 from hearth.search.features import tokens
 from hearth.text_cut import sentence_cut
 
@@ -54,23 +54,12 @@ _HELPERS = {
     "which",
 }
 _IDENTITY = {"id", "name", "title", "label", "key"}
-_MAX_ROWS = 20
-_MAX_FIELD_CHARS = 900
 # A shorter cut of a text field says too little to be worth its name and quotes.
 _MIN_TEXT_CHARS = 40
-_PREVIEW_CHARS = 2400
-# Short JSON responses often contain only a handful of complete records.
-_SMALL_JSON_CHARS = 8 * 1024
-
-
-def _singular(word: str) -> str:
-    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is", "ics")):
-        return word[:-1]
-    return word
 
 
 def _words(value: str) -> frozenset[str]:
-    return frozenset(_singular(w) for w in key_words(value))
+    return frozenset(singular(w) for w in key_words(value))
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +83,7 @@ class Question:
         for pattern in patterns:
             plain = plain.replace(pattern, " ")
         parts = " ".join(key_words(plain))
-        words = frozenset(_singular(w) for w in tokens(parts))
+        words = frozenset(singular(w) for w in tokens(parts))
         unquoted = QUOTED.sub(" ", plain)
         # Leave ordinary decimal quantities eligible for lexical matching.
         identifiers = frozenset(
@@ -326,7 +315,7 @@ def _record(row: Row, limit: int, date_path: tuple[str, ...] | None, broad: bool
     chosen = _chosen_fields(row, date_path, broad=broad)
     name = address(row.path)
     # Long text ends at a sentence with a visible mark; numbers, flags and objects are whole.
-    shown = {field: _within(field, _MAX_FIELD_CHARS) for field in chosen}
+    shown = {field: _within(field, MAX_FIELD_CHARS) for field in chosen}
     whole = {field: value for field, value in shown.items() if value is not None}
     if chosen and len(whole) == len(chosen) and len(line := _line(name, chosen, whole)) <= limit:
         return line
@@ -396,7 +385,7 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
         return ""
     picked: list[tuple[int, str]] = []
     matched = f" {len(group.rows):,} matched."
-    shown = min(len(group.rows), _MAX_ROWS)
+    shown = min(len(group.rows), MAX_ROWS)
     reserve = len(matched) if shown < len(group.rows) else 0
     room -= reserve
     crowded = False
@@ -415,7 +404,7 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
         if value:
             picked.append((int(row.path[-1]), value))
             room -= len(value) + 1
-        if len(picked) == _MAX_ROWS or room <= 0:
+        if len(picked) == MAX_ROWS or room <= 0:
             break
     room += reserve
     if len(picked) < len(group.rows):
@@ -473,103 +462,11 @@ def _row_text(
     return "\n".join(lines)
 
 
-def _shape(value: Data, path: Path, limit: int, *, show_values: bool) -> Iterator[str]:
-    name = address(path)
-    if isinstance(value, list):
-        preview = compact(value[0]) if value else ""
-        partial = False
-        sample_limit = min(limit // 2, _MAX_FIELD_CHARS) - len(name) - len("[0] ") - 18
-        if value and len(preview) > sample_limit and isinstance(value[0], dict):
-            sample: list[Field] = []
-            candidates, _ = fields(value[0], (*path, 0))
-            # Keep a readable first record even when it owns a long list or description.
-            for field in candidates[:12]:
-                if len(compact(project([*sample, field]))) <= sample_limit:
-                    sample.append(field)
-            if sample:
-                preview = compact(project(sample))
-                partial = True
-        line = f"{name}[0] {preview}"
-        shown = bool(preview and len(line) <= min(limit // 2, _MAX_FIELD_CHARS))
-        yield f"{name}: {int(shown)} of {len(value):,} items" + (" (sample)" if shown else "")
-        if shown:
-            yield line + (" (sample fields)" if partial else "")
-        if (not shown or partial) and value and isinstance(value[0], dict):
-            yield from _shape(value[0], (*path, 0), limit, show_values=show_values)
-    elif isinstance(value, dict):
-        keys = ", ".join(compact(key) for key in list(value)[:20])
-        omitted = len(value) - 20
-        if omitted > 0:
-            keys += f" (+{omitted:,} more)"
-        if keys:
-            yield f"{name}: keys {keys}"
-        if len(path) < 3:
-            for key, child in value.items():
-                if show_values or isinstance(child, (dict, list)):
-                    yield from _shape(child, (*path, key), limit, show_values=show_values)
-    elif len(line := f"{name} {compact(value)}") <= limit:
-        yield line
-
-
-def _preview(value: Data, limit: int, *, show_values: bool = False) -> str:
-    limit = min(limit, _PREVIEW_CHARS)
-    lines = []
-    for line in _shape(value, (), limit, show_values=show_values):
-        if len(line) <= limit:
-            lines.append(line)
-            limit -= len(line) + 1
-        if limit <= 0:
-            break
-    return "\n".join(lines)
-
-
-def _at_path(value: Data, path: Path, limit: int) -> tuple[str, str]:
-    found = resolve_path(value, path)
-    if found is None:
-        return "Path not found. Data shape:", _preview(value, limit)
-    (cell,) = found
-    name = address(path)
-    line = f"{name} {compact(cell)}"
-    if len(line) <= limit:
-        return "Value at requested path.", line
-    limit = min(limit, _PREVIEW_CHARS)
-    # Keep source addresses on bounded values from an oversized object or list.
-    # A key outline alone cannot establish any of the values beneath it.
-    lines = []
-    room = limit
-    for field_path, item in islice(_sample_values(cell, path), 100):
-        prefix = address(field_path) + " "
-        literal = compact(item)
-        if len(prefix) + len(literal) > room and isinstance(item, str):
-            size = min(len(item), max(0, room - len(prefix) - 3))
-            while size and len(literal := compact(item[:size]) + "…") + len(prefix) > room:
-                size //= 2
-            if not size:
-                continue
-        if len(prefix) + len(literal) <= room:
-            lines.append(prefix + literal)
-            room -= len(lines[-1]) + 1
-        if len(lines) == _MAX_ROWS or room < 5:
-            break
-    return "Requested value (partial).", "\n".join(lines)
-
-
-def _sample_values(value: Data, path: Path) -> Iterator[tuple[Path, Data]]:
-    if isinstance(value, dict) and value:
-        for key, child in value.items():
-            yield from _sample_values(child, (*path, key))
-    elif isinstance(value, list) and value:
-        for i, child in enumerate(value):
-            yield from _sample_values(child, (*path, i))
-    else:
-        yield path, value
-
-
-def _matching(value: Data, query: str, limit: int, fetched_at: datetime) -> tuple[str, str]:
+def matching_reply(value: Data, query: str, limit: int, fetched_at: datetime) -> tuple[str, str]:
     if isinstance(value, dict) and query.strip() in value:
-        return _at_path(value, (query.strip(),), min(limit, _PREVIEW_CHARS))
+        return at_path(value, (query.strip(),), min(limit, PREVIEW_CHARS))
     if path := exact_path(query):
-        return _at_path(value, path, limit)
+        return at_path(value, path, limit)
     q = Question.parse(query, fetched_at, value)
     leaves, arrays = fields(value, ())
     row = _row((), leaves, arrays, q)
@@ -580,35 +477,7 @@ def _matching(value: Data, query: str, limit: int, fetched_at: datetime) -> tupl
         and (focused := _row_text(row, q, limit, None, broad=False))
     ):
         return "Matching fields and records.", focused
-    return "No matching fields or records. Data shape:", _preview(value, limit)
-
-
-def render_data(
-    text: str,
-    kind: str,
-    query: str | None,
-    limit: int,
-    fetched_at: datetime,
-) -> tuple[str, str] | None:
-    if query is None and len(text) <= min(limit, _PREVIEW_CHARS):
-        return None
-    if (parsed := parse(text, kind)) is None:
-        return None
-    (value,) = parsed
-    try:
-        if query:
-            return _matching(value, query, limit, fetched_at)
-        small = kind == "json" and len(text) <= _SMALL_JSON_CHARS and few_records(value, _MAX_ROWS)
-        if small and len(text) <= limit:
-            return None
-        sample = sample_rows(value, min(limit, _PREVIEW_CHARS)) if small else ""
-        return (
-            ("Data sample:", sample)
-            if sample
-            else ("Data shape:", _preview(value, limit, show_values=small))
-        )
-    except (ValueError, RecursionError):
-        return None
+    return "No matching fields or records. Data shape:", preview(value, limit)
 
 
 def named_fields(source: bytes, query: str, limit: int, fetched_at: datetime) -> str | None:
@@ -621,7 +490,7 @@ def named_fields(source: bytes, query: str, limit: int, fetched_at: datetime) ->
         return None
     label = "Matching fields and records."
     try:
-        found, body = _matching(parsed[0], query, limit - len(label) - 1, fetched_at)
+        found, body = matching_reply(parsed[0], query, limit - len(label) - 1, fetched_at)
     except (ValueError, RecursionError):
         return None
     if found != label:
@@ -663,12 +532,12 @@ def named_value(source: bytes, query: str, limit: int) -> str | None:
     path = (query,) if isinstance(tree, dict) and query in tree else exact_path(query)
     if not path or resolve_path(tree, path) is None:
         return None
-    budget = min(limit, _PREVIEW_CHARS)
+    budget = min(limit, PREVIEW_CHARS)
     try:
-        label, body = _at_path(tree, path, budget)
+        label, body = at_path(tree, path, budget)
         if label == "Value at requested path.":
             return body
-        _, body = _at_path(tree, path, max(0, budget - len(label) - 1))
+        _, body = at_path(tree, path, max(0, budget - len(label) - 1))
         return (label + "\n" + body)[:budget]
     except (ValueError, RecursionError):
         return None
