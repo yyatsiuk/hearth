@@ -33,7 +33,6 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.engine.http_first.stand_in import SOURCE
@@ -192,18 +191,6 @@ class ReadSet:
 
     def _first_pages(self) -> list[_Page]:
         return self._read_order()[: self._slots]
-
-    def _start_order(self) -> list[_Page]:
-        """Reads start one host at a time round: a host's second result waits for its host's
-        admission and pacing, so it starts after every other host's first (2026-11-26: Best
-        Buy twice in one call timed out while waiting for host admission)."""
-        seen: dict[str, int] = {}
-        rank: dict[int, int] = {}
-        for page in self._read_order():
-            host = urlsplit(page.url).hostname or ""
-            rank[page.index] = seen.get(host, 0)
-            seen[host] = rank[page.index] + 1
-        return sorted(self._read_order(), key=lambda page: (not page.primary, rank[page.index]))
 
     def track(self, work: asyncio.Future[Any]) -> None:
         """Work of this call that was given up and is still ending (closing a page)."""
@@ -375,7 +362,7 @@ class ReadSet:
 
     def _start_next(self) -> bool:
         own = sum(page.task is not None and page.copy_of is None for page in self._pages)
-        page = next((p for p in self._start_order() if p.task is None), None)
+        page = next((p for p in self._read_order() if p.task is None), None)
         now = self.clock()
         left = self.deadline - now
         if page is None or left <= 0 or own >= self._slots + self._spares.extra:
