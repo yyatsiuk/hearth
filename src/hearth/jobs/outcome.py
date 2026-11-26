@@ -4,7 +4,7 @@ import logging
 from typing import Literal
 
 from hearth.cars.contracts import Coverage, ReadTarget
-from hearth.cars.source_reads import wall_status
+from hearth.cars.source_reads import REDIRECT_LEFT, wall_status
 from hearth.engine.snapshot import PageSnapshot
 from hearth.jobs.contracts import JobQuery
 from hearth.jobs.pages import Found, Page
@@ -13,7 +13,7 @@ from hearth.models import Document
 
 log = logging.getLogger(__name__)
 _Status = Literal["ok", "empty", "refused", "paywall", "not_found", "error"]
-_JSON = frozenset(("greenhouse", "ashby", "lever", "remoteok", "usajobs_api"))
+_JSON = frozenset(("greenhouse", "ashby", "lever", "smartrecruiters", "remoteok", "usajobs_api"))
 
 
 def _coverage(
@@ -44,8 +44,12 @@ def _failure(source: Source, target: ReadTarget, doc: Document) -> Coverage:
         what = "No board for this employer here" if source.group == "board" else "Not found"
         return _coverage(target, "not_found", f"{what}{code}.", doc)
     if "size cap" in (doc.error or ""):
-        # Greenhouse with descriptions, a large Lever page and a large Ashby board did this.
-        return _coverage(target, "error", "The feed is larger than the reader takes (5 MB).", doc)
+        # A board feed may be 24 MB (jobs/reader.py); a page 5 MB.
+        cap = "24 MB" if source.group == "board" else "5 MB"
+        return _coverage(target, "error", f"The feed is larger than the reader takes ({cap}).", doc)
+    if doc.error == REDIRECT_LEFT:
+        # Indeed's further pages redirect to its sign-in page (sites/indeed.py).
+        return _coverage(target, "error", "The site sent this read to another address.", doc)
     detail = doc.block.kind if doc.block else doc.status
     return _coverage(target, "error", f"Read failed: {detail}{code}.", doc)
 
@@ -64,6 +68,15 @@ def outcome(
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         log.warning("Job source %s did not parse (%s)", source.key, type(exc).__name__)
         return None, _coverage(target, "error", "The page's postings did not parse.", doc)
+    return _read(source, target, doc, found)
+
+
+def _read(
+    source: Source, target: ReadTarget, doc: Document, found: Found
+) -> tuple[Found | None, Coverage]:
+    if not found.rows and source.group == "board" and not found.total:
+        # An empty board feed is no board: SmartRecruiters answers 200 for any name.
+        return None, _coverage(target, "not_found", "No board for this employer here.", doc)
     if not found.rows:
         return found, _coverage(target, "empty", "No postings on the page.", doc, found.total)
     reason = f"{len(found.rows)} postings read."
