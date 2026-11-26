@@ -62,6 +62,12 @@ COLOURS = frozenset(
     "sandstone starlight midnight beige orange brown graphite titanium iron teal champagne "
     "cream lavender sage".split()
 )
+# A number with a unit is a measure, never a model number or a series: "8000Pa" suction,
+# "120Hz", "4K", "5200mAh", "6 quart" (a Roborock Q7 was labelled "8000PA", 2026-11-26).
+MEASURE = re.compile(
+    r"^\d+(?:[.,]\d+)*(?:pa|kpa|w|kw|v|hz|mah|wh|gb|tb|mb|l|ml|oz|lbs?|ft|cm|mm|ms|db|k|p|g|"
+    r"nits|inch|quart|qt)$"
+)
 # The carriers' names as title words: a carrier before the model is not another product.
 CARRIER_WORDS = frozenset(
     "verizon at t mobile tmobile sprint cricket boost straight talk tracfone total wireless "  # noqa: SIM905

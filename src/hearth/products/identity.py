@@ -11,12 +11,19 @@ from collections.abc import Callable
 
 from hearth.products.contracts import Listing, Verdict
 from hearth.products.head import another_product, brandless, core_words
-from hearth.products.lexicon import ADD_ONS, BUNDLE, CONNECTORS, OWN_CASE, PARTS, TIERS
+from hearth.products.lexicon import (
+    ADD_ONS,
+    BUNDLE,
+    CONNECTORS,
+    MEASURE,
+    OWN_CASE,
+    PARTS,
+    TIERS,
+)
 from hearth.products.query import ProductQuery
 from hearth.products.text import compact, normalize, phrase_span, word_gaps, word_span, words
 
 _UNITS = frozenset(("inch", "quart"))
-_MEASURE = re.compile(r"^\d+(?:gb|tb|hz|mm|ms|w|k|p|mah|nits|inch|quart)$")
 Span = tuple[int, int]
 
 
@@ -35,13 +42,13 @@ def part_number(word: str) -> bool:
     """A maker's model number: letters and digits, long enough not to be a series name."""
     text = compact(word)
     letters, digits = sum(c.isalpha() for c in text), sum(c.isdigit() for c in text)
-    return len(text) >= 6 and letters >= 2 and digits >= 2 and not _MEASURE.match(text)
+    return len(text) >= 6 and letters >= 2 and digits >= 2 and not MEASURE.match(text)
 
 
 def _series(word: str) -> bool:
     """A short model name with a digit ("C5", "S90F", "M3") that a title can confirm."""
     text = compact(word)
-    return bool(re.search(r"[a-z]", text) and re.search(r"\d", text)) and not _MEASURE.match(text)
+    return bool(re.search(r"[a-z]", text) and re.search(r"\d", text)) and not MEASURE.match(text)
 
 
 def _spans(required: tuple[str, ...], title: tuple[str, ...]) -> list[Span] | str:
@@ -149,6 +156,12 @@ def _with_bundle(title: tuple[str, ...], last: int) -> str | None:
                 continue  # Earbuds come with their charging case ("w/ MagSafe Case").
             return f"a bundle (with {word})"
     return None
+
+
+def with_add_on(title: str) -> str | None:
+    """A title that sells the product with an add-on ("with a 2 Year Amber Protection Plan",
+    "with HW-LS60D Photo Frame Speaker"), for a kind-of-product question."""
+    return _with_bundle(words(title), -1)
 
 
 def _identifiers(q: ProductQuery, listing: Listing) -> str | None:

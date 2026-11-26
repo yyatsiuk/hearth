@@ -42,6 +42,12 @@ ROWS = (
     _row("target", "Target", 'Roku 65" Select Series 4K QLED HDR Smart Roku TV', "349.99"),
     _row("walmart", "Walmart", "Full Motion TV Wall Mount for 65 inch OLED TVs", "39.99"),
     _row("bing", "Abt", "LG OLED Evo AI G6 4K 65-Inch Smart TV", "1999.99", via="Bing Shopping"),
+    _row(
+        "newegg",
+        "Newegg",
+        'Samsung QN65S85HAEXZA 65" 4K OLED Smart TV with a 2 Year Amber Protection Plan (2026)',
+        "1197.99",
+    ),
 )
 OLED = CategoryQuery(query="65 inch OLED TV", features=("65 inch", "OLED"))
 
@@ -59,7 +65,7 @@ def test_rows_group_into_distinct_products_across_stores() -> None:
     assert {"65 inch", "4K", "OLED"} <= set(lg.specs)
     assert report.products[2].confirmed is False
     left = dict(report.left_out)
-    assert left == {"without 'OLED'": 1, "accessories": 1}
+    assert left == {"without 'OLED'": 1, "accessories": 1, "bundles": 1}
 
 
 def test_price_bounds_apply_before_grouping() -> None:
@@ -101,3 +107,24 @@ def test_a_size_in_the_query_is_required_whether_or_not_features_are_given() -> 
         report = group(q, rows, (), ())
         assert [p.key for p in report.products] == ["samsung s90h 65"]
         assert dict(report.left_out) == {"without '65 inch'": 1}
+
+
+def test_a_label_is_the_brand_and_the_model_never_a_measure() -> None:
+    # Titles read live on 2026-11-26 for "robot vacuum with mop" with make Roborock.
+    titles = (
+        "Roborock Q7 series Robot Vacuum and Mop Combo, 8000Pa Suction, Dual Anti-Tangle System",
+        "Roborock Q7 L5 Robot Vacuum And Mop, 8,000Pa Suction, Dual Anti-Tangle System",
+        "Roborock QV 35S Robot Vacuum And Mop, 10,000Pa Suction Vacuum Cleaner, Self-Emptying",
+        "Roborock Qrevo Series 2 ProSE Robot Vacuum and Mop, 19,000Pa Suction, FlexiArm Edge",
+    )
+    rows = tuple(_row("walmart", "Walmart", t, str(100 + i)) for i, t in enumerate(titles))
+    report = group(
+        CategoryQuery(query="robot vacuum with mop", features=("Roborock",)), rows, (), ()
+    )
+    assert [p.label for p in report.products] == [
+        "Roborock Q7",
+        "Roborock Q7 L5",
+        "Roborock QV 35S",
+        "Roborock Qrevo Series 2 ProSE",
+    ]
+    assert all(p.model_number is None for p in report.products)
