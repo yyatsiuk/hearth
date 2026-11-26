@@ -24,11 +24,6 @@ _FROM = re.compile(r"^\s*(?:starting at|from|min(?:imum)?)\b", re.I)
 _UP_TO = re.compile(r"^\s*(?:up to|max(?:imum)?)\b", re.I)
 _CURRENCY = {"$": "USD", "£": "GBP", "€": "EUR"}
 _CODES = re.compile(r"\b(USD|GBP|EUR|CAD|AUD|INR|JPY)\b")
-# A salary range written in free text: two amounts, the first with a dollar sign.
-_TEXT_RANGE = re.compile(
-    r"\$\s*\d[\d,]*(?:\.\d+)?\s*[kK]?\s*(?:-|\u2013|\u2014|to)\s*\$?\s*\d[\d,]*(?:\.\d+)?\s*[kK]?"
-    r"[^\n.;]{0,40}"
-)
 
 
 def _value(number: str, thousands: str | None) -> Decimal | None:
@@ -80,15 +75,6 @@ def parse_pay(text: str) -> Pay | None:
     return Pay(text=text, low=first[0], high=first[0], period=period, currency=currency)
 
 
-def pay_in_text(text: str) -> Pay | None:
-    """The first dollar range a description states with its period, or None."""
-    for match in _TEXT_RANGE.finditer(text):
-        pay = parse_pay(" ".join(match[0].split()))
-        if pay is not None and pay.low is not None and pay.high is not None:
-            return pay
-    return None
-
-
 def amount(value: object) -> Decimal | None:
     """A positive number from a source's data, whole when it is whole ("150000.0")."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
@@ -138,5 +124,27 @@ def meets(pay: Pay | None, floor: Decimal) -> bool | None:
     return None if value is None else value >= floor
 
 
+def starts_below(pay: Pay | None, floor: Decimal) -> Decimal | None:
+    """The yearly low end when the range's top meets the floor and its low end does not."""
+    if pay is None or pay.open_top or pay.low is None or meets(pay, floor) is not True:
+        return None
+    low = _yearly(pay, pay.low)
+    return low if low is not None and low < floor else None
+
+
 def yearly_text(value: Decimal) -> str:
     return f"${value.quantize(Decimal(1)):,}"
+
+
+def _money(value: Decimal) -> str:
+    whole = value == value.to_integral_value()
+    return f"${value.quantize(Decimal(1)):,}" if whole else f"${value:,.2f}"
+
+
+def range_text(low: Decimal | None, high: Decimal | None, period: Period) -> str:
+    """A range from a source's numbers, written the way job sites write pay."""
+    words = {"year": "a year", "month": "a month", "hour": "an hour"}.get(period, f"a {period}")
+    if low is not None and high is not None and low != high:
+        return f"{_money(low)} - {_money(high)} {words}"
+    value = low if low is not None else high
+    return f"{_money(value)} {words}" if value is not None else words

@@ -4,7 +4,8 @@ from decimal import Decimal
 
 import pytest
 
-from hearth.jobs.pay import meets, midpoint, parse_pay, pay_in_text, top
+from hearth.jobs.pay import meets, midpoint, parse_pay, top
+from hearth.jobs.pay_words import stated_pay
 from hearth.jobs.text import employer_key, shows, title_key, title_matches
 
 
@@ -66,9 +67,9 @@ def test_the_floor_is_met_by_the_top_of_the_range_and_unknown_without_one() -> N
 
 def test_pay_in_free_text_takes_the_stated_range() -> None:
     text = "Benefits are great.\nThe annual base salary for this role is $212,000 - $280,000 USD."
-    pay = pay_in_text(text)
+    pay = stated_pay(text)
     assert pay is not None and (pay.low, pay.high) == (Decimal(212000), Decimal(280000))
-    assert pay_in_text("We raised $50M in 2024 and have 401(k).") is None
+    assert stated_pay("We raised $50M in 2024 and have 401(k).") is None
 
 
 def test_titles_match_every_query_word_with_common_spellings() -> None:

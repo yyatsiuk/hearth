@@ -1,4 +1,5 @@
-"""One job call: read each source's first page, further pages while room is left, then join.
+"""One job call: read each source's first page, further pages while room is left, join, then
+read the shown postings' own records for the pay their list did not state.
 
 Reads go through the car offers read pool (`daemon/offer_reads.PublicReads`): two at a time,
 two per host, spaced, and a refusal remembered for ten minutes across calls. An employer's
@@ -8,18 +9,20 @@ read, every page of it inside the caps.
 
 import asyncio
 import logging
-from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.engine.snapshot import PageSnapshot
-from hearth.jobs import analysis
-from hearth.jobs.contracts import Job, JobQuery, JobReport, SourceLine
+from hearth.jobs import analysis, posting_pay
+from hearth.jobs.contracts import Job, JobQuery, JobReport, Posting
 from hearth.jobs.join import join
+from hearth.jobs.lines import source_lines
+from hearth.jobs.near import closest
+from hearth.jobs.notes import notes
 from hearth.jobs.outcome import outcome
 from hearth.jobs.pages import Found
-from hearth.jobs.pay import yearly_text
+from hearth.jobs.series import matching_query
 from hearth.jobs.sources import BOARD_ORDER, ORDER, SOURCES
 from hearth.models import Document
 
@@ -38,6 +41,7 @@ class _Run:
         self.q, self.read, self.today = q, read, today
         self.found: dict[str, list[Found]] = {}
         self.coverage: list[Coverage] = []
+        self.waiting: dict[str, str] = {}
         self.reads = 0
         self.deadline = asyncio.get_running_loop().time() + _CALL_DEADLINE_S
 
@@ -84,17 +88,27 @@ class _Run:
         ]
         await asyncio.gather(self.board(), *(self.one(key, url) for key, url in others))
 
-    async def more(self, matched: int) -> None:
-        """Further pages of sources whose last page said there are more, boards first."""
-        waiting = [
-            (key, pages[-1].next_url)
+    def _waiting(self, matched: int) -> list[tuple[str, str]]:
+        """Sources whose last page names a next one worth reading, boards first."""
+        return [
+            (key, str(pages[-1].next_url))
             for key, pages in sorted(self.found.items(), key=lambda kv: ORDER[kv[0]])
             if pages[-1].next_url and (SOURCES[key].group == "board" or matched < self.q.limit)
         ]
-        room = min(_READ_CAP - self.reads, _MORE_PAGES)
-        if not waiting or room <= 0 or self.left() < _MORE_ROOM_S:
-            return
-        await asyncio.gather(*(self.one(key, str(url)) for key, url in waiting[:room]))
+
+    async def more(self, matched: int) -> None:
+        """Further pages of sources whose last page said there are more, boards first."""
+        waiting = self._waiting(matched)
+        room = min(_READ_CAP - self.reads, _MORE_PAGES) if self.left() >= _MORE_ROOM_S else 0
+        await asyncio.gather(*(self.one(key, url) for key, url in waiting[: max(room, 0)]))
+
+    def leftover(self, matched: int) -> None:
+        """Name the next pages still worth reading that the call's caps left unread."""
+        for key, _ in self._waiting(matched):
+            self.waiting[key] = "the call's read and time caps"
+
+    def postings(self) -> list[Posting]:
+        return [p for pages in self.found.values() for f in pages for p in f.rows]
 
 
 def _board_full(run: _Run) -> bool:
@@ -106,34 +120,45 @@ def _board_full(run: _Run) -> bool:
     return pages[-1].next_url is None and (total is None or read >= total)
 
 
-def _notes(q: JobQuery, run: _Run) -> tuple[str, ...]:
-    notes = []
-    if "greenhouse" in run.found:
-        notes.append(
-            "Greenhouse's board feed states no pay; pay on its postings comes from job sites "
-            "that list the same posting."
-        )
-    if q.min_pay is not None:
-        notes.append(
-            f"Pay floor {yearly_text(q.min_pay)} a year, met by the top of a stated range; "
-            "hourly pay counts 2,080 hours a year."
-        )
-    return tuple(notes)
+def _check(run: _Run, q: JobQuery) -> tuple[tuple[tuple[Posting, ...], ...], tuple[Job, ...]]:
+    groups = join(run.postings())
+    return groups, analysis.check(q, groups, run.today, board=_board_full(run))
+
+
+def _matched(jobs: tuple[Job, ...]) -> int:
+    return sum(1 for j in jobs if j.status == "match")
+
+
+async def _priced(
+    run: _Run, q: JobQuery, matching: tuple[Job, ...]
+) -> tuple[tuple[Job, ...], tuple[Coverage, ...], int]:
+    """The shown rows with the pay their own posting states, the reads, how many gave pay."""
+    wants = posting_pay.wanted(matching, q.limit)
+    if not wants:
+        return matching, (), 0
+
+    async def read(target: ReadTarget) -> Document:
+        doc, _ = await run.read(target)
+        return doc
+
+    pays, reads = await posting_pay.read_pay(wants, read, run.left)
+    if not pays:
+        return matching, reads, 0
+    priced = [posting_pay.with_pay(j, pays[j.key]) if j.key in pays else j for j in matching]
+    return analysis.ordered(q, priced), reads, len(pays)
 
 
 async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) -> JobReport:
-    today = today or datetime.now(UTC).date()
-    run = _Run(q, read, today)
+    run = _Run(q, read, today or datetime.now(UTC).date())
+    asked = matching_query(q)
     await run.first()
-    board = _board_full(run)
-    groups = join([p for pages in run.found.values() for f in pages for p in f.rows])
-    jobs = analysis.check(q, groups, today, board=board)
-    if any(f.next_url for pages in run.found.values() for f in pages[-1:]):
-        await run.more(sum(1 for j in jobs if j.status == "match"))
-        board = _board_full(run)
-        groups = join([p for pages in run.found.values() for f in pages for p in f.rows])
-        jobs = analysis.check(q, groups, today, board=board)
-    matching = analysis.ordered(q, [j for j in jobs if j.status == "match"])
+    groups, jobs = _check(run, asked)
+    if any(pages[-1].next_url for pages in run.found.values()):
+        await run.more(_matched(jobs))
+        groups, jobs = _check(run, asked)
+    run.leftover(_matched(jobs))
+    matching = analysis.ordered(asked, [j for j in jobs if j.status == "match"])
+    matching, reads, pay_read = await _priced(run, asked, matching)
     return JobReport(
         query=q,
         read=sum(len(g) for g in groups),
@@ -143,21 +168,11 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         jobs=matching,
         summary=analysis.summary(matching),
         left_out=analysis.left_out(jobs),
-        sources=_sources(run, matching),
+        sources=source_lines(run.found, run.coverage, matching, ORDER, run.waiting),
         coverage=tuple(sorted(run.coverage, key=lambda c: ORDER.get(c.source, 99))),
-        notes=_notes(q, run),
+        notes=notes(q, asked, run.found),
+        close=sum(1 for j in matching if j.close),
+        near=closest(asked.query, jobs) if not matching else (),
+        posting_reads=reads,
+        pay_read=pay_read,
     )
-
-
-def _sources(run: _Run, matching: tuple[Job, ...]) -> tuple[SourceLine, ...]:
-    matched = Counter(p.source for job in matching for p in job.postings)
-    lines = []
-    for key in sorted(run.found, key=lambda k: ORDER[k]):
-        pages = run.found[key]
-        read = len({p.url for f in pages for p in f.rows})
-        lines.append(
-            SourceLine(
-                source=key, read=read, matched=matched[key], total=pages[0].total, pages=len(pages)
-            )
-        )
-    return tuple(lines)
