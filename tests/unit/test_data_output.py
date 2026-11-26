@@ -87,17 +87,18 @@ def test_xml_date_window_uses_one_field_and_keeps_source_order() -> None:
     assert '"Old"' not in text and "2 of 3 items" in text
 
 
-def test_large_data_shape_and_explicit_raw_paging() -> None:
+def test_a_large_record_list_pages_by_record() -> None:
     source = json.dumps({"total": 200, "items": [{"name": f"record-{i}"} for i in range(200)]})
     doc = page("https://example.com/data.json", text=source).model_copy(
         update={"content_type": "json"}
     )
     summary = render_document(doc, 500)
-    assert '$: keys "total", "items"' in summary
-    assert "$.items: 1 of 200 items" in summary and '"record-0"' in summary
-    assert "record-1" not in summary and "offset=0" in summary
-    raw = render_document(doc, 500, offset=0)
-    assert '"record-1"' in raw and "Continue with offset=" in raw
+    assert "of 200 records shown. The source reports 200 (total) in all." in summary
+    assert "[0] name: record-0" in summary and "record-199" not in summary
+    following = int(summary.split("Next records: offset=")[1].split(";")[0])
+    paged = render_document(doc, 500, offset=following)
+    assert f"[{following}] name: record-{following}" in paged
+    assert f"[{following - 1}] " not in paged
 
 
 def test_json_preview_shows_small_values_when_a_single_field_exceeds_the_budget() -> None:
@@ -108,12 +109,13 @@ def test_json_preview_shows_small_values_when_a_single_field_exceeds_the_budget(
         update={"content_type": "json"}
     )
     reply = render_document(doc, 180)
-    assert "$.latest.count 37" in reply and "$.latest.open false" in reply
-    assert "long " * 50 not in reply and "offset=0" in reply
+    assert "latest.count: 37" in reply and "latest.open: false" in reply
+    assert "long " * 50 not in reply and "Left out to fit: description." in reply
+    assert "offset=0" in reply
 
 
-@pytest.mark.parametrize(("budget", "complete"), [(30_000, True), (600, False)])
-def test_no_query_shows_values_from_few_wide_records(budget: int, complete: bool) -> None:
+@pytest.mark.parametrize("budget", [30_000, 600])
+def test_no_query_shows_values_from_few_wide_records(budget: int) -> None:
     records = [
         {
             **{f"field_{i}": "" for i in range(15)},
@@ -129,15 +131,13 @@ def test_no_query_shows_values_from_few_wide_records(budget: int, complete: bool
     )
     reply = render_document(doc, budget)
     for row in (1, 2, 3):
-        assert f"2026-01-0{row}" in reply and f"Schedule change {row}" in reply
-    if complete:
-        assert source in reply
-    else:
-        assert "fields omitted" in reply and "offset=0" in reply and len(reply) < 3000
+        assert f"[{row - 1}] " in reply and f"issued: 2026-01-0{row}" in reply
+        assert f"reason: Schedule change {row}" in reply
+    assert "Empty in every record: field_0, field_1" in reply and len(reply) < 3000
 
 
 @pytest.mark.parametrize(("count", "detail_chars"), [(200, 0), (3, 3000)])
-def test_large_collection_or_source_still_samples_under_the_default_budget(
+def test_every_record_of_a_list_shows_within_the_default_budget(
     count: int, detail_chars: int
 ) -> None:
     source = json.dumps(
@@ -147,8 +147,12 @@ def test_large_collection_or_source_still_samples_under_the_default_budget(
         update={"content_type": "json"}
     )
     reply = render_document(doc)
-    assert f"$: 1 of {count} items" in reply and "value-0" in reply
-    assert "value-1" not in reply
+    assert f"$: {count} of {count} records shown." in reply
+    assert f"[{count - 1}] code: value-{count - 1}" in reply and len(reply) < 30_000
+    if detail_chars:
+        assert "x" * 161 not in reply and "Text over 160 characters is cut (…)." in reply
+    else:
+        assert "Empty in every record: detail." in reply
 
 
 def test_document_header_identifies_cut_fields() -> None:
@@ -383,13 +387,15 @@ def test_oversized_named_string_shows_a_labelled_prefix_within_budget() -> None:
     )
 
 
-def test_four_small_records_with_tags_fit_without_a_query() -> None:
+def test_four_small_records_with_tags_show_every_record_without_a_query() -> None:
     records = [{"detail": "word " * 130, "tags": [1, 2, 3, 4]} for _ in range(4)]
     source = json.dumps({"records": records})
     doc = page("https://api.example.test/entries", text=source).model_copy(
         update={"content_type": "json"}
     )
-    assert source in render_document(doc)
+    reply = render_document(doc)
+    assert "$.records: 4 of 4 records shown." in reply
+    assert reply.count("tags: 1, 2, 3 and 1 more") == 4
 
 
 def _campaigns(count: int, remedy: str) -> list[dict[str, object]]:
@@ -411,17 +417,18 @@ _REMEDY = "Dealers will replace the battery modules, free of charge. " * 18
 def test_a_named_field_survives_a_stop_word_in_its_name() -> None:
     # "it" is a stop word; naming parkOutSide as well used to drop parkIt from every record.
     text = _json_read({"results": _campaigns(3, "Replace it.")}, "parkOutSide parkIt")
-    assert text.count('"parkIt":false') == 3 and text.count('"parkOutSide":') == 3
+    assert text.count("parkIt: false · parkOutSide: ") == 3
 
 
 def test_long_text_is_cut_at_a_sentence_and_every_record_keeps_its_short_fields() -> None:
     records = {"results": _campaigns(8, _REMEDY)}
     roomy = _json_read(records, "Remedy parkOutSide", 30_000)
-    # Over 900 characters: shortened at a sentence end, not dropped as "fields omitted".
-    assert roomy.count('free of charge. […]"') == 8 and "fields omitted" not in roomy
+    # Over 900 characters: shortened at a sentence end, not dropped as a left-out field.
+    assert roomy.count("free of charge. […] · parkOutSide: ") == 8
+    assert "left out" not in roomy
     tight = _json_read(records, "Remedy parkOutSide", 3_000)
-    assert "$.results: 8 of 8 items." in tight
-    assert tight.count('"parkOutSide":') == 8 and tight.count('free of charge. […]"') == 8
+    assert "$.results: 8 of 8 records shown." in tight
+    assert tight.count("free of charge. […] · parkOutSide: ") == 8
 
 
 @pytest.mark.parametrize("count", [3, 25])
@@ -446,10 +453,11 @@ def test_adapter_record_answers_named_fields_for_every_record(
         assert "Query a left-out record by its path, such as $.results[20]." in reply
 
 
-def test_a_sample_record_names_the_fields_it_leaves_out() -> None:
+def test_record_lines_name_the_fields_they_leave_out() -> None:
     source = json.dumps({"results": _campaigns(4, _REMEDY)})
     doc = page("https://api.example.test/recalls", text=source).model_copy(
         update={"content_type": "json"}
     )
-    reply = render_document(doc, 3000)
-    assert "Data sample:" in reply and reply.count("(fields omitted: Remedy)") >= 2
+    reply = render_document(doc, 1200)
+    assert reply.count("parkOutSide: ") == 4 and "Remedy: " not in reply
+    assert "Fields left out to fit: Remedy." in reply
