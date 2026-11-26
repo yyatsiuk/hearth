@@ -1911,6 +1911,16 @@ skips steps 3 to 7.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
    A ticket link's displayed time and a dated hours tab's time or closure are content.
+   So are open times written as a group of buttons (`engine/open_times.py`): an enabled
+   button whose label starts with a clock time, followed by at most four words (a seating
+   area, a service, a price), when two or more stand under one parent, bare or each in a
+   wrapper that shows nothing else. Each becomes a list item where it stood, in page order.
+   Resy's venue page (`fw-pizzeria-north-beach`, 2026-11-26) writes each open table as
+   "11:30 AM" over "Dining room"; the reading kept the headings "lunch" and "dinner" and
+   none of the 14 times. A lone time button, a disabled one, a control ("Notify") and a
+   longer label stay out: BBC News writes each video as a button "0:18 Robert Pattinson
+   asked about...", the only clock-led buttons in 297 stored snapshots. On the 107 eval
+   captures no reading changed, in either mode.
    Explicit split-price parts and accessible amounts that agree with the visible digits
    keep their decimal point. A graphical star rating can use the control's rating label.
    Repeated cards with independent title links and price, rating, address or time evidence
@@ -2540,7 +2550,7 @@ the product document already served to the ordinary reader.
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
 | Research records | OpenAlex works and authors, arXiv search, European Patent Office Linked Data and publication XML, SEC submissions and ownership XML, Open Library editions | Dated records identify the index, edition or filing. Citation counts stay with the indexed version. Patent records distinguish filing from publication and reproduce claim 1. Ownership filings keep amendments, transaction dates, prices, quantities and transaction codes. [Routes, fields and limits](../src/hearth/engine/adapters/README.md#research-records) |
-| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
+| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS, Federal Register, Nasdaq quotes and earnings calendar, and the SEC insider report | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
 
 Official readers take over the main view of a matching record. A missing API record,
 including HTTP 404/410, leaves the ordinary page eligible. The Federal Register also uses
@@ -2554,6 +2564,39 @@ For periodic SEC filings, search reads the issuer directory and the issuer's rec
 submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
 label when the calendar alone leaves it uncertain (section 10, Primary records in search).
 All three reads use the same identified SEC adapter and host pacing.
+
+**Finance records.** Twelve finance tasks run with the general tools on 2026-11-26
+answered nine. A quote question took four calls and its focused replies dropped the
+price and the 52-week range; "the five largest companies reporting next week" took seven
+calls and ended with a stale row and no sort by market cap; "insider transactions in the
+last 90 days" took eight calls, one SEC filing at a time. Each has a publisher record that
+answers in one read. The Nasdaq quote page (`/market-activity/stocks/<symbol>`, `/etf/`,
+`/funds-and-etfs/`) is a page of widgets the browser reads in 6 to 7 s (858 words for
+MSFT, 1,149 for SPY); the page itself requests `api.nasdaq.com/api/quote/<SYMBOL>/info` and
+`/summary`, which answered a plain `hearth/<version>` request in 0.2 to 1.2 s. The quote
+read takes about 1.5 s because the host's ordinary one-second spacing separates the two
+requests; a calendar or the SEC report reads in under half a second. The reading
+keeps Nasdaq's own labels and values, leaves out a field the record lacks and names it,
+and computes nothing: on 2026-11-26 (a market holiday) the summary records of COST and
+MSFT carried no P/E, forward P/E or EPS entries, so those replies say so. The earnings
+page requests `api.nasdaq.com/api/calendar/earnings?date=`; the reading sorts its rows
+by market cap, largest first, states the record's own date and row count, and keeps the
+largest rows inside the field budget (47 of 306 rows on 2026-10-29) with the count
+of those left out. The SEC's issuer report at `/cgi-bin/own-disp?action=getissuer&CIK=`
+is HTML (53 KB for NVIDIA's first 80 lines) served to a plain request in 0.4 s; it has
+no price column, so the reading names the Form 4 listing that has prices. Its owner list
+supplies each reporting owner's relationship, joined by exact name, or by the owner CIK
+in a self-filed accession when the list shortens the name ("Teter Tim" for "Teter
+Timothy S."). None of these requests carries the optional SEC contact. A refusal or an
+unexpected payload leaves the ordinary page read in place. Quotes are cached for at most
+a minute, calendars and insider reports for at most an hour.
+
+`hearth/finance_records.py` names those addresses for a plainly financial question
+(quote or valuation figures, an earnings date, a named day's or week's calendar, insider
+transactions). Symbols come only from the question's own words or the SEC's ticker record
+passed in by the caller. A named week returns its five weekday calendars, more than the
+three addresses allowed otherwise, because three days cannot answer for a week. It is not
+called from `evidence` yet.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
