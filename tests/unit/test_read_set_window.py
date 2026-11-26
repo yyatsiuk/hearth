@@ -98,11 +98,13 @@ class Paced:
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         options = options or ScrapeOptions()
         try:
-            async with RequestBudget(options.budget_s, exclude_queue=False) as budget:
-                async with network_slot(self.gate, url, budget=budget) as lease:
-                    await lease.acknowledge()
-                    with budget.timing.site.measure():
-                        await asyncio.sleep(0.05)
+            async with (
+                RequestBudget(options.budget_s, exclude_queue=False) as budget,
+                network_slot(self.gate, url, budget=budget) as lease,
+            ):
+                await lease.acknowledge()
+                with budget.timing.site.measure():
+                    await asyncio.sleep(0.05)
         except TimeoutError:
             # The router's answer to a read that ran out of time (engine/router.py).
             return page(url, text="").model_copy(
