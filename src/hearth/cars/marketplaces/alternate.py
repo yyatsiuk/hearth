@@ -4,7 +4,10 @@ A variant label (CR-V Hybrid) reads the base model's page first, because most si
 variant there: the full label missed on 6 of 6 sites for CR-V Hybrid and 5 of 6 for Bolt EV
 (2026-11-26). The full label is the retry, only where the base page showed no variant row
 (AutoTempest files RAV4 Hybrid as its own model). Any other label retries its other spelling.
+Every search a car kind makes for a model label goes through model_search.
 """
+
+from collections.abc import Awaitable, Callable
 
 from hearth.cars.contracts import Batch, CarQuery, ReadTarget
 from hearth.cars.dealers.addresses import Source, targets
@@ -13,6 +16,10 @@ from hearth.cars.marketplaces.listings import for_vehicle
 from hearth.cars.model_variants import base_note, base_query
 
 _RETAIL: dict[str, Source] = {"lithia": "lithia", "carmax": "carmax", "carvana": "carvana"}
+# The targets a search reads for a query, and a reader of targets parsed with a query. A run
+# given extra slots reads them beyond the usual cap (the retries); None keeps the cap.
+type Pick = Callable[[CarQuery], tuple[ReadTarget, ...]]
+type Run = Callable[[CarQuery, tuple[ReadTarget, ...], int | None], Awaitable[tuple[Batch, ...]]]
 
 
 def first_scope(q: CarQuery) -> CarQuery:
@@ -64,3 +71,20 @@ def base_receipts(q: CarQuery, batches: tuple[Batch, ...]) -> tuple[Batch, ...]:
         )
         for batch in batches
     )
+
+
+async def retry_missed(
+    q: CarQuery, scope: CarQuery, first: tuple[Batch, ...], run: Run
+) -> tuple[Batch, ...]:
+    """The one retry after a search's first reads, decided on the publishers' own receipts."""
+    alternates = alternate_targets(q, first)
+    found = base_receipts(q, first) if scope is not q else first
+    if not alternates:
+        return found
+    return found + await run(q, alternates, len(alternates))
+
+
+async def model_search(q: CarQuery, pick: Pick, run: Run) -> tuple[Batch, ...]:
+    """Read a model label's search: the base model first for a variant, then one retry."""
+    scope = first_scope(q)
+    return await retry_missed(q, scope, await run(scope, pick(scope), None), run)
