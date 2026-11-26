@@ -262,3 +262,23 @@ A clean truck.
     (row,) = parse("autotrader", AUTO, markdown, q=q).rows
     assert values(row, "recall_label") == ["Safety Recall"]
     assert values(row, "owners") == [1]
+
+
+def test_aggregator_distance_is_read_when_a_dealer_name_follows_it() -> None:
+    # 117 of 155 Dallas F-150 cards printed the dealer after the distance (2026-11-26).
+    markdown = f"""
+## Other Results
+- [2022 Ford F-150 XLT]({CARS}?aff=atempest)
+
+  $24,129
+
+  122,541 mi.Today
+
+  Terrell, TX (28 mi. from 75201) Platinum Chevrolet
+"""
+    doc = Document(url=AT, final_url=AT, status="ok", markdown=markdown, fetched_at=STAMP)
+    target = ReadTarget(source="autotempest", url=AT, role="inventory")
+    provider = next(p for p in providers() if p.key == "autotempest")
+    (row,) = provider.parse(F150, target, doc).rows
+    assert values(row, "location") == ["Terrell, TX"]
+    assert (values(row, "distance_mi"), values(row, "origin_zip")) == ([28], ["75201"])

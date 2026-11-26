@@ -111,7 +111,12 @@ def _distances(card: Card, source: str) -> set[tuple[Decimal, str | None]]:
         # Some cards put the dealer's distance in parentheses after the city and state.
         location = _LOCATION.fullmatch(piece)
         value = piece[location.end(1) :].strip() if location else piece
-        if match := _DISTANCE.fullmatch(value):
+        # After a place, AutoTempest can print the dealer's name after the distance
+        # ("Terrell, TX (28 mi. from 75201) Platinum Chevrolet"); the name is not kept.
+        match = (_DISTANCE.match if location else _DISTANCE.fullmatch)(value)
+        if match and location:
+            value = match[0]
+        if match:
             # A standalone “55,000 mi” is the odometer, not geographical evidence.
             if not (match[2] or re.search(r"\baway\b", value, re.I)):
                 continue
