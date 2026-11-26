@@ -1064,15 +1064,20 @@ cache. A single SQLite transaction reserves each automatic attempt under the ori
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
 
 In any-site mode, batch calls from the CLI or from an MCP caller allowed to use the
-profile offer each finished public result to the same eligibility check. Qualifying
-pages queue for one profile read each while other public reads continue. Ten attempts
+profile offer each public result to the same eligibility check before using a copy.
+The named pages of an evidence call take the same route. Qualifying pages queue for
+one profile read each while other public reads continue. Ten attempts
 per call allow an eight-page comparison to fit within the default hourly total of 60.
 The 120-second batch deadline includes the queue, and the existing policy and rolling
 hour limits apply. A qualified page skipped at a limit keeps its public result with
 the reason and the suggestion to read the address alone. The stream emits one final
 row per address. Batch logs count rows answered through the profile in `connected_reads`.
 Named evidence reads retain their two-attempt limit. Search results, discovered
-evidence, crawl, map and library sync use the public profile.
+evidence, crawl, map and library sync use the public profile. When both readers meet
+a check, the daemon remembers the exact origin for 10 minutes, capped at 256 origins.
+A subsequent read can return the block or an already cached copy for that URL without
+asking the site or opening Chrome. Fresh reads, explicit connected reads and newly saved
+unlock passes can try again. A successful live read clears the record.
 
 In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
@@ -1163,14 +1168,14 @@ its public result is `blocked` by a check a person can pass (`engine/checks.PASS
 on an origin in `connected_check_fallback.origins`, a separate list in its own table. The
 public reader is a hidden Chrome with an empty profile; the person's Chrome carries the
 site's cookies and is often not shown the check. The step sits in the ladder
-(`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`, which only
-the daemon's ordinary scrape sets): right after the public read and before browser
+(`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`): right
+after the public read and before browser
 recovery, an open or archived copy and paid recovery. The person listed the site because
 the public readers fail on it; with recovery first, each Amazon read spent about 7 s in an
 attempt that never got through (2026-11-20). A profile that does not answer leaves the
 ladder as it is for an unlisted site. A
-connected reading is never cached; the public block is cached as before, so a repeat
-within its lifetime can use the profile. This step requires a matching
+connected reading is never cached. The public block is cached as before, so a repeat can
+use the profile without first asking the public reader to navigate. This step requires a matching
 literal path limit or product rule. Without one, the
 public result and browser status name the tables to configure. The entry's path rule
 applies and attempts share its hourly ceiling with the login fallback. A check shown in the profile too, a missing connection and the
@@ -3722,7 +3727,9 @@ unless it enters the caller's requested `scrape_top` results.
 ### Evidence for a question
 
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
-one, and has the daemon read the first `pages` of the rest with one deadline, in the same
+one, and gives primary listings the first reading slots within `pages`, followed by
+the other listings in search order. A marked or named publisher can take a slot from
+below the cutoff. The daemon reads the selected pages with one deadline, in the same
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt identifies a page that hearth
 did not ask for while waiting for host admission or reader capacity and suggests a separate
@@ -3755,10 +3762,13 @@ Language, category and time filters keep the engine's original list. Explicit UR
 keep the caller's selections. The [official reader reference](../src/hearth/engine/adapters/README.md#search-pages-and-data-addresses)
 lists the supported record, form and native API addresses.
 
-With one supplied URL, evidence uses the same compact structured selection as query
-scrape when the row and its context fit the whole-reply limit. In multi-source evidence,
-an exact identifier or multi-word row label raises that row's priority. Each source's
-passages and snippets still compete for room.
+Evidence uses the focused scrape selector on each reading within a share of the reply.
+Named rows and their column labels, adjacent unit captions and supporting quantified
+prose can enter cross-source ranking together. When passages elsewhere on the page
+compete with a focused table, oversized tables supply individual rows with their column
+labels and captions. A plan card can keep a short description and promotion alongside
+the displayed price and billing unit. A single supplied URL can use the whole available
+passage budget for its focused selection.
 
 The shared passage selector builds candidates in each page. Evidence weights each distinct
 question term by how few matching blocks across the result set contain it. A year, number
@@ -3769,7 +3779,15 @@ quotes that overlap the page can identify a supporting paragraph and its continu
 
 The selector spends one character limit across all sources, including headers, delimiters
 and the reading receipt. Compact passages cost less. It favors new question terms and
-stops taking weak matches. Sources appear in order of their strongest selected evidence.
+stops taking weak matches. A page search marked `[Primary source]` or whose publisher
+domain matches a name or address in the question gets first opportunity when it has a
+matching passage. Matching primary quotations appear before the other sources. When
+an aggregator supplies the figure and the listed primary page is unread, one line
+beside the quotation gives the address and the reason from the reading receipt.
+Other sources are ordered by the strength of their selected evidence. For a question
+asking for an amount, fee or rate, a passage must state an amount in its own text.
+An amount in an enclosing heading or search result title cannot qualify an excerpt
+that omits the amount.
 Within a source, passages stay in page order, with heading paths, table labels and markers
 for skipped words. Ordinary prose links show their labels. Each source provides its URL,
 read method (including first-party API), and publication and update dates when supplied.
@@ -3819,6 +3837,15 @@ when available. For conflicting metric weights the line can also check a source'
 parenthesized pound-to-kilogram conversion. When a single source labels the requested
 weight with both whole pounds and whole kilograms, a discrepancy beyond whole-unit
 rounding is also shown with that source’s printed value.
+
+For labelled policy rates, per-share dividends, first-bag fees, per-seat prices,
+holding weights and store counts, competing figures can qualify before the ordinary
+passage budget fills. Each field compares like units and labels, such as the same
+plan and billing cadence or the same baggage season. The summary attributes each
+value to its publisher and reports a stated date when available. It also distinguishes
+search snippets from page passages. The underlying quotations compete for the space
+reserved for those figures. When the reply limit cuts off additional conflicting
+values, the summary says so.
 
 The matcher accepts explicit labels, units and full release dates. When a measurement
 question specifies one model such as LX-3, a sibling labelled LX-2 in the same
@@ -4470,10 +4497,10 @@ search's own time):
   first `top` (3) results of `engines` (2) lists begins to be read at once, as any page of
   the call is read, at most `most` (5) such pages a call. A site-restricted search starts
   at most one speculative read per hostname while the ranking is provisional.
-- When the search ends, its final order decides. A page begun early that is among the first
-  `pages` distinct results keeps its read in that place (matched by `result_copies.page_key`,
-  so another address of the same page counts); any other is stopped at once. The rest of
-  the first `pages` start then, and the call goes on as before: spares, enough readings, one
+- When the search ends, the primary-first reading order decides which distinct
+  listings occupy the `pages` slots. A selected page begun early keeps its read (matched
+  by `result_copies.page_key`, so another address of the same page counts). Other early
+  reads stop at once. The remaining selected reads start in that order, with one
   deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
   For a site restriction with multiple requested pages on one hostname, the daemon
   checks for progress at the original deadline. At least one requested page must
@@ -4495,6 +4522,8 @@ search's own time):
   reading, and the highest `pages` ranks must supply the configured number of distinct
   readings (three by default). A checked plain HTTP reading in hand can count. The reply
   includes all available readings, including spares, and cancels the outstanding work.
+  Both stopping conditions wait for any primary read still running, within the existing
+  deadline.
   For an explicitly requested measurement and unit, a release date, or a named district,
   county, province or subdivision, this shortcut also needs two distinct publishers
   reporting the same labelled value. A contrary value in another completed read or in a

@@ -8,12 +8,25 @@ from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
 from hearth.engine.adapters.official_view import record_view
+from hearth.evidence_official import primary_source, publisher
+from hearth.evidence_values import (
+    Amount,
+    Figure,
+    amount_request,
+    figure_date_caption,
+    figure_target,
+    has_amount,
+)
 from hearth.host_pause import pause_receipt
 from hearth.models import Document, SearchResponse, SearchResult
-from hearth.passage_blocks import Block, blocks, table_rows
+from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
+from hearth.passage_facts import plan_cards
 from hearth.passage_preformatted import preformatted_parts
+from hearth.passage_ranking import answering_rows
+from hearth.passages import focus_or_rank
 from hearth.policy import normalize_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE
+from hearth.result_copies import page_key
 from hearth.search.features import tokens
 from hearth.search_output import _health
 from hearth.sections import fence_after_line
@@ -138,18 +151,47 @@ def _stanzas(block: Block) -> Iterator[Block]:
         word_start += words
 
 
-def _page(markdown: str, limit: int, max_chars: int) -> tuple[Block, ...]:
-    markdown = _visible_links(markdown)
+def _page(
+    original: tuple[Block, ...],
+    question: str,
+    limit: int,
+    max_chars: int,
+    *,
+    dated: bool,
+    amount: Amount | None,
+) -> tuple[Block, ...]:
     page: list[Block] = []
-    for b in blocks(markdown, limit):
-        if b.kind == "table" and len(b.text) > limit and b.text.count("\n") >= 2:
-            page.extend(table_rows(b))
-        elif b.kind == "code":
+    for i, b in enumerate(original):
+        if b.kind == "code":
             for stanza in _stanzas(b):
                 page.extend(preformatted_parts(stanza, max_chars, chunk_chars=limit) or (stanza,))
+        elif dated and b.kind == "table":
+            page.append(with_table_caption(original, i, extra_qualifier=figure_date_caption))
         else:
             page.append(b)
-    return tuple(page)
+    prepared = tuple(page)
+    if not amount:
+        return answering_rows(prepared, question, limit)
+    # Generic keyword matches can discard the price row before cross-source scoring.
+    # For amount questions let the rows with an actual amount enter the comparison.
+    return tuple(
+        block
+        for unit in table_passages(prepared, limit)
+        for block in unit
+        if has_amount(amount, assemble((block,))[0])
+    )
+
+
+def _focused_figures(page: tuple[Block, ...], figure: Figure) -> tuple[Block, ...]:
+    observations = [(b, figure.values(assemble((b,))[0])) for b in page if b.kind == "table"]
+    relevant = {b for b, values in observations if values}
+    if not relevant:
+        return page if figure.kind == "stores" else ()
+    # A numbered row equal to the requested count is not the requested cohort.
+    if figure.cohort > 1 and len({v.field for _, values in observations for v in values}) == 1:
+        return ()
+    # Keep any supporting prose from the shared selector alongside the matching table.
+    return tuple(b for b in page if b.kind != "table" or b in relevant)
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,9 +207,22 @@ class Source:
     partial_record: bool = False
     lookup: str = ""
     unrequested: bool = False
+    focused: bool = False
+    primary: bool = False
+    unread: str = ""
+    page_date: str = ""
+    snippet_date: str = ""
+
+    @property
+    def missing_primary(self) -> str:
+        if self.primary and self.unread:
+            return f"Primary page unread ({self.unread}) · {_line(self.url)}"
+        return ""
 
 
-def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | None) -> str:
+def _dates(
+    doc: Document | None, item: SearchResult, request: RequestPeriod | None
+) -> tuple[str, str, str]:
     dates = document_dates(doc) if doc and doc.ok else ()
     parts = [
         value.period.label
@@ -188,18 +243,35 @@ def _dates(doc: Document | None, item: SearchResult, request: RequestPeriod | No
         and (note := request.note(stated))
     ):
         parts.append(note)
-    return " · " + ", ".join(parts) if parts else ""
+    page_date = period or (dates[-1] if dates else None) or listed_date or listed_period
+    snippet_date = listed_date or listed_period
+    return (
+        " · " + ", ".join(parts) if parts else "",
+        page_date.period.label if page_date else "",
+        snippet_date.period.label if snippet_date else "",
+    )
 
 
 def sources(
-    response: SearchResponse, docs: Sequence[Document], limit: int, *, max_chars: int = 30_000
+    response: SearchResponse,
+    docs: Sequence[Document],
+    limit: int,
+    *,
+    max_chars: int = 30_000,
+    question: str | None = None,
 ) -> list[Source]:
     result = []
-    request = requested_period(response.query)
+    question = response.query if question is None else question
+    request = requested_period(question)
+    figure = figure_target(question)
+    amount = amount_request(question)
+    rows_query = figure.row_query() if figure else question
+    # Structured answers need room for the row and its labels; leave space for other readings.
+    share = max_chars // max(1, sum(doc.ok for doc in docs))
     for i, item in enumerate(response.results):
         doc = docs[i] if i < len(docs) else None
         markdown = doc.markdown if doc and doc.ok else ""
-        date = _dates(doc, item, request)
+        date, page_date, snippet_date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         unrequested = bool(doc and doc.block and doc.block.kind in _UNREQUESTED)
         head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
@@ -213,11 +285,33 @@ def sources(
         heading = markdown.partition("\n")[0].lstrip("# ") if markdown.startswith("#") else ""
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
+        original = blocks(_visible_links(markdown), limit) if not lookup else ()
+        page = _page(
+            original, rows_query, limit, max_chars, dated=figure is not None, amount=amount
+        )
+        room = max(0, share - len(head) - 2)
+        focused, page = focus_or_rank(original, question, room, ranked_page=page)
+        if figure and figure.kind == "price":
+            # A price card can put a short description and a promotion above the price.
+            focused = plan_cards(original, question, room, price_lead=3) or focused
+        if focused and figure and figure.kind in {"bag", "holdings", "stores"}:
+            focused = _focused_figures(focused, figure)
+        if amount and focused and not has_amount(amount, assemble(focused)[0]):
+            focused = ()
+        primary = primary_source(item, question)
+        if primary and doc and doc.ok:
+            primary = publisher(page_key(doc.final_url)[0]) == publisher(page_key(item.url)[0])
+        if doc is None:
+            unread = "outside page limit"
+        elif not doc.ok:
+            unread = _reason(doc)
+        else:
+            unread = "full text unavailable" if partial_record else ""
         result.append(
             Source(
                 head,
                 subject,
-                () if lookup else _page(markdown, limit, max_chars),
+                focused or page,
                 _line(item.snippet),
                 len(markdown.split()),
                 bool(doc and doc.ok),
@@ -226,6 +320,11 @@ def sources(
                 partial_record,
                 lookup,
                 unrequested,
+                bool(focused),
+                primary,
+                unread,
+                page_date,
+                snippet_date,
             )
         )
     return result

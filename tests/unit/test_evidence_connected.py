@@ -17,6 +17,7 @@ from hearth.daemon.reply_protocol import Reply
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.models import BlockInfo, Document, ScrapeOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
+from hearth.ports import ScrapeEngine
 from tests.support.fake_engine import FakeEngine, page
 
 ORIGIN = "http://127.0.0.1:8080"
@@ -58,7 +59,7 @@ class Spy:
 @asynccontextmanager
 async def tool(
     monkeypatch: pytest.MonkeyPatch,
-    engine: FakeEngine,
+    engine: ScrapeEngine,
     *,
     any_site: bool = True,
     mcp: bool = True,

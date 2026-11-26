@@ -9,11 +9,12 @@ plain request or a place in a host's queue.
 
 import asyncio
 import logging
+from functools import partial
 
 from fastapi import FastAPI, Request
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings, Settings
-from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
 from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.daemon.schemas import (
     ENOUGH_HEADER,
@@ -23,12 +24,12 @@ from hearth.daemon.schemas import (
     EvidenceReadRequest,
 )
 from hearth.engine.http_first.stand_in import SOURCE
-from hearth.engine.signed_in import noted
+from hearth.engine.signed_in import SignedIn, after_check, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
-from hearth.read_set import PageRead, ReadSet
+from hearth.read_set import PageRead, ReadSet, _Page
 
 log = logging.getLogger(__name__)
 # The reply is assembled, serialised and sent within this much of the caller's wait.
@@ -58,26 +59,52 @@ class _NamedPages:
         self._attempts += 1
         return await self._browser.scrape(url, options, automatic=automatic, after=after)
 
-    async def after_public(
+    async def __call__(
         self, requested: str, options: ScrapeOptions, public: Document, deadline: float
     ) -> Document:
+        """Keep support for engines that return a document without running the ladder."""
+        if isinstance(check := after_check.get(), BulkAfterCheck) and check.in_ladder:
+            return public
+        url = clean_url(requested)
+        if url is None:
+            return public
+        outcome = await self._attempt(requested, url, options, public, deadline)
+        if outcome is None or outcome.document is None:
+            return noted(public, outcome)
+        connected = outcome.document
+        diagnostics = connected.diagnostics.model_copy(
+            update={"attempts": public.diagnostics.attempts + connected.diagnostics.attempts}
+        )
+        return connected.model_copy(update={"diagnostics": diagnostics})
+
+    async def before_copy(
+        self, page: _Page, url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
+        # Keep the public result if ReadSet gives up this page during its optional retry.
+        page.public, page.public_at = public, page.call.clock()
+        page.call.changed.set()
+        return await self._attempt(page.url, url, options, public, min(deadline, page.deadline))
+
+    async def _attempt(
+        self, requested: str, url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
         async with self._lock:
-            url = clean_url(requested)
             if (
                 self._attempts >= NAMED_ATTEMPTS
                 or not self.gate.settings.connected_any_site.enabled
-                or url is None
             ):
-                return public
-            read = AfterCheck(self, requested)
-            outcome = await read(url, options, public, deadline)
-            if outcome is None or outcome.document is None:
-                return noted(public, outcome)
-            connected = outcome.document
-            diagnostics = connected.diagnostics.model_copy(
-                update={"attempts": public.diagnostics.attempts + connected.diagnostics.attempts}
-            )
-            return connected.model_copy(update={"diagnostics": diagnostics})
+                return None
+            return await AfterCheck(self, requested)(url, options, public, deadline)
+
+
+class _NamedReadSet(ReadSet):
+    """Scope the hook to each named page, keeping discovered evidence on ReadSet."""
+
+    async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
+        named = self._after_public
+        assert isinstance(named, _NamedPages)
+        with signed_in_scope(BulkAfterCheck(partial(named.before_copy, page))):
+            return await super()._read_page(page, url, options)
 
 
 def register(app: FastAPI, engine: ScrapeEngine, gate: PolicyGate) -> None:
@@ -108,7 +135,8 @@ async def run(  # noqa: PLR0913 - services and per-call read policy
     # This page-only call includes the queue wait. /v1/evidence starts its read budget
     # when its search completes (evidence_answer.py).
     received: float = getattr(request.state, "received", None) or loop.time()
-    reads = ReadSet(
+    read_set = _NamedReadSet if connected is not None else ReadSet
+    reads = read_set(
         engine,
         body.urls,
         pages=body.pages,
@@ -117,7 +145,7 @@ async def run(  # noqa: PLR0913 - services and per-call read policy
         prefer_until=received + settings.evidence.prefer_render_s,
         spares=spares,
         enough=enough,
-        after_public=_NamedPages(connected).after_public if connected is not None else None,
+        after_public=_NamedPages(connected) if connected is not None else None,
     )
     reading = asyncio.ensure_future(reads.read())
     gone = asyncio.ensure_future(_disconnected(request))

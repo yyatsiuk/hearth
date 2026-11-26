@@ -46,10 +46,11 @@ reading from your Chrome replaces the public one only when it holds more words. 
 network failures and timeouts stay errors. A rate limit (HTTP 429 or a `Retry-After`) and a failed connection
 stay on the public route: the site asked to wait. Each automatic read takes one slot of
 the hourly limits below, and when they are used up the public ladder continues as
-before. Pages supplied to `evidence(urls=…)` get the same retry on their public result,
+before. Pages supplied to `evidence(urls=…)` get the same retry,
 up to two attempts in sequence within the call's `wait_s` and the shared hourly limits.
-In any-site mode, `batch_scrape` retries qualifying public results from caller-supplied
-URLs through Chrome under the same CLI and MCP access rules as a single scrape.
+In any-site mode, both named evidence pages and `batch_scrape` offer a qualifying public
+result to Chrome before using an archived copy. A copy still carries its source label.
+Batch calls use the same CLI and MCP access rules as a single scrape.
 Retries run one at a time while public reads continue, with up to ten attempts per
 batch within its 120-second deadline and the shared hourly limits. A page skipped
 at a limit keeps its public result and says why, with the suggestion to read that
@@ -57,6 +58,14 @@ address alone. Search results, crawl, map, library sync and `browser="public"` u
 public profile. The usual input, draft and frame omissions apply and returned page
 content is delimited as untrusted. Page scripts run as you and visits can appear in
 your history.
+
+In either access mode, if both readers meet a check, Hearth remembers the origin for
+10 minutes, up to 256 origins per daemon. Another read in that window returns the remembered block or a
+cached copy of that URL without asking the site or opening a tab. The reply gives the
+age of the check and asks the person to open the page once in Chrome or run
+`hearth unlock URL`, then retry. `--fresh` (MCP `fresh=true`), an explicit
+`--browser connected` read and a newly saved unlock pass can try again immediately.
+A successful live read clears the record.
 
 The [protected rules](../src/hearth/connected_browser/protected.toml) cover selected
 financial institutions and payments, mail and messaging, identity and cloud consoles,
@@ -373,9 +382,9 @@ not answer:
 5. Paid recovery (`[fallback.firecrawl]`, off by default).
 
 A successful read carries the `connected_browser` tier and the `connected_check_fallback`
-warning, and is never cached. The public block is cached as before (`ttl_blocked_s`, ten
-minutes by default), so another scrape of the same URL within that time skips the public
-reader and goes straight to your profile. The read gets at least 12 seconds even when
+warning, and is never cached. If only the public reader met a check, the cached public
+block (`ttl_blocked_s`, ten minutes by default) lets another scrape of the same URL go
+straight to your profile. The read gets at least 12 seconds even when
 the public read used up the deadline; an explicit `timeout_s` still caps it. If your
 Chrome still shows the check after the wait, or shows a sign-in page, the public result is returned with
 `connected_check_fallback_met_check` or `connected_check_fallback_met_login` and a next

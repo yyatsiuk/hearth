@@ -147,6 +147,8 @@ async def test_visitor_check_is_read_through_the_connected_browser(
                 await _reads_after_a_check(shop)
                 await _retry_after_connecting(shop)
                 await _connected_tab_meets_the_check(shop)
+                # Clear the remembered origin without spending another automatic attempt.
+                assert (await cli_read(shop + "/products/lamp", connected=True)).ok
                 await _outside_the_path_limit(shop)
                 await _hourly_ceiling(shop)
                 assert await driver.command("tabs") == tabs  # every read closed its tab
@@ -191,6 +193,13 @@ async def test_any_site_mode_reads_after_a_check_on_an_origin_in_no_list(
                 assert met.status == "blocked", met.model_dump()
                 assert MET_CHECK in met.diagnostics.warnings, met.model_dump()
                 assert "/visitor/challenge" not in {path for path, _ in Shop.log}
+                before = list(Shop.log)
+                repeated = await cli_read(shop + "/products/shade", connected=False)
+                assert (
+                    repeated.block and "Both readers met a check here" in repeated.block.suggestion
+                )
+                assert Shop.log == before
+                assert (await cli_read(url, connected=True)).ok
                 # The per-origin hourly ceiling of the mode applies to these reads.
                 limited = await cli_read(shop + "/products/shade", connected=False)
                 assert limited.status == "blocked" and CEILING in limited.diagnostics.warnings

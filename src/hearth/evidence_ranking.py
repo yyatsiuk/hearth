@@ -2,19 +2,29 @@
 
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import batched
 
 from hearth.evidence_names import standings
+from hearth.evidence_official import publisher
 from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, flags, parse, words
 from hearth.evidence_sources import Source
-from hearth.passage_blocks import Block
+from hearth.evidence_values import (
+    Amount,
+    Figure,
+    FigureValue,
+    amount_request,
+    figure_target,
+    has_amount,
+)
+from hearth.passage_blocks import Block, assemble
 from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
 from hearth.passage_tables import Question as TableQuestion
 from hearth.passage_tables import row_priority
 from hearth.passage_units import Unit
+from hearth.result_copies import page_key
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +32,9 @@ class Offer(Candidate):
     source: int
     snippet: bool
     hits: Sequence[Terms]
+    figures: tuple[FigureValue, ...] = ()
+    answer: bool = False
+    primary: bool = False
 
 
 def _field(text: str) -> tuple[Block, ...]:
@@ -165,6 +178,15 @@ def _examples(page: Page, ranked: Sequence[Candidate]) -> Iterator[Candidate]:
 
 
 def _passages(page: Page, ranked: Sequence[Candidate]) -> list[Offer]:
+    if page.source.focused:
+        terms = tuple(sorted(frozenset().union(*page.evidence.body)))
+        if not terms:
+            return []
+        # The shared selector has already compared the rows with competing page passages.
+        # Quote the result as a unit, including any facts earned by the requested fields.
+        score = _coverage(terms, page.weights) * 1.8
+        unit = Unit(tuple(range(len(page.source.page))))
+        return [page.offer(unit, terms, page.prior * score)]
     choices = []
     q = page.question
     table_query = TableQuestion.parse(q.asked)
@@ -284,7 +306,14 @@ def lookup_snippets(
     )[:2]
 
 
-def _priority(c: Offer, source: Source, count: int, lookup_pages: frozenset[int]) -> Offer:
+def _priority(
+    c: Offer,
+    source: Source,
+    count: int,
+    lookup_pages: frozenset[int],
+    figure: Figure | None,
+    amount: Amount | None,
+) -> Offer | None:
     # A short row or lead can deliver as much evidence as a long introductory paragraph.
     size = (
         len(source.snippet) if c.snippet else sum(len(source.page[j].text) for j in c.unit.indices)
@@ -292,13 +321,48 @@ def _priority(c: Offer, source: Source, count: int, lookup_pages: frozenset[int]
     cost = 0.6 + 0.4 * (size / 200) ** 0.7
     section = (c.section * count + c.source) * 2 + int(c.snippet)
     score = c.score**0.91 / cost
-    return replace(c, score=score * 0.15 if c.source in lookup_pages else score, section=section)
+    values: tuple[FigureValue, ...] = ()
+    if figure or amount:
+        text = (
+            source.snippet
+            if c.snippet
+            else assemble(tuple(source.page[j] for j in c.unit.indices))[0]
+        )
+        if amount and not has_amount(amount, text):
+            return None
+        if figure:
+            if not figure.in_scope(text):
+                return None
+            values = figure.values(text, source.snippet_date if c.snippet else source.page_date)
+    structured = source.focused and not c.snippet
+    answer = bool(values) or structured or amount is not None
+    # A recognized figure outranks a mention of its label. For other questions require
+    # actual passage overlap before giving the publisher precedence.
+    primary = (
+        source.primary
+        and not source.partial_record
+        and not c.snippet
+        and (
+            answer
+            or (figure is None and len(c.terms) >= 2 and any(c.hits[j] for j in c.unit.indices))
+        )
+    )
+    if values:
+        score *= 2
+    if c.source in lookup_pages:
+        score *= 0.15
+    return replace(c, score=score, section=section, figures=values, answer=answer, primary=primary)
 
 
 def offers(
     items: Sequence[Source], question: str, limit: int, indexes: frozenset[int] = frozenset()
 ) -> tuple[list[Offer], dict[str, float]]:
-    q = parse(question)
+    figure = figure_target(question)
+    amount = amount_request(question)
+    # Holding weights can be identified by a column label even if the question says "holdings".
+    q = parse(
+        figure.row_query() + " holding weight" if figure and figure.kind == "holdings" else question
+    )
     fields = [field for s in items for field in (s.page, _field(s.snippet), _field(s.title))]
     ranked = rank_collection(fields, q.query, limit, normalize=q.normalize)
     weights = _weights(ranked)
@@ -308,6 +372,35 @@ def offers(
     for i, (body, snippet, title) in enumerate(batched(ranked, 3)):
         subject = title[1].body[0] if title[1].body else frozenset()
         page = Page(i, items[i], body[1], subject, q, weights, standing[i])
-        candidates = _passages(page, body[0]) + _openings(page) + _listing(page, snippet, title)
-        choices.extend(_priority(c, items[i], len(items), indexes) for c in candidates)
+        openings = [] if items[i].focused else _openings(page)
+        candidates = _passages(page, body[0]) + openings + _listing(page, snippet, title)
+        choices.extend(
+            pick
+            for c in candidates
+            if (pick := _priority(c, items[i], len(items), indexes, figure, amount)) is not None
+        )
     return sorted(choices, key=lambda c: -c.score), weights
+
+
+type FigureConflicts = dict[str, dict[str, tuple[Offer, FigureValue]]]
+
+
+def figure_conflicts(ranked: Sequence[Offer], items: Sequence[Source]) -> FigureConflicts:
+    """For each field, keep the strongest observation of each value across publishers."""
+    groups: FigureConflicts = defaultdict(dict)
+    hosts: dict[str, set[str]] = defaultdict(set)
+    seen: set[tuple[int, str, str]] = set()
+    order = sorted(ranked, key=lambda c: (c.snippet, not c.primary, -c.score))
+    for offer in order:
+        for value in offer.figures:
+            key = (offer.source, value.field, value.when)
+            if key in seen:
+                continue
+            seen.add(key)
+            hosts[value.field].add(publisher(page_key(items[offer.source].url)[0]))
+            groups[value.field].setdefault(value.value, (offer, value))
+    return {
+        name: variants
+        for name, variants in groups.items()
+        if len(variants) > 1 and len(hosts[name]) > 1
+    }
