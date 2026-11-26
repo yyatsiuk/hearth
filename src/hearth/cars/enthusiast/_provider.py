@@ -7,6 +7,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Batch, CarQuery, Coverage, ReadTarget, Row
+from hearth.cars.privacy import contact_path
 from hearth.models import Document
 
 Role = Literal["inventory", "record", "detail"]
@@ -77,7 +78,7 @@ class AuctionSource:
         if "#" in url or any(not char.isprintable() or char.isspace() for char in url):
             return None
         parts = urlsplit(url)
-        if parts.netloc != self.host:
+        if parts.netloc != self.host or contact_path(parts.path):
             return None
         path = parts.path + (f"?{parts.query}" if "?" in url else "")
         return next((role for regex, role in self.routes if re.fullmatch(regex, path)), None)

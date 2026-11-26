@@ -6,6 +6,7 @@ from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.privacy import contact_path
 
 Source = Literal["lithia", "autonation", "carmax", "carvana"]
 Role = Literal["detail", "inventory"]
@@ -80,7 +81,7 @@ def address(source: Source, url: str) -> Address | None:
         parts = urlsplit(url)
     except ValueError:
         return None
-    if parts.scheme != "https" or parts.netloc != f"www.{source}.com":
+    if parts.scheme != "https" or parts.netloc != f"www.{source}.com" or contact_path(parts.path):
         return None
     if source == "lithia":
         return _lithia(parts.path, parts.query)

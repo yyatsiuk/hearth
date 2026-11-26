@@ -1,5 +1,9 @@
 """Adversarial synthetic auction pages."""
 
+from datetime import UTC, datetime
+
+import pytest
+from pydantic import ValidationError
 from tests.unit.cars.auctions.test_auctions import ARCHIVE, BAT, BMW, COPART, IAA, parse, values
 
 from hearth.cars.contracts import CarQuery
@@ -389,3 +393,103 @@ def test_copart_ephemeral_landing_query_is_never_returned_or_admitted_as_input()
     )
     assert values(batch)["current_bid_usd"] == 0
     assert "qId" not in batch.model_dump_json()
+
+
+def test_seller_name_on_the_next_line_is_not_a_location() -> None:
+    batch = parse(
+        "bat",
+        BAT,
+        """
+        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta/)
+        Seller
+        Jane Example, WA
+        Current Bid: $10,000
+        """,
+        CarQuery(kind="listings", market="enthusiast"),
+    )
+    assert values(batch)["current_bid_usd"] == 10000
+    assert "Jane Example" not in batch.model_dump_json()
+    assert "location" not in values(batch)
+
+
+@pytest.mark.parametrize(
+    "contact", ["call-202-555-0119", "202-555-0119", "contact-jane-example", "jane%40example.test"]
+)
+def test_contact_bearing_auction_slug_never_becomes_evidence(contact: str) -> None:
+    slug = f"2014-ferrari-f12berlinetta-{contact}"
+    link = f"https://bringatrailer.com/listing/{slug}/"
+    q = CarQuery(kind="listings", market="enthusiast")
+    batch = parse("bat", BAT, f"### [2014 Ferrari F12berlinetta]({link})\nCurrent Bid: $10,000", q)
+    assert slug not in batch.model_dump_json()
+    assert batch.rows == ()
+    with pytest.raises(ValidationError, match="remove contact text"):
+        CarQuery(kind="history", topic="sale", urls=(link,))
+
+
+def test_auction_bid_respects_currency_context() -> None:
+    batch = parse(
+        "bat",
+        BAT,
+        """
+        ### [2014 Ferrari F12berlinetta](/listing/2014-ferrari-f12berlinetta/)
+        Currency: CAD
+        Current Bid: $10,000
+        Time Remaining: 1 day left
+        """,
+        CarQuery(kind="listings", market="enthusiast"),
+    )
+    assert values(batch)["auction_state"] == "active"
+    assert "current_bid_usd" not in values(batch)
+
+
+@pytest.mark.parametrize(("at_hour", "active"), [(3, True), (4, False), (7, False)])
+def test_salvage_uses_auction_time_zone_for_expiration(at_hour: int, active: bool) -> None:
+    batch = parse(
+        "copart",
+        COPART,
+        """
+        # 2023 Toyota Camry XSE
+        Lot Number: 70000001
+        Sale Date: Nov 25, 2026 11 PM EST
+        Current Bid: $600
+        """,
+        CarQuery(kind="value", topic="price", urls=(COPART,)),
+        fetched_at=datetime(2026, 11, 26, at_hour, tzinfo=UTC),
+    )
+    row = values(batch)
+    assert row["event_time"] == "11 PM EST"
+    assert (row.get("auction_state") == "active") is active
+    assert ("current_bid_usd" in row) is active
+    assert "sold_price_usd" not in row
+
+
+def test_closed_stats_use_the_auction_currency() -> None:
+    batch = parse(
+        "cars_bids",
+        BMW,
+        """
+        # 1989 BMW 318i Touring
+        Currency: CAD
+        ### Closed Auction Stats
+        #### Sold to
+        $10,000
+        """,
+        CarQuery(kind="value", topic="price", urls=(BMW,)),
+    )
+    assert "sold_price_usd" not in values(batch)
+
+
+def test_sale_table_cannot_copy_a_seller_name_from_the_location_column() -> None:
+    index = "https://www.copart.com/vehicle-search-model/toyota/camry"
+    batch = parse(
+        "copart",
+        index,
+        f"""
+        | Vehicle | Current Bid | Seller | Yard |
+        | --- | --- | --- | --- |
+        | [2023 Toyota Camry XSE]({COPART}) | $600 | Jane Example | Jane Example, WA |
+        """,
+        CarQuery(kind="listings", market="salvage"),
+    )
+    assert values(batch)["current_bid_usd"] == 600
+    assert "Jane Example" not in batch.model_dump_json()

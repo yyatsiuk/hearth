@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,24 @@ _PRODUCT_HEAD = re.compile(r"^(?:\*\*Product\*\*\s*|#+\s*Product:\s*)(.+)$", re.
 _PRODUCT_SOURCE = re.compile(r"^\*Product facts from [^*]*\bJSON-LD\b[^*]*\*\s*$", re.I)
 _CLOSED = frozenset(("sold", "closed", "ended", "not sold", "auction ended", "sale ended"))
 _PACIFIC = ZoneInfo("America/Los_Angeles")
+_REGIONAL_CLOCKS = {
+    "PT": _PACIFIC,
+    "MT": ZoneInfo("America/Denver"),
+    "CT": ZoneInfo("America/Chicago"),
+    "ET": ZoneInfo("America/New_York"),
+}
+_ZONE_OFFSETS = {
+    "PST": -8,
+    "PDT": -7,
+    "MST": -7,
+    "MDT": -6,
+    "CST": -6,
+    "CDT": -5,
+    "EST": -5,
+    "EDT": -4,
+    "UTC": 0,
+    "GMT": 0,
+}
 _ID_LABELS = ("Lot Number", "Lot #", "Lot", "Stock Number", "Stock #")
 
 
@@ -109,6 +127,26 @@ def _archive_claims(e: Evidence, id_in_route: str | None) -> tuple[Claim, ...]:
     return (e.claim("venue", venue, base), *dates, e.claim("auction_state", "ended", base), *price)
 
 
+def _elapsed(dates: tuple[Claim, ...], read_at: datetime) -> bool:
+    if not dates:
+        return False
+    day = date.fromisoformat(str(dates[0].value))
+    if len(dates) == 2:
+        clock, _, token = str(dates[1].value).upper().rpartition(" ")
+        offset = _ZONE_OFFSETS.get(token)
+        zone = _REGIONAL_CLOCKS.get(token) if offset is None else timezone(timedelta(hours=offset))
+        if zone is not None:
+            for fmt in ("%I:%M %p", "%I:%M%p", "%I %p", "%H:%M"):
+                try:
+                    local = datetime.combine(day, datetime.strptime(clock, fmt).time(), zone)
+                except ValueError:
+                    continue
+                # A regional clock can repeat in fall. Wait until both possible times passed.
+                return max(local.astimezone(UTC), local.replace(fold=1).astimezone(UTC)) <= read_at
+    # A date or a time without a stated zone only supports day-level expiration.
+    return day < read_at.astimezone(_PACIFIC).date()
+
+
 def _live_claims(e: Evidence, venue: str, *, inventory: bool) -> tuple[Claim, ...]:
     label = Label("public auction lot", "", e.section.start)
     bid = e.price("current_bid_usd", "Current Bid", "Pre-Bid", "Pre Bid")
@@ -124,10 +162,6 @@ def _live_claims(e: Evidence, venue: str, *, inventory: bool) -> tuple[Claim, ..
         ),
         None,
     )
-    observed_day = next(
-        (date.fromisoformat(str(c.value)) for c in dates if c.field == "event_date"), None
-    )
-    elapsed = observed_day is not None and observed_day < e.ref.read_at.astimezone(_PACIFIC).date()
     if explicit in _CLOSED or standalone_close:
         closing = standalone_close or state or label
         return (
@@ -136,7 +170,7 @@ def _live_claims(e: Evidence, venue: str, *, inventory: bool) -> tuple[Claim, ..
             e.claim("auction_state", "ended", closing),
             *e.price("final_bid_usd", "Final Bid"),
         )
-    if elapsed:
+    if _elapsed(dates, e.ref.read_at):
         # A past scheduled date rules out an active offer but proves no auction outcome.
         return (e.claim("venue", venue, label), *dates)
     active = (e.claim("auction_state", "active", label),) if bid or inventory or dates else ()

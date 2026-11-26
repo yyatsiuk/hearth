@@ -7,6 +7,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
+from hearth.cars.privacy import contact_path, mentions_private_name
 from hearth.models import Document
 
 from ._evidence import Evidence, heading_matches_path, location, make_row
@@ -97,15 +98,21 @@ def _service(e: Evidence) -> tuple[Claim, ...]:
 
 def _standalone_geo(e: Evidence) -> tuple[Claim, ...]:
     country: Label | None = None
+    names = e.person_names()
     for number, line in e.section.visible():
         for part in line.split(" · "):
-            if geo := location(part):
-                label = Label("displayed vehicle location", "", number)
-                return (e.claim("location", geo[0], label), e.claim("country", geo[1], label))
             if part in {"USA", "United States", "Canada"}:
                 country = Label("displayed country", part, number)
-            if e.ref.source == "classic" and re.fullmatch(r"[A-Za-z .'-]+, (CAN|BEL|DEU)", part):
-                return (e.claim("country", part[-3:], Label("displayed country", "", number)),)
+            if e.ref.source != "classic" or mentions_private_name(part, names):
+                continue
+            # CLASSIC's result cards display a city with an explicit country suffix.
+            if re.search(r", (?:USA|United States|Canada)$", part) and (geo := location(part)):
+                label = Label("displayed vehicle location", "", number)
+                return (e.claim("location", geo[0], label), e.claim("country", geo[1], label))
+            if re.fullmatch(r"[A-Za-z .'-]+, (CAN|BEL|DEU)", part):
+                return (
+                    e.claim("country", part[-3:], Label("displayed location country", "", number)),
+                )
     if country:
         return (e.claim("country", "CA" if country.value == "Canada" else "US", country),)
     return ()
@@ -139,7 +146,7 @@ def _card_mileage(e: Evidence) -> tuple[Claim, ...]:
 def _lot(e: Evidence, key: str, venue: str, *, detail: bool) -> Row | None:
     if not e.identity():
         return None
-    main = Evidence(e.ref, e.section.before(_NARRATIVE))
+    main = replace(e, section=e.section.before(_NARRATIVE), excluded_names=e.person_names())
     outcome = closing_claims(main, e if detail else None) or running_claims(main)
     if not outcome and not (detail and e.ref.source == "cars_bids"):
         return None
@@ -216,7 +223,10 @@ def _extract(
             url = _CAB_TRACKING.sub("", url)
         if not url.startswith(f"https://{source.host}/") or "?" in url or "#" in url:
             return None
-        match = re.fullmatch(detail_pattern, urlsplit(url).path)
+        path = urlsplit(url).path
+        if contact_path(path):
+            return None
+        match = re.fullmatch(detail_pattern, path)
         return match[1] if match else None
 
     if detail_id := key_for(doc.final_url):

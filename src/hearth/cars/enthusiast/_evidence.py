@@ -8,6 +8,7 @@ from typing import Literal
 
 from hearth.availability.places import _STATES as _US_REGIONS
 from hearth.cars.contracts import Claim, Ref, Row
+from hearth.cars.privacy import mentions_private_name, private_names
 from hearth.cars.vin import join_vin, normalize_vin
 
 from ._markdown import Label, Section
@@ -24,7 +25,10 @@ _DATE = (
     r"(?P<date>\d{4}[-/]\d{2}[-/]\d{2}|\d{1,2}/\d{1,2}/\d{2,4}|"
     r"[A-Za-z]{3,9}\.?\s+\d{1,2},?\s+\d{4})"
 )
-_TIME = r"(?P<time>\d{1,2}:\d{2}(?:\s*[AP]M)?(?:\s+(?:[PMCE][DS]T|[PMCE]T|UTC|GMT))?)"
+_TIME = (
+    r"(?P<time>(?:\d{1,2}:\d{2}(?:\s*[AP]M)?|\d{1,2}\s+[AP]M)"
+    r"(?:\s+(?:[PMCE][DS]T|[PMCE]T|UTC|GMT))?)"
+)
 _WEEKDAY = (
     r"Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|"
     r"Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?"
@@ -160,6 +164,16 @@ def heading_matches_path(title: str, path: str, *, year: bool = True) -> bool:
 class Evidence:
     ref: Ref
     section: Section
+    excluded_names: frozenset[str] = frozenset()
+
+    def person_names(self) -> frozenset[str]:
+        table = (
+            f"{name}: {value}"
+            for name, value in zip(self.section.columns, self.section.values, strict=True)
+        )
+        return self.excluded_names | private_names(
+            (*(line for _, line in self.section.visible()), *table)
+        )
 
     def claim(
         self,
@@ -184,9 +198,18 @@ class Evidence:
                 return item
         return None
 
+    def allows_usd(self) -> bool:
+        currencies = self.section.labels("Currency", "Bid Currency", "Price Currency")
+        return all(
+            item.value.casefold() in {"usd", "us dollar", "us dollars"} for item in currencies
+        )
+
+    def usd(self, raw: str) -> Decimal | None:
+        return usd(raw) if self.allows_usd() else None
+
     def price(self, field: str, *names: str) -> tuple[Claim, ...]:
         observed = self.first(*names)
-        if observed is None or (amount := usd(observed.value)) is None:
+        if observed is None or (amount := self.usd(observed.value)) is None:
             return ()
         return (self.claim(field, amount, observed, unit="USD", qualifier=observed.name),)
 
@@ -201,7 +224,12 @@ class Evidence:
     def geography(self, *names: str) -> tuple[Claim, ...]:
         label = self.first(*names)
         country = self.first("Country", "Vehicle Country", "Auction Country")
-        geo = location(label.value) if label else None
+        excluded = self.person_names()
+        geo = (
+            location(label.value)
+            if label and not mentions_private_name(label.value, excluded)
+            else None
+        )
         explicit = (
             {
                 "us": "US",
