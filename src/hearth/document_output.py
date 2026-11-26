@@ -481,11 +481,17 @@ def _passage_lines(
         f"showing {shown:,} of {excerpt.total_words:,} words{scope}."
     ]
     if not excerpt.matched:
-        lines.append(
-            "Nothing matched the query." + (" Showing the page start." if excerpt.text else "")
+        what = (
+            " Showing the page's headings, each with its first line."
+            if excerpt.outline
+            else " Showing the page start."
         )
+        lines.append("Nothing matched the query." + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
-            lines.append("Next step: Try exact page terms or read a named section of this URL.")
+            lines.append(
+                "Next step: ask again with words this page uses, read one heading's section"
+                " with section (CLI: --section), or omit query to read the page in order."
+            )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
     opening, closing = _delimiters("page content")

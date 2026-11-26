@@ -23,6 +23,8 @@ class Place(Frozen):
     city: Annotated[str, Field(min_length=2, max_length=40)] | None = None
     state: Annotated[str, Field(pattern=r"^[A-Z]{2}$")] | None = None
     hood: Annotated[str, Field(min_length=2, max_length=40)] | None = None
+    # For a neighbourhood: the ZIP most of its listings state on the sites that name it.
+    zips: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _one_shape(self) -> Self:
@@ -112,3 +114,7 @@ class HomeReport(Frozen):
     listings: int
     sources: tuple[SourceCount, ...]
     window: tuple[str, str] | None = None
+    # Listing pages read to settle an asked feature: (answer, count).
+    settled: tuple[tuple[str, int], ...] = ()
+    # For a neighbourhood: how each site was asked (neighbourhood, city or ZIP page).
+    asked: tuple[tuple[str, str], ...] = ()

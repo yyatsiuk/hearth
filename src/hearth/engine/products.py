@@ -8,7 +8,14 @@ from dataclasses import dataclass, replace
 from hearth.connected_browser.catalog import public_product, public_shop
 from hearth.engine.content import plain
 from hearth.engine.product_data import Item, ProductData, objects, product_data, scalar
-from hearth.engine.product_price import Price, declared_money, different, money, visible_price
+from hearth.engine.product_price import (
+    Price,
+    buy_box_price,
+    declared_money,
+    different,
+    money,
+    visible_price,
+)
 from hearth.engine.recovery import wayback
 from hearth.engine.shop_fulfillment import fulfillment_fields
 from hearth.engine.snapshot import PageSnapshot, text_content
@@ -322,6 +329,15 @@ def _facts(data: ProductData) -> tuple[dict[str, str], tuple[Offer, ...], list[s
     return fields, offers, sources
 
 
+def _visible_price(snapshot: PageSnapshot, data: ProductData, *, missing: bool) -> Price | None:
+    shown = next(
+        (p for _, item in data.sources if (p := money(scalar(item.get("displayedPrice"))))), None
+    )
+    shown = shown or visible_price(snapshot.root, data.headings)
+    # A buy box away from the heading only fills a price nothing else supplied.
+    return shown or (buy_box_price(snapshot.root) if missing else None)
+
+
 def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> Reading | None:
     capture = wayback.snapshot_of(snapshot.final_url)
     url = capture.original if capture else snapshot.final_url
@@ -338,11 +354,8 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
             fields["Description"] = description
         sources.append("visible shop details")
     lines = [f"**Product** {literal(fields.pop('Product', ''))}".rstrip()]
-    visible = next(
-        (p for _, item in data.sources if (p := money(scalar(item.get("displayedPrice"))))), None
-    )
-    visible = visible or visible_price(snapshot.root, data.headings)
     prices = tuple(o.price for o in offers if o.price)
+    visible = _visible_price(snapshot, data, missing=not prices)
     warnings: tuple[str, ...] = ()
     if visible and not prices:
         lines.append(f"- **Price** {literal(visible.text)}{as_of}")

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from tests.unit.homes.fixtures import fields, ld, next_data, page, query, snapshot, target
 
-from hearth.homes.sites import hotpads, redfin, rentcom, trulia, zillow, zumper
+from hearth.homes.sites import hotpads, mlslistings, redfin, rentcom, trulia, zillow, zumper
 
 _ZILLOW = "https://www.zillow.com/mission-bay-san-francisco-ca/rentals/"
 
@@ -319,3 +319,25 @@ def test_rentcom_uses_the_filter_match_and_the_page_neighbourhood() -> None:
     row = fields(got.rows[0])
     assert row["rent_usd"] == Decimal(6241) and row["price_basis"] == "from"
     assert row["in_area"] is True and row["beds"] == 2
+
+
+def test_mlslistings_sold_cards_keep_the_date_and_drop_the_agent() -> None:
+    url = "https://www.mlslistings.com/search/result/zip/00000/recentlySold"
+    home = "https://www.mlslistings.com/property/sf1/175-bluxome-st-206-san-francisco-ca-00000/17"
+    cards = (
+        "#### 00000 Recently Sold Real Estate \\& Homes: 92 Results\n\n"
+        f"- [100 Example St #206, San Francisco, CA 00000]({home})\n\n"
+        "  ###### **$780,000**Sold on Nov 23, 2026\n\n  Condominium\n\n"
+        "  MLS #:**SF1****2**Bd**2**Ba**1,068**Sq Ft\n\n  **0.71**Acres Lot**1**Garage\n\n"
+        "  Agent:**A Person**Phone:**(415) 555-0100**\n"
+    )
+    got = mlslistings.parse(
+        query("sale", "00000", state="sold"),
+        target("mlslistings", url),
+        page(url, cards),
+        snapshot(url),
+    )
+    row = fields(got.rows[0])
+    assert (row["sold_on"], row["sold_usd"], row["sqft"]) == ("2026-11-23", Decimal(780000), 1068)
+    assert row["unit"] == "206" and row["home_type"] == "condominium" and got.total == 92
+    assert not [c for c in got.rows[0].claims if "Person" in str(c.value) or "555" in str(c.value)]

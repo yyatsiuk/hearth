@@ -1,10 +1,14 @@
 """The text reply for homes: a header with counts, the summary, rows and a source line."""
 
+from datetime import timedelta
+
 from hearth.cars.contracts import Row
 from hearth.cars.render_text import _text
+from hearth.daemon.offer_refusals import _TTL_S as REFUSAL_MEMORY_S
 from hearth.document_output import _delimiters
 from hearth.homes.addresses import NAMES
 from hearth.homes.analysis import features, number, offer, per_sqft, price, span, text
+from hearth.homes.buildings import shown
 from hearth.homes.contracts import Home, HomeQuery, HomeReport
 from hearth.homes.normalize import feature_match
 from hearth.homes.summary import summary_line, usd
@@ -72,7 +76,7 @@ def _stated(rows: tuple[Row, ...], field: str, unit: str) -> str | None:
     return next(filter(None, (_span(row, field, unit) for row in rows)), None)
 
 
-def home_line(q: HomeQuery, index: int, home: Home) -> str:
+def home_line(q: HomeQuery, index: int | str, home: Home) -> str:
     chosen = offer(home.offers, q.beds)
     # The other sites' offers; a price over every unit size goes last.
     others = sorted(
@@ -89,7 +93,8 @@ def home_line(q: HomeQuery, index: int, home: Home) -> str:
         " · ".join(_offer(q, row) for row in ordered[:4]),
         f"${rate:,}/sqft" if rate is not None and q.kind == "sale" else None,
         _features(q, home.offers),
-        _dates(q, chosen),
+        # Days listed from whichever site states them (2026-11-26: 1 text row in 10 had them).
+        next(filter(None, (_dates(q, row) for row in ordered)), None),
         "not checked: " + ", ".join(home.unknown) if home.status == "unchecked" else None,
     ]
     return " · ".join(part for part in parts if part)
@@ -120,7 +125,27 @@ def _asked(q: HomeQuery) -> str:
     return " · ".join(bits)
 
 
+def _nothing(q: HomeQuery, report: HomeReport) -> str:
+    """The first line when no site gave a listing: each site's reason, plainly."""
+    parts = []
+    for item in report.coverage:
+        if item.status == "skipped":
+            continue
+        name = NAMES.get(item.source, item.source)
+        if item.status in {"refused", "paywall"} and item.read_at is not None:
+            until = (item.read_at + timedelta(seconds=REFUSAL_MEMORY_S)).strftime("%H:%M UTC")
+            parts.append(
+                f"{name} refused ({item.reason.rstrip('.')}; not asked again until {until})"
+            )
+        else:
+            parts.append(f"{name}: {item.reason.rstrip('.')}")
+    asked = "; ".join(parts) or "no site could be asked for this place"
+    return f"{_asked(q)}: no listing was read. Every site asked refused or gave nothing: {asked}."
+
+
 def header(q: HomeQuery, report: HomeReport) -> str:
+    if report.listings == 0:
+        return _nothing(q, report)
     inside = sum(h.status == "in" for h in report.homes)
     unchecked = sum(h.status == "unchecked" for h in report.homes)
     line = (
@@ -129,6 +154,15 @@ def header(q: HomeQuery, report: HomeReport) -> str:
     )
     if report.window:
         line += f" · sold {report.window[0]} to {report.window[1]}"
+    if q.place.hood and report.asked:
+        ways: dict[str, list[str]] = {}
+        for site, how in report.asked:
+            ways.setdefault(how, []).append(NAMES.get(site, site))
+        line += " · asked by " + "; ".join(f"{how}: {', '.join(s)}" for how, s in ways.items())
+    if report.settled:
+        pages = sum(count for _, count in report.settled)
+        said = ", ".join(f"{count} {answer}" for answer, count in report.settled)
+        line += f" · features read on {pages} listing page{'s' if pages != 1 else ''}: {said}"
     return line
 
 
@@ -151,12 +185,20 @@ def source_line(report: HomeReport) -> str:
     return "Sources: " + " · ".join(dict.fromkeys(parts)) if parts else "Sources: none read"
 
 
+def _rows(q: HomeQuery, report: HomeReport) -> list[str]:
+    """Shown homes in order; a unit follows the building it was placed under, indented."""
+    rows = []
+    for i, (home, units) in enumerate(shown(report.homes, q.limit), start=1):
+        rows.append(home_line(q, i, home))
+        rows.extend("   ↳ " + home_line(q, f"{i}.{k}", u) for k, u in enumerate(units, start=1))
+    return rows
+
+
 def render(q: HomeQuery, report: HomeReport, *, max_chars: int = _MAX_CHARS) -> str:
-    shown = [h for h in report.homes if h.status != "out"][: q.limit]
     lines = [header(q, report)]
     if line := summary_line(q, report.homes):
         lines.append(line)
-    rows = [home_line(q, i, home) for i, home in enumerate(shown, start=1)]
+    rows = _rows(q, report)
     tail = source_line(report)
     opening, closing = _delimiters("home source observations")
     body: list[str] = []

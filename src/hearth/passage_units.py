@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 from hearth.passage_blocks import Block, is_list_item
 from hearth.passage_facts import bindings
+from hearth.passage_table_headers import NUMBERED_CAPTION
+from hearth.passage_value_runs import value_runs
 
 # Some extractors emit the filename and line-number gutter as paragraphs before the code.
 _GUTTER = re.compile(r"(?:\d+|[\w.-]+\.\w+)")
@@ -78,13 +80,147 @@ def _example(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
     return Unit((i, *core), (core,))
 
 
+def _caption(block: Block) -> bool:
+    source = block.source or block.text
+    return block.kind == "prose" and bool(NUMBERED_CAPTION.match(source)) and len(source) <= 300
+
+
+def _captioned_tables(page: tuple[Block, ...], i: int) -> Unit | None:
+    """A numbered caption ("Table 2: ...", maybe split for size) and the tables below it."""
+    if not _caption(page[i]) or (i and page[i - 1].source == page[i].source):
+        return None
+    j = i + 1
+    while j < len(page) and page[j].source == page[i].source and page[j].path == page[i].path:
+        j += 1
+    end = j
+    while end < len(page) and page[end].kind == "table" and page[end].path == page[i].path:
+        end += 1
+    if end == j:
+        return None
+    tables = tuple(range(j, end))
+    return Unit((*range(i, j), *tables), (tables,))
+
+
+# A printed line: long, one line, not a list item. A PDF can emit each as its own block.
+_PRINTED_LINE = 60
+_FURNITURE = re.compile(r"\d{1,4}|<!-- page \d+ -->|(?:Figure|Fig\.|Table|Exhibit) \d+[.:].*")
+_MAX_FURNITURE = 8
+
+
+# A note mark after a sentence ("issue.[1](#footnote-1)") does not leave it open.
+_NOTE_MARK = re.compile(r"(?:\\?\[+\d{1,3}\]?\([^)\s]*\)\]?|\[\^?\d{1,3}\]|\\?\])+$")
+
+
+def _open_line(block: Block) -> bool:
+    text = _NOTE_MARK.sub("", block.text.rstrip())
+    return (
+        block.kind == "prose"
+        and len(text) >= _PRINTED_LINE
+        and "\n" not in text
+        and not is_list_item(text)
+        and not text.endswith((".", "!", "?", ":"))
+    )
+
+
+def _continues(text: str) -> bool:
+    # A printed line goes on in lower case, in parentheses or as another full line.
+    return text[:1].islower() or text[:1] in "(\"'" or len(text) >= _PRINTED_LINE
+
+
+def _continuation(page: tuple[Block, ...], i: int) -> int | None:
+    """The block that continues the sentence block i leaves open, past page furniture."""
+    j = i + 1
+    while j < len(page) and j - i <= _MAX_FURNITURE and page[j].path == page[i].path:
+        text = page[j].text
+        if not _FURNITURE.fullmatch(text):
+            # Across a page break or a float the sentence must visibly continue.
+            joined = text[:1].islower() if j > i + 1 else _continues(text)
+            ordinary = page[j].kind == "prose" and "\n" not in text and not is_list_item(text)
+            return j if joined and ordinary else None
+        j += 1
+    return None
+
+
+def _printed_paragraph(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
+    """Lines of one printed paragraph, each its own block, read as that paragraph."""
+    if not _open_line(page[i]) or (i and _open_line(page[i - 1])):
+        return None
+    pieces, piece, size = [], [i], len(page[i].text)
+    last = i
+    while _open_line(page[last]) and (j := _continuation(page, last)) is not None:
+        size += len(page[j].text) + 2
+        if size > min(2 * _MAX_RUN, limit):
+            break
+        if j != last + 1:
+            pieces.append(tuple(piece))
+            piece = []
+        piece.append(j)
+        last = j
+    pieces.append(tuple(piece))
+    indices = tuple(k for part in pieces for k in part)
+    if len(indices) < 2:
+        return None
+    return Unit(indices, tuple(p for p in pieces if len(pieces) > 1))
+
+
+_BOLD_LABEL = re.compile(r"\*\*[^*\n]+\*\*:?")
+
+
+def _labelled_list(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
+    """A label ("**Marginal rates for tax year 2026**") and the list items below it.
+
+    Ranked in pieces, the first item was shown and the rest skipped as repeats of the
+    same words (irs.gov brackets in an evidence reply).
+    """
+    label = page[i]
+    text = label.text.strip()
+    if label.kind != "prose" or not (_BOLD_LABEL.fullmatch(text) or text.endswith(":")):
+        return None
+    if "\n" in text or len(text) > 120:
+        return None
+    end, size = i + 1, len(text)
+    fits = 0
+    while end < len(page) and page[end].path == label.path and is_list_item(page[end].text):
+        size += len(page[end].text) + 1
+        if size > _MAX_RUN:
+            break
+        fits = end if size <= limit else fits
+        end += 1
+    if end - i < 3:
+        return None
+    pieces = (tuple(range(i, fits + 1)),) if i < fits < end - 1 else ()
+    return Unit(tuple(range(i, end)), pieces)
+
+
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
+    runs = value_runs(page)
     i = 0
     while i < len(page):
+        if listed := _labelled_list(page, i, limit):
+            yield listed
+            i = listed.indices[-1] + 1
+            continue
+        if (run := runs.get(i)) and not _example(page, i, limit):
+            # Hours under their days, times under their label: one passage, or its start.
+            yield Unit(run, (run[: (len(run) + 1) // 2],))
+            i = run[-1] + 1
+            continue
         if indices := facts.get(i):
             yield Unit(indices)
             i = indices[-1] + 1
+            continue
+        if captioned := _captioned_tables(page, i):
+            yield captioned
+            i = captioned.indices[-1] + 1
+            continue
+        if printed := _printed_paragraph(page, i, limit):
+            yield printed
+            # Page numbers and floating captions inside it still compete on their own.
+            yield from (
+                Unit((k,)) for k in range(i, printed.indices[-1]) if k not in printed.indices
+            )
+            i = printed.indices[-1] + 1
             continue
         if i + 1 == len(page) or page[i].path != page[i + 1].path:
             yield Unit((i,))
@@ -110,6 +246,8 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
             and page[i].kind == "prose"
             and not page[i].text.endswith(":")
             and len(page[i].text) <= 450
+            # A numbered caption introduces the table below it, not the one above.
+            and not _caption(page[i])
         ):
             unit = Unit((*unit.indices, i), (unit.indices, *unit.alternatives, (i,)))
             i += 1
