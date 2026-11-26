@@ -23,6 +23,7 @@ _KEYS = (
     ("investigations", "Investigations"),
     ("crash", "Crash rating"),
     ("fuel", "Fuel economy"),
+    ("odometer", "Odometer"),
     ("listing", "Listing reports"),
     ("auction", "Auction"),
 )
@@ -117,8 +118,12 @@ def _sections(report: HistoryReport, q: CarQuery) -> list[tuple[str, str]]:
         for field, name in _KEYS:
             items = tuple(c for c in row.claims if c.field == field)
             shown = len(items) if field == "red_flag" else q.limit
-            for c in items[:shown]:
-                sections.append((field, f"{name} · {_text(str(c.value))} [{_stamp(c)}]"))
+            if field == "odometer" and items:
+                readings = " · ".join(_text(str(c.value)) for c in items[:shown])
+                sections.append((field, f"{name} · {readings}"))
+            else:
+                for c in items[:shown]:
+                    sections.append((field, f"{name} · {_text(str(c.value))} [{_stamp(c)}]"))
             if items and len(items) > shown:
                 sections.append(
                     (field, f"{len(items) - shown} more {name.lower()} entries in JSON.")

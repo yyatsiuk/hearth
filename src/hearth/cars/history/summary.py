@@ -1,11 +1,16 @@
 """Project a bounded VIN/model report from the facts and auction providers' attributed claims."""
 
 from collections.abc import Iterable
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
+from itertools import groupby
+from zoneinfo import ZoneInfo
 
+from hearth.cars.analysis.evidence import identity as row_vin
 from hearth.cars.analysis.evidence import mileage_interval, uncertain_odometer
 from hearth.cars.contracts import Batch, Claim, Ref, Row
+from hearth.cars.history.display import _PACIFIC, _name
 from hearth.cars.official.common import claim
 
 type Fields = dict[str, Claim]
@@ -47,58 +52,110 @@ def _flag(text: str, c: Claim) -> Claim:
     return line("red_flag", text, (c,))
 
 
-def _odometer_conflict(rows: tuple[Row, ...]) -> Claim | None:
-    observations: list[tuple[date, Claim, tuple[Decimal, Decimal]]] = []
-    for r in rows:
-        if uncertain_odometer(r):
+@dataclass(frozen=True)
+class _Reading:
+    day: date
+    bounds: tuple[Decimal, Decimal]
+    observation: Claim
+
+
+def _odometer_lines(rows: tuple[Row, ...], vin: str | None) -> list[Claim]:
+    readings: list[_Reading] = []
+    for row in rows:
+        # These are individual provider cards/lots, before any cross-source merge.
+        if not vin or row_vin(row, checksum=False) != vin or uncertain_odometer(row):
             continue
-        f = values(r)
-        readings = [
-            (c, bounds)
-            for c in r.claims
-            if c.field == "miles" and (bounds := mileage_interval(c)) is not None
-        ]
-        if not readings:
-            continue
-        if max(bounds[0] for _, bounds in readings) > min(bounds[1] for _, bounds in readings):
-            return line(
-                "red_flag",
-                "Conflicting odometers: "
-                + " / ".join(f"{m.value:,} mi ({m.qualifier or 'reported'})" for m, _ in readings),
-                (m for m, _ in readings),
-            )
-        event = val(f, "event_date")
-        if not r.refs or ("venue" in f and not event):
-            continue
-        when = date.fromisoformat(event) if event else r.refs[0].read_at.date()
-        observations.extend((when, m, bounds) for m, bounds in readings)
-    for day, old, old_range in observations:
-        for later, new, new_range in observations:
-            if (
-                later >= day
-                and old.refs[0].source != new.refs[0].source
-                and old_range[0] > new_range[1]
-            ):
-                return line(
-                    "red_flag",
-                    f"Odometer conflict: {old.value:,} mi ({day}) / {new.value:,} mi ({later})",
-                    (old, new),
-                )
+        fields = values(row)
+        auction = "venue" in fields
+        sale = fields.get("event_date") if past_auction(row) else None
+        sale_day = date.fromisoformat(str(sale.value)) if sale else None
+        if auction and not sale_day and val(fields, "auction_state") != "active":
+            continue  # Reading an undated archived lot today does not date its mileage.
+        for miles in row.claims:
+            if miles.field != "miles" or (bounds := mileage_interval(miles)) is None:
+                continue
+            ref = miles.refs[0]
+            day = sale_day or ref.read_at.astimezone(_PACIFIC).date()
+            evidence = [miles, fields["vin"]]
+            if sale:
+                evidence.append(sale)
+            details = [_name(ref.source) + " " + str(day), "auction date" if sale_day else "seen"]
+            if miles.qualifier:
+                details.append(miles.qualifier)
+            note = line("odometer", f"{miles.value:,} mi ({', '.join(details)})", evidence)
+            readings.append(_Reading(day, bounds, note))
+    ordered = sorted(dict.fromkeys(readings), key=lambda r: r.day)
+    if pair := _decrease(ordered):
+        old, new = (r.observation for r in pair)
+        drop = line("red_flag", f"Odometer decreased · {old.value} → {new.value}", (old, new))
+        return [drop, *(r.observation for r in ordered if r not in pair)]
+    return [r.observation for r in ordered]
+
+
+def _decrease(ordered: list[_Reading]) -> tuple[_Reading, _Reading] | None:
+    # Same-day readings have no established order. All their possible ranges must
+    # support the decrease, even when the listing field and description disagree.
+    prior_floor: _Reading | None = None
+    for _, same_day in groupby(ordered, key=lambda r: r.day):
+        group = tuple(same_day)
+        ceiling = max(group, key=lambda r: r.bounds[1])
+        if prior_floor and prior_floor.bounds[0] > ceiling.bounds[1]:
+            return prior_floor, ceiling
+        floor = min(group, key=lambda r: r.bounds[0])
+        if not prior_floor or prior_floor.bounds[0] < floor.bounds[0]:
+            prior_floor = floor
     return None
+
+
+_US_ZONES = {"PT": "Los_Angeles", "MT": "Denver", "CT": "Chicago", "ET": "New_York"}
+_OFFSETS = {
+    "PST": -8,
+    "PDT": -7,
+    "MST": -7,
+    "MDT": -6,
+    "CST": -6,
+    "CDT": -5,
+    "EST": -5,
+    "EDT": -4,
+    "GMT": 0,
+    "UTC": 0,
+}
+
+
+def _occurred(event: Claim, time: str) -> bool:
+    day = date.fromisoformat(str(event.value))
+    read_at = event.refs[0].read_at
+    if not time:
+        return day <= read_at.astimezone(_PACIFIC).date()
+    clock, _, abbr = time.upper().rpartition(" ")
+    zone: tzinfo
+    if abbr in _OFFSETS:
+        zone = timezone(timedelta(hours=_OFFSETS[abbr]))
+    elif abbr in _US_ZONES:
+        zone = ZoneInfo("America/" + _US_ZONES[abbr])
+    else:
+        return day < read_at.astimezone(_PACIFIC).date()
+    clock = clock.replace(" ", "")
+    fmt = "%I:%M%p" if clock.endswith(("AM", "PM")) else "%H:%M"
+    try:
+        at = datetime.strptime(clock, fmt).time()
+    except ValueError:
+        return False
+    return datetime.combine(day, at, zone) <= read_at
 
 
 def past_auction(row: Row) -> bool:
     fields = values(row)
+    if (event := fields.get("event_date")) and not _occurred(event, val(fields, "event_time")):
+        return False
     return bool(
         val(fields, "venue")
         and (val(fields, "auction_state") in {"ended", "sold"} or "sold_price_usd" in fields)
     )
 
 
-def vehicle_lines(rows: tuple[Row, ...]) -> list[Claim]:
-    notes: list[Claim] = []
-    if conflict := _odometer_conflict(rows):
-        notes.append(conflict)
+def vehicle_lines(rows: tuple[Row, ...], vin: str | None) -> list[Claim]:
+    notes = _odometer_lines(rows, vin)
     for row in rows:
         f = values(row)
         for c in row.claims:
@@ -117,7 +174,9 @@ def vehicle_lines(rows: tuple[Row, ...]) -> list[Claim]:
             ):
                 notes.append(_flag("Title brand: " + str(c.value), c))
             if c.field == "mileage_inconsistency_month":
-                notes.append(_flag("Reported odometer inconsistency " + str(c.value), c))
+                notes.append(
+                    line("listing", "Publisher reports mileage inconsistency " + str(c.value), (c,))
+                )
             if c.field == "reported_open_recalls":
                 notes.append(_flag(f"Listing reports {c.value} open recalls", c))
         event = val(f, "event_date")

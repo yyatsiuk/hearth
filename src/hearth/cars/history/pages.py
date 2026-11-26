@@ -6,6 +6,7 @@ from urllib.parse import urljoin
 
 from hearth.cars.analysis.evidence import identity as vehicle_vin
 from hearth.cars.contracts import Batch, CarQuery, Provider, ReadTarget, Row
+from hearth.cars.marketplaces.addresses import address
 from hearth.cars.marketplaces.cards import cards, lines
 from hearth.cars.marketplaces.facts import text_parts, vins
 from hearth.cars.official.common import claim
@@ -60,6 +61,19 @@ class HistoryPage:
         b = self.provider.parse(q, target, doc)
         if not b.coverage or any(c.status not in {"ok", "partial", "empty"} for c in b.coverage):
             return b
+        # These detail parsers can take the VIN from the requested route. A history
+        # join needs the publisher to confirm it on the subject, before recommendations.
+        if b.rows and self.key in {"truecar", "autolist"}:
+            route = address(self.key, doc.final_url)
+            if route and route.listing_id:
+                subject = next(cards(lines(doc.markdown), q), None)
+                if not subject or vins(text_parts(subject.details)) != {route.listing_id}:
+                    reason = "The subject listing did not show the VIN in the requested address."
+                    coverage = tuple(
+                        c.model_copy(update={"status": "partial", "reason": reason})
+                        for c in b.coverage
+                    )
+                    return b.model_copy(update={"rows": (), "coverage": coverage})
         if target.url == doc.final_url == ARCHIVE_DIRECTORY and q.vin and join_vin(q.vin):
             # Directory entries are leads only; require the VIN again in the detail parser.
             links = (

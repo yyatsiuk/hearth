@@ -268,7 +268,7 @@ async def history_report(
         data = [c for row in rows for c in row.claims]
         if source:
             data.insert(0, identity(source))
-        data.extend(vehicle_lines(vehicles))
+        data.extend(vehicle_lines(vehicles, vin))
         rows = [_report_row(vin or "vehicle", data)] if data else []
     if not years:
         notes.append("Model-year checks need a verified year, make and model.")
