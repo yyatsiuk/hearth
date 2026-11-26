@@ -260,12 +260,14 @@ def sources(
     *,
     max_chars: int = 30_000,
     question: str | None = None,
+    amounts: bool = True,
 ) -> list[Source]:
+    """`amounts=False` leaves out the requested amount's filter (evidence.render)."""
     result = []
     question = response.query if question is None else question
     request = requested_period(question)
     figure = figure_target(question)
-    amount = amount_request(question)
+    amount = amount_request(question) if amounts else None
     rows_query = figure.row_query() if figure else question
     # Structured answers need room for the row and its labels; leave space for other readings.
     share = max_chars // max(1, sum(doc.ok for doc in docs))

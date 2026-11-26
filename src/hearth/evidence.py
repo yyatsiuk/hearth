@@ -177,10 +177,12 @@ def _quote_owner(
 
 
 class _Pack:
-    def __init__(self, items: Sequence[Source], question: str, room: int) -> None:
+    def __init__(
+        self, items: Sequence[Source], question: str, room: int, *, amounts: bool = True
+    ) -> None:
         self.items = items
         self.question = question
-        self.amount = amount_request(question)
+        self.amount = amount_request(question) if amounts else None
         self.room = room
         self.pinned: set[int] = set()
         self.views: dict[int, View] = {}
@@ -468,8 +470,30 @@ def _whole(items: Sequence[Source], room: int) -> str | None:
     return body if len(body) <= room else None
 
 
+def _amount_left_nothing(items: Sequence[Source], question: str) -> bool:
+    """Whether the requested amount left every page read without a passage to offer.
+
+    A question naming a fee or a price keeps only blocks that state one. When no page read
+    states one, the reply showed none of them: "latest PCE price index year over year"
+    read five pages that give percentages and showed only a listing quoting "$20"
+    (2026-11-26). The reply is then chosen by relevance alone.
+    """
+    read = [item for item in items if item.read and not item.lookup]
+    return (
+        amount_request(question) is not None
+        and any(item.whole for item in read)
+        and not any(item.page for item in read)
+    )
+
+
 def _focus_page(
-    items: Sequence[Source], docs: Sequence[Document], question: str, room: int, limit: int
+    items: Sequence[Source],
+    docs: Sequence[Document],
+    question: str,
+    room: int,
+    limit: int,
+    *,
+    amounts: bool = True,
 ) -> View | None:
     if len(items) != 1 or not docs or not docs[0].ok or items[0].snippet or items[0].lookup:
         return None
@@ -480,6 +504,7 @@ def _focus_page(
     )
     if (
         visible
+        and amounts
         and (kind := amount_request(question))
         and not has_amount(kind, assemble(visible)[0])
     ):
@@ -504,6 +529,11 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
     items = sources(response, docs, limit, max_chars=max_chars, question=question)
+    amounts = not _amount_left_nothing(items, question)
+    if not amounts:
+        items = sources(
+            response, docs, limit, max_chars=max_chars, question=question, amounts=False
+        )
     total = sum(s.words for s in items)
     read = receipt(response, docs)
     indexes = lookup_pages(items, question)
@@ -526,20 +556,20 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     if named and (whole := _whole(items, room)) is not None:
         return _frame(whole, advice, footer(0, 0))
 
-    if view := _focus_page(items, docs, question, room, limit):
+    if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
 
-    ranked, weights = offers(items, question, limit, indexes)
+    ranked, weights = offers(items, question, limit, indexes, amounts=amounts)
     figures, witnesses = _figure_summary(figure_conflicts(ranked, items), items, room // 2)
     room -= len(figures) + 2 if figures else 0
 
     second = follow_up(question)
     leads, cited = linked_sources(docs, items, question, room // 9, compound=bool(second))
     room -= len(leads) + 2 if leads else 0
-    followups = offers(items, second, limit, indexes)[0] if second else []
+    followups = offers(items, second, limit, indexes, amounts=amounts)[0] if second else []
 
     def select_passages(room: int, pinned: tuple[int, ...] = ()) -> _Pack:
-        pack = _Pack(items, question, room)
+        pack = _Pack(items, question, room, amounts=amounts)
         for i in (*pinned, *lookup_snippets(ranked, items, indexes)):
             if pack.snippet(i, 0.0):
                 pack.pinned.add(i)
