@@ -5,6 +5,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from hearth.products.contracts import Card, ProductPage
+from hearth.products.identity import missing_feature, variant
+from hearth.products.product_page import refine
+from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
@@ -220,3 +223,39 @@ def test_bing_card_names_its_merchant() -> None:
     assert (row.store, row.via, row.source) == ("B&H Photo", "Bing Shopping", "bing")
     assert (row.price, row.regular, row.sale) == (Decimal("348.00"), Decimal("458.00"), True)
     assert row.title.endswith("(Platinum Silver)")
+
+
+def test_bhphoto_used_from_link_is_not_the_offers_condition() -> None:
+    card = Card(
+        href="/c/product/1913000-REG/apple_airpods_pro_3.html",
+        texts=(
+            "Apple AirPods Pro 3",
+            "~~$249.99~~",
+            "$199",
+            "99",
+            "In Stock",
+            "Used",
+            "from",
+            "$163.95",
+        ),
+        labels=("Apple AirPods Pro 3",),
+    )
+    (row,) = SHOPS["bhphoto"].parse(_page("bhphoto", (card,)))
+    assert (row.price, row.condition) == (Decimal("199.99"), None)
+
+
+def test_product_page_title_settles_the_preselected_colour() -> None:
+    card = Card(
+        href="/p/sony-headphones/-/A-94760871?preselect=94649372",
+        texts=("$349.99", "Sony", "WH-1000XM6 Wireless Headphones"),
+        labels=("Sony WH-1000XM6 Wireless Headphones",),
+    )
+    (row,) = SHOPS["target"].parse(_page("target", (card,)))
+    q = ProductQuery(model="Sony WH-1000XM6", features=("black",))
+    assert missing_feature(q, row, variant(q, row)) == "black"
+    url = "https://www.target.com/p/sony-headphones/-/A-94760871?preselect=94649372"
+    title = "Sony WH-1000XM6 Wireless Noise-Canceling Headphones - Black : Target"
+    page = ProductPage(url=url, final_url=url, status="ok", fetched_at=AT, title=title)
+    settled = refine(row, page)
+    assert missing_feature(q, settled, variant(q, settled)) is None
+    assert settled.price == row.price and "product page" in settled.ref.locator

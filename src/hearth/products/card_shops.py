@@ -177,7 +177,7 @@ def bhphoto(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular_label="was" if was and was > price else None,
         sale=bool(was and was > price) or any("savings" in t.casefold() for t in card.texts),
         sale_end=ends if ends and re.search(r"\d", ends) else None,
-        condition_text=_condition_piece(card.texts),
+        # B&H cards end with "Used from $163.95", another offer; the title states condition.
         item_id=item[1],
         ids=ids,
         **_common(card),

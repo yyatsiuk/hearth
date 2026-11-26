@@ -99,6 +99,7 @@ _ADD_ONS = _PARTS | frozenset(
         "software",
     ]
 )
+_OWN_CASE = frozenset(("charging", "magsafe", "c", "usbc", "lightning", "wireless"))
 _BUNDLE = re.compile(r"\bbundle\b|\b\d+\s*items?\b|\b\d+[- ]?pack\b|\bpack of \d+\b", re.I)
 _CONDITIONS: tuple[tuple[re.Pattern[str], Condition], ...] = (
     (re.compile(r"\bopen[- ]?box\b", re.I), "open box"),
@@ -114,6 +115,7 @@ _VERSIONS = frozenset(
         "origin",
         "submarine",
         "total",
+        "clean",
         "animal",
         "fluffy",
         "slim",
@@ -202,6 +204,20 @@ def _model_span(q: ProductQuery, title: tuple[str, ...]) -> tuple[int, int] | st
     return max(s[0] for s in spans), max(s[1] for s in spans)
 
 
+def _lists_models(q: ProductQuery, title: tuple[str, ...]) -> bool:
+    """A title naming the model family twice is a fit list: "iPad Air 11 (M3), iPad Air (M2)"."""
+    asked = [w for w in model_words(q) if not q.make or compact(w) != compact(q.make)]
+    if len(asked) < 3:
+        return False
+    for lead in {" ".join(asked[0:2]), " ".join(asked[1:3])}:
+        count, rest = 0, title
+        while (span := phrase_span(rest, lead)) is not None:
+            count, rest = count + 1, rest[span[1] + 1 :]
+        if count >= 2:
+            return True
+    return False
+
+
 def _before(q: ProductQuery, title: tuple[str, ...], start: int) -> bool:
     """A connector or part word before the model's last word: "Case for Sony WH-1000XM6"."""
     asked = {compact(w) for w in model_words(q)}
@@ -232,7 +248,7 @@ def _named_bundle(raw: str) -> str | None:
     text = normalize(raw)
     if _BUNDLE.search(text) or re.search(r"\bkit\b", text):
         return "a bundle"
-    if re.search(r"\+\s*(?!cellular)[a-z0-9]", text):
+    if re.search(r"\+\s*(?!cellular|lte|5g|unlocked)[a-z0-9]", text):
         return "a bundle (+)"
     return None
 
@@ -241,8 +257,8 @@ def _with_bundle(title: tuple[str, ...], last: int) -> str | None:
     for index in range(last + 1, len(title)):
         word = title[index]
         if word in _ADD_ONS and _with_clause(title, index):
-            if word == "case" and title[index - 1] == "charging":
-                continue  # Earbuds come with their charging case.
+            if word == "case" and _OWN_CASE.intersection(title[max(0, index - 2) : index]):
+                continue  # Earbuds come with their charging case ("w/ MagSafe Case").
             return f"a bundle (with {word})"
     return None
 
@@ -273,6 +289,7 @@ def classify(q: ProductQuery, listing: Listing) -> tuple[Verdict, str]:
             "accessory",
             lambda: "an accessory or part for the model" if _before(q, title, start) else None,
         ),
+        ("accessory", lambda: "a list of fitting models" if _lists_models(q, title) else None),
         ("bundle", lambda: _named_bundle(listing.title)),
         ("accessory", lambda: _accessory(listing.title, title, last)),
         ("bundle", lambda: _with_bundle(title, last)),
@@ -335,7 +352,7 @@ def variant(q: ProductQuery, listing: Listing) -> Variant:
     text = " ".join(title)
     if storage := re.search(r"\b(\d+)\s?(gb|tb)\b", text):
         dims.append(("storage", f"{storage[1]}{storage[2]}".upper()))
-    if "cellular" in title:
+    if {"cellular", "lte", "5g"} & set(title):
         dims.append(("connectivity", "wi-fi + cellular"))
     elif has_phrase(title, "wifi") is not None:
         dims.append(("connectivity", "wi-fi"))

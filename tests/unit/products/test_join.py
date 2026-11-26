@@ -108,3 +108,12 @@ def test_nothing_found_has_no_summary() -> None:
         ProductQuery(model="Zorbix QX-9000"), (_row("a", "A", BLACK, "348.00"),), (), ()
     )
     assert (report.matched, report.summary, report.offers) == (0, None, ())
+
+
+def test_aggregator_row_takes_the_store_rows_condition() -> None:
+    q = ProductQuery(model="iPad Air 11 M3")
+    own = _row("shop", "Shop", "Pre-Owned Apple iPad Air 11-inch M3 128GB Space Gray", "640.00")
+    via = _row("agg", "Shop", "Apple iPad Air 11-inch M3 128GB", "640.00", via="Aggregator")
+    report = assemble(q, (own, via), (), ())
+    assert report.offers == ()
+    assert dict(report.left_out) == {"refurbished, open box or used": 1}

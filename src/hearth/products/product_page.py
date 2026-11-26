@@ -1,6 +1,7 @@
 """Settle a card's identity or variant from its product page's own Product data."""
 
 import json
+import re
 from collections.abc import Iterator, Mapping
 from typing import Any
 
@@ -9,6 +10,11 @@ from hearth.models import Document
 from hearth.products.contracts import Listing, ProductPage
 
 _IDS = (("gtin13", "gtin"), ("gtin12", "gtin"), ("gtin14", "gtin"), ("gtin", "gtin"))
+# Measured 2026-11-26: Target, Walmart and Newegg product pages read through the public reader
+# declared no Product JSON-LD, but their titles name the selected variant ("... - Black : Target").
+_STORE_SUFFIX = re.compile(
+    r"\s*[:|-]\s*(?:Target|Walmart\.com|Newegg\.com|B&H Photo Video|Best Buy)\s*$", re.I
+)
 _STOCK = {
     "instock": "In stock",
     "outofstock": "Out of stock",
@@ -41,21 +47,27 @@ def _availability(item: Mapping[str, Any]) -> str | None:
     return _STOCK.get(token)
 
 
+def _title(doc: Document) -> str | None:
+    if not doc.title or not _STORE_SUFFIX.search(doc.title):
+        return None  # Only a title that ends with its store's name is the item's own title.
+    return _text(_STORE_SUFFIX.sub("", doc.title))
+
+
 def refine(listing: Listing, doc: Document) -> Listing:
-    """The page's product name, colour, identifiers and stock, when it declares one product."""
+    """The page's product name, colour, identifiers and stock, or its own title."""
     if not isinstance(doc, ProductPage) or not doc.ok:
         return listing
     items = list(_products(doc))
-    if len(items) != 1:
-        return listing
-    item = items[0]
+    item: Mapping[str, Any] = items[0] if len(items) == 1 else {}
     ids = [(kind, v) for key, kind in _IDS if (v := _text(item.get(key)))]
     ids += [(kind, v) for kind in ("mpn", "sku", "model") if (v := _text(item.get(kind)))]
-    name = _text(item.get("name"))
+    name = _text(item.get("name")) or _title(doc)
+    if name is None:
+        return listing
     locator = f"{listing.ref.locator}; product page {json.dumps(doc.url)}"
     return listing.model_copy(
         update={
-            "title": name or listing.title,
+            "title": name,
             "colour": _text(item.get("color")) or listing.colour,
             "ids": tuple(dict.fromkeys((*listing.ids, *ids))),
             "stock": _availability(item) or listing.stock,

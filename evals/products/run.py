@@ -29,6 +29,7 @@ from hearth.products.query import ProductQuery
 from hearth.products.reader import ProductReader
 from hearth.products.render import render, report_json
 from hearth.products.service import research
+from hearth.products.shops import SHOPS
 
 
 def _arguments() -> argparse.Namespace:
@@ -42,6 +43,7 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--destination")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--skip", action="append", default=[], help="a store not to ask")
     parser.add_argument("--save", type=Path, help="write every page read to this folder")
     parser.add_argument("--replay", type=Path, help="answer from pages saved with --save")
     return parser.parse_args()
@@ -73,14 +75,16 @@ def _replaying(folder: Path) -> Read:
 
 
 async def _run(q: ProductQuery, args: argparse.Namespace) -> str:
+    # A store that refused in an earlier run is left out by name; the daemon remembers it.
+    shops = {key: shop for key, shop in SHOPS.items() if key not in args.skip}
     if args.replay:
-        report = await research(q, _replaying(args.replay))
+        report = await research(q, _replaying(args.replay), shops=shops)
     else:
         async with Engine(passes=None) as engine:
             read: Read = PublicReads(max_per_host=2).wrap(ProductReader(engine))
             if args.save:
                 read = _saving(read, args.save)
-            report = await research(q, read)
+            report = await research(q, read, shops=shops)
     return report_json(report) if args.json else render(report)
 
 

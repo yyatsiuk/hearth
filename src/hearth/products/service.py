@@ -10,7 +10,13 @@ from hearth.cars.service import _SPACING_S, _Queue, host_key
 from hearth.cars.source_reads import Read, _coverage, wall_status
 from hearth.models import Document
 from hearth.products.contracts import Listing, ProductPage, ProductReport
-from hearth.products.identity import classify, feature_dimension, missing_feature, variant
+from hearth.products.identity import (
+    classify,
+    condition,
+    feature_dimension,
+    missing_feature,
+    variant,
+)
 from hearth.products.join import assemble
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
@@ -24,6 +30,11 @@ _READ_DEADLINE_S = 45.0
 _CALL_DEADLINE_S = 110.0
 # A product page is only worth starting while a slow one (Target took 20-78 s) can finish.
 _DETAIL_ROOM_S = 40.0
+_NO_RESULTS = re.compile(
+    r"\b(?:we have found|found|showing) 0 (?:items|results|products)\b|\b0 results for\b|"
+    r"\bno results for\b|\bdid not match any products\b",
+    re.I,
+)
 _SHIP_TO = re.compile(r"\bShip to\s+(\d{5})\b")
 
 
@@ -53,7 +64,8 @@ def _outcome(
     if wall := wall_status(doc):
         # A refusal ends this store for the call; the daemon's memory keeps it ten minutes.
         queue.stopped.update((target.source, host))
-        reason = doc.meta.get("remembered_refusal") or f"Public source refused this read{code}."
+        check = f" with a {doc.block.kind} check" if doc.block and doc.http_status == 200 else code
+        reason = doc.meta.get("remembered_refusal") or f"Public source refused this read{check}."
         return None, _coverage(target, wall, reason, doc.fetched_at).coverage[0]
     if not doc.ok:
         failed = _coverage(target, "error", f"Public read failed{code}.", doc.fetched_at)
@@ -100,12 +112,15 @@ def _parsed(
     if rows:
         return rows, coverage.model_copy(update={"status": "ok", "reason": f"{len(rows)} offers."})
     reason = "No offer cards on the page." if page.cards or page.state else "No readable cards."
+    if _NO_RESULTS.search(page.markdown):
+        reason = "The store found no results."
     return (), coverage.model_copy(update={"reason": reason})
 
 
 def _undecided(q: ProductQuery, row: Listing) -> bool:
     """A row that is the asked model but whose card does not show an asked variant."""
-    if classify(q, row)[0] != "match":
+    used = condition(row) in {"refurbished", "open box", "used"}
+    if classify(q, row)[0] != "match" or used != (q.market == "used"):
         return False
     dims = dict(variant(q, row))
     feature = missing_feature(q, row, tuple(dims.items()))

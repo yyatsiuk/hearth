@@ -76,39 +76,62 @@ def _key(offer: Offer, pinned: frozenset[str]) -> Variant:
     return tuple((k, v) for k, v in offer.variant if k not in pinned)
 
 
+def _single_colour(offers: list[Offer], pinned: frozenset[str]) -> frozenset[str]:
+    """Colour splits variants only when titles state two colours and no version: a colour only
+    some titles state ("White") is the same item, and a version's colourway follows it."""
+    colours = {dict(o.variant).get("colour") for o in offers} - {None}
+    versioned = any("version" in dict(o.variant) for o in offers)
+    return pinned | {"colour"} if len(colours) < 2 or versioned else pinned
+
+
 def _name(key: Variant) -> str:
     return " · ".join(v for _, v in key) or "no other variant words"
 
 
+def _compatible(a: Offer, b: Offer) -> bool:
+    """No variant dimension both rows state with different values."""
+    left, right = dict(a.variant), dict(b.variant)
+    return all(right[k] == v for k, v in left.items() if k in right)
+
+
 def _join_aggregators(offers: list[Offer]) -> list[Offer]:
-    """An aggregator row for a merchant's own row (same price, variant, condition) joins it."""
-    own = {
-        (o.listing.store, o.listing.price, o.variant, o.listing.condition): i
-        for i, o in enumerate(offers)
-        if o.listing.via is None
-    }
+    """An aggregator row joins the merchant's own row at the same price and a compatible
+    variant; the store's own row, with its condition and seller, is the one kept."""
     joined = list(offers)
-    kept: list[int] = []
+    dropped: set[int] = set()
     for index, offer in enumerate(offers):
         row = offer.listing
-        match = own.get((row.store, row.price, offer.variant, row.condition))
-        if row.via is not None and match is not None:
+        if row.via is None or offer.verdict != "match":
+            continue
+        match = next(
+            (
+                i
+                for i, own in enumerate(offers)
+                if own.listing.via is None
+                and own.verdict == "match"
+                and (own.listing.store, own.listing.price) == (row.store, row.price)
+                and _compatible(own, offer)
+            ),
+            None,
+        )
+        if match is not None:
             target = joined[match]
-            joined[match] = target.model_copy(
-                update={"also_via": tuple(dict.fromkeys((*target.also_via, row.via)))}
-            )
-        else:
-            kept.append(index)
-    return [joined[i] for i in kept]
+            also = tuple(dict.fromkeys((*target.also_via, row.via)))
+            joined[match] = target.model_copy(update={"also_via": also})
+            dropped.add(index)
+    return [o for i, o in enumerate(joined) if i not in dropped]
 
 
 def _flag(offers: list[Offer], pinned: frozenset[str]) -> list[Offer]:
+    """Each offer against its variant's median, or the product's when the variant is thin."""
     groups: dict[Variant, list[Decimal]] = {}
     for offer in offers:
         groups.setdefault(_key(offer, pinned), []).append(offer.listing.price)
+    every = [o.listing.price for o in offers]
     flagged = []
     for offer in offers:
         prices = groups[_key(offer, pinned)]
+        prices = prices if len(prices) >= 3 else every
         far = len(prices) >= 3 and offer.listing.price < _FAR_BELOW * median(prices)
         flagged.append(offer.model_copy(update={"flags": (_FLAG,)}) if far else offer)
     return flagged
@@ -143,15 +166,15 @@ def _variant_lines(offers: list[Offer], pinned: frozenset[str]) -> tuple[Variant
             groups.setdefault(_key(offer, pinned), []).append(offer)
     if len(groups) < 2:
         return ()
+    dims = dict.fromkeys(k for key in groups for k, _ in key)
+    unstated = " · ".join(f"{d} not stated" for d in dims)
     lines = []
     for key, members in groups.items():
         best = min(members, key=lambda o: o.listing.price)
+        name = _name(key) if key else unstated
         lines.append(
             VariantLine(
-                name=_name(key),
-                offers=len(members),
-                lowest=best.listing.price,
-                store=_where(best),
+                name=name, offers=len(members), lowest=best.listing.price, store=_where(best)
             )
         )
     return tuple(sorted(lines, key=lambda line: line.lowest))
@@ -176,7 +199,8 @@ def assemble(
     coverage: tuple[Coverage, ...],
     notes: tuple[str, ...],
 ) -> ProductReport:
-    offers = _verdicts(q, rows)
+    # Joined before the filters, so an aggregator row takes the store row's condition.
+    offers = _join_aggregators(_verdicts(q, rows))
     pinned = _pinned(q)
     left: Counter[str] = Counter()
     confirmed: list[Offer] = []
@@ -185,8 +209,10 @@ def assemble(
             left[reason] += 1
         else:
             confirmed.append(offer)
-    confirmed = _flag(_join_aggregators(confirmed), pinned)
-    confirmed.sort(key=lambda o: (o.listing.price, o.listing.store))
+    pinned = _single_colour(confirmed, pinned)
+    confirmed = _flag(confirmed, pinned)
+    # Offers with a check follow the trusted ones; each group is cheapest first.
+    confirmed.sort(key=lambda o: (bool(o.flags), o.listing.price, o.listing.store))
     variants = _variant_lines(confirmed, pinned)
     sources = Counter(r.source for r in rows)
     matched = Counter(o.listing.source for o in confirmed)
