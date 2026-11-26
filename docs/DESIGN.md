@@ -1064,15 +1064,20 @@ cache. A single SQLite transaction reserves each automatic attempt under the ori
 total rolling-hour limits. Chrome startup and keepalive follow from the any-site opt-in.
 
 In any-site mode, batch calls from the CLI or from an MCP caller allowed to use the
-profile offer each finished public result to the same eligibility check. Qualifying
-pages queue for one profile read each while other public reads continue. Ten attempts
+profile offer each public result to the same eligibility check before using a copy.
+The named pages of an evidence call take the same route. Qualifying pages queue for
+one profile read each while other public reads continue. Ten attempts
 per call allow an eight-page comparison to fit within the default hourly total of 60.
 The 120-second batch deadline includes the queue, and the existing policy and rolling
 hour limits apply. A qualified page skipped at a limit keeps its public result with
 the reason and the suggestion to read the address alone. The stream emits one final
 row per address. Batch logs count rows answered through the profile in `connected_reads`.
 Named evidence reads retain their two-attempt limit. Search results, discovered
-evidence, crawl, map and library sync use the public profile.
+evidence, crawl, map and library sync use the public profile. When both readers meet
+a check, the daemon remembers the exact origin for 10 minutes, capped at 256 origins.
+A subsequent read can return the block or an already cached copy for that URL without
+asking the site or opening Chrome. Fresh reads, explicit connected reads and newly saved
+unlock passes can try again. A successful live read clears the record.
 
 In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
@@ -1163,14 +1168,14 @@ its public result is `blocked` by a check a person can pass (`engine/checks.PASS
 on an origin in `connected_check_fallback.origins`, a separate list in its own table. The
 public reader is a hidden Chrome with an empty profile; the person's Chrome carries the
 site's cookies and is often not shown the check. The step sits in the ladder
-(`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`, which only
-the daemon's ordinary scrape sets): right after the public read and before browser
+(`engine/router.py` `_signed_in_or_copy`, reached through `engine/signed_in.py`): right
+after the public read and before browser
 recovery, an open or archived copy and paid recovery. The person listed the site because
 the public readers fail on it; with recovery first, each Amazon read spent about 7 s in an
 attempt that never got through (2026-11-20). A profile that does not answer leaves the
 ladder as it is for an unlisted site. A
-connected reading is never cached; the public block is cached as before, so a repeat
-within its lifetime can use the profile. This step requires a matching
+connected reading is never cached. The public block is cached as before, so a repeat can
+use the profile without first asking the public reader to navigate. This step requires a matching
 literal path limit or product rule. Without one, the
 public result and browser status name the tables to configure. The entry's path rule
 applies and attempts share its hourly ceiling with the login fallback. A check shown in the profile too, a missing connection and the

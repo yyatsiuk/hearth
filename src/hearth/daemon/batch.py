@@ -3,27 +3,30 @@
 import asyncio
 import uuid
 from collections.abc import AsyncGenerator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from hearth.config import Settings
 from hearth.connected_browser import quota
-from hearth.connected_browser.after_check import AfterCheck
+from hearth.connected_browser.after_check import AfterCheck, BulkAfterCheck
 from hearth.connected_browser.origins import normalize_connected_url
 from hearth.connected_browser.service import After, ConnectedBrowser
 from hearth.crawl import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest
-from hearth.engine.signed_in import SignedIn, noted
+from hearth.engine.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
 from hearth.output import allowed_roots, claim_directory, resolve_output, write_index
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import focused, table_url
 from hearth.read_timing import ReadTiming, timeout_step, timing_scope
+from hearth.request_budget import current_budget
 from hearth.request_context import request_scope
 
 BatchTasks = set[asyncio.Task[Document]]
@@ -157,29 +160,14 @@ async def _read(
     url = request.urls[i]
     deadline = timing.call_deadline
     assert deadline is not None
+    check = BulkAfterCheck(partial(connected.before_copy, i, url)) if connected else None
     token = timing_scope.set(timing)
     try:
-        async with asyncio.timeout_at(deadline):
-            if isinstance(request, BatchRowRequest) and table_url(url):
-                with focused(
-                    request.query if not request.out_dir else None,
-                    request.max_chars_each,
-                    deadline=deadline,
-                ):
-                    doc = await scrape_page(engine, url, request.options)
-                if request.out_dir and doc.block and doc.block.kind == "size_limit":
-                    step = "For matching rows, omit out_dir" + (
-                        "."
-                        if request.query
-                        else " and pass query with row values and an exact column name."
-                    )
-                    doc = doc.model_copy(
-                        update={"block": doc.block.model_copy(update={"suggestion": step})}
-                    )
-            else:
-                doc = await scrape_page(engine, url, request.options)
-            if connected and asyncio.get_running_loop().time() <= deadline:
-                doc = await connected.read(i, url, request.options, doc)
+        with signed_in_scope(check):
+            async with asyncio.timeout_at(deadline):
+                doc = await _read_public(engine, request, url, deadline)
+                if connected and check and not check.in_ladder:
+                    doc = await connected.after_public(i, url, request.options, doc)
         if asyncio.get_running_loop().time() <= deadline:
             return doc
     except TimeoutError:
@@ -187,6 +175,30 @@ async def _read(
     finally:
         timing_scope.reset(token)
     return (connected.public.get(i) if connected else None) or _expired(url, timing, started=True)
+
+
+async def _read_public(
+    engine: ScrapeEngine, request: BatchRequest, url: str, deadline: float
+) -> Document:
+    if isinstance(request, BatchRowRequest) and table_url(url):
+        with focused(
+            request.query if not request.out_dir else None,
+            request.max_chars_each,
+            deadline=deadline,
+        ):
+            doc = await scrape_page(engine, url, request.options)
+        if request.out_dir and doc.block and doc.block.kind == "size_limit":
+            step = "For matching rows, omit out_dir" + (
+                "."
+                if request.query
+                else " and pass query with row values and an exact column name."
+            )
+            doc = doc.model_copy(
+                update={"block": doc.block.model_copy(update={"suggestion": step})}
+            )
+    else:
+        doc = await scrape_page(engine, url, request.options)
+    return doc
 
 
 async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite: bool) -> Document:
@@ -249,20 +261,42 @@ class _BatchConnected:
         self.attempts = 0
         self.public: dict[int, Document] = {}
 
-    async def read(
+    async def before_copy(
+        self,
+        index: int,
+        requested: str,
+        url: str,
+        options: ScrapeOptions,
+        public: Document,
+        _deadline: float,
+    ) -> SignedIn | None:
+        self.public[index] = public
+        if not self.browser.gate.settings.connected_any_site.enabled:
+            return None
+        attempt = _PageAttempt(self, index, public, options.budget_s)
+        # The optional retry has always had a separate budget from the public read.
+        budget = current_budget.get()
+        with budget.queued() if budget is not None else nullcontext():
+            token = current_budget.set(None)
+            try:
+                decision_deadline = max(
+                    self.deadline + _REPLY_S, asyncio.get_running_loop().time() + 4
+                )
+                outcome = await AfterCheck(attempt, requested)(
+                    url, options, public, decision_deadline
+                )
+            finally:
+                current_budget.reset(token)
+        return _skip_note(attempt.skipped) if attempt.skipped else outcome
+
+    async def after_public(
         self, index: int, requested: str, options: ScrapeOptions, public: Document
     ) -> Document:
-        self.public[index] = public
+        """Injected engines without the ladder can still offer their public result."""
         url = clean_url(requested)
-        if url is None or not self.browser.gate.settings.connected_any_site.enabled:
+        if url is None:
             return public
-        attempt = _PageAttempt(self, index, public, options.budget_s)
-        # Let AfterCheck classify even a result that came back too late for a tab.
-        # The attempt applies the real deadline, including time spent in its queue.
-        decision_deadline = max(self.deadline + _REPLY_S, asyncio.get_running_loop().time() + 4)
-        outcome = await AfterCheck(attempt, requested)(url, options, public, decision_deadline)
-        if attempt.skipped:
-            return _skipped(public, attempt.skipped)
+        outcome = await self.before_copy(index, requested, url, options, public, self.deadline)
         if outcome is None or outcome.document is None:
             return noted(public, outcome)
         return _connected_result(public, outcome.document)
@@ -288,7 +322,7 @@ class _PageAttempt:
         if after == "login" and not await self._account_allowed(url):
             return failed_document(url, "Host policy refused this read")
         batch = self.batch
-        batch.public[self.index] = _skipped(self.public, _DEADLINE)
+        batch.public[self.index] = noted(self.public, _skip_note(_DEADLINE))
         ends = batch.deadline - _REPLY_S
         loop = asyncio.get_running_loop()
         try:
@@ -333,19 +367,12 @@ class _PageAttempt:
         return failed_document(url, reason)
 
 
-def _skipped(public: Document, reason: str) -> Document:
+def _skip_note(reason: str) -> SignedIn:
     # A single read meets the same hourly limit; only the deadline and the batch cap are the
     # batch's own.
     step = "Retry after that hour has passed." if "hourly" in reason else "Read this address alone."
     message = f"Skipped the retry through your Chrome due to {reason}. {step}"
-    # Successful public previews and loading shells have no block. Their warnings
-    # are rendered in the header, while failed pages show the block's next step.
-    doc = noted(public, SignedIn(warning=message))
-    return (
-        doc.model_copy(update={"block": doc.block.model_copy(update={"suggestion": message})})
-        if doc.block and not doc.ok
-        else doc
-    )
+    return SignedIn(warning=message, step=message)
 
 
 def _connected_result(public: Document, connected: Document) -> Document:

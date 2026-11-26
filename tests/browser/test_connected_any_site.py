@@ -124,10 +124,11 @@ async def test_ordinary_account_pages_in_fresh_any_site_profile(
             assert Handler.hits.count("/refused profile") == 1
             assert MET_CHECK in document.diagnostics.warnings
             assert document.block and "pass it" not in document.block.suggestion
+            # The automatic budget is spent. An explicit read still works and clears the
+            # remembered refusal so the next automatic call exercises the hourly ceiling.
+            assert (await cli_read(signed_in_site + "/protected", connected=True)).ok
             limited = await cli_read(signed_in_site + "/email-login", connected=False)
             assert not limited.ok and any("total_limit" in w for w in limited.diagnostics.warnings)
-            # An explicit read still works after the automatic budget has been spent.
-            assert (await cli_read(signed_in_site + "/protected", connected=True)).ok
     finally:
         await stop_fixture_daemon()
 

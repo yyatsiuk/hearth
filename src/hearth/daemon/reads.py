@@ -14,6 +14,7 @@ from fastapi import HTTPException, Request
 from hearth.changes.models import ChangesReport
 from hearth.connected_browser.after_check import AfterCheck
 from hearth.connected_browser.fallback import after_login
+from hearth.connected_browser.recent_checks import recent_checks
 from hearth.connected_browser.service import ConnectedBrowser
 from hearth.crawl import map_site
 from hearth.daemon.batch import BatchOutput, batch_pages, batch_scrape
@@ -73,6 +74,8 @@ class Reads:
             document = await after_login(
                 self.service.connected, body.url, body.options, document, started
             )
+        if body.browser == "connected" or document.tier == "connected_browser":
+            recent_checks(self.service.gate).clear_on_success(document)
         if target and document.ok:
             # Preserve the source document for section breadcrumbs and saved-size reporting.
             # An unknown section writes nothing.

@@ -5,7 +5,8 @@ there is often not shown to the person's own Chrome, which carries the site's co
 For an origin listed with a connected read limit or product rule, with a profile
 connected and the site granted, an ordinary single scrape whose public result is such a
 check reads the same URL once more through that profile (docs/CONNECTED_BROWSER.md).
-In any-site mode the same holds for every unprotected origin, and for a plain HTTP 403,
+In any-site mode, callers' batch and named evidence pages use the same hook. It runs
+for every unprotected origin, and for a plain HTTP 403,
 a bare HTTP 503, a vendor's check served with status 429, an HTTP/2 stream the site ended
 and a page the public reader got only as a loading shell.
 """
@@ -25,6 +26,7 @@ from hearth.connected_browser.status import setup_step
 from hearth.daemon.paths import paths
 from hearth.engine.checks import PASSABLE_KINDS
 from hearth.engine.page_completeness import INCOMPLETE
+from hearth.engine.signed_in import AfterCheck as CheckHook
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
 from hearth.request_budget import current_budget, request_deadline
@@ -136,6 +138,19 @@ def listed_origin(
         return ""
     # A path limit narrows the grant: a page outside it is not read with the session at all.
     return origin if entry is None or entry.permits(url) else ""
+
+
+class BulkAfterCheck:
+    """An opt-in for one caller-supplied page under batch pacing."""
+
+    def __init__(self, read: CheckHook) -> None:
+        self.read = read
+        self.in_ladder = False
+
+    async def __call__(
+        self, url: str, options: ScrapeOptions, public: Document, deadline: float
+    ) -> SignedIn | None:
+        return await self.read(url, options, public, deadline)
 
 
 class AfterCheck:
