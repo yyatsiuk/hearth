@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 
 from hearth.document_output import render_batch
 from hearth.models import Document
+from hearth.passage_blocks import blocks
+from hearth.passage_units import units
 from hearth.passages import select
 
 
@@ -54,3 +56,37 @@ def test_a_second_page_is_not_emptied_by_short_lines_the_first_one_shared() -> N
     second = reply.split("## 2\n", 1)[1]
     assert "06:10PM SGT" in second and "Date\n\nDeparture" in second
     assert "showing 0 of" not in reply
+
+
+def test_a_list_item_and_its_indented_lines_compete_as_one_passage() -> None:
+    # vaneck.com, 2026-11-26: "- Total Net Assets" was shown and its value and "as of"
+    # line, indented below it, were skipped; agentconfs.com kept each event's date line
+    # and dropped the event's name above it.
+    facts = (
+        "- NAV\n\n  $422.66\n\n  as of November 25, 2026\n- Total Net Assets\n\n  $56.27B\n\n"
+        "  as of November 25, 2026\n- Total Expense Ratio\n\n  0.35%\n- Inception Date\n\n"
+        "  12/20/2011"
+    )
+    page = blocks(f"# SMH Semiconductor ETF\n\n{facts}\n\nThe fund tracks an index.", 8000)
+    found = [
+        tuple(page[i].text.strip() for i in u.indices)
+        for u in units(page, [frozenset()] * len(page), 8000)
+    ]
+    assert ("- Total Net Assets", "$56.27B", "as of November 25, 2026") in found
+    assert ("- Total Expense Ratio", "0.35%") in found
+    event = (
+        "- JAN **4**\n\n  [WACV 2027](https://example.com/w)\n\n"
+        "  Jan 4, 2027 · Orlando, United States"
+    )
+    page = blocks(
+        f"# Conferences\n\n{event}\n- JAN **5**\n\n  [AI Conf](https://example.com/a)", 8000
+    )
+    found = [
+        tuple(page[i].text.strip() for i in u.indices)
+        for u in units(page, [frozenset()] * len(page), 8000)
+    ]
+    assert found[0] == (
+        "- JAN **4**",
+        "[WACV 2027](https://example.com/w)",
+        "Jan 4, 2027 · Orlando, United States",
+    )

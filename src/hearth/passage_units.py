@@ -193,20 +193,54 @@ def _labelled_list(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
     return Unit(tuple(range(i, end)), pieces)
 
 
+_ENTRY_CHARS = 500
+
+
+def _list_entry(page: tuple[Block, ...], i: int) -> Unit | None:
+    """A short list item and the indented lines below it: a label with its value and date,
+    or an event's day with its name and place.
+
+    vaneck.com showed "- Total Net Assets" and skipped "$56.27B" and "as of November 25,
+    2026" below it; agentconfs.com kept each event's date line and dropped its name
+    (2026-11-26).
+    """
+    item = page[i]
+    if item.kind != "prose" or not is_list_item(item.text) or item.text.startswith(" "):
+        return None
+    end, size = i + 1, len(item.text)
+    while (
+        end < len(page)
+        and page[end].path == item.path
+        and page[end].kind == "prose"
+        and page[end].text.startswith("  ")
+        and not is_list_item(page[end].text)
+    ):
+        size += len(page[end].text) + 2
+        if size > _ENTRY_CHARS:
+            return None
+        end += 1
+    return Unit(tuple(range(i, end))) if end > i + 1 else None
+
+
+def _bound(
+    page: tuple[Block, ...], i: int, limit: int, stamped: dict[int, tuple[int, ...]]
+) -> Unit | None:
+    """A labelled list, a list entry, or a value with the line that dates it."""
+    if (listed := _labelled_list(page, i, limit)) or (entry := _list_entry(page, i)):
+        return listed or entry
+    # A value with the line that dates it, and its label (passage_stamps.py).
+    return Unit(dated) if (dated := stamped.get(i)) else None
+
+
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
     runs = value_runs(page)
     stamped = stamped_values(page)
     i = 0
     while i < len(page):
-        if listed := _labelled_list(page, i, limit):
-            yield listed
-            i = listed.indices[-1] + 1
-            continue
-        if dated := stamped.get(i):
-            # A value with the line that dates it, and its label (passage_stamps.py).
-            yield Unit(dated)
-            i = dated[-1] + 1
+        if bound := _bound(page, i, limit, stamped):
+            yield bound
+            i = bound.indices[-1] + 1
             continue
         if (run := runs.get(i)) and not _example(page, i, limit):
             # Hours under their days, times under their label: one passage, or its start.
