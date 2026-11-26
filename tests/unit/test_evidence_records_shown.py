@@ -84,3 +84,37 @@ def test_an_excerpt_names_exactly_the_rows_it_leaves_out() -> None:
     kept = sum(line.startswith("| 2026-") for line in excerpt.splitlines())
     assert f"[… {60 - kept} more rows of this record left out …]" in excerpt
     assert record_excerpt(quote_record(), RECORD_CHARS) == quote_record()
+
+
+def forecast_record() -> str:
+    names = ["Tonight", "Thanksgiving Day", "Thursday Night", "Friday", "Friday Night"]
+    names += ["Saturday", "Saturday Night", "Sunday", "Sunday Night", "Monday", "Monday Night"]
+    periods = [f"**{name}** (2026-11-2x): Mostly cloudy, a high near 3{i}. " * 4 for i, name in
+               enumerate(names)]  # fmt: skip
+    head = [
+        "# NWS forecast near Truckee, CA",
+        "NWS forecast office REV · grid 30,98",
+        "National Weather Service · point 39.3505,-120.1939 · forecast issued 2026-11-26T14:02",
+    ]
+    return "\n\n".join([*head, *periods])
+
+
+def test_a_long_forecast_keeps_its_issue_time_and_the_asked_day() -> None:
+    url = "https://api.weather.gov/points/39.3505,-120.1939"
+    title = "NWS's own point forecast · Truckee, CA · Saturday"
+    question = "weather forecast for Truckee, CA on Saturday"
+    response = SearchResponse(
+        query=question,
+        results=(
+            SearchResult(title=PRIMARY_MARK + title, url=url),
+            SearchResult(title="Truckee weather", url=OTHER),
+        ),
+    )
+    docs = (page(url, text=forecast_record()), page(OTHER, text="Truckee snow. " * 300))
+    text = render(response, docs, question, 3000)
+    assert "forecast issued 2026-11-26T14:02" in text
+    assert "**Saturday** (" in text and "**Saturday Night** (" in text
+    # Days the question did not ask for give their room to the rest of the reply.
+    assert "**Tonight** (" not in text and "**Monday** (" not in text
+    assert "more paragraphs of this record left out" in text
+    assert text.index("[1] ") < text.index("[2] ")

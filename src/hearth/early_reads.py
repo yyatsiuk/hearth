@@ -12,6 +12,7 @@ window opens when the first read begins.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections import Counter
@@ -20,6 +21,7 @@ from collections.abc import Sequence
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.evidence_official import named_publisher, watch_primary_listings
 from hearth.evidence_values import Citation, Target, citations, independent, target
+from hearth.models import Document
 from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
 from hearth.result_copies import page_key
@@ -91,6 +93,11 @@ class EarlyReadSet(ReadSet):
         self._launch(page, left)
         self.begun += 1
         return True
+
+    def reading(self, url: str) -> asyncio.Task[Document] | None:
+        """The read begun early for this address, while the order is not yet known."""
+        page = self._early.get(page_key(url))
+        return page.task if page is not None else None
 
     def order(
         self,

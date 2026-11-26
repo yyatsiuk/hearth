@@ -26,10 +26,10 @@ from hearth.daemon.evidence import (
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.early_reads import EarlyReadSet
 from hearth.evidence_official import with_primary
-from hearth.finance_records import finance_records, record_title
-from hearth.models import SearchOptions, SearchResponse, SearchResult
+from hearth.models import Document, SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
+from hearth.publisher_records import Record, records
 from hearth.read_focus import table_url
 from hearth.read_set import PageRead
 from hearth.result_copies import collapse
@@ -41,6 +41,9 @@ from hearth.search.fusion import EngineList
 CANDIDATES = 10
 # Let later reads of one host finish across several paced admissions, with a bounded wait.
 SITE_QUEUE_ALLOWANCE_S = 6.0
+# How long after the search a record's own reading may take to name a second record (the
+# works citing a paper need its id). OpenAlex answered in about a second (2026-11-26).
+FOLLOW_S = 3.0
 
 
 @dataclass(frozen=True)
@@ -131,15 +134,16 @@ async def _answer(
                 reads.begin(url)
 
     loop = asyncio.get_running_loop()
-    records = _records(body)
-    for url in records if early.enabled else ():
+    named = _records(body)
+    for record in named if early.enabled else ():
         # Named by the question itself, they need no search: read while it runs.
-        reads.begin(url)
+        reads.begin(record.url)
     try:
         response = await search.search(
             body.query, body.options, on_answer=agree if early.enabled else None
         )
-        response = _with_records(response, body.options, records)
+        named = await _followed(reads, named, loop.time() + min(FOLLOW_S, body.wait_s))
+        response = _with_records(response, body.options, named)
         searched = loop.time()
         candidates = collapse(response.results)[:CANDIDATES]
         urls = tuple(result.url for result in candidates)
@@ -157,21 +161,43 @@ async def _answer(
     return _Answer(response, searched, pages)
 
 
-def _records(body: EvidenceRequest) -> tuple[str, ...]:
-    """The publisher's own records a plainly financial question names (finance_records.py).
+def _records(body: EvidenceRequest) -> tuple[Record, ...]:
+    """The publisher's own records the question plainly names (publisher_records.py).
 
     On 2026-11-26 agents never found them: an insider question was answered from an
-    aggregator, a three-company quote from one third-party site. A search the caller
-    restricted to one site gets none.
+    aggregator, a bare trial number with another trial, a place's forecast with a zone's.
+    A search the caller restricted to one site gets none.
     """
-    return () if body.options.site else finance_records(body.query)
+    return () if body.options.site else records(body.query)
+
+
+async def _followed(
+    reads: EarlyReadSet, named: tuple[Record, ...], until: float
+) -> tuple[Record, ...]:
+    """Each record followed by the record its reading names, when that reading arrives by
+    `until`; the second is read as one of the call's pages, like the first."""
+    out: list[Record] = []
+    for record in named:
+        out.append(record)
+        task = reads.reading(record.url) if record.follow else None
+        if task is None or record.follow is None:
+            continue
+        left = until - asyncio.get_running_loop().time()
+        try:
+            doc: Document = await asyncio.wait_for(asyncio.shield(task), max(0.0, left))
+        except (TimeoutError, asyncio.CancelledError):
+            continue
+        if doc.ok and (then := record.follow(doc.markdown)):
+            out.append(then)
+            reads.begin(then.url)
+    return tuple(out)
 
 
 def _with_records(
-    response: SearchResponse, options: SearchOptions, records: tuple[str, ...]
+    response: SearchResponse, options: SearchOptions, named: tuple[Record, ...]
 ) -> SearchResponse:
     """The records first, marked as primary sources: read first and counted in `pages`."""
-    for slot, url in enumerate(records):
-        record = SearchResult(title=record_title(url), url=url)
-        response = with_primary(response, options, record, slot=slot)
+    for slot, record in enumerate(named):
+        listing = SearchResult(title=record.title, url=record.url)
+        response = with_primary(response, options, listing, slot=slot)
     return response
