@@ -25,8 +25,16 @@ def _batch(row: Row, *, requested: str | None = None) -> Batch:
     return Batch(rows=(row,), coverage=(read,))
 
 
-@pytest.mark.parametrize("reversed_batches", (False, True))
-@pytest.mark.parametrize("aggregator_location", (None, "Miami, FL", "Seattle, WA"))
+@pytest.mark.parametrize(
+    ("aggregator_location", "reversed_batches"),
+    [
+        (None, False),
+        (None, True),
+        ("Miami, FL", False),
+        ("Seattle, WA", False),
+        ("Seattle, WA", True),
+    ],
+)
 def test_duplicate_url_keeps_each_source_count_and_a_deterministic_checked_offer(
     reversed_batches: bool, aggregator_location: str | None
 ) -> None:

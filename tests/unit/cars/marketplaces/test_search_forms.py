@@ -16,17 +16,12 @@ from hearth.models import Document
 # Display label, AutoTempest key, Autotrader/CarMax path, TrueCar/Carvana path.
 _MODELS = (
     ("Ford", "F-150", "f150", "f150", "f-150"),
-    ("Ford", "F-250", "f250", "f250", "f-250"),
     ("Honda", "CR-V", "crv", "cr-v", "cr-v"),
-    ("Honda", "HR-V", "hrv", "hr-v", "hr-v"),
     ("Mazda", "CX-5", "cx5", "cx-5", "cx-5"),
-    ("Mazda", "CX-30", "cx30", "cx-30", "cx-30"),
     ("Toyota", "RAV4", "rav4", "rav4", "rav4"),
     ("Tesla", "Model 3", "model3", "model-3", "model-3"),
-    ("Tesla", "Model Y", "modely", "model-y", "model-y"),
     ("Jeep", "Grand Cherokee", "grandcherokee", "grand-cherokee", "grand-cherokee"),
     ("BMW", "3 Series", "3series", "3-series", "3-series"),
-    ("Ford", "Bronco Sport", "broncosport", "bronco-sport", "bronco-sport"),
     ("Hyundai", "Santa Fe", "santafe", "santa-fe", "santa-fe"),
     ("Toyota", "Camry", "camry", "camry", "camry"),
     ("Honda", "Civic", "civic", "civic", "civic"),

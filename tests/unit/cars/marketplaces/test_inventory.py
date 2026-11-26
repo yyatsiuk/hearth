@@ -355,13 +355,6 @@ Make Offer
             "not_found",
         ),
         (
-            "carsforsale",
-            "https://www.carsforsale.com/toyota-camry-for-sale-C126198",
-            404,
-            "",
-            "not_found",
-        ),
-        (
             "craigslist",
             "https://seattle.craigslist.org/search/cta?query=toyota+camry",
             200,

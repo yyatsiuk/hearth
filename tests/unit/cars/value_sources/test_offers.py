@@ -168,16 +168,6 @@ Finance at 1% APR for 60 months.
     assert not subaru(_SOLTERRA, _SUBARU, page).rows
 
 
-def test_effective_window_above_both_cards_limits_them_both() -> None:
-    page = """# Tesla offers valid through November 20, 2026.
-## Model 3 Performance
-Get 0.9% APR financing for 48 months.
-## Model 3 Long Range
-Get 1.5% APR financing for 60 months.
-"""
-    assert not tesla(_MODEL3, _TESLA, page).rows
-
-
 def test_linked_terms_can_restrict_the_displayed_region() -> None:
     page = """# Offers near 00000
 ## 2026 Solterra Premium

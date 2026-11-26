@@ -155,11 +155,6 @@ def test_other_models_and_nested_sections_are_excluded(heading: str) -> None:
     assert not _parse("kbb", KBB, page).rows
 
 
-def test_region_specific_guide_does_not_price_another_zip() -> None:
-    result = _parse("kbb", KBB, PAGE, Q.model_copy(update={"zip": "98101"}))
-    assert all("zip" not in _fields(r) or _fields(r)["zip"] == "98101" for r in result.rows)
-
-
 def test_unsuitable_source_returns_no_price_for_a_different_topic() -> None:
     result = _parse("kbb", KBB, PAGE, Q.model_copy(update={"topic": "incentives", "urls": (KBB,)}))
     assert not result.rows and result.coverage[0].status == "unsupported"

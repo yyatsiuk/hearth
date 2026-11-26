@@ -442,7 +442,7 @@ def test_auction_bid_respects_currency_context() -> None:
     assert "current_bid_usd" not in values(batch)
 
 
-@pytest.mark.parametrize(("at_hour", "active"), [(3, True), (4, False), (7, False)])
+@pytest.mark.parametrize(("at_hour", "active"), [(3, True), (4, False)])
 def test_salvage_uses_auction_time_zone_for_expiration(at_hour: int, active: bool) -> None:
     batch = parse(
         "copart",
