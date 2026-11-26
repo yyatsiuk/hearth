@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
 from hearth.engine.adapters.official_view import record_view
+from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.evidence_official import primary_source, publisher
 from hearth.evidence_values import (
     Amount,
@@ -18,7 +19,7 @@ from hearth.evidence_values import (
     has_amount,
 )
 from hearth.host_pause import pause_receipt
-from hearth.models import Document, SearchResponse, SearchResult
+from hearth.models import BlockInfo, Document, SearchResponse, SearchResult
 from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
 from hearth.passage_facts import plan_cards
 from hearth.passage_preformatted import preformatted_parts
@@ -341,6 +342,27 @@ _UNREQUESTED = {
 }
 
 
+_UNSEARCHED = BlockInfo(
+    kind=EMPTY_APP,
+    evidence="The page is a search or map app and nothing was searched in it.",
+    suggestion="Read a location page of the same site, or another source.",
+)
+
+
+def usable(docs: Sequence[Document]) -> list[Document]:
+    """A search app read before anything was searched is no reading (engine/empty_app.py).
+
+    Its "no results" line was nearly reported as "no 24-hour pharmacy in Denver"
+    (2026-11-26); an evidence reply lists such a page as unread instead of quoting it.
+    """
+    return [
+        doc.model_copy(update={"status": "error", "block": _UNSEARCHED})
+        if doc.ok and EMPTY_APP in doc.diagnostics.warnings
+        else doc
+        for doc in docs
+    ]
+
+
 def _reason(doc: Document) -> str:
     kind = _short(doc.block.kind, 28) if doc.block else ""
     if kind in _UNREQUESTED:
@@ -350,6 +372,8 @@ def _reason(doc: Document) -> str:
     if kind == "enough_sources":
         # "enough sources" read as a property of the page; the call simply stopped waiting.
         return "not waited for"
+    if kind == EMPTY_APP:
+        return "search app, nothing searched"
     if doc.status == "error" and (
         kind == "timeout"
         or any(w in (doc.error or "").lower() for w in ("timeout", "timed out", "deadline"))

@@ -64,3 +64,35 @@ def test_a_price_index_is_not_a_money_question() -> None:
     assert amount_request("latest PCE price index year over year") is None
     assert amount_request("What did the consumer price index do in October?") is None
     assert amount_request("What is the price of the Pro plan per month?") == "money"
+
+
+def test_a_search_app_that_searched_nothing_is_not_quoted_as_an_answer() -> None:
+    # A store locator read before any search says "no results"; that is no answer
+    # (engine/empty_app.py: Walgreens and CVS locators, 2026-11-26).
+    question = "Which pharmacies in the county are open 24 hours?"
+    listing = SearchResponse(
+        query=question,
+        results=(
+            SearchResult(title="Store locator", url="https://shop.example.com/storelocator"),
+            SearchResult(title="County pharmacies", url="https://county.example.gov/pharmacies"),
+        ),
+    )
+    locator = page(
+        "https://shop.example.com/storelocator",
+        text="No locations within 50 miles match your search for 24 hour pharmacies.",
+    )
+    locator = locator.model_copy(
+        update={
+            "diagnostics": locator.diagnostics.model_copy(
+                update={"warnings": ("empty_search_app",)}
+            )
+        }
+    )
+    county = page(
+        "https://county.example.gov/pharmacies",
+        text="Two pharmacies in the county are open 24 hours: Main Street and Harbor Road.",
+    )
+    reply = render(listing, (locator, county), question, 4000)
+    assert "No locations within 50 miles" not in reply
+    assert "Main Street and Harbor Road" in reply
+    assert "1 page read" in reply and "search app, nothing searched" in reply
