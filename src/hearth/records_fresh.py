@@ -114,7 +114,7 @@ def _coordinate(value: float) -> str:
     return f"{value:.4f}".rstrip("0").rstrip(".")
 
 
-def weather(question: str, _today: date) -> tuple[Record, ...]:
+def weather(question: str, today: date) -> tuple[Record, ...]:
     """The NWS point forecast for a US place or point named with a day."""
     if not _FORECAST.search(question) or _NOT_WEATHER.search(question):
         return ()
@@ -122,10 +122,17 @@ def weather(question: str, _today: date) -> tuple[Record, ...]:
     where = place(question) or point(question)
     if not when or where is None or not _in_us(where):
         return ()
-    days = [w.title() for w in dict.fromkeys(w.casefold() for w in when)]
+    days = [_day_name(w, today) for w in dict.fromkeys(w.casefold() for w in when)]
     days = ["Saturday", "Sunday"] if any("Weekend" in d for d in days) else days
     url = f"https://api.weather.gov/points/{_coordinate(where.lat)},{_coordinate(where.lon)}"
     return (Record(url, f"NWS's own point forecast · {where.label} · {', '.join(days)}"),)
+
+
+def _day_name(word: str, today: date) -> str:
+    # The forecast names its periods by weekday ("Friday"), never "Tomorrow".
+    if word == "tomorrow":
+        return f"{today + timedelta(days=1):%A}"
+    return word.title()
 
 
 def _in_us(where: Place) -> bool:

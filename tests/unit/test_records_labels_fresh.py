@@ -90,7 +90,7 @@ def test_other_questions_name_no_recall_reports(question: str) -> None:
         ("weather forecast for Truckee, CA on Saturday", "39.3505,-120.1939", "Saturday"),
         ("What's the forecast for Boston, MA this weekend?", "42.3385,-71.0182",
          "Saturday, Sunday"),
-        ("Denver, Colorado weather tomorrow", "39.7619,-104.8811", "Tomorrow"),
+        ("Denver, Colorado weather tomorrow", "39.7619,-104.8811", "Friday"),
         ("forecast tonight for Seattle, WA", "47.6193,-122.3515", "Tonight"),
         ("NWS forecast for 47.6, -122.3 on Friday", "47.6,-122.3", "Friday"),
         ("What daytime high in °F does the latest NWS point forecast give for the next "

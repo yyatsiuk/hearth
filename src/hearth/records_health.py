@@ -163,7 +163,7 @@ def labels(question: str, _today: date) -> tuple[Record, ...]:
     return (
         Record(
             _FDA + "label.json?" + urlencode(query),
-            f"openFDA's own current label · {drug} (the maker's, newest effective date)",
+            f"openFDA's own current label, the maker's newest by effective date · {drug}",
         ),
     )
 

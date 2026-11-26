@@ -26,6 +26,8 @@ _SEPARATOR = re.compile(r"^\|(?:\s*:?-{3,}:?\s*\|)+\s*$")
 _NOTE = "[… {} more rows of this record left out …]"
 _REST = "[… the rest of this record left out …]"
 _PARAGRAPHS = "[… {} more paragraphs of this record left out …]"
+_TAIL = ("Record outline:", "[Publisher data]")
+_PUBLISHERS = frozenset({"fda", "openfda", "nws", "usgs", "ecb"})
 _STOP = frozenset(
     [
         "the",
@@ -89,7 +91,10 @@ def named_record(result: SearchResult) -> bool:
 def record_text(result: SearchResult, text: str, size: int, question: str) -> str:
     """The record as its style shows it within `size` characters."""
     if record_style(result) == "focus":
-        return record_focus(text, size, question + " " + result.title)
+        # The title's last part says what was asked in the record's own words: the days of a
+        # forecast ("Saturday, Sunday" for "this weekend"). The rest names the record itself.
+        naming, _, asked = result.title.removeprefix(PRIMARY_MARK).rpartition(" · ")
+        return record_focus(text, size, f"{question} {asked}", naming)
     return record_excerpt(text, size)
 
 
@@ -120,25 +125,40 @@ def record_excerpt(text: str, size: int) -> str:
     return "\n".join(kept).rstrip() + "\n\n" + note
 
 
+def _stem(word: str) -> str:
+    # "NSAIDs" in the question, "NSAID use" in the label; "warn" and "Warnings".
+    word = word.removesuffix("s")
+    for ending in ("ing", "ed"):
+        if word.endswith(ending) and len(word) - len(ending) >= 4:
+            return word[: -len(ending)]
+    return word
+
+
 def _terms(text: str) -> frozenset[str]:
     words = re.findall(r"[a-z][a-z0-9-]{2,}", text.casefold())
-    # "NSAIDs" in the question, "NSAID use" in the label: compare without a plural s.
-    return frozenset(w.removesuffix("s") for w in words if w not in _STOP)
+    return frozenset(_stem(w) for w in words if w not in _STOP)
 
 
-def record_focus(text: str, size: int, question: str) -> str:
+def record_focus(text: str, size: int, question: str, naming: str = "") -> str:
     """The record whole when it fits; otherwise its opening paragraphs (title and date, up to
     the first one in bold or under a heading) and the paragraphs holding the question's
-    rarest words, in record order, then how many paragraphs were left out."""
+    rarest words, in record order, then how many paragraphs were left out.
+
+    Words that name the record (in `naming`, its opening, a publisher's name) say nothing
+    about which paragraph is asked for: "FDA label" picked the paragraph giving the FDA's
+    phone number over the two that warn about NSAIDs (2026-11-26).
+    """
     if len(text) <= size:
         return text
     paragraphs = text.split("\n\n")
     start = next(
         (i for i, p in enumerate(paragraphs) if p.startswith(("**", "## "))), len(paragraphs)
     )
-    head, body = paragraphs[:start], paragraphs[start:]
+    head = paragraphs[:start]
+    # The outline and the publisher link close every record; they are not its content.
+    body = [p for p in paragraphs[start:] if not p.startswith(_TAIL)]
     words = [_terms(p) for p in body]
-    asked = _terms(question)
+    asked = _terms(question) - _terms(" ".join([naming, *head])) - _PUBLISHERS
     seen = {t: sum(t in w for w in words) for t in asked}
     # A word in half the paragraphs or more ("apixaban" in its own label) says nothing.
     weight = {t: math.log(len(body) / n) for t, n in seen.items() if 0 < n * 2 <= len(body)}
