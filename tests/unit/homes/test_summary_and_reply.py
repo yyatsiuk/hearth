@@ -40,7 +40,10 @@ def test_summary_counts_units_and_starting_prices_apart() -> None:
     assert line.startswith(
         "Rents in bounds · 5 units · median $1,800 · middle half $1,700 to $2,000"
     )
-    assert "from $1,500" in line and "2 building starting prices from $1,400" in line
+    assert (
+        "from $1,500" in line
+        and "2 buildings advertise a starting price from $1,400 (a building's lowest" in line
+    )
     assert line.endswith("by beds: 1 bd 5 from $1,500")
 
 

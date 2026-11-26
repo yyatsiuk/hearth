@@ -65,8 +65,13 @@ def summary_line(q: HomeQuery, homes: tuple[Home, ...]) -> str | None:
         count = len(units)
         line += f" · {count} {noun}{'s' if count != 1 else ''} · {_spread([p for _, p in units])}"
     if starts:
-        plural = "s" if len(starts) != 1 else ""
-        line += f" · {len(starts)} building starting price{plural} from {usd(min(starts))}"
+        many = len(starts) != 1
+        # "12 units" beside "37 building starting prices" was misread as 49 homes to rent.
+        line += (
+            f" · {len(starts)} building{'s advertise' if many else ' advertises'} a starting price"
+            f" from {usd(min(starts))}"
+            " (a building's lowest advertised price for that size, not an available unit)"
+        )
     rates = [rate for row, _ in units if (rate := per_sqft(row)) is not None]
     if q.kind == "sale" and len(rates) >= _FEW:
         line += f" · median {usd(median(rates))}/sqft ({len(rates)} homes)"
