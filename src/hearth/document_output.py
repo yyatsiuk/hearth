@@ -481,12 +481,12 @@ def _passage_lines(
         f"showing {shown:,} of {excerpt.total_words:,} words{scope}."
     ]
     if not excerpt.matched:
-        shown = (
+        what = (
             " Showing the page's headings, each with its first line."
             if excerpt.outline
             else " Showing the page start."
         )
-        lines.append("Nothing matched the query." + (shown if excerpt.text else ""))
+        lines.append("Nothing matched the query." + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
             lines.append(
                 "Next step: ask again with words this page uses, read one heading's section"
