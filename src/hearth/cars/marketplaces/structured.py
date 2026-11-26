@@ -24,6 +24,7 @@ _RETAIL: Mapping[str, Source] = {"carvana": "carvana", "carmax": "carmax", "lith
 _STRUCTURED = frozenset(("autotrader", "carmax", "carvana", "lithia", "truecar"))
 _NESTED = ("@graph", "about", "mainEntity", "offers", "itemOffered", "itemListElement", "item")
 _US_MILE = {"smi", "mile", "miles", "mi"}
+_DESCRIBED = re.compile(r"((?:Used |New |Certified )?\d{4} [^\n]{1,100}?) with [\d,]+ miles\b")
 
 
 class InventoryDocument(CardVinDocument):
@@ -92,7 +93,17 @@ def _vehicle(item: dict[str, Any], q: CarQuery) -> Identity | None:
     name = re.split(r"\s+w/\s", name, maxsplit=1)[0]
     # The item's own make and model fields mark where the trim starts in its name.
     stated = (_stated(item.get("brand") or item.get("manufacturer")), _stated(item.get("model")))
-    return identity(" ".join(name.split()), q, stated=stated)
+    car = identity(" ".join(name.split()), q, stated=stated)
+    if car is None or car.trim is not None:
+        return car
+    # Carvana's name stops at the cab ("2022 Ford F150 SuperCrew Cab"); its description
+    # repeats the full title before the mileage ("... Cab XL 5 1/2 ft with 85973 miles").
+    described = item.get("description")
+    title = _DESCRIBED.match(described) if isinstance(described, str) else None
+    full = identity(title[1], q, stated=stated) if title else None
+    if full and (full.year, full.make, full.model) == (car.year, car.make, car.model):
+        return full
+    return car
 
 
 def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -> Row | None:

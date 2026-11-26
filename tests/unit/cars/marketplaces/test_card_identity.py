@@ -201,3 +201,34 @@ def test_autotrader_page_state_names_vin_and_trim_for_cards_without_json_ld() ->
     target = ReadTarget(source="autotrader", url=url, role="inventory")
     (row,) = provider.parse(F150, target, doc).rows
     assert (values(row, "vin"), values(row, "trim")) == ([VIN], ["XLT"])
+
+
+def test_a_structured_name_without_trim_takes_it_from_the_item_description() -> None:
+    # Carvana's JSON-LD name stops at the cab; its description repeats the full title.
+    url = "https://www.carvana.com/cars/filters?cvnaid=synthetic"
+    item = {
+        "@type": "Vehicle",
+        "name": "2022 Ford F150 SuperCrew Cab",
+        "model": "F150 SuperCrew Cab",
+        "description": "Used 2022 Ford F150 SuperCrew Cab XL 5 1/2 ft with 85973 miles - $24,990",
+        "vehicleIdentificationNumber": VIN,
+        "mileageFromOdometer": 85973,
+        "offers": {
+            "@type": "Offer",
+            "price": 24990,
+            "priceCurrency": "USD",
+            "url": "https://www.carvana.com/vehicle/4794591",
+        },
+    }
+    script = Node(
+        "script",
+        attrs={"type": "application/ld+json"},
+        children=(Node("#text", text=json.dumps(item)),),
+    )
+    snapshot = PageSnapshot(url, url, Node("html", children=(script,)), captured_at=STAMP)
+    doc = Document(url=url, final_url=url, status="ok", fetched_at=STAMP)
+    target = ReadTarget(source="carvana", url=url, role="inventory")
+    projected = project(F150, target, doc, snapshot)
+    assert isinstance(projected, InventoryDocument)
+    (row,) = projected.inventory
+    assert (values(row, "model"), values(row, "trim")) == (["F150"], ["XL"])
