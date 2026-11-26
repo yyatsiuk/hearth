@@ -399,16 +399,19 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
     shown = min(len(group.rows), _MAX_ROWS)
     reserve = len(matched) if shown < len(group.rows) else 0
     room -= reserve
+    crowded = False
     for row in sorted(group.rows, key=lambda r: r.match.rank, reverse=True):
         # Share the room among the records still to show, so long first records cannot
         # leave the rest out. A record that needs more than its share takes what is left.
-        size = max(1, room // max(1, shown - len(picked)))
+        # Once one record did not fit in all of it, later ones get a single try, as before.
+        size = room if crowded else max(1, room // max(1, shown - len(picked)))
         while True:
             # A nested collection must use the same parent row as the fields above it.
             value = _row_text(row, q, size, group.date_path, broad=not row.match.keys)
             if value or size >= room:
                 break
             size = min(room, size * 2)
+        crowded = crowded or not value
         if value:
             picked.append((int(row.path[-1]), value))
             room -= len(value) + 1
