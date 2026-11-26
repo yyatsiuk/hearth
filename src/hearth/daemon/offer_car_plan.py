@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StrictStr, TypeAdapter
 
-from hearth.cars.contracts import CarQuery, Kind, Topic
+from hearth.cars.contracts import LIMIT_CAP, CarQuery, Kind, Topic
 from hearth.cars.geo import nearest_zip
 from hearth.cars.marketplaces.addresses import central_zip
 from hearth.offers import CAR_TOPICS, offer_arguments
@@ -32,6 +32,8 @@ def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
         for key, val in offer_arguments("cars", arguments).items()
         if key not in {"kind", "topic", "vins"} and val is not None
     }
+    if type(limit := chosen.get("limit")) is int and limit > LIMIT_CAP:
+        chosen["limit"] = LIMIT_CAP  # a larger request is capped, not refused (capped_note)
     if isinstance(zip_code := chosen.get("zip"), str) and "," in zip_code:
         if len(zip_code) > 80 or not (nearest := central_zip(zip_code) or nearest_zip(zip_code)):
             raise ToolError("City, ST could not be resolved. Use a five-digit ZIP.")
@@ -40,6 +42,15 @@ def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
         if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*-[a-z]{2}", slug):
             chosen["place"] = slug
     return chosen
+
+
+def capped_note(arguments: dict[str, Any], text: str) -> str:
+    """Say on the header line that a larger limit was capped."""
+    limit = arguments.get("limit")
+    if type(limit) is not int or limit <= LIMIT_CAP or not text:
+        return text
+    first, newline, rest = text.partition("\n")
+    return f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
 
 
 def _compare(chosen: dict[str, Any], vins: Any) -> Part:

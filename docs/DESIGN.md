@@ -3188,7 +3188,7 @@ travel `compare` switch.
 | `rental` | City and dates. Entire vacation homes. |
 | `car_rental` | Airport and local dates and hours. Rental vehicle quotes. |
 | `train` | Route and date. Direct one-way London–Paris fares. |
-| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit`. Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
+| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit` (at most 20; a larger limit is capped and the header says so). Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
 | `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
 | `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. |
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide and median asks), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years. |
@@ -3230,8 +3230,9 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,061 characters** for the description and compact input
-schema combined. The first folded catalog was 2,683 characters and the second was 2,877.
+The catalog definition is **3,114 characters** for the description and compact input
+schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
+third 3,061; stating the `limit` maximum added 53.
 
 ### Travel availability
 

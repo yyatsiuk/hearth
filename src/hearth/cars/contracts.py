@@ -188,6 +188,10 @@ _PublicURL = Annotated[StrictStr, AfterValidator(_public_url)]
 _UTCDateTime = Annotated[AwareDatetime, AfterValidator(_utc)]
 
 
+# Rows a reply shows at most; the cap protects the reply size.
+LIMIT_CAP = 20
+
+
 class CarQuery(Frozen):
     model_config = ConfigDict(hide_input_in_errors=True)
 
@@ -209,7 +213,7 @@ class CarQuery(Frozen):
     vin: StrictStr | None = None
     urls: Annotated[tuple[_PublicURL, ...], Field(min_length=1, max_length=5)] | None = None
     topic: Topic | None = None
-    limit: Annotated[StrictInt, Field(ge=1, le=20)] = 5
+    limit: Annotated[StrictInt, Field(ge=1, le=LIMIT_CAP)] = 5
     sort: ListingSort | None = None
 
     @field_validator("years", "price_usd", "miles")

@@ -21,7 +21,7 @@ from hearth.cars.service import (
     research,
 )
 from hearth.cars.vin import join_vin
-from hearth.daemon.offer_car_plan import Part, plan
+from hearth.daemon.offer_car_plan import Part, capped_note, plan
 from hearth.daemon.offer_car_summary import render_check
 from hearth.daemon.offer_history import add_market_flags, history_web
 from hearth.daemon.offer_model import model_reply, model_topic
@@ -184,6 +184,8 @@ async def car_offers(body: ReplyCall) -> Reply:
                 if body.json_output
                 else asyncio.to_thread(render, item.report, part.query)
             )
+            if not body.json_output:
+                text = capped_note(body.arguments, text)
             if (
                 not body.json_output
                 and body.arguments.get("kind") == "car_check"

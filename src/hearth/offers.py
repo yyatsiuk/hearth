@@ -143,6 +143,7 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     props["compare"]["description"] = "Hotel comparison needs property_name."
     props["distance_m"]["description"] = "Hotel only, metres."
     props["radius_mi"]["description"] = "Car radius, whole miles."
+    props["limit"]["description"] = "At most 20; cars cap a larger value."
     props["max_price"]["description"] = "Travel fare/night/rental total (train GBP); car whole USD."
     props["adults"]["description"] = "Flight/train: 1; car_rental: seats."
     props["sort"]["enum"].insert(1, "site")
