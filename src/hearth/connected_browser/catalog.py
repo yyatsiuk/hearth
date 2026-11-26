@@ -55,6 +55,8 @@ class Layout(BaseModel):
     hosts: tuple[str, ...]
     routes: tuple[Route, ...]
     search: SearchRoute | None = None
+    # Account and saved-location widget markers withheld on owner-browser reads.
+    identity: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,10 @@ def _origins() -> dict[str, str]:
 
 def shop_layout(origin: str) -> str | None:
     return _origins().get(origin)
+
+
+def identity_markers(layout: str) -> tuple[str, ...]:
+    return _layouts()[layout].identity
 
 
 @cache
