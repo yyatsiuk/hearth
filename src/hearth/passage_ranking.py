@@ -12,6 +12,7 @@ from itertools import chain, pairwise
 
 from hearth.passage_blocks import Block, assemble, prefix, table_passages, without_captions
 from hearth.passage_units import Unit, passages, units
+from hearth.passage_value_runs import value_runs
 from hearth.search.features import quoted_phrases, tokens
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
@@ -285,12 +286,27 @@ def _hit(block: Block, match: Callable[[str], Hit]) -> Hit:
     return Hit(label.terms, 0.4 * label.quality, label.occurrences)
 
 
+def _carried(page: tuple[Block, ...], hits: list[Hit], match: Callable[[str], Hit]) -> list[Hit]:
+    """A run of short values opening a section is named by the section's heading."""
+    result = list(hits)
+    for start, run in value_runs(page).items():
+        block = page[start]
+        if any(hits[k].terms for k in run) or not block.path:
+            continue
+        if start and page[start - 1].path == block.path and page[start - 1].text:
+            continue
+        # "#### Clinic hours" over "Monday / 8 a.m. - 12 a.m. / ...": the heading is the
+        # only text that can match, and the lines below it are the answer.
+        result[start] = match(block.path[-1].title)
+    return result
+
+
 def _evidence(
     page: tuple[Block, ...],
     match: Callable[[str], Hit],
     corpus: tuple[int, Counter[str]] | None = None,
 ) -> Evidence:
-    hits = [_hit(b, match) for b in page]
+    hits = _carried(page, [_hit(b, match) for b in page], match)
     body = [hit.terms for hit in hits]
     size, df = (
         corpus if corpus is not None else (len(page), Counter(w for terms in body for w in terms))

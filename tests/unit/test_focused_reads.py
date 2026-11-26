@@ -56,3 +56,24 @@ def test_a_numbered_caption_brings_the_tables_below_it() -> None:
     assert "Topic" not in excerpt.text
     excerpt = select(page, "general ranks", 1500)
     assert "| 1 | Tech |" in excerpt.text and "| 2 | Advice |" in excerpt.text
+
+
+def test_a_matching_label_or_heading_keeps_the_short_values_below_it() -> None:
+    # zoomcare.com clinic page: "Choose a date and time" and "#### Clinic hours" were
+    # selected while the times and the hours under them were skipped.
+    days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+    hours = "\n\n".join(f"{day}\n\n8 a.m. - 12 a.m." for day in days)
+    faq = "\n\n".join(
+        f"#### Question {n}\n\nWe do our best to provide same-day care at every clinic, and "
+        f"most visits are available within two days of booking online, question {n}."
+        for n in range(12)
+    )
+    page = (
+        "# Clinic\n\nOpen late and on weekends for urgent care.\n\nChoose a date and time\n\n"
+        "Afternoon (PDT)\n\n1:00 pm\n\n1:20 pm\n\n4:40 pm\n\nEvening (PDT)\n\n5:00 pm\n\n"
+        f"5:40 pm\n\n#### Contact\n\n(844) 555-0100\n\n#### Clinic hours\n\n{hours}\n\n"
+        f"## Frequently asked questions\n\n{faq}"
+    )
+    text = select(page, "[private text removed]", 1200).text
+    assert "1:00 pm\n\n1:20 pm\n\n4:40 pm\n\nEvening (PDT)\n\n5:00 pm\n\n5:40 pm" in text
+    assert "Monday\n\n8 a.m. - 12 a.m." in text and "Friday\n\n8 a.m. - 12 a.m." in text

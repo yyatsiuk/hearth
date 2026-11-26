@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from hearth.passage_blocks import Block, is_list_item
 from hearth.passage_facts import bindings
 from hearth.passage_table_headers import NUMBERED_CAPTION
+from hearth.passage_value_runs import value_runs
 
 # Some extractors emit the filename and line-number gutter as paragraphs before the code.
 _GUTTER = re.compile(r"(?:\d+|[\w.-]+\.\w+)")
@@ -102,8 +103,14 @@ def _captioned_tables(page: tuple[Block, ...], i: int) -> Unit | None:
 
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
+    runs = value_runs(page)
     i = 0
     while i < len(page):
+        if (run := runs.get(i)) and not _example(page, i, limit):
+            # Hours under their days, times under their label: one passage, or its start.
+            yield Unit(run, (run[: (len(run) + 1) // 2],))
+            i = run[-1] + 1
+            continue
         if indices := facts.get(i):
             yield Unit(indices)
             i = indices[-1] + 1
