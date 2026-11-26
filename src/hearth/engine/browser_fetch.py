@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from typing import Any, Literal
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urldefrag, urljoin, urlsplit, urlunsplit
 
 from playwright.async_api import CDPSession, Error, Page, Route, WebSocketRoute
 from pydantic import BaseModel
@@ -23,9 +23,11 @@ from hearth.engine.browser import _bounded_close, _finish_cleanup
 from hearth.engine.cdp_targets import Session, TargetGuard
 from hearth.engine.direct import PDF_CAP, TEXT_CAP, RawResource, content_kind
 from hearth.engine.request_feedback import RequestFeedback
+from hearth.engine.urls import clean_url
 from hearth.models import Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.request_budget import RequestBudget, network_slot
+from hearth.request_context import PUBLIC_REFUSALS, original_redirect
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +78,9 @@ class BrowserFetch:
         self._abort = abort
         self._prefetched = prefetched
         self._release_turn = release_turn
+        self._original_redirect = original_redirect.get()
+        self._next_original = urldefrag(url).url
+        self._original_hops: set[str] = set()
         self._site_active = False
         self.rendered_prefetch = False
         self._lease: AbstractAsyncContextManager[DispatchLease] | None = None
@@ -301,6 +306,9 @@ class BrowserFetch:
             raise PermissionError(f"private_address: connected download address space is {space}")
 
     async def _websocket(self, route: WebSocketRoute) -> None:
+        if self._original_redirect is not None:
+            await route.close(code=1008, reason="Original-public read")
+            return
         parts = urlsplit(route.url)
         if self.ad_block.refuses(route.url, main_document=False):
             await route.close(code=1008, reason="Ad or tracker host refused by the reader")
@@ -320,6 +328,9 @@ class BrowserFetch:
 
     async def _admit(self, route: Route) -> None:
         try:
+            if self._original_redirect is not None and route.request.method not in {"GET", "HEAD"}:
+                await route.abort("blockedbyclient")
+                return
             if route.request.is_navigation_request() and route.request.frame.page != self.page:
                 await route.abort("blockedbyclient")
                 return
@@ -440,7 +451,17 @@ class BrowserFetch:
             (h.value for h in paused.responseHeaders if h.name.lower() == "location"), None
         )
         if location:
-            admission = await self.gate.allows(urljoin(paused.request.url, location))
+            destination = urljoin(paused.request.url, location)
+            if self._original_redirect is not None and self._is_main_response(paused):
+                clean = urldefrag(clean_url(destination) or destination).url
+                if (
+                    clean in self._original_hops
+                    or len(self._original_hops) >= 3
+                    or not self._original_redirect(destination)
+                ):
+                    raise PermissionError("Redirect left the supported original public page")
+                self._next_original = clean
+            admission = await self.gate.allows(destination)
             if not admission.allowed:
                 raise PermissionError(admission.reason or "Browser redirect denied")
 
@@ -501,12 +522,49 @@ class BrowserFetch:
         # Reloads can have the same URL. Fetch identifies each admitted hop separately.
         return self._is_main_document(paused) and paused.requestId == self._main_request_id
 
-    async def _handle_scoped(self, event: dict[str, Any], session: Session) -> None:
+    async def _stop_original(self, paused: _Paused, session: Session) -> bool:
+        if self._original_redirect is None:
+            return False
+        status = paused.responseStatusCode
+        main = self._is_main_document(paused)
+        if status is None:
+            if paused.request.method in {"GET", "HEAD"} and self.raw is None:
+                if not main:
+                    return False
+                url = urldefrag(clean_url(paused.request.url) or paused.request.url).url
+                if self._next_original and url == self._next_original:
+                    self._original_hops.add(url)
+                    self._next_original = ""
+                    return False
+        elif self._is_main_response(paused):
+            headers = {h.name.lower(): h.value for h in paused.responseHeaders}
+            if (
+                status not in PUBLIC_REFUSALS
+                and headers.get("cf-mitigated") != "challenge"
+                and "retry-after" not in headers
+            ):
+                return False
+            # Do not give a refusal's scripts a chance to run. Preserve its HTTP evidence.
+            self.raw = RawResource(
+                self.url, paused.request.url, status, headers, b"", datetime.now(UTC)
+            )
+        else:
+            return False
+        await session.send(
+            "Fetch.failRequest", {"requestId": paused.requestId, "errorReason": "Aborted"}
+        )
+        return True
+
+    async def _handle_scoped(  # noqa: PLR0912 - request/response dispatch in wire order
+        self, event: dict[str, Any], session: Session
+    ) -> None:
         paused = _Paused.model_validate(event)
         try:
             await self._acknowledge_response(paused)
             if self.failure is not None:
                 raise self.failure
+            if await self._stop_original(paused, session):
+                return
             if await self._serve_prefetch(paused, session):
                 return
             if paused.responseStatusCode and 300 <= paused.responseStatusCode < 400:

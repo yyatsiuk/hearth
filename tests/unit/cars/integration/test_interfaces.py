@@ -1,0 +1,121 @@
+"""Real installed tool validation, report rendering and CLI/MCP parity."""
+
+import asyncio
+import json
+from datetime import UTC, datetime
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+from tests.support.reply_service import installed_replies
+from typer.testing import CliRunner
+
+from hearth.cars.contracts import CarQuery, ReadTarget, Report
+from hearth.cars.reader import PublicReader
+from hearth.cli import app
+from hearth.daemon import tool_registry
+from hearth.daemon.reply_protocol import ReplyCall
+from hearth.daemon.tool_registry import ToolResult
+from hearth.daemon.tool_support import current
+from hearth.mcp_server import server
+from hearth.models import Document
+
+_QUERY = CarQuery(kind="facts", vin="VINREMOVED0000000")
+
+
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    installed_replies(monkeypatch)
+
+    async def read(self: PublicReader, target: ReadTarget) -> Document:
+        assert target.source == "vpic"
+        data = {
+            "Count": 1,
+            "Results": [
+                {
+                    "VIN": _QUERY.vin,
+                    "ErrorCode": "0",
+                    "Make": "HONDA",
+                    "Model": "ACCORD",
+                    "ModelYear": "2003",
+                    "BodyClass": "Coupe",
+                }
+            ],
+        }
+        return Document(
+            url=target.url,
+            final_url=target.url,
+            status="ok",
+            content_type="json",
+            markdown=json.dumps(data),
+            fetched_at=datetime(2026, 11, 25, tzinfo=UTC),
+        )
+
+    # The fixture reply service has no real engine. Give its per-call service the
+    # placeholder constructor argument; only the transport read above is stubbed.
+    from hearth.daemon import replies  # noqa: PLC0415
+
+    run = replies._run
+
+    async def fixture_run(name: str, body: ReplyCall) -> ToolResult:
+        current.get().reads.service.engine = None  # type: ignore[assignment]
+        return await run(name, body)
+
+    monkeypatch.setattr(replies, "_run", fixture_run)
+    monkeypatch.setattr(PublicReader, "__call__", read)
+
+
+async def test_cli_json_and_mcp_agree(installed: None) -> None:
+    server.use_tools("research")
+    try:
+        assert "cars" in {tool.name for tool in await server.list_tools()}
+        mcp = await server.call_tool("cars", {"kind": "facts", "vin": _QUERY.vin})
+        prefix = ["cars", "facts", "--vin", str(_QUERY.vin)]
+        cli = await asyncio.to_thread(CliRunner().invoke, app, prefix)
+        raw = await asyncio.to_thread(CliRunner().invoke, app, [*prefix, "--json"])
+        assert cli.exit_code == raw.exit_code == 0, (cli.output, raw.output)
+        assert mcp.content[0].type == "text"
+        assert cli.stdout.rstrip() == mcp.content[0].text
+        report = Report.model_validate_json(raw.stdout)
+        assert report.eligible == 1
+        assert any(c.field == "year" and c.value == 2003 for c in report.rows[0].claims)
+    finally:
+        server.use_tools("all")
+
+
+async def test_invalid_arguments_do_not_echo_url_or_unknown_keys(installed: None) -> None:
+    arguments = {"kind": "facts", "urls": ["https://name@example.com/private?phone=secret"]}
+    with pytest.raises(ToolError, match="Check urls") as error:
+        await server.call_tool("cars", arguments)
+    assert "name@" not in str(error.value)
+    assert "secret" not in str(error.value)
+    with pytest.raises(ToolError, match="Check radius_mi"):
+        await server.call_tool("cars", {"kind": "listings", "radius_mi": True})
+
+
+async def test_existing_session_keeps_using_its_old_tool(installed: None) -> None:
+    # Keep the actual facade alive on an older catalog and forward through the new daemon.
+    server.use_tools("all")
+    await server.list_tools()
+    latest = tool_registry.catalog("all")
+    server._seen = latest.model_copy(
+        update={
+            "revision": "previous",
+            "tools": tuple(t for t in latest.tools if t["name"] != "cars"),
+        }
+    )
+    try:
+        result = await server.call_tool("library_list", {})
+        assert result.content[0].type == "text"
+        assert "Library" in result.content[0].text
+        assert result.content[1].type == "text"
+        assert result.content[1].text.endswith("cars")
+    finally:
+        server.use_tools("all")
+
+
+def test_old_travel_cli_keeps_its_own_arguments() -> None:
+    result = CliRunner().invoke(app, ["availability", "--help"])
+    assert result.exit_code == 0
+    assert "--start" in result.stdout
+    assert "--pickup-hour" in result.stdout
+    assert "--vin" not in result.stdout

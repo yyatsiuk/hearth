@@ -1,0 +1,156 @@
+"""Bind the car scheduler to Hearth's anonymous first-attempt reader."""
+
+import asyncio
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Event
+from urllib.parse import urlsplit
+
+from pydantic import ValidationError
+
+from hearth.cars.contracts import CarQuery, Provider, ReadTarget
+from hearth.cars.official.common import record_query
+from hearth.cars.official.investigations import (
+    ARCHIVE_URL,
+    CATALOG_URL,
+    cached_investigations,
+    catalog_stamp,
+    prepare_investigations,
+)
+from hearth.cars.registry import require_providers
+from hearth.cars.service import host_key, wall_status
+from hearth.config import paths
+from hearth.engine import Engine
+from hearth.engine.urls import clean_url
+from hearth.models import Document, ScrapeOptions
+from hearth.ports import ScrapeEngine
+from hearth.request_context import original_public, request_scope
+
+_OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
+_ARCHIVE_FILENAME = re.compile(r"[0-9a-f]{24}\.bin")
+
+
+def argument_error(error: ValidationError) -> str:
+    """Show which selector to fix without returning supplied data or unknown key names."""
+    issue = error.errors(include_input=False, include_url=False)[0]
+    path = issue["loc"]
+    if path and isinstance(path[0], str) and path[0] in CarQuery.model_fields:
+        name = path[0]
+        suffix = "".join(f"[{index + 1}]" for index in path[1:] if isinstance(index, int))
+        return f"Check {name}{suffix}: {issue['msg']}."
+    if issue["type"] == "value_error" and not path:
+        # The model-level validators emit only known fields, topics and kinds.
+        return issue["msg"].removeprefix("Value error, ") + "."
+    return "Use the documented car query arguments."
+
+
+async def read_public(engine: ScrapeEngine, target: ReadTarget, provider: Provider) -> Document:
+    if target.source != provider.key or not provider.matches(target.url):
+        raise ValueError("Use a supported public car source page")
+
+    def redirect_allowed(url: str) -> bool:
+        clean = clean_url(url)
+        return bool(
+            clean
+            and host_key(clean) == host_key(target.url)
+            and urlsplit(clean).scheme == "https"
+            and provider.matches(clean)
+        )
+
+    with request_scope("scrape"), original_public(redirect_allowed):
+        return await engine.scrape(target.url, _OPTIONS)
+
+
+class PublicReader:
+    """Per-query original reads plus the exact official investigation projection."""
+
+    def __init__(
+        self, engine: ScrapeEngine, query: CarQuery, *, families: tuple[Provider, ...]
+    ) -> None:
+        self._engine = engine
+        self._query = query
+        self._providers = {provider.key: provider for provider in families}
+        self._catalog: Document | None = None
+
+    async def __call__(self, target: ReadTarget) -> Document:
+        provider = self._providers[target.source]
+        if target.source == "nhtsa" and target.url == ARCHIVE_URL:
+            return await self._archive(target, provider)
+        doc = await read_public(self._engine, target, provider)
+        if target.source == "nhtsa" and target.url == CATALOG_URL and catalog_stamp(doc):
+            self._catalog = doc
+        return doc
+
+    async def _archive(self, target: ReadTarget, provider: Provider) -> Document:
+        root = paths().out_dir
+        query = record_query(self._query, target)
+        cancelled = Event()
+        try:
+            if retained := await asyncio.to_thread(
+                cached_investigations,
+                query,
+                self._catalog,
+                out_root=root,
+                cancelled=cancelled,
+            ):
+                return retained
+            started = datetime.now(UTC)
+            doc = await read_public(self._engine, target, provider)
+            if _current_archive(doc, root, started):
+                prepared = await asyncio.to_thread(
+                    prepare_investigations,
+                    query,
+                    doc,
+                    out_root=root,
+                    catalog=self._catalog,
+                    cancelled=cancelled,
+                )
+                if prepared.ok:
+                    return prepared
+                doc = prepared
+            if not wall_status(doc) and (
+                retained := await asyncio.to_thread(
+                    cached_investigations,
+                    query,
+                    self._catalog,
+                    out_root=root,
+                    allow_stale=True,
+                    cancelled=cancelled,
+                )
+            ):
+                return retained
+            return doc
+        finally:
+            cancelled.set()
+
+
+def _current_archive(doc: Document, root: Path, started: datetime) -> bool:
+    if (
+        doc.url != ARCHIVE_URL
+        or doc.final_url != ARCHIVE_URL
+        or doc.status != "unsupported"
+        or doc.http_status != 200
+        or doc.cached
+        or not doc.block
+        or doc.block.kind != "binary"
+        or not doc.saved_path
+        or doc.fetched_at < started
+    ):
+        return False
+    path = Path(doc.saved_path)
+    if path.parent != root or not _ARCHIVE_FILENAME.fullmatch(path.name):
+        return False
+    try:
+        # The preparer independently checks ownership, regular file, digest and ZIP signature.
+        return path.lstat().st_mtime >= started.timestamp()
+    except OSError:
+        return False
+
+
+async def eval_reader(target: ReadTarget) -> Document:
+    """Read an evaluator-selected address with the same scope and no daemon wire additions."""
+    families = require_providers()
+    provider = next(p for p in families if p.key == target.source)
+    async with Engine(passes=None) as engine:
+        return await read_public(engine, target, provider)

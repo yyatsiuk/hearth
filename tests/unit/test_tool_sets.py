@@ -37,7 +37,7 @@ async def _text(name: str, arguments: dict[str, object]) -> str:
 async def test_off_by_default_and_switching_back_lists_every_tool_exactly_as_before() -> None:
     assert Settings().mcp.tools == "all"
     before = await _listing()
-    assert len(before) == 15
+    assert len(before) == 16
     assert server.instructions == ALL_INSTRUCTIONS
 
     server.use_tools("small")
@@ -78,7 +78,7 @@ async def test_a_call_to_an_unlisted_tool_explains_how_to_get_it(tool_set: ToolS
     assert str(unknown.value) == "Unknown tool: no_such_tool"
 
 
-async def test_the_research_set_keeps_all_seven_tools_used_on_the_panels() -> None:
+async def test_the_research_set_keeps_tools_used_on_the_panels() -> None:
     full = await _listing()
     server.use_tools("research")
     retained = {
@@ -89,6 +89,7 @@ async def test_the_research_set_keeps_all_seven_tools_used_on_the_panels() -> No
         "batch_scrape",
         "changes",
         "availability",
+        "cars",
     }
     research = await _listing()
     assert {tool["name"] for tool in research} == retained

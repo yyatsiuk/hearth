@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from hearth.availability_types import KIND_HELP, CarClass, Kind, Order
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
+from hearth.cars.contracts import Kind as CarKind
+from hearth.cars.contracts import Market, SaleState, Topic
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -276,6 +278,50 @@ def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     car_class: Annotated[CarClass | None, typer.Option(case_sensitive=False)] = None,
 ) -> None:
     _reply("availability", locals())
+
+
+def _car_range(value: str | None, flag: str) -> tuple[int | None, int | None] | None:
+    if value is None:
+        return None
+    low, sep, high = value.partition(":")
+    try:
+        if not sep:
+            number = int(low)
+            return number, number
+        return int(low) if low else None, int(high) if high else None
+    except ValueError:
+        raise typer.BadParameter(
+            "Use an integer or an inclusive LOW:HIGH range.", param_hint=flag
+        ) from None
+
+
+@app.command()
+def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
+    kind: CarKind,
+    make: str | None = None,
+    model: str | None = None,
+    trim: str | None = None,
+    years: Annotated[str | None, typer.Option(help="A year or inclusive LOW:HIGH.")] = None,
+    price_usd: Annotated[str | None, typer.Option(help="Cash USD bounds, e.g. :25000.")] = None,
+    miles: Annotated[str | None, typer.Option(help="Inclusive mileage bounds.")] = None,
+    zip: str | None = None,
+    radius_mi: int | None = None,
+    market: Market | None = None,
+    state: SaleState | None = None,
+    vin: str | None = None,
+    urls: Annotated[
+        list[str] | None, typer.Option("--url", help="Repeat for multiple sources.")
+    ] = None,
+    topic: Topic | None = None,
+    limit: int = 5,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Research US cars for sale, prices, history and model facts."""
+    arguments = locals().copy()
+    arguments.pop("json_output")
+    for name, value in (("years", years), ("price_usd", price_usd), ("miles", miles)):
+        arguments[name] = _car_range(value, "--" + name.replace("_", "-"))
+    _reply("cars", arguments, json_output=json_output)
 
 
 @app.command()

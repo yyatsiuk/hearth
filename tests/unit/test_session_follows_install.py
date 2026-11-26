@@ -47,7 +47,7 @@ async def test_the_next_reply_and_tool_list_use_the_installed_daemon(tmp_path: P
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             tools = (await session.list_tools()).tools
-            assert len(tools) == 15
+            assert len(tools) == 16
             initial = await _list(session)
             assert len(initial) == 1 and "Library" in initial[0]
             first_pid = await _pid(env, start=True)
@@ -106,7 +106,7 @@ async def test_catalog_and_recovery_when_daemon_is_unavailable(
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             before = (await session.list_tools()).tools
-            assert len(before) == 15
+            assert len(before) == 16
             assert await probe_health() is None
             old = next(tool for tool in before if tool.name == "scrape")
 

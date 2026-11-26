@@ -5,10 +5,12 @@ from dataclasses import replace
 from datetime import date
 from typing import Annotated
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 from starlette.responses import StreamingResponse
 
 from hearth.availability_types import KIND_HELP, CarClassInput, Kind, Order
+from hearth.cars.contracts import CarQuery, Market, SaleState, Topic, report_json
+from hearth.cars.contracts import Kind as CarKind
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -137,6 +139,53 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     pages = await read_lookup(call, trip, call.body.source)
     text = await asyncio.to_thread(render_lookup, trip, *pages)
     return Reply(text=text, failed=not any(d and d.ok for d in pages))
+
+
+@tool(
+    description=(
+        "Research US cars for sale. Find listings, compare vehicles, check value, "
+        "VIN history and model facts. Prices carry sources and dates."
+    ),
+)
+async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
+    kind: CarKind,
+    make: StrictStr | None = None,
+    model: StrictStr | None = None,
+    trim: StrictStr | None = None,
+    years: tuple[StrictInt | None, StrictInt | None] | None = None,
+    price_usd: tuple[StrictInt | None, StrictInt | None] | None = None,
+    miles: tuple[StrictInt | None, StrictInt | None] | None = None,
+    zip: StrictStr | None = None,
+    radius_mi: StrictInt | None = None,
+    market: Market | None = None,
+    state: SaleState | None = None,
+    vin: StrictStr | None = None,
+    urls: tuple[StrictStr, ...] | None = None,
+    topic: Topic | None = None,
+    limit: StrictInt = 5,
+) -> Reply:
+    arguments = locals()
+    from hearth.cars.reader import PublicReader, argument_error  # noqa: PLC0415
+    from hearth.cars.registry import require_providers  # noqa: PLC0415
+    from hearth.cars.render import render  # noqa: PLC0415
+    from hearth.cars.service import CarArgumentError, research  # noqa: PLC0415
+
+    call = current.get()
+    try:
+        query = CarQuery.model_validate(arguments)
+        families = require_providers()
+        read = PublicReader(call.reads.service.engine, query, families=families)
+        report = await research(query, read, families=families)
+    except ValidationError as error:
+        return Reply(text=argument_error(error), tool_error=True)
+    except CarArgumentError as error:
+        return Reply(text=str(error), tool_error=True)
+    text = await (
+        asyncio.to_thread(report_json, report)
+        if call.body.json_output
+        else asyncio.to_thread(render, report, query)
+    )
+    return Reply(text=text, failed=not report.rows)
 
 
 @tool(

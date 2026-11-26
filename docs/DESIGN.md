@@ -2654,6 +2654,22 @@ rejected because its anonymous pool answered 429 to every request on 2026-11-16.
 12,229 words in 2.4 s. Re-measured 2026-11-16 after the PDF-link and author-note fixes: the
 `/abs/` link 6,471 words, the `/pdf/` link 6,554 words, every eval needle of both cases on both.
 
+**US car sources.** The `hearth.cars` registry contains fixed provider families for retail
+inventory, classifieds, enthusiast and salvage auctions, official records, history report
+menus, value guides and manufacturer terms. Providers construct and validate public addresses
+and project documents into field-level claims. Each claim names its publisher, locator and read
+time. A VIN can join offers when its checksum passes. Auction appearances keep distinct IDs.
+Platform ratings, cash asks, bids, completed sales and guide estimates carry separate fields.
+
+Car research uses an internal original-public scope. It starts with a fresh browser context
+or the single public NHTSA recall API call. The reader ends at a refusal and blocks
+client-initiated replacement navigations and non-read browser methods. HTTP redirects must
+stay within supported publisher forms and pass the ordinary gate. The scope bypasses cache
+reuse and disables passes, connected reads, recovery transports, copies and paid reads.
+The NHTSA investigation archive is the sole saved-binary input. The reader validates the
+fresh publisher ZIP and calls the bounded local projection before parsing, reconciling its
+case count with the model page when both exist.
+
 ## 7. Policy
 
 Host concurrency caps and pacing apply to page navigations and direct fetches. Browser
@@ -2846,6 +2862,7 @@ that site. A host with a port and no scheme is also left alone.
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | `flight` reads dated airfares, `calendar` finds the cheapest departure day, `hotel` finds rooms, `rental` finds entire vacation homes, and `car` finds airport rental cars by local hour, seats and class. `train` covers direct London–Paris trips in either direction, one adult, one way (GBP, other kinds USD). Accepts qualified cities and recognizable airport names or codes. Use a one-way flight comparison per leg when return stops cannot be checked. |
+| `cars` | `kind` (`listings`, `value`, `facts`, `history`, `compare`), optional `make`, `model`, `trim`, `years`, `price_usd`, `miles`, `zip`, `radius_mi`, `market`, `state`, `vin`, `urls`, `topic`, `limit=5` | US car offers, prices, attributed history and model records. Includes source dates, omissions, unknowns and observed refusals. Available in `all` and `research`. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -2888,10 +2905,10 @@ catalog the host already listed changes, naming the affected tools once per revi
 Refreshing the list shows the installed definitions. A host that caches definitions can
 reconnect to refresh them. Code changes that keep the catalog the same add no note.
 
-**Tool sets.** `hearth mcp --tools research` lists the seven tools called across 203
+**Tool sets.** `hearth mcp --tools research` lists `cars` and the seven tools called across 203
 sessions in the November 23 graded panels: `scrape` (236), `evidence` (111), `search` (44),
 `batch_search` (8), `batch_scrape` (4), `changes` (2) and `availability` (2). `outline`,
-`map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All fifteen
+`map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All sixteen
 remain on `all`, the default. The existing four-tool `small` set still lists `evidence`,
 `scrape`, `changes` and `search`. Known tools outside a connection's set return a one-line
 error with the command for reconnecting with all tools. Advertised tools keep their names,
@@ -3196,9 +3213,24 @@ Travel projections are bounded fields in existing Document metadata. Only the or
 rendered reader creates them. The raw document and health schemas stay unchanged.
 [Usage](USAGE.md#travel-availability) · [November 23 panel](evals/availability-2026-11-23.md) · [Round 3 measurements](evals/availability-round3.md)
 
+### US car research
+
+Use `hearth cars KIND` with the same selectors as MCP. Repeat `--url` for up to five
+public pages. For MCP, pass inclusive bounds as pairs with at least one populated end.
+The CLI accepts `--years 2019:2022`, `--years 2019`, `--price-usd :25000`
+and `--miles 25000:100000`. Keep ZIP codes as five-character strings. A radius requires
+evidence of a physical location relative to the requested ZIP.
+
+Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
+eight reads across providers, allows two hosts at once and caps each host at two spaced
+reads. It follows public, bound records or details one hop. A refusal ends that publisher's
+queue. The default five-row text summarizes the complete eligible set under a 6,000-character
+budget. CLI `--json` returns all eligible normalized rows and coverage. Medians use the full
+eligible sample. Fair-price verdicts require cited, comparable observations with distinct VINs.
+
 ### CLI
 
-`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | unlock | passes | browser | mcp |
+`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | cars | unlock | passes | browser | mcp |
 daemon start|stop|status | setup | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and

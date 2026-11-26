@@ -21,14 +21,24 @@ from hearth.tool_errors import could_not_complete, output_refusal
 from hearth.tool_sets import ToolSet
 
 log = logging.getLogger(__name__)
-_DISCONNECT_SENSITIVE = {"batch_scrape", "library_sync", "cli_library_sync", "cli_library_refresh"}
+_DISCONNECT_SENSITIVE = {
+    "batch_scrape",
+    "cars",
+    "library_sync",
+    "cli_library_sync",
+    "cli_library_refresh",
+}
 
 
-async def _run(name: str, body: ReplyCall) -> ToolResult:
+async def _run(name: str, body: ReplyCall) -> ToolResult:  # noqa: PLR0911 - distinct error envelopes
     try:
         return await tool_registry.run(name, body)
     except ToolError as error:
         cause = error.__cause__
+        if name == "cars" and isinstance(cause, ValidationError):
+            from hearth.cars.reader import argument_error as car_argument_error  # noqa: PLC0415
+
+            return Reply(text=car_argument_error(cause), tool_error=True)
         # The SDK validates the public arguments before the availability handler runs.
         if (
             name == "availability"

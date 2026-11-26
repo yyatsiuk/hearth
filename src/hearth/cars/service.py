@@ -1,0 +1,255 @@
+"""Schedule bounded public evidence reads and analyze only attributed observations."""
+
+import asyncio
+import logging
+import re
+from collections import Counter
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+from urllib.parse import urlsplit
+
+from hearth.cars.analysis import analyze
+from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Report
+from hearth.cars.official.reconcile import reconcile_investigations
+from hearth.engine.adapters.official_urls import target as official_target
+from hearth.models import Document
+from hearth.request_context import PUBLIC_REFUSALS
+
+Read = Callable[[ReadTarget], Awaitable[Document]]
+log = logging.getLogger(__name__)
+_READ_CAP = 8
+_HOST_CAP = 2
+_SPACING_S = 3.0
+_READ_DEADLINE_S = 55.0
+_CALL_DEADLINE_S = 115.0
+_REFUSAL = re.compile(
+    r"verification failed|verify (?:that )?you are (?:a )?human|checking your browser|"
+    r"complete (?:the|this) security check|captcha challenge|just a moment|"
+    r"access denied|sign in to continue",
+    re.I,
+)
+_PAYWALL = re.compile(r"subscribe to continue|subscription required", re.I)
+
+
+class CarArgumentError(ValueError):
+    """Fixed text that may be returned without echoing argument contents."""
+
+
+class SkippedRead(ValueError):
+    """An evaluation transport withheld a read before dispatch."""
+
+
+def host_key(url: str) -> str:
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
+def _host(target: ReadTarget) -> str:
+    adapter = official_target(target.url) if target.source == "nhtsa" else None
+    return host_key(adapter.endpoint if adapter and adapter.kind == "vehicle" else target.url)
+
+
+def _explicit(q: CarQuery, providers: dict[str, Provider]) -> tuple[ReadTarget, ...]:
+    targets: list[ReadTarget] = []
+    for index, url in enumerate(q.urls or ()):
+        provider = next((p for p in providers.values() if p.matches(url)), None)
+        if provider is None:
+            raise CarArgumentError(f"urls[{index + 1}] must be a supported public car source page.")
+        role: Literal["subject", "inventory", "detail", "record"] = "record"
+        if index == 0 and q.effective_topic in {"fair", "price"}:
+            role = "subject"
+        elif q.kind == "compare":
+            role = "detail"
+        elif q.kind == "listings":
+            role = "inventory"
+        known = next((t for t in provider.targets(q) if t.url == url), None)
+        targets.append(
+            known
+            if known and role != "subject"
+            else ReadTarget(source=provider.key, url=url, role=role)
+        )
+    return tuple(targets)
+
+
+def _coverage(
+    target: ReadTarget,
+    status: Literal["error", "not_found", "refused", "paywall", "skipped", "unsupported"],
+    reason: str,
+    at: datetime | None = None,
+) -> Batch:
+    return Batch(
+        rows=(),
+        coverage=(
+            Coverage(
+                source=target.source,
+                url=target.url,
+                read_at=at,
+                status=status,
+                reason=reason,
+                human_action=(
+                    "Open this public page in your browser."
+                    if status in {"refused", "paywall"}
+                    else None
+                ),
+            ),
+        ),
+    )
+
+
+def wall_status(doc: Document) -> Literal["refused", "paywall"] | None:
+    if (
+        doc.status in {"blocked", "login_wall", "consent_wall"}
+        or doc.http_status in PUBLIC_REFUSALS
+    ):
+        return "refused"
+    # The first screen of an otherwise OK page can be a verification or subscription wall.
+    opening = f"{doc.title or ''}\n{doc.markdown[:400]}"
+    if (
+        doc.http_status == 402
+        or (doc.block and doc.block.kind == "paywall")
+        or "possible_paywall" in doc.diagnostics.warnings
+        or _PAYWALL.search(opening)
+    ):
+        return "paywall"
+    return "refused" if _REFUSAL.search(opening) else None
+
+
+def _result(q: CarQuery, provider: Provider, target: ReadTarget, doc: Document) -> Batch:
+    code = f" (HTTP {doc.http_status})" if doc.http_status is not None else ""
+    if wall := wall_status(doc):
+        return _coverage(target, wall, f"Public source refused this read{code}.", doc.fetched_at)
+    if doc.ok:
+        return provider.parse(q, target, doc)
+    if doc.status == "not_found":
+        return _coverage(target, "not_found", f"Public page was unavailable{code}.", doc.fetched_at)
+    if doc.status == "unsupported":
+        return _coverage(target, "unsupported", f"No usable document{code}.", doc.fetched_at)
+    kind = doc.block.kind if doc.block else ""
+    reason = {
+        "dns": "The host did not resolve.",
+        "timeout": "Public read reached its deadline.",
+        "policy": "Public read was denied by network policy.",
+        "private_address": "A private or non-public address was denied.",
+        "egress_unavailable": "The configured network route was unavailable.",
+    }.get(kind, f"Public read failed{code}.")
+    return _coverage(target, "error", reason, doc.fetched_at)
+
+
+async def _attempt(
+    q: CarQuery, read: Read, provider: Provider, target: ReadTarget, deadline: float
+) -> Batch:
+    try:
+        async with asyncio.timeout_at(deadline):
+            doc = await read(target)
+            return await asyncio.to_thread(_result, q, provider, target, doc)
+    except SkippedRead:
+        return _coverage(target, "skipped", "Outside the live panel budget or allowlist.")
+    except TimeoutError:
+        return _coverage(target, "error", "Public read reached its deadline.")
+    except Exception as exc:
+        # Provider/runtime errors can include raw page contents or private URL parameters.
+        log.warning("Car source %s failed (%s)", provider.key, type(exc).__name__)
+        return _coverage(target, "error", "Public read or parsing failed.")
+
+
+@dataclass(slots=True)
+class _Queue:
+    deadline: float
+    total: int = 0
+    seen: set[str] = field(default_factory=set)
+    counts: Counter[str] = field(default_factory=Counter)
+    stopped: set[str] = field(default_factory=set)
+    started: dict[str, float] = field(default_factory=dict)
+
+    def reserve(self, target: ReadTarget, host: str) -> Batch | None:
+        reason = None
+        if target.source in self.stopped or host in self.stopped:
+            reason = "Publisher already refused a read."
+        elif target.url in self.seen:
+            reason = "This address was already selected."
+        elif (
+            self.total >= _READ_CAP
+            or self.counts[host] >= _HOST_CAP
+            or asyncio.get_running_loop().time() >= self.deadline
+        ):
+            reason = "Public read budget reached."
+        if reason:
+            return _coverage(target, "skipped", reason)
+        self.seen.add(target.url)
+        self.total += 1
+        self.counts[host] += 1
+        return None
+
+    async def read(
+        self, q: CarQuery, read: Read, provider: Provider, target: ReadTarget, host: str
+    ) -> Batch:
+        loop = asyncio.get_running_loop()
+        if host in self.started:
+            await asyncio.sleep(
+                max(0, min(self.deadline, self.started[host] + _SPACING_S) - loop.time())
+            )
+        if loop.time() >= self.deadline:
+            return _coverage(target, "skipped", "Public read deadline reached.")
+        self.started[host] = loop.time()
+        batch = await _attempt(
+            q, read, provider, target, min(self.deadline, self.started[host] + _READ_DEADLINE_S)
+        )
+        if any(c.status in {"refused", "paywall"} for c in batch.coverage):
+            self.stopped.update((target.source, host))
+        return batch
+
+
+async def _stage(
+    q: CarQuery,
+    read: Read,
+    queue: _Queue,
+    providers: dict[str, Provider],
+    targets: tuple[ReadTarget, ...],
+) -> tuple[Batch, ...]:
+    pending = list(enumerate(targets))
+    batches: dict[int, Batch] = {}
+    while pending:
+        active: set[str] = set()
+        wave: dict[int, asyncio.Task[Batch]] = {}
+        remaining: list[tuple[int, ReadTarget]] = []
+        async with asyncio.TaskGroup() as group:
+            for index, target in pending:
+                host = _host(target)
+                if len(wave) == 2 or not {host, target.source}.isdisjoint(active):
+                    remaining.append((index, target))
+                elif (provider := providers.get(target.source)) is None or not provider.matches(
+                    target.url
+                ):
+                    # Generated routes may not be included in a reply without a public binding.
+                    log.warning("A car provider proposed an unsupported address")
+                elif skipped := queue.reserve(target, host):
+                    batches[index] = skipped
+                else:
+                    active.update((host, target.source))
+                    wave[index] = group.create_task(queue.read(q, read, provider, target, host))
+        batches.update({index: task.result() for index, task in wave.items()})
+        pending = remaining
+    return tuple(batches[index] for index in sorted(batches))
+
+
+async def research(q: CarQuery, read: Read, *, families: tuple[Provider, ...]) -> Report:
+    """Read only the selected public forms, then analyze the complete bounded sample."""
+    providers = {p.key: p for p in families}
+    targets = (
+        _explicit(q, providers)
+        if q.urls
+        else tuple(dict.fromkeys(t for p in families for t in p.targets(q)))
+    )
+    queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
+    subjects = tuple(t for t in targets if t.role == "subject")
+    rest = tuple(t for t in targets if t.role != "subject")
+    batches = await _stage(q, read, queue, providers, subjects)
+    batches += await _stage(q, read, queue, providers, rest)
+    followups = tuple(
+        t for t in dict.fromkeys(t for b in batches for t in b.followups) if t.url not in queue.seen
+    )
+    batches += await _stage(q, read, queue, providers, followups)
+    if q.effective_topic == "investigations":
+        batches = reconcile_investigations(batches)
+    return analyze(q, batches)

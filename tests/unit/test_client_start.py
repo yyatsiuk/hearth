@@ -49,7 +49,7 @@ def test_packaged_catalog_does_not_load_engine_readers() -> None:
     )
     code = (
         "import sys; from hearth.daemon.tool_registry import catalog; "
-        "assert len(catalog('all').tools) == 15; "
+        "assert len(catalog('all').tools) == 16; "
         f"assert not set(sys.modules).intersection({watch!r})"
     )
     subprocess.run([sys.executable, "-c", code], check=True, timeout=15)
