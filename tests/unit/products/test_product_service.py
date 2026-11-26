@@ -117,3 +117,16 @@ async def test_a_second_wording_runs_at_the_stores_that_read_when_no_store_page_
         " no store page had the first"
     )
     assert first.startswith("Apple iPhone 17 · 256GB · unlocked · new: 5 of 6 stores read;")
+
+
+def test_the_location_note_names_the_store_and_never_the_zip() -> None:
+    # The ZIP a store's page picks comes from the reader's network location: it is not
+    # page content and must not reach a reply (2026-11-26).
+    url = "https://www.target.com/s?searchTerm=headphones"
+    page = ProductPage(
+        url=url, final_url=url, status="ok", markdown="Ship to 00000\n", fetched_at=AT
+    )
+    target = ReadTarget(source="target", url=url, role="inventory")
+    (note,) = service.notes(None, [(target, page, None)])  # type: ignore[list-item]
+    assert "Target" in note and "the ZIP is not shown" in note
+    assert "00000" not in note

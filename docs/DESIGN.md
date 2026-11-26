@@ -4048,12 +4048,12 @@ the settle and scroll pass (`engine/settle.py`), outside this package.
 
 Stock and pickup for a ZIP are not available. On the six stores' search pages and their
 data read on 2026-11-26 no link or parameter sets a store or ZIP: Walmart's data names the
-store and ZIP it picked from the network location (pickup store 2648, ZIP 00000) and its
-only store parameter sits in ad click links; Target prints "Ship to 00000" and its filter
+store and ZIP it picked from the network location (a pickup store and a ZIP of its own choosing) and its
+only store parameter sits in ad click links; Target prints "Ship to <ZIP>" and its filter
 links carry none; Best Buy's server data leaves its store and ZIP undefined and its facet
 links carry none; Newegg and B&H only ship. Choosing another store needs each page's
 location form, which hearth does not fill. The reply and the CLI help say so, and the note
-names the ZIP each page picked ("Target: 00000, Walmart: 00000").
+names the ZIP each page picked ("Target: <ZIP>, Walmart: <ZIP>").
 
 ### Job postings
 
