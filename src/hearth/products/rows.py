@@ -35,7 +35,11 @@ def ref(page: ProductPage, source: str, locator: str) -> Ref:
 
 
 def title(card: Card) -> str | None:
-    """The longest full name the card gives its product (labels keep it when text is cut)."""
+    """The first full name the card gives its product; labels keep it when text is cut.
+
+    The link's own name comes before an image description, which can be a long sentence
+    about the picture ("A wall-mounted smart TV displaying a Roku interface", Target).
+    """
     names = []
     for label in card.labels:
         text = " ".join(label.split())
@@ -46,7 +50,7 @@ def title(card: Card) -> str | None:
         # A link that wraps the whole card carries its price; that is not a name.
         if text and not cut and not re.search(r"\$\d", text):
             names.append(text)
-    return max(names, key=len) if names else None
+    return next((n for n in names if len(n.split()) >= 3), names[0] if names else None)
 
 
 def stock(texts: tuple[str, ...]) -> str | None:

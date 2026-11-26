@@ -282,3 +282,16 @@ def test_walmart_data_and_text_that_disagree_on_stock_are_both_said() -> None:
     card = Card(href="/ip/item/101", texts=("$348.00", "Out of stock"), labels=())
     (row,) = SHOPS["walmart"].parse(_page("walmart", (card,), state=(json.dumps(data),)))
     assert row.stock == 'In stock in the page data; "Out of stock" in the page text'
+
+
+def test_a_card_title_is_its_link_name_not_a_longer_image_description() -> None:
+    card = Card(
+        href="/p/roku-65-select/-/A-1001",
+        texts=("$349.99", "Roku", 'Roku 65" Select Series 4K QLED HDR Smart Roku TV'),
+        labels=(
+            'Roku 65" Select Series 4K QLED HDR Smart Roku TV',
+            "A wall-mounted smart TV displaying a Roku interface with app icons like Netflix",
+        ),
+    )
+    (row,) = SHOPS["target"].parse(_page("target", (card,)))
+    assert row.title == 'Roku 65" Select Series 4K QLED HDR Smart Roku TV'
