@@ -46,6 +46,8 @@ _TABLE_POINTER = re.compile(
 )
 
 
+_MONEY = re.compile(r"[$€£¥]\s?(\d+)")
+_CURRENCY = re.compile(r"[$€£¥]\s?$")
 _REFERENCE = re.compile(
     r"\b(?:figure|fig\.|table|section|chapter|exhibit|appendix|panel)\s+[a-z]?\d+(?:\.\d+)*[a-z]?\b"
 )
@@ -97,6 +99,16 @@ def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[s
     }
 
     query_pairs = set(pairwise(pattern.findall(_plain(query))))
+    # "401(k)" names a plan; "$401" in a table is an amount. A number the question does
+    # not write as money does not match money (irs.gov Publication 15-T, 2026-11-26).
+    money = {m[1] for m in _MONEY.finditer(_plain(query))}
+
+    def counted(text: str, m: re.Match[str]) -> bool:
+        return not (
+            m[0].isdecimal()
+            and m[0] not in money
+            and _CURRENCY.search(text, max(0, m.start() - 2), m.start())
+        )
 
     @cache
     def match(text: str) -> Hit:
@@ -106,7 +118,7 @@ def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[s
         # A photo caption repeats the product name once per photo. It is never the answer,
         # and it outranked a listing's own price lines (cars.com results, 2026-11-25).
         plain = _plain(without_captions(text))
-        found = list(pattern.finditer(plain))
+        found = [m for m in pattern.finditer(plain) if counted(plain, m)]
         quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
         if not found and not references and not quoted:
             return _EMPTY
@@ -378,15 +390,19 @@ def _scorer(page: tuple[Block, ...], evidence: Evidence) -> Callable[[Unit], Can
 
 def _unique(page: tuple[Block, ...], candidates: Iterable[Unit]) -> Iterator[Unit]:
     """The first identical passage in a section has at least as much heading support."""
-    seen: set[str | tuple[str, ...]] = set()
+    seen: set[tuple[str, ...]] = set()
     section = 0
     for unit in candidates:
         first = page[unit.indices[0]]
-        current = first.path[-1].number if first.path else 0
+        # Copies of one table in a section (irs.gov Publication 15-T prints a wage table
+        # per pay period) repeat the same rows under the same column labels.
+        outline = [h for h in first.path if not h.table and not h.caption]
+        current = outline[-1].number if outline else 0
         if current != section:
             seen.clear()
             section = current
-        key = first.text if len(unit.indices) == 1 else tuple(page[i].text for i in unit.indices)
+        labels = tuple(h.line for h in first.path if h.table)
+        key = (*labels, *(page[i].text for i in unit.indices))
         if key not in seen:
             seen.add(key)
             yield unit

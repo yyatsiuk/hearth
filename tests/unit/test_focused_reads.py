@@ -1,5 +1,7 @@
 """Focused replies keep the rows that answer a question, and no more than it needs."""
 
+from hearth.passage_blocks import blocks
+from hearth.passage_ranking import rank
 from hearth.passages import select
 
 
@@ -148,3 +150,39 @@ def test_cards_written_as_lines_are_selected_by_the_fields_a_question_names() ->
     assert "$7,300" in excerpt.text and "$5,268" in excerpt.text
     assert "Example Building" not in excerpt.text
     assert "[Image:" not in excerpt.text and "ballpark" not in excerpt.text
+
+
+def test_a_labelled_list_is_one_passage() -> None:
+    # irs.gov Working Families page in an evidence reply: 37% was shown, then the
+    # 35% to 10% brackets were skipped; the list was ranked in three pieces and the
+    # later pieces only repeated words already shown.
+    rates = (37, 35, 32, 24, 22, 12, 10)
+    brackets = "\n".join(
+        f"- **{rate}%** for income **over ${rate * 1000:,}** (single) **or ${rate * 2000:,}** "
+        "(married filing jointly)"
+        for rate in rates
+    )
+    page = blocks(
+        "# Tax provisions\n\n**Standard deduction for tax year 2026**\n\n- $32,200 for "
+        "married couples filing jointly\n- $16,100 for single filers\n\n**Marginal rates for "
+        f"tax year 2026**\n\n{brackets}\n\n## Overtime\n\nEmployers report overtime pay.",
+        420,
+    )
+    ranked, _ = rank(page, "2026 income tax brackets single married filing jointly", 420, {})
+    best = "\n".join(page[i].text for i in ranked[0].unit.indices)
+    assert best.startswith("**Marginal rates") and all(f"**{rate}%**" in best for rate in rates)
+
+
+def test_a_number_in_a_name_does_not_match_a_money_amount() -> None:
+    # irs.gov Publication 15-T in an evidence reply: "401(k)" in the question matched
+    # "$401" in wage-bracket rows, which then filled the reply with withholding amounts.
+    rows = "\n".join(
+        f"| ${n},{k:03d} | ${n + 1},000 | $401 | $380 |" for n in range(3, 9) for k in range(30)
+    )
+    page = (
+        "# Withholding\n\n## Wage bracket table\n\n| Wage from | Wage to | Single | Joint |\n"
+        f"| --- | --- | --- | --- |\n{rows}\n\n## Retirement plans\n\n"
+        "Elective deferrals to a 401(k) plan are not subject to income tax withholding."
+    )
+    text = select(page, "2026 401(k) contribution limits", 1500).text
+    assert "401(k) plan" in text and "$401" not in text

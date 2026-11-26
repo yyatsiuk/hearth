@@ -154,11 +154,44 @@ def _printed_paragraph(page: tuple[Block, ...], i: int, limit: int) -> Unit | No
     return Unit(indices, tuple(p for p in pieces if len(pieces) > 1))
 
 
+_BOLD_LABEL = re.compile(r"\*\*[^*\n]+\*\*:?")
+
+
+def _labelled_list(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
+    """A label ("**Marginal rates for tax year 2026**") and the list items below it.
+
+    Ranked in pieces, the first item was shown and the rest skipped as repeats of the
+    same words (irs.gov brackets in an evidence reply).
+    """
+    label = page[i]
+    text = label.text.strip()
+    if label.kind != "prose" or not (_BOLD_LABEL.fullmatch(text) or text.endswith(":")):
+        return None
+    if "\n" in text or len(text) > 120:
+        return None
+    end, size = i + 1, len(text)
+    fits = 0
+    while end < len(page) and page[end].path == label.path and is_list_item(page[end].text):
+        size += len(page[end].text) + 1
+        if size > _MAX_RUN:
+            break
+        fits = end if size <= limit else fits
+        end += 1
+    if end - i < 3:
+        return None
+    pieces = (tuple(range(i, fits + 1)),) if i < fits < end - 1 else ()
+    return Unit(tuple(range(i, end)), pieces)
+
+
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
     runs = value_runs(page)
     i = 0
     while i < len(page):
+        if listed := _labelled_list(page, i, limit):
+            yield listed
+            i = listed.indices[-1] + 1
+            continue
         if (run := runs.get(i)) and not _example(page, i, limit):
             # Hours under their days, times under their label: one passage, or its start.
             yield Unit(run, (run[: (len(run) + 1) // 2],))
