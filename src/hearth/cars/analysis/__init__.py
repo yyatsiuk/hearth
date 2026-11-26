@@ -1,13 +1,15 @@
 """Select, compare and value attributed car observations without network access."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from hearth.cars.contracts import Batch, CarQuery, Report, Row
 
 from .differences import annotate_price, compare_msrp
-from .evidence import refs, sale_state
-from .fair import fair_price
-from .market import market_sample
+from .evidence import combine, is_vehicle, refs, sale_state
+from .fair import _subject, fair_price
+from .flags import red_flags
+from .market import channel, market_sample
+from .offer_identity import ModelKey, active_listing, model_key
 from .records import complaint_groups, record_order
 from .selection import (
     REASONS,
@@ -22,7 +24,7 @@ from .selection import (
     unchecked_auction_origin,
 )
 from .subjects import origin
-from .tiered import tiered_fair
+from .tiered import FittedMarket, fitted_market, fitted_quote, tiered_fair
 
 __all__ = ["analyze"]
 
@@ -31,6 +33,14 @@ def _select(
     q: CarQuery, rows: tuple[Row, ...], duplicates: dict[Row, int], excluded: Counter[str]
 ) -> tuple[Row, ...]:
     if q.effective_topic == "fair":
+        vehicles = tuple(row for row in rows if is_vehicle(row))
+        if (
+            (observations := _subject(q, vehicles))
+            and _can_fit(q, observations[0])
+            and (fit := fitted_market(q, observations, rows, excluded))
+        ):
+            subject = red_flags(combine(observations), rows)
+            return (fitted_quote(subject, fit), *(item.row for item in fit.cars))
         return fair_price(q, rows, duplicates, excluded)
     if q.effective_topic == "median":
         return market_sample(q, rows, duplicates, excluded)
@@ -63,6 +73,8 @@ def _quote(
     rows: tuple[Row, ...],
     duplicates: dict[Row, int],
     excluded: Counter[str],
+    *,
+    other_subjects: tuple[Row, ...] = (),
 ) -> tuple[Row, ...]:
     zip_code = origin(q, row)
     fair = q.model_copy(
@@ -74,8 +86,26 @@ def _quote(
         }
     )
     if row.kind == "listing" and sale_state(row) == "active":
-        return tiered_fair(fair, row, rows, excluded)
+        return tiered_fair(fair, row, rows, excluded, other_subjects=other_subjects)
     return fair_price(fair, rows, duplicates, excluded, selected=row)
+
+
+def _can_fit(q: CarQuery, row: Row) -> bool:
+    return q.market != "salvage" and channel(row) != "salvage" and active_listing(row)
+
+
+def _compare_fits(
+    q: CarQuery, subjects: tuple[Row, ...], rows: tuple[Row, ...]
+) -> dict[ModelKey, FittedMarket]:
+    groups: dict[ModelKey, list[Row]] = defaultdict(list)
+    for row in subjects:
+        if _can_fit(q, row) and (key := model_key(row)) is not None:
+            groups[key].append(row)
+    return {
+        key: fit
+        for key, group in groups.items()
+        if (fit := fitted_market(q, tuple(group), rows, Counter())) is not None
+    }
 
 
 def _selected(
@@ -86,13 +116,21 @@ def _selected(
     excluded: Counter[str],
 ) -> tuple[Row, ...]:
     if q.kind == "compare":
-        # Keep the comparable operands in each market claim's evidence, with one row per subject.
+        subjects = by_vin(tuple(item for item in selected if item is not None))
+        fits = _compare_fits(q, subjects, rows)
         return tuple(
-            _quote(q, row, rows, duplicates, Counter())[0]
-            for row in by_vin(tuple(item for item in selected if item is not None))
+            fitted_quote(red_flags(row, rows), fit)
+            if _can_fit(q, row) and (key := model_key(row)) is not None and (fit := fits.get(key))
+            else _quote(q, row, rows, duplicates, Counter(), other_subjects=subjects)[0]
+            for row in subjects
         )
-    if selected and selected[0] is not None:
-        return _quote(q, selected[0], rows, duplicates, excluded)
+    if selected and (row := selected[0]) is not None:
+        if _can_fit(q, row) and (fit := fitted_market(q, (row,), rows, excluded)):
+            return (
+                fitted_quote(red_flags(row, rows), fit),
+                *(item.row for item in fit.cars),
+            )
+        return _quote(q, row, rows, duplicates, excluded)
     return _select(q, rows, duplicates, excluded)
 
 

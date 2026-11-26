@@ -118,7 +118,7 @@ async def test_compare_vin_selectors_share_one_exact_inventory_read(
     reply = render_market(report, query)
     assert "| Price | $22,800 [1,2] ask" in reply
     market = next(line for line in reply.splitlines() if line.startswith("| Market position"))
-    assert market.count("Not enough comparables (1)") == 2
+    assert market.count("Not enough comparables (0)") == 2
 
 
 async def test_comparable_selection_widens_radius_and_discloses_unknown_title(

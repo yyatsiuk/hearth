@@ -211,9 +211,10 @@ def search(
         return None
     year = numeric(row, "year") if row is not None else None
     center = int(year) if year is not None and year == int(year) else url_year
-    offset = 2 if wide else 1
+    wide = wide or supports_market(q)
+    offset = 3 if wide else 1
     years = (max(1886, center - offset), center + offset) if center is not None else q.years
-    radius = min(3000, (q.radius_mi or 50) * (4 if wide else 1))
+    radius = 200 if wide else min(200, q.radius_mi or 50)
     zip_code = origin(q, row)
     return CarQuery(
         kind="listings",
@@ -240,7 +241,7 @@ def prior_search(
         url = parts._replace(fragment=fragment).geturl()
         return (ReadTarget(source=target.source, url=url, role="inventory"),)
     query = search(q, selector, None)
-    if query is None or target.source not in (*_LOCAL, *_RETAIL):
+    if query is None or query.years is None or target.source not in (*_LOCAL, *_RETAIL):
         return ()
     return providers[target.source].targets(query)
 

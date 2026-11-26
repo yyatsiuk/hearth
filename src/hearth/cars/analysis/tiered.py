@@ -1,20 +1,20 @@
-"""Select the narrowest public asking-price sample with enough distinct listings."""
+"""Use wide public asking-price samples, with narrow tiers for a median fallback."""
 
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
-from urllib.parse import urlsplit
 
 from hearth.cars.contracts import CarQuery, Row
 
+from .asking_fit import estimate_claims, group_ask, market_point
 from .evidence import (
     claims,
-    combine,
     identity,
     label,
     labels,
     mileage_interval,
+    model_year,
     number,
     numeric,
     refs,
@@ -26,9 +26,14 @@ from .evidence import (
 from .fair import _abstain, _simultaneous, _verdict
 from .flags import red_flags
 from .market import Comparable, comp, price_terms, title
+from .market_model import MarketModel, fit_market_model
+from .offer_identity import joined_offer, model_key, offer_groups, same_offer
 from .selection import in_bounds, listing_distances, price
+from .subjects import origin
 
 _MINIMUM = 5
+_WIDE_RADIUS = 200
+_WIDE_YEARS = 3
 _TRIM_FIELDS = ("body", "fuel", "drivetrain", "generation")
 _UNKNOWN = {None, "unknown", "not stated", "unspecified", "unverified"}
 _BRANDED = re.compile(r"\b(?:salvage|rebuilt|flood|junk|branded|total loss)\b", re.I)
@@ -42,25 +47,14 @@ class _Tier:
 
 
 def _tiers(q: CarQuery) -> tuple[_Tier, ...]:
-    radius = q.radius_mi or 50
     if not q.zip:
-        return (
-            _Tier("source coverage, year ±1", 1, None),
-            _Tier("source coverage, year ±2", 2, None),
-        )
+        return (_Tier("source coverage, year ±1", 1, None),)
+    radius = q.radius_mi or 50
+    radii = tuple(dict.fromkeys(min(_WIDE_RADIUS, radius * n) for n in (1, 2, 4)))
     return (
-        *(_Tier(f"{radius * n:,} mi, year ±1", 1, radius * n) for n in (1, 2, 4)),
-        _Tier(f"{radius * 4:,} mi, year ±2", 2, radius * 4),
-        _Tier("widest source coverage, year ±2", 2, None),
+        *(_Tier(f"{distance:,} mi, year ±1", 1, distance) for distance in radii),
+        _Tier("widest source coverage, year ±1", 1, None),
     )
-
-
-def _key(row: Row) -> str:
-    links = claims(row, "listing_url")
-    if len(links) == 1:
-        p = urlsplit(str(links[0].value))
-        return f"{(p.hostname or '').removeprefix('www.')}{p.path.rstrip('/')}#{p.fragment}"
-    return row.key
 
 
 def _mileage(row: Row) -> bool:
@@ -75,23 +69,13 @@ def _mileage(row: Row) -> bool:
 
 
 def _match(q: CarQuery, subject: Row, row: Row) -> str | None:  # noqa: PLR0911
-    if _key(row) == _key(subject) or (identity(subject) and identity(row) == identity(subject)):
-        return "subject listing"
     if row.kind != "listing" or sale_state(row) != "active":
         return "sale state"
-    if any(
-        not label(subject, f)
-        or {re.sub(r"[^a-z0-9]", "", v) for v in labels(row, f)}
-        != {re.sub(r"[^a-z0-9]", "", label(subject, f) or "")}
-        for f in ("make", "model")
-    ):
+    if (key := model_key(subject)) is None or model_key(row) != key:
         return "different model"
-    subject_year, year = numeric(subject, "year"), numeric(row, "year")
-    if year is None or subject_year is None or abs(year - subject_year) > 2:
-        return "model year outside ±2"
     if not _mileage(row):
         return "mileage unavailable or conflicting"
-    if price(row) is None or (q.price_usd and not in_bounds(price(row) or Decimal(0), q.price_usd)):
+    if (amount := price(row)) is None or (q.price_usd and not in_bounds(amount, q.price_usd)):
         return "asking price unavailable or outside bound"
     if labels(row, "country") and not us_location(row):
         return "outside the US"
@@ -109,38 +93,42 @@ def _match(q: CarQuery, subject: Row, row: Row) -> str | None:  # noqa: PLR0911
 
 
 def _pool(
-    q: CarQuery, subject: Row, rows: tuple[Row, ...], excluded: Counter[str]
+    q: CarQuery,
+    subjects: tuple[Row, ...],
+    rows: tuple[Row, ...],
+    excluded: Counter[str],
+    *,
+    years: int,
+    other_subjects: tuple[Row, ...] = (),
 ) -> tuple[Comparable, ...]:
-    groups: dict[str, list[Row]] = defaultdict(list)
-    link_vins: dict[str, set[str]] = defaultdict(set)
+    anchors = (*subjects, *other_subjects)
+    centers = tuple(year for subject in subjects if (year := model_year(subject)) is not None)
+    candidates = []
     for row in rows:
-        if vin := identity(row):
-            link_vins[_key(row)].add(vin)
-    for row in rows:
-        if reason := _match(q, subject, row):
+        if any(same_offer(row, subject) for subject in anchors):
+            excluded["subject listing"] += 1
+            continue
+        if reason := next(
+            (reason for subject in subjects if (reason := _match(q, subject, row))), None
+        ):
             excluded[reason] += 1
             continue
-        link = _key(row)
-        known = link_vins.get(link, set())
-        if len(known) > 1:
-            excluded["conflicting VINs on one listing"] += 1
-            continue
-        key = next(iter(known), link)
-        groups[key].append(row)
+        year = model_year(row)
+        if year is None or not any(abs(year - center) <= years for center in centers):
+            excluded[f"model year outside ±{years}"] += 1
+        else:
+            candidates.append(row)
     result = []
-    for key, group in groups.items():
-        if len({price(row) for row in group}) != 1:
-            excluded["conflicting asks for one vehicle"] += len(group)
-            continue
-        combined = combine(tuple(group))
-        if not _mileage(combined) or len({numeric(row, "year") for row in group}) != 1:
+    for group in offer_groups(tuple(candidates)):
+        combined = joined_offer(group)
+        if not _mileage(combined):
             excluded["conflicting identity or mileage"] += len(group)
             continue
         excluded["duplicate offer"] += len(group) - 1
-        amount = price(combined)
+        amount = group_ask(group)
         assert amount is not None
-        evidence = refs((combined,))
-        result.append(Comparable(combined, key, amount, "ask_usd", evidence))
+        key = identity(combined) or combined.key
+        result.append(Comparable(combined, key, amount, "ask_usd", refs((combined,))))
     return tuple(sorted(result, key=lambda item: (item.amount, item.vin)))
 
 
@@ -150,12 +138,12 @@ def _distance(q: CarQuery, row: Row) -> Decimal | None:
 
 
 def _tier_group(
-    tier: _Tier, year: Decimal, pool: tuple[Comparable, ...], distances: dict[str, Decimal | None]
+    tier: _Tier, year: Decimal, pool: tuple[Comparable, ...], distances: dict[Row, Decimal | None]
 ) -> tuple[Comparable, ...]:
     selected = []
     for item in pool:
         observed = numeric(item.row, "year")
-        distance = distances[item.vin]
+        distance = distances[item.row]
         if (
             observed is not None
             and abs(observed - year) <= tier.year_delta
@@ -166,7 +154,7 @@ def _tier_group(
 
 
 def _sample_notes(
-    subject: Row, group: tuple[Comparable, ...], distances: dict[str, Decimal | None]
+    subject: Row, group: tuple[Comparable, ...], distances: dict[Row, Decimal | None]
 ) -> str:
     rows = tuple(item.row for item in group)
     notes = ["asking prices"]
@@ -184,21 +172,85 @@ def _sample_notes(
         notes.append(f"title not stated for {unknown_title}")
     if any(price_terms(row) != price_terms(subject) or None in price_terms(row) for row in rows):
         notes.append("fee or tax basis not matched")
-    if unlocated := sum(distances[item.vin] is None for item in group):
+    if unlocated := sum(distances[item.row] is None for item in group):
         notes.append(f"distance unverified for {unlocated}")
-    if no_vin := sum(identity(row) is None for row in rows):
-        notes.append(f"{no_vin} without VIN, counted by listing")
+    if joined := sum(bool(claims(row, "offer_join")) for row in rows):
+        notes.append(f"{joined} same car (matching year and odometer)")
     return " · ".join(notes)
 
 
+@dataclass(frozen=True, slots=True)
+class FittedMarket:
+    model: MarketModel
+    cars: tuple[Comparable, ...]
+    scope: str
+
+
+def fitted_market(
+    q: CarQuery, subjects: tuple[Row, ...], rows: tuple[Row, ...], excluded: Counter[str]
+) -> FittedMarket | None:
+    """Use the subject year windows together with one verified origin."""
+    if not subjects or not any(model_year(subject) is not None for subject in subjects):
+        return None
+    zip_code = next((z for subject in subjects if (z := origin(q, subject))), None)
+    if zip_code is None:
+        return None
+    area = q.model_copy(update={"zip": zip_code, "radius_mi": _WIDE_RADIUS})
+    rejected: Counter[str] = Counter()
+    pool = _pool(area, subjects, rows, rejected, years=_WIDE_YEARS)
+    cars = []
+    points = []
+    distances = []
+    for item in pool:
+        distance = _distance(area, item.row)
+        point = market_point(item.row, item.amount)
+        if distance is None or distance > _WIDE_RADIUS:
+            rejected["outside or unverified 200 mi radius"] += 1
+        elif point is None:
+            rejected["exact mileage or model year unavailable"] += 1
+        else:
+            cars.append(item)
+            points.append(point)
+            distances.append(distance)
+    if (model := fit_market_model(tuple(points))) is None or not _simultaneous(
+        (*subjects, *(item.row for item in cars))
+    ):
+        return None
+    excluded.update(rejected)
+    low, high = model.year_bounds
+    scope = (
+        f"Years {low} to {high} within ±{_WIDE_YEARS} of subject years · "
+        f"up to {_WIDE_RADIUS} mi from {zip_code} (farthest verified {round(max(distances)):,} mi)"
+    )
+    return FittedMarket(model, tuple(cars), scope)
+
+
+def fitted_quote(subject: Row, fit: FittedMarket) -> Row:
+    amount = price(subject)
+    if amount is None:
+        return _abstain(subject, ("one active subject ask",), fit.cars)
+    evidence = refs((subject, *(item.row for item in fit.cars)))
+    summary = (
+        sourced("sample_scope", fit.scope, evidence),
+        sourced("unique_vehicles", fit.model.sample_size, evidence, "count"),
+    )
+    derived = estimate_claims(fit.model, subject, amount, evidence)
+    return subject.model_copy(update={"claims": (*subject.claims, *summary, *derived)})
+
+
 def tiered_fair(
-    q: CarQuery, subject: Row, rows: tuple[Row, ...], excluded: Counter[str]
+    q: CarQuery,
+    subject: Row,
+    rows: tuple[Row, ...],
+    excluded: Counter[str],
+    *,
+    other_subjects: tuple[Row, ...] = (),
 ) -> tuple[Row, ...]:
     subject = red_flags(subject, rows)
     if (year := numeric(subject, "year")) is None:
         return (_abstain(subject, ("subject model year",)),)
-    pool = _pool(q, subject, rows, excluded)
-    distances = {item.vin: _distance(q, item.row) for item in pool}
+    pool = _pool(q, (subject,), rows, excluded, years=1, other_subjects=other_subjects)
+    distances = {item.row: _distance(q, item.row) for item in pool}
     tiers = _tiers(q)
     groups = tuple(_tier_group(tier, year, pool, distances) for tier in tiers)
     index = next((i for i, group in enumerate(groups) if len(group) >= _MINIMUM), len(tiers) - 1)
@@ -229,7 +281,7 @@ def tiered_fair(
         result = _abstain(subject, tuple(incomplete), group)
     else:
         comparison = comp(subject) or Comparable(
-            subject, _key(subject), amount, "ask_usd", refs((subject,))
+            subject, subject.key, amount, "ask_usd", refs((subject,))
         )
         result = _verdict(q, comparison, group, tiered=True)
     return (

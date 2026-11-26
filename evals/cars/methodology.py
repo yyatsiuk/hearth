@@ -147,7 +147,9 @@ def variants(case: Case, probes: dict[str, Probe]) -> tuple[Variation, ...]:
     rows = fixture.positive()
     conflict = fixture.row("contradictory-20k", synthetic_vin(2), 20500)
     positive = (
-        ("verdict", "above comparable asks"),
+        ("verdict", "above the typical range"),
+        ("market_method", "Median fallback using cars within one model year"),
+        ("market_typical_error_pct", Decimal("7.3")),
         ("unique_vehicles", 5),
         ("sample_median_usd", 21000),
         ("difference_usd", 1807),

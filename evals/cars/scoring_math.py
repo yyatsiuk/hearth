@@ -1,7 +1,7 @@
 """Independently check the calculation and every operand reference."""
 
 from decimal import ROUND_HALF_UP, Decimal
-from statistics import median
+from statistics import median, quantiles
 
 from hearth.cars.contracts import CarQuery, Claim, Report, Row
 from hearth.cars.vin import join_vin
@@ -56,12 +56,19 @@ def _fair_math(row: Row, result: Claim, prices: tuple[Decimal, ...]) -> bool:
     value = Decimal(subject[0].value)
     difference = value - middle
     pct = (100 * difference / middle).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    noun = "sales" if claims(row, "sold_price_usd") else "asks"
-    verdict = f"within 5% of comparable {noun}"
-    if value < middle * Decimal("0.95"):
-        verdict = f"below comparable {noun}"
-    if value > middle * Decimal("1.05"):
-        verdict = f"above comparable {noun}"
+    held_out = tuple(
+        amount / median(prices[:i] + prices[i + 1 :]) - 1 for i, amount in enumerate(prices)
+    )
+    q1, _, q3 = quantiles(held_out, method="inclusive")
+    residual = difference / middle
+    verdict = "within the typical range"
+    if residual < q1:
+        verdict = "below the typical range"
+    if residual > q3:
+        verdict = "above the typical range"
+    error = (100 * median(abs(e) for e in held_out)).quantize(
+        Decimal("0.1"), rounding=ROUND_HALF_UP
+    )
     return (
         numbers(row, "unique_vehicles") == (Decimal(len(prices)),)
         and numbers(row, "sample_min_usd") == (min(prices),)
@@ -69,6 +76,7 @@ def _fair_math(row: Row, result: Claim, prices: tuple[Decimal, ...]) -> bool:
         and numbers(row, "difference_usd") == (difference,)
         and numbers(row, "difference_pct") == (pct,)
         and values(row, "verdict") == {verdict}
+        and numbers(row, "market_typical_error_pct") == (error,)
         and all(_operand_refs(delta, (*subject, result)) for delta in deltas)
     )
 

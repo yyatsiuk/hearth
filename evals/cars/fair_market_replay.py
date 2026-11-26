@@ -19,7 +19,7 @@ AT = datetime(2026, 11, 25, 18, tzinfo=UTC)
 SUBJECT = "https://www.autotrader.com/cars-for-sale/vehicle/100002"
 INVENTORY = (
     "https://www.truecar.com/used-cars-for-sale/listings/toyota/camry/location-seattle-wa/"
-    "?searchRadius=50&yearLow=2018&yearHigh=2020"
+    "?searchRadius=200&yearLow=2016&yearHigh=2022"
 )
 
 
@@ -67,17 +67,21 @@ def score(q: CarQuery, report: Report, count: int) -> list[str]:
     summary = {c.field: c.value for c in report.rows[0].claims} if report.rows else {}
     expected: dict[str, str | int | Decimal] = {
         "unique_vehicles": count,
-        "market_position": "Above the market range" if count == 5 else "Not enough comparables (4)",
+        "market_position": "above the typical range"
+        if count == 5
+        else "Not enough comparables (4)",
     }
     if count == 5:
         expected.update(
             sample_median_usd=21000,
             sample_q1_usd=20000,
             sample_q3_usd=22000,
-            mileage_slope_per_1000_usd=-200,
-            adjusted_median_usd=20000,
-            adjusted_difference_usd=2807,
-            adjusted_difference_pct=Decimal("14.0"),
+            market_method="Median fallback using cars within one model year",
+            difference_usd=1807,
+            difference_pct=Decimal("8.6"),
+            market_typical_error_pct=Decimal("7.3"),
+            market_typical_low_usd=Decimal("19534.88"),
+            market_typical_high_usd=Decimal("22536.59"),
         )
     failures = [
         f"{field}: got {summary.get(field)!r}, expected {value!r}"
@@ -86,7 +90,7 @@ def score(q: CarQuery, report: Report, count: int) -> list[str]:
     ]
     if count == 4 and "sample_median_usd" in summary:
         failures.append("An undersized sample produced a market median")
-    if dict(report.excluded).get("model year outside ±2") != 1:
+    if dict(report.excluded).get("model year outside ±1") != 1:
         failures.append("Expected one row outside the widest year band")
     output = render_market(report, q)
     if len(output) > 1500 or str(expected["market_position"]) not in output:

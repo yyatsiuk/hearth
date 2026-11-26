@@ -27,7 +27,7 @@ from hearth.models import Document, Frozen
 from hearth.policy import _tracking
 
 Kind = Literal["listings", "value", "facts", "history", "compare"]
-ListingSort = Literal["price", "mileage", "year", "distance"]
+ListingSort = Literal["price", "mileage", "year", "distance", "value"]
 Market = Literal["new", "used", "enthusiast", "salvage"]
 SaleState = Literal["active", "sold"]
 Topic = Literal[
