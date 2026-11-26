@@ -24,7 +24,7 @@ _WALL = re.compile(
 )
 _TOTAL = re.compile(
     rf"(?:(?:Showing\s+\d+\s*[-\u2013]\s*\d+\s+of|All)\s+)?"
-    rf"({NUMBER})\s+(?:cars|vehicles|results|matches)(?:\s+found)?",
+    rf"({NUMBER})\s+(?:cars|vehicles|results|matches)(?:\s+(?:found|matching))?",
     re.I,
 )
 
