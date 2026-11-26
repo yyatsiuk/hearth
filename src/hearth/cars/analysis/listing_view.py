@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref, Report, Row
 from hearth.cars.geo import city_distance_mi
-from hearth.cars.model_variants import variant_split
+from hearth.cars.model_variants import model_fits, variant_split
 
 from .asking_fit import PricedListing, group_ask, rate_listings
 from .evidence import (
@@ -224,8 +224,21 @@ def retail_cars(
         if checked is not None:
             selected.append((checked, group_ask(group)))
     sample = tuple((row, group_ask((row,))) for row in training) if training is not None else None
-    rated = rate_listings(tuple(selected), sample, asked=_variant_model(q))
+    asked = _variant_model(q)
+    # A value search samples the base model's rows for a variant: fit those at the variant's level.
+    shows = _shows(q) if asked and training is not None else None
+    rated = rate_listings(tuple(selected), sample, asked=asked, variant=shows)
     return tuple(sorted(rated, key=lambda row: _retail_sort_key(q, row)))
+
+
+def _shows(q: CarQuery) -> Callable[[Row], bool]:
+    asked = q.model or ""
+
+    def shows(row: Row) -> bool:
+        trims, fuels = labels(row, "trim"), labels(row, "fuel")
+        return model_fits(asked, labels(row, "model"), trims, fuels, key=name_key)
+
+    return shows
 
 
 def _variant_model(q: CarQuery) -> tuple[ModelKey, str] | None:

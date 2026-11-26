@@ -1,6 +1,7 @@
 """Use the same fitted market for price judgments and listing annotations."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 
 from hearth.cars.contracts import Claim, Ref, Row
@@ -8,6 +9,7 @@ from hearth.cars.contracts import Claim, Ref, Row
 from .evidence import claims, exact_miles, label, labels, model_year, price, sourced
 from .market_model import MarketModel, MarketPoint, fit_market_model
 from .offer_identity import ModelKey, active_listing, model_key, row_trim
+from .variant_level import level_shift, shifted_model
 
 MARKET_CAVEAT = (
     "asking prices, not sale prices; condition, options and accident history are not in the model"
@@ -108,13 +110,30 @@ def _listing_model_key(row: Row) -> tuple[ModelKey, bool] | None:
     return key, new
 
 
+def _variant_fit(
+    model: MarketModel,
+    observations: tuple[tuple[Row, MarketPoint], ...],
+    shows: Callable[[Row], bool],
+    vehicle: str,
+) -> tuple[MarketModel, str] | None:
+    # A base-model sample prices a variant at the variant's own level (variant_level.py).
+    level = level_shift(
+        model, tuple(p for row, p in observations if shows(row)), None, own_trims=True
+    )
+    if level is None:
+        return None
+    return shifted_model(model, level), f"{vehicle}, level from {level.cars} cars on the base fit"
+
+
 def rate_listings(
     items: tuple[PricedListing, ...],
     training: tuple[PricedListing, ...] | None = None,
     *,
     asked: tuple[ModelKey, str] | None = None,
+    variant: Callable[[Row], bool] | None = None,
 ) -> tuple[Row, ...]:
-    """Fit one market per model; asked names the model every row was already checked against."""
+    """Fit one market per model; asked names the model every row was already checked against.
+    With variant, the training is the base model's and the fit takes the variant's level."""
 
     def key_of(row: Row) -> tuple[ModelKey, bool] | None:
         found = _listing_model_key(row)
@@ -140,8 +159,11 @@ def rate_listings(
         )
         first = group[0][0]
         vehicle = asked[1] if asked else f"{label(first, 'make')} {label(first, 'model')}"
-        name = f"{vehicle} ({'new' if new else 'used'})"
-        models[key] = (model, evidence, name)
+        if variant is not None:
+            if (shifted := _variant_fit(model, observations, variant, vehicle)) is None:
+                continue
+            model, vehicle = shifted
+        models[key] = (model, evidence, f"{vehicle} ({'new' if new else 'used'})")
     rated: dict[Row, Row] = {}
     for row, amount in items:
         if (key := key_of(row)) and (fit := models.get(key)):

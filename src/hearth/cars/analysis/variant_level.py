@@ -27,13 +27,27 @@ class VariantLevel:
 
 
 def level_shift(
-    model: MarketModel, variant: tuple[MarketPoint, ...], trim: str | None
+    model: MarketModel,
+    variant: tuple[MarketPoint, ...],
+    trim: str | None,
+    *,
+    own_trims: bool = False,
 ) -> VariantLevel | None:
-    """Predict each variant car as the subject will be predicted (same trim selector)."""
+    """Predict each variant car as it will be priced: with the subject's trim selector, or,
+    for listings rated one by one, each car with its own trim."""
     if len(variant) < MIN_VARIANT_CARS:
         return None
-    ratios = [log(p.ask) - log(model.estimate(p.year, p.miles, trim).expected) for p in variant]
+    ratios = [
+        log(p.ask) - log(model.estimate(p.year, p.miles, p.trim if own_trims else trim).expected)
+        for p in variant
+    ]
     return VariantLevel(median(ratios), len(variant))
+
+
+def shifted_model(model: MarketModel, level: VariantLevel) -> MarketModel:
+    """The base model's slopes and calibration at the variant's price level."""
+    coefficients = replace(model.coefficients, intercept=model.coefficients.intercept + level.shift)
+    return replace(model, coefficients=coefficients)
 
 
 def with_level(projection: DepreciationProjection, level: VariantLevel) -> DepreciationProjection:

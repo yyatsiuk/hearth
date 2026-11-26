@@ -224,9 +224,16 @@ async def _value_search(
             wide, pick("autotempest"), _runner(read, queue, providers, count + 4)
         )
     batches += await model_search(q, pick("carmax"), run)
+    # A variant's sample is all of its base model's rows plus any filed under the full label:
+    # the price model takes its slope from them and its level from the variant's rows.
+    sampled = {
+        r.key: r
+        for scope in dict.fromkeys((wide, first_scope(wide)))
+        for r in listings(scope, fit_batches, training=()).rows
+    }
     training = tuple(
         r
-        for r in listings(wide, fit_batches, training=()).rows
+        for r in sampled.values()
         if not claims(r, "unchecked_bound") and not (q.zip and claims(r, "fulfillment"))
     )
     observed = tuple(dict.fromkeys((*batches, *fit_batches)))
