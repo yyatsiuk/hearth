@@ -8,7 +8,7 @@ from hearth.cars.analysis.presentation import render_market
 from hearth.cars.analysis.selection import listing_anchor
 from hearth.cars.contracts import CarQuery, Claim, Ref, Report, Row, _public_url
 from hearth.cars.history.display import HistoryReport, render_history
-from hearth.cars.marketplaces.summary import refused_names, source_lines
+from hearth.cars.marketplaces.summary import refused_names, retail_receipts, source_lines
 from hearth.cars.render_evidence import _Citations, _comparison, _coverage_line, _row_lines
 from hearth.cars.render_offers import offer_lines
 from hearth.cars.render_text import _source, _text, _value
@@ -36,6 +36,7 @@ def _compact_retail(report: Report, q: CarQuery) -> bool:
         q.kind == "listings"
         and q.effective_market in {"new", "used"}
         and q.effective_state == "active"
+        and (bool(report.rows) or retail_receipts(report))
         and all(
             row.kind == "listing" and {"ask_usd", "listing_url"} <= {c.field for c in row.claims}
             for row in report.rows

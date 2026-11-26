@@ -6,6 +6,28 @@ from hearth.cars.contracts import Coverage, Report
 from hearth.cars.marketplaces.coverage import InventoryCoverage
 from hearth.cars.render_text import _source
 
+# A default listings query can also select an auction URL without naming a market.
+_RETAIL = {
+    "autotempest",
+    "autotrader",
+    "truecar",
+    "autolist",
+    "cars_com",
+    "cargurus",
+    "iseecars",
+    "carsforsale",
+    "carmax",
+    "lithia",
+    "carvana",
+    "autonation",
+    "craigslist",
+}
+
+
+def retail_receipts(report: Report) -> bool:
+    return all(c.source in _RETAIL for c in report.coverage)
+
+
 _REFUSED = {"refused", "paywall"}
 _FAILED = {"error", "not_found", "unsupported"}
 
