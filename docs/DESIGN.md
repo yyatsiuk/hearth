@@ -3600,6 +3600,41 @@ only click-tracking redirects. Pickup, store stock and delivery dates are left o
 each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
 the note names that ZIP.
 
+Round 2 (2026-11-26, after twelve shopping tasks answered 4 of 12). A tier or size word right
+after the model (Pro, Max, Plus, Mini, Air, Ultra, Lite, SE, FE, Crisp, Nova, Evo) names
+another product unless the asked model has it: an iPhone 17 Pro had been the lowest "iPhone
+17", and Instant Pot Duo Plus and Duo Crisp passed for the Duo. Units read one way, so 27",
+27-inch and 27 in. are "27 inch" and 6Qt and 6-quart are "6 quart" ("7-in-1" keeps its in);
+before this no Best Buy row matched "Dell S2725QC 27 inch 4K monitor". A maker's model number
+in the query (letters and digits, six or more: S2725QC, OLED65C5PUA) identifies the item when
+the title or the page's identifiers show it, a different model number in the title rules it
+out, and a title without one is unconfirmed unless a series name in the query (C5, S90F)
+confirms it. A phone a title sells through a carrier (Verizon, AT&T, T-Mobile and others) is
+left out unless the query names the carrier: Bing listed carrier iPhones at their monthly
+price ($25.81 against $879.00). A price under a quarter of the row's own regular price is
+checked. When versions split the offers and none was asked, the summary gives no single
+lowest; the variant line gives the lowest of each version.
+
+When a store's search page gave nothing (refused now, not asked because it refused minutes
+ago, timed out), the first line says how many stores were read and names the others with why
+("4 of 6 stores read; Walmart and Target not asked: refused 6 minutes ago"), and the summary's
+lowest says "of the stores read". A page that answers HTTP 200 with a bot check ("Robot or
+human?", "Press & Hold") is a refusal. A failed read names its cause. A stock line keeps the
+page's words and the store it names ("Only 2 left" at Tanforan, which Target chose); when
+Walmart's page data says in stock and its card text says otherwise, the row says both.
+
+A category question ("a 65-inch OLED TV at most $1,500") names no product. `CategoryQuery`
+(`products/category.py`) holds the words and the features every row must show;
+`category_service.research_category` reads each store's search page once, keeps rows with
+every feature that are not accessories, bundles or another condition and fall within the
+price bounds, and groups them into distinct products by brand, series and size ("LG C5 65")
+or by a model number, which joins its series group when it holds that series and size
+(OLED65C5PUA joins LG C5 65). Each product row gives its lowest store-page price and store
+(an aggregator-only price is labelled), how many stores list it and the specs its titles
+state (size, resolution, panel, refresh rate, year); the summary gives how many products
+match and the cheapest three, never one "the" product. It is not yet wired into `offers`; it
+waits for the shared `query` parameter.
+
 ### US housing listings
 
 Use `hearth offers home_rent` or `home_sale` (add `--state sold` for recent sales). Homes are
@@ -4196,7 +4231,11 @@ one, and gives primary listings the first reading slots within `pages`, followed
 the other listings in search order. A marked or named publisher can take a slot from
 below the cutoff. The daemon reads the selected pages with one deadline, in the same
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
-and Reading while the search runs, below). The receipt identifies a page that hearth
+and Reading while the search runs, below). Reads start one host at a time round: a
+host's second listing starts after every other host's first, because it would wait for
+that host's admission and pacing while holding a slot (2026-11-26: Best Buy's second listing
+in one call never started). Which listings are kept first, and the reply's order, do not
+change. The receipt identifies a page that hearth
 did not ask for while waiting for host admission or reader capacity and suggests a separate
 `scrape(url, query)` of its address. It says `timeout` with phase timings for a read
 that ran out of time after site work began or whose phase could not be established.
