@@ -15,6 +15,7 @@ Status = Literal[
 ]
 Extractor = Callable[["AuctionSource", CarQuery, ReadTarget, Document], tuple[Row, ...]]
 AutoRoute = Callable[[CarQuery], str | None]
+PageNotes = Callable[[CarQuery, Document], tuple[str, int | None]]
 
 _REFUSAL = re.compile(
     r"^(?:verification (?:failed|required)|(?:human|security) verification|access denied|"
@@ -30,6 +31,7 @@ _PAYWALL = re.compile(
 )
 _MANUAL = "Open this public page in your browser."
 _SLUG = r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*"
+_CAB_MODEL_SEARCH = rf"/search/({_SLUG})/({_SLUG})/?"
 
 
 def _markers(doc: Document) -> tuple[str, ...]:
@@ -67,6 +69,7 @@ class AuctionSource:
     routes: tuple[tuple[str, Role], ...]
     extract: Extractor | None = None
     automatic: AutoRoute | None = None
+    page_notes: PageNotes | None = None
 
     def role(self, url: str) -> Role | None:
         if not url.startswith(f"https://{self.host}/") or len(url) > 450:
@@ -105,15 +108,16 @@ class AuctionSource:
             )
         observations = self.extract(self, q, target, doc)
         rows = tuple(row for row in observations if _eligible(q, row))
+        note, total = self.page_notes(q, doc) if self.page_notes else ("", None)
         if not rows:
-            reason = (
+            reason = note or (
                 "No matching auction rows on this read."
                 if observations
                 else ("No identifiable public auction rows on this read.")
             )
-            return self.batch(target, doc, "empty", reason)
+            return self.batch(target, doc, "empty", reason, source_total=total)
         status, reason = self.row_coverage(rows)
-        return self.batch(target, doc, status, reason, rows=rows)
+        return self.batch(target, doc, status, reason, rows=rows, source_total=total)
 
     def row_coverage(self, rows: tuple[Row, ...]) -> tuple[Status, str]:
         if any(
@@ -134,6 +138,16 @@ class AuctionSource:
         if self.key == "copart" and self.role(target.url) == "inventory":
             # The inventory redirect adds an ephemeral qId. It never enters input or evidence.
             landed_url = re.sub(r"\?qId=[A-Za-z0-9_-]{1,128}$", "", landed_url)
+        if self.key == "cars_bids" and urlsplit(target.url).path.startswith("/search"):
+            # The public search appends a per-search identifier via browser history.
+            landed_url = re.sub(r"&ss_id=[0-9a-fA-F-]{36}$", "", landed_url)
+            if (
+                doc.url == target.url
+                and self.matches(landed_url)
+                and _cab_search_url(landed_url) == _cab_search_url(target.url)
+            ):
+                return None
+            return self.batch(target, doc, "unsupported", "Read landed on a different search.")
         if doc.url != target.url or not self.matches(landed_url):
             return self.batch(target, doc, "unsupported", "Read did not stay on an admitted page.")
         start = urlsplit(target.url).path.rstrip("/")
@@ -153,6 +167,7 @@ class AuctionSource:
         *,
         rows: tuple[Row, ...] = (),
         manual: bool = False,
+        source_total: int | None = None,
     ) -> Batch:
         return Batch(
             rows=rows,
@@ -164,6 +179,7 @@ class AuctionSource:
                     status=status,
                     reason=reason,
                     human_action=_MANUAL if manual else None,
+                    source_total=source_total,
                 ),
             ),
         )
@@ -172,10 +188,23 @@ class AuctionSource:
 def _eligible(q: CarQuery, row: Row) -> bool:
     values = {claim.field: claim.value for claim in row.claims}
     # The analysis engine applies numeric, radius and sample filters over named claims.
-    if q.kind == "listings" and (
-        values.get("country") != "US" or values.get("auction_state") != q.effective_state
-    ):
-        return False
+    if q.kind == "listings":
+        closed = q.effective_market == "enthusiast" and q.effective_state == "sold"
+        state = values.get("auction_state")
+        # Closed listings can report a high bid with its original outcome. It stays ended.
+        expected = ("sold", "ended") if closed else (q.effective_state,)
+        amount = {"sold": "sold_price_usd", "ended": "high_bid_usd"}.get(
+            str(state), "current_bid_usd"
+        )
+        country = values.get("country")
+        if (
+            state not in expected
+            or country not in (None, "US")
+            or (q.zip and country != "US")
+            or amount not in values
+            or "listing_url" not in values
+        ):
+            return False
     if q.kind not in {"history", "listings"}:
         return True
     for field in ("make", "model", "trim", "vin"):
@@ -198,3 +227,14 @@ def inventory_slug(raw: str | None) -> str | None:
     if raw is None or not re.fullmatch(_SLUG, raw, re.ASCII) or len(raw) > 40:
         return None
     return raw
+
+
+def model_slug(raw: str | None) -> str | None:
+    """Encode the source path's dashed form for ordinary multiword models."""
+    return inventory_slug(raw.replace(" ", "-")) if raw else None
+
+
+def _cab_search_url(url: str) -> str:
+    if match := re.fullmatch(_CAB_MODEL_SEARCH, urlsplit(url).path):
+        return f"https://carsandbids.com/search?q={match[1].lower()}+{match[2].lower()}"
+    return url

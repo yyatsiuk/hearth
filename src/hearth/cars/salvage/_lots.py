@@ -1,6 +1,7 @@
 """Public salvage lots and scoped historical appearances."""
 
 import re
+from dataclasses import replace
 from datetime import date
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -8,7 +9,7 @@ from zoneinfo import ZoneInfo
 from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.cars.enthusiast._evidence import Evidence, heading_matches_path, make_row, usd
 from hearth.cars.enthusiast._markdown import Label, Section, cards, clean, split_product, subjects
-from hearth.cars.enthusiast._provider import AuctionSource, inventory_slug
+from hearth.cars.enthusiast._provider import AuctionSource, model_slug
 from hearth.models import Document
 
 from ._layouts import archive_table, bidcars_record, iaa_inventory, lot_id
@@ -221,6 +222,8 @@ def _active(
     for block in sections:
         url_lot = item or (key_for(block.link) if block.link else None)
         section = iaa_inventory(block) if source.key == "iaa" and item is None else block
+        if item:
+            section = replace(section, link=target.url)
         printed = _printed_id(section)
         shown = printed.value if printed else None
         # IAA's public portal ID and displayed stock number are separate namespaces.
@@ -292,7 +295,7 @@ def _archive(
     return (row,) if row else ()
 
 
-def _active_route(q: CarQuery, *, iaa: bool) -> str | None:
+def _inventory_terms(q: CarQuery) -> tuple[str, str] | None:
     if (
         q.kind != "listings"
         or q.effective_market != "salvage"
@@ -301,12 +304,39 @@ def _active_route(q: CarQuery, *, iaa: bool) -> str | None:
         or q.vin
     ):
         return None
-    make, model = inventory_slug(q.make), inventory_slug(q.model)
-    if not (make and model):
+    make, model = model_slug(q.make), model_slug(q.model)
+    return (make, model) if make and model else None
+
+
+def _active_route(q: CarQuery, *, iaa: bool) -> str | None:
+    if not (terms := _inventory_terms(q)):
         return None
+    make, model = terms
     if iaa:
         return f"https://www.iaai.com/VehicleListing/{make}/{model}"
     return f"https://www.copart.com/vehicle-search-model/{make.lower()}/{model.lower()}"
+
+
+def _copart_notes(_q: CarQuery, doc: Document) -> tuple[str, int | None]:
+    count = re.search(r"^Showing [\d,]+ to [\d,]+ of (\d[\d,]{0,12}) entries$", doc.markdown, re.M)
+    if count and (total := int(count[1].replace(",", ""))):
+        return "", total
+    if count and count[0] == "Showing 0 to 0 of 0 entries":
+        note = "Public results table says “Showing 0 to 0 of 0 entries.”"
+        if re.search(r"^### Used, wholesale and salvage .+ vehicles for sale$", doc.markdown, re.M):
+            note += " The model heading is visible."
+        if "**Sort by:**" in doc.markdown:
+            note += " A sort control is visible."
+        if "**Sign in** to save your searches" in doc.markdown:
+            note += " Sign-in is offered to save searches."
+        return note, None
+    return "", None
+
+
+def _iaa_notes(_q: CarQuery, doc: Document) -> tuple[str, int | None]:
+    if not doc.markdown.strip() and doc.http_status == 200:
+        return "Public page returned HTTP 200. No readable text, lot rows, count or filters.", None
+    return "", None
 
 
 COPART = AuctionSource(
@@ -315,6 +345,7 @@ COPART = AuctionSource(
     ((r"/vehicle-search-model/[a-z0-9-]+/[a-z0-9-]+/?", "inventory"), (_COPART_LOT, "detail")),
     _active,
     lambda q: _active_route(q, iaa=False),
+    _copart_notes,
 )
 IAA = AuctionSource(
     "iaa",
@@ -322,17 +353,38 @@ IAA = AuctionSource(
     ((r"/VehicleListing/[a-zA-Z0-9-]+/[a-zA-Z0-9-]+/?", "inventory"), (_IAA_DETAIL, "detail")),
     _active,
     lambda q: _active_route(q, iaa=True),
+    _iaa_notes,
 )
 _BIDCARS_SEARCH = (
     r"/en/search/results\?search-type=filters(?:&status=All)?"
     r"&make=[A-Za-z0-9-]+&model=[A-Za-z0-9-]+"
     r"(?:&year-from=\d{4}&year-to=\d{4}&auction-type=All)?"
 )
+
+
+def _bidcars_route(q: CarQuery) -> str | None:
+    if terms := _inventory_terms(q):
+        make, model = terms
+        return f"https://bid.cars/en/search/results?search-type=filters&make={make}&model={model}"
+    return None
+
+
+def _bidcars_notes(_q: CarQuery, doc: Document) -> tuple[str, int | None]:
+    if "Archived Auctions" in doc.markdown:
+        note = "Public page exposes the search filters and an Archived Auctions link."
+        if re.search(r"^\s*-?\s*\[All \(0\)\]", doc.markdown, re.M):
+            note += " The page shows All (0)."
+        return note + " No usable live lot cards on this read.", None
+    return "", None
+
+
 BIDCARS = AuctionSource(
     "bidcars",
     "bid.cars",
     ((_BIDCARS_LOT, "record"), (_BIDCARS_SEARCH, "inventory")),
     _archive,
+    _bidcars_route,
+    _bidcars_notes,
 )
 AUTOAUCTIONHISTORY = AuctionSource(
     "autoauctionhistory",

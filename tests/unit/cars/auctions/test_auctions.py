@@ -105,11 +105,10 @@ def test_sold_for_and_reserve_high_bid_remain_separate(kind: str) -> None:
     )
     assert values(result)["sold_price_usd"] == 25250
     assert values(result)["event_date"] == "2026-11-25"
-    assert len(result.rows) == (1 if kind == "listings" else 2)
-    if kind == "history":
-        assert values(result, 1)["high_bid_usd"] == 120500
-        assert values(result, 1)["auction_state"] == "ended"
-        assert "sold_price_usd" not in values(result, 1)
+    assert len(result.rows) == 2
+    assert values(result, 1)["high_bid_usd"] == 120500
+    assert values(result, 1)["auction_state"] == "ended"
+    assert "sold_price_usd" not in values(result, 1)
 
 
 def test_detail_retains_service_record_and_odometer_qualifier_without_seller_text() -> None:
@@ -198,13 +197,15 @@ def test_iaa_table_filters_model_year_trim_and_country() -> None:
         "| Vehicle | Stock # | VIN | Branch | Odometer | Primary Damage | Pre-Bid |\n"
         "| --- | --- | --- | --- | --- | --- | --- |\n"
         "| 2019 Toyota Camry SE | [46000001](/VehicleDetail/46000001) | 4T1B11HK5KU****** | "
-        "Seattle (WA) | 71,907 mi | Left Rear | |\n"
+        "Seattle (WA) | 71,907 mi | Left Rear | $0 |\n"
         "| 2019 Toyota Camry SE | [46000002](/VehicleDetail/46000002) | | "
         "Toronto (ON) | 62,000 mi | Unknown | $800 |\n"
         "| 2019 Honda Civic SE | [46000003](/VehicleDetail/46000003) | | "
         "Seattle (WA) | 20,000 mi | Unknown | $450 |\n"
         "| 2019 Toyota Camry XSE | [46000004](/VehicleDetail/46000004) | | "
-        "Seattle (WA) | 21,000 mi | Unknown | $200 |"
+        "Seattle (WA) | 21,000 mi | Unknown | $200 |\n"
+        "| 2019 Toyota Camry SE | [46000005](/VehicleDetail/46000005) | | "
+        "Seattle (WA) | 22,000 mi | Unknown | |"
     )
     result = parse(
         "iaa",
@@ -225,7 +226,8 @@ def test_iaa_table_filters_model_year_trim_and_country() -> None:
     assert row["stock_id"] == "46000001"
     assert row["damage"] == "Left Rear"
     assert row["miles"] == 71907
-    assert "vin" not in row and "current_bid_usd" not in row
+    assert "vin" not in row
+    assert row["current_bid_usd"] == 0
 
 
 def test_hidden_bid_does_not_pick_up_other_auctions_or_calculator() -> None:

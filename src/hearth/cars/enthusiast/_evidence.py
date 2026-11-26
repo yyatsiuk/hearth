@@ -259,6 +259,8 @@ class Evidence:
         if parsed is None:
             return ()
         year, make, model, trim = parsed
+        if make.casefold() == "mazda" and model.casefold() in {"mx-5", "mx-5 miata"}:
+            model = "Miata"
         title = Label("vehicle heading", "", self.section.start)
         claims = (
             self.claim("year", year, title),
@@ -326,4 +328,7 @@ class Evidence:
 
 
 def make_row(e: Evidence, key: str, claims: tuple[Claim, ...], *, archived: bool = False) -> Row:
+    if e.section.link:
+        link = Label("public vehicle link", "", e.section.start)
+        claims += (e.claim("listing_url", e.section.link, link),)
     return Row(key=key, kind="record" if archived else "lot", refs=(e.ref,), claims=claims)
