@@ -5,7 +5,7 @@ from collections import Counter
 from hearth.cars.contracts import _exact_json
 from hearth.products.category import CategoryProduct, CategoryReport
 from hearth.products.join import _not_read
-from hearth.products.render import _name, _usd, stores_line
+from hearth.products.render import _name, _one, _usd, stores_line
 
 _VIA = "Through Bing Shopping only, not confirmed on a store page:"
 
@@ -63,7 +63,7 @@ def render_category(r: CategoryReport) -> str:
         if len(r.products) > len(shown):
             lines.append(f"{len(r.products) - len(shown)} more products in the JSON reply.")
     if r.left_out:
-        lines.append("Left out · " + ", ".join(f"{n} {name}" for name, n in r.left_out))
+        lines.append("Left out · " + ", ".join(f"{n} {_one(name, n)}" for name, n in r.left_out))
     per_site = Counter(c.source for c in r.coverage if c.status == "ok")
     if per_site:
         lines.append("Sources · " + ", ".join(_name(source) for source in sorted(per_site)))
