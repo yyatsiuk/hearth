@@ -192,7 +192,7 @@ class RetailProvider:
             or route.year != requested.year
             or route.item != requested.item
             or route.make.lower() != requested.make.lower()
-            or route.model.lower() != requested.model.lower()
+            or model_slug(route.model) != model_slug(requested.model)
         ):
             return Batch(
                 rows=(),

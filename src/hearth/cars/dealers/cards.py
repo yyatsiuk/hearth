@@ -88,15 +88,16 @@ def _identity(line: str, route: Address, q: CarQuery) -> Identity | None:
     if make.casefold() == "ford":
         tail = re.sub(r"^F([1-9][0-9]{2})(?= |$)", r"F-\1", tail, flags=re.I)
     hints = [text for text in (q.model, route.model) if text]
-    if make.casefold() == "ford":
-        hints = [model_slug(text) for text in hints]
     model_match: re.Match[str] | None
     if compound := _MULTI_MODEL.match(tail):
         model_match = compound
     elif hints:
         # Match the whole model from the displayed heading (hyphenated URL words may be spaces).
-        pattern = re.escape(hints[0]).replace(r"\-", "[ -]").replace(r"\ ", "[ -]")
+        pattern = r"[ -]?".join(re.escape(word) for word in re.split("[ -]", hints[0]))
         model_match = re.match(pattern + r"(?= |$)", tail, re.I)
+        if not model_match:
+            # The route may carry the compact spelling while the heading includes punctuation.
+            model_match = re.match(r"[a-z0-9]+(?:-[a-z0-9]+)*", tail, re.I)
     else:
         model_match = re.match(r"[A-Za-z0-9][A-Za-z0-9.-]{0,24}", tail)
     if not model_match:
@@ -104,6 +105,8 @@ def _identity(line: str, route: Address, q: CarQuery) -> Identity | None:
     model, trim = model_match[0], tail[model_match.end() :].strip()
     if any(model_slug(model) != model_slug(hint) for hint in hints):
         return None
+    if q.model and model.casefold() != q.model.casefold():
+        model = q.model
     if trim and not _trim(trim):
         return None
     return Identity(int(year), make, model, trim, condition or "")

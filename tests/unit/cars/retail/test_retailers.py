@@ -95,7 +95,7 @@ def test_carmax_store_pickup_and_shipping_are_separate_from_physical_locality() 
     (target,) = CARMAX.targets(
         CarQuery(kind="listings", make="Toyota", model="Camry", zip="98101", radius_mi=25)
     )
-    assert target.url == MAX_INDEX
+    assert target.url == MAX_INDEX + "?location=seattle+wa"
 
 
 def test_no_rows_or_followups_from_ok_verification_wall_or_blank_page() -> None:
