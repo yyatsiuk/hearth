@@ -23,7 +23,7 @@ INVENTORY = (
 )
 
 
-async def replay(count: int) -> tuple[CarQuery, Report]:
+async def replay(count: int, *, wide: bool = False) -> tuple[CarQuery, Report]:
     q = CarQuery(kind="value", topic="fair", urls=(SUBJECT,), zip="98101", radius_mi=50)
     fixture = MarketFixture(SUBJECT, INVENTORY, AT)
     subject = fixture.row("100002", synthetic_vin(50), 22807, subject=True, extra={"miles": 40000})
@@ -33,8 +33,16 @@ async def replay(count: int) -> tuple[CarQuery, Report]:
         )
         for i in range(count)
     )
+    if wide:
+        last = peers[-1]
+        fields = tuple(
+            claim.model_copy(update={"value": 75}) if claim.field == "distance_mi" else claim
+            for claim in last.claims
+            if claim.field not in {"title_label", "trim"}
+        )
+        peers = (*peers[:-1], last.model_copy(update={"claims": fields}))
     outsider = fixture.row(
-        "out-of-area", synthetic_vin(99), 16000, extra={"distance_mi": 75, "miles": 31000}
+        "out-of-years", synthetic_vin(99), 16000, extra={"year": 2015, "miles": 31000}
     )
     candidates = {
         SUBJECT: (subject,),
@@ -78,8 +86,8 @@ def score(q: CarQuery, report: Report, count: int) -> list[str]:
     ]
     if count == 4 and "sample_median_usd" in summary:
         failures.append("An undersized sample produced a market median")
-    if dict(report.excluded).get("geographic scope") != 1:
-        failures.append("Expected one geographically excluded row")
+    if dict(report.excluded).get("model year outside ±2") != 1:
+        failures.append("Expected one row outside the widest year band")
     output = render_market(report, q)
     if len(output) > 1500 or str(expected["market_position"]) not in output:
         failures.append("Compact reply did not contain the measured market result")

@@ -248,18 +248,15 @@ def test_c11_zero_bid_estimate_and_unknown_mileage_remain_distinct() -> None:
 def test_c15_same_ask_keeps_platform_ratings_and_both_odometer_claims() -> None:
     q, row = _c15()
     result = render(_report(row), q)
-    assert "Showing 1 of 1 verified vehicles · 2 platform observations" in result
-    assert f"2019 Toyota Camry SE · VIN {VIN} · Lynnwood, WA [1,2]" in result
-    assert "Autotrader Advertised ask $22,807 [1] · Good Price [1]" in result
-    assert "$200 dealer fee included [1] · tax and license excluded [1]" in result
-    assert "TrueCar Advertised ask $22,807 [2] · Fair price [2]" in result
-    assert "dealer fees/add-ons included [2] · taxes not stated" in result
-    assert "Mileage (conflicting reports) · 35,112 mi (listing field) [1,2]" in result
-    assert "27,012 mi (dealer description) [1]" in result
-    assert (
-        f"[1] Autotrader · 2026-11-25 · <{AD_URL}> · vehicle 794503438 / dealer description"
-        in result
-    )
+    assert "Showing 1 of 1 verified vehicles" in result
+    assert f"| VIN | {VIN} |" in result
+    assert "$22,807 [1,2] ask" in result
+    assert "$200 dealer fee included [1]" in result
+    assert "tax and license excluded [1]" in result
+    assert "dealer fees/add-ons included [2]" in result
+    assert "Good Price [1] / Fair price [2]" in result
+    assert "35,112 mi / 27,012 mi" in result
+    assert AD_URL in result and INDEX_URL in result
     assert result.count("2026-11-25") == 2
 
 
@@ -283,15 +280,14 @@ def test_clip_preserves_first_row_terms_citations_count_and_safe_text() -> None:
     one = _report(first, coverage=(coverage,))
     full = _report(first, second, coverage=(coverage,))
     uncut = render(full, q)
-    assert "| Vehicle | Price and terms | Mileage |" in uncut
+    assert "| Vehicle |" in uncut and "| Price |" in uncut and "| Mileage |" in uncut
     assert "\\[See details\\]" in uncut and "<iframe>" not in uncut
-    budget = len(render(one, q)) + 90
+    budget = len(render(one, q)) + 70
     clipped = render(full, q, max_chars=budget)
     assert len(clipped) <= budget < len(uncut)
     assert "Showing 1 of 2 verified vehicles" in clipped
-    assert "source lists 18 before verification" in clipped
     assert "Reply shortened" in clipped
-    assert "27,012 mi (dealer description) [1]" in clipped
+    assert "27,012 mi" in clipped
     assert "$200 dealer fee included [1]" in clipped
     assert AD_URL in clipped and INDEX_URL in clipped
     assert "Second candidate" not in clipped and LOT_URL not in clipped
@@ -336,3 +332,27 @@ def test_usd_json_numbers_are_exact_and_require_evidence() -> None:
     with pytest.raises(ValidationError):
         Ref(source="example", url=LOT_URL, locator="menu", read_at=AT.replace(tzinfo=None))
     assert ref.read_at.tzinfo is UTC
+
+
+def test_compare_keeps_five_vehicle_columns_under_default_budget() -> None:
+    urls = tuple(f"https://www.autotrader.com/cars-for-sale/vehicle/{90000 + i}" for i in range(5))
+    rows = []
+    for i, url in enumerate(urls):
+        ref = Ref(source="autotrader", url=url, read_at=AT, locator=f"vehicle {90000 + i}")
+        rows.append(
+            Row(
+                key=f"autotrader/{90000 + i}",
+                kind="listing",
+                refs=(ref,),
+                claims=(
+                    _claim(ref, "make", "Toyota"),
+                    _claim(ref, "model", "Camry"),
+                    _claim(ref, "ask_usd", 20000 + i, "USD"),
+                ),
+            )
+        )
+    reply = render(_report(*rows), CarQuery(kind="compare", urls=urls))
+    assert "Showing 5 of 5 verified vehicles" in reply
+    price = next(line for line in reply.splitlines() if line.startswith("| Price |"))
+    assert price.count(" ask |") == 5
+    assert all(url in reply for url in urls)

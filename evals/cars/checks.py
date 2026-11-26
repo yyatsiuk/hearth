@@ -11,7 +11,8 @@ from scoring_math import claims, median_arithmetic, money_math, norm, numbers, v
 from transport import Attempt, refused
 
 from hearth.cars.analysis.evidence import mileage_interval, uncertain_odometer
-from hearth.cars.contracts import CarQuery, Report, Row
+from hearth.cars.contracts import CarQuery, Claim, Report, Row
+from hearth.cars.geo import city_distance_mi
 from hearth.cars.vin import join_vin
 
 Check = Literal["pass", "fail", "pending"]
@@ -178,7 +179,35 @@ def _retail_filter_row(q: CarQuery, row: Row) -> bool:
         ):
             return False
         unchecked["radius_mi"] = None
+    if (
+        q.radius_mi
+        and "radius_mi" not in unchecked
+        and (distances := claims(row, "checked_distance_mi"))
+    ):
+        if not q.zip or not all(_checked_distance(row, c, q.zip, q.radius_mi) for c in distances):
+            return False
+        unchecked["radius_mi"] = None
     return _filter_row(q.model_copy(update=unchecked), row)
+
+
+def _checked_distance(row: Row, claim: Claim, zip_code: str, radius: int) -> bool:
+    amount = Decimal(claim.value)
+    if not 0 <= amount <= radius:
+        return False
+    if claim.qualifier != "city centre":
+        return (
+            values(row, "origin_zip") == {zip_code}
+            and any(
+                c.value == claim.value and c.refs == claim.refs for c in claims(row, "distance_mi")
+            )
+            and not any(
+                word in norm(claim.qualifier) for word in ("shipping", "delivery", "ship to")
+            )
+        )
+    return any(
+        c.refs == claim.refs and city_distance_mi(zip_code, str(c.value)) == float(amount)
+        for c in claims(row, "location")
+    )
 
 
 def filters(case: Case, report: Report, *, synthetic: bool) -> bool:
@@ -197,18 +226,20 @@ def filters(case: Case, report: Report, *, synthetic: bool) -> bool:
     if synthetic and case.id == "C01":
         checked = tuple(r for r in rows if not claims(r, "unchecked_bound"))
         return (
-            len(rows) == 7
-            and len(checked) == 1
-            and rows[0] == checked[0]
-            and values(checked[0], "location") == {"auburn, wa"}
-            and dict(report.excluded).get("50 mi from 98101 outside bound") == 1
+            len(rows) == 6
+            and len(checked) == 5
+            and rows[:5] == checked
+            and any(values(row, "location") == {"auburn, wa"} for row in checked)
+            and dict(report.excluded).get("50 mi from 98101 outside bound") == 2
             and dict(report.excluded).get("mileage outside bound") == 1
         )
     if synthetic and case.id == "C03":
-        return len(rows) == 2 and all(
-            {ref.source for ref in row.refs} == {"carmax"}
-            and values(row, "unchecked_bound") == {"25 mi from 98101"}
-            for row in rows
+        return (
+            len(rows) == 1
+            and {ref.source for ref in rows[0].refs} == {"carmax"}
+            and values(rows[0], "location") == {"seattle, wa"}
+            and not claims(rows[0], "unchecked_bound")
+            and dict(report.excluded).get("25 mi from 98101 outside bound") == 1
         )
     if synthetic and case.id == "C12":
         return unpriced_iaa_replay(case, report)
@@ -411,7 +442,10 @@ def _check_map(
         "compare": lambda: (
             joins(report)
             and counts(q, report, reply)
-            and (len(report.rows) < 2 or "| Vehicle | Price and terms | Mileage |" in reply)
+            and (
+                len(report.rows) < 2
+                or ("| Vehicle |" in reply and "| Price |" in reply and "| Mileage |" in reply)
+            )
         ),
         "verdict": lambda: _verdict(case, report, live=live),
         "model_scope": lambda: _configuration(case, report),

@@ -158,20 +158,19 @@ def test_c18_compares_ledger_control_to_parsed_lithia_without_inventing_history(
         sources=tuple(dict.fromkeys(r for row in (se, xse) for c in row.claims for r in c.refs)),
     )
     result = render(report, CarQuery(kind="compare", urls=(autotrader_url, DETAIL)))
-    first, second = (line for line in result.splitlines() if line.startswith("| 20"))
-    assert all(token in first for token in ("219528", "$22,807", "35,112 mi", "27,012 mi", "$200"))
-    assert all(
-        token in second
-        for token in (
-            "006835",
-            "$24,991",
-            "$25,172",
-            "79,922 mi",
-            "BMW of Monterey",
-            "Owners not stated",
-            "taxes not stated",
-        )
-    )
+    lines = {
+        cells[1].strip(): cells[2:-1]
+        for line in result.splitlines()
+        if line.startswith("|")
+        if (cells := line.split("|"))
+    }
+    assert "219528" in lines["VIN"][0]
+    assert "006835" in lines["VIN"][1]
+    assert all(token in lines["Price"][0] for token in ("$22,807", "$200"))
+    assert all(token in lines["Mileage"][0] for token in ("35,112 mi", "27,012 mi"))
+    assert all(token in lines["Price"][1] for token in ("$24,991", "$25,172"))
+    assert "79,922 mi" in lines["Mileage"][1]
+    assert lines["Title / accident"][1].strip() == "—"
 
 
 def test_autonation_only_keeps_a_matching_card_with_its_own_stock_and_vin_link() -> None:
@@ -215,3 +214,15 @@ def test_lithia_index_uses_the_labelled_second_amount_in_flat_card() -> None:
     assert len(result.rows) == 1
     assert {c.value for c in result.rows[0].claims if c.field == "ask_usd"} == {22100}
     assert not any(c.field == "selling_usd" for c in result.rows[0].claims)
+
+
+def test_ford_f150_heading_matches_a_hyphenated_model_and_bound_link() -> None:
+    inventory = "https://www.lithia.com/used-inventory/index.htm?make=Ford&model=F-150"
+    link = "https://www.lithia.com/used/Ford/2020-Ford-F150-12345678901234567890123456789012.htm"
+    md = f"# Used Ford Trucks\n\n- [Used 2020 Ford F150 XLT]({link})\n  Price $29,200\n  68,000 mi"
+    q = CarQuery(kind="listings", make="Ford", model="F-150", urls=(inventory,))
+    (target,) = LITHIA.targets(q)
+    doc = Document(url=inventory, final_url=inventory, status="ok", markdown=md, fetched_at=STAMP)
+    (row,) = LITHIA.parse(q, target, doc).rows
+    assert any(c.field == "model" and c.value == "F-150" for c in row.claims)
+    assert any(c.field == "listing_url" and c.value == link for c in row.claims)

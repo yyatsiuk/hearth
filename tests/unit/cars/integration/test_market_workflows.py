@@ -67,7 +67,7 @@ async def test_refused_detail_uses_already_read_same_publisher_row(
 
     report = await research(query, read, families=families)
     assert [call.role for call in calls] == ["inventory", "subject"]
-    assert [(c.source, c.status) for c in report.coverage] == [
+    assert [(c.source, c.status) for c in report.coverage[:2]] == [
         ("truecar", "partial"),
         ("truecar", "refused"),
     ]
@@ -113,11 +113,24 @@ async def test_compare_vin_selectors_share_one_exact_inventory_read(
         )
 
     report = await research(query, read, families=families, vin_selectors=(first, second))
-    assert len(calls) == 1
+    assert len(calls) == len(set(calls)) == 2
     assert [row.key for row in report.rows] == [f"vin/{first}", f"vin/{second}"]
     reply = render_market(report, query)
-    assert "| Price | $22,800 [1] ask" in reply
-    assert (
-        "| Market position | Not enough comparables (1) [1] | Not enough comparables (1) [1] |"
-        in reply
-    )
+    assert "| Price | $22,800 [1,2] ask" in reply
+    market = next(line for line in reply.splitlines() if line.startswith("| Market position"))
+    assert market.count("Not enough comparables (1)") == 2
+
+
+async def test_comparable_selection_widens_radius_and_discloses_unknown_title(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(_EVALS))
+    from fair_market_replay import replay  # noqa: PLC0415 - evaluator script path
+
+    query, report = await replay(5, wide=True)
+    data = {claim.field: claim.value for claim in report.rows[0].claims}
+    assert data["market_tier"] == "tier 2 (100 mi, year ±1)"
+    assert data["unique_vehicles"] == 5
+    assert "title not stated for 1" in str(data["market_notes"])
+    assert "trim not matched" in str(data["market_notes"])
+    assert query.radius_mi == 50
