@@ -222,8 +222,19 @@ def coverage(focused: Sequence[Block], query: str) -> frozenset[str]:
     return (match(text).terms | _stated(text)) & match(query).terms
 
 
+# Words that ask for a list ("top 10 holdings", "list of topics") rather than name a fact.
+_LIST_CUES = frozenset(
+    ("list", "lists", "top", "first", "all", "every", "largest", "biggest", "leading")
+)
+
+
 def competing_passages(
-    page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
+    page: tuple[Block, ...],
+    focused: tuple[Block, ...],
+    query: str,
+    limit: int,
+    *,
+    listed: bool = False,
 ) -> tuple[Block, ...]:
     """Return rankable source blocks when they offer stronger evidence than a focused answer."""
     # Any focused form can be incidental: a table row, or lines read as label and value
@@ -231,6 +242,9 @@ def competing_passages(
     match = _matcher(query)
     asked = match(query).terms
     covered = coverage(focused, query)
+    if listed:
+        # The rows of the list asked for answer its cue words.
+        covered |= asked & _LIST_CUES
     missing = asked - covered
     if not missing:
         return ()

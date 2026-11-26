@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from hearth.passage_blocks import Block, is_list_item
 from hearth.passage_facts import bindings
+from hearth.passage_table_headers import NUMBERED_CAPTION
 
 # Some extractors emit the filename and line-number gutter as paragraphs before the code.
 _GUTTER = re.compile(r"(?:\d+|[\w.-]+\.\w+)")
@@ -78,6 +79,27 @@ def _example(page: tuple[Block, ...], i: int, limit: int) -> Unit | None:
     return Unit((i, *core), (core,))
 
 
+def _caption(block: Block) -> bool:
+    source = block.source or block.text
+    return block.kind == "prose" and bool(NUMBERED_CAPTION.match(source)) and len(source) <= 300
+
+
+def _captioned_tables(page: tuple[Block, ...], i: int) -> Unit | None:
+    """A numbered caption ("Table 2: ...", maybe split for size) and the tables below it."""
+    if not _caption(page[i]) or (i and page[i - 1].source == page[i].source):
+        return None
+    j = i + 1
+    while j < len(page) and page[j].source == page[i].source and page[j].path == page[i].path:
+        j += 1
+    end = j
+    while end < len(page) and page[end].kind == "table" and page[end].path == page[i].path:
+        end += 1
+    if end == j:
+        return None
+    tables = tuple(range(j, end))
+    return Unit((*range(i, j), *tables), (tables,))
+
+
 def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> Iterator[Unit]:
     facts = bindings(page)
     i = 0
@@ -85,6 +107,10 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
         if indices := facts.get(i):
             yield Unit(indices)
             i = indices[-1] + 1
+            continue
+        if captioned := _captioned_tables(page, i):
+            yield captioned
+            i = captioned.indices[-1] + 1
             continue
         if i + 1 == len(page) or page[i].path != page[i + 1].path:
             yield Unit((i,))
@@ -110,6 +136,8 @@ def units(page: tuple[Block, ...], hits: list[frozenset[str]], limit: int) -> It
             and page[i].kind == "prose"
             and not page[i].text.endswith(":")
             and len(page[i].text) <= 450
+            # A numbered caption introduces the table below it, not the one above.
+            and not _caption(page[i])
         ):
             unit = Unit((*unit.indices, i), (unit.indices, *unit.alternatives, (i,)))
             i += 1

@@ -22,7 +22,7 @@ from hearth.passage_ranking import (
     supporting_facts,
 )
 from hearth.passage_records import product_price_history, product_prices
-from hearth.passage_tables import focus
+from hearth.passage_tables import Question, focus
 from hearth.sections import fence_after_line, section_names
 
 
@@ -332,7 +332,8 @@ def focus_or_rank(
     if not focused:
         return (), ranked_page
     focused = supporting_facts(page, focused, query, limit)
-    if competing := competing_passages(ranked_page, focused, query, limit):
+    listed = bool(Question.parse(query).listed) and any(b.kind == "table" for b in focused)
+    if competing := competing_passages(ranked_page, focused, query, limit, listed=listed):
         return (), competing
     for i in product_prices(page, query):
         price = page[i]
