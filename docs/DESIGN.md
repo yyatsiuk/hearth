@@ -3351,7 +3351,10 @@ queue. The daemon also remembers a refusal per publisher (host and source) for t
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
 call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
-Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie
+Offers with unchecked bounds appear after offers that satisfy every bound. The
+reply's first observation line sums up the in-bounds cars, one lowest cash ask per joined car:
+count, median, middle half, cheapest and the five commonest trims with their counts and
+cheapest asks; under five cars it gives the count and the cheapest only. A verified VIN can tie
 together the price links for the same car on different platforms. Listings default to ten rows and
 other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
 normalized rows and coverage. A VIN history read starts with public vehicle identification

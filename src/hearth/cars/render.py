@@ -3,6 +3,7 @@
 from collections import Counter
 from hashlib import blake2s
 
+from hearth.cars.analysis.ask_summary import ask_summary
 from hearth.cars.analysis.presentation import render_market
 from hearth.cars.contracts import CarQuery, Report
 from hearth.cars.history.display import HistoryReport, render_history
@@ -85,7 +86,9 @@ def _reply(
     elif q.kind == "compare" and len(rows) > 1 and all(r.kind in {"listing", "lot"} for r in rows):
         content = _comparison(rows, cites)
     elif _compact_retail(report, q):
-        content = retail_lines(rows, q)
+        # One line on every in-bounds car found, before the shown subset of them.
+        summary = ask_summary(report.rows)
+        content = [*([_text(summary)] if summary else []), *retail_lines(rows, q)]
     else:
         content = ["\n".join(_row_lines(row, cites)) for row in rows]
     if q.kind == "listings" and (legend := value_legend(report.rows, q)):

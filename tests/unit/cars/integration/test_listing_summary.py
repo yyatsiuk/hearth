@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 from tests.support.reply_service import installed_replies
 
+from hearth.cars.analysis.ask_summary import ask_summary
 from hearth.cars.contracts import Claim, Provider, Ref, Report, Row
 from hearth.daemon import offer_cars, replies
 from hearth.daemon.offer_car_plan import Part
@@ -75,3 +76,39 @@ async def test_a_limit_above_the_cap_is_capped_and_the_header_says_so(
     assert limits == [20]
     assert header.startswith("Showing 20 of 25")
     assert "limit capped at 20" in header
+
+
+def _with(row: Row, field: str, value: object, unit: str | None = None) -> Row:
+    claim = Claim(field=field, value=value, unit=unit, refs=row.refs)
+    return row.model_copy(update={"claims": (*row.claims, claim)})
+
+
+def test_asks_in_bounds_count_each_car_once_with_quartiles_and_trims() -> None:
+    cars = (
+        _listing(1, 17995, "Standard Range Plus"),
+        _listing(2, 19120, "Long Range"),
+        _listing(3, 20000, "Standard Range Plus"),
+        _listing(4, 21400, None),
+        _listing(5, 21300, "Performance"),
+        _listing(6, 22800, "Long Range"),
+        _with(_listing(7, 15000, "Long Range"), "unchecked_bound", "distance"),
+    )
+    assert ask_summary(cars) == (
+        "Asks in bounds · 6 cars · median $20,650 · middle half $19,340 to $21,375"
+        " · from $17,995 · by trim: Standard Range Plus 2 from $17,995"
+        " · Long Range 2 from $19,120 · Performance 1 from $21,300"
+    )
+    joined = _with(_listing(8, 18000, "Long Range"), "ask_usd", Decimal(17500), "USD")
+    few = (joined, _listing(9, 19000, None), _listing(10, 20000, None), cars[-1])
+    assert ask_summary(few) == "Asks in bounds · 3 cars · from $17,500"
+    assert ask_summary((cars[-1],)) is None
+
+
+async def test_the_listings_reply_carries_the_summary_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = tuple(_listing(n, 20000 + 100 * n, "Long Range") for n in range(6))
+    _fixture(monkeypatch, rows)
+    arguments = {"kind": "car_sale", "make": "Tesla", "model": "Model 3"}
+    text = (await server.call_tool("offers", arguments)).content[0].text
+    assert "Asks in bounds · 6 cars · median $20,250 · middle half $20,125 to $20,375" in text
