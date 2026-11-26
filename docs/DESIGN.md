@@ -2613,6 +2613,13 @@ second warm run both error screens were answered this way: 3,320 words, all ten 
 case's needles, no anti-needle, its heading and link checks passed. The page's title in
 that reading is the served HTML's `<title>`, which Medium sets to "Medium".
 
+A cached reading belongs to the reader code that made it. The cache key holds a short hash of
+the reader's own source (`cache.reader_epoch`, every Python file under `engine/`, hashed once
+per process in about 17 ms), so an update that changes how pages are read does not answer
+from readings made by the old rules. On 2026-11-26, right after an update, a library page came
+back "Cached · 2 h old" without its new facts block and a store locator without its "search
+app" line; with `fresh` both read correctly. Entries made by other code are left to expire.
+
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
 that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
