@@ -57,6 +57,9 @@ def report_json(r: ProductReport) -> str:
     index = {c.url: i for i, c in enumerate(r.coverage)}
     data = {
         "query": r.query.model_dump(mode="python", exclude_defaults=True),
+        "searched": list(r.searched),
+        "second_stores": r.second_stores,
+        "second_skipped": r.second_skipped,
         "offers_read": r.offers_read,
         "products": r.products,
         "matched": r.matched,

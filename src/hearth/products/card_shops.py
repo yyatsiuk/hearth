@@ -23,6 +23,7 @@ from hearth.products.rows import (
     struck,
     title,
 )
+from hearth.products.store_state import bestbuy_sellers, newegg_sellers
 from hearth.products.text import amounts, money, split_price
 
 CardParse = Callable[[ProductPage, int, Card], Listing | None]
@@ -50,7 +51,9 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
     regular = after(card.texts, "Comp. Value") or after(card.texts, "Was ")
     label = "comp. value" if after(card.texts, "Comp. Value") else "was"
     sale = any(re.match(r"^Save \$", t) for t in card.texts)
+    code = re.search(r"/product/[^/?#]+/([A-Z0-9]{10})", url)
     sold = any(re.match(r"^Sold by\b", t, re.I) for t in card.texts)
+    seller = bestbuy_sellers(page.state).get(code[1]) if code else None
     return listing(
         page,
         "bestbuy",
@@ -62,7 +65,7 @@ def bestbuy(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular=regular if regular and regular > price else None,
         regular_label=label if regular and regular > price else None,
         sale=sale,
-        sold_by="marketplace seller" if sold else None,
+        sold_by=seller or ("marketplace seller" if sold else None),
         item_id=url.rstrip("/").rsplit("/", 1)[-1],
         **_common(card),
     )
@@ -124,6 +127,7 @@ def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
     price = _split(card.texts)
     if not name or not url or price is None:
         return None
+    item = url.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
     was = next((money(s) for t in card.texts if (s := struck(t))), None)
     ends = next(
         (m[1] for t in card.texts if (m := re.search(r"\bends (\d{1,2}/\d{1,2})", t))), None
@@ -141,7 +145,8 @@ def newegg(page: ProductPage, index: int, card: Card) -> Listing | None:
         sale=bool(ends) or bool(was and was > price),
         sale_end=ends,
         condition_text=_condition_piece(card.texts),
-        item_id=url.rstrip("/").rsplit("/", 1)[-1],
+        sold_by=newegg_sellers(page.state).get(item),
+        item_id=item,
         **_common(card),
     )
 

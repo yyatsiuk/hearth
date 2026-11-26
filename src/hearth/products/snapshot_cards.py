@@ -81,14 +81,18 @@ def cards(snapshot: PageSnapshot, link: re.Pattern[str]) -> tuple[Card, ...]:
     return tuple(found)
 
 
-def state(snapshot: PageSnapshot, ids: frozenset[str]) -> tuple[str, ...]:
-    """JSON-LD blocks and the named page-state scripts (Walmart's `__NEXT_DATA__`)."""
+def state(
+    snapshot: PageSnapshot, ids: frozenset[str], prefixes: tuple[str, ...] = ()
+) -> tuple[str, ...]:
+    """JSON-LD blocks, the named page-state scripts (Walmart's `__NEXT_DATA__`) and the
+    scripts whose text starts with one of the prefixes (Best Buy's and Newegg's data)."""
     kept: list[str] = []
     for node in walk(snapshot.root):
         if node.tag != "script":
             continue
-        if node.attrs.get("type") == "application/ld+json" or node.attrs.get("id") in ids:
-            text = text_content(node)
-            if len(text) <= _MAX_STATE:
-                kept.append(text)
+        named = node.attrs.get("type") == "application/ld+json" or node.attrs.get("id") in ids
+        text = text_content(node) if named or prefixes else ""
+        wanted = named or (prefixes and text.lstrip().startswith(prefixes))
+        if wanted and len(text) <= _MAX_STATE:
+            kept.append(text.lstrip())
     return tuple(kept)

@@ -15,8 +15,9 @@ from pydantic import AfterValidator, ConfigDict, Field, StrictStr
 from hearth.cars.contracts import LIMIT_CAP, Coverage
 from hearth.models import Frozen
 from hearth.products.contracts import Listing
-from hearth.products.identity import part_number
-from hearth.products.lexicon import BUNDLE, CONDITIONS, CONNECTORS, PARTS
+from hearth.products.identity import part_number, with_add_on
+from hearth.products.labels import label
+from hearth.products.lexicon import BUNDLE, CONDITIONS, CONNECTORS, MEASURE, PARTS
 from hearth.products.query import _Feature, _Price, _selector
 from hearth.products.text import compact, has_phrase, normalize, words
 
@@ -30,7 +31,10 @@ _SPECS = (
     ("refresh", re.compile(r"\b(\d{2,3} ?hz)\b")),
     ("year", re.compile(r"\b(20[12]\d)\b")),
 )
-_SERIES_SKIP = re.compile(r"^(?:\d+(?:k|hz|p|gb|tb|w|ms|mm)|20[12]\d|\d+)$")
+# A size or capacity in the query's words: "65 inch", "6 quart", "512GB", "2 TB".
+_QUERY_MEASURE = re.compile(r"\b(\d+(?:\.\d+)?) (inch|quart)\b|\b(\d+) ?(gb|tb)\b")
+# A year or a bare number is not a series either.
+_SERIES_SKIP = re.compile(r"^(?:20[12]\d|\d+)$")
 
 
 class CategoryQuery(Frozen):
@@ -47,7 +51,19 @@ class CategoryQuery(Frozen):
 
     @property
     def required(self) -> tuple[str, ...]:
-        return self.features or tuple(normalize(self.query).split())
+        """What every row must show: the features, and a size or capacity the words state
+        ("65 inch", "6 quart", "512gb") whether or not features are given; without features,
+        every other query word as well. A 55-inch TV had led "65 inch OLED TV" (2026-11-26)."""
+        text = normalize(self.query)
+        measures = tuple(
+            m[0].replace(" ", "") if m[3] else m[0] for m in _QUERY_MEASURE.finditer(text)
+        )
+        held = {compact(f) for f in self.features}
+        extra = tuple(m for m in measures if compact(m) not in held)
+        if self.features:
+            return (*self.features, *extra)
+        rest = _QUERY_MEASURE.sub(" ", text).split()
+        return (*measures, *rest)
 
 
 class CategoryProduct(Frozen):
@@ -84,7 +100,7 @@ def _excluded(q: CategoryQuery, row: Listing) -> str | None:
     text = " ".join(title)
     if any(re.search(rf"\b{c}\b", text) for c in CONNECTORS) or PARTS & set(title):
         return "accessories"
-    if BUNDLE.search(normalize(row.title)):
+    if BUNDLE.search(normalize(row.title)) or with_add_on(row.title):
         return "bundles"
     used = any(p.search(row.title) for p, value in CONDITIONS)
     if used != (q.market == "used"):
@@ -110,6 +126,7 @@ def _identity(row: Listing) -> tuple[str, str | None, str | None, str | None]:
             and re.search(r"\d", w)
             and not part_number(w)
             and not _SERIES_SKIP.match(w)
+            and not MEASURE.match(w)
             and w != size
         ),
         None,
@@ -167,19 +184,14 @@ def _specs(rows: list[Listing]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
-def _product(key: str, rows: list[Listing]) -> CategoryProduct:
+def _product(key: str, rows: list[Listing], sized: bool) -> CategoryProduct:
     pages = [r for r in rows if r.via is None]
     best = min(pages or rows, key=lambda r: r.price)
     numbers = [n for r in rows if (n := _identity(r)[3])]
     brand, series, size, number = _identity(best)
-    label = (
-        f"{brand.upper() if len(brand) <= 3 else brand.title()} {series.upper()} {size}-inch"
-        if series and size
-        else number or " ".join(best.title.split()[:6])
-    )
     return CategoryProduct(
         key=key,
-        label=label,
+        label=label(best.title, brand, series, size, number, sized),
         name=best.title[:100],
         model_number=numbers[0] if numbers else None,
         lowest=best.price,
@@ -206,10 +218,11 @@ def group(
         else:
             kept.append(row)
     groups: dict[str, list[Listing]] = {}
+    sized = any(" inch" in f for f in q.required)
     for key, row in zip(_keys(kept), kept, strict=True):
         groups.setdefault(key, []).append(row)
     products = sorted(
-        (_product(key, members) for key, members in groups.items()),
+        (_product(key, members, sized) for key, members in groups.items()),
         key=lambda p: (not p.confirmed, p.lowest),
     )
     return CategoryReport(

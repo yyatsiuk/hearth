@@ -27,7 +27,11 @@ def project(doc: Document, snapshot: PageSnapshot, shop: Shop, role: str) -> Pro
     return ProductPage(
         **doc.model_dump(),
         cards=cards(snapshot, shop.link) if search else (),
-        state=state(snapshot, shop.state_ids if search else frozenset()),
+        state=(
+            state(snapshot, shop.state_ids, shop.state_prefixes)
+            if search
+            else state(snapshot, frozenset())
+        ),
     )
 
 
