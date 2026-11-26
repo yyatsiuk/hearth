@@ -3,8 +3,10 @@
 Wave 1 dumped the report model, where every claim repeats its full source reference:
 617,861 characters for 46 homes on the saved Example District pages (13,400 a home). Every claim of
 one offer comes from the same page, so the page is listed once under a short key and each
-offer carries that key, its locator and its claims as plain fields. Units are implied by the
-field names (`*_usd` is USD, `days_on_site` is days), so nothing is lost.
+offer carries that key, its id and its claims as plain fields; the locator is given only
+when it is not the site name and id, and fields every offer of a home states alike (street,
+unit, city, state, ZIP, building) are said once for the home. Units are implied by the field
+names (`*_usd` is USD, `days_on_site` is days), so nothing is lost.
 """
 
 from collections.abc import Iterable
@@ -15,6 +17,16 @@ from hearth.homes.buildings import shown
 from hearth.homes.contracts import Home, HomeQuery, HomeReport
 
 UNITS = {"*_usd": "USD", "days_on_site": "days"}
+_PLACE_FIELDS = ("address", "unit", "city", "state", "zip", "building")
+_SITE_NAMES = {
+    "zillow": "Zillow",
+    "redfin": "Redfin",
+    "trulia": "Trulia",
+    "hotpads": "HotPads",
+    "zumper": "Zumper",
+    "rentcom": "Rent.",
+    "mlslistings": "MLSListings",
+}
 
 
 class Sources:
@@ -36,7 +48,9 @@ def _offer(row: Row, sources: Sources) -> dict[str, Any]:
     if len(refs) != 1:
         raise ValueError("a housing offer's claims come from one page")
     (ref,) = refs
-    fields: dict[str, Any] = {"src": sources.key(ref), "id": row.key, "locator": ref.locator}
+    fields: dict[str, Any] = {"src": sources.key(ref), "id": row.key}
+    if ref.locator != _locator(row.key):
+        fields["locator"] = ref.locator
     features = []
     for claim in row.claims:
         if claim.field == "feature":
@@ -48,6 +62,12 @@ def _offer(row: Row, sources: Sources) -> dict[str, Any]:
     return fields
 
 
+def _locator(key: str) -> str:
+    """The locator a parser writes for a row key: "zillow/123" was read as "Zillow 123"."""
+    site, _, ident = key.partition("/")
+    return f"{_SITE_NAMES.get(site, site)} {ident}"
+
+
 def home_data(home: Home, sources: Sources, parent: str | None) -> dict[str, Any]:
     found: dict[str, Any] = {"key": home.key, "status": home.status}
     if home.unknown:
@@ -56,21 +76,34 @@ def home_data(home: Home, sources: Sources, parent: str | None) -> dict[str, Any
         found["outside"] = list(home.misses)
     if parent:
         found["in_building"] = parent
-    found["offers"] = [_offer(row, sources) for row in home.offers]
+    offers = [_offer(row, sources) for row in home.offers]
+    # Fields every offer states alike are said once for the home (the join agreed on them).
+    shared = {
+        name: offers[0][name]
+        for name in _PLACE_FIELDS
+        if name in offers[0] and all(o.get(name) == offers[0][name] for o in offers)
+    }
+    found.update(shared)
+    found["offers"] = [{k: v for k, v in o.items() if k not in shared} for o in offers]
     return found
 
 
-def _coverage(items: Iterable[Coverage]) -> list[dict[str, Any]]:
+def _coverage(items: Iterable[Coverage], sources: Sources) -> list[dict[str, Any]]:
+    """Each site's outcome; a page already listed under sources is named by its key."""
+    listed = {(v["site"], v["url"]): k for k, v in sources.listed.items()}
     return [
         {
             key: value
             for key, value in {
                 "site": item.source,
-                "url": item.url,
+                "src": listed.get((item.source, item.url)),
+                "url": None if (item.source, item.url) in listed else item.url,
                 "status": item.status,
                 "reason": item.reason,
                 "total": item.source_total,
-                "read_at": item.read_at.isoformat() if item.read_at else None,
+                "read_at": None
+                if (item.source, item.url) in listed or item.read_at is None
+                else item.read_at.isoformat(),
             }.items()
             if value is not None
         }
@@ -103,7 +136,7 @@ def report_data(q: HomeQuery, report: HomeReport) -> dict[str, Any]:
         "counts": counts,
         "units": UNITS,
         "sources": sources.listed,
-        "coverage": _coverage(report.coverage),
+        "coverage": _coverage(report.coverage, sources),
         "homes": homes,
     }
     if report.window:

@@ -32,10 +32,14 @@ def test_json_lists_each_page_once_and_keeps_every_claim() -> None:
     data = json.loads(report_json(q, report))
     assert data["counts"]["homes"] == 3 and data["counts"]["offers"] == 3
     assert len(data["sources"]) == 3
-    offers = [offer for home in data["homes"] for offer in home["offers"]]
-    claims = sum(len(row.claims) for row in rows)
-    kept = sum(len(o) - 3 - ("features" in o) + len(o.get("features", ())) for o in offers)
-    assert kept == claims  # every claim is a plain field (src, id and locator added)
+    place = ("address", "unit", "city", "state", "zip", "building")
+    kept = 0
+    for home in data["homes"]:
+        shared = sum(name in home for name in place)  # said once, true of every offer
+        for o in home["offers"]:
+            listed = len(o) - 2 - ("locator" in o) - ("features" in o)  # less src and id
+            kept += listed + len(o.get("features", ())) + shared
+    assert kept == sum(len(row.claims) for row in rows)  # every claim is still there
     unit = next(h for h in data["homes"] if h["offers"][0]["id"] == "zillow/461")
     assert unit["in_building"] == next(
         h["key"] for h in data["homes"] if h["offers"][0]["id"] == "rentcom/b"
