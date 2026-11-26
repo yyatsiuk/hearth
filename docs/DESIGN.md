@@ -3820,9 +3820,9 @@ minutes later, and closed federal postings read as current. Career advice, pay s
 company reviews stay ordinary research.
 
 The query (`jobs.contracts.JobQuery`) holds `query` (every word must be in a posting's title
-once "Back-End", "Sr." and "Information Technology" are folded to backend, senior and IT, so
-"senior backend engineer" finds "Sr. Software Engineer, Back-End" and not "Backend
-Engineer"), `employer`, `destination` (`City, ST`, a state, or `remote`), `radius_mi` with a
+once spellings and short forms are folded the same way on both sides, so "senior backend
+engineer" finds "Sr. Software Engineer, Back-End" and not "Backend Engineer"; see Matching
+below), `employer`, `destination` (`City, ST`, a state, or `remote`), `radius_mi` with a
 city, `min_price` (yearly pay), `start` (posted on or after), `features` (words or phrases
 each posting must show in its title, its card's text, tags or grade; "AI" is not found in
 "OpenAI"), `limit` (default 10, at most 20) and `sort` (`newest`, the default, or `pay`).
@@ -3831,13 +3831,14 @@ Sources, measured 2026-11-26 through the public reader with the paid fallback of
 
 | Source | Asked | Address | Rows from |
 |---|---|---|---|
-| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs` | the board's JSON: every posting and `meta.total` in one read (634 of 634); no pay, since `?content=true` passed the reader's 5 MB cap on that board |
-| Ashby | with `employer`, no Greenhouse board | `api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | JSON with salary components; a large board passed the 5 MB cap, and the feed has no paging |
-| Lever | with `employer`, neither of the above | `api.lever.co/v0/postings/<name>?mode=json&limit=100`, then `&skip=100` | JSON, `salaryRange` or a range stated in the description; the whole feed of a large board passed 5 MB, a page of 100 was 1.9 MB |
-| USAJOBS announcements | a feature is a four-digit occupational series (2210) | `data.usajobs.gov/api/historicjoa?PositionSeries=…&StartPositionCloseDate=<today>` | JSON, no key: the full pay range, grade, open and close dates and the announcement's status; it held postings opened the day before |
+| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs` | the board's JSON: every posting and `meta.total` in one read (634 of 634); no pay in the list, so a shown posting is read for it (Pay from the posting below) |
+| Ashby | with `employer`, no Greenhouse board | `api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | JSON with salary components, else a range stated in the description; the feed has no paging and may be up to 24 MB |
+| Lever | with `employer`, none of the above | `api.lever.co/v0/postings/<name>?mode=json&limit=100`, then `&skip=100` | JSON, `salaryRange` or a range stated in the description; the whole feed of a large board passed 5 MB, a page of 100 was 1.9 MB |
+| SmartRecruiters | with `employer`, none of the above | `api.smartrecruiters.com/v1/companies/<name>/postings?limit=100`, then `&offset=100` | JSON with `totalFound`; no pay; an unknown company answers 200 with `totalFound` 0, so an empty feed is no board |
+| USAJOBS announcements | a feature, or a query word, is a four-digit occupational series (2210) | `data.usajobs.gov/api/historicjoa?PositionSeries=…&StartPositionCloseDate=<today>` | JSON, no key: the full pay range, grade, open and close dates and the announcement's status; it held postings opened the day before |
 | USAJOBS | without `employer` | `www.usajobs.gov/search/results/?k=…&l=…` | card Markdown: agency, place, open and close dates, "Starting at" pay and grade, "1 – 25 of 170" |
 | Remote OK | `destination` remote | `remoteok.com/api?tag=` | JSON with yearly pay numbers (0 when not stated) |
-| Indeed | always | `www.indeed.com/jobs?q=…&l=…` | the `mosaic-provider-jobcards` page data: the pay line as shown, dates, an `expired` flag |
+| Indeed | always | `www.indeed.com/jobs?q=…&l=…`, first page only | the `mosaic-provider-jobcards` page data: the pay line as shown, dates, an `expired` flag; further pages redirect to a sign-in page |
 | SimplyHired | always | `www.simplyhired.com/search?q=…&l=…` | `__NEXT_DATA__`, `resultCount` and a cursor per further page |
 | Built In | always | `builtin.com/jobs?search=…&city=…&state=…&country=USA`, `/jobs/remote` | card Markdown; dates from the page's own tracking call, short descriptions from JSON-LD; no total |
 
@@ -3845,9 +3846,30 @@ linkedin.com is never asked. ZipRecruiter answered one search (its cards are Nex
 an active flag and pay marked visible or not) and refused the next read in the same session
 with a Cloudflare challenge (HTTP 403), so it is not asked. Lever and Ashby looked like network errors in the reader before
 this work: both answered with JSON larger than the 5 MB cap. The board name is the employer
-lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404 moves the
-search to the next, any other answer ends it. Glassdoor, levels.fyi and Y Combinator's board
-answered an earlier probe and are not asked yet.
+lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404, or an empty
+board feed, moves the search to the next, any other answer ends it. When no system has a
+board, the reply says so in one line and names the systems once. Glassdoor, levels.fyi and Y
+Combinator's board answered an earlier probe and are not asked yet. Probed on 2026-11-26 with
+a plain GET: Recruitee (`recruitee.recruitee.com/api/offers/`, 404), Workable
+(`apply.workable.com/api/v1/widget/accounts/workable`, 404) and BambooHR
+(`bamboohr.bamboohr.com/careers/list`, a redirect to the vendor's home page) could not be
+checked with a real tenant, and Eightfold's address needs the employer's own host and domain,
+which the lower-cased name does not give; none is asked.
+
+Indeed answers its further pages (`&start=10`) to an anonymous reader with a redirect to
+`secure.indeed.com/auth?...branding=page-two-signin` (measured 2026-11-26). In the job reader
+that redirect, refused as leaving the site, was the `Failed · Indeed (Read failed: network)`
+of 16 of 26 calls in the twelve-task check while Indeed's first-page rows were shown. Only the
+first page is read now, and Indeed's source line says the rest needs a sign-in. A refusal of
+the first page (a challenge, HTTP 403) is remembered for ten minutes, as for every source.
+
+A board feed is read up to 24 MB, not the reader's 5 MB page cap
+(`request_context.larger_feed`, JSON bodies only, used by the job reader for board feeds).
+Measured 2026-11-26 through this reader: OpenAI's Ashby feed of 876 postings was 15,341,410
+bytes in 3.2 s with `includeCompensation=true` and 14,646,220 bytes in 2.8 s without it.
+Neither fits 5 MB, so the feed with compensation is read (it priced 23 of 24 matching rows;
+without it, 2 had pay, both from a job site); 24 MB leaves half again that board's size. The
+feed is parsed in a worker thread.
 
 The USAJOBS search page loads its results with its own POST after it opens; the original
 public read that the other sources get lets a page send only GET requests, and showed the
@@ -3861,14 +3883,59 @@ in 100 seconds, 50 seconds a page. Every page of an employer's board is read ins
 a further page of a job site or of the USAJOBS search is read only while fewer postings match
 than `limit`, at most four of them and only with 25 seconds left. Each source line says how
 many postings the source states against how many were read ("Greenhouse board 634 of 634
-read", "Indeed 45 of 2,375 read"); a source that states no total says only what was read.
+read", "Indeed 45 of 2,375 read"); a source that states no total, or states fewer than were
+read (Indeed's "8 of 5", 2026-11-26), says only what was read. Both numbers come from one
+function (`jobs/lines.py`). What was not read is said on that source's line ("page 2 not
+read: Indeed sends further pages to its sign-in page", "page 3 not read: read reached its
+deadline"); a failure line appears only for a source that gave no rows.
+
+**Pay from the posting.** Greenhouse's board list states no pay. For the shown rows (at most
+`limit`) whose employer posting is on Greenhouse and that state no pay, the posting itself is
+read: on a Greenhouse-hosted board its record
+(`/v1/boards/<name>/jobs/<id>?pay_transparency=true`: `pay_input_ranges` in cents, or the same
+words in `content`), else the employer's own page that the board links to. Measured
+2026-11-26: Stripe's record 8417797 has no "$" in its content and empty `pay_input_ranges`,
+while its stripe.com page says "The annual US base salary range for this role is $224,000 -
+$336,000"; Anthropic's hosted record 5490979008 has `pay_input_ranges` 32000000 - 48500000
+"Annual Salary:". At most 8 such reads, two at a time, records before pages, each started only
+while 20 seconds of the call remain, in their own pool of up to 8 a host. Ashby and Lever feeds
+already carry each posting's whole description and structured pay, and their per-posting
+records add nothing, so they are not read again. Pay is taken only from words that state it
+(`jobs/pay_words.py`): a clause that names pay (salary, pay, compensation, wage, base, rate)
+and not a benefit (bonus, stipend, 401(k), budget, match), with a range of dollar figures (a
+salary-sized range without a period is yearly) or one figure with its period. The summary says
+how many rows' pay came from the posting itself; the row names a source only when the pay is
+not from the first link. Only the pay is kept.
+
+**Matching.** Spellings and short forms fold the same way in the query, titles and texts:
+Back-End, Front-End, Full Stack, Dev Ops, machine learning, artificial intelligence,
+information technology, C++ and C#; Sr., Snr., Jr., Eng., Mgr., Dev.; SWE is software
+engineer; PM is a manager only when product, project or program is among the other words;
+and for nursing (the twelve-task check's K2, where "registered nurse new graduate", "new
+graduate nurse" and "nurse residency" matched nothing while the postings read "New Grad RN
+Resident", "Graduate Nurse" and "RN Residency") registered nurse is RN, new grad and new
+graduate are one word, graduate nurse and nurse or RN resident or residency are a new-graduate
+RN, and residency beside RN is a new-graduate program. "Resident" alone is not folded: beside
+RN it was a nursing home's residents and a contract's "local resident". A four-digit number
+from 0001 to 2299 in a query without `employer` (federal series run 0006 to 2299) is matched
+as a feature, not a title word, and asked of the announcement API: "IT specialist 2210"
+equals "IT specialist" with the feature 2210. A feature is found wherever a title word is, so
+this loses nothing; a note names it a federal series only when the API lists postings in it.
+While fewer than `limit` postings match by title, a posting whose title holds every query word
+but one and whose card text or description holds that one, not negated within three words
+("no new grads"), is a close match: marked, and listed after the title matches. With no
+match, the reply names the five titles read closest to the query (query words held, then
+five-letter stems, then shared letter triples), each with its source, and the call still
+fails as before.
 
 Only pay a posting states is kept, exactly as posted; a pay line that says it is estimated is
 left out. For the floor, the sort and the summary,
 hourly pay counts 2,080 hours a year, monthly 12, weekly 52 and daily 260. `min_price` is met
 by the top of a stated range ($120,000 - $160,000 meets $150,000); a posting without stated
 pay, or one stating only "Starting at" a lower figure, counts as "pay not stated", not as a
-match. The pay sort is by the same yearly top.
+match. A row whose range starts below the floor says so ("range starts at $120,000") and comes
+after the rows whose whole range meets it. The pay sort is by the same yearly top, and the
+header says "sorted by the top of the stated range".
 
 Listings join when a source numbers them alike (the USAJOBS card and its announcement share
 the control number) or when the employer (legal suffixes dropped), the title (folded as
@@ -3888,13 +3955,17 @@ Pacific, so its central ZIP stands in), when its state is the asked state, or wh
 is remote for `remote`. Remote postings seen for a city are counted apart ("remote, not in the
 place").
 
-The reply is one header line (postings read, distinct after joining, matching, how many of
-those state pay), one summary line (count, stated pay, the median and middle half of the
-yearly midpoints of stated ranges, newest and oldest posting date), then rows: title,
-employer, place or remote, pay as posted (with the site it came from when that is not the
-first link), federal grade, date posted, closing date when stated, the employer's own link
-first and where else it was seen. Then what was left out and why, the source lines, sources
-that gave nothing and why, failures and refusals. `--json` gives every matching posting
+The reply is one header line (postings read, distinct after joining, matching and how many
+of those are close matches, how many state pay, and the sort when it is by pay), one summary
+line (count, stated pay and how much of it came from the posting itself, the median and middle
+half of the yearly midpoints of stated ranges, newest and oldest posting date), then rows:
+title, "close match" when it is one, employer, place or remote, pay as posted (with the site
+it came from when that is not the first link), where a range starts when that is below the
+floor, federal grade, date posted, closing date when stated, the employer's own link first
+and where else it was seen. With no match, the closest titles read. Then what was left out
+and why, the source lines with what was not read, the reads for pay, the one line for an
+employer on no board system, sources that gave nothing and why, failures and refusals of
+sources that gave no rows. `--json` gives every matching posting
 compactly, each page read named once with postings pointing at it by index. A recruiter's or
 hiring manager's name, e-mail or phone is never kept: descriptions are read only for words,
 cut to 1,500 characters, with e-mail addresses and phone numbers removed, and never shown.
