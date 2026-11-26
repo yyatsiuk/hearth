@@ -344,7 +344,7 @@ def value_legend(rows: tuple[Row, ...], q: CarQuery) -> str:
     count = sum("market_value_tag" in card for card in fields)
     notes = [f"{count:,} ranked · {len(rows) - count:,} could not be ranked"]
     if any("market_trim_default" in card for card in fields):
-        notes.append("unknown or rare trims use the reference trim")
+        notes.append("unknown or rare trims priced at the sample's mix of trims")
     if accuracy:
         notes.extend((*accuracy, MARKET_CAVEAT))
     return " · ".join(("Market estimates", *notes))

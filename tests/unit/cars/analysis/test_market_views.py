@@ -111,7 +111,7 @@ def test_compare_shares_wide_sample_and_discloses_unsupported_inputs() -> None:
     output = render(report, q)
     assert "rough estimate" in output
     assert "mileage adjustment beyond the sample not applied" in output
-    assert "trim adjustment not applied (fewer than five cars with that trim)" in output
+    assert "fewer than five cars with that trim, priced at the sample's mix of trims" in output
     assert output.count("asking prices, not sale prices") == 1
 
 
@@ -144,4 +144,4 @@ def test_value_sort_leaves_missing_and_rounded_mileage_untagged() -> None:
     )
     answer = render(report, q)
     assert "36 ranked · 2 could not be ranked" in answer
-    assert answer.count("unknown or rare trims use the reference trim") == 1
+    assert answer.count("unknown or rare trims priced at the sample's mix of trims") == 1
