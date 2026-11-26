@@ -14,4 +14,4 @@ def plain_client(gate: Gatekeeper) -> DirectClient:
     The public-HTML mode asks for HTML, keeps no cookies between requests and drops the
     body of a refusal; the user agent is the direct tier's own `hearth/<version>`.
     """
-    return DirectClient(gate, public_html=True, html_cap=HTML_CAP)
+    return DirectClient(gate, public_html=True, html_cap=HTML_CAP, plain_attempt=True)

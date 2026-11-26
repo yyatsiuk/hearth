@@ -179,10 +179,14 @@ class DirectClient:
         public_html: bool = False,
         html_cap: int = PUBLIC_HTML_CAP,
         data_only: bool = False,
+        plain_attempt: bool = False,
     ) -> None:
         self.gate = gate
         self._public_html = public_html
         self._data_only = data_only
+        # HTTP first's plain request: a refusal sends the page to the browser and does not
+        # slow the host (request_feedback.pacing_status).
+        self._plain_attempt = plain_attempt
         # The static reader's structural limits set the default; the HTTP-first read
         # (engine/http_first) builds a full tree and takes larger pages.
         self._html_cap = html_cap
@@ -270,7 +274,7 @@ class DirectClient:
             if self._data_only and not admission.retry_on_block:
                 raise UnusablePublicBody("Host policy keeps this address on its ordinary reader")
             budget = current_budget.get()
-            feedback = RequestFeedback(self.gate, url, budget)
+            feedback = RequestFeedback(self.gate, url, budget, plain=self._plain_attempt)
             try:
                 with budget.timing.site.measure() if budget else nullcontext():
                     raw = await self._transfer(
