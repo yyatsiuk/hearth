@@ -371,6 +371,30 @@ def homes(  # noqa: PLR0913, PLR0917 - public home query selectors
     _reply("offers", arguments, json_output=json_output)
 
 
+def home_check(  # noqa: PLR0913, PLR0917 - public home check selectors
+    kind: str,
+    url: Annotated[str | None, typer.Option("--url", help="One listing address.")] = None,
+    destination: Annotated[
+        str | None, typer.Option(help="ZIP, City, ST or Neighbourhood, City, ST.")
+    ] = None,
+    radius_mi: Annotated[int | None, typer.Option(help="Miles around a ZIP.")] = None,
+    beds: Annotated[int | None, typer.Option(help="Bedrooms (0 is a studio).")] = None,
+    baths: float | None = None,
+    sqft: Annotated[int | None, typer.Option(help="Square feet.")] = None,
+    max_price: Annotated[
+        int | None, typer.Option(help="The asked rent (monthly) or price.")
+    ] = None,
+    topic: Annotated[str | None, typer.Option(help="rent (default) or sale.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Comparables shown; 5 by default.")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Check one home's asked rent or price against comparable listings."""
+    arguments = locals().copy()
+    arguments.pop("json_output")
+    arguments["urls"] = [arguments.pop("url")] if url else None
+    _reply("offers", arguments, json_output=json_output)
+
+
 def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., None]:
     # Typer needs the annotations. inspect.signature then shows the unbound arguments.
     callback = update_wrapper(partial(command, kind), command)
@@ -389,9 +413,13 @@ _OFFER_HELP = {
     "car_model": "Check a model. Topics: " + ", ".join(CAR_TOPICS["car_model"]),
     "home_rent": "Find US homes and apartments for rent.",
     "home_sale": "Find US homes for sale; --state sold for recent sales.",
+    "home_check": "Check one home's rent (or --topic sale price) against comparable listings.",
 }
 for offer_kind in PUBLIC_KINDS["homes"]:
-    offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(_offer_command(offer_kind, homes))
+    home_command = home_check if offer_kind == "home_check" else homes
+    offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(
+        _offer_command(offer_kind, home_command)
+    )
 for offer_family, offer_command in (("availability", availability), ("cars", cars)):
     for offer_kind in PUBLIC_KINDS[offer_family]:
         offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(

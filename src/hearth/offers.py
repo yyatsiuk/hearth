@@ -31,7 +31,7 @@ CAR_TOPICS: dict[str, tuple[str, ...]] = {
         "incentives",
     ),
 }
-HOME_KINDS = ("home_rent", "home_sale")
+HOME_KINDS = ("home_rent", "home_sale", "home_check")
 PUBLIC_KINDS = {
     "availability": ("flight", "calendar", "hotel", "rental", "car_rental", "train"),
     "cars": tuple(CAR_TOPICS),
@@ -140,6 +140,7 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         "beds": {"type": ["integer", "array", "null"]},
         "baths": {"type": ["number", "null"]},
         "features": {"type": ["array", "null"], "items": {"type": "string"}},
+        "sqft": {"type": ["integer", "null"]},
     }
     props = {key: _compact(value) for key, value in fields.items()}
     props["kind"]["description"] = (
@@ -170,9 +171,10 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         + ", ".join(CAR_TOPICS["car_check"])
         + ". car_model: "
         + ", ".join(CAR_TOPICS["car_model"])
-        + ". Specs covers decode, safety, economy. Model value covers guide and asking median.",
+        + ". Specs covers decode, safety, economy. Model value covers guide and asking median."
+        " home_check: rent or sale.",
     }
-    props["urls"]["description"] = "car_check: one listing; car_compare: 2-5 listings."
+    props["urls"]["description"] = "car_check, home_check: one listing; car_compare: 2-5."
     props["vin"]["description"] = (
         "VIN, URL, or make/model + one year/mileage + ask in max_price; optional trim."
     )

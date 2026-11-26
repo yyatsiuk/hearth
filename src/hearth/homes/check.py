@@ -78,7 +78,7 @@ def comparables(subject: Subject, homes: tuple[Home, ...]) -> tuple[list[Row], d
     kept: list[Row] = []
     left: dict[str, int] = {}
     for home in homes:
-        if home.status != "in" or any(row.key == subject.key for row in home.offers):
+        if home.status != "in" or subject.key in {home.key, *(row.key for row in home.offers)}:
             continue
         row = _unit_offer(home, subject.beds)
         reason = None
@@ -128,7 +128,9 @@ def standing(subject: Subject, homes: tuple[Home, ...]) -> Standing:
     )
 
 
-def nearest(subject: Subject, rows: list[Row] | tuple[Row, ...]) -> list[Row]:
+def nearest(
+    subject: Subject, rows: list[Row] | tuple[Row, ...], count: int = NEAREST
+) -> list[Row]:
     """The comparables most like the subject: size first, then baths, then price."""
 
     def distance(row: Row) -> tuple[Decimal, Decimal, Decimal]:
@@ -143,4 +145,4 @@ def nearest(subject: Subject, rows: list[Row] | tuple[Row, ...]) -> list[Row]:
         amount = price(row) or Decimal(0)
         return apart, bath_gap, abs(amount - subject.price) if subject.price else amount
 
-    return sorted(rows, key=distance)[:NEAREST]
+    return sorted(rows, key=distance)[:count]

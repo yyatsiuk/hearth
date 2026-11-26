@@ -17,7 +17,7 @@ from hearth.homes.contracts import Home, HomeQuery, HomeReport
 UNITS = {"*_usd": "USD", "days_on_site": "days"}
 
 
-class _Sources:
+class Sources:
     def __init__(self) -> None:
         self.keys: dict[tuple[str, str, str], str] = {}
         self.listed: dict[str, dict[str, str]] = {}
@@ -31,7 +31,7 @@ class _Sources:
         return self.keys[found]
 
 
-def _offer(row: Row, sources: _Sources) -> dict[str, Any]:
+def _offer(row: Row, sources: Sources) -> dict[str, Any]:
     refs = {ref for claim in row.claims for ref in claim.refs} | set(row.refs)
     if len(refs) != 1:
         raise ValueError("a housing offer's claims come from one page")
@@ -48,7 +48,7 @@ def _offer(row: Row, sources: _Sources) -> dict[str, Any]:
     return fields
 
 
-def _home(home: Home, sources: _Sources, parent: str | None) -> dict[str, Any]:
+def home_data(home: Home, sources: Sources, parent: str | None) -> dict[str, Any]:
     found: dict[str, Any] = {"key": home.key, "status": home.status}
     if home.unknown:
         found["not_checked"] = list(home.unknown)
@@ -81,9 +81,9 @@ def _coverage(items: Iterable[Coverage]) -> list[dict[str, Any]]:
 def report_data(q: HomeQuery, report: HomeReport) -> dict[str, Any]:
     """The homes the text reply shows (the limit and the asked bounds apply the same way),
     each with every offer and claim, and the counts of all homes read."""
-    sources = _Sources()
+    sources = Sources()
     homes = [
-        _home(home, sources, parent)
+        home_data(home, sources, parent)
         for building, units in shown(report.homes, q.limit)
         for home, parent in ((building, None), *((unit, building.key) for unit in units))
     ]
