@@ -119,6 +119,31 @@ class StandIn(Protocol):
 standing_in: ContextVar[StandIn | None] = ContextVar("hearth_standing_in", default=None)
 
 
+class HostPlace(Protocol):
+    """One page of an `evidence` call (read_set.py), as a host's queues see its requests.
+
+    Requests of one call that wait for the same host go in the order of their keys, lowest
+    first (host_order.py); requests of other work are ordered as before.
+    """
+
+    @property
+    def call(self) -> object:
+        """The call; keys compare only within it."""
+        ...
+
+    def key(self, *, urgent: bool) -> tuple[int, ...]:
+        """The request's place; `urgent` for the page's plain request."""
+        ...
+
+    def watch(self, wake: Callable[[], None]) -> Callable[[], None]:
+        """Call `wake` whenever the key may have changed; returns the call that stops it."""
+        ...
+
+
+# Set for each page read of one `evidence` call (read_set.py); None for every other read.
+host_place: ContextVar[HostPlace | None] = ContextVar("hearth_host_place", default=None)
+
+
 # Only a SiteReader request for robots.txt or a sitemap may claim this pacing.
 discovery_file: ContextVar[bool] = ContextVar("hearth_discovery_file", default=False)
 

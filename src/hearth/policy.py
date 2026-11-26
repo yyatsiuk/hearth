@@ -9,14 +9,22 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from contextvars import ContextVar
+from functools import partial
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from hearth.config import HostPolicy, Settings
+from hearth.host_order import Waiter, goes_later
 from hearth.host_pause import HostCooldown
 from hearth.policy_files import PolicyError
 from hearth.ports import Admission, DispatchLease
 from hearth.read_timing import host_wait_deadline
-from hearth.request_context import copy_excluded_hosts, current_job, discovery_file, urgent
+from hearth.request_context import (
+    copy_excluded_hosts,
+    current_job,
+    discovery_file,
+    host_place,
+    urgent,
+)
 from hearth.throttle import AdaptiveThrottle
 
 logger = logging.getLogger(__name__)
@@ -109,7 +117,8 @@ class PolicyGate:
         self._waiting: dict[str, set[asyncio.Timeout]] = {}
         self._active: dict[str, int] = {}
         self._pending_dispatch: dict[str, object] = {}
-        self._urgent: dict[str, int] = {}  # urgent requests waiting to start, by host
+        # Requests waiting to start, by host: who goes first (host_order.py).
+        self._queued: dict[str, list[Waiter]] = {}
         self.policy_error: str | None = None
         self._reload_lock = asyncio.Lock()
         self._last_start: dict[str, float] = {}
@@ -383,7 +392,8 @@ class PolicyGate:
 
     @asynccontextmanager
     async def _waiting_for_start(self, host: str) -> AsyncIterator[None]:
-        """Changes to the host pause wake sleepers and capacity waiters."""
+        """Changes to the host pause, or to a waiting page's place, wake sleepers and capacity
+        waiters."""
         wake = asyncio.timeout(None)
         waiting = self._waiting.setdefault(host, set())
         waiting.add(wake)
@@ -399,7 +409,7 @@ class PolicyGate:
             if not waiting:
                 del self._waiting[host]
 
-    def _wake_for_cooldown(self, host: str) -> None:
+    def _wake_waiters(self, host: str) -> None:
         for wake in self._waiting.get(host, ()):
             if not wake.expired():
                 wake.reschedule(asyncio.get_running_loop().time())
@@ -415,9 +425,14 @@ class PolicyGate:
     ) -> Admission:
         address = normalize_url(url, keep_query=True)
         jitter = self._random() * self.settings.policy_defaults.default_jitter_s
-        first = urgent.get()
+        # An evidence call's plain requests start before others queued for the host, and its
+        # pages of one host start in rank order (host_order.py).
+        me = Waiter(urgent=urgent.get(), place=host_place.get())
         async with condition:
-            self._urgent[host] = self._urgent.get(host, 0) + first
+            queued = self._queued.setdefault(host, [])
+            queued.append(me)
+            # A page's place can change while it waits (its plain request was refused).
+            unwatch = me.place.watch(partial(self._wake_waiters, host)) if me.place else None
             try:
                 while True:
                     admission = await (
@@ -431,8 +446,7 @@ class PolicyGate:
                     if (
                         host in self._pending_dispatch
                         or self._active.get(host, 0) >= limit
-                        # Urgent requests queued for the host start before the others.
-                        or (not first and self._urgent[host])
+                        or goes_later(me, queued)
                     ):
                         async with self._waiting_for_start(host):
                             await condition.wait()
@@ -461,8 +475,13 @@ class PolicyGate:
                         self._pending_dispatch[host] = token
                     return admission
             finally:
-                self._urgent[host] -= first
-                if first:
+                queued.remove(me)
+                if not queued:
+                    del self._queued[host]
+                if unwatch is not None:
+                    unwatch()
+                if me.urgent or me.place is not None:
+                    # Requests that let this one go first look again.
                     condition.notify_all()
 
     def _limits(self, host: str, *, jitter: float = 0.0) -> tuple[int, float]:
@@ -542,7 +561,7 @@ class PolicyGate:
         if self._throttle.cooldown(
             host, address, retry_after, http_status=http_status, now=self._clock()
         ):
-            self._wake_for_cooldown(host)
+            self._wake_waiters(host)
 
     @asynccontextmanager
     async def slot(

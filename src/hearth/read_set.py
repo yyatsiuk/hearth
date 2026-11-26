@@ -32,6 +32,7 @@ import math
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Literal
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
@@ -40,7 +41,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
-from hearth.request_context import current_job, glancing, standing_in
+from hearth.request_context import current_job, glancing, host_place, standing_in
 from hearth.result_copies import page_key
 
 log = logging.getLogger(__name__)
@@ -67,7 +68,8 @@ class PageRead:
 
 
 class _Page:
-    """One result's reads; the engine's HTTP-first path sees it as a `StandIn`."""
+    """One result's reads; the engine's HTTP-first path sees it as a `StandIn`, a host's
+    queues as a `HostPlace`."""
 
     def __init__(self, call: ReadSet, index: int, url: str) -> None:
         self.call, self.index, self.url = call, index, url
@@ -84,6 +86,7 @@ class _Page:
         self.public_at: float | None = None
         self.no_plain = False  # no passing plain reading will come (stand_in.py)
         self.spared = False  # a spare was started beside it
+        self.watchers: list[Callable[[], None]] = []
 
     @property
     def deadline(self) -> float:
@@ -96,6 +99,24 @@ class _Page:
     def declined(self) -> None:
         self.no_plain = True
         self.call.changed.set()
+        self.moved()
+
+    def key(self, *, urgent: bool) -> tuple[int, ...]:
+        """Its place at a host's queues (host_order.py). Its plain request, or a render that
+        is its only reading, goes by rank (primary listings first, as they are read); a render
+        a plain reading may still stand in for goes after those, as every render did before.
+        A page begun before the order is known has no rank yet."""
+        first = urgent or self.no_plain
+        return (0 if first else 1, 0 if self.primary else 1, self.index if self.index >= 0 else 99)
+
+    def watch(self, wake: Callable[[], None]) -> Callable[[], None]:
+        self.watchers.append(wake)
+        return partial(self.watchers.remove, wake)
+
+    def moved(self) -> None:
+        """Its key may have changed: requests waiting at its hosts look again."""
+        for wake in tuple(self.watchers):
+            wake()
 
     async def needed(self) -> None:
         await self.call.needed.wait()
@@ -381,6 +402,7 @@ class ReadSet:
         context.run(current_job.set, "batch")
         context.run(glancing.set, True)
         context.run(standing_in.set, page)
+        context.run(host_place.set, page)
         context.run(timing_scope.set, page.timing)
         if self._table_query and table_url(page.url):
             context.run(

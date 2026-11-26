@@ -125,6 +125,7 @@ class EarlyReadSet(ReadSet):
                 early.primary = page.primary
                 self._pages[page.index] = early
                 self.kept_early += 1
+                early.moved()  # it has a rank now (host_order.py)
         self.abandon()
         if self._queue_allowance_s:
             self._requested = [self._pages[page.index] for page in first]
