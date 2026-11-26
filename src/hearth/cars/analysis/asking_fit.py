@@ -114,7 +114,6 @@ def _variant_fit(
     model: MarketModel,
     observations: tuple[tuple[Row, MarketPoint], ...],
     shows: Callable[[Row], bool],
-    vehicle: str,
 ) -> tuple[MarketModel, str] | None:
     # A base-model sample prices a variant at the variant's own level (variant_level.py).
     level = level_shift(
@@ -122,7 +121,7 @@ def _variant_fit(
     )
     if level is None:
         return None
-    return shifted_model(model, level), f"{vehicle}, level from {level.cars} cars on the base fit"
+    return shifted_model(model, level), f"slope from the base model, level from {level.cars} cars"
 
 
 def rate_listings(
@@ -159,11 +158,13 @@ def rate_listings(
         )
         first = group[0][0]
         vehicle = asked[1] if asked else f"{label(first, 'make')} {label(first, 'model')}"
+        name = f"{vehicle} ({'new' if new else 'used'})"
         if variant is not None:
-            if (shifted := _variant_fit(model, observations, variant, vehicle)) is None:
+            if (shifted := _variant_fit(model, observations, variant)) is None:
                 continue
-            model, vehicle = shifted
-        models[key] = (model, evidence, f"{vehicle} ({'new' if new else 'used'})")
+            model, method = shifted
+            name = f"{name}, {method}"
+        models[key] = (model, evidence, name)
     rated: dict[Row, Row] = {}
     for row, amount in items:
         if (key := key_of(row)) and (fit := models.get(key)):
