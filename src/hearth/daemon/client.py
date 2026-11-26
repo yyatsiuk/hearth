@@ -3,7 +3,7 @@
 import asyncio
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Self
+from typing import Any, Self
 
 import httpx
 from pydantic import TypeAdapter, ValidationError
@@ -42,6 +42,13 @@ from hearth.tool_sets import ToolSet
 
 _DOCUMENTS = TypeAdapter(tuple[Document, ...])
 CATALOG_WAIT_S = 0.15
+
+
+def _problem_series(arguments: dict[str, Any]) -> bool:
+    """The paced model-year series: problems, or a record topic over a year range."""
+    topic, years = arguments.get("topic"), arguments.get("years")
+    ranged = isinstance(years, (list, tuple)) and len(years) == 2 and years[0] != years[1]
+    return topic == "problems" or (topic in {"complaints", "recalls", "investigations"} and ranged)
 
 
 class ServiceError(RuntimeError):
@@ -132,7 +139,7 @@ class ServiceClient:
         if (
             endpoint.endswith(("/offers", "/cars"))
             and isinstance(body, ReplyCall)
-            and body.arguments.get("topic") == "problems"
+            and _problem_series(body.arguments)
         ):
             timeout = httpx.Timeout(BATCH_REPLY_TIMEOUT_S, read=370)
         for attempt in range(2):
