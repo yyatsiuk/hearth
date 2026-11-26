@@ -32,6 +32,8 @@ class Outcome:
 
 def _endings(e: Evidence, *, closed_stats: bool = False) -> tuple[Outcome, ...]:
     entries: list[Label] = list(e.section.labels("Sold for", "Sold", "Bid to", "For Sale"))
+    if e.ref.source == "cars_bids":
+        entries.extend(e.section.labels("Sold After for"))
     entries.extend(
         Label(match[1], match[2], number)
         for number, line in e.section.visible()
@@ -102,7 +104,7 @@ def closing_claims(e: Evidence, detail: Evidence | None) -> tuple[Claim, ...]:
         return ()
     item = next((outcome for outcome in outcomes if outcome.dates), outcomes[0])
     field = item.amount.field
-    if field == "ask_usd" or (e.ref.source == "classic" and not item.dates):
+    if field == "ask_usd" or (e.ref.source == "classic" and not (item.dates or e.section.link)):
         return ()
     decisions = (
         *(line for _, line in e.section.visible()),
@@ -146,7 +148,9 @@ def running_claims(e: Evidence) -> tuple[Claim, ...]:
             None,
         )
     # BaT labels the active amount High Bid; without a live clock it can also be an ended bid.
-    active = e.ref.source == "bat" and (clock is not None or "/auctions" in e.ref.url)
+    active = (e.ref.source == "bat" and (clock is not None or "/auctions" in e.ref.url)) or (
+        e.ref.source == "cars_bids" and e.first("Current Bid") is not None
+    )
     bids = e.price("current_bid_usd", "Current Bid", "High Bid") if active else ()
     if not bids and active:
         bids = e.price("current_bid_usd", "Bid")

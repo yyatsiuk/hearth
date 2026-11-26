@@ -3,6 +3,7 @@
 import re
 from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
@@ -11,14 +12,35 @@ from hearth.models import Document
 from ._evidence import Evidence, heading_matches_path, location, make_row
 from ._markdown import Label, cards, detail_subject, linked_label, split_product
 from ._outcomes import _RESERVED, closing_claims, running_claims
-from ._provider import AuctionSource
+from ._provider import _CAB_MODEL_SEARCH, AuctionSource, model_slug
 
 _CAB_DETAIL = r"/auctions/([A-Za-z0-9]{8})/[a-z0-9]+(?:-[a-z0-9]+)*/?"
+_CAB_SEARCH = r"/search\?q=[a-z0-9]+(?:[+_-][a-z0-9]+)*"
+_CAB_TRACKING = re.compile(r"\?ss_id=[0-9a-fA-F-]{36}&ref=(?:pr|lr)_\d+_\d+$")
+_CAB_OUTCOME = re.compile(r"^(?:Featured)?(Sold After for|Sold for|Bid to)\s+(\$.+)$")
+_CAB_LIVE = re.compile(r"^(?:Featured)?Time Left(.{0,40}?)Bid(\$[\d,]+)$", re.I)
 _BAT_DETAIL = r"/listing/([a-z0-9]+(?:-[a-z0-9]+)*)/?"
-_CLASSIC_INDEX = r"/m/[a-z0-9-]+/[a-z0-9-]+/[a-z0-9-]+/?"
+_BAT_MODELS = r"/(?:bmw/(?:m3|e46-m3)|mazda/(?:miata|n[abcd]-mx-5-miata))/?"
+_CLASSIC_INDEX = r"/m(?:/[a-z0-9-]+){2,4}/?(?:\?status=sold)?"
 _CLASSIC_DETAIL_ID = r"/veh/[A-Za-z0-9-]+-([A-Za-z0-9]{6,12})/?"
-_CAB_OUTCOME = re.compile(r"^(Sold for|Bid to)\s+(\$.+)$")
-_VENUES = {"Bring a Trailer", "Cars & Bids", "Mecum", "Barrett-Jackson", "RM Sotheby's"}
+_ODOMETER = r"(?:\d{1,3}(?:,\d{3})+|\d{1,7}|\d{1,3}(?:\.\d)?k)"
+_CAB_MILES = re.compile(
+    rf"(?:^(?:No Reserve )?|,\s+)(?P<display>(?P<amount>{_ODOMETER})\s+miles?)(?=,|$)",
+    re.I,
+)
+_CLASSIC_MILES = re.compile(
+    rf"^(?:{_ODOMETER}\s+km \()?(?P<display>(?P<amount>{_ODOMETER})\s+mi)\)?(?: TMU)?$",
+    re.I,
+)
+_VENUES = {
+    "Bring a Trailer",
+    "Cars & Bids",
+    "Mecum",
+    "Barrett-Jackson",
+    "RM Sotheby's",
+    "Collecting Cars",
+    "PCARMARKET",
+}
 _ITEMS = frozenset(("other items included", "other items included in sale"))
 _INCONSISTENCY = re.compile(
     r"\b(?:odometer|mileage)\s+(?:reading\s+)?(?:inconsistency|discrepancy)\b"
@@ -82,21 +104,51 @@ def _standalone_geo(e: Evidence) -> tuple[Claim, ...]:
                 return (e.claim("location", geo[0], label), e.claim("country", geo[1], label))
             if part in {"USA", "United States", "Canada"}:
                 country = Label("displayed country", part, number)
+            if e.ref.source == "classic" and re.fullmatch(r"[A-Za-z .'-]+, (CAN|BEL|DEU)", part):
+                return (e.claim("country", part[-3:], Label("displayed country", "", number)),)
     if country:
         return (e.claim("country", "CA" if country.value == "Canada" else "US", country),)
     return ()
 
 
+def _card_mileage(e: Evidence) -> tuple[Claim, ...]:
+    pattern = {"cars_bids": _CAB_MILES, "classic": _CLASSIC_MILES}.get(e.ref.source)
+    if pattern is None or e.odometer(indicated=False):
+        return ()
+    found = [
+        (number, line, match)
+        for number, line in e.section.visible()
+        for match in pattern.finditer(line)
+    ]
+    # The marketplace's compact mileage may be rounded. Only an unambiguous token is usable.
+    if len(found) != 1:
+        return ()
+    number, line, match = found[0]
+    token = match["amount"].lower().replace(",", "")
+    amount = int(Decimal(token[:-1]) * 1000) if token.endswith("k") else int(token)
+    qualifier = match["display"] if token.endswith("k") else None
+    observed = Label("displayed mileage", "", number)
+    if line.endswith(" TMU"):
+        return (
+            e.claim("miles", amount, observed, unit="mi", qualifier=f"{match['display']} TMU"),
+            e.claim("odometer_qualifier", "TMU", observed),
+        )
+    return (e.claim("miles", amount, observed, unit="mi", qualifier=qualifier),)
+
+
 def _lot(e: Evidence, key: str, venue: str, *, detail: bool) -> Row | None:
-    identity = e.identity()
-    if not identity:
+    if not e.identity():
         return None
     main = Evidence(e.ref, e.section.before(_NARRATIVE))
     outcome = closing_claims(main, e if detail else None) or running_claims(main)
     if not outcome and not (detail and e.ref.source == "cars_bids"):
         return None
-    if e.ref.source == "classic" and not any(c.field == "sold_price_usd" for c in outcome):
-        return None
+    if e.ref.source == "classic":
+        if not any(c.field == "sold_price_usd" for c in outcome):
+            return None
+        # The market's sold filter also includes dealer transactions marked Fixed-price.
+        if any(line.casefold() == "fixed-price" for _, line in main.section.visible()):
+            return None
     channel = _venue_claims(main, venue)
     terms = _terms(main)
     common = main.common(indicated=e.ref.source == "cars_bids")
@@ -107,6 +159,7 @@ def _lot(e: Evidence, key: str, venue: str, *, detail: bool) -> Row | None:
         key,
         (
             *common,
+            *(_card_mileage(main) if not detail else ()),
             *geography,
             *channel,
             *outcome,
@@ -156,6 +209,8 @@ def _extract(
     }[source.key]
 
     def key_for(url: str) -> str | None:
+        if source.key == "cars_bids":
+            url = _CAB_TRACKING.sub("", url)
         if not url.startswith(f"https://{source.host}/") or "?" in url or "#" in url:
             return None
         match = re.fullmatch(detail_pattern, urlsplit(url).path)
@@ -173,25 +228,37 @@ def _extract(
             read_at=doc.fetched_at,
             locator=f"Auction {detail_id} · line {section.start}",
         )
-        row = _lot(Evidence(ref, section), f"{source.key}/{detail_id}", venue, detail=True)
+        row = _lot(
+            Evidence(ref, replace(section, link=target.url)),
+            f"{source.key}/{detail_id}",
+            venue,
+            detail=True,
+        )
         return (row,) if row else ()
-    if source.role(target.url) == "detail" or (
-        source.key == "bat" and path.rstrip("/") != "/auctions"
-    ):
+    if source.role(target.url) == "detail":
         return ()
-    result: list[Row] = []
+
     outcomes: dict[str, list[Label]] = {}
     if source.key == "cars_bids":
         for number, line in enumerate(lines, start):
-            if (
-                (bound := linked_label(line, target.url))
-                and (card := key_for(bound[1]))
-                and (label := _CAB_OUTCOME.fullmatch(bound[0]))
-            ):
+            bound = linked_label(line, target.url)
+            if not bound or not (card := key_for(bound[1])):
+                continue
+            if label := _CAB_OUTCOME.fullmatch(bound[0]):
                 outcomes.setdefault(card, []).append(Label(label[1], label[2], number))
+            elif bid := _CAB_LIVE.fullmatch(bound[0]):
+                outcomes.setdefault(card, []).extend(
+                    (
+                        Label("Current Bid", bid[2], number),
+                        Label("Time Remaining", f"{bid[1]} left", number),
+                    )
+                )
+    result: list[Row] = []
     for block in cards(lines, start, target.url, key_for, unlinked=source.key == "classic"):
         card = key_for(block.link) if block.link else None
         section = replace(block, extra=tuple(outcomes[card])) if card in outcomes else block
+        if source.key == "cars_bids" and section.link:
+            section = replace(section, link=_CAB_TRACKING.sub("", section.link))
         locator = f"Auction {card}" if card else f"Sale card at line {section.start}"
         item_id = card or f"{path.strip('/')}/line-{section.start}"
         ref = Ref(source=source.key, url=target.url, read_at=doc.fetched_at, locator=locator)
@@ -200,43 +267,92 @@ def _extract(
     return tuple(result)
 
 
-def _bat_live(q: CarQuery) -> str | None:
-    if (
-        q.kind == "listings"
-        and q.effective_market == "enthusiast"
-        and q.effective_state == "active"
-        and not (q.zip or q.vin)
-    ):
+def _enthusiast(q: CarQuery) -> bool:
+    return q.effective_market == "enthusiast" and not (q.zip or q.vin)
+
+
+def _bat_route(q: CarQuery) -> str | None:
+    if q.kind != "listings" or not _enthusiast(q):
+        return None
+    make, model = (part.casefold() if part else "" for part in (q.make, q.model))
+    routes = {("bmw", "m3"): "bmw/m3", ("mazda", "miata"): "mazda/miata"}
+    if route := routes.get((make, model)):
+        return f"https://bringatrailer.com/{route}/"
+    if q.effective_state == "active" and not (q.make or q.model):
         return "https://bringatrailer.com/auctions/"
     return None
 
 
-def _cab_past(q: CarQuery) -> str | None:
-    if q.market != "enthusiast" or q.zip or q.vin:
-        return None
-    if q.effective_state == "sold" and (
+def _closed(q: CarQuery) -> bool:
+    return q.effective_state == "sold" and (
         q.kind == "listings" or (q.kind == "value" and q.effective_topic == "median")
+    )
+
+
+def _cab_route(q: CarQuery) -> str | None:
+    if not _enthusiast(q):
+        return None
+    if not (q.kind == "listings" or _closed(q)):
+        return None
+    if q.make and q.model and model_slug(q.make) and model_slug(q.model):
+        terms = f"{q.make.lower()} {q.model.lower()}".replace(" ", "+")
+        return f"https://carsandbids.com/search?q={terms}"
+    return "https://carsandbids.com/past-auctions/" if _closed(q) and not q.make else None
+
+
+def _classic_route(q: CarQuery) -> str | None:
+    if (
+        _enthusiast(q)
+        and _closed(q)
+        and (q.make or "").casefold() == "porsche"
+        and q.model == "911"
     ):
-        return "https://carsandbids.com/past-auctions/"
+        return "https://www.classic.com/m/porsche/911/?status=sold"
     return None
+
+
+def _cab_notes(q: CarQuery, doc: Document) -> tuple[str, int | None]:
+    heading = "Auctions" if q.effective_state == "active" else "Results"
+    match = re.search(rf"^## {heading} \((\d[\d,]{{0,12}})\)$", doc.markdown, re.M)
+    return "", int(match[1].replace(",", "")) if match else None
+
+
+def _bat_notes(_q: CarQuery, doc: Document) -> tuple[str, int | None]:
+    if doc.markdown and re.fullmatch(_BAT_MODELS, urlsplit(doc.final_url).path):
+        return (
+            "Public model page exposes its introduction and navigation. "
+            "No usable auction cards on this read.",
+            None,
+        )
+    return "", None
 
 
 CARS_BIDS = AuctionSource(
     "cars_bids",
     "carsandbids.com",
-    ((r"/past-auctions/?", "inventory"), (_CAB_DETAIL, "detail")),
+    (
+        (r"/past-auctions/?", "inventory"),
+        (_CAB_SEARCH, "inventory"),
+        (_CAB_MODEL_SEARCH, "inventory"),
+        (_CAB_DETAIL, "detail"),
+    ),
     _extract,
-    _cab_past,
+    _cab_route,
+    _cab_notes,
 )
 BAT = AuctionSource(
     "bat",
     "bringatrailer.com",
     (
         (r"/auctions/?", "inventory"),
+        (_BAT_MODELS, "inventory"),
         (_BAT_DETAIL, "detail"),
         (r"/toyota/land-cruiser-fj60/?", "record"),
     ),
     _extract,
-    _bat_live,
+    _bat_route,
+    _bat_notes,
 )
-CLASSIC = AuctionSource("classic", "www.classic.com", ((_CLASSIC_INDEX, "record"),), _extract)
+CLASSIC = AuctionSource(
+    "classic", "www.classic.com", ((_CLASSIC_INDEX, "record"),), _extract, _classic_route
+)

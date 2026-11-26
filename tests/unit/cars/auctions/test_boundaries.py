@@ -5,7 +5,7 @@ from tests.unit.cars.auctions.test_auctions import ARCHIVE, BAT, BMW, COPART, IA
 from hearth.cars.contracts import CarQuery
 
 
-def test_unlinked_stock_id_is_enough_without_matching_the_flat_links_by_position() -> None:
+def test_stock_number_without_a_bound_vehicle_link_is_not_an_offer() -> None:
     result = parse(
         "iaa",
         IAA,
@@ -16,6 +16,7 @@ def test_unlinked_stock_id_is_enough_without_matching_the_flat_links_by_position
         Auction Branch: Seattle (WA)
         Odometer: 71,907 mi (Actual)
         Primary Damage: Left Rear
+        Pre-Bid: $300
 
         ### 2019 Toyota Camry SE
         Stock #: 46000002
@@ -25,9 +26,7 @@ def test_unlinked_stock_id_is_enough_without_matching_the_flat_links_by_position
         """,
         CarQuery(kind="listings", market="salvage", make="Toyota", model="Camry"),
     )
-    assert len(result.rows) == 1
-    assert result.rows[0].key == "iaa/46000001"
-    assert values(result)["vin_completeness"] == "masked"
+    assert not result.rows
 
 
 def test_seller_notes_cannot_supply_the_official_sale() -> None:
@@ -363,7 +362,7 @@ def test_iaa_flattened_lists_preserve_stock_and_leave_unlabelled_currency_unclas
         - $10,511 USD
         - Pre-Bid
         """,
-        CarQuery(kind="listings", market="salvage", make="Toyota", model="Camry", trim="SE"),
+        CarQuery(kind="history", topic="listing", make="Toyota", model="Camry", trim="SE"),
     )
     row = values(batch)
     assert row["stock_id"] == "46000001"
