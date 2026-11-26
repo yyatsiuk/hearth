@@ -99,11 +99,10 @@ def _same_lithia_car(route: Address, card: Card) -> bool:
 class _Offer:
     row: Row
     follow: ReadTarget | None = None
-    anonymous: bool = False
 
 
 def _offer(
-    source: Source, route: Address, card: Card, ref: Ref, prices: PriceReader
+    source: Source, route: Address, card: Card, ref: Ref, prices: PriceReader, locator: str
 ) -> _Offer | None:
     url = ref.url if route.role == "detail" else _card_url(source, card, ref.url)
     item = address(source, url) if url else None
@@ -120,10 +119,9 @@ def _offer(
     if not ident:
         # A unique Carvana card can support its own price history without identifying a VDP.
         # Use its visible locator on this dated index only; never join two cars on YMM/miles.
-        if source != "carvana" or not (odo := next(mileage(card.lines), None)):
+        if not locator:
             return None
-        car = card.car
-        ident = f"{car.year} {car.make} {car.model} {car.trim} {odo[1]}"
+        ident = locator
     ref = ref.model_copy(
         update={"locator": f"{'card' if route.role == 'inventory' else 'vehicle'} {ident}"}
     )
@@ -141,9 +139,31 @@ def _offer(
     follow = None
     if route.role == "inventory" and item and url and not any(c.field == "ask_usd" for c in parsed):
         follow = ReadTarget(source=source, url=url, role="detail")
-    return _Offer(
-        Row(key=key, kind="listing", refs=(ref,), claims=(*facts, *parsed)), follow, anonymous
-    )
+    return _Offer(Row(key=key, kind="listing", refs=(ref,), claims=(*facts, *parsed)), follow)
+
+
+def _index_locator(card: Card) -> str:
+    readings = {value for value, _ in mileage(card.lines)}
+    if len(readings) != 1:
+        return ""
+    car = card.car
+    return f"{car.year} {car.make} {car.model} {car.trim} · {readings.pop():,} mi"
+
+
+def _offers(
+    source: Source, route: Address, q: CarQuery, ref: Ref, doc: Document, prices: PriceReader
+) -> tuple[_Offer, ...]:
+    # Count visible subjects before checking for a price. Even an unpriced or linked
+    # lookalike makes a heading/mileage locator ambiguous on an unlinked Carvana card.
+    loose_cards = source == "carvana" and route.role == "inventory"
+    items = [(card, _index_locator(card) if loose_cards else "") for card in cards(doc, route, q)]
+    counts = Counter(locator.casefold() for _, locator in items)
+    offers = []
+    for card, locator in items:
+        unique = locator if counts[locator.casefold()] == 1 else ""
+        if offer := _offer(source, route, card, ref, prices, unique):
+            offers.append(offer)
+    return tuple(offers)
 
 
 @dataclass(frozen=True)
@@ -186,13 +206,7 @@ class RetailProvider:
                 ),
             )
         ref = Ref(source=self.key, url=doc.final_url, read_at=doc.fetched_at, locator="vehicle")
-        offers = tuple(
-            offer
-            for card in cards(doc, route, q)
-            if (offer := _offer(self.key, route, card, ref, self.prices))
-        )
-        counts = Counter(o.row.key for o in offers)
-        unique = [o for o in offers if not o.anonymous or counts[o.row.key] == 1]
+        offers = _offers(self.key, route, q, ref, doc, self.prices)
         reason = []
         if route.origin:
             reason.append(f"Source search origin {route.origin}.")
@@ -200,18 +214,16 @@ class RetailProvider:
             reason.append(
                 "Pickup or delivery alone does not establish stock within the requested area."
             )
-        if not unique:
+        if not offers:
             reason.append("No identifiable matching vehicle on this read.")
         total = _total(doc) if route.role == "inventory" else None
-        status = (
-            "ok" if unique else "partial" if total or offers or doc.markdown.strip() else "empty"
-        )
+        status = "ok" if offers else "partial" if doc.markdown.strip() else "empty"
         return Batch(
-            rows=tuple(o.row for o in unique),
+            rows=tuple(o.row for o in offers),
             coverage=(
                 coverage.model_copy(
                     update={"source_total": total, "status": status, "reason": " ".join(reason)}
                 ),
             ),
-            followups=tuple(dict.fromkeys(o.follow for o in unique if o.follow)),
+            followups=tuple(dict.fromkeys(o.follow for o in offers if o.follow)),
         )

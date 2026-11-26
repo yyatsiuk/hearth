@@ -217,3 +217,12 @@ Plate: EXAMPLE
     assert all(
         token not in batch.model_dump_json() for token in ("Private Person", "555-0100", "EXAMPLE")
     )
+
+
+def test_unpriced_or_linked_neighbor_can_still_make_a_card_locator_ambiguous() -> None:
+    card = "## 2020 Toyota Camry SE\n31K miles\nCurrent price $20,000"
+    unpriced = "## 2020 Toyota Camry SE\n31,000 miles\nContact for price"
+    assert not page(CARVANA, VANA_INDEX, card + "\n" + unpriced).rows
+    linked = f"- [2020 Toyota Camry SE]({VANA_VEHICLE})\n31K miles\nCurrent price $19,000"
+    (only_known,) = page(CARVANA, VANA_INDEX, card + "\n" + linked).rows
+    assert only_known.key == "carvana/4924328"

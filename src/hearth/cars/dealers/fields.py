@@ -10,7 +10,7 @@ from hearth.cars.dealers.addresses import MAKES
 from hearth.cars.dealers.cards import Card
 
 type Unit = Literal["USD", "mi", "count", "days"] | None
-NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,9})"
+NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,9})"
 CASH = rf"\$\s*({NUMBER}(?:\.[0-9]{{2}})?)"
 _MILES = re.compile(
     rf"(?:Mileage|Odometer)\s*[:|]?\s*({NUMBER}(?:\.\d)?k?)(?: mi(?:les)?\.?)?", re.I
