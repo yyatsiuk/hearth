@@ -1,8 +1,10 @@
 """One additional reading when a result identifies the same publisher record exactly."""
 
 import re
+from contextvars import ContextVar
 
 from hearth.engine.adapters.official_urls import target
+from hearth.evidence_query import words
 from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.result_copies import page_key
 from hearth.search.parsing import on_site
@@ -10,6 +12,71 @@ from hearth.search.parsing import on_site
 _FILING = re.compile(
     r"https://www\.sec\.gov(/Archives/edgar/data/(\d{1,10})/(\d{18}))/[\w.-]+\.html?"
 )
+
+PRIMARY_MARK = "[Primary source] "
+
+
+class PrimaryListings:
+    """Marks added during one evidence search, inherited by its search tasks."""
+
+    def __init__(self) -> None:
+        self._urls: set[str] | None = set()
+
+    def add(self, url: str) -> None:
+        if self._urls is not None:
+            self._urls.add(url)
+
+    def close(self) -> frozenset[str]:
+        urls = frozenset(self._urls or ())
+        self._urls = None
+        return urls
+
+
+_PRIMARY_LISTINGS: ContextVar[PrimaryListings | None] = ContextVar("primary_listings", default=None)
+
+
+def watch_primary_listings() -> PrimaryListings:
+    listings = PrimaryListings()
+    _PRIMARY_LISTINGS.set(listings)
+    return listings
+
+
+def publisher(host: str) -> str:
+    labels = host.split(".")
+    suffix = (
+        3
+        if len(labels) >= 3
+        and labels[-2] in {"co", "com", "ac", "gov", "org"}
+        and len(labels[-1]) == 2
+        else 2
+    )
+    return ".".join(labels[-suffix:])
+
+
+def primary_source(item: SearchResult, question: str) -> bool:
+    return item.title.startswith(PRIMARY_MARK) or named_publisher(item.url, question)
+
+
+def named_publisher(url: str, question: str) -> bool:
+    host = page_key(url)[0]
+    domain = publisher(host)
+    if not domain or "." not in domain:
+        return False
+    if any(
+        re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", question, re.I)
+        for name in (host, domain)
+    ):
+        return True
+    name = re.sub(r"[-_]", "", domain.split(".")[0])
+    # A continuous question phrase can identify a publisher with a joined domain name.
+    if len(name) < 4:
+        return False
+    tokens = words(question).split()
+    return any(
+        "".join(tokens[i:j]) == name
+        for i in range(len(tokens))
+        for j in range(i + 1, min(len(tokens), i + 6) + 1)
+    )
 
 
 def _filing_index(response: SearchResponse) -> SearchResult | None:
@@ -69,7 +136,7 @@ def with_primary(
     # Keep page reads and engine provenance when the publisher's document was already listed.
     result = source.model_copy(
         update={
-            "title": f"[Primary source] {source.title}",
+            "title": PRIMARY_MARK + source.title,
             "snippet": source.snippet or (existing.snippet if existing else ""),
             "published": source.published or (existing.published if existing else None),
             "document": existing.document if existing else None,
@@ -81,6 +148,10 @@ def with_primary(
     others = tuple(r for r in response.results if page_key(r.url) != key)
     position = min(slot, options.max_results - 1)
     results = (*others[:position], result, *others[position:])[: options.max_results]
+    # The reader receives URLs from the search. Preserve the generated mark without changing
+    # the URL, the listing text, or the daemon reply schema.
+    if (listings := _PRIMARY_LISTINGS.get()) is not None:
+        listings.add(result.url)
     return response.model_copy(update={"results": results})
 
 

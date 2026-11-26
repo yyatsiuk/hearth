@@ -178,7 +178,9 @@ def _heading_cards(page: Sequence[Block]) -> Iterator[tuple[tuple[Heading, ...],
                 break
 
 
-def _plain_cards(page: Sequence[Block]) -> Iterator[tuple[tuple[Heading, ...], str, Block]]:
+def _plain_cards(
+    page: Sequence[Block], price_lead: int
+) -> Iterator[tuple[tuple[Heading, ...], str, Block]]:
     for i, block in enumerate(page[:-2]):
         label = _CARD_LABEL.fullmatch(_plain(block))
         if (
@@ -191,8 +193,17 @@ def _plain_cards(page: Sequence[Block]) -> Iterator[tuple[tuple[Heading, ...], s
         # An explicitly indented heading can be followed by a one-sentence description.
         next_text = _near(page, i, 1)
         at = i + (2 if _BADGE.fullmatch(next_text) or (label[1] and next_text.endswith(".")) else 1)
-        if _near(page, i, at - i) and (n := _price_lines(page, at)):
-            yield block.path, label[2], _record(block, page[i : at + n])
+        while _near(page, i, at - i):
+            if n := _price_lines(page, at):
+                yield block.path, label[2], _record(block, page[i : at + n])
+                break
+            if (
+                at - i >= price_lead
+                or is_list_item(page[at].text)
+                or (_BADGE.fullmatch(_plain(page[at])) and at == i + 1)
+            ):
+                break
+            at += 1
 
 
 def _column_cards(page: Sequence[Block], query: str) -> Iterator[Block]:
@@ -222,14 +233,16 @@ def _column_cards(page: Sequence[Block], query: str) -> Iterator[Block]:
                     break
 
 
-def plan_cards(page: Sequence[Block], query: str, limit: int) -> tuple[Block, ...]:
+def plan_cards(
+    page: Sequence[Block], query: str, limit: int, *, price_lead: int = 1
+) -> tuple[Block, ...]:
     if not (_PRICING.search(query) and _PLAN.search(query)) or _PLAN_DETAILS.search(query):
         return ()
     for card in _column_cards(page, query):
         if len(assemble((card,))[0]) <= limit:
             return (card,)
     cohorts: dict[tuple[Heading, ...], dict[str, Block]] = defaultdict(dict)
-    for scope, label, record in (*_heading_cards(page), *_plain_cards(page)):
+    for scope, label, record in (*_heading_cards(page), *_plain_cards(page, price_lead)):
         cohorts[scope].setdefault(label.casefold(), record)
     phrased = " " + " ".join(re.findall(r"[^\W_]+", query.casefold())) + " "
 
@@ -244,6 +257,14 @@ def plan_cards(page: Sequence[Block], query: str, limit: int) -> tuple[Block, ..
         # quotes and a single monthly billing example elsewhere on the page.
         if len(cohort) >= 2 and sum(bool(_BILLING.search(b.text)) for b in cohort.values()) >= 2:
             chosen = tuple(sorted(cohort.values(), key=lambda b: b.start))
+            if price_lead > 1:
+                named = tuple(
+                    b
+                    for label, b in cohort.items()
+                    if " " + " ".join(re.findall(r"[^\W_]+", label)) + " " in phrased
+                )
+                if named:
+                    chosen = tuple(sorted(named, key=lambda b: b.start))
             if len(assemble(chosen)[0]) <= limit:
                 return chosen
     return ()

@@ -9,8 +9,13 @@ import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from typing import Literal
 
+from hearth.evidence_official import publisher
+from hearth.evidence_query import words
+from hearth.passage_table_headers import cells
+from hearth.passage_tables import Question as TableQuestion
 from hearth.result_copies import page_key
 
 _UNITS = {
@@ -46,6 +51,394 @@ def _iso(text: str) -> str:
         return date.fromisoformat(text).isoformat()
     except ValueError:
         return ""
+
+
+_DIVIDEND = re.compile(r"\bdividends?\b", re.I)
+_RATE = re.compile(
+    r"\b(?:policy (?:interest )?rate|key (?:interest )?rate|"
+    r"(?:target (?:for the )?)?overnight (?:interest )?rate|interest rate)\b",
+    re.I,
+)
+_BAG = re.compile(r"\b(?:first|1st) (?:checked )?bags?\b", re.I)
+_PRICE = re.compile(r"\b(?:pric(?:e[sd]?|ing)|costs?)\b", re.I)
+_CURRENCY = re.compile(rf"(?P<currency>[$€£¥])\s*(?P<number>{_NUMBER})")
+_PERCENT = re.compile(rf"(?P<number>{_NUMBER})\s*(?:%|percent\b)", re.I)
+_LOCAL_DATE = re.compile(
+    r"^\s*(?:#+\s+)?[*_]*(?:as of|effective(?: from)?|updated)\s*[:*_]*\s*", re.I
+)
+_NUMERIC_DATE = re.compile(r"\d{1,2}/\d{1,2}/\d{4}\b")
+_NON_QUARTERLY = re.compile(r"\b(?:annual(?:ized)?|monthly|special)\s+$", re.I)
+_BAG_COST = re.compile(
+    r"\s*(?:fees?\s*)?(?:(?:costs?|is|was|at|(?:starts?|starting|begins?) at)\s+|[:=]\s*)?",
+    re.I,
+)
+_BAG_SCOPE = re.compile(r"\b(?:transatlantic|international)\b", re.I)
+_DOMESTIC = re.compile(r"\b(?:domestic|within)\b", re.I)
+_BAG_SEASON = re.compile(r"\s*(?:each way\s*)?(?:during\s+)?(off[- ]peak|peak)\b", re.I)
+_SEASON = re.compile(r"\b(?:off[- ]peak|peak)\b", re.I)
+_BILLING = re.compile(r"\b(?:annual(?:ly)?|yearly|month(?:ly|-to-month))\b", re.I)
+_SEAT = re.compile(r"(?:per |/\s*)(?:user|person|seat|member)\b", re.I)
+_AFTER_LABEL = r"\s*(?:(?:of|is|was|to|at) +|[:=]\s*)?"
+_STORE_COUNT = re.compile(r"\b(?:stores? open|store counts?|number of stores)\b", re.I)
+_STORE_SCOPE = re.compile(r"\b(?:company[- ]operated|licensed)\b", re.I)
+_STORE_SCALE = re.compile(r"\b(?:figures|counts|numbers)\s+in\s+(thousands|millions)\b", re.I)
+_HOLDING_COHORT = re.compile(r"\btop\s+(\d{1,3})\s+(?=holdings?\b)", re.I)
+
+type Amount = Literal["bag", "money", "rate", "quantity"]
+_FEE = re.compile(r"\b(?:fees?|prices?|pricing|costs?)\b", re.I)
+_RATE_REQUEST = re.compile(r"\b(?:rates?|target range)\b", re.I)
+_EXPLANATION = re.compile(r"^\s*(?:why|what (?:causes|happens)|how (?:do|does|can|to))\b", re.I)
+_BAG_AMOUNT = re.compile(
+    _BAG.pattern
+    + r"(?:(?!\b(?:second|2nd|third|3rd|included|free|savings?)\b)[^.|!\n;?$€£¥]){0,72}"
+    + _CURRENCY.pattern,
+    re.I,
+)
+_MEASURED = re.compile(
+    rf"{_NUMBER}\s*(?:dollars?|euros?|pounds?|kg|[KMGT]i?B|[kMGT]?Wh|"
+    r"hours?|minutes?|seconds?|days?|requests?|units?)\b",
+    re.I,
+)
+_DOLLARS = re.compile(rf"{_NUMBER}\s*(?:USD|EUR|GBP|dollars?|euros?)\b", re.I)
+_RATE_COLUMN = re.compile(
+    r"\brates?\b|\btarget\b|%|\bpercent\b|^\d+\s*(?:[- ]\s*)?(?:days?|mo(?:nths?)?|yrs?|years?)$",
+    re.I,
+)
+_RATE_CELL = re.compile(r"[\u2212-]?\d+(?:\.\d+)?")
+
+
+def amount_request(question: str) -> Amount | None:
+    if _EXPLANATION.match(question):
+        return None
+    if _BAG.search(question) and _FEE.search(question):
+        return "bag"
+    if _FEE.search(question):
+        return "money"
+    if _RATE_REQUEST.search(question) and not re.search(r"\brate limit", question, re.I):
+        return "rate"
+    return "quantity" if re.search(r"\bhow much\b", question, re.I) else None
+
+
+def has_amount(kind: Amount, text: str) -> bool:
+    # Search-result titles and heading paths can contain an amount that the passage never states.
+    body = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+    body = re.sub(r"\[([^\[\]]*)\]\([^()\s]*\)", r"\1", body).replace("*", "")
+    if kind == "bag":
+        return bool(_BAG_AMOUNT.search(body)) or any(
+            row.startswith("|")
+            and (parts := cells(row))
+            and _BAG.search(parts[0])
+            and any(_CURRENCY.search(cell) for cell in parts[1:])
+            for row in body.splitlines()
+        )
+    if kind == "rate":
+        return bool(re.search(r"\d\s*(?:%|percent\b)", body, re.I) or _table_rate(body))
+    if _CURRENCY.search(body) or _DOLLARS.search(body):
+        return True
+    return kind == "quantity" and bool(_MEASURED.search(body) or _PERCENT.search(body))
+
+
+def _table_rate(text: str) -> bool:
+    columns: tuple[int, ...] = ()
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            columns = ()
+            continue
+        row = cells(line)
+        if not columns:
+            columns = tuple(i for i, label in enumerate(row) if _RATE_COLUMN.search(label))
+        elif any(i < len(row) and _RATE_CELL.fullmatch(row[i]) for i in columns):
+            return True
+    return False
+
+
+def _number(number: str) -> str:
+    integer, _, fraction = number.replace(",", "").partition(".")
+    fraction = fraction.rstrip("0")
+    return f"{int(integer):,}" + (f".{fraction}" if fraction else "")
+
+
+def _money(match: re.Match[str]) -> str:
+    whole, _, fraction = _number(match["number"]).partition(".")
+    suffix = f".{fraction.ljust(2, '0')}" if fraction else ""
+    return f"{match['currency']}{whole}{suffix}"
+
+
+@dataclass(frozen=True, slots=True)
+class FigureValue:
+    field: str
+    value: str
+    when: str
+
+
+@dataclass(frozen=True, slots=True)
+class Figure:
+    kind: Literal["rate", "dividend", "price", "bag", "holdings", "stores"]
+    question: str
+    period: str = ""
+    billing: str = ""
+
+    def row_query(self) -> str:
+        # A cohort size is not the name of its last row in a numbered holdings table.
+        if self.kind == "holdings" and _HOLDING_COHORT.search(self.question):
+            # "Holdings" names the column, even if a company happens to have it in its name.
+            return re.sub(
+                r"\bholdings?\b", " ", _HOLDING_COHORT.sub("top ", self.question), flags=re.I
+            )
+        return self.question
+
+    @property
+    def cohort(self) -> int:
+        match = _HOLDING_COHORT.search(self.question) if self.kind == "holdings" else None
+        return int(match[1]) if match else 0
+
+    def values(self, text: str, stated: str = "") -> tuple[FigureValue, ...]:
+        if not re.search(r"\d", text) or not self.in_scope(text):
+            return ()
+        plain = text.replace("**", "").replace(r"\*", "")
+        values = self._records(plain, stated)
+        return tuple(dict.fromkeys(v for v in values if self._period_matches(v.when)))
+
+    def in_scope(self, text: str) -> bool:
+        if (count := self.cohort) and _outside_cohort(text, count):
+            return False
+        if self.kind != "bag" or not _DOMESTIC.search(self.question):
+            return True
+        for line in reversed(text.splitlines()):
+            if line.startswith("#"):
+                if _DOMESTIC.search(line):
+                    return True
+                if _BAG_SCOPE.search(line):
+                    return False
+        return True
+
+    def _period_matches(self, when: str) -> bool:
+        if not self.period or not when:
+            return True
+        if re.fullmatch(r"\d{4}(?:-\d{2}(?:-\d{2})?)?", when):
+            return self.period.startswith(when) or when.startswith(self.period)
+        return True
+
+    def _records(self, text: str, when: str) -> Iterator[FigureValue]:
+        if self.kind == "price":
+            yield from self._price_cards(text, when)
+        headers: tuple[str, ...] = ()
+        source_date = when
+        store_scope = _store_scope(self.question) if self.kind == "stores" else ""
+        table_scope = ""
+        scale = 1
+        for line in text.splitlines():
+            if line.startswith("#"):
+                when = source_date
+                table_scope = ""
+                scale = 1
+            if authored := _LOCAL_DATE.search(line):
+                when = _date_value(line[authored.end() :]) or when
+            if line.startswith("|"):
+                row = cells(line)
+                if all(re.fullmatch(r"[:\s-]*", cell) for cell in row):
+                    continue
+                if not headers:
+                    headers = row
+                elif self.kind != "stores" or not store_scope or table_scope == store_scope:
+                    yield from self._row(headers, row, when, scale)
+            else:
+                headers = ()
+                if self.kind == "stores" and (scope := _store_scope(line)):
+                    table_scope = scope
+                if self.kind == "stores" and (unit := _STORE_SCALE.search(line)):
+                    scale = 1_000 if unit[1].lower() == "thousands" else 1_000_000
+                for clause in re.split(r"[;!?]|\.(?=\s|$)", line):
+                    yield from self._prose(clause, when)
+
+    def _price_cards(self, text: str, when: str) -> Iterator[FigureValue]:
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        for i, name in enumerate(lines[:-2]):
+            if not re.fullmatch(r"[\w][\w +&/-]{1,44}", name) or not _named(name, self.question):
+                continue
+            for j in range(i + 1, min(i + 4, len(lines) - 1)):
+                if not _CURRENCY.match(lines[j]):
+                    continue
+                unit = lines[j + 1]
+                if _SEAT.search(unit):
+                    costs = list(_CURRENCY.finditer(lines[j]))
+                    # A concatenated regular and discounted price needs the explicit
+                    # promotion text before the first amount can be compared.
+                    if len(costs) == 2 and re.search(r"\b\d+% off\b", lines[j - 1], re.I):
+                        costs = costs[:1]
+                    if len(costs) == 1:
+                        yield from self._prices(name, unit, costs[0][0], when)
+                break
+
+    def _row(
+        self, headers: tuple[str, ...], row: tuple[str, ...], when: str, scale: int
+    ) -> Iterator[FigureValue]:
+        if len(headers) != len(row) or not row:
+            return
+        label = row[0]
+        columns = tuple(zip(headers, row, strict=True))
+        if self.kind == "rate":
+            yield from _rate_row(label, columns[1:], when)
+        elif self.kind == "bag":
+            for heading, cell in columns[1:]:
+                if season := _SEASON.search(heading):
+                    yield from _bag_cell(cell, season[0], when)
+        elif self.kind == "price" and _named(label, self.question):
+            for heading, cell in columns[1:]:
+                if _PRICE.search(heading):
+                    yield from self._prices(label, heading, cell, when)
+        elif self.kind == "holdings":
+            yield from _holding_row(columns, when)
+        elif self.kind == "stores":
+            name = TableQuestion.parse(label).phrase
+            if name.strip() and name in TableQuestion.parse(self.question).phrase:
+                yield from _store_row(name.strip(), columns[1:], when, scale)
+
+    def _prices(self, name: str, label: str, cell: str, when: str) -> Iterator[FigureValue]:
+        periods = [m[0].lower() for m in _BILLING.finditer(label)]
+        costs = list(_CURRENCY.finditer(cell))
+        if len(periods) == len(costs) and _SEAT.search(label):
+            for period, cost in zip(periods, costs, strict=True):
+                cadence = _billing(period)
+                if not self.billing or self.billing == cadence:
+                    yield FigureValue(f"{name} ({cadence})", _money(cost), when)
+
+    def _prose(self, clause: str, when: str) -> Iterator[FigureValue]:
+        if self.kind == "bag":
+            for match in _BAG.finditer(clause):
+                tail = clause[match.end() :]
+                label = _BAG_COST.match(tail)
+                assert label is not None
+                value = _CURRENCY.match(tail, label.end())
+                if not value:
+                    continue
+                # In prose require each seasonal qualifier beside the corresponding amount.
+                for cost in _CURRENCY.finditer(tail, value.start()):
+                    if season := _BAG_SEASON.match(tail, cost.end()):
+                        yield FigureValue(season[1].lower().replace(" ", "-"), _money(cost), when)
+        elif self.kind in {"dividend", "rate"}:
+            yield from self._labelled(clause, when)
+
+    def _labelled(self, clause: str, when: str) -> Iterator[FigureValue]:
+        anchor = _DIVIDEND if self.kind == "dividend" else _RATE
+        pattern = _CURRENCY if self.kind == "dividend" else _PERCENT
+        for match in anchor.finditer(clause):
+            if self.kind == "dividend" and _NON_QUARTERLY.search(clause[: match.start()]):
+                continue
+            tail = clause[match.end() :]
+            # A change in basis points or the previous rate is distinct from the new rate.
+            label = re.match(r"(?:[^,;\n]{0,75}?\bto\s+|" + _AFTER_LABEL + ")", tail, re.I)
+            if label and (value := pattern.match(tail, label.end())):
+                if self.kind == "dividend" and not re.search(
+                    r"\bper (?:common |ordinary )?share\b",
+                    tail[value.end() : value.end() + 35],
+                    re.I,
+                ):
+                    continue
+                number = (
+                    _money(value) if self.kind == "dividend" else _number(value["number"]) + "%"
+                )
+                yield FigureValue(self.kind, number, when)
+
+
+def _date_value(text: str) -> str:
+    if value := _DATE.match(text):
+        return _iso(value[0])
+    if value := _NUMERIC_DATE.match(text):
+        try:
+            return datetime.strptime(value[0], "%m/%d/%Y").date().isoformat()
+        except ValueError:
+            return ""
+    return ""
+
+
+def figure_date_caption(text: str) -> bool:
+    return bool((label := _LOCAL_DATE.match(text)) and _date_value(text[label.end() :]))
+
+
+def _outside_cohort(text: str, count: int) -> bool:
+    rows = [cells(line) for line in text.splitlines() if line.startswith("|")]
+    if len(rows) < 3 or not rows[0] or words(rows[0][0]) not in {"rank", "no"}:
+        return False
+    ranks = [row[0] for row in rows[2:] if row and row[0].isascii() and row[0].isdecimal()]
+    return bool(ranks and all(len(rank) > 3 or int(rank) > count for rank in ranks))
+
+
+def _store_scope(text: str) -> str:
+    scopes = {match[0].casefold().replace(" ", "-") for match in _STORE_SCOPE.finditer(text)}
+    return next(iter(scopes)) if len(scopes) == 1 else ""
+
+
+def _store_row(
+    name: str, columns: tuple[tuple[str, str], ...], when: str, scale: int
+) -> Iterator[FigureValue]:
+    for heading, cell in columns:
+        if _STORE_COUNT.search(heading) and re.fullmatch(r"\d{1,15}(?:,\d{3}){0,4}", cell.strip()):
+            published = _DATE.search(heading.replace("<br>", " "))
+            day = _iso(published[0]) if published else when
+            yield FigureValue(name, f"{int(cell.replace(',', '')) * scale:,}", day)
+
+
+def _rate_row(label: str, columns: tuple[tuple[str, str], ...], when: str) -> Iterator[FigureValue]:
+    when = _date_value(label.strip()) or when
+    for heading, cell in columns:
+        if re.search(r"\b(?:target|(?:interest )?rate)\b.*%", heading, re.I) and (
+            value := re.fullmatch(_NUMBER, cell.strip())
+        ):
+            yield FigureValue("rate", _number(value[0]) + "%", when)
+
+
+def _holding_row(columns: tuple[tuple[str, str], ...], when: str) -> Iterator[FigureValue]:
+    ticker = next((c for h, c in columns if words(h) in {"ticker", "symbol"}), "")
+    ticker = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", ticker)
+    if not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,7}", ticker):
+        return
+    for heading, cell in columns:
+        if re.search(r"\bweight\b|% of fund", heading, re.I) and (
+            value := _PERCENT.fullmatch(cell.strip())
+        ):
+            yield FigureValue(ticker, _number(value["number"]) + "%", when)
+
+
+def _bag_cell(cell: str, season: str, when: str) -> Iterator[FigureValue]:
+    for match in _BAG.finditer(cell):
+        after = _BAG_COST.match(cell[match.end() :])
+        assert after is not None
+        if value := _CURRENCY.match(cell, match.end() + after.end()):
+            yield FigureValue(season.lower().replace(" ", "-"), _money(value), when)
+
+
+def _named(label: str, question: str) -> bool:
+    return bool(label and f" {words(label)} " in f" {words(question)} ")
+
+
+def _billing(value: str) -> str:
+    return "monthly" if value.startswith("month") else "annual"
+
+
+def figure_target(question: str) -> Figure | None:
+    period = _iso(m[0]) if (m := _DATE.search(question)) else ""
+    if _DIVIDEND.search(question) and re.search(
+        r"\b(?:per share|quarterly|dividend amount)\b", question, re.I
+    ):
+        return Figure("dividend", question, period)
+    if (rate := _RATE.search(question)) or _BAG.search(question):
+        return Figure("rate" if rate else "bag", question, period)
+    if _PRICE.search(question) and (
+        _SEAT.search(question) or re.search(r"\bbill(?:ed|ing)\b", question, re.I)
+    ):
+        # "Per month" is the quoted unit and does not itself specify the billing cadence.
+        billing = _BILLING.search(question)
+        return Figure("price", question, period, _billing(billing[0].lower()) if billing else "")
+    if re.search(r"\bholdings?\b", question, re.I) and re.search(
+        r"\b(?:weight|percentage|top)\b", question, re.I
+    ):
+        return Figure("holdings", question, period)
+    if _STORE_COUNT.search(question):
+        years = set(re.findall(r"\b(?:19|20)\d{2}\b", question))
+        year = next(iter(years)) if len(years) == 1 else ""
+        return Figure("stores", question, period or year)
+    return None
 
 
 def _model_scope(text: str, model: str) -> str:
@@ -194,30 +587,18 @@ def citations(
     ]
 
 
-def _publisher(host: str) -> str:
-    parts = host.split(".")
-    count = (
-        3
-        if len(parts) >= 3
-        and parts[-2] in {"co", "com", "ac", "gov", "org"}
-        and len(parts[-1]) == 2
-        else 2
-    )
-    return ".".join(parts[-count:])
-
-
 def independent(claims: Iterable[Citation]) -> dict[str, list[Citation]]:
     """Collapse a publisher and verbatim wire passages around the same value."""
     groups: dict[str, list[Citation]] = defaultdict(list)
     hosts: dict[str, set[str]] = defaultdict(set)
     phrases: dict[str, set[tuple[str, ...]]] = defaultdict(set)
     for claim in claims:
-        publisher = _publisher(claim.host)
+        domain = publisher(claim.host)
         tokens = re.findall(r"\w+", claim.context.casefold())
         quotes = {tuple(tokens[i : i + 10]) for i in range(len(tokens) - 9)}
-        if publisher not in hosts[claim.value] and not phrases[claim.value].intersection(quotes):
+        if domain not in hosts[claim.value] and not phrases[claim.value].intersection(quotes):
             groups[claim.value].append(claim)
-        hosts[claim.value].add(publisher)
+        hosts[claim.value].add(domain)
         phrases[claim.value].update(quotes)
     return groups
 
@@ -263,7 +644,7 @@ def difference(claims: Iterable[Citation], question: str) -> str:
     grouped = independent(cited)
     if (
         len(grouped) < 2
-        or len({_publisher(c.host) for group in grouped.values() for c in group}) < 2
+        or len({publisher(c.host) for group in grouped.values() for c in group}) < 2
     ):
         return _inconsistent_weight(cited, question)
     parts = []
@@ -272,7 +653,7 @@ def difference(claims: Iterable[Citation], question: str) -> str:
         refs = ", ".join(c.reference(label_page=label_page) for c in group)
         official = next((c.host for c in group if re.search(r"\.gov(?:\.[a-z]{2})?$", c.host)), "")
         named = next(
-            (c.host for c in group if _publisher(c.host) in question.casefold().split()), ""
+            (c.host for c in group if publisher(c.host) in question.casefold().split()), ""
         )
         origin = (
             f", government source {official}"

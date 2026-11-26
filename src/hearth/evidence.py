@@ -9,7 +9,14 @@ from functools import cached_property
 from hearth.document_output import _delimiters, _line
 from hearth.engine.table_excerpt import excerpt as table_excerpt
 from hearth.evidence_query import follow_up
-from hearth.evidence_ranking import Offer, lookup_pages, lookup_snippets, offers
+from hearth.evidence_ranking import (
+    FigureConflicts,
+    Offer,
+    figure_conflicts,
+    lookup_pages,
+    lookup_snippets,
+    offers,
+)
 from hearth.evidence_sources import (
     Source,
     health,
@@ -18,12 +25,21 @@ from hearth.evidence_sources import (
     sources,
     sparse_listings,
 )
-from hearth.evidence_values import Citation, Target, citations, difference, target
+from hearth.evidence_values import (
+    Citation,
+    Target,
+    amount_request,
+    citations,
+    difference,
+    has_amount,
+    target,
+)
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, assemble, blocks
 from hearth.passage_history import History, previously_shown, remember
 from hearth.passage_ranking import Terms, choose
 from hearth.passages import focus_or_rank, select
+from hearth.result_copies import page_key
 
 
 def _quote_text(text: str) -> str:
@@ -76,6 +92,8 @@ class View:
     snippet: str = ""
     also: frozenset[int] = frozenset()
     score: float = 0.0
+    answer: bool = False
+    primary: bool = False
 
     @cached_property
     def page(self) -> tuple[str, int]:
@@ -90,12 +108,23 @@ class View:
         return _quotes(self.snippet)
 
 
+def _order(views: dict[int, View]) -> list[int]:
+    return sorted(
+        views, key=lambda i: (not views[i].primary, not views[i].answer, -views[i].score, i)
+    )
+
+
 def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
     """Prefer a read passage over the same snippet, regardless of which fit first."""
     sections: list[str] = []
     references: list[str] = []
-    ordered = sorted(views, key=lambda i: (-views[i].score, i))
+    ordered = _order(views)
     owners = _snippet_owners(views, ordered)
+    unread = (
+        next((item.missing_primary for item in items if item.missing_primary), "")
+        if not any(view.primary for view in views.values())
+        else ""
+    )
     for i in ordered:
         view = views[i]
         fields = [view.page[0]] if view.pieces else []
@@ -109,6 +138,9 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
         if view.also:
             refs = ", ".join(f"[{j + 1}]" for j in sorted(view.also))
             notes.append(f"Page passage also shown in {refs}.")
+        if unread and fields and view.answer and not items[i].primary:
+            notes.insert(0, unread)
+            unread = ""
         # Put the evidence before sections that only attribute a duplicate.
         target = sections if fields else references
         header = items[i].header
@@ -148,12 +180,14 @@ class _Pack:
     def __init__(self, items: Sequence[Source], question: str, room: int) -> None:
         self.items = items
         self.question = question
+        self.amount = amount_request(question)
         self.room = room
         self.pinned: set[int] = set()
         self.views: dict[int, View] = {}
         self.body = ""
         self.seen: History = {}
         self.best = 0.0
+        self.primary_figures: set[tuple[str, str]] = set()
         self.lookups = [i for i, item in enumerate(items) if item.lookup]
         self.tables(fair_share=True)
 
@@ -185,10 +219,12 @@ class _Pack:
                 block = Block(text, "table", 0, 0, len(text.split()), ())
                 self._put(i, replace(view, pieces=(block,)))
 
-    def snippet(self, i: int, score: float) -> bool:
+    def snippet(self, i: int, score: float, *, answer: bool = False) -> bool:
         view = self.views.get(i, View())
         snippet = self.items[i].snippet
-        trial = replace(view, snippet=snippet, score=max(score, view.score))
+        trial = replace(
+            view, snippet=snippet, score=max(score, view.score), answer=view.answer or answer
+        )
         if self._put(i, trial):
             return True
         # A long engine quote may be the only available evidence. Keep a readable excerpt.
@@ -198,7 +234,7 @@ class _Pack:
         if room < 100 or len(snippet) <= room:
             return False
         excerpt = _line(select(snippet, self.question, room).text)
-        if not excerpt:
+        if not excerpt or (answer and self.amount and not has_amount(self.amount, excerpt)):
             return False
         start = "" if snippet.startswith(excerpt) else "… "
         end = "" if snippet.endswith(excerpt) else " …"
@@ -206,14 +242,22 @@ class _Pack:
 
     def take(self, c: Offer) -> Terms:
         # A large unshown table or URL must never set the relevance floor for other sources.
-        if c.score < self.best / 8:
+        if not c.answer and not c.primary and c.score < self.best / 8:
             return frozenset()
         i = c.source
         view = self.views.get(i, View())
+        if (
+            self.primary_figures
+            and not c.primary
+            and (c.snippet or c.figures)
+            and all((v.field, v.value) in self.primary_figures for v in c.figures)
+        ):
+            # Once the primary figure is in the reply, spend room on new figures and context.
+            return frozenset()
         if c.snippet:
             if view.pieces:
                 return frozenset()
-            return frozenset(c.terms) if self.snippet(i, c.score) else frozenset()
+            return frozenset(c.terms) if self.snippet(i, c.score, answer=c.answer) else frozenset()
         options = (c.unit.indices, *c.unit.alternatives)
         if extended := _with_antecedent(self.items[i].page, c.unit.indices):
             # Without room for both, the unit is tried alone as before.
@@ -222,6 +266,13 @@ class _Pack:
             blocks = tuple(self.items[i].page[j] for j in indices)
             parts, copies = previously_shown(blocks, self.seen)
             fresh = tuple(b for j, b in enumerate(parts) if j not in copies)
+            if (
+                fresh
+                and c.answer
+                and self.amount
+                and not has_amount(self.amount, assemble(fresh)[0])
+            ):
+                continue
             also = view.also.union(int(owner) for owner in copies.values()) - {i}
             if not fresh and also == view.also:
                 continue
@@ -231,9 +282,13 @@ class _Pack:
                 view.snippet if not pieces or i in self.pinned else "",
                 also,
                 c.score if fresh and view.snippet else max(view.score, c.score),
+                view.answer or (bool(fresh) and c.answer),
+                view.primary or (bool(fresh) and c.primary),
             )
             if self._put(i, trial):
                 remember(self.seen, fresh, str(i))
+                if fresh and c.primary:
+                    self.primary_figures.update((v.field, v.value) for v in c.figures)
                 return frozenset().union(*(c.hits[j] for j in indices)) if fresh else frozenset()
         return frozenset()
 
@@ -246,6 +301,12 @@ class _Pack:
                 shown.add(offer.source)
                 if len(shown) == 2:
                     break
+
+    def reserve_primary(self, ranked: Sequence[Offer]) -> Terms:
+        for offer in ranked:
+            if offer.primary and (found := self.take(offer)):
+                return found
+        return frozenset()
 
     def complete(self, ranked: Sequence[Offer]) -> None:
         # The selector may credit a shared paragraph to another source. This source
@@ -260,7 +321,7 @@ class _Pack:
                 self._put(i, View())
 
     def cited(self, attr: Target) -> list[Citation]:
-        ordered = sorted(self.views, key=lambda i: (-self.views[i].score, i))
+        ordered = _order(self.views)
         owners = _snippet_owners(self.views, ordered)
         pages = [
             claim
@@ -328,6 +389,60 @@ def _frame(body: str, advice: str, note: str) -> str:
     return "\n".join((advice, start, body, end, note)).lstrip("\n")
 
 
+def _figure_summary(
+    conflicts: FigureConflicts,
+    items: Sequence[Source],
+    limit: int,
+) -> tuple[str, tuple[Offer, ...]]:
+    observations = []
+    for field, variants in conflicts.items():
+        entries = []
+        for offer, value in variants.values():
+            source = items[offer.source]
+            medium = " snippet" if offer.snippet else ""
+            when = value.when or "date unavailable"
+            # Name the publisher even when its full quote cannot fit beside the summary.
+            host = page_key(source.url)[0].removeprefix("www.")
+            entries.append((f"{value.value} ({when}, {host}{medium})", offer))
+        name = "" if field in {"rate", "dividend"} else f" ({field})"
+        observations.append((f"Sources differ{name} — ", entries))
+    if not observations:
+        return "", ()
+    return _fit_conflicts(observations, limit)
+
+
+def _fit_conflicts(
+    observations: Sequence[tuple[str, list[tuple[str, Offer]]]], limit: int
+) -> tuple[str, tuple[Offer, ...]]:
+    omitted = "More conflicting values omitted (reply limit)."
+    full_size = sum(
+        len(header) + sum(len(entry) + 2 for entry, _ in entries)
+        for header, entries in observations
+    )
+    clipped = full_size > limit
+    if clipped and len(omitted) > limit:
+        return "", ()
+    limit -= len(omitted) + 1 if clipped else 0
+    lines = []
+    witnesses: list[Offer] = []
+    for header, entries in observations:
+        room = limit - len(header)
+        count = 0
+        for entry, _ in entries:
+            cost = len(entry) + 2
+            if cost > room:
+                break
+            room -= cost
+            count += 1
+        if count >= 2:
+            lines.append(header + ", ".join(entry for entry, _ in entries[:count]) + ".")
+            witnesses.extend(offer for _, offer in entries[:count])
+            limit = room
+    if clipped:
+        lines.append(omitted)
+    return "\n".join(lines), tuple(witnesses)
+
+
 def _focus_page(
     items: Sequence[Source], docs: Sequence[Document], question: str, room: int, limit: int
 ) -> View | None:
@@ -338,6 +453,12 @@ def _focus_page(
     visible, _ = focus_or_rank(
         page, question, room - len(items[0].header) - 1, ranked_page=items[0].page
     )
+    if (
+        visible
+        and (kind := amount_request(question))
+        and not has_amount(kind, assemble(visible)[0])
+    ):
+        return None
     return View(visible) if visible else None
 
 
@@ -355,7 +476,7 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     docs = documents[: min(page_limit, len(response.results))]
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
-    items = sources(response, docs, limit, max_chars=max_chars)
+    items = sources(response, docs, limit, max_chars=max_chars, question=question)
     total = sum(s.words for s in items)
     read = receipt(response, docs)
     indexes = lookup_pages(items, question)
@@ -379,6 +500,8 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
         return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
 
     ranked, weights = offers(items, question, limit, indexes)
+    figures, witnesses = _figure_summary(figure_conflicts(ranked, items), items, room // 2)
+    room -= len(figures) + 2 if figures else 0
 
     second = follow_up(question)
     leads, cited = linked_sources(docs, items, question, room // 9, compound=bool(second))
@@ -397,7 +520,14 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
                     pack.pinned.add(i)
             pack.follow_up(followups)
             pack.room = room
-        choose(ranked, weights, pack.take, novelty=0.45)
+        answered = pack.reserve_primary(ranked)
+        for witness in witnesses:
+            if witness.snippet:
+                if pack.snippet(witness.source, witness.score, answer=True):
+                    pack.pinned.add(witness.source)
+            else:
+                pack.take(witness)
+        choose(ranked, weights, pack.take, novelty=0.45, answered=answered)
         pack.complete(ranked)
         # A source without a passage leaves room to show more complete rows.
         pack.tables(fair_share=False)
@@ -422,7 +552,7 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
             pack = original
     shown = sum(v.page[1] for v in pack.views.values())
     return _frame(
-        "\n\n".join(filter(None, (note, leads, pack.body))),
+        "\n\n".join(filter(None, (note, figures, leads, pack.body))),
         advice,
         footer(len(items) - len(pack.views), total - shown, len(unrequested - pack.views.keys())),
     )
