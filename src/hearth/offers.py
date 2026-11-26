@@ -32,10 +32,12 @@ CAR_TOPICS: dict[str, tuple[str, ...]] = {
     ),
 }
 HOME_KINDS = ("home_rent", "home_sale")
+PRODUCT_KINDS = ("product",)
 PUBLIC_KINDS = {
     "availability": ("flight", "calendar", "hotel", "rental", "car_rental", "train"),
     "cars": tuple(CAR_TOPICS),
     "homes": HOME_KINDS,
+    "products": PRODUCT_KINDS,
 }
 # Homes have no older tool of their own: the family exists only inside `offers`.
 _FAMILY = {
@@ -43,11 +45,12 @@ _FAMILY = {
     for family, kinds in FAMILY_KINDS.items()
     for kind in (*kinds, *PUBLIC_KINDS[family])
 } | dict.fromkeys(HOME_KINDS, "homes")
+_FAMILY |= dict.fromkeys(PRODUCT_KINDS, "products")  # Products, likewise.
 _MILLIMETRES_PER_MILE = 1_609_344
 DESCRIPTION = (
     "Find, compare or check live priced offers behind search forms for flights, hotels, "
-    "vacation homes, airport rental cars, one way London-Paris trains, US cars for sale "
-    "and homes. "
+    "vacation homes, airport rental cars, one way London-Paris trains, US cars for sale, "
+    "homes and one product's store prices. "
     "Use search and scrape for ordinary research."
 )
 
@@ -133,7 +136,7 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         **{key: val for key, val in cars.items() if key not in {"zip", "price_usd", "topic"}},
         "kind": {
             "type": "string",
-            "enum": [*PUBLIC_KINDS["availability"], *CAR_TOPICS, *HOME_KINDS],
+            "enum": [*PUBLIC_KINDS["availability"], *CAR_TOPICS, *HOME_KINDS, *PRODUCT_KINDS],
         },
         "destination": cars["zip"],
         "min_price": {"type": ["integer", "null"]},
@@ -144,7 +147,7 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     props = {key: _compact(value) for key, value in fields.items()}
     props["kind"]["description"] = (
         "Travel needs destination and start. car_sale finds cars; car_check checks one; "
-        "car_compare checks 2-5; car_model needs make and model."
+        "car_compare checks 2-5; car_model needs make and model; product needs model."
     )
     props["destination"]["description"] = (
         "City or airport; hotel: landmark, city also; car ZIP or City, ST; home: Area, City, ST."
