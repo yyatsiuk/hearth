@@ -6,11 +6,15 @@ which address was left out; a caller can always give that car's VIN instead.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from hearth.cars.analysis.evidence import claims, norm
 from hearth.cars.analysis.presentation import render_market
-from hearth.cars.analysis.subjects import Selector
+from hearth.cars.analysis.subjects import Selector, origin
 from hearth.cars.contracts import CarQuery, Coverage, Report, Row, _PublicURL, _Text
+from hearth.cars.geo import nearest_zip
+from hearth.cars.render_text import _source
 from hearth.models import Frozen
 
 UNREADABLE = "hearth cannot read this address"
@@ -35,6 +39,39 @@ class LeftOut(Frozen):
 class CompareReport(Report):
     left_out: tuple[LeftOut, ...] = ()
     requested: int = 0
+    # Where the comparables were searched when the caller gave no place, and from which
+    # publisher's listing; or that no listing stated one.
+    place: str | None = None
+    place_from: str | None = None
+    place_needed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ComparePlace:
+    scope: CarQuery
+    place: str | None = None
+    source: str | None = None
+
+
+def _stated(q: CarQuery, row: Row) -> tuple[str, str] | None:
+    if zip_code := origin(q, row):
+        return zip_code, f"ZIP {zip_code}"
+    cities = [c.value for c in claims(row, "location") if isinstance(c.value, str)]
+    if len({norm(city) for city in cities}) != 1 or not (zip_code := nearest_zip(cities[0])):
+        return None
+    return zip_code, f"{cities[0]} (ZIP {zip_code})"
+
+
+def compare_place(q: CarQuery, rows: tuple[Row | None, ...]) -> ComparePlace:
+    """Without a caller place, the first readable listing that states one sets it, as a
+    check turns its listing's city into a ZIP; comparables are then searched around it."""
+    if q.zip:
+        return ComparePlace(q)
+    for row in rows:
+        if row is not None and row.refs and (found := _stated(q, row)):
+            zip_code, place = found
+            return ComparePlace(q.model_copy(update={"zip": zip_code}), place, row.refs[0].source)
+    return ComparePlace(q)
 
 
 def _page(url: str) -> tuple[str, str]:
@@ -76,9 +113,18 @@ def gap_lines(report: CompareReport) -> tuple[str, ...]:
         if cars < 2 and report.requested
         else ()
     )
+    where: tuple[str, ...] = ()
+    if report.place and report.place_from:
+        listing = _source(report.place_from)
+        where = (
+            f"Comparables searched around {report.place}, the place on the {listing} listing.",
+        )
+    elif report.place_needed:
+        where = ("No listing states a place; give a destination for a price position.",)
     return (
         *plain,
         *(f"Left out <{gap.url}> · {gap.reason}. {_ADVICE}" for gap in report.left_out),
+        *where,
     )
 
 

@@ -3,8 +3,8 @@
 from datetime import UTC, datetime
 
 from hearth.cars.analysis.subjects import Selector
-from hearth.cars.compare_gaps import CompareReport, gap_lines, left_out
-from hearth.cars.contracts import Claim, Coverage, ReadTarget, Ref, Row
+from hearth.cars.compare_gaps import CompareReport, compare_place, gap_lines, left_out
+from hearth.cars.contracts import CarQuery, Claim, Coverage, ReadTarget, Ref, Row
 
 AUTO = "https://www.autotrader.com/cars-for-sale/vehicle/795438361"
 GURUS = "https://www.cargurus.com/Cars/listing/463085915"
@@ -24,13 +24,14 @@ def _coverage(source: str, url: str, status: str) -> Coverage:
     )
 
 
-def _car(url: str) -> Row:
-    ref = Ref(source="autotrader", url=url, read_at=NOW, locator="vehicle listing")
+def _car(url: str, source: str = "autotrader", **fields: str) -> Row:
+    ref = Ref(source=source, url=url, read_at=NOW, locator="vehicle listing")
+    values = {"year": 2021, **fields}
     return Row(
         key=url,
         kind="listing",
         refs=(ref,),
-        claims=(Claim(field="year", value=2021, unit=None, refs=(ref,)),),
+        claims=tuple(Claim(field=k, value=v, unit=None, refs=(ref,)) for k, v in values.items()),
     )
 
 
@@ -103,3 +104,37 @@ def test_fewer_than_two_cars_is_said_plainly() -> None:
     assert lines[0] == "A comparison needs at least two readable cars; these addresses gave 1."
     assert lines[1].startswith(f"Left out <{SHOP}>")
     assert gap_lines(_report((_car(AUTO), _car(CARVANA)), (), 2)) == ()
+
+
+def test_without_a_place_the_first_listing_that_states_one_sets_it() -> None:
+    q = CarQuery(kind="compare", urls=(AUTO, GURUS, CARVANA))
+    rows = (
+        _car(AUTO),
+        None,
+        _car(GURUS, "cargurus", location="Tacoma, WA"),
+        _car(CARVANA, "carvana", location="Renton, WA"),
+    )
+    found = compare_place(q, rows)
+    assert found.scope.zip == "98402" and found.scope.urls == q.urls
+    assert (found.place, found.source) == ("Tacoma, WA (ZIP 98402)", "cargurus")
+    zipped = compare_place(q, (_car(AUTO, location_zip="98101"), rows[2]))
+    assert (zipped.scope.zip, zipped.place) == ("98101", "ZIP 98101")
+    # The caller's place always wins; no listing place leaves the query without one.
+    given = q.model_copy(update={"zip": "94103"})
+    assert compare_place(given, rows).scope is given and compare_place(given, rows).place is None
+    unknown = compare_place(q, (_car(AUTO, location="Nowhere, ZZ"), _car(CARVANA)))
+    assert unknown.scope is q and unknown.place is None
+
+
+def test_the_place_line_says_where_or_that_one_is_needed() -> None:
+    cars = (_car(AUTO), _car(CARVANA))
+    searched = _report(cars, (), 2).model_copy(
+        update={"place": "Tacoma, WA (ZIP 98402)", "place_from": "cargurus"}
+    )
+    assert gap_lines(searched) == (
+        "Comparables searched around Tacoma, WA (ZIP 98402), the place on the CarGurus listing.",
+    )
+    needed = _report(cars, (), 2).model_copy(update={"place_needed": True})
+    assert gap_lines(needed) == (
+        "No listing states a place; give a destination for a price position.",
+    )
