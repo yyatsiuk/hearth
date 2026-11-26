@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref
-from hearth.cars.marketplaces.cards import Card, Line, pieces, trim_label
+from hearth.cars.marketplaces.cards import Card, Line, pieces
+from hearth.cars.marketplaces.trims import trim_label
 from hearth.cars.privacy import mentions_private_name, private_names
 from hearth.cars.vin import normalize_vin
 
@@ -56,6 +57,8 @@ _LABELS = {
     ),
     "title_label": r"(?:clean|salvage|rebuilt|branded|clear|lemon|flood) title",
     "accident_label": r"(?:no|[0-9]{1,2}) accidents?(?: reported)?|accident free",
+    # Printed by Autotrader's history list (2026-11-26); the wording, not a repair status.
+    "recall_label": r"safety recalls?(?: reported)?",
     "fuel": r"(?:fuel(?: type)?\s*:\s*)?(?:gasoline|diesel|hybrid|electric|plug-in hybrid)",
     "drivetrain": r"(?:drive(?:train)?\s*:\s*)?(?:AWD|FWD|RWD|4WD|4x4|4x2)",
 }
@@ -108,7 +111,12 @@ def _distances(card: Card, source: str) -> set[tuple[Decimal, str | None]]:
         # Some cards put the dealer's distance in parentheses after the city and state.
         location = _LOCATION.fullmatch(piece)
         value = piece[location.end(1) :].strip() if location else piece
-        if match := _DISTANCE.fullmatch(value):
+        # After a place, AutoTempest can print the dealer's name after the distance
+        # ("Terrell, TX (28 mi. from 75201) Platinum Chevrolet"); the name is not kept.
+        match = (_DISTANCE.match if location else _DISTANCE.fullmatch)(value)
+        if match and location:
+            value = match[0]
+        if match:
             # A standalone “55,000 mi” is the odometer, not geographical evidence.
             if not (match[2] or re.search(r"\baway\b", value, re.I)):
                 continue

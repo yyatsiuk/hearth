@@ -71,7 +71,7 @@ async def test_catalog_distinguishes_rental_from_sale(monkeypatch: pytest.Monkey
         ({"kind": "car_check", "vin": _VIN, "topic": "reports"}, [("history", "reports")]),
         (
             {"kind": "car_model", "make": "Toyota", "model": "Camry", "topic": "value"},
-            [("value", "guide"), ("value", "median")],
+            [("value", "guide"), ("listings", None)],
         ),
         (
             {
@@ -208,7 +208,7 @@ async def test_check_keeps_finished_parts_in_order_when_history_stalls(
     expected = (
         "Identity",
         "Price position",
-        "6 comparables",
+        "6 Camry comparables",
         "Mileage conflict",
         "History did not finish before the call deadline.",
         "Free sources",

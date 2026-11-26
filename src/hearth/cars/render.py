@@ -3,16 +3,19 @@
 from collections import Counter
 from hashlib import blake2s
 
+from hearth.cars.analysis.ask_summary import ask_summary
 from hearth.cars.analysis.presentation import render_market
 from hearth.cars.contracts import CarQuery, Report
 from hearth.cars.history.display import HistoryReport, render_history
 from hearth.cars.marketplaces.summary import refused_names, retail_receipts, source_lines
+from hearth.cars.model_variants import base_note
 from hearth.cars.render_evidence import _Citations, _comparison, _coverage_line, _row_lines
 from hearth.cars.render_offers import (
     card_fields,
     card_prices,
     offer_lines,
     retail_lines,
+    sold_window,
     value_legend,
 )
 from hearth.cars.render_text import _text
@@ -84,7 +87,9 @@ def _reply(
     elif q.kind == "compare" and len(rows) > 1 and all(r.kind in {"listing", "lot"} for r in rows):
         content = _comparison(rows, cites)
     elif _compact_retail(report, q):
-        content = retail_lines(rows, q)
+        # One line on every in-bounds car found, before the shown subset of them.
+        summary = ask_summary(report.rows)
+        content = [*([_text(summary)] if summary else []), *retail_lines(rows, q)]
     else:
         content = ["\n".join(_row_lines(row, cites)) for row in rows]
     if q.kind == "listings" and (legend := value_legend(report.rows, q)):
@@ -102,6 +107,9 @@ def _reply(
     content.extend(coverage)
     content.extend(cites.lines())
     lines = [_header(report, q, shown)]
+    window = sold_window(report.rows) if q.effective_state == "sold" else None
+    if q.kind == "listings" and window:
+        lines[0] += f" · {window}"
     if report.rows and q.kind == "listings" and not _compact_retail(report, q):
         lines.append(f"{sum(c.status == 'refused' for c in report.coverage)} sources refused.")
     if not report.rows and not _compact_retail(report, q):
@@ -209,7 +217,7 @@ def _bounded(report: Report, q: CarQuery, *, max_chars: int) -> str:
         )
     )
     if _compact_retail(report, q):
-        coverage = source_lines(report)
+        coverage = source_lines(report, base_note(q.model) if q.model else None)
     elif not coverage:
         coverage = ["Source total unknown"]
     for shown in range(wanted, -1, -1):

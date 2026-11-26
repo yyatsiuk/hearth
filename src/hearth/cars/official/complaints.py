@@ -1,7 +1,7 @@
 """Validate the entire model-scoped response before computing a single count."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictInt, StrictStr
@@ -42,6 +42,31 @@ def _date(text: str) -> date:
 type Example = tuple[date, str, date | None]
 
 
+def _matches(record: _Complaint, scope: dict[str, str]) -> bool:
+    return record.products is None or any(
+        p.type.casefold() == "vehicle"
+        and str(p.productYear) == scope["modelYear"]
+        and p.productMake.casefold() == scope["make"].casefold()
+        and p.productModel.casefold() == scope["model"].casefold()
+        for p in record.products
+    )
+
+
+def _other_models(reply: _Response, scope: dict[str, str]) -> tuple[_Response, Counter[str]]:
+    """Leave out reports whose products all name another model, counted by that model."""
+    # NHTSA's "focus" endpoint also returns FOCUS ELECTRIC reports: 33 of 3,805 for 2012
+    # (2026-11-26), and one such report used to fail the whole year.
+    others: Counter[str] = Counter()
+    kept = []
+    for record in reply.results:
+        if _matches(record, scope):
+            kept.append(record)
+        else:
+            models = sorted({p.productModel.strip().upper() for p in record.products or ()})
+            others[" / ".join(models)[:60] or "unnamed"] += 1
+    return reply.model_copy(update={"results": tuple(kept), "count": len(kept)}), others
+
+
 def _groups(reply: _Response, scope: dict[str, str]) -> dict[str, dict[str, Example]]:
     groups: dict[str, dict[str, Example]] = defaultdict(dict)
     dates: dict[str, Example] = {}
@@ -51,13 +76,7 @@ def _groups(reply: _Response, scope: dict[str, str]) -> dict[str, dict[str, Exam
             r"[A-Za-z][A-Za-z0-9 ,:/&()'\-]{0,499}", component
         ):
             raise ValueError("Missing ODI or component")
-        if record.products is not None and not any(
-            p.type.casefold() == "vehicle"
-            and str(p.productYear) == scope["modelYear"]
-            and p.productMake.casefold() == scope["make"].casefold()
-            and p.productModel.casefold() == scope["model"].casefold()
-            for p in record.products
-        ):
+        if not _matches(record, scope):
             raise ValueError("Unmatched complaint")
         example = (
             _date(record.dateComplaintFiled),
@@ -75,6 +94,8 @@ def complaints(t: ReadTarget, doc: Document) -> Batch:
     reply = _Response.model_validate_json(doc.markdown)
     if len(reply.results) != reply.count:
         raise ValueError("Incomplete array")
+    listed = reply.count  # the source's own total, other models included
+    reply, elsewhere = _other_models(reply, parameters(t.url))
     groups = _groups(reply, parameters(t.url))
     unique = len({odi for group in groups.values() for odi in group})
     population = ref(t, doc, "results[] · distinct odiNumber; entire components field")
@@ -83,7 +104,7 @@ def complaints(t: ReadTarget, doc: Document) -> Batch:
         claim(population, "unique_reports", unique, "count"),
     )
     if not groups:
-        return batch(t, doc, [row(population, t.url, totals)], total=reply.count)
+        return batch(t, doc, [row(population, t.url, totals)], total=listed)
     examples: list[Row] = []
     others: list[Row] = []
     for component, group in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
@@ -109,12 +130,21 @@ def complaints(t: ReadTarget, doc: Document) -> Batch:
         t,
         doc,
         _distinct_rows((*examples, *others)),
-        total=reply.count,
+        total=listed,
         reason=(
             "Counts use distinct ODI reports per entire published component label. "
-            "Vehicle exposure is unknown."
+            "Vehicle exposure is unknown." + _left_out(elsewhere)
         ),
     )
+
+
+def _left_out(others: Counter[str]) -> str:
+    if not others:
+        return ""
+    total = sum(others.values())
+    names = ", ".join(name for name, _ in others.most_common(3))
+    verb = "report names" if total == 1 else "reports name"
+    return f" {total:,} {verb} another model ({names}) and are not counted."
 
 
 def _distinct_rows(records: tuple[Row, ...]) -> tuple[Row, ...]:

@@ -14,6 +14,7 @@ from hearth.cars.history_report import history_report
 from hearth.cars.reader import PublicReader, argument_error
 from hearth.cars.registry import require_providers
 from hearth.cars.render import render
+from hearth.cars.render_summary import summary_reply
 from hearth.cars.service import (
     _CALL_DEADLINE_S,
     CarArgumentError,
@@ -21,7 +22,7 @@ from hearth.cars.service import (
     research,
 )
 from hearth.cars.vin import join_vin
-from hearth.daemon.offer_car_plan import Part, plan
+from hearth.daemon.offer_car_plan import Part, capped_note, plan
 from hearth.daemon.offer_car_summary import render_check
 from hearth.daemon.offer_history import add_market_flags, history_web
 from hearth.daemon.offer_model import model_reply, model_topic
@@ -91,6 +92,12 @@ async def collect(
     }
 
 
+def _part_text(part: Part, report: Report) -> str:
+    if part.summary_only:
+        return summary_reply(report, part.query)
+    return render(report, part.query, max_chars=1850)
+
+
 def _combine(
     parts: tuple[Part, ...], outcomes: dict[str, _Outcome], *, overview: bool, json_output: bool
 ) -> Reply:
@@ -116,7 +123,7 @@ def _combine(
         text = render_check(reports, notices)
     else:
         text = "\n\n".join(
-            f"{p.name}\n{render(reports[p.name], p.query, max_chars=1850)}"
+            f"{p.name}\n{_part_text(p, reports[p.name])}"
             if p.name in reports
             else outcomes[p.name].error
             for p in parts
@@ -131,7 +138,9 @@ async def car_offers(body: ReplyCall) -> Reply:
         call = current.get()
         engine = call.reads.service.engine
         if len(parts) == 1 and model_topic(parts[0].query):
-            return await model_reply(parts[0].query, engine, families, json_output=body.json_output)
+            return await model_reply(
+                parts[0].query, engine, families, json_output=body.json_output, view=parts[0].view
+            )
         pool = _PublicReads()
 
         def reader(q: CarQuery) -> Read:
@@ -184,6 +193,8 @@ async def car_offers(body: ReplyCall) -> Reply:
                 if body.json_output
                 else asyncio.to_thread(render, item.report, part.query)
             )
+            if not body.json_output:
+                text = capped_note(body.arguments, text)
             if (
                 not body.json_output
                 and body.arguments.get("kind") == "car_check"

@@ -93,7 +93,8 @@ def _price(report: Report | None) -> str:
     if sample and (
         expected or (position and not str(position[0].value).startswith("Not enough comparables"))
     ):
-        pieces.append(f"{_value(sample[0])} comparables")
+        named = _claims(report, "model", subject=True)[:1]  # "5 CR-V Hybrid comparables"
+        pieces.append(" ".join((_value(sample[0]), *map(_value, named), "comparables")))
     scope = _claims(report, "sample_scope", subject=True)
     if scope and "no local radius verified" in str(scope[0].value):
         pieces.append("U.S. sample, local radius unverified")
@@ -108,6 +109,7 @@ def _flags(history: Report | None, price: Report | None) -> tuple[str, ...]:
             ("title_label", "Title wording"),
             ("accident_label", "Accident wording"),
             ("reported_open_recalls", "Listing-reported open recalls"),
+            ("recall_label", "Listing recall badge"),
         ):
             for claim in _claims(report, field, subject=report is price):
                 flags.setdefault(str(claim.value).casefold(), _line(label, claim))

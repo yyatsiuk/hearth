@@ -7,13 +7,15 @@ from typing import Annotated, Any
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StrictStr, TypeAdapter
 
-from hearth.cars.contracts import CarQuery, Kind, Topic
+from hearth.cars.contracts import LIMIT_CAP, CarQuery, Kind, Topic
 from hearth.cars.geo import nearest_zip
 from hearth.cars.marketplaces.addresses import central_zip
 from hearth.offers import CAR_TOPICS, offer_arguments
 
 _VINS = TypeAdapter(Annotated[tuple[StrictStr, ...], Field(min_length=2, max_length=5)])
 _MODEL_FACTS = {"recalls", "complaints", "investigations", "safety", "economy", "problems"}
+# Official record sets that take one model year; a range reads the problem-years series.
+_RANGE_RECORDS = {"complaints", "recalls", "investigations"}
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,9 @@ class Part:
     query: CarQuery
     vins: tuple[str, ...] = ()
     resolve_listing: bool = False
+    summary_only: bool = False
+    # A record topic asked over a year range: the problem-years table, these columns only.
+    view: str | None = None
 
 
 def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -32,6 +37,8 @@ def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
         for key, val in offer_arguments("cars", arguments).items()
         if key not in {"kind", "topic", "vins"} and val is not None
     }
+    if type(limit := chosen.get("limit")) is int and limit > LIMIT_CAP:
+        chosen["limit"] = LIMIT_CAP  # a larger request is capped, not refused (capped_note)
     if isinstance(zip_code := chosen.get("zip"), str) and "," in zip_code:
         if len(zip_code) > 80 or not (nearest := central_zip(zip_code) or nearest_zip(zip_code)):
             raise ToolError("City, ST could not be resolved. Use a five-digit ZIP.")
@@ -40,6 +47,15 @@ def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
         if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*-[a-z]{2}", slug):
             chosen["place"] = slug
     return chosen
+
+
+def capped_note(arguments: dict[str, Any], text: str) -> str:
+    """Say on the header line that a larger limit was capped."""
+    limit = arguments.get("limit")
+    if type(limit) is not int or limit <= LIMIT_CAP or not text:
+        return text
+    first, newline, rest = text.partition("\n")
+    return f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
 
 
 def _compare(chosen: dict[str, Any], vins: Any) -> Part:
@@ -146,10 +162,13 @@ def plan(arguments: dict[str, Any]) -> tuple[Part, ...]:
     if chosen.get("vin") or arguments.get("vins") is not None:
         raise ToolError("Use car_check for an individual VIN.")
     if topic == "value":
-        return tuple(
-            Part(label, CarQuery.model_validate({**chosen, "kind": "value", "topic": record}))
-            for label, record in (("Guide value", "guide"), ("Median asking price", "median"))
-        )
+        guide = CarQuery.model_validate({**chosen, "kind": "value", "topic": "guide"})
+        # The median is the car_sale sample for the same selectors, summed up in one line.
+        sample = CarQuery.model_validate({"limit": 10, **chosen, "kind": "listings"})
+        return (Part("Guide value", guide), Part("Median asking price", sample, summary_only=True))
+    if topic in _RANGE_RECORDS and (years := chosen.get("years")) and not _single(years):
+        series = CarQuery.model_validate({**chosen, "kind": "facts", "topic": "problems"})
+        return (Part("Model", series, view=topic),)
     family: Kind = "facts" if topic in _MODEL_FACTS else "value"
     internal = "ownership_cost" if topic == "cost" else topic
     return (Part("Model", CarQuery.model_validate({**chosen, "kind": family, "topic": internal})),)

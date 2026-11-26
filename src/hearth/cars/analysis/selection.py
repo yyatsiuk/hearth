@@ -5,6 +5,7 @@ from collections.abc import Callable
 from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Row
+from hearth.cars.model_variants import model_fits
 
 from .evidence import (
     claims,
@@ -101,18 +102,29 @@ def unchecked_auction_origin(q: CarQuery, row: Row) -> Row:
     return row.model_copy(update={"claims": (*row.claims, flag)})
 
 
+def _model_labels(row: Row, q: CarQuery) -> frozenset[str]:
+    values = labels(row, "model")
+    if q.kind == "facts" and q.effective_topic == "economy":
+        # FuelEconomy.gov includes drivetrain in some model option labels.
+        values = frozenset(
+            base if suffix in {"awd", "fwd", "rwd", "4wd", "2wd"} else value
+            for value in values
+            for base, _, suffix in (value.rpartition(" "),)
+        )
+    return values
+
+
 def _model_matches(row: Row, q: CarQuery, *, strict: bool) -> bool:
-    for field, expected in (("make", q.make), ("model", q.model)):
-        values = labels(row, field)
-        if field == "model" and q.kind == "facts" and q.effective_topic == "economy":
-            # FuelEconomy.gov includes drivetrain in some model option labels.
-            values = frozenset(
-                base if suffix in {"awd", "fwd", "rwd", "4wd", "2wd"} else value
-                for value in values
-                for base, _, suffix in (value.rpartition(" "),)
-            )
-        if expected is not None and (strict or values) and values != {norm(expected)}:
-            return False
+    makes, models = labels(row, "make"), _model_labels(row, q)
+    if q.make is not None and (strict or makes) and makes != {norm(q.make)}:
+        return False
+    # A base-model row ("CR-V", trim "Hybrid EX") fits an asked variant ("CR-V Hybrid").
+    if (
+        q.model is not None
+        and (strict or models)
+        and not model_fits(q.model, models, labels(row, "trim"), labels(row, "fuel"), key=norm)
+    ):
+        return False
     if q.years is not None and (strict or claims(row, "year")):
         year = numeric(row, "year")
         if year is None or not in_bounds(year, q.years):

@@ -5,6 +5,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from hearth.cars.contracts import CarQuery
+from hearth.cars.marketplaces.trims import WORDS, title_trim, trim_label
+from hearth.cars.model_variants import variant_split
 
 _LINK = re.compile(r"(?<!!)\[((?:\\.|[^\]\\])*)\]\(<?([^\s()<>]+)>?\)")
 _HEADING = re.compile(r"^(#{1,6})\s+")
@@ -13,8 +15,6 @@ _BULLET = re.compile(r"^(?:[-+*]|\d{1,4}[.)])\s+")
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _SPLIT = re.compile(r"\s*[·|•]\s*")
 _AUTO_TITLE = re.compile(r"(?:(Used|New|Certified(?: Pre-Owned)?)\s+)?(\d{4})\s+(.+)", re.I)
-_WORD = r"[a-zA-Z0-9]+(?:[.'-][a-zA-Z0-9]+)*"
-_WORDS = re.compile(rf"{_WORD}(?: {_WORD}){{0,9}}")
 _MULTIWORD_MAKES = (
     "Alfa Romeo",
     "Aston Martin",
@@ -40,17 +40,6 @@ _MULTIWORD_MODELS = (
     "Range Rover",
     "Transit Connect",
 )
-# Keep title suffixes and standalone trim badges in automotive vocabulary.
-_TRIM_VOCABULARY = """
-    automatic manual standard base premium plus sport sports limited touring platinum
-    edition hybrid plug-in awd fwd rwd 2wd 4wd 4x2 4x4 coupe convertible roadster sedan
-    hatchback wagon cab crew double regular supercrew diesel turbo electric gasoline
-    nightshade off-road offroad luxury custom select performance classic signature
-    ultimate competition package series long range rear wheel drive ev phev le se xle xse
-    l le eco ce s sv sr sl rs lt ls ltz rst z71 ss xl xlt st gt gts gtx rt r/t sx ex lx
-    si type r cpo trd pro gr sel trail trailhawk rubicon sahara overland latitude"""
-_TRIM_WORDS = frozenset(_TRIM_VOCABULARY.split())
-_TRIM_CODE = re.compile(r"(?:[amsx][1-9]|v[468]|\d{1,2}\.\d[lLtT]?)", re.I)
 _SUBSECTIONS = {
     "price history": "price history",
     "dealer description": "dealer description",
@@ -61,6 +50,8 @@ _SUBSECTIONS = {
     "vehicle details": "listing",
     "vehicle specifications": "listing",
     "vehicle history": "listing",
+    # Autotrader's detail lists its history badges ("Single Owner", "Safety Recall") here.
+    "vehicle history report": "listing",
     "pricing": "listing",
     "features and specs": "listing",
     "dealer information": "listing",
@@ -89,6 +80,13 @@ _PLATFORMS = {
     "carvana": "Carvana",
 }
 _PLATFORM = re.compile(r"(?:(.+?) Results|Results from (.+?))(?:\s*\([\d,]+\))?", re.I)
+# Listing ages seen after the odometer on the 2026-11-26 Dallas F-150 results (164 cards):
+# "3 days ago" 127, "Oct 12th" 20, "Yesterday" 11, "Today" 6.
+_LISTING_AGE = re.compile(
+    r"(\bmi\.)\s*(?=(?:\d+\s+(?:minutes?|hours?|days?|weeks?|months?)\b|today\b|yesterday\b"
+    r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b))",
+    re.I,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,49 +152,58 @@ def lines(markdown: str) -> tuple[Line, ...]:
 
 
 def pieces(line: Line) -> list[str]:
-    # AutoTempest puts the mileage and listing age in adjacent spans.
-    text = re.sub(r"(\bmi\.)\s*(?=\d+\s+days?\b)", r"\1 · ", line.text, flags=re.I)
+    # AutoTempest puts the mileage and listing age in adjacent spans ("91,694 mi.Yesterday").
+    text = _LISTING_AGE.sub(r"\1 · ", line.text)
     return _SPLIT.split(text)
 
 
-def trim_label(text: str) -> str | None:
-    text = text.removeprefix("Trim: ").strip()
-    if not _WORDS.fullmatch(text):
-        return None
-    return (
-        text
-        if all(w.lower() in _TRIM_WORDS or _TRIM_CODE.fullmatch(w) for w in text.split())
-        else None
-    )
+def _name_key(value: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", (value or "").casefold())
 
 
 def _name_prefix(remaining: str, candidates: tuple[str | None, ...]) -> str:
+    # Spellings differ only in spaces and hyphens ("F150" for "F-150", "Mercedes Benz").
+    words = remaining.split(" ")
     for entry in candidates:
-        if entry and (
-            remaining.casefold() == entry.casefold()
-            or remaining.casefold().startswith(entry.casefold() + " ")
-        ):
-            return remaining[: len(entry)]
-    return remaining.split(" ", 1)[0]
+        key = _name_key(entry)
+        for count in range(1, min(len(words), 6) + 1):
+            if key and _name_key(" ".join(words[:count])) == key:
+                return " ".join(words[:count])
+    return words[0]
 
 
-def identity(text: str, q: CarQuery) -> Identity | None:
+def _known(found: str, names: tuple[str | None, ...]) -> bool:
+    return any(name and _name_key(name) == _name_key(found) for name in names)
+
+
+def identity(
+    text: str, q: CarQuery, *, stated: tuple[str | None, str | None] = (None, None)
+) -> Identity | None:
+    """Year, make, model and trim of a title; `stated` is the page's make and model."""
     text = _SPLIT.split(text, maxsplit=1)[0]
     text = re.sub(r"^(?:Sponsored(?: Ad| Listing)?)\s*[-:]\s*", "", text, flags=re.I)
     match = _AUTO_TITLE.fullmatch(text)
-    if not match or not _WORDS.fullmatch(match[3]) or int(match[2]) < 1886:
+    if not match or not WORDS.fullmatch(match[3]) or int(match[2]) < 1886:
         return None
     condition = match[1].casefold() if match[1] else None
-    make = _name_prefix(match[3], (q.make, *_MULTIWORD_MAKES))
+    # The page's own names stand in only for names the caller did not ask for.
+    makes = (q.make or stated[0], *_MULTIWORD_MAKES)
+    make = _name_prefix(match[3], makes)
     rest = match[3][len(make) :].strip()
     if not rest:
         return None
-    model = _name_prefix(rest, (q.model, *_MULTIWORD_MODELS))
+    models = (q.model or stated[1], *_MULTIWORD_MODELS)
+    model = _name_prefix(rest, models)
+    split = variant_split(q.model) if q.model else None
+    # With the model boundary known, the rest of the title is the trim; else known words only.
+    known = _known(make, makes) and _known(model, (*models, split[0] if split else None))
+    remainder = rest[len(model) :].strip()
+    # One car's rows join by VIN only when their names agree; "F150" is the asked "F-150".
     return Identity(
         int(match[2]),
-        make,
-        model,
-        trim_label(rest[len(model) :].strip()),
+        q.make if _known(make, (q.make,)) and q.make else make,
+        q.model if _known(model, (q.model,)) and q.model else model,
+        title_trim(remainder) if known else trim_label(remainder),
         "used" if condition and condition.startswith("certified") else condition,
     )
 

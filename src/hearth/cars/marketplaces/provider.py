@@ -15,6 +15,7 @@ from hearth.cars.marketplaces.addresses import (
     same_selector,
     search_url,
 )
+from hearth.cars.marketplaces.card_vins import CardFacts, by_link
 from hearth.cars.marketplaces.cards import INACTIVE, Card, autotrader_detail, cards, lines, prefix
 from hearth.cars.marketplaces.coverage import coverage as make_coverage
 from hearth.cars.marketplaces.coverage import failure_coverage
@@ -127,8 +128,11 @@ def _subject(source: str, card: Card, found: Address, base: str) -> Address | No
     return found if _vehicle_slug_agrees(source, found, card) else None
 
 
-def _vehicle_vin(source: str, card: Card, bound: Address) -> tuple[str | None, bool]:
-    observed = vins(text_parts(card.details))
+def _vehicle_vin(
+    source: str, card: Card, bound: Address, attribute: str | None
+) -> tuple[str | None, bool]:
+    # A VIN from the card's own attributes counts like one printed on it; two VINs conflict.
+    observed = vins(text_parts(card.details)) | ({attribute} if attribute else set())
     linked = source in {"autolist", "truecar"} or (
         source == "autotempest" and card.platform in {"Autolist", "TrueCar"}
     )
@@ -147,11 +151,13 @@ def _row(
     page_origin: str | None,
     *,
     detail: bool,
+    outside: tuple[str | None, str | None] = (None, None),
 ) -> Row | None:
+    # `outside` is the VIN and trim the page holds for this card beyond its text.
     text = text_parts(card.details)
     if any(INACTIVE.fullmatch(value) for value in (*text, *text_parts((card.title,)))):
         return None
-    vin, consistent = _vehicle_vin(ref.source, card, bound)
+    vin, consistent = _vehicle_vin(ref.source, card, bound, outside[0])
     if not consistent:
         return None
     ymm = card.identity
@@ -159,7 +165,7 @@ def _row(
         "year": ymm.year,
         "make": ymm.make,
         "model": ymm.model,
-        "trim": trim_from_card(card, text),
+        "trim": trim_from_card(card, text) or outside[1],
         "vin": vin,
         "condition": condition_from_card(card, text, ref.source),
         "seller_type": seller_type(text),
@@ -280,8 +286,14 @@ class _Observation:
 
 
 def _observations(
-    q: CarQuery, ref: Ref, seen: Iterator[Card], landed: Address, origin: str | None
+    q: CarQuery,
+    ref: Ref,
+    seen: Iterator[Card],
+    landed: Address,
+    origin: str | None,
+    facts: CardFacts,
 ) -> Iterator[_Observation]:
+    vins, trims = dict(facts.vins), dict(facts.trims)
     detail = landed.listing_id is not None
     for observation in seen:
         card = _partner(observation, landed.url) if ref.source == "autotempest" else observation
@@ -295,7 +307,15 @@ def _observations(
             card_ref = ref.model_copy(update={"locator": locator})
             yield _Observation(
                 key,
-                _row(q, card_ref, card, bound, origin, detail=detail),
+                _row(
+                    q,
+                    card_ref,
+                    card,
+                    bound,
+                    origin,
+                    detail=detail,
+                    outside=(vins.get(bound.url), trims.get(bound.url)),
+                ),
                 card.beyond_radius,
                 any(INACTIVE.fullmatch(value) for value in text_parts((card.title, *card.details))),
             )
@@ -348,7 +368,7 @@ def _inventory_rows(q: CarQuery, target: ReadTarget, doc: Document, landed: Addr
         autotrader_detail(data, q) if target.source == "autotrader" and landed.listing_id else None
     )
     subjects = iter((detail,)) if detail is not None else cards(data, q)
-    observations = tuple(_observations(q, ref, subjects, landed, origin))
+    observations = tuple(_observations(q, ref, subjects, landed, origin, by_link(doc)))
     found, conflicts = _deduplicate(observations)
     unavailable = tuple(dict.fromkeys(o.key for o in observations if o.unavailable and o.key))
     found = tuple(r for r in found if r.key not in unavailable)

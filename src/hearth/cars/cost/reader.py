@@ -12,6 +12,21 @@ from hearth.models import Document
 from hearth.ports import ScrapeEngine
 
 log = logging.getLogger(__name__)
+# Reads stop here, and the reply is built from what finished by REPLY_S: both stay inside
+# the client's 130 s deadline (daemon/batch_protocol.BATCH_REPLY_TIMEOUT_S).
+READS_S = 100
+REPLY_S = 115
+
+
+def finished[T](task: asyncio.Task[T], fallback: T, notes: list[str], name: str) -> T:
+    """A finished part's result; an unfinished one is stopped and named in the notes."""
+    if task.done():
+        return task.result()
+    task.cancel()
+    # Let a stopped read unwind in the background; the reply does not wait for its teardown.
+    task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+    notes.append(f"{name} did not finish before the call deadline.")
+    return fallback
 
 
 def bind_cost_reader(
@@ -24,14 +39,14 @@ def bind_cost_reader(
 class ReadSet:
     """Share successful and failed reads within one call, pacing each publisher."""
 
-    def __init__(self, read: Read) -> None:
+    def __init__(self, read: Read, *, deadline: float | None = None) -> None:
         self._read = read
         self._docs: dict[tuple[str, str, CarQuery | None], Document] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._started: dict[str, float] = {}
         self._stopped: set[str] = set()
         self._overall = asyncio.Semaphore(2)
-        self._deadline = asyncio.get_running_loop().time() + 110
+        self._deadline = asyncio.get_running_loop().time() + 110 if deadline is None else deadline
 
     async def __call__(self, target: ReadTarget) -> Document:
         host = host_key(target.url)

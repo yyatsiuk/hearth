@@ -324,7 +324,8 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     topic: str | None = None,
     sort: ListingSort | None = None,
     limit: Annotated[
-        int | None, typer.Option(help="Defaults to 10 for listings and 5 otherwise.")
+        int | None,
+        typer.Option(help="Defaults to 10 for listings, 5 otherwise. At most 20; more is capped."),
     ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     min_price: Annotated[int | None, typer.Option(help="Minimum cash price in USD.")] = None,

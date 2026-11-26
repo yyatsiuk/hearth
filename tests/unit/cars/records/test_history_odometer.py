@@ -2,9 +2,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, Ref, Row
+from hearth.cars import history_report as module
+from hearth.cars.contracts import CarQuery, ReadTarget, Ref, Row
 from hearth.cars.history.summary import vehicle_lines
 from hearth.cars.history_report import history_report, render_history
+from hearth.cars.inventory_hints import InventoryHint
 from hearth.cars.marketplaces import PROVIDERS
 from hearth.cars.official.common import claim
 from hearth.cars.salvage._lots import BIDCARS
@@ -147,3 +149,42 @@ async def test_same_day_lot_time_must_have_passed(time, ended):
     text = await reply({LOT: md})
     assert ("Auction past:" in text) == ended
     assert ("30,000 mi" in text) == ended
+
+
+async def test_a_remembered_card_never_replaces_reading_the_listing_itself(monkeypatch):
+    hint = InventoryHint(
+        ReadTarget(source="autotrader", url=INDEX, role="inventory"), "Honda", "Accord", 2003, None
+    )
+    monkeypatch.setattr(module, "inventory_hint", lambda url: hint if url == DETAIL else None)
+    pages = {
+        DETAIL: f"# Used 2003 Honda Accord EX\n$4,995\n35,112 mi\n## Vehicle History Report\n"
+        f"- Single Owner\n- Safety Recall\n## More from the seller\nStock#: A1|VIN: {VIN}\n",
+        INDEX: f"## [Used 2003 Honda Accord]({DETAIL})\nVIN: {VIN}\n$4,995\n35,112 miles\n",
+    }
+    asked: list[str] = []
+
+    async def read(t):
+        assert t.url in pages, t.url
+        asked.append(t.url)
+        return Document(
+            url=t.url, final_url=t.url, status="ok", markdown=pages[t.url], fetched_at=READ_AT
+        )
+
+    q = CarQuery(kind="history", urls=(DETAIL,))
+    result = await module.history_report(q, read, families=(AUTOTRADER,))
+    assert DETAIL in asked
+    assert "owners 1 · badge Safety Recall" in render_history(result, q)
+
+
+def test_a_model_spelled_without_its_hyphen_is_the_decoded_model():
+    # Autotrader's "F150" and the VIN decode's "F-150" name one vehicle (2026-11-26).
+    ref = Ref(source="autotrader", url=DETAIL, read_at=READ_AT, locator="detail")
+
+    def car(make: str, model: str, year: int = 2021) -> Row:
+        fields = {"year": year, "make": make, "model": model}
+        claims = tuple(claim(ref, k, v) for k, v in fields.items())
+        return Row(key="car", kind="listing", refs=(ref,), claims=claims)
+
+    assert module._same_model(car("Ford", "F150"), car("FORD", "F-150"))
+    assert not module._same_model(car("Ford", "F150"), car("FORD", "F-250"))
+    assert not module._same_model(car("Ford", "F150", 2020), car("FORD", "F-150"))

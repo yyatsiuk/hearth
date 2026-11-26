@@ -67,8 +67,11 @@ async def _comparables(
     hint = subjects.search(q, selector, row, wide=True)
     if hint is None:
         return
-    targets = subjects.sources(hint, selector, reads.providers, finding=bool(missing(row)))
-    await reads.extend(hint, targets)
+    finding = bool(missing(row))
+    # A variant label (CR-V Hybrid) reads its base model's pages first, then one retry.
+    await reads.search(
+        hint, lambda scope: subjects.sources(scope, selector, reads.providers, finding=finding)
+    )
 
 
 async def _named_reads(

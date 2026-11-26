@@ -119,7 +119,8 @@ async def test_offers_schema_keeps_one_set_of_shared_fields_within_budget() -> N
     size = len(offers.description or "") + len(
         json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
     )
-    assert size <= 3100
+    # 3,061 before the round-2 car fixes, which were allowed to add at most 150 characters.
+    assert size <= 3211
     assert "value" in fields["sort"]["enum"]
     assert "31 days" in fields["end"]["description"]
     assert "landmark, city" in fields["destination"]["description"]

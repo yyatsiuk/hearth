@@ -13,9 +13,14 @@ from hearth.cars.cost.economy import (
     subject,
 )
 from hearth.cars.cost.guides import guide_costs
-from hearth.cars.cost.market import depreciation_cost, inventory_url, market_curve
+from hearth.cars.cost.market import (
+    Market,
+    depreciation_row,
+    inventory_url,
+    market_curve,
+)
 from hearth.cars.cost.models import Assumptions, CostLine, CostReport, VehicleCost
-from hearth.cars.cost.reader import ReadSet
+from hearth.cars.cost.reader import READS_S, REPLY_S, ReadSet, finished
 from hearth.cars.registry import require_providers
 from hearth.cars.service import CarArgumentError, Read
 
@@ -81,6 +86,10 @@ async def _energy(
     ), tuple(issues)
 
 
+def _now() -> float:
+    return asyncio.get_running_loop().time()
+
+
 async def _case(
     q: CarQuery,
     read: Read,
@@ -88,6 +97,7 @@ async def _case(
     families: tuple[Provider, ...],
     year: int,
     odometer_miles: int | None,
+    reply_by: float,
 ) -> VehicleCost:
     selected = await resolve_cost_vehicle(q, read)
     coverage = list(selected.coverage)
@@ -99,29 +109,43 @@ async def _case(
         )
 
     guide = CarQuery(kind="value", topic="ownership_cost", make=vehicle.make, model=vehicle.model)
-    market, (benchmarks, guide_coverage) = await asyncio.gather(
-        market_curve(q, vehicle, read, families=families, year=year),
-        guide_costs(guide, read, families, assumptions, age=year - vehicle.year),
+    market_task = asyncio.create_task(
+        market_curve(q, vehicle, read, families=families, year=year, horizon=assumptions.years)
     )
+    guide_task = asyncio.create_task(
+        guide_costs(guide, read, families, assumptions, age=year - vehicle.year)
+    )
+    energy_task = asyncio.create_task(_energy(guide, read, selected, assumptions))
+    parts = (market_task, guide_task, energy_task)
+    await asyncio.wait(parts, timeout=max(0.0, reply_by - _now()))
+    market = finished(market_task, Market(), notes, "Listings")
+    benchmarks, guide_coverage = finished(
+        guide_task, ((), ()), notes, "Insurance and repair guides"
+    )
+    energy, energy_coverage = finished(energy_task, (None, ()), notes, "Energy prices")
     coverage.extend((*market.coverage, *guide_coverage))
     lines = []
-    energy, energy_coverage = await _energy(guide, read, selected, assumptions)
     if energy:
         lines.append(energy)
     coverage.extend(energy_coverage)
-    if depreciation := depreciation_cost(
+    depreciation, gap = depreciation_row(
         market,
         vehicle,
         assumptions.years,
         odometer_miles=odometer_miles,
         trim=q.trim,
         miles_per_year=assumptions.miles_per_year,
-    ):
+    )
+    if depreciation:
         lines.append(depreciation)
     lines.extend(benchmarks)
     names = {line.name for line in lines}
     included = names | ({"Energy"} if {"Fuel", "Electricity"} & names else set())
-    omitted = [name for name in _MISSING if name not in included]
+    omitted = [
+        f"{name} ({gap})" if name == "Depreciation" and gap else name
+        for name in _MISSING
+        if name not in included
+    ]
     if any(
         line.name == "Maintenance and repairs" and line.source[0].source == "repairpal"
         for line in lines
@@ -155,9 +179,14 @@ async def ownership_cost(
     subjects = _subjects(query)
     for car in subjects:
         _validate(car, providers)
-    read_set = ReadSet(read)
+    start = _now()
+    read_set = ReadSet(read, deadline=start + READS_S)
     year = datetime.now(_PACIFIC).year
     cases = []
     for car in subjects:
-        cases.append(await _case(car, read_set, assumptions, providers, year, odometer_miles))
+        cases.append(
+            await _case(
+                car, read_set, assumptions, providers, year, odometer_miles, start + REPLY_S
+            )
+        )
     return CostReport(assumptions=assumptions, cases=tuple(cases))

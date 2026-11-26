@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from hearth.cars.contracts import Claim, Row
 from hearth.cars.dealers.cards import plain
 from hearth.cars.dealers.fields import CASH
-from hearth.cars.marketplaces.cards import trim_label
+from hearth.cars.marketplaces.trims import trim_label
 from hearth.cars.vin import join_vin
 from hearth.models import Document
 

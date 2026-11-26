@@ -28,7 +28,13 @@ from .fair import _abstain, _simultaneous, _verdict
 from .flags import red_flags
 from .market import Comparable, comp, price_terms, title
 from .market_model import MarketModel, fit_market_model
-from .offer_identity import joined_offer, model_key, offer_groups, row_trim, same_offer
+from .offer_identity import (
+    fits_subject_model,
+    joined_offer,
+    offer_groups,
+    row_trim,
+    same_offer,
+)
 from .selection import in_bounds, listing_distances, price
 from .subjects import origin
 
@@ -72,7 +78,7 @@ def _mileage(row: Row) -> bool:
 def _match(q: CarQuery, subject: Row, row: Row) -> str | None:  # noqa: PLR0911
     if row.kind != "listing" or sale_state(row) != "active":
         return "sale state"
-    if (key := model_key(subject)) is None or model_key(row) != key:
+    if not fits_subject_model(subject, row):
         return "different model"
     if not _mileage(row):
         return "mileage unavailable or conflicting"

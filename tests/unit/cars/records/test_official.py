@@ -326,3 +326,26 @@ def test_model_year_reply_renders_every_recall_with_date_flag_and_summary() -> N
     assert "20V000008" in reply and "2020-02-20" in reply
     assert "Park outside" in reply and "The battery may overheat while charging." in reply
     assert "Traction battery" in reply
+
+
+def test_complaints_leave_out_reports_that_name_only_another_model():
+    # NHTSA's "focus" endpoint also returns FOCUS ELECTRIC reports (33 of 3,805 for 2012).
+    q = CarQuery(kind="facts", topic="complaints", make="Ford", model="Focus", years=(2012, 2012))
+    (t,) = SOURCES["nhtsa"].targets(q)
+
+    def complaint(odi, model):
+        product = {"type": "Vehicle", "productYear": "2012", "productMake": "FORD"}
+        return {
+            "odiNumber": odi,
+            "components": "POWER TRAIN",
+            "dateComplaintFiled": "10/21/2026",
+            "products": [{**product, "productModel": model}],
+        }
+
+    rows = [complaint(1001, "FOCUS"), complaint(1002, "FOCUS"), complaint(1003, "FOCUS ELECTRIC")]
+    batch = parse("nhtsa", q, t.url, json.dumps({"count": 3, "results": rows}))
+    fields = {c.field: c.value for c in batch.rows[0].claims}
+    assert (fields["unique_reports"], fields["component_count"]) == (2, 2)
+    assert batch.coverage[0].status == "ok"
+    assert "1 report names another model (FOCUS ELECTRIC)" in batch.coverage[0].reason
+    assert batch.coverage[0].source_total == 3

@@ -188,6 +188,7 @@ def vehicle_lines(rows: tuple[Row, ...], vin: str | None) -> list[Claim]:
         for key, label in (
             ("owners", "owners "),
             ("accident_label", ""),
+            ("recall_label", "badge "),
             ("title_label", ""),
             ("service_records_label", ""),
             ("use_type", "use "),

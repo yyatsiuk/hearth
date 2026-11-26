@@ -11,6 +11,7 @@ from typing import Literal
 from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget
 from hearth.cars.marketplaces import autotrader_detail
 from hearth.cars.marketplaces.addresses import address as marketplace_address
+from hearth.cars.marketplaces.addresses import dropped_model
 from hearth.cars.marketplaces.listings import merge_inventory
 from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.retailers import carvana_detail
@@ -31,6 +32,10 @@ _REFUSAL = re.compile(
 _PAYWALL = re.compile(r"subscribe to continue|subscription required", re.I)
 # Document.meta key for a refusal answered from the daemon's memory, not a new request.
 REMEMBERED_REFUSAL = "remembered_refusal"
+# The browser's error for a redirect the car reader refused, and the meta key naming where
+# that redirect pointed.
+REDIRECT_LEFT = "Redirect left the supported original public page"
+REFUSED_REDIRECT = "refused_redirect"
 
 
 class SkippedRead(ValueError):
@@ -155,9 +160,18 @@ def _public_result(  # noqa: PLR0911 - each read outcome has its own coverage re
     }.get(kind, f"Public read failed{code}.")
     if kind == "network" and "Target page, context or browser has been closed" in (doc.error or ""):
         reason = "Reader browser closed during this read."
-    if doc.error == "Redirect left the supported original public page":
-        reason = "Redirect left the supported public search."
+    if doc.error == REDIRECT_LEFT:
+        return _redirect(target, doc)
     return _coverage(target, "error", reason, doc.fetched_at)
+
+
+def _redirect(target: ReadTarget, doc: Document) -> Batch:
+    landed = doc.meta.get(REFUSED_REDIRECT, "")
+    # Autotrader answers a model it does not know (cr-v-hybrid, bolt-ev) with its make and
+    # city page (2026-11-26). Only that shape is a miss; other redirects test nothing.
+    if target.role == "inventory" and dropped_model(target.url, landed):
+        return _coverage(target, "not_found", "Publisher does not list this model.", doc.fetched_at)
+    return _coverage(target, "error", "Redirect left the supported public search.", doc.fetched_at)
 
 
 def _detail(q: CarQuery, target: ReadTarget, doc: Document, batch: Batch) -> Batch:

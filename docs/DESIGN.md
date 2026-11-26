@@ -3196,10 +3196,10 @@ travel `compare` switch.
 | `rental` | City and dates. Entire vacation homes. |
 | `car_rental` | Airport and local dates and hours. Rental vehicle quotes. |
 | `train` | Route and date. Direct one-way London–Paris fares. |
-| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit`. Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
+| `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit` (at most 20; a larger limit is capped and the header says so). Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
 | `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
 | `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. |
-| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide and median asks), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years. |
+| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3211,7 +3211,9 @@ mileage and a fitted sample are available. Model checks use the resolved year, m
 model. The VIN record search, listing badges,
 chronology and price-aware warning signs use the general search and original public reader.
 The exact-car recall result links to the official VIN lookup when the public reader cannot verify
-repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
+repair status. A listing that prints a recall badge (Autotrader's history list says
+"Safety Recall") keeps that wording with its source, as it does accident and owner badges;
+it is not read as a repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
 CLI `--json` returns the structured
 parts and per-part failures.
 
@@ -3238,8 +3240,9 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,061 characters** for the description and compact input
-schema combined. The first folded catalog was 2,683 characters and the second was 2,877.
+The catalog definition is **3,164 characters** for the description and compact input
+schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
+third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50.
 
 ### Travel availability
 
@@ -3351,14 +3354,38 @@ the card quotes one.
 Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
 eight reads across providers, allows two hosts at once and caps each host at two spaced
 reads. Generated retail searches may use one additional spelling per source after a publisher
-error page or zero cards, within the same host cap and call deadline. Those spelling attempts
-can bring the six-source search to twelve reads. Other followups share the usual eight.
+error page or no card for the asked make and model, within the same host cap and call deadline.
+Those spelling attempts can bring the six-source search to twelve reads. Other followups share
+the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
+`PHEV`, `Prime`, `Electric`, `EV`) reads the base model's page first, because sites file a
+CR-V Hybrid under CR-V and mark it in trim or fuel (the full label missed on 6 of 6 sites). The
+full label is the one retry, only where the base page showed no variant row: AutoTempest files
+RAV4 Hybrid as its own model. A base-model row counts only when its trim or model shows the
+variant, or, for the hybrids and `Electric`, its fuel; plain `Hybrid` excludes plug-ins and `EV`
+never matches on fuel alone. The same rule selects the price-model sample, the fair-price and
+compare cohorts, and the cost market; the listing fit treats all variant rows as one market and
+names it after the asked model. A search that the publisher redirects to its make and city page
+counts as a miss. The source line names base-model pages ("CR-V pages, hybrid rows only") for
+the sources whose cars came from them. Cost guides without a page for the variant (CarEdge,
+RepairPal) are read once for the base model, with a note on the row. A variant sold for only a
+few model years cannot give a five-year projection on its own, so its depreciation fits the
+asking-price model on the base model's rows (searched over the projection years plus one, so
+the variant's rows are not crowded off the page) and sets the level as the median log ratio of
+at least five variant cars to that fit; the row's note names both counts. Every search a car kind
+makes for a model label (listings, the value-sorted display and sample, the car_check and
+car_compare comparables, the VIN market, the cost and depreciation markets) goes through one
+read order, `alternate.model_search`. A value-sorted variant search rates its listings the same
+way: the base model's sample sets the slope and the variant's rows the level. Ownership-cost and
+depreciation calls stop their reads at 100 s and reply at 115 s with the parts that finished.
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
 call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
-Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie
+Offers with unchecked bounds appear after offers that satisfy every bound. The
+reply's first observation line sums up the in-bounds cars, one lowest cash ask per joined car:
+count, median, middle half, cheapest and the five commonest trims with their counts and
+cheapest asks; under five cars it gives the count and the cheapest only. A verified VIN can tie
 together the price links for the same car on different platforms. Listings default to ten rows and
 other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
 normalized rows and coverage. A VIN history read starts with public vehicle identification
@@ -3385,6 +3412,8 @@ when it can, and labels cohort medians when it uses those instead. Without an od
 uses the same-year sample median for the model estimate. The US ownership-cost table shows
 its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
 recall and investigation records by model year and identify older generations separately.
+A model-year complaint read leaves out reports whose products all name another model (the
+`focus` endpoint returns FOCUS ELECTRIC reports too) and says how many.
 The record series covers at most 12 model years per call. It has its own budget: one
 `api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
 recalls, three seconds apart, while every other host keeps the cap of two. No year starts
@@ -3395,7 +3424,9 @@ unknown counts.
 Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
 lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`
 includes completed sales and ended auctions with a reported high bid. The reply preserves the
-publisher's sale and reserve labels. Only confirmed sales enter sold-price comparables. An
+publisher's sale and reserve labels, names a Cars & Bids "Sold After" a sale agreed after the
+auction ended, and states the dates its sold lots cover. For auctions `trim` matches words in
+the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 

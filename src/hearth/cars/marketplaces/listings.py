@@ -14,6 +14,7 @@ from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.marketplaces.addresses import address, search_url
 from hearth.cars.marketplaces.coverage import InventoryCoverage
 from hearth.cars.marketplaces.structured import InventoryDocument
+from hearth.cars.model_variants import base_query, model_fits
 from hearth.cars.retailers.delivery import delivery_offer
 
 _PLATFORM = "origin_platform"
@@ -85,13 +86,27 @@ def _fill(row: Row, supplementary: Row) -> Row:
     return row.model_copy(update={"claims": (*row.claims, *extra)})
 
 
+def _vehicle_mismatch(q: CarQuery, row: Row) -> str | None:
+    if q.make and {_match_name(value) for value in labels(row, "make")} != {_match_name(q.make)}:
+        return "make mismatch"
+    # A base-model row ("CR-V", trim "Hybrid EX") fits an asked variant ("CR-V Hybrid").
+    if q.model and not model_fits(
+        q.model, labels(row, "model"), labels(row, "trim"), labels(row, "fuel"), key=_match_name
+    ):
+        return "model mismatch"
+    return None
+
+
+def for_vehicle(q: CarQuery, row: Row) -> bool:
+    """The row names the asked make and model, or the base model showing the variant."""
+    return _vehicle_mismatch(q, row) is None
+
+
 def _candidate(q: CarQuery, row: Row) -> str | None:  # noqa: PLR0911
     if row.kind != "listing" or not row.refs or not all(_identity(row)):
         return "missing vehicle identity"
-    for name, expected in (("make", q.make), ("model", q.model)):
-        values = {_match_name(value) for value in labels(row, name)}
-        if expected and values != {_match_name(expected)}:
-            return f"{name} mismatch"
+    if reason := _vehicle_mismatch(q, row):
+        return reason
     years = {number(claim, None) for claim in claims(row, "year")}
     if len(years) != 1 or None in years:
         return "ambiguous model year"
@@ -119,13 +134,15 @@ def _search_scope(q: CarQuery, read: Coverage | None, ref: Ref) -> _Condition | 
     ):
         return "used"
     # The verified AutoTempest make/model form is the publisher's used-car search.
-    if (
-        read.source == "autotempest"
-        and not q.urls
-        and read.url in {search_url("autotempest", q), search_url("autotempest", q, alternate=True)}
-    ):
-        return "used"
-    return None
+    if read.source != "autotempest" or q.urls:
+        return None
+    base = base_query(q)
+    forms = {
+        search_url("autotempest", q),
+        search_url("autotempest", q, alternate=True),
+        search_url("autotempest", base) if base else None,
+    }
+    return "used" if read.url in forms - {None} else None
 
 
 def _structured_search_scope(doc: InventoryDocument) -> _Condition | None:
