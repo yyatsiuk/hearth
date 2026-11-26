@@ -25,7 +25,9 @@ from hearth.daemon.evidence import (
 )
 from hearth.daemon.schemas import EvidenceAnswer, EvidenceRequest
 from hearth.early_reads import EarlyReadSet
-from hearth.models import SearchResponse
+from hearth.evidence_official import with_primary
+from hearth.finance_records import finance_records, record_title
+from hearth.models import SearchOptions, SearchResponse, SearchResult
 from hearth.policy import PolicyGate
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import table_url
@@ -129,10 +131,15 @@ async def _answer(
                 reads.begin(url)
 
     loop = asyncio.get_running_loop()
+    records = _records(body)
+    for url in records:
+        # Named by the question itself, they need no search: read while it runs.
+        reads.begin(url)
     try:
         response = await search.search(
             body.query, body.options, on_answer=agree if early.enabled else None
         )
+        response = _with_records(response, body.options, records)
         searched = loop.time()
         candidates = collapse(response.results)[:CANDIDATES]
         urls = tuple(result.url for result in candidates)
@@ -148,3 +155,23 @@ async def _answer(
         # A failed or abandoned search leaves no read begun early running.
         reads.abandon()
     return _Answer(response, searched, pages)
+
+
+def _records(body: EvidenceRequest) -> tuple[str, ...]:
+    """The publisher's own records a plainly financial question names (finance_records.py).
+
+    On 2026-11-26 agents never found them: an insider question was answered from an
+    aggregator, a three-company quote from one third-party site. A search the caller
+    restricted to one site gets none.
+    """
+    return () if body.options.site else finance_records(body.query)
+
+
+def _with_records(
+    response: SearchResponse, options: SearchOptions, records: tuple[str, ...]
+) -> SearchResponse:
+    """The records first, marked as primary sources: read first and counted in `pages`."""
+    for slot, url in enumerate(records):
+        record = SearchResult(title=record_title(url), url=url)
+        response = with_primary(response, options, record, slot=slot)
+    return response

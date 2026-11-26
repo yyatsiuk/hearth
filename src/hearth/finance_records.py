@@ -1,4 +1,4 @@
-"""The publisher records that answer a plainly financial question. Not wired in yet.
+"""The publisher records that answer a plainly financial question.
 
 A US-listed company's quote or valuation figures, its next earnings date, the earnings
 calendar of a named day or week, and its insider transactions each have one record
@@ -269,3 +269,12 @@ def finance_records(
         out.extend(f"{_NASDAQ}stocks/{symbol.lower()}" for symbol in symbols)
     return tuple(dict.fromkeys(out))[: 5 if week else 3]
 
+
+def record_title(url: str) -> str:
+    """How an `evidence` reply lists a record: the publisher's own, and what it holds."""
+    if url.startswith(_OWN_DISP):
+        return f"SEC's own insider transactions report · {url.removeprefix(_OWN_DISP)}"
+    if url.startswith(_NASDAQ + "earnings"):
+        _, _, day = url.partition("date=")
+        return f"Nasdaq's own earnings calendar · {day or 'today'}"
+    return f"Nasdaq's own quote record · {url.rstrip('/').rsplit('/', 1)[-1].upper()}"
