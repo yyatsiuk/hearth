@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -204,11 +204,17 @@ def blocks(markdown: str, max_chars: int) -> tuple[Block, ...]:
     return tuple(result)
 
 
-def with_table_caption(page: Sequence[Block], i: int) -> Block:
+def with_table_caption(
+    page: Sequence[Block], i: int, *, extra_qualifier: Callable[[str], bool] | None = None
+) -> Block:
     block = page[i]
     if block.kind != "table":
         return block
-    captions = tuple(part for part in table_caption(page, i) if is_table_qualifier(part.text))
+    captions = tuple(
+        part
+        for part in table_caption(page, i)
+        if is_table_qualifier(part.text) or (extra_qualifier and extra_qualifier(part.text))
+    )
     if not captions:
         return block
     context = tuple(
