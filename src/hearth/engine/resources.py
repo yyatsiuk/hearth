@@ -2,7 +2,7 @@
 
 import re
 
-from hearth.data_tree import parse
+from hearth.data_tree import compact, parse
 from hearth.engine.detect import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
@@ -50,6 +50,26 @@ def _json_message(text: str, content_type: str) -> str | None:
     return None
 
 
+def _error_reply(raw: RawResource, kind: str, text: str) -> str | None:
+    """Status, address and the service's own words for an API error with a JSON or no body.
+
+    NHTSA answered a model year without recalls with HTTP 400 and a 66-byte JSON body that
+    the reply hid, so "no records" and "bad request" looked the same (2026-11-25 run).
+    """
+    where = f"HTTP {raw.status} from {raw.final_url}"
+    if not raw.body.strip():
+        return f"{where} with an empty body"
+    if kind != "json" or len(raw.body) > JSON_ERROR_CAP:
+        return None
+    if message := _json_message(text, raw.headers.get("content-type", "")):
+        return f"{where}. JSON response: {message}"
+    parsed = parse(text, "json")
+    if parsed is None:
+        return None
+    body = compact(parsed[0])
+    return f"{where}. JSON body: " + (body[:300] + "…" if len(body) > 300 else body)
+
+
 def from_raw(
     raw: RawResource, *, deadline: float | None = None, first_page: int = 1
 ) -> Document | None:
@@ -89,6 +109,24 @@ def from_raw(
                 }
             )
             base = base.model_copy(update={"content_type": kind, "block": block})
+        elif (
+            verdict.block
+            and verdict.block.kind == "http_error"
+            and (evidence := _error_reply(raw, kind, text))
+        ):
+            step = (
+                verdict.block.suggestion
+                if raw.status >= 500
+                else (
+                    "The service gave no reason, so this does not show that no records exist. "
+                    "Check the request's parameters."
+                    if not raw.body.strip()
+                    else "Its status reports a failed request; check the request's parameters "
+                    "against the service's own reply."
+                )
+            )
+            block = verdict.block.model_copy(update={"evidence": evidence, "suggestion": step})
+            base = base.model_copy(update={"block": block})
         return base
     if kind == "html":
         return None
