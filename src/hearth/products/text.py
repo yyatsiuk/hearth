@@ -17,14 +17,16 @@ _MAX_PRICE = Decimal(1_000_000)
 _INCH = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:\"|\u201d|\u2033|''|-?\s?inch(?:es)?\b|-?\s?in\b\.?(?!\s*-?\s*\d))"
 )
+# A TV's size class without its unit is its size: Walmart's "Samsung 65 Class S90H Series".
+_CLASS = re.compile(r"\b(\d{2,3}) class\b")
 _QUART = re.compile(r"(\d+(?:\.\d+)?)\s*-?\s*(?:quarts?|qts?)\b\.?")
 
 
 def normalize(text: str) -> str:
     # Marks go first: NFKC spells "™" as "TM", which made Newegg's "Switch™ 2" "switchtm 2".
     text = unicodedata.normalize("NFKC", _MARKS.sub("", text)).translate(_DASHES)
-    text = text.casefold()
-    return _QUART.sub(r"\1 quart", _INCH.sub(r"\1 inch", text))
+    text = _QUART.sub(r"\1 quart", _INCH.sub(r"\1 inch", text.casefold()))
+    return _CLASS.sub(r"\1 inch class", text)
 
 
 def words(text: str) -> tuple[str, ...]:

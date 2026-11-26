@@ -77,3 +77,27 @@ def test_a_title_that_starts_with_its_size_keeps_its_brand() -> None:
     )
     report = group(OLED, rows, (), ())
     assert [(p.key, p.stores) for p in report.products] == [("lg b6 65", 2)]
+
+
+def test_a_size_in_the_query_is_required_whether_or_not_features_are_given() -> None:
+    rows = (
+        _row(
+            "walmart",
+            "Walmart",
+            'LG 55" C5 Series 4K UHD OLED evo AI Smart webOS 25 TV, OLED55C5PUA',
+            "937.95",
+        ),
+        _row(
+            "walmart",
+            "Walmart",
+            "Samsung 65 Class S90H Series OLED 4K UHD Samsung Vision AI Smart Tizen TV 2026",
+            "1397.99",
+        ),
+    )
+    for q in (
+        CategoryQuery(query="65 inch OLED TV", features=("OLED",)),
+        CategoryQuery(query="65 inch OLED TV"),
+    ):
+        report = group(q, rows, (), ())
+        assert [p.key for p in report.products] == ["samsung s90h 65"]
+        assert dict(report.left_out) == {"without '65 inch'": 1}

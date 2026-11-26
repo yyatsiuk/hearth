@@ -30,6 +30,8 @@ _SPECS = (
     ("refresh", re.compile(r"\b(\d{2,3} ?hz)\b")),
     ("year", re.compile(r"\b(20[12]\d)\b")),
 )
+# A size or capacity in the query's words: "65 inch", "6 quart", "512GB", "2 TB".
+_QUERY_MEASURE = re.compile(r"\b(\d+(?:\.\d+)?) (inch|quart)\b|\b(\d+) ?(gb|tb)\b")
 _SERIES_SKIP = re.compile(r"^(?:\d+(?:k|hz|p|gb|tb|w|ms|mm)|20[12]\d|\d+)$")
 
 
@@ -47,7 +49,19 @@ class CategoryQuery(Frozen):
 
     @property
     def required(self) -> tuple[str, ...]:
-        return self.features or tuple(normalize(self.query).split())
+        """What every row must show: the features, and a size or capacity the words state
+        ("65 inch", "6 quart", "512gb") whether or not features are given; without features,
+        every other query word as well. A 55-inch TV had led "65 inch OLED TV" (2026-11-26)."""
+        text = normalize(self.query)
+        measures = tuple(
+            m[0].replace(" ", "") if m[3] else m[0] for m in _QUERY_MEASURE.finditer(text)
+        )
+        held = {compact(f) for f in self.features}
+        extra = tuple(m for m in measures if compact(m) not in held)
+        if self.features:
+            return (*self.features, *extra)
+        rest = _QUERY_MEASURE.sub(" ", text).split()
+        return (*measures, *rest)
 
 
 class CategoryProduct(Frozen):
