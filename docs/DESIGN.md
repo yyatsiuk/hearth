@@ -3313,6 +3313,7 @@ travel `compare` switch.
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 | `home_rent` | `destination` (ZIP, `City, ST` or `Neighbourhood, City, ST`), `radius_mi` with a ZIP, monthly `min_price` and `max_price`, `beds`, `baths`, `features`, `sort`, `limit`. Homes and apartments for rent across six sites (US housing listings below). |
 | `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
+| `home_check` | One listing address in `urls`, or `destination`, `beds`, `baths`, `sqft` and the asked price in `max_price`; `topic` is `rent` (default) or `sale`. Where the asked rent or price stands among comparable listings. |
 | `product` | `model` as a person names it (required), `make`, `features` every offer must show, `market` `new` or `used`, USD `min_price` and `max_price`, `limit`. One product's current offers across six stores, joined by identity (Product offers below). |
 
 The one-car report starts with identity and any observed price position, including the
@@ -3354,12 +3355,14 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,569 characters** for the description and compact input
+The catalog definition is **3,646 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
 third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
 housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
 sort values and short notes on `destination`, `radius_mi` and `max_price`. The product kind
 added 59 (budget 120): its name, "product needs model" and a few words of description.
+`home_check` added 77 (budget 150): the kind name, `sqft`, and notes on `topic` and `urls`;
+the definition is now **3,646 characters**.
 
 ### Travel availability
 
@@ -3698,34 +3701,75 @@ apartments.com (no listing text), realtor.com (HTTP 429) and padmapper (network 
 not asked. Craigslist renders its results by script and is not asked. A ZIP is read first
 on the sites that take one; Zillow, Zumper and Rent. then use the ZIP's city as most of the
 ZIP's listings on those sites state it. Zumper and Rent. are not asked when none did. One read per site
-for the first page, a second page of Redfin or Zillow only when the first was full, eight
+for the first page, a second page of Redfin or Zillow only when the first was full, ten
 reads at most, two per host, through the car offers read pool (spacing and the ten-minute
 refusal memory included). A wall gives no rows, even when the walled page carries data; a
 page that redirects to the home page or whose title names another place is a miss, said by
 name in the source line, and so is an empty page (Redfin answered HTTP 202 with no text after
-several reads on 2026-11-26; Zillow put up a PerimeterX check and Trulia answered HTTP 403
-the same day, each after a few reads).
+several reads on 2026-11-26, so an empty HTTP 202 is read once more after five seconds; Zillow
+put up a PerimeterX check and Trulia answered HTTP 403 the same day, each after a few reads).
+When no site gave a listing, the first line says so, with each site's reason and the time a
+refusal is remembered until. Sold homes have a third source, MLSListings, the San Francisco
+Bay Area MLS's public site: plain cards with the sale date, price, beds, baths and size for a
+ZIP (`/search/result/zip/<zip>/recentlySold`); other regions have no rows there. Movoto's
+guessed ZIP sold address answered 404, and the 2026-11-26 agent run found RealtyTrac's sold
+rows undated, so neither is read.
 
 A listing's place is checked by its ZIP (or, with `radius_mi`, by the straight-line miles
 from the asked ZIP's centre to the listing's own point or ZIP centre), its city and state,
 and for a neighbourhood only by the site's own data for that listing (Zumper's
 neighbourhood name, Rent.'s neighbourhood ids, Zillow's strict results, Trulia's homes as
-opposed to its nearby homes): neighbourhood pages also list nearby homes.
+opposed to its nearby homes): neighbourhood pages also list nearby homes. A site whose
+neighbourhood page lands on another place reads its city page instead, and Redfin reads the
+ZIP that holds at least half of the listings the other sites place in the neighbourhood;
+rows from those wider pages count as inside only when their own neighbourhood (Zumper names
+one) or that ZIP places them there. The header says how each site was asked.
 
 The same unit on two sites is one home with two offers: the street (postal spellings of
 suffixes and directions folded), the unit and the ZIP must agree. A building-level row (no
-unit) joins only with the same building; when in doubt, rows are not joined. Each row says
+unit) joins only with the same building; when in doubt, rows are not joined. A range address
+("100 Example St E") joins a building at one number inside it when the building names
+and ZIP also match. A unit is never merged into a building, but the reply shows it under the
+one building row at its exact street number and ZIP. Each row says
 whether its price is a unit's rent or a building's starting price ("from"), and the summary
 counts them apart. The reply is one header line (listings read, distinct homes, in bounds,
 could not be checked; for sold homes the dates the rows cover), one summary line over the
 in-bounds homes (count, median, middle half and cheapest of unit prices, starting prices
 counted apart, a breakdown by bedrooms, and for sales the median price per square foot from
-five homes with square feet), then rows, then the source line. `--json` gives every home
-with each site's row and its sourced claims. A listing agent's or landlord's name and phone
+five homes with square feet), then rows, then the source line. The summary says in words that
+a starting price is a building's lowest advertised price for that size, not an available unit.
+A row shows days listed from whichever site states them.
+
+When `features` is asked and only the feature is left to check, the cheapest few such homes
+get their own listing page read (one per site, inside the read cap): the page says the home
+has it, does not (it names that kind of feature but never this one, such as on-site laundry
+for in-unit laundry), or does not say; the header counts them. Zumper's and Rent.'s listing
+pages were read live; other sites' pages are read from JSON-LD and short list lines.
+
+`--json` carries the homes the text shows (the limit and the asked bounds apply the same
+way) and the counts of all homes read. Each page read is listed once under a short key; each
+offer has that key, its id and locator, and its claims as plain fields (units implied by the
+field names). On the saved Example District pages the wave-1 dump was 617,861 characters for 46
+homes; listing pages once and claims as fields made it 44,348 (964 a home) before the limit.
+The car kinds still dump every claim with its full reference; the same change there means
+listing each page once per report and grouping claims by row, in `cars/contracts.report_json`
+and the car JSON tests. A listing agent's or landlord's name and phone
 are never kept: descriptions are not read and any label with a phone or e-mail is dropped.
 
-Out of scope for now: checking one listing against comparables, comparing listings, rent
-trends for an area, building records and property tax records. They will reuse these rows.
+`home_check` places one home's asked rent or price among comparable listings: a unit's own
+price (a building's starting price is not one unit's), the same bedrooms, inside the place,
+baths within one and square feet within 25% when both state them. The reply gives the
+position (below, within or above the middle half), count, median, cheapest, price per square
+foot against the comparables' median, the nearest comparables, what was left out and why,
+and says rough under eight comparables. With a listing address the listing's own page gives
+its facts when the site lets the reader in; a refused page is named and the check goes on
+from the attributes given. Rent or sale is the existing `topic` field; `sqft` is the one new
+field.
+
+Not built: `home_compare`. Each compared home needs its own comparables search (six or more
+reads), so two to five homes in different places would pass the per-call read cap; and two of
+the six sites refused their listing pages on 2026-11-26. Also out of scope for now: area rent
+trends, building records and property tax records.
 
 ### CLI
 
