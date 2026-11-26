@@ -44,6 +44,8 @@ def _unconfirmed(s: Summary) -> str:
 def _summary(s: Summary, r: ProductReport) -> str:
     pages = f"{s.store_pages} with a store page" if s.store_pages else "none with a store page"
     parts = [f"{s.stores} stores, {pages}"]
+    if s.by_version:
+        parts.append("versions differ: lowest of each version below, no single lowest")
     if s.lowest is not None:
         parts.append(f"lowest {_usd(s.lowest)} at {s.lowest_store}")
     if s.median is not None:

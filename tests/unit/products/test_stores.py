@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from hearth.products.contracts import Card, ProductPage
-from hearth.products.identity import missing_feature, variant
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS
+from hearth.products.variants import missing_feature, variant
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 

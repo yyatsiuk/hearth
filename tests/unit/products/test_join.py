@@ -155,3 +155,27 @@ def test_only_aggregator_prices_leave_no_confirmed_lowest() -> None:
     report = assemble(SONY, (via,), (), ())
     assert report.summary is not None
     assert (report.summary.lowest, report.summary.unconfirmed) == (None, Decimal("359.99"))
+
+
+def test_a_carrier_price_is_left_out_unless_asked() -> None:
+    q = ProductQuery(model="iPhone 17", features=("256GB",))
+    rows = (
+        _row("agg", "Walmart", "Verizon iPhone 17 256Gb Black", "25.81", via="Aggregator"),
+        _row("agg", "NFM", "Apple iPhone 17 256GB - Black", "929.00", via="Aggregator"),
+    )
+    report = assemble(q, rows, (), ())
+    assert [o.listing.price for o in report.offers] == [Decimal("929.00")]
+    assert dict(report.left_out) == {"locked to a carrier": 1}
+
+
+def test_versions_give_a_lowest_each_and_no_single_lowest() -> None:
+    dyson = ProductQuery(model="Dyson V15 Detect")
+    rows = (
+        _row("a", "A", "Dyson V15 Detect Absolute Cordless Vacuum", "649.99"),
+        _row("b", "B", "Dyson V15 Detect Extra Cordless Vacuum", "599.99"),
+        _row("c", "C", "Dyson V15 Detect Cordless Vacuum", "549.99"),
+    )
+    report = assemble(dyson, rows, (), ())
+    assert report.summary is not None
+    assert (report.summary.lowest, report.summary.by_version) == (None, True)
+    assert {v.name: v.lowest for v in report.variants}["absolute"] == Decimal("649.99")

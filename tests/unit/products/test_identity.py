@@ -7,8 +7,9 @@ import pytest
 
 from hearth.cars.contracts import Ref
 from hearth.products.contracts import Listing
-from hearth.products.identity import classify, condition, missing_feature, variant
+from hearth.products.identity import classify
 from hearth.products.query import ProductQuery
+from hearth.products.variants import condition, missing_feature, variant
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 PAGE = "https://shop.example.com/search?q=x"
@@ -106,3 +107,46 @@ def test_variants_and_features() -> None:
     assert missing_feature(black, silver, variant(black, silver)) == "black"
     stated = _listing("Sony WH-1000XM6 Headphones", colour="Black")
     assert missing_feature(black, stated, variant(black, stated)) is None
+
+
+IPHONE = ProductQuery(model="iPhone 17", features=("256GB",))
+IPHONE_PRO = ProductQuery(model="iPhone 17 Pro")
+POT = ProductQuery(model="Instant Pot Duo 6 quart")
+DELL = ProductQuery(model="Dell S2725QC 27 inch 4K monitor")
+LG = ProductQuery(model="LG C5 65 inch OLED evo TV OLED65C5PUA")
+
+
+@pytest.mark.parametrize(
+    ("q", "title", "verdict"),
+    [
+        # Titles read live on 2026-11-26.
+        (IPHONE, "Apple iPhone 17 256GB - Black", "match"),
+        (IPHONE, "Refurbished Apple iPhone 17 Pro Max A3257 256GB, Cosmic Orange", "other"),
+        (IPHONE, "Apple - iPhone 17 Pro 1TB - Cosmic Orange (Verizon)", "other"),
+        (IPHONE, "OtterBox Apple iPhone 18 Pro Max and iPhone 17 Pro Max Commuter Case", "other"),
+        (IPHONE_PRO, "Apple iPhone 17 Pro Max 256GB Deep Blue", "other"),
+        (IPHONE_PRO, "Apple iPhone 17 Pro 256GB Deep Blue", "match"),
+        (POT, "Instant Pot Duo 6 Qt 7-In-1 Electric Pressure Cooker, Stainless Steel", "match"),
+        (POT, "Instant Pot 6Qt DUO 7-In-1 Multi-Cooker, Pressure Cook, Slow Cook", "match"),
+        (POT, "Instant Pot Duo 7-In-1 Electric Pressure Cooker, 6 Quart Stainless Steel", "match"),
+        (POT, "Instant Pot Duo 6 Quart 7-In-1 Cooker Stainless. Instant Pot. Silver.", "match"),
+        (POT, "Instant Pot Duo Plus 6-quart Multi-Use Pressure Cooker", "other"),
+        (POT, "Instant Pot Duo Crisp 6-Quart 11-in-1 Air Fryer and Pressure Cooker", "other"),
+        (POT, "Instant Pot Duo Nova 6 Qt Electric Pressure Cooker 1000W", "other"),
+        (POT, "Replacement Parts Kit for Instant Pot Duo 5, 6 Quart (5/6QT)", "accessory"),
+        (DELL, 'Dell - S2725QC 27" IPS LED 4K UHD 120Hz 8ms FreeSync Premium Monitor', "match"),
+        (DELL, "Dell 27 Plus 4K USB-C Monitor - S2725QC 27-Inch 120Hz", "match"),
+        (DELL, "Dell S 27 4K Monitor - S2725QS", "other"),
+        (DELL, 'Dell 27" 4K (3840 X 2160) Monitor, 120Hz, AMD Freesync Premium', "unconfirmed"),
+        (LG, 'LG - 65" Class C5 Series OLED evo 4K UHD Smart webOS TV (2025)', "match"),
+        (DYSON, "Genuine Dyson Laser Slim Fluffy Optic Cleanerhead V15 Detect Vacuum", "accessory"),
+    ],
+)
+def test_identity_on_live_titles(q: ProductQuery, title: str, verdict: str) -> None:
+    assert classify(q, _listing(title))[0] == verdict
+
+
+def test_a_carrier_locked_phone_is_a_variant_the_query_did_not_ask_for() -> None:
+    locked = _listing("Verizon iPhone 17 256Gb Black")
+    assert dict(variant(IPHONE, locked)).get("carrier") == "verizon"
+    assert "carrier" not in dict(variant(IPHONE, _listing("Apple iPhone 17 256GB Unlocked")))

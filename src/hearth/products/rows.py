@@ -6,8 +6,8 @@ from urllib.parse import urljoin
 
 from hearth.cars.contracts import ReadTarget, Ref
 from hearth.products.contracts import Card, Listing, ProductPage
-from hearth.products.identity import condition
 from hearth.products.text import money
+from hearth.products.variants import condition
 
 PRICE_PIECE = re.compile(r"^\$\d[\d,]*(?:\.\d{2})?$")
 _STOCK = re.compile(

@@ -94,6 +94,8 @@ class Summary(Frozen):
     unconfirmed: Decimal | None = None
     unconfirmed_store: str | None = None
     unconfirmed_via: str | None = None
+    # Versions split the offers and the query named none: no single lowest, one per version.
+    by_version: bool = False
     list_price: Decimal | None = None
     list_price_store: str | None = None
 

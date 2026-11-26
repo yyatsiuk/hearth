@@ -10,17 +10,12 @@ from hearth.cars.service import _SPACING_S, _Queue, host_key
 from hearth.cars.source_reads import Read, _coverage, wall_status
 from hearth.models import Document
 from hearth.products.contracts import Listing, ProductPage, ProductReport
-from hearth.products.identity import (
-    classify,
-    condition,
-    feature_dimension,
-    missing_feature,
-    variant,
-)
+from hearth.products.identity import classify
 from hearth.products.join import assemble
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS, Shop
+from hearth.products.variants import condition, feature_dimension, missing_feature, variant
 
 log = logging.getLogger(__name__)
 # Six search pages, then product pages for the few rows a card leaves undecided.
