@@ -12,9 +12,9 @@ from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.engine.snapshot import PageSnapshot
-from hearth.homes.reader import read_page
 from hearth.jobs.contracts import DEFAULT_LIMIT, JobQuery
 from hearth.jobs.places import destination
+from hearth.jobs.reader import read_page
 from hearth.jobs.render import render, report_json
 from hearth.jobs.service import research
 from hearth.models import Document
