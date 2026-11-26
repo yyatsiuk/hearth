@@ -1,0 +1,93 @@
+"""Words and prices as shop pages write them."""
+
+import re
+import unicodedata
+from decimal import Decimal, InvalidOperation
+
+_DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"))
+_MARKS = re.compile("[\u2122\u00ae\u00a9]")
+# A decimal ("3.5mm", "4.4") is one word, so "AirPods Pro 3" never matches "3.5mm".
+_WORD = re.compile(r"\d+(?:[.,]\d+)+[a-z]*|[a-z0-9]+")
+_MONEY = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?")
+_MAX_PRICE = Decimal(1_000_000)
+
+
+def normalize(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).translate(_DASHES)
+    return _MARKS.sub("", text).casefold()
+
+
+def words(text: str) -> tuple[str, ...]:
+    return tuple(_WORD.findall(normalize(text)))
+
+
+def compact(text: str) -> str:
+    """Letters and digits only: "WH-1000XM6" and "WH1000XM6" compare equal."""
+    return "".join(re.findall(r"[a-z0-9]+", normalize(text)))
+
+
+def phrase_span(haystack: tuple[str, ...], phrase: str) -> tuple[int, int] | None:
+    """First and last index of a run of words that spells the phrase, ignoring dashes."""
+    target = compact(phrase)
+    if not target:
+        return None
+    for start in range(len(haystack)):
+        joined = ""
+        for end in range(start, min(start + 4, len(haystack))):
+            joined += haystack[end]
+            if joined == target:
+                return start, end
+            if not target.startswith(joined):
+                break
+    return None
+
+
+def has_phrase(haystack: tuple[str, ...], phrase: str) -> int | None:
+    span = phrase_span(haystack, phrase)
+    return span[0] if span else None
+
+
+def money(text: str) -> Decimal | None:
+    """The first dollar amount in the text ("$1,299.99", "$348")."""
+    match = _MONEY.search(text)
+    if not match:
+        return None
+    return _amount(match[1].replace(",", ""), match[2] or "00")
+
+
+def amounts(text: str) -> tuple[Decimal, ...]:
+    found = (_amount(m[1].replace(",", ""), m[2] or "00") for m in _MONEY.finditer(text))
+    return tuple(a for a in found if a is not None)
+
+
+def _amount(whole: str, cents: str) -> Decimal | None:
+    try:
+        value = Decimal(f"{whole}.{cents}")
+    except InvalidOperation:
+        return None
+    return value if 0 < value < _MAX_PRICE else None
+
+
+def plain_amount(value: object) -> Decimal | None:
+    """A price field from embedded JSON ("479.95", 479.95, 348)."""
+    if type(value) not in (int, float, str) or len(str(value)) > 16:
+        return None
+    try:
+        amount = Decimal(str(value).replace(",", ""))
+    except InvalidOperation:
+        return None
+    return (
+        amount.quantize(Decimal("0.01")) if amount.is_finite() and 0 < amount < _MAX_PRICE else None
+    )
+
+
+def split_price(pieces: tuple[str, ...]) -> Decimal | None:
+    """A price drawn in separate pieces: "$" "348" ".00", or "$348" "00"."""
+    head, *rest = pieces or ("",)
+    if head == "$" and rest:
+        head, rest = "$" + rest[0], rest[1:]
+    match = re.fullmatch(r"\$(\d{1,3}(?:,\d{3})+|\d+)", head)
+    if not match:
+        return None
+    cents = rest[0].removeprefix(".") if rest else ""
+    return _amount(match[1].replace(",", ""), cents if re.fullmatch(r"\d{2}", cents) else "00")

@@ -3245,6 +3245,7 @@ travel `compare` switch.
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 | `home_rent` | `destination` (ZIP, `City, ST` or `Neighbourhood, City, ST`), `radius_mi` with a ZIP, monthly `min_price` and `max_price`, `beds`, `baths`, `features`, `sort`, `limit`. Homes and apartments for rent across six sites (US housing listings below). |
 | `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
+| `product` | `model` as a person names it (required), `make`, `features` every offer must show, `market` `new` or `used`, USD `min_price` and `max_price`, `limit`. One product's current offers across six stores, joined by identity (Product offers below). |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3285,11 +3286,12 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,510 characters** for the description and compact input
+The catalog definition is **3,569 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
 third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
 housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
-sort values and short notes on `destination`, `radius_mi` and `max_price`.
+sort values and short notes on `destination`, `radius_mi` and `max_price`. The product kind
+added 59 (budget 120): its name, "product needs model" and a few words of description.
 
 ### Travel availability
 
@@ -3506,6 +3508,97 @@ trim word no lot title shows says so, with the count of lots that match without 
 site's titles printed E46 for 2001-2006 M3s (2026-11-26). Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
+
+### Product offers
+
+`src/hearth/products/` answers what one product costs at several stores: the current offers
+for one product, joined by product identity. It is a package with one entry function,
+`products.service.research(query, read) -> ProductReport`, a text and JSON renderer
+(`products.render`, `products.reply_json`) and a live script (`evals/products/run.py`).
+It answers as the `offers` kind `product` (`daemon/offer_products.py`), and on the CLI as
+`hearth offers product "Sony WH-1000XM6" --feature black`.
+
+The query (`products.query.ProductQuery`) holds `model` as a person names it, an optional
+`make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
+or `used`, which includes refurbished and open box), `min_price`, `max_price`, `limit`
+(default 10, at most 20) and `sort` (`price`). `destination` is accepted, and the reply says
+it was not used: none of the stores below takes a ZIP in its search address.
+
+Stores, measured 2026-11-26 through the public reader with the paid fallback off:
+
+| Store | Search address | Rows from |
+|---|---|---|
+| Walmart | `/search?q=` | the page's own state (`__NEXT_DATA__` item stacks): price lines, comparison price, condition code, seller, stock, shipping badges |
+| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest load on scroll): price, "Save", "Comp. Value" |
+| Target | `/s?searchTerm=` | result cards: price or range, "reg", "Sale"; a card often names no colour ("Available in 3 colors") |
+| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07" |
+| B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
+| Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
+
+Klarna answered the same search with a visitor check (HTTP 405); Amazon, eBay, Google
+Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A card is the
+largest element that links to exactly one product; its visible text pieces keep their order,
+which Target's Markdown loses (it joins price, title and rating into one link text).
+
+Each store's search page is read once. Reads go through the car call's queue (`cars.service`
+`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, nine
+reads and 110 seconds a call, 45 seconds a read, and a refusal ends that store for the call;
+the daemon's `PublicReads` adds its ten-minute refusal memory. A product page is read only
+for a row that is the asked model but whose card does not show an asked variant (the Target
+card above), cheapest first, at most three and one a store, and only while 40 seconds remain.
+Target, Walmart and Newegg product pages declared no Product JSON-LD to the public reader on
+2026-11-26; their titles name the selected variant ("... - Black : Target"), and the row is
+re-checked against that title. Best Buy product pages are not read (they failed with
+`ERR_HTTP2_PROTOCOL_ERROR` on 11 of 12 attempts in an earlier run).
+
+Identity decides every row, in order: a model number the page states in its identifiers
+(B&H's "MFR #") must agree with the asked one; otherwise the title must hold every word of
+the make and model ("WH-1000XM6" matches "WH1000XM6/B"; "3" matches "3rd generation" but not
+"3.5mm"). A title with a connector or part word before the model ("Case for", "Earpads for")
+or that names the model family twice (a fit list) is an accessory; "bundle", "kit", "+ ..."
+or "with" an add-on (stand, tracker, warranty) is a bundle, except the earbuds' own case
+("w/ MagSafe Case"); a part word right after the model ("AirPods Pro 3 Charging Case",
+"V15 Detect Battery") is a part; a title cut short is unconfirmed. Only matches enter the
+rows and the summary; the rest are counted. Condition comes from the page's own field or
+words ("Restored", "Open Box", "Pre-Owned"); an unlabelled offer counts as new, since these
+stores label the others. Variants are version words right after the model (Absolute, Extra,
+Plus, Total Clean), colour, storage, Wi-Fi or cellular, and "International". Features fix
+their dimension; "Wi-Fi" does not match "Wi-Fi + Cellular". Colour splits variants only when
+titles state two colours and no version names the offer. With more than one variant the
+summary leaves out the median and a variants line gives each one's lowest price and store.
+
+An aggregator row joins the merchant's own row at the same price and a compatible variant
+before the filters, so it takes that row's condition: on 2026-11-26 Bing listed "Apple iPad
+Air 11-Inch With M3 Chip ... 128Gb" at Walmart for $640 with no condition word, and
+Walmart's own page showed its $640 iPad Air 11-inch M3 128GB as Pre-Owned. When the
+merchant's own page, read in the same call, shows the same product and a compatible variant
+at another price, the store's page wins: the aggregator row is dropped and the store row
+says "Bing Shopping lists $295.99; Walmart's page says $348.00". An offer under 60% of its
+variant's median (the product's, when the variant has fewer than three offers) is shown
+with "check: far below the others" after the trusted rows and left out of the summary.
+
+The summary's lowest price and median come only from store pages read in this call, and the
+median says how many prices it covers. A price seen only through an aggregator is never the
+lowest: Bing showed the Sony WH-1000XM6 at Walmart for $295.99 while Walmart's own page, in
+the same call, showed $348.00, and an unknown Bing seller listed AirPods Pro 3 at $110.50
+against $149.00 on Walmart's page. When such a price is lower, one clause says so ("lower
+through Bing Shopping only, not confirmed on a store page: $295.99 at Walmart"). Rows list
+store-page offers first, cheapest first, then the aggregator-only offers under one label;
+variant lines say "only" when a variant's lowest price is an aggregator's.
+
+The reply is a header with offers read, distinct products (the asked one by variant, others
+by model number in the title), offers for the product and stores; the summary; up to
+`limit` rows, each the same record in the same order: price, sale and the regular price
+with the page's label (was, reg, comp. value) and end date, condition, online stock,
+shipping, who sells it, the variant, a check, the differs note and the link. A row shows
+only what the page states; one line under the rows names the fields most rows did not
+state, and the JSON lists them per offer (`not_stated`). Then variants, what was left out,
+sources, failures and refusals. A marketplace seller's name is never kept. An aggregator
+row links to Bing's product page by its id alone (`/shop/productdetails?goid=...`), which
+opened the same product and merchant offer on 2026-11-26; the card carries no merchant link,
+only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
+each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
+the note names that ZIP.
 
 ### US housing listings
 
