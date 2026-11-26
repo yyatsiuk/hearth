@@ -55,6 +55,20 @@ original_redirect: ContextVar[Callable[[str], bool] | None] = ContextVar(
     "hearth_original_redirect", default=None
 )
 PUBLIC_REFUSALS = frozenset({401, 403, 405, 406, 407, 429, 451})
+# A JSON feed a topic asks for by name may be larger than an ordinary page's text cap; an
+# employer's whole posting board is one such feed (jobs/reader.py states the measurement).
+FEED_CAP_LIMIT = 24 * 1024 * 1024
+feed_cap: ContextVar[int | None] = ContextVar("hearth_feed_cap", default=None)
+
+
+@contextmanager
+def larger_feed(max_bytes: int) -> Iterator[None]:
+    """JSON bodies read inside may be up to `max_bytes` (at most 24 MB); other kinds unchanged."""
+    token = feed_cap.set(min(max_bytes, FEED_CAP_LIMIT))
+    try:
+        yield
+    finally:
+        feed_cap.reset(token)
 
 
 @contextmanager

@@ -28,7 +28,7 @@ from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, Document
 from hearth.ports import Admission, DispatchLease, Gatekeeper
 from hearth.request_budget import RequestBudget, network_slot
-from hearth.request_context import PUBLIC_REFUSALS, original_redirect
+from hearth.request_context import PUBLIC_REFUSALS, feed_cap, original_redirect
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +88,7 @@ class BrowserFetch:
         self._prefetched = prefetched
         self._release_turn = release_turn
         self._original_redirect = original_redirect.get()
+        self._feed_cap = feed_cap.get()
         self._next_original = urldefrag(url).url
         self._original_hops: set[str] = set()
         self._site_active = False
@@ -660,6 +661,8 @@ class BrowserFetch:
         body = bytearray()
         kind = content_kind(b"", headers.get("content-type", ""))
         cap = PDF_CAP if kind == "pdf" else TEXT_CAP
+        if kind == "json" and self._feed_cap:
+            cap = self._feed_cap  # a named feed (request_context.larger_feed)
         try:
             while True:
                 chunk = await self.session.send("IO.read", {"handle": handle, "size": 65536})
