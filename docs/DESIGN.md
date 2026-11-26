@@ -2628,9 +2628,17 @@ nothing for any of the 90 real-task questions). Company names are not resolved: 
 copy of the SEC ticker record exists, and reading it on each call would add a request.
 Asked live: insider transactions at NVDA read the SEC report first in 5.7 s, MSFT's price
 and market cap the Nasdaq quote record in 2.9 s, the December 1 calendar Nasdaq's in 3.3 s.
-At 4,000 characters the reply showed the insider report's header but none of its
-transaction rows, and the quote's last sale but not its market cap (another source gave
-it): passage selection is unchanged.
+Cut to passages like any page, the records lost what was asked: at 4,000 characters the
+insider report showed its header and none of its transaction rows, and at 5,000 the quote
+showed its last sale but not the market cap two lines below it, which the reply then took
+from a third party. A record the call added this way (not any primary source) is shown
+first and whole when its reading fits about 2,500 characters (`evidence_records.py`); a
+longer one keeps its first lines, a table's header and first rows newest first as the
+adapter writes them, and says how many rows it left out. The rest of the reply's room goes
+to the other sources as before. Asked again: the MSFT quote record whole (market cap, and
+"Not in Nasdaq's summary record: P/E ratio, forward P/E, EPS"), 4,010 characters in all
+against 1,608; the NVDA report's first 13 transactions and "18 more rows of this record
+left out", against none.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -5527,6 +5535,30 @@ omitted, in 3.5 s. A search reply keeps its selection even when its pages would 
 also weighs listings against each other (lookalike packages, competing values with their
 disagreement line, snippets the page lacks, linked files and units), and 36 tests that pin
 those rules showed a whole reading would drop them.
+
+**A reply never leaves out every page it read for want of an amount** (`evidence.py`,
+`_amount_left_nothing`; `evidence_values.amount_request`; 2026-11-26). "latest PCE price
+index year over year" read five pages and showed none: 766 characters, one listing quoting
+"$20" and `9 sources omitted`. The word price made it a money question; a money question
+keeps only blocks that state a sum, the five pages give percentages, and offers without a
+sum were refused, so every page was dropped. A price index, its level or its inflation is no
+longer a money question. And when the requested amount leaves no page read with a passage
+to offer, the reply is chosen by relevance alone, so the pages read come before listings
+shown only by their snippet. A page that states the amount still wins as before, and a read
+page with no matching passage still gives way to its listing (both pinned by tests).
+Rendered offline over the 158 stored answer captures at 2,000 and 4,000 characters, no reply
+showed none of its pages read before or after, and the classification change touches none
+of their questions; of the 90 real-task questions it touches only the PCE one. Asked again:
+3,998 characters, BEA's own row (October 2026, +3.8% from a year ago) first, then two more
+pages read and one snippet.
+
+*Starting every host's first read before any host's second, measured and not adopted*
+(2026-11-26, another builder's candidate). On the 13 same-host questions and the two car
+questions, one cold daemon per arm, live searches: without it 41 of 45 first-three results
+and 15 of 15 first results read in 86.8 s; with it 40 and 15 in 79.2 s. It lost a
+first-three result in four calls, three of them never started because a host's second
+result now waited behind every other host's first (www.bls.gov's second result for the
+unemployment question), and gained one in two. Reads start in rank order, as before.
 
 ### Installation
 
