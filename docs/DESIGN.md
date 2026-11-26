@@ -3360,7 +3360,10 @@ eight reads across providers, allows two hosts at once and caps each host at two
 reads. Generated retail searches may use one additional spelling per source after a publisher
 error page or no card for the asked make and model, within the same host cap and call deadline.
 Those spelling attempts can bring the six-source search to twelve reads. Other followups share
-the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
+the usual eight. Lithia is read last, and only when the other sources of a generated search
+found fewer than 20 cars in bounds: its search printed "0 Vehicles Matching" within 50 miles of
+Seattle and Dallas while the same filters found 108 Camrys nationwide, and its cards print no
+place (2026-11-26). A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
 `PHEV`, `Prime`, `Electric`, `EV`) reads the base model's page first, because sites file a
 CR-V Hybrid under CR-V and mark it in trim or fuel (the full label missed on 6 of 6 sites). The
 full label is the one retry, only where the base page showed no variant row: AutoTempest files
@@ -3384,7 +3387,12 @@ depreciation calls stop their reads at 100 s and reply at 115 s with the parts t
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
-call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
+call within that window answers "Refused N minutes ago, not asked again" without a request.
+Three refusals in a row with no answered read between them hold the publisher for 24 hours,
+recorded in `car-refusals.json` under the hearth home so a daemon restart keeps the hold; the
+source line then says "CarMax refuses automated reads; not asked until <date> UTC". An answered
+read starts the count over, and a refusal after the day holds the publisher again at once
+(CarMax answered HTTP 403 to every car search on 2026-11-26). Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
 Offers with unchecked bounds appear after offers that satisfy every bound. The
 reply's first observation line sums up the in-bounds cars, one lowest cash ask per joined car:
@@ -3431,7 +3439,11 @@ A model-year complaint read leaves out reports whose products all name another m
 `focus` endpoint returns FOCUS ELECTRIC reports too) and says how many.
 The record series covers at most 12 model years per call. It has its own budget: one
 `api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
-recalls, three seconds apart, while every other host keeps the cap of two. No year starts
+recalls, while every other host keeps the cap of two. That host is official JSON, so its reads
+are one second apart instead of the three seconds every other car host keeps: the 30 reads of
+the Focus 2009-2018 call answered at that spacing with no 403, 429 or cool-down (2026-11-26),
+and the call took 84 s in the daemon instead of 100 to 111 s; the large complaint downloads now
+take most of it. No year starts
 after 240 seconds, which leaves the rest of the 360-second call for the dated investigation
 release. Years the deadline or a refusal stopped are listed as not reached, never shown as
 unknown counts.
