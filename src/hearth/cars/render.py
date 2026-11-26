@@ -20,9 +20,9 @@ from hearth.cars.render_offers import (
     sold_window,
     value_legend,
 )
+from hearth.cars.render_recalls import campaigns, render_recalls
 from hearth.cars.render_text import _text
 from hearth.document_output import _delimiters
-from hearth.text_cut import sentence_cut
 
 
 def _compact_retail(report: Report, q: CarQuery) -> bool:
@@ -144,75 +144,12 @@ def _reply(
     return "\n".join(lines)
 
 
-def _recalls(report: Report, q: CarQuery) -> str:
-    first = {c.field: str(c.value) for c in report.rows[0].claims}
-    title = " ".join(
-        filter(
-            None,
-            (
-                str(q.years[0]) if q.years and q.years[0] else first.get("year"),
-                q.make or first.get("make", "").title(),
-                q.model or first.get("model", "").upper(),
-            ),
-        )
-    )
-    table = [
-        "| Campaign | Date | Component | Urgent flag | Summary |",
-        "|---|---|---|---|---|",
-    ]
-    for r in sorted(
-        report.rows,
-        key=lambda row: next((str(c.value) for c in row.claims if c.field == "event_date"), ""),
-        reverse=True,
-    ):
-        fields = {c.field: str(c.value) for c in r.claims}
-        component = " / ".join(part.strip().capitalize() for part in fields["component"].split(":"))
-        urgent = ", ".join(
-            label
-            for field, label in (("do_not_drive", "Do not drive"), ("park_outside", "Park outside"))
-            if fields.get(field) == "yes"
-        )
-        table.append(
-            "| "
-            + " | ".join(
-                _text(value).replace("|", r"\|")
-                for value in (
-                    fields["campaign_id"],
-                    fields.get("event_date", "—"),
-                    component,
-                    urgent or "—",
-                    sentence_cut(fields.get("campaign_summary", "—"), 280),
-                )
-            )
-            + " |"
-        )
-    if report.sources:
-        table.extend(
-            (
-                "",
-                "VIN repair status unknown. "
-                + " · ".join(
-                    f"[NHTSA](<{url}>)" for url in dict.fromkeys(ref.url for ref in report.sources)
-                ),
-            )
-        )
-    body = "\n".join(table)
-    token = blake2s(body.encode(), digest_size=16).hexdigest()
-    opening, closing = _delimiters("car source observations", token)
-    return "\n".join((f"**{_text(title)} · NHTSA recalls**", opening, body, closing))
-
-
 def render(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Fit complete rows with their citations and price terms into the text budget."""
     if report.message:
         return report.message if len(report.message) <= max_chars else ""
-    if (
-        q.kind == "facts"
-        and q.effective_topic == "recalls"
-        and report.rows
-        and all(any(c.field == "campaign_id" for c in row.claims) for row in report.rows)
-    ):
-        return _recalls(report, q)
+    if q.kind == "facts" and q.effective_topic == "recalls" and campaigns(report):
+        return render_recalls(report, q, max_chars=max_chars)
     if isinstance(report, HistoryReport):
         return render_history(report, q, max_chars=max_chars)
     if q.kind == "compare":
