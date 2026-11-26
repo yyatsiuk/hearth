@@ -347,6 +347,31 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     _reply("offers", arguments, json_output=json_output)
 
 
+def homes(  # noqa: PLR0913, PLR0917 - public home query selectors
+    kind: str,
+    destination: Annotated[str, typer.Option(help="ZIP, City, ST or Neighbourhood, City, ST.")],
+    radius_mi: Annotated[int | None, typer.Option(help="Miles around a ZIP.")] = None,
+    beds: Annotated[
+        str | None, typer.Option(help="Bedrooms: 2, or LOW:HIGH such as 3: (0 is a studio).")
+    ] = None,
+    baths: Annotated[float | None, typer.Option(help="At least this many baths.")] = None,
+    features: Annotated[
+        list[str] | None, typer.Option("--features", help="Words every listing must show.")
+    ] = None,
+    min_price: Annotated[int | None, typer.Option(help="USD; monthly for rent.")] = None,
+    max_price: Annotated[int | None, typer.Option(help="USD; monthly for rent.")] = None,
+    state: Annotated[SaleState | None, typer.Option(help="home_sale: active or sold.")] = None,
+    sort: Annotated[str | None, typer.Option(help="price, newest or price_per_sqft.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """Find US homes for rent or for sale across several listing sites."""
+    arguments = locals().copy()
+    arguments.pop("json_output")
+    arguments["beds"] = _car_range(beds, "--beds")
+    _reply("offers", arguments, json_output=json_output)
+
+
 def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., None]:
     # Typer needs the annotations. inspect.signature then shows the unbound arguments.
     callback = update_wrapper(partial(command, kind), command)
@@ -363,7 +388,11 @@ _OFFER_HELP = {
     ),
     "car_compare": "Compare two to five cars by listing or VIN.",
     "car_model": "Check a model. Topics: " + ", ".join(CAR_TOPICS["car_model"]),
+    "home_rent": "Find US homes and apartments for rent.",
+    "home_sale": "Find US homes for sale; --state sold for recent sales.",
 }
+for offer_kind in PUBLIC_KINDS["homes"]:
+    offers_app.command(offer_kind, help=_OFFER_HELP[offer_kind])(_offer_command(offer_kind, homes))
 for offer_family, offer_command in (("availability", availability), ("cars", cars)):
     for offer_kind in PUBLIC_KINDS[offer_family]:
         offers_app.command(offer_kind, help=_OFFER_HELP.get(offer_kind))(
