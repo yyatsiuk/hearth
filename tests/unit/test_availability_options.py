@@ -121,7 +121,7 @@ async def test_unverified_sources_return_one_line_without_a_read(
 ) -> None:
     installed_replies(monkeypatch)
     result = await mcp_server.server.call_tool(
-        "availability", {"kind": kind, "destination": "Paris", "start": "2027-02-12"}
+        "offers", {"kind": kind, "destination": "Paris", "start": "2027-02-12"}
     )
     assert len(result.content) == 1 and "unsupported" in result.content[0].text
     assert len(result.content[0].text.splitlines()) == 1

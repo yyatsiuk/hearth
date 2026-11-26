@@ -118,7 +118,7 @@ async def test_empty_primary_tries_two_fresh_public_urls(monkeypatch: pytest.Mon
 
     installed_replies(monkeypatch, scrape=scrape)
     result = await mcp_server.server.call_tool(
-        "availability",
+        "offers",
         {"kind": "flight", "origin": "SFO", "destination": "JFK", "start": "2027-02-09"},
     )
     assert isinstance(result, CallToolResult)

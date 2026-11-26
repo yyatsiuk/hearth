@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 
 from hearth.engine.adapters.official_text import Summary, excerpt, flat
 from hearth.engine.adapters.official_urls import Record, target
+from hearth.request_context import original_redirect
 from hearth.text_cut import sentence_cut
 
 
@@ -84,7 +86,15 @@ def recall_flags(row: dict[str, Any]) -> str:
 def vehicle(record: Record, body: bytes) -> Summary:
     data = obj(body)
     campaigns = data["results"]
-    if not campaigns or len(campaigns) != data["Count"]:
+    count = data["Count"]
+    # The ordinary ladder can try the vehicle page; the original-public recall read
+    # has only this endpoint, whose explicit, validated zero is already an answer.
+    if (
+        not isinstance(campaigns, list)
+        or type(count) is not int
+        or len(campaigns) != count
+        or (not campaigns and original_redirect.get() is None)
+    ):
         raise ValueError("No complete vehicle recall list")
     ordered = sorted(
         campaigns,
@@ -97,12 +107,29 @@ def vehicle(record: Record, body: bytes) -> Summary:
         raise ValueError("Vehicle does not match")
     intro = f"NHTSA lists {len(campaigns)} model-year campaigns. Unrepaired status requires a VIN."
     ids = tuple(c["NHTSACampaignNumber"] for c in ordered)
+    if original_redirect.get() is not None:
+        fields = tuple(
+            f"{_campaign_head(c)}\nSummary: {recall_sentence(c['Summary'])}" for c in ordered
+        )
+        return Summary(record.key + " recalls", (intro, *fields), ids)
     sections, brief = _campaigns(ordered, len(intro), 0)
     if brief:
         # Read again leaving room for the note at its longest, naming every campaign.
         sections, brief = _campaigns(ordered, len(intro), len(_cut_note(ids)) + 2)
     note = (_cut_note(brief),) if brief else ()
     return Summary(record.key + " recalls", (intro, *sections, *note), ids)
+
+
+def recall_sentence(value: str) -> str:
+    text = flat(value)
+    ends = list(re.finditer(r"(?<!\bInc)(?<!\bCo)(?<!\bLtd)(?<!\bU\.S)[.!?](?=\s+[A-Z])", text))
+    if not ends:
+        return text
+    first = text[: ends[0].end()]
+    if re.search(r"\bis recalling (?:certain|some)\b", first, re.I):
+        second_end = ends[1].end() if len(ends) > 1 else len(text)
+        return text[ends[0].end() : second_end].strip()
+    return first
 
 
 def _campaigns(
