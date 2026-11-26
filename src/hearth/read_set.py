@@ -41,6 +41,7 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_focus import TABLE_RESULT_LIMIT, Focus, current_focus, table_url
 from hearth.read_timing import HOST_QUEUE, NOT_STARTED, READER_QUEUE, ReadTiming, timing_scope
+from hearth.read_window import NAMED_PACING_S, TOP, Standing, named_until, waited_for
 from hearth.request_context import current_job, glancing, host_place, standing_in
 from hearth.result_copies import page_key
 
@@ -175,8 +176,17 @@ class ReadSet:
         enough: EvidenceEnoughSettings | None = None,
         after_public: AfterPublic | None = None,
         table_query: str | None = None,
+        extend_s: float = 0,
+        named: bool = False,
     ) -> None:
+        """`extend_s`: how long the call may wait past `deadline` for its first results still
+        coming; `named`: the pages are the caller's, each read whatever hearth's own queues
+        cost it (read_window.py)."""
         self._engine = engine
+        self._extend_s, self._named = extend_s, named
+        self._extending = self._top_wait = False  # past the original deadline
+        self._base: float | None = None  # the original deadline, once past it
+        self.extended = 0
         self._table_query = table_query
         self._after_public = after_public
         self.deadline, self._prefer_until = deadline, min(prefer_until, deadline - NEED_MARGIN_S)
@@ -230,6 +240,8 @@ class ReadSet:
             "started": len(tasks),
             "spares": sum(page.spared for page in self._pages),
             "given_up": sum(not task.done() or task.cancelled() for task in tasks),
+            # Present when the call read past its deadline (read_window.py).
+            **({"extended": self.extended} if self.extended else {}),
         }
 
     async def read(self) -> tuple[PageRead, ...]:
@@ -293,7 +305,69 @@ class ReadSet:
                 changed.cancel()
 
     def _extend_deadline(self) -> bool:
-        return False
+        """At the deadline: whether to wait longer for some reads, ending the others."""
+        if self._named:
+            return self._named_more()
+        if not self._extend_s or self._extending:
+            return False
+        results = [page for page in self._pages if page.copy_of is None]
+        standing = [
+            Standing(p.running, p.read or (p.running and p.offered is not None)) for p in results
+        ]
+        waited = {results[place] for place in waited_for(standing, pages=self._slots)}
+        if not waited:
+            return False
+        for page in self._pages:
+            if page.running and page not in waited:
+                page.expire()  # a lower-ranked straggler extends nothing
+        log.info(
+            "Evidence read: waiting up to %.1f s more for %d of the first results",
+            self._extend_s,
+            len(waited),
+        )
+        self._extending = self._top_wait = True
+        self.extended = 1
+        self.deadline += self._extend_s
+        return True
+
+    def _named_more(self) -> bool:
+        """Pages the caller named: each keeps the time it waited in hearth's own queues."""
+        if self._base is None:
+            self._base = self.deadline
+        now, ends = self.clock(), []
+        for page in self._pages:
+            if not page.running:
+                continue
+            until = named_until(
+                self._base, page.timing.queue.seconds, same_host=self._same_host(page)
+            )
+            if until <= now:
+                page.expire()
+            else:
+                ends.append(until)
+        if not ends:
+            return False
+        self._extending, self.extended = True, 1
+        self.deadline = min(ends)  # looked at again then: a page still queued has more
+        return True
+
+    def _same_host(self, page: _Page) -> int:
+        host = page_key(page.url)[0]
+        return sum(page_key(p.url)[0] == host for p in self._pages if p.copy_of is None)
+
+    def _beyond(self, page: _Page) -> float:
+        """Engine time past the deadline for a read the call may wait longer for; the call
+        still ends it at the deadline unless it grants that time."""
+        if self._named:
+            return self._same_host(page) * NAMED_PACING_S
+        place = sum(p.copy_of is None for p in self._pages[: max(page.index, 0)])
+        if self._extend_s and (page.index < 0 or place < TOP):
+            return self._extend_s
+        return 0.0
+
+    def _holding(self) -> bool:
+        """Past the deadline for the first results: only their end ends the call."""
+        return self._top_wait and any(page.running for page in self._pages)
 
     def _kept(self) -> set[int]:
         """The first results, not given up while their read runs and given no spare.
@@ -318,6 +392,8 @@ class ReadSet:
 
     def _enough(self, now: float) -> bool:
         """Whether the call holds enough readings and may give up the reads still running."""
+        if self._holding():
+            return False
         held = sum(page.read for page in self._pages)
         if now >= self._prefer_until:
             held += sum(page.running and page.offered is not None for page in self._pages)
@@ -330,7 +406,7 @@ class ReadSet:
 
     def _refill(self, now: float) -> None:
         """Start the next results in place of reads that ended unread, and beside slow ones."""
-        if self.deadline - now < REPLACE_MIN_S:
+        if self._extending or self.deadline - now < REPLACE_MIN_S:
             return
         cap = self._slots + self._spares.running
         while self._running() < cap and self._held() + self._running() < self._slots:
@@ -396,6 +472,7 @@ class ReadSet:
         """Start a page's read: batch pacing, a glance, the page as its own stand-in."""
         if page.started_at is None:
             page.started_at = self.clock()  # Early reads can launch before the results are ordered.
+        left += self._beyond(page)
         context = contextvars.copy_context()
         # Batch pacing, as the one-page batches before this call; glances; and this page's
         # stand-in, which also makes the page's limit the call's wall clock (router.py).

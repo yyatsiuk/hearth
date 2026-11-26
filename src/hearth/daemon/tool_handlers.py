@@ -66,6 +66,8 @@ except (ValueError, OSError):
 DEFAULT_MAX_CHARS = (
     _SETTINGS.output.default_max_chars if _SETTINGS else OutputSettings().default_max_chars
 )
+# An evidence call's read window when the caller sets none (docs/DESIGN.md section 10).
+DEFAULT_EVIDENCE_WAIT_S = 6.0
 _SEARCH_RESPONSES = TypeAdapter(tuple[SearchResponse, ...])
 _URLS = TypeAdapter(tuple[str, ...])
 
@@ -374,22 +376,28 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
         "urls to compare up to five known sources without searching; for one known URL use "
         "scrape(url, query) for a focused read. For CSV/XLSX include row values and the exact "
         "column name in question. Keep the named publisher, date and field in "
-        "question. Snippets can differ from page contents; check source dates. wait_s runs "
-        "after the search (with urls: after the request arrives). Named pages can use the "
-        "owner's browser when any-site mode is enabled."
+        "question. Snippets can differ from page contents; check source dates. wait_s "
+        "(default 6) runs after the search (with urls: after the request arrives). Left "
+        "unset, the reply may wait up to 6 s more for a top-three result still being read, "
+        "and every named url is asked despite hearth's own pacing; a set wait_s is a hard "
+        "limit. Named pages can use the owner's browser when any-site mode is enabled."
     ),
 )
 async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
     question: Annotated[str, Field(min_length=1, max_length=4096)],
     max_chars: Annotated[int, Field(ge=1000, le=30_000)] = 4000,
     pages: Annotated[int, Field(ge=1, le=5)] = 5,
-    wait_s: Annotated[float, Field(ge=1, le=30)] = 6,
+    wait_s: Annotated[float | None, Field(ge=1, le=30)] = None,
     time_range: TimeRange | None = None,
     site: str | None = None,
     lang: str | None = None,
     urls: Annotated[list[str], Field(min_length=1, max_length=5)] | None = None,
 ) -> Reply:
     from hearth.evidence_client import answer, answer_pages  # noqa: PLC0415 - execution only
+
+    # Left unset, the window may stretch for the first results or named pages; set, it holds.
+    default = wait_s is None
+    wait = DEFAULT_EVIDENCE_WAIT_S if wait_s is None else wait_s
 
     call = current.get()
     request = SearchRequest(
@@ -403,11 +411,14 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
             replace(call, named_question=question),
             request,
             tuple(urls),
-            wait_s=wait_s,
+            wait_s=wait,
             max_chars=max_chars,
+            named=default,
         )
     else:
-        text = await answer(call, request, pages=pages, wait_s=wait_s, max_chars=max_chars)
+        text = await answer(
+            call, request, pages=pages, wait_s=wait, max_chars=max_chars, extend=default
+        )
     return Reply(text=text)
 
 

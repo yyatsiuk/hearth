@@ -188,6 +188,20 @@ class EvidenceEnoughSettings(TuningSection):
     later_kept_s: float = Field(default=2.5, ge=0, le=30)
 
 
+class EvidenceExtendSettings(TuningSection):
+    """Waiting past an `evidence` call's deadline for its first results (docs/DESIGN.md
+    section 10, Waiting for the first results; read_window.py).
+
+    With fewer readings in hand than `pages` asks for, a call whose caller left `wait_s` at
+    its default waits up to `extra_s` more for those of its first three results still being
+    read or waiting for a host or a reader, and ends the others at the deadline. 0 turns it
+    off. Its own section: a process started before it existed ignores it (AGENTS.md traps).
+    Not part of the policy fingerprint: it decides when a call stops reading.
+    """
+
+    extra_s: float = Field(default=6.0, ge=0, le=6)
+
+
 class EvidenceReplySettings(TuningSection):
     """Post-search grace for a general question with enough of its highest-ranked pages in hand."""
 
@@ -459,6 +473,7 @@ class Settings(BaseSettings):
     evidence_enough: EvidenceEnoughSettings = EvidenceEnoughSettings()
     evidence_early: EvidenceEarlySettings = EvidenceEarlySettings()
     evidence_reply: EvidenceReplySettings = EvidenceReplySettings()
+    evidence_extend: EvidenceExtendSettings = EvidenceExtendSettings()
     ad_blocking: AdBlockingSettings = AdBlockingSettings()
     mcp: MCPSettings = MCPSettings()
     connected_browser: ConnectedBrowserSettings = ConnectedBrowserSettings()

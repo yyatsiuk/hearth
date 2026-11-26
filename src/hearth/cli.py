@@ -439,7 +439,16 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
     question: str,
     max_chars: Annotated[int, typer.Option(min=1000, max=30_000)] = 4000,
     pages: Annotated[int, typer.Option(min=1, max=5)] = 5,
-    wait_s: Annotated[float, typer.Option(min=1, max=30)] = 6,
+    wait_s: Annotated[
+        float | None,
+        typer.Option(
+            min=1,
+            max=30,
+            help="Seconds for the reads after the search (default 6). Unset, the reply may "
+            "wait up to 6 s more for a top-three result still being read and asks every --url "
+            "despite hearth's own pacing; set, it is a hard limit.",
+        ),
+    ] = None,
     time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
     site: str | None = None,
     lang: str | None = None,

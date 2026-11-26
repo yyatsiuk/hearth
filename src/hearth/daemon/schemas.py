@@ -145,6 +145,10 @@ class EvidenceReadRequest(ClientRequest):
     pages: int = Field(default=5, ge=1, le=5)
     # Wall clock from when the daemon received the call, queue time included.
     wait_s: float = Field(default=6, ge=1, le=30)
+    # The pages are the caller's own (`evidence(urls=…)`, 2026-11-26): the time a page waits
+    # in hearth's own queues does not count against `wait_s`, up to
+    # `read_window.NAMED_PACING_S` for each named page of its host. Without it, as before.
+    named: bool = False
 
 
 # Sent by a client that quotes every reading of an evidence call, past the first `pages` too
@@ -184,6 +188,10 @@ class EvidenceRequest(ClientRequest):
     pages: int = Field(default=5, ge=1, le=5)
     # Shared post-search budget, including time reserved for the reply.
     wait_s: float = Field(default=6, ge=1, le=30)
+    # The caller left `wait_s` at its default (2026-11-26): the reads may wait up to
+    # `[evidence_extend] extra_s` past it for the first results still coming. Without it
+    # `wait_s` is a hard limit, as before.
+    extend: bool = False
 
 
 class EvidenceAnswer(Frozen):
