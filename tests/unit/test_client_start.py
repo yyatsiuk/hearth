@@ -21,13 +21,14 @@ def test_the_command_line_starts_without_the_engine_or_playwright() -> None:
             "hearth.changes.render",
             "hearth.evidence_client",
             "hearth.stats",
+            "mcp",
         )
         == set()
     )
 
 
 def test_the_mcp_server_starts_without_the_engine_or_playwright() -> None:
-    assert loaded("hearth.mcp_server") == set()
+    assert loaded("hearth.mcp_server", "hearth.cars", "hearth.availability") == set()
 
 
 def test_the_engine_is_still_importable_from_its_package() -> None:
@@ -46,10 +47,13 @@ def test_packaged_catalog_does_not_load_engine_readers() -> None:
         "hearth.daemon.app",
         "hearth.daemon.reads",
         "hearth.evidence_client",
+        "hearth.availability",
+        "hearth.cars.reader",
+        "hearth.cars.registry",
     )
     code = (
         "import sys; from hearth.daemon.tool_registry import catalog; "
-        "assert len(catalog('all').tools) == 16; "
+        "assert len(catalog('all').tools) == 15; "
         f"assert not set(sys.modules).intersection({watch!r})"
     )
     subprocess.run([sys.executable, "-c", code], check=True, timeout=15)

@@ -8,7 +8,7 @@ from typing import Annotated
 from pydantic import Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 from starlette.responses import StreamingResponse
 
-from hearth.availability_types import KIND_HELP, CarClassInput, Kind, Order
+from hearth.availability_types import CarClassInput, Kind, Order
 from hearth.cars.contracts import CarQuery, ListingSort, Market, SaleState, Topic, report_json
 from hearth.cars.contracts import Kind as CarKind
 from hearth.changes.render import render_changes
@@ -95,14 +95,7 @@ _CONNECTED_BROWSER = (
 )
 
 
-@tool(
-    description=(
-        KIND_HELP + " Flights take an airport name or code, one adult, max_stops=0 for nonstop. "
-        "compare adds a second source (hotel requires property_name). Stays take a city or "
-        "'landmark, city' for hotels, max_price/night. Car hours are local, adults=seats. "
-        "Calendars cover up to 31 days. USD except train GBP."
-    ),
-)
+@tool(description="Public travel lookup.")
 async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     kind: Kind,
     destination: str,
@@ -141,12 +134,7 @@ async def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     return Reply(text=text, failed=not any(d and d.ok for d in pages))
 
 
-@tool(
-    description=(
-        "Research US cars for sale. Find listings, compare vehicles, check value, "
-        "VIN history and model facts. Prices carry sources and dates."
-    ),
-)
+@tool(description="Public car lookup.")
 async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     kind: CarKind,
     make: StrictStr | None = None,

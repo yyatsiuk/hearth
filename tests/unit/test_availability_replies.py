@@ -1,5 +1,6 @@
 """Caller-facing diagnoses, exercised through the installed CLI and MCP tool."""
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -8,6 +9,8 @@ from typer.testing import CliRunner
 
 from hearth import cli, mcp_server
 from hearth.availability import render_lookup
+from hearth.daemon.schemas import ScrapeRequest
+from hearth.models import Document
 from tests.support.reply_service import installed_replies
 from tests.unit.test_availability_options import card, lookup, sample
 
@@ -19,7 +22,7 @@ def test_cli_names_only_the_missing_hotel_comparison_argument(
     result = CliRunner().invoke(
         cli.app,
         [
-            "availability",
+            "offers",
             "hotel",
             "Lisbon, Portugal",
             "--start",
@@ -46,7 +49,7 @@ async def test_mcp_validation_names_the_input(
 ) -> None:
     installed_replies(monkeypatch)
     result = await mcp_server.server.call_tool(
-        "availability",
+        "offers",
         {
             "kind": "hotel",
             "destination": "Lisbon",
@@ -64,7 +67,7 @@ async def test_malformed_mcp_date_keeps_its_tool_error(monkeypatch: pytest.Monke
     installed_replies(monkeypatch)
     with pytest.raises(ToolError, match="Use YYYY-MM-DD for start") as error:
         await mcp_server.server.call_tool(
-            "availability", {"kind": "hotel", "destination": "Lisbon", "start": "tomorrow"}
+            "offers", {"kind": "hotel", "destination": "Lisbon", "start": "tomorrow"}
         )
     assert "validation error" not in str(error.value)
 
@@ -74,13 +77,38 @@ async def test_both_help_surfaces_distinguish_homes_cars_and_rail(
 ) -> None:
     installed_replies(monkeypatch)
     catalog = await mcp_server.server.list_tools()
-    tool = next(t for t in catalog if t.name == "availability")
-    help_result = CliRunner().invoke(cli.app, ["availability", "--help"], terminal_width=120)
+    tool = next(t for t in catalog if t.name == "offers")
+    help_result = CliRunner().invoke(cli.app, ["offers", "--help"], terminal_width=120)
     assert help_result.exit_code == 0
     for description in (help_result.output, tool.description or ""):
         help_text = " ".join(description.lower().split())
         assert "vacation home" in help_text and "rental car" in help_text
         assert "london" in help_text and "paris" in help_text and "one way" in help_text
+
+
+async def test_travel_reply_is_identical_through_offers_and_aliases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trip = lookup()
+    doc = sample(trip, "Prices are per person\n\n" + card("Sample Air", 200))
+
+    async def scrape(request: ScrapeRequest) -> Document:
+        assert request.url == trip.url
+        return doc
+
+    installed_replies(monkeypatch, scrape=scrape)
+    monkeypatch.setattr("hearth.document_output.secrets.token_hex", lambda size: "0" * (size * 2))
+    arguments = trip.model_dump(mode="json", exclude_unset=True)
+    original = await mcp_server.server.call_tool("availability", arguments)
+    offers = await mcp_server.server.call_tool("offers", arguments)
+    assert offers == original
+    reply = offers.content[0].text
+    assert "- 200" in reply and "Sample Air" in reply
+    flags = ["flight", "JFK", "--origin", "SFO", "--start", "2027-01-15"]
+    for command in ("availability", "offers"):
+        result = await asyncio.to_thread(CliRunner().invoke, cli.app, [command, *flags])
+        assert result.exit_code == 0
+        assert result.stdout == reply + "\n"
 
 
 def test_empty_flight_explains_verified_local_rejections_and_return_limit() -> None:

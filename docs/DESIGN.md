@@ -2861,8 +2861,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | `flight` reads dated airfares, `calendar` finds the cheapest departure day, `hotel` finds rooms, `rental` finds entire vacation homes, and `car` finds airport rental cars by local hour, seats and class. `train` covers direct London–Paris trips in either direction, one adult, one way (GBP, other kinds USD). Accepts qualified cities and recognizable airport names or codes. Use a one-way flight comparison per leg when return stops cannot be checked. |
-| `cars` | `kind` (`listings`, `value`, `facts`, `history`, `compare`), optional `make`, `model`, `trim`, `years`, `price_usd`, `miles`, `zip`, `radius_mi`, `market`, `state`, `vin`, `vins`, `urls`, `topic`, `sort`, `limit` (10 for listings, 5 otherwise) | US car offers, prices, attributed history and model records. Includes source dates, omissions, unknowns and observed refusals. Available in `all` and `research`. |
+| `offers` | `kind`, `destination`, `distance_m`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), and the kind-specific fields below | Dated travel quotes and calendars, US cars for sale, cross-source price checks, vehicle comparisons, and related VIN history and model records. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -2905,14 +2904,14 @@ catalog the host already listed changes, naming the affected tools once per revi
 Refreshing the list shows the installed definitions. A host that caches definitions can
 reconnect to refresh them. Code changes that keep the catalog the same add no note.
 
-**Tool sets.** `hearth mcp --tools research` lists `cars` and the seven tools called across 203
-sessions in the November 23 graded panels: `scrape` (236), `evidence` (111), `search` (44),
-`batch_search` (8), `batch_scrape` (4), `changes` (2) and `availability` (2). `outline`,
-`map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All sixteen
+**Tool sets.** `hearth mcp --tools research` lists `scrape`, `evidence`, `search`, `batch_search`,
+`batch_scrape`, `changes` and `offers`. These cover the tools called across 203 sessions
+in the November 23 graded panels, including two calls to the former `availability` tool.
+`outline`, `map`, `crawl`, `crawl_status` and the four library tools recorded zero calls. All fifteen
 remain on `all`, the default. The existing four-tool `small` set still lists `evidence`,
 `scrape`, `changes` and `search`. Known tools outside a connection's set return a one-line
-error with the command for reconnecting with all tools. Advertised tools keep their names,
-schemas and behavior.
+error with the command for reconnecting with all tools. A tool has the same definition
+in every set that lists it.
 
 A registration selects a set through its command arguments; setup writes none, so the
 default applies. Profiles share the same daemon and policy. Existing registrations keep their command, and the shared config and
@@ -3129,9 +3128,52 @@ system temp directories, `~/.hearth/out`, or roots added in config. `save_to` wi
 or library index longer than 30 pages comes back as counts by status, the failed pages and
 the first pages, with the path of the full `index.md`.
 
-### Availability lookups
+### Live offers
 
-The CLI and MCP availability lookup use the daemon’s fresh public scrape with paid fallback disabled. A flight
+Use `search` to find ordinary research pages and `scrape` to read them. When a topic is hard
+to research this way, fix the general reader. A topic earns a kind inside `offers` when live
+inventory sits behind sites' search forms and the answer requires joining offers across sites.
+The same tool can check a specific offer and its supporting records. Future topics use this
+tool for live inventory.
+
+**Interface choice.** A nested input per topic would make each contract explicit but require
+travel callers to rewrite their requests. Separate conditional schemas would repeat shared
+fields and cost more catalog space. The flat schema keeps existing travel arguments and
+picks the installed validator by `kind`. Car sale queries accept a five-digit ZIP in
+`destination`. They share `distance_m` with hotels and round the radius down to whole miles
+for car providers. The inclusive ceiling `max_price` works across both families, with an optional
+`min_price` for an inclusive car sale range. Travel dates are ISO dates, and car `years` are
+model-year bounds. The families share `sort` and `limit` with kind-specific choices and defaults.
+`urls` selects one or more public car pages.
+
+**Adding a kind.** Add its name to the family's `Kind` declaration in
+`availability_types.py` or `cars/contracts.py` and implement its existing family handler and
+validation. The registry in `offers.py` reads those declarations for discovery, dispatch and
+the CLI subcommands. For a new inventory family, register its kinds there and supply a
+request adapter and handler. Keep provider imports inside the handler and test the new kind
+through `server.call_tool`.
+
+The listed catalog replaces `availability` and `cars` with `offers` in both applicable sets.
+The former MCP names still accept their original arguments as unlisted aliases. An open
+connection that listed the old catalog gets the existing refresh message on its next reply.
+Both former CLI commands remain callable with their original options. Car calls to `offers`
+also accept the legacy `zip`, `radius_mi` and `price_usd` inputs for replays.
+
+**Catalog size.** The description and compact input-schema JSON total 1,692 characters for
+`availability`, 1,900 for `cars` and 2,683 for `offers`. The combined definition saves 909
+characters (25.3%). The largest schema fields are `car_class` (141) and `kind` (86) for travel,
+`topic` (253) and `price_usd` (194) for cars, and `kind` (256) and `topic` (239) for `offers`.
+Field counts include the property name and its surrounding object braces.
+
+### Travel availability
+
+Use `flight`, `calendar`, `hotel`, `rental`, `car` or `train` with `destination` and ISO
+`start`. Optional fields include `end`, `origin`, `adults`, `compare`, `sort`, `limit`,
+`max_stops` and `max_price`. Hotel filters include `free_cancellation`, `min_rating`,
+`breakfast`, `property_name` and `distance_m`. Airport rentals take `pickup_hour`,
+`dropoff_hour` and `car_class`.
+
+The CLI and MCP travel kinds use the daemon’s fresh public scrape with paid fallback disabled. A flight
 with no usable primary fare, a flight comparison or a supported named-hotel comparison can read
 two public pages. A seven-day calendar also reads KAYAK’s flexible grid. Each calendar month can use two carrier sources. The final URL and the source’s links, active search controls
 or completed search state must establish the request. The daemon checks each card before sorting
@@ -3215,13 +3257,16 @@ rendered reader creates them. The raw document and health schemas stay unchanged
 
 ### US car research
 
-Use `hearth cars KIND` with the same selectors as MCP. Repeat `--url` for up to five
-public pages. Compare accepts two to five VINs with repeated `--vin` or MCP `vins`.
-Retail listings accept `--sort price|mileage|year|distance`. Year sorts newest first.
-For MCP, pass inclusive bounds as pairs with at least one populated end.
-The CLI accepts `--years 2019:2022`, `--years 2019`, `--price-usd :25000`
-and `--miles 25000:100000`. Keep ZIP codes as five-character strings. Checking a radius
-requires evidence of a physical location relative to the requested ZIP.
+Use `hearth offers KIND` for `listings`, `value`, `facts`, `history` and `compare`.
+Use `make`, `model`, `trim`, `years`, `miles`, `market`, `state` and `topic` to select
+vehicles or records. Repeat `--url` (MCP `urls`) for up to five public pages. Compare accepts
+two to five VINs with repeated `--vin` or MCP `vins`. Retail listings accept
+`--sort price|mileage|year|distance`. Year sorts newest first. Use `--min-price` and
+`--max-price` for cash USD bounds. For MCP, pass `years` and `miles` as inclusive pairs
+with at least one populated end. The CLI accepts `--years 2019:2022`, `--years 2019`
+and `--miles 25000:100000`. Use a five-digit ZIP as `destination`. A radius requires evidence
+of a physical location relative to the requested ZIP. Use `distance_m: 80468` in MCP or
+`--distance-m 80468` in the CLI for a 50-mile car radius.
 
 Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
 eight reads across providers, allows two hosts at once and caps each host at two spaced
@@ -3249,7 +3294,7 @@ returned and offers a browser handoff or a lookup by lot URL or VIN.
 
 ### CLI
 
-`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | cars | unlock | passes | browser | mcp |
+`hearth scrape | batch-scrape | search | batch-search | map | crawl | changes | offers | unlock | passes | browser | mcp |
 daemon start|stop|status | setup | doctor | stats | cache stats|clear | eval capture|run|baseline|compare`
 
 `unlock <url> [--timeout S]` opens one window for a person to pass a check (see Unlock and

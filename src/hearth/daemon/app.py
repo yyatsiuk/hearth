@@ -55,6 +55,7 @@ from hearth.stats import UsageStats, collect_stats
 _READ_LOG_NAMES = {
     "outline": "scrape",
     "availability": "scrape",
+    "offers": "scrape",
     "batch_scrape": "batch",
     "library_add": "crawl",
     "cli_library_add": "crawl",

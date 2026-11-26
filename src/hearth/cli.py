@@ -6,6 +6,7 @@ import sqlite3
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial, update_wrapper
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import unquote, urlsplit
@@ -39,6 +40,8 @@ from hearth.models import (
     Document,
     TimeRange,
 )
+from hearth.offers import DESCRIPTION as OFFERS_DESCRIPTION
+from hearth.offers import FAMILY_KINDS
 from hearth.output import (
     allowed_roots,
     render_document,
@@ -53,6 +56,7 @@ app = typer.Typer(
 daemon_app = typer.Typer(no_args_is_help=True)
 cache_app = typer.Typer(no_args_is_help=True)
 recovery_app = typer.Typer(no_args_is_help=True)
+offers_app = typer.Typer(no_args_is_help=True, help=OFFERS_DESCRIPTION)
 library_app = typer.Typer(
     no_args_is_help=True, help="Docs mirrored as local Markdown files that agents search first."
 )
@@ -61,6 +65,7 @@ app.add_typer(library_app, name="library")
 app.add_typer(cache_app, name="cache")
 app.add_typer(browser_app, name="browser")
 app.add_typer(recovery_app, name="recovery")
+app.add_typer(offers_app, name="offers")
 
 
 def _guard[T](action: Callable[[], T]) -> T:
@@ -252,7 +257,9 @@ def scrape(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public inter
         raise typer.Exit(1)
 
 
-@app.command(help=KIND_HELP + " Use --end for checkout or return and --max-stops 0 for nonstop.")
+@app.command(
+    hidden=True, help=KIND_HELP + " Use --end for checkout or return and --max-stops 0 for nonstop."
+)
 def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     kind: Kind,
     destination: str,
@@ -277,7 +284,7 @@ def availability(  # noqa: PLR0913, PLR0917 - public lookup options
     dropoff_hour: int = 12,
     car_class: Annotated[CarClass | None, typer.Option(case_sensitive=False)] = None,
 ) -> None:
-    _reply("availability", locals())
+    _reply("offers", locals())
 
 
 def _car_range(value: str | None, flag: str) -> tuple[int | None, int | None] | None:
@@ -295,7 +302,7 @@ def _car_range(value: str | None, flag: str) -> tuple[int | None, int | None] | 
         ) from None
 
 
-@app.command()
+@app.command(hidden=True)
 def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     kind: CarKind,
     make: str | None = None,
@@ -304,7 +311,9 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     years: Annotated[str | None, typer.Option(help="A year or inclusive LOW:HIGH.")] = None,
     price_usd: Annotated[str | None, typer.Option(help="Cash USD bounds, e.g. :25000.")] = None,
     miles: Annotated[str | None, typer.Option(help="Inclusive mileage bounds.")] = None,
-    zip: str | None = None,
+    zip: Annotated[
+        str | None, typer.Option("--destination", "--zip", help="Five-digit US ZIP code.")
+    ] = None,
     radius_mi: int | None = None,
     market: Market | None = None,
     state: SaleState | None = None,
@@ -318,6 +327,11 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
         int | None, typer.Option(help="Defaults to 10 for listings and 5 otherwise.")
     ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
+    min_price: Annotated[int | None, typer.Option(help="Minimum cash price in USD.")] = None,
+    max_price: Annotated[int | None, typer.Option(help="Maximum cash price in USD.")] = None,
+    distance_m: Annotated[
+        int | None, typer.Option(help="Radius in metres, rounded down to whole miles.")
+    ] = None,
 ) -> None:
     """Research US cars for sale, prices, history and model facts."""
     arguments = locals().copy()
@@ -327,7 +341,20 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
         arguments["vins"] = vin
     for name, value in (("years", years), ("price_usd", price_usd), ("miles", miles)):
         arguments[name] = _car_range(value, "--" + name.replace("_", "-"))
-    _reply("cars", arguments, json_output=json_output)
+    arguments["destination"] = arguments.pop("zip")
+    _reply("offers", arguments, json_output=json_output)
+
+
+def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., None]:
+    # Typer needs the annotations. inspect.signature then shows the unbound arguments.
+    callback = update_wrapper(partial(command, kind), command)
+    callback.__dict__.pop("__wrapped__")
+    return callback
+
+
+for offer_family, offer_command in (("availability", availability), ("cars", cars)):
+    for offer_kind in FAMILY_KINDS[offer_family]:
+        offers_app.command(offer_kind)(_offer_command(offer_kind, offer_command))
 
 
 @app.command()

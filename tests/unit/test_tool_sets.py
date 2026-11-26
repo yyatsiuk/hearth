@@ -1,5 +1,6 @@
 """Tool catalogs keep their definitions and give stale prompts an actionable reply."""
 
+import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -37,7 +38,8 @@ async def _text(name: str, arguments: dict[str, object]) -> str:
 async def test_off_by_default_and_switching_back_lists_every_tool_exactly_as_before() -> None:
     assert Settings().mcp.tools == "all"
     before = await _listing()
-    assert len(before) == 16
+    assert len(before) == 15
+    assert {"availability", "cars"}.isdisjoint(tool["name"] for tool in before)
     assert server.instructions == ALL_INSTRUCTIONS
 
     server.use_tools("small")
@@ -88,8 +90,7 @@ async def test_the_research_set_keeps_tools_used_on_the_panels() -> None:
         "batch_search",
         "batch_scrape",
         "changes",
-        "availability",
-        "cars",
+        "offers",
     }
     research = await _listing()
     assert {tool["name"] for tool in research} == retained
@@ -97,6 +98,26 @@ async def test_the_research_set_keeps_tools_used_on_the_panels() -> None:
     assert not {tool["name"] for tool in full if tool["name"] not in retained} & set(
         re.findall(r"\b[a-z_]+\b", server.instructions or "")
     )
+
+
+async def test_offers_schema_keeps_one_set_of_shared_fields_within_budget() -> None:
+    offers = next(tool for tool in await server.list_tools() if tool.name == "offers")
+    schema = offers.input_schema
+    fields = schema["properties"]
+    shared = {"destination", "distance_m", "min_price", "max_price", "sort", "limit", "urls"}
+    assert shared <= fields.keys()
+    assert {"zip", "radius_mi", "price_usd"}.isdisjoint(fields)
+    size = len(offers.description or "") + len(
+        json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+    )
+    assert size <= 2694  # 75% of the two original definitions (3,592 characters).
+
+
+@pytest.mark.parametrize("name", ["offers", "availability", "cars"])
+async def test_offers_aliases_obey_the_connection_tool_set(name: str) -> None:
+    server.use_tools("small")
+    with pytest.raises(ToolError, match="outside the small tool set"):
+        await server.call_tool(name, {})
 
 
 async def test_a_listed_tool_answers_the_same_in_both_sets() -> None:
