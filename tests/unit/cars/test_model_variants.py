@@ -158,9 +158,7 @@ def _batch(source: str, status: str, reason: str, *rows: dict[str, str]) -> Batc
             )
             for index, row in enumerate(rows)
         ),
-        coverage=(
-            Coverage(source=source, url=ref.url, read_at=_AT, status=status, reason=reason),
-        ),
+        coverage=(Coverage(source=source, url=ref.url, read_at=_AT, status=status, reason=reason),),
     )
 
 
