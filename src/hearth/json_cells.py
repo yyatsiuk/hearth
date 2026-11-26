@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from hearth.data_dates import key_words
 from hearth.data_tree import Data, Number, Path, address, compact
+from hearth.json_times import readable
 from hearth.text_cut import sentence_cut
 
 TEXT_CUT = 160  # characters of a long string in a record line
@@ -33,6 +34,7 @@ class Cell:
     empty: bool = False
     items: tuple[str, ...] = ()  # every member of a list, rendered
     total: int = 0
+    unit: str = ""  # an epoch time or compact date shown as ISO: "ms", "s" or "day"
 
     @property
     def label(self) -> str:
@@ -88,6 +90,8 @@ def cells(value: Data, path: tuple[str, ...] = ()) -> tuple[Cell, ...]:
     if isinstance(value, list):
         return (_list_cell(value, path),)
     empty = value is None or value == {} or (isinstance(value, str) and not value.strip())
+    if (iso := readable(value, path)) is not None:
+        return (Cell(path, iso[0], unit=iso[1]),)
     return (Cell(path, scalar_text(value), empty),)
 
 

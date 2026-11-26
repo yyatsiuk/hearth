@@ -6,6 +6,7 @@ from hearth.data_tree import Data
 from hearth.json_cells import TEXT_CUT, Cell, asked, cells, cut, dotted, naming_rank
 from hearth.json_records import Records, beside, facts
 from hearth.json_terms import Ask, Hit, chosen, field_hit, terms
+from hearth.json_times import time_note
 
 # Five OpenAlex works fit in about 3,000 characters with the reply's header (case 1 of the
 # 2026-11-26 brief); a longer list gets MIN_LINE a record, up to the caller's budget.
@@ -202,14 +203,24 @@ def _plan(limit: int, head: int, rows: int, ask: Ask | None) -> _Plan:
     return _Plan(room, share, min(line, share), asked=True)
 
 
-def _head(found: Records, shown: int, start: int, source: str, paging: str) -> str:
+def _head(found: Records, shown: int, start: int, notes: tuple[str, ...]) -> str:
     total = len(found.items)
     count = (
         f"records {start:,}-{start + shown - 1:,} of {total:,} shown"
         if start and shown
         else f"{shown:,} of {total:,} records shown"
     )
-    return " ".join(filter(None, (f"{dotted(found.path)}: {count}.", source, paging)))
+    return " ".join(filter(None, (f"{dotted(found.path)}: {count}.", *notes)))
+
+
+def _times(rows: list[Row], labels: list[str]) -> str:
+    """The note on fields read from epoch times or compact dates, once for all records."""
+    return time_note(
+        (label, row.cells[label].unit)
+        for row in rows
+        for label in (*labels, *([row.name] if row.name else []))
+        if label in row.cells
+    )
 
 
 def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask | None) -> RowsReply:
@@ -219,7 +230,8 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
     position = {label: i for i, label in enumerate(columns)}
     matched = matching(columns, ask)
     source, paging, others = facts(envelope, found.path)
-    plan = _plan(limit, len(_head(found, total, start, source, paging)), len(rows), ask)
+    estimate = _head(found, total, start, (source, paging, _times(rows, list(columns))))
+    plan = _plan(limit, len(estimate), len(rows), ask)
     order = sorted(
         matched, key=lambda k: (ask.position(matched[k].words) if ask else 0, position[k])
     )
@@ -245,7 +257,7 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
         filter(
             None,
             (
-                _head(found, len(kept), start, source, paging),
+                _head(found, len(kept), start, (source, paging, _times(kept, [*order, *picked]))),
                 *(lines[row.position] for row in kept),
                 *_notes(columns, ranked, picked, kept),
                 beside(others),

@@ -7,6 +7,7 @@ from hearth.json_cells import TEXT_CUT, Cell, asked, cells, cut, dotted, naming_
 from hearth.json_records import weight
 from hearth.json_rows import QUERY_TEXT, matching
 from hearth.json_terms import Ask, field_hit
+from hearth.json_times import time_note
 
 # A work's title, authors, journal, dates, DOI, licence and citation count fit with room to
 # spare (Crossref's api.crossref.org/works/<doi>, 2026-11-26 brief, case 8).
@@ -63,7 +64,9 @@ def object_view(
     )
     lead = [f"{cell.label}: {asked(cell, QUERY_TEXT)}" for cell in first]
     head = _header(value, key) if at is None else _record_header(value, at)
-    budget = min(limit, OBJECT_CHARS + sum(len(line) + 1 for line in lead)) - len(head) - 1
+    # The note on epoch times sits in the header once; its longest form is reserved here.
+    reserve = len(time_note((cell.label, cell.unit) for cell in filled)) + 1
+    budget = min(limit, OBJECT_CHARS + sum(len(line) + 1 for line in lead)) - len(head) - reserve
     room = budget - sum(len(line) + 1 for line in lead) - min(480, budget // 4)
     rest = [cell for cell in filled if cell.label not in hits]
     shown: set[str] = set()
@@ -81,7 +84,8 @@ def object_view(
         _note("Empty: ", [cell.label for cell in found if cell.empty and cell.label]),
         f"Text over {TEXT_CUT} characters is cut (…)." if long else "",
     )
-    body = "\n".join(filter(None, (head, *lines, *notes)))
+    times = time_note((c.label, c.unit) for c in filled if c.label in hits or c.label in shown)
+    body = "\n".join(filter(None, (" ".join(filter(None, (head, times))), *lines, *notes)))
     lists = [cell.label for cell in filled if cell.items and cell.total > len(cell.items[:3])]
     base = dotted(at if at is not None else (key,) if key is not None else ()) + "."
     return ObjectReply(cut(body, limit), base + lists[0] if lists else "")
