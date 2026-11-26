@@ -481,7 +481,8 @@ class Engine:
         if checked.replaced is not None:
             return checked
         copied = await self._recover(url, options, deadline, failed)
-        return checked if copied is failed else replace(copied, note=checked.note)
+        # Only a copy answers here; anything else leaves the remembered result as it was.
+        return replace(copied, note=checked.note) if copied.document.ok else checked
 
     async def _signed_in(
         self,
@@ -578,11 +579,11 @@ class Engine:
             return failed
         if not await self._may_disclose(url, failed.document):
             return failed
-        if (budget := current_budget.get()) is not None:
-            budget.extend_to(settings.min_time_s + RECOVERY_MARGIN_S)
+        # One budget: a copy is read inside the read's own deadline, and not started when
+        # too little of it is left (docs/DESIGN.md section 5, One budget).
         ends = request_deadline(deadline) - RECOVERY_MARGIN_S
-        if ends <= time.monotonic():
-            return failed
+        if ends - time.monotonic() < settings.min_time_s:
+            return replace(failed, document=recovery.skipped(failed.document))
         context = FetchContext(
             url, self.direct, self.gate, _no_browser, self.settings, ends, self.endpoints
         )

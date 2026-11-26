@@ -87,6 +87,12 @@ _WARNING_NOTES = {
         "to try Chrome again."
     ),
 }
+# Recoveries the read had no time left for, in the order the ladder tries them.
+_NOT_TRIED = {
+    "browser_recovery_skipped_deadline": "a second Chrome that does not announce automation",
+    "copy_skipped_deadline": "an open or archived copy",
+    "fallback_skipped_deadline": "the paid fallback",
+}
 _COPY_VERSIONS = {
     "submittedVersion": ", the submitted manuscript",
     "acceptedVersion": ", the accepted manuscript",
@@ -378,6 +384,10 @@ def _failure(doc: Document) -> list[str]:
         result.append(f"Evidence: {_line(evidence)}")
     if "browser_recovery_failed" in doc.diagnostics.warnings:
         result.append("Warnings: browser_recovery_failed")
+    # Each recovery runs inside the read's deadline; one that could not finish is not
+    # started (docs/DESIGN.md section 5, One budget).
+    if skipped := [name for key, name in _NOT_TRIED.items() if key in doc.diagnostics.warnings]:
+        result.append(f"Not tried in the time left: {', '.join(skipped)}.")
     result.append("Next step: " + _line(block.suggestion if block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")

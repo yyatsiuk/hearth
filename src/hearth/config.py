@@ -416,11 +416,12 @@ class RecoverySettings(_Section):
     # How old an archived copy of a page that is only blocked may be. A gone page takes a
     # copy of any age: nothing newer exists.
     archive_max_age_days: int = Field(default=730, ge=1)
-    # Time a route has after the page itself failed, even when that read used up the
-    # request deadline: a Cloudflare challenge is waited out for up to 15 s, and on
-    # 2026-11-17 blocked reads took 24-40 s of a 30 s deadline under load. A blocked
-    # page can therefore take this much longer to answer.
-    min_time_s: float = Field(default=20.0, ge=0, le=60)
+    # The least time left in the read's own deadline for a route to be started; with less,
+    # the reply says no copy was looked for. Until 2026-11-26 this was time added past the
+    # deadline (20 s). Now a refusal is not waited out and the routes run inside the read's
+    # deadline (docs/DESIGN.md section 5, One budget): an archive lookup took 0.5 s and the
+    # copy read 8.4 s, settling and scrolling included (Zocdoc, 2026-11-26).
+    min_time_s: float = Field(default=5.0, ge=0, le=60)
 
 
 # Fields added to a fingerprinted section after clients began comparing fingerprints. A

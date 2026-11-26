@@ -206,7 +206,7 @@ log_backups = 3
 open_copy = true              # a blocked paper is read from an open-access copy (by DOI)
 archive = true                # a blocked or gone page is read from the Internet Archive
 archive_max_age_days = 730    # oldest capture accepted for a page that is only blocked
-min_time_s = 20               # time the routes get after the page itself failed
+min_time_s = 5                # least time left in the read's deadline to look for a copy
 
 # Optional host policy: the longest matching host wins, including subdomains.
 # [[policy]]
@@ -650,8 +650,8 @@ To look a copy up, hearth sends the page's URL to `api.openalex.org` (the DOI on
 query parameter that may hold a credential, and never for a host whose policy has
 `retry_on_block = false` or `fallback = false`. Set `[recovery] open_copy = false` and
 `archive = false` to send nothing. Crawls, evals and the pages a deep search
-reads to order its results never take a copy. A blocked page can
-answer up to `min_time_s` later than the request deadline while a copy is read.
+reads to order its results never take a copy. A copy is read inside the request's own
+deadline; with less than `min_time_s` of it left, none is looked for and the reply says so.
 
 ## Firecrawl recovery (optional)
 

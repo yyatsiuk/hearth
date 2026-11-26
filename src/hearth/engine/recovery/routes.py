@@ -192,6 +192,22 @@ def eligible(original: Document, settings: RecoverySettings) -> bool:
     ) or (settings.archive and (_blocked(original) or _gone(original)))
 
 
+# The routes were not started: too little of the read's own time was left for them.
+SKIPPED = "copy_skipped_deadline"
+
+
+def skipped(original: Document) -> Document:
+    """The original result, saying that no copy was looked for."""
+    diagnostics = original.diagnostics
+    return original.model_copy(
+        update={
+            "diagnostics": diagnostics.model_copy(
+                update={"warnings": (*diagnostics.warnings, SKIPPED)}
+            )
+        }
+    )
+
+
 async def recover(
     url: str, original: Document, lookup: Lookup, read: Read, settings: RecoverySettings
 ) -> Document | None:
