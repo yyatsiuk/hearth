@@ -14,6 +14,7 @@ from hearth.cars.history_report import history_report
 from hearth.cars.reader import PublicReader, argument_error
 from hearth.cars.registry import require_providers
 from hearth.cars.render import render
+from hearth.cars.render_summary import summary_reply
 from hearth.cars.service import (
     _CALL_DEADLINE_S,
     CarArgumentError,
@@ -91,6 +92,12 @@ async def collect(
     }
 
 
+def _part_text(part: Part, report: Report) -> str:
+    if part.summary_only:
+        return summary_reply(report, part.query)
+    return render(report, part.query, max_chars=1850)
+
+
 def _combine(
     parts: tuple[Part, ...], outcomes: dict[str, _Outcome], *, overview: bool, json_output: bool
 ) -> Reply:
@@ -116,7 +123,7 @@ def _combine(
         text = render_check(reports, notices)
     else:
         text = "\n\n".join(
-            f"{p.name}\n{render(reports[p.name], p.query, max_chars=1850)}"
+            f"{p.name}\n{_part_text(p, reports[p.name])}"
             if p.name in reports
             else outcomes[p.name].error
             for p in parts

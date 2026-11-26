@@ -71,7 +71,7 @@ async def test_catalog_distinguishes_rental_from_sale(monkeypatch: pytest.Monkey
         ({"kind": "car_check", "vin": _VIN, "topic": "reports"}, [("history", "reports")]),
         (
             {"kind": "car_model", "make": "Toyota", "model": "Camry", "topic": "value"},
-            [("value", "guide"), ("value", "median")],
+            [("value", "guide"), ("listings", None)],
         ),
         (
             {

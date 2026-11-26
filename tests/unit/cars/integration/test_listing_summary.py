@@ -112,3 +112,53 @@ async def test_the_listings_reply_carries_the_summary_line(
     arguments = {"kind": "car_sale", "make": "Tesla", "model": "Model 3"}
     text = (await server.call_tool("offers", arguments)).content[0].text
     assert "Asks in bounds · 6 cars · median $20,250 · middle half $20,125 to $20,375" in text
+
+
+async def test_model_value_median_reads_the_car_sale_sample_and_sums_it_by_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed_replies(monkeypatch)
+    run = replies._run
+    asked: list[tuple[str, str]] = []
+
+    async def with_fixture_engine(name: str, call: ReplyCall) -> ToolResult:
+        current.get().reads.service.engine = None  # type: ignore[assignment] - stubbed reader
+        return await run(name, call)
+
+    async def read(part: Part, reader: Reader, providers: tuple[Provider, ...]) -> Report:
+        asked.append((part.query.kind, str(part.query.zip)))
+        rows = (
+            ()
+            if part.query.kind == "value"
+            else tuple(_listing(n, 20000 + 100 * n, None) for n in range(6))
+        )
+        if part.query.kind == "listings":
+            rows = tuple(_with_year(row, 2020 + n % 2) for n, row in enumerate(rows))
+        return Report(
+            rows=rows, coverage=(), eligible=len(rows), shown=len(rows), excluded=(), sources=()
+        )
+
+    monkeypatch.setattr(replies, "_run", with_fixture_engine)
+    monkeypatch.setattr(offer_cars, "read_part", read)
+    arguments = {
+        "kind": "car_model",
+        "make": "Tesla",
+        "model": "Model 3",
+        "years": [2020, 2021],
+        "topic": "value",
+        "destination": "94103",
+    }
+    text = (await server.call_tool("offers", arguments)).content[0].text
+    assert sorted(asked) == [("listings", "94103"), ("value", "94103")]
+    median = text[text.index("Median asking price") :]
+    assert "Asks in bounds · 6 cars · median $20,250" in median
+    assert "by year: 2020 3 from $20,000 · 2021 3 from $20,100" in median
+    assert "0 source reads" not in median
+
+
+def _with_year(row: Row, year: int) -> Row:
+    claims = tuple(
+        claim.model_copy(update={"value": year}) if claim.field == "year" else claim
+        for claim in row.claims
+    )
+    return row.model_copy(update={"claims": claims})

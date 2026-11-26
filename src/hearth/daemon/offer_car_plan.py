@@ -22,6 +22,7 @@ class Part:
     query: CarQuery
     vins: tuple[str, ...] = ()
     resolve_listing: bool = False
+    summary_only: bool = False
 
 
 def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -157,10 +158,10 @@ def plan(arguments: dict[str, Any]) -> tuple[Part, ...]:
     if chosen.get("vin") or arguments.get("vins") is not None:
         raise ToolError("Use car_check for an individual VIN.")
     if topic == "value":
-        return tuple(
-            Part(label, CarQuery.model_validate({**chosen, "kind": "value", "topic": record}))
-            for label, record in (("Guide value", "guide"), ("Median asking price", "median"))
-        )
+        guide = CarQuery.model_validate({**chosen, "kind": "value", "topic": "guide"})
+        # The median is the car_sale sample for the same selectors, summed up in one line.
+        sample = CarQuery.model_validate({"limit": 10, **chosen, "kind": "listings"})
+        return (Part("Guide value", guide), Part("Median asking price", sample, summary_only=True))
     family: Kind = "facts" if topic in _MODEL_FACTS else "value"
     internal = "ownership_cost" if topic == "cost" else topic
     return (Part("Model", CarQuery.model_validate({**chosen, "kind": family, "topic": internal})),)
