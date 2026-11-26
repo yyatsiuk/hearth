@@ -212,6 +212,7 @@ class Source:
     unread: str = ""
     page_date: str = ""
     snippet_date: str = ""
+    whole: str = ""  # the whole reading as a reply shows it (links as their labels)
 
     @property
     def missing_primary(self) -> str:
@@ -325,6 +326,7 @@ def sources(
                 unread,
                 page_date,
                 snippet_date,
+                whole=(lookup or _visible_links(markdown).strip()) if doc and doc.ok else "",
             )
         )
     return result

@@ -443,6 +443,31 @@ def _fit_conflicts(
     return "\n".join(lines), tuple(witnesses)
 
 
+def _whole(items: Sequence[Source], room: int) -> str | None:
+    """Every reading in full, in rank order, when they fit the reply together.
+
+    One named page that fits was cut to a few passages: a fee schedule of 985 words came back
+    as 962 characters with 600 words skipped at an 8,000-character limit, where `scrape`
+    showed it whole (hard panel, 2026-11-26). For pages the caller names only: a search
+    reply's selection also weighs listings against each other (lookalike packages, competing
+    values, snippets, linked files), which a whole reading would drop.
+    """
+    if not any(item.read for item in items):
+        return None
+    sections = []
+    for i, item in enumerate(items):
+        if item.read:
+            sections.append(f"{item.header}\n{item.whole}")
+        elif item.snippet:
+            sections.append(f"{item.header}\nSnippet: {item.snippet}")
+        elif item.unrequested:
+            sections.append(f"[{i + 1}] {_line(item.url)}")
+        else:
+            sections.append(item.header)
+    body = "\n\n".join(sections)
+    return body if len(body) <= room else None
+
+
 def _focus_page(
     items: Sequence[Source], docs: Sequence[Document], question: str, room: int, limit: int
 ) -> View | None:
@@ -469,10 +494,12 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     max_chars: int,
     *,
     page_limit: int = 5,
+    named: bool = False,
 ) -> str:
     """The reply from the readings of the first `page_limit` results, `documents[i]` of
     `response.results[i]`. A capture may hold readings of all ten results; an evidence
-    call's spares can read past the fifth, and the client then raises the limit to them."""
+    call's spares can read past the fifth, and the client then raises the limit to them.
+    `named`: the caller named the pages; those that fit together are shown whole."""
     docs = documents[: min(page_limit, len(response.results))]
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
@@ -495,6 +522,9 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     if max_chars < overhead:
         return empty[: max(0, max_chars)]
     room = max_chars - overhead
+
+    if named and (whole := _whole(items, room)) is not None:
+        return _frame(whole, advice, footer(0, 0))
 
     if view := _focus_page(items, docs, question, room, limit):
         return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
