@@ -10,7 +10,7 @@ from functools import cache
 from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise
 
-from hearth.passage_blocks import Block, assemble, prefix, table_passages
+from hearth.passage_blocks import Block, assemble, prefix, table_passages, without_captions
 from hearth.passage_units import Unit, passages, units
 from hearth.search.features import quoted_phrases, tokens
 
@@ -94,7 +94,9 @@ def _matcher(query: str, required: re.Pattern[str] | None = None) -> Callable[[s
         references = tuple(m[0].casefold() for m in required.finditer(text)) if required else ()
         if required and not references:
             return _EMPTY
-        plain = _plain(text)
+        # A photo caption repeats the product name once per photo. It is never the answer,
+        # and it outranked a listing's own price lines (cars.com results, 2026-11-25).
+        plain = _plain(without_captions(text))
         found = list(pattern.finditer(plain))
         quoted = tuple(p for p, regex in phrases.items() if regex.search(plain))
         if not found and not references and not quoted:
@@ -200,6 +202,26 @@ def supporting_facts(
     return visible
 
 
+# A record states a price or a distance as the value itself ("$22,326", "46,691 mi."),
+# without the word the question used for it (cars.com results, 2026-11-25).
+_STATED = (
+    (re.compile(r"[$€£¥]\s?\d"), frozenset({"price", "prices", "priced", "cost", "costs"})),
+    (re.compile(r"\d\s?(?:mi\b|miles\b)", re.I), frozenset({"miles", "mileage"})),
+    (re.compile(r"\d\s?(?:km\b|kilomet)", re.I), frozenset({"km", "kilometers", "mileage"})),
+)
+
+
+def _stated(text: str) -> frozenset[str]:
+    return frozenset().union(*(words for pattern, words in _STATED if pattern.search(text)))
+
+
+def coverage(focused: Sequence[Block], query: str) -> frozenset[str]:
+    """Question terms a focused answer covers, with its headings and stated values."""
+    match = _matcher(query)
+    text = assemble(focused)[0]
+    return (match(text).terms | _stated(text)) & match(query).terms
+
+
 def competing_passages(
     page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
 ) -> tuple[Block, ...]:
@@ -208,7 +230,7 @@ def competing_passages(
     # (a list of abbreviations has that shape) that only name words of the question.
     match = _matcher(query)
     asked = match(query).terms
-    covered = match(assemble(focused)[0]).terms & asked
+    covered = coverage(focused, query)
     missing = asked - covered
     if not missing:
         return ()
