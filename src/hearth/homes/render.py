@@ -5,6 +5,7 @@ from hearth.cars.render_text import _text
 from hearth.document_output import _delimiters
 from hearth.homes.addresses import NAMES
 from hearth.homes.analysis import features, number, offer, per_sqft, price, span, text
+from hearth.homes.buildings import buildings
 from hearth.homes.contracts import Home, HomeQuery, HomeReport
 from hearth.homes.normalize import feature_match
 from hearth.homes.summary import summary_line, usd
@@ -72,7 +73,7 @@ def _stated(rows: tuple[Row, ...], field: str, unit: str) -> str | None:
     return next(filter(None, (_span(row, field, unit) for row in rows)), None)
 
 
-def home_line(q: HomeQuery, index: int, home: Home) -> str:
+def home_line(q: HomeQuery, index: int | str, home: Home) -> str:
     chosen = offer(home.offers, q.beds)
     # The other sites' offers; a price over every unit size goes last.
     others = sorted(
@@ -151,12 +152,31 @@ def source_line(report: HomeReport) -> str:
     return "Sources: " + " · ".join(dict.fromkeys(parts)) if parts else "Sources: none read"
 
 
+def _rows(q: HomeQuery, report: HomeReport) -> list[str]:
+    """Shown homes in order; a unit follows the building it was placed under, indented."""
+    visible = [h for h in report.homes if h.status != "out"]
+    keys = {h.key for h in visible}
+    parents = {u: b for u, b in buildings(report.homes).items() if u in keys and b in keys}
+    units: dict[str, list[Home]] = {}
+    for home in visible:
+        if home.key in parents:
+            units.setdefault(parents[home.key], []).append(home)
+    rows = []
+    top = [h for h in visible if h.key not in parents][: q.limit]
+    for i, home in enumerate(top, start=1):
+        rows.append(home_line(q, i, home))
+        rows.extend(
+            "   ↳ " + home_line(q, f"{i}.{k}", unit)
+            for k, unit in enumerate(units.get(home.key, ()), start=1)
+        )
+    return rows
+
+
 def render(q: HomeQuery, report: HomeReport, *, max_chars: int = _MAX_CHARS) -> str:
-    shown = [h for h in report.homes if h.status != "out"][: q.limit]
     lines = [header(q, report)]
     if line := summary_line(q, report.homes):
         lines.append(line)
-    rows = [home_line(q, i, home) for i, home in enumerate(shown, start=1)]
+    rows = _rows(q, report)
     tail = source_line(report)
     opening, closing = _delimiters("home source observations")
     body: list[str] = []

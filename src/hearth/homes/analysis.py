@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from hearth.cars.contracts import Claim, Row
+from hearth.homes.buildings import merge_ranges
 from hearth.homes.contracts import Home, HomeQuery, Status
 from hearth.homes.normalize import feature_match, home_key
 from hearth.homes.places import dashed, in_place
@@ -55,7 +56,7 @@ def join(rows: tuple[Row, ...]) -> tuple[tuple[Row, ...], ...]:
     groups: dict[str, list[Row]] = defaultdict(list)
     for row in rows:
         groups[listing_key(row)].append(row)
-    return tuple(tuple(group) for group in groups.values())
+    return tuple(tuple(group) for group in merge_ranges(list(groups.values())))
 
 
 def offer(offers: tuple[Row, ...], beds: tuple[int | None, int | None] | None = None) -> Row:
