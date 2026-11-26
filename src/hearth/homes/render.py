@@ -154,6 +154,11 @@ def header(q: HomeQuery, report: HomeReport) -> str:
     )
     if report.window:
         line += f" · sold {report.window[0]} to {report.window[1]}"
+    if q.place.hood and report.asked:
+        ways: dict[str, list[str]] = {}
+        for site, how in report.asked:
+            ways.setdefault(how, []).append(NAMES.get(site, site))
+        line += " · asked by " + "; ".join(f"{how}: {', '.join(s)}" for how, s in ways.items())
     if report.settled:
         pages = sum(count for _, count in report.settled)
         said = ", ".join(f"{count} {answer}" for answer, count in report.settled)
