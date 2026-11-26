@@ -535,6 +535,8 @@ class ConnectedBrowser:
             {
                 "type": "read",
                 "frame_errors": True,
+                # Older extensions ignore this; newer ones send the request record only if asked.
+                "trace": True,
                 "id": read.id,
                 "url": read.url,
                 **({"any_site": True} if read.any_site else {}),
