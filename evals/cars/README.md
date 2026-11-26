@@ -23,6 +23,9 @@ market meaning. C01 expects one fully checked Auburn offer first, six offers wit
 bounds, and counted exclusions for known mileage and radius contradictions. C03 expects two
 CarMax offers with unchecked geography, including the Seattle card whose distance uses a
 different ZIP. AutoNation's unrelated model contributes no Camry offer.
+C12 now grades as an expected partial. Its dated matching IAA card omits a current bid, so
+the result excludes it for price basis and leaves its four original gold fields pending.
+A separate synthetic IAA test verifies that an explicit zero bid produces an offer.
 
 An authorized capture directory contains `<probe-id>.json` files in the full
 `hearth.models.Document` format. The original URL, landed URL and UTC read time must match the

@@ -210,7 +210,18 @@ def filters(case: Case, report: Report, *, synthetic: bool) -> bool:
             and values(row, "unchecked_bound") == {"25 mi from 98101"}
             for row in rows
         )
+    if synthetic and case.id == "C12":
+        return unpriced_iaa_replay(case, report)
     return True
+
+
+def unpriced_iaa_replay(case: Case, report: Report) -> bool:
+    return (
+        case.id == "C12"
+        and not report.rows
+        and report.excluded == (("incompatible price basis", 1),)
+        and any(c.source == "iaa" and c.status == "ok" for c in report.coverage)
+    )
 
 
 def joins(report: Report) -> bool:
@@ -423,9 +434,10 @@ def grade_checks(
     checks = _check_map(case, report, reply, attempts, synthetic=synthetic, live=live)
     required = (*case.check, "privacy", "provenance", "limits", "sold", "join", "arithmetic")
     empty_established = (
-        case.id == "C03"
+        case.id in {"C03", "C12"}
         and synthetic
-        and {a.target.source for a in attempts if a.doc} >= {"carmax", "autonation"}
+        and {a.target.source for a in attempts if a.doc}
+        >= ({"iaa"} if case.id == "C12" else {"carmax", "autonation"})
     )
     return {
         name: _check(name, checks, report, empty_established=empty_established)

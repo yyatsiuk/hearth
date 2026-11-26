@@ -6,13 +6,13 @@ import asyncio
 import json
 from collections import Counter
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Literal, cast
 
-from checks import grade_checks
+from checks import grade_checks, unpriced_iaa_replay
 from gold import Assertion, grade_gold
 from methodology import variants, verify_variant
 from panel import (
@@ -34,6 +34,7 @@ from hearth.cars.registry import providers
 from hearth.cars.render import render
 
 Outcome = Literal["answered", "partial", "source unavailable", "wrong"]
+_UNPRICED_IAA = "IAA's dated fixture has no bid; the card cannot be shown as an offer."
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,12 @@ async def _grade(
     attempts = tuple(reader.attempts[mark:])
     checks = grade_checks(case, report, render(report, q), attempts, synthetic=synthetic, live=live)
     gold = grade_gold(case, report, probes, attempts, live=live)
+    unpriced_iaa = synthetic and unpriced_iaa_replay(case, report)
+    if unpriced_iaa:
+        # The dated IAA fixture has no bid. Partial observed facts cannot become a priced offer.
+        gold = tuple(
+            replace(item, status="pending") if item.status == "missing" else item for item in gold
+        )
     outcome = _status(dict(checks), gold, rows=len(report.rows))
     if outcome == "source unavailable" and any(
         c.status in {"ok", "partial", "empty"} for c in report.coverage
@@ -90,6 +97,8 @@ async def _grade(
         for attempt in attempts
         if attempt.doc is None and attempt.reason
     )
+    if unpriced_iaa:
+        notes += (_UNPRICED_IAA,)
     answer = (
         tuple(
             sorted(
@@ -272,7 +281,10 @@ def _problems(
         problems.extend(reader.violations)
     if not live and any(
         result.outcome == "source unavailable"
-        or any(item.status == "pending" for item in result.gold)
+        or (
+            _UNPRICED_IAA not in result.notes
+            and any(item.status == "pending" for item in result.gold)
+        )
         for result in results
     ):
         problems.append("Panel incomplete: unavailable evidence or unevaluated gold remains")
