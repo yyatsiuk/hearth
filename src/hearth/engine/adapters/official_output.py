@@ -9,9 +9,13 @@ from hearth.engine.adapters import official_releases, research_access
 from hearth.engine.adapters.common import document
 from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import Record
+from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.direct import RawResource
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.request_context import original_redirect
+
+# A quote moves by the second during trading; calendars and insider filings change daily.
+_MARKET_TTL = {"nasdaq_quote": 60, "nasdaq_earnings": 3600, "sec_insiders": 3600}
 
 
 def refusal(url: str, raw: RawResource, *, contact: bool) -> Document:
@@ -116,6 +120,8 @@ def render(
         [f"# {title}", *fields, f"Record outline: {outline}", f"[Publisher data]({link})"]
     )
     doc = document(url, title, md, options)
+    if limit := _MARKET_TTL.get(record.kind):
+        return doc.model_copy(update={"meta": {**doc.meta, RECORD_TTL: str(limit)}})
     if record.kind in {"forecast", "grid", "zone", "alerts"}:
         return doc.model_copy(
             update={

@@ -19,6 +19,8 @@ from tests.unit.cars.marketplaces.fixtures import (
 )
 
 from hearth.cars.contracts import CarQuery
+from hearth.cars.marketplaces.coverage import InventoryCoverage
+from hearth.cars.marketplaces.listings import listings
 from hearth.cars.registry import providers
 
 
@@ -144,6 +146,53 @@ Search ZIP: 98101
     assert values(by_id["302"], "condition") == ["new"]
     assert values(by_id["302"], "model") == ["Corolla"]
     assert values(by_id["303"], "distance_mi") == [82]
+
+
+def test_autotrader_dealer_distance_counts_from_the_zip_its_card_link_names() -> None:
+    # Measured 2026-11-26 on the Dallas F-150 results: 29 cards printed "N mi. away" in the
+    # dealer block after the card and no city; every card link carried zip=75201.
+    vehicle = "https://www.autotrader.com/cars-for-sale/vehicle"
+    markdown = f"""
+## 250 Matches
+Used[### 2020 Toyota Camry]({vehicle}/501?startYear=2019&zip=98101&clickType=spotlight)
+- SE
+- 41K mi
+$22,500
+---
+Sponsored by Synthetic Motors
+- 19 mi. away
+- (555) 010-0100
+Used[### 2021 Toyota Camry]({vehicle}/502?zip=98101)
+- LE
+- 30K mi
+$23,100
+---
+Synthetic Auto Group
+- 64 mi. away
+Used[### 2021 Toyota Camry]({vehicle}/504?zip=98004)
+- LE
+- 31K mi
+$23,300
+---
+- 12 mi. away
+Used[## 2019 Toyota Camry]({vehicle}/503?zip=98101)
+- XSE
+- 55K mi
+$21,000
+"""
+    q = CarQuery(kind="listings", make="Toyota", model="Camry", zip="98101", radius_mi=50)
+    batch = parse("autotrader", AUTO_INDEX, markdown, q=q)
+    by_id = {row.key.split("/")[-1]: row for row in batch.rows}
+    assert values(by_id["501"], "distance_mi") == [19]
+    assert values(by_id["501"], "origin_zip") == ["98101"]
+    assert values(by_id["501"], "location") == []
+    assert values(by_id["502"], "distance_mi") == [64]
+    assert values(by_id["504"], "origin_zip") == ["98004"]
+    assert values(by_id["503"], "distance_mi") == []
+    (read,) = listings(q, (batch,)).coverage
+    assert isinstance(read, InventoryCoverage)
+    # 501 is within 50 miles; 502 is outside; 504's distance is from another ZIP; 503 has none.
+    assert (read.cards_read, read.in_bounds, read.unchecked) == (4, 1, 2)
 
 
 def test_c15_c17_c18_comparison_rows_keep_bases_and_conflicts() -> None:

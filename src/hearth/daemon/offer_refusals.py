@@ -3,9 +3,12 @@
 import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from weakref import WeakKeyDictionary
 
 from hearth.cars.source_reads import REMEMBERED_REFUSAL
+from hearth.config import paths
+from hearth.daemon.offer_refusal_horizon import HORIZON, RefusalHorizon
 from hearth.daemon.tool_support import current
 from hearth.models import Document
 from hearth.policy import PolicyGate
@@ -28,12 +31,25 @@ def _age(seconds: float) -> str:
     return f"{minutes} minute{'s' if minutes != 1 else ''}"
 
 
+def _held(url: str, until: datetime) -> Document:
+    text = f"Refuses automated reads; not asked until {until:%Y-%m-%d %H:%M} UTC."
+    meta = {REMEMBERED_REFUSAL: text}
+    # Dated by the refusal that started the hold, as the ten-minute memory dates its answer.
+    return Document(
+        url=url, final_url=url, status="blocked", error=text, meta=meta, fetched_at=until - HORIZON
+    )
+
+
 class PublisherRefusals:
-    def __init__(self) -> None:
+    def __init__(self, horizon: RefusalHorizon | None = None) -> None:
         self._seen: OrderedDict[str, _Refusal] = OrderedDict()
+        # Three refusals in a row hold a publisher for a day (offer_refusal_horizon.py).
+        self._horizon = horizon or RefusalHorizon(None)
 
     def answer(self, url: str, keys: tuple[str, ...]) -> Document | None:
         """The remembered refusal for any of these keys, without asking the publisher."""
+        if until := self._horizon.until(keys, datetime.now(UTC)):
+            return _held(url, until)
         now = asyncio.get_running_loop().time()
         for key in keys:
             refusal = self._seen.get(key)
@@ -61,6 +77,11 @@ class PublisherRefusals:
             self._seen.move_to_end(key)
         while len(self._seen) > _MAX_PUBLISHERS:
             self._seen.popitem(last=False)
+        self._horizon.record(keys, refused=True, now=datetime.now(UTC))
+
+    def answered(self, keys: tuple[str, ...]) -> None:
+        """A read the publisher answered starts its refusal count over."""
+        self._horizon.record(keys, refused=False, now=datetime.now(UTC))
 
 
 # Keyed like recent_checks: dropping a daemon drops its records with it.
@@ -75,5 +96,6 @@ def daemon_refusals() -> PublisherRefusals:
     if not isinstance(gate, PolicyGate):
         return PublisherRefusals()
     if (refusals := _by_gate.get(gate)) is None:
-        refusals = _by_gate[gate] = PublisherRefusals()
+        horizon = RefusalHorizon(paths().home / "car-refusals.json")
+        refusals = _by_gate[gate] = PublisherRefusals(horizon)
     return refusals

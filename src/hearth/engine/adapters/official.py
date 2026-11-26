@@ -19,8 +19,10 @@ import httpx
 
 from hearth import __version__
 from hearth.config import hearth_home
-from hearth.engine.adapters import official_data as data
 from hearth.engine.adapters import (
+    finance_urls,
+    insiders,
+    nasdaq,
     official_listings,
     official_register,
     official_releases,
@@ -32,6 +34,7 @@ from hearth.engine.adapters import (
     research_data,
     scholarly,
 )
+from hearth.engine.adapters import official_data as data
 from hearth.engine.adapters.cooldown import endpoint_host
 from hearth.engine.adapters.official_output import parse_failure, render, with_price_changes
 from hearth.engine.adapters.official_text import Summary
@@ -77,6 +80,8 @@ _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "pubmed": official_text.pubmed,
     "treasury": official_text.treasury,
     "facts": official_sec.facts,
+    "nasdaq_earnings": nasdaq.calendar,
+    "sec_insiders": insiders.report,
 }
 _RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
     "ep_publication": patents.resolve,
@@ -84,6 +89,19 @@ _RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
     "ownership_issuer": official_sec.issuer,
     "vehicle_search": official_listings.vehicle_search,
     "category": lambda _, body: official_listings.category_recall(body),
+    "sec_insiders_ticker": insiders.resolve,
+}
+
+
+def _release(record: Record, first: RawResource, table: RawResource | None) -> Summary:
+    summary = official_releases.release(record, first.body)
+    return with_price_changes(summary, table) if table else summary
+
+
+# A record read with one companion request: the record first, the companion if it answered.
+_PAIRED: dict[str, Callable[[Record, RawResource, RawResource | None], Summary]] = {
+    "release": _release,
+    "nasdaq_quote": nasdaq.quote,
 }
 _IDENTIFIED = {
     "ownership",
@@ -148,6 +166,8 @@ def _set_floor(ctx: FetchContext, record: Record) -> None:
             "issuer": 0.1,
             "filing_index": 0.1,
             "facts": 0.1,
+            "sec_insiders": 0.1,
+            "sec_insiders_ticker": 0.1,
             "pubmed": 1 / 3,
             "trial": 2.0,
             "studies": 2.0,
@@ -200,11 +220,13 @@ async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR09
                     "ep_xml": 1_000_000,
                 }.get(record.kind),
             )
+        related = record
         if resolve := _RESOLVE.get(record.kind):
             related = resolve(record, raw.body)
             if isinstance(ctx.gate, PolicyGate):
                 ctx.gate.set_service_floor(
-                    related.endpoint, 0.1 if record.kind == "issuer" else 1.0
+                    related.endpoint,
+                    0.1 if record.kind in {"issuer", "sec_insiders_ticker"} else 1.0,
                 )
             raw = await ctx.fetch(
                 related.endpoint,
@@ -212,20 +234,7 @@ async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR09
                 one_hop=True,
                 max_bytes=1_000_000 if related.kind == "ep_xml" else None,
             )
-        if record.kind in {"ownership", "ownership_issuer"}:
-            issuer = related if record.kind == "ownership_issuer" else record
-            await research_access.ownership_details(ctx, issuer, raw, headers)
-        elif record.kind == "release" and record.key in {
-            "/news.release/cpi.nr0.htm",
-            "/news.release/cpi.t01.htm",
-            "/cpi/latest-numbers.htm",
-        }:
-            # Table 5 names each observation month even when the current release lacks
-            # a year-on-year comparison. A failed table read must still leave the release.
-            await _cpi_companion(ctx, headers)
-        elif record.kind == "register":
-            await official_register.fetch_body(ctx, record, raw, headers)
-        elif record.kind == "forecast" and not await _forecast(ctx, raw, headers):
+        if not await _follow_up(ctx, record, related, raw, headers):
             return None
     except AdapterEndpointError as exc:
         raw = exc.resource
@@ -241,6 +250,30 @@ async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR09
             return "official_contact" if missing_contact else "official_limited"
         raise
     return "official"
+
+
+async def _follow_up(
+    ctx: FetchContext, record: Record, related: Record, raw: RawResource, headers: dict[str, str]
+) -> bool:
+    """The record's further requests, as its own page makes them. False: no usable record."""
+    if record.kind in {"ownership", "ownership_issuer"}:
+        await research_access.ownership_details(ctx, related, raw, headers)
+    elif record.kind == "release" and record.key in {
+        "/news.release/cpi.nr0.htm",
+        "/news.release/cpi.t01.htm",
+        "/cpi/latest-numbers.htm",
+    }:
+        # Table 5 names each observation month even when the current release lacks
+        # a year-on-year comparison. A failed table read must still leave the release.
+        await _companion(ctx, official_releases.TABLE5, headers, "CPI companion")
+    elif record.kind == "register":
+        await official_register.fetch_body(ctx, record, raw, headers)
+    elif record.kind == "nasdaq_quote":
+        # The quote page's second request; a failure leaves the last sale readable.
+        await _companion(ctx, finance_urls.summary_url(record), headers, "Quote summary")
+    elif record.kind == "forecast":
+        return await _forecast(ctx, raw, headers)
+    return True
 
 
 async def _forecast(ctx: FetchContext, raw: RawResource, headers: dict[str, str]) -> bool:
@@ -272,11 +305,10 @@ async def _native_bls(ctx: FetchContext, record: Record, headers: dict[str, str]
     return "official"
 
 
-async def _cpi_companion(ctx: FetchContext, headers: dict[str, str]) -> None:
+async def _companion(ctx: FetchContext, endpoint: str, headers: dict[str, str], name: str) -> None:
     from hearth.engine.adapters.fetch import AdapterEndpointError  # noqa: PLC0415
 
-    endpoint = official_releases.TABLE5
-    if ctx.cooldown.remembered("www.bls.gov"):
+    if ctx.cooldown.remembered(endpoint_host(endpoint)):
         return
     if isinstance(ctx.gate, PolicyGate):
         ctx.gate.set_service_floor(endpoint, 1.0)
@@ -284,7 +316,7 @@ async def _cpi_companion(ctx: FetchContext, headers: dict[str, str]) -> None:
         async with asyncio.timeout(max(0, min(2.0, ctx.deadline - time.monotonic() - 0.2))):
             await ctx.fetch(endpoint, headers=headers, one_hop=True)
     except (AdapterEndpointError, OSError, httpx.HTTPError) as exc:
-        logging.getLogger(__name__).info("CPI companion unavailable: %s", type(exc).__name__)
+        logging.getLogger(__name__).info("%s unavailable: %s", name, type(exc).__name__)
 
 
 def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) -> Document:
@@ -318,11 +350,9 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
         elif record.kind == "label":
             version = dict(parse_qsl(urlsplit(url).query)).get("version")
             summary = official_text.label(record, resource.body, version)
-        elif record.kind == "release":
+        elif paired := _PAIRED.get(record.kind):
             resource = resources[0]
-            summary = official_releases.release(record, resource.body)
-            if len(resources) > 1:
-                summary = with_price_changes(summary, resources[1])
+            summary = paired(record, resource, resources[1] if len(resources) > 1 else None)
         else:
             summary = _PARSERS[record.kind](record, resource.body)
         if source.kind == "category":

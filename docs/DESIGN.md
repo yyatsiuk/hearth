@@ -2550,7 +2550,7 @@ the product document already served to the ordinary reader.
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
 | Research records | OpenAlex works and authors, arXiv search, European Patent Office Linked Data and publication XML, SEC submissions and ownership XML, Open Library editions | Dated records identify the index, edition or filing. Citation counts stay with the indexed version. Patent records distinguish filing from publication and reproduce claim 1. Ownership filings keep amendments, transaction dates, prices, quantities and transaction codes. [Routes, fields and limits](../src/hearth/engine/adapters/README.md#research-records) |
-| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
+| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS, Federal Register, Nasdaq quotes and earnings calendar, and the SEC insider report | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
 
 Official readers take over the main view of a matching record. A missing API record,
 including HTTP 404/410, leaves the ordinary page eligible. The Federal Register also uses
@@ -2564,6 +2564,39 @@ For periodic SEC filings, search reads the issuer directory and the issuer's rec
 submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
 label when the calendar alone leaves it uncertain (section 10, Primary records in search).
 All three reads use the same identified SEC adapter and host pacing.
+
+**Finance records.** Twelve finance tasks run with the general tools on 2026-11-26
+answered nine. A quote question took four calls and its focused replies dropped the
+price and the 52-week range; "the five largest companies reporting next week" took seven
+calls and ended with a stale row and no sort by market cap; "insider transactions in the
+last 90 days" took eight calls, one SEC filing at a time. Each has a publisher record that
+answers in one read. The Nasdaq quote page (`/market-activity/stocks/<symbol>`, `/etf/`,
+`/funds-and-etfs/`) is a page of widgets the browser reads in 6 to 7 s (858 words for
+MSFT, 1,149 for SPY); the page itself requests `api.nasdaq.com/api/quote/<SYMBOL>/info` and
+`/summary`, which answered a plain `hearth/<version>` request in 0.2 to 1.2 s. The quote
+read takes about 1.5 s because the host's ordinary one-second spacing separates the two
+requests; a calendar or the SEC report reads in under half a second. The reading
+keeps Nasdaq's own labels and values, leaves out a field the record lacks and names it,
+and computes nothing: on 2026-11-26 (a market holiday) the summary records of COST and
+MSFT carried no P/E, forward P/E or EPS entries, so those replies say so. The earnings
+page requests `api.nasdaq.com/api/calendar/earnings?date=`; the reading sorts its rows
+by market cap, largest first, states the record's own date and row count, and keeps the
+largest rows inside the field budget (47 of 306 rows on 2026-10-29) with the count
+of those left out. The SEC's issuer report at `/cgi-bin/own-disp?action=getissuer&CIK=`
+is HTML (53 KB for NVIDIA's first 80 lines) served to a plain request in 0.4 s; it has
+no price column, so the reading names the Form 4 listing that has prices. Its owner list
+supplies each reporting owner's relationship, joined by exact name, or by the owner CIK
+in a self-filed accession when the list shortens the name ("Teter Tim" for "Teter
+Timothy S."). None of these requests carries the optional SEC contact. A refusal or an
+unexpected payload leaves the ordinary page read in place. Quotes are cached for at most
+a minute, calendars and insider reports for at most an hour.
+
+`hearth/finance_records.py` names those addresses for a plainly financial question
+(quote or valuation figures, an earnings date, a named day's or week's calendar, insider
+transactions). Symbols come only from the question's own words or the SEC's ticker record
+passed in by the caller. A named week returns its five weekday calendars, more than the
+three addresses allowed otherwise, because three days cannot answer for a week. It is not
+called from `evidence` yet.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -3366,7 +3399,10 @@ eight reads across providers, allows two hosts at once and caps each host at two
 reads. Generated retail searches may use one additional spelling per source after a publisher
 error page or no card for the asked make and model, within the same host cap and call deadline.
 Those spelling attempts can bring the six-source search to twelve reads. Other followups share
-the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
+the usual eight. Lithia is read last, and only when the other sources of a generated search
+found fewer than 20 cars in bounds: its search printed "0 Vehicles Matching" within 50 miles of
+Seattle and Dallas while the same filters found 108 Camrys nationwide, and its cards print no
+place (2026-11-26). A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
 `PHEV`, `Prime`, `Electric`, `EV`) reads the base model's page first, because sites file a
 CR-V Hybrid under CR-V and mark it in trim or fuel (the full label missed on 6 of 6 sites). The
 full label is the one retry, only where the base page showed no variant row: AutoTempest files
@@ -3390,7 +3426,12 @@ depreciation calls stop their reads at 100 s and reply at 115 s with the parts t
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
-call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
+call within that window answers "Refused N minutes ago, not asked again" without a request.
+Three refusals in a row with no answered read between them hold the publisher for 24 hours,
+recorded in `car-refusals.json` under the hearth home so a daemon restart keeps the hold; the
+source line then says "CarMax refuses automated reads; not asked until <date> UTC". An answered
+read starts the count over, and a refusal after the day holds the publisher again at once
+(CarMax answered HTTP 403 to every car search on 2026-11-26). Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
 Offers with unchecked bounds appear after offers that satisfy every bound. The
 reply's first observation line sums up the in-bounds cars, one lowest cash ask per joined car:
@@ -3437,7 +3478,11 @@ A model-year complaint read leaves out reports whose products all name another m
 `focus` endpoint returns FOCUS ELECTRIC reports too) and says how many.
 The record series covers at most 12 model years per call. It has its own budget: one
 `api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
-recalls, three seconds apart, while every other host keeps the cap of two. No year starts
+recalls, while every other host keeps the cap of two. That host is official JSON, so its reads
+are one second apart instead of the three seconds every other car host keeps: the 30 reads of
+the Focus 2009-2018 call answered at that spacing with no 403, 429 or cool-down (2026-11-26),
+and the call took 84 s in the daemon instead of 100 to 111 s; the large complaint downloads now
+take most of it. No year starts
 after 240 seconds, which leaves the rest of the 360-second call for the dated investigation
 release. Years the deadline or a refusal stopped are listed as not reached, never shown as
 unknown counts.

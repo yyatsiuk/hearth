@@ -69,6 +69,9 @@ def _when(c: Coverage) -> str:
     # A refusal remembered from an earlier call says when, since no request was sent now.
     if c.reason.startswith("Refused ") and c.reason.endswith("not asked again."):
         return " " + c.reason.removeprefix("Refused ").removesuffix(".")
+    # A publisher held for a day after three refusals in a row (offer_refusal_horizon.py).
+    if c.reason.startswith("Refuses automated reads; not asked until "):
+        return " r" + c.reason.removeprefix("R").removesuffix(".")
     return ""
 
 
