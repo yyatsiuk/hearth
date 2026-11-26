@@ -3396,8 +3396,11 @@ of cars within one model year. Fair price first uses a complete detail observati
 an identity-bound inventory card, then caller input. Listings remember the inventory
 address so a later fair-price request or comparison can re-read the public cards that
 advertised an outbound link. A comparison resolves such an address from the card on that
-remembered page, as a check does, and never reads the outbound address itself. The bounded
-index stores public discovery addresses and vehicle scope.
+remembered page, as a check does, and never reads the outbound address itself when hearth
+has no reader for it (a Cars.com detail). A CarGurus listing address (`/Cars/listing/<id>`,
+as search rows print it) is read like the other detail pages: the page head gives year,
+make, model, trim, ask, mileage, VIN and place, and the similar cars below it never stand
+for the subject. The bounded index stores public discovery addresses and vehicle scope.
 Each verdict reads fresh public evidence under the normal source policy. For an address-free
 subject use `offers car_check --make Honda --model Civic --years 2020 --miles 42000
 --max-price 18000 --destination 90001`. Use equal bounds for the exact year and mileage in

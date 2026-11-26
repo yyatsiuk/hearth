@@ -47,6 +47,8 @@ _INVENTORY = {
 _DETAILS = {
     "autotrader": rf"/cars-for-sale/vehicle/({_ID})/?",
     "truecar": rf"/used-cars-for-sale/listing/({_VIN})/[0-9]{{4}}-{_SLUG}/?",
+    # A plain public read of /Cars/listing/<id> printed its year, ask, mileage, VIN and place
+    # in the page head (2026-11-26), so search rows' CarGurus links are read like /details/.
     "cargurus": rf"/(?:details|Cars/listing)/({_ID})/?",
     "cars_com": r"/vehicledetail/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?",
     "carvana": rf"/vehicle/({_ID})/?",
@@ -192,12 +194,6 @@ def address(source: str, url: str, *, card_link: bool = False) -> Address | None
     detail = re.fullmatch(_DETAILS.get(source, r"(?!)"), parts.path, re.I)
     if source == "truecar" and detail is None:
         detail = re.fullmatch(rf"/used-cars-for-sale/listing/({_VIN})/?", parts.path, re.I)
-    if (
-        not card_link
-        and source == "cargurus"
-        and parts.path.casefold().startswith("/cars/listing/")
-    ):
-        return None  # Outbound partner link, not a demonstrated read route.
     if detail:
         allowed = {"zip": _ZIP} if source == "cargurus" else {}
         params = _params(parts.query, allowed)
