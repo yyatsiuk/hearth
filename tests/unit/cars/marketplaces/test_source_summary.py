@@ -67,3 +67,12 @@ def test_lithia_location_and_card_specific_delivery_in_the_reply() -> None:
     assert reply.count("Lithia: location not on the card") == 1
     assert "delivered" in next(s for s in reply.splitlines() if "[Carvana" in s)
     assert "$499 delivery" in reply
+
+
+def test_omission_legend_does_not_repeat_aggregator_routes() -> None:
+    rows = (
+        _listing("autotempest", "a", origin_platform="CarGurus"),
+        _listing("autotempest", "b", origin_platform="Cars.com"),
+    )
+    reply = render(_report(*rows), CarQuery(kind="listings"))
+    assert reply.count("via AutoTempest") == 2

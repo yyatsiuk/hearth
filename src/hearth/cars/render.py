@@ -177,8 +177,8 @@ def _retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
     for row in rows:
         fields = _card_fields(row)
         for anchor in row.refs:
-            source, via = _card_source(anchor, fields, row)
-            absent = missing.setdefault(source + via, set())
+            source, _ = _card_source(anchor, fields, row)
+            absent = missing.setdefault(source, set())
             absent.update(
                 key
                 for key, _ in _CARD_FIELDS
