@@ -35,6 +35,10 @@ class _Decode(BaseModel):
     make: StrictStr = Field(alias="Make")
     model: StrictStr = Field(alias="Model")
     trim: StrictStr | None = Field(None, alias="Trim")
+    series: StrictStr | None = Field(None, alias="Series")
+    plant_country: StrictStr | None = Field(None, alias="PlantCountry")
+    propulsion: StrictStr | None = Field(None, alias="ElectrificationLevel")
+    engine_model: StrictStr | None = Field(None, alias="EngineModel")
     body: StrictStr | None = Field(None, alias="BodyClass")
     displacement: StrictStr | None = Field(None, alias="DisplacementL")
     drive: StrictStr | None = Field(None, alias="DriveType")
@@ -106,6 +110,10 @@ def _read(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
     ]
     optional = {
         "trim": ("Trim", v.trim),
+        "series": ("Series", v.series),
+        "plant_country": ("PlantCountry", v.plant_country),
+        "engine_model": ("EngineModel", v.engine_model),
+        "propulsion": ("ElectrificationLevel", v.propulsion),
         "body": ("BodyClass", v.body),
         "drivetrain": ("DriveType", v.drive),
         "plant_city": ("PlantCity", v.plant_city),

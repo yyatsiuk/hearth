@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from statistics import median
+from statistics import median, quantiles
 
 from hearth.cars.contracts import CarQuery, Claim, Row
 
@@ -16,13 +16,15 @@ from .evidence import (
     in_origin,
     is_vehicle,
     label,
-    mileage_interval,
+    labels,
     refs,
     sale_state,
     sourced,
     us_location,
 )
+from .flags import red_flags
 from .market import Comparable, channel, class_description, comp, price_terms, scope, title
+from .mileage_fit import adjustment, exact_miles
 from .selection import choose, exclusion, in_bounds, miles_match, price
 
 _CONFIG = ("make", "model", "trim", "body", "fuel", "drivetrain", "generation", "condition")
@@ -40,17 +42,6 @@ def _configuration(row: Row) -> tuple[str | None, ...]:
 def _year(row: Row) -> int | None:
     values = {c.value for c in claims(row, "year") if type(c.value) is int}
     return next(iter(values)) if len(values) == 1 else None
-
-
-def _actual_miles(row: Row) -> int | None:
-    if not claims(row, "miles"):
-        return None
-    ranges = {mileage_interval(c) for c in claims(row, "miles")}
-    interval = next(iter(ranges)) if len(ranges) == 1 else None
-    if interval is None or interval[0] != interval[1]:
-        return None
-    miles = int(interval[0])
-    return miles if miles_match(row, (miles, miles)) else None
 
 
 def _subject(q: CarQuery, vehicles: tuple[Row, ...]) -> tuple[Row, ...]:
@@ -88,13 +79,16 @@ def _missing(q: CarQuery, row: Row) -> tuple[str, ...]:
     missing: list[str] = []
     if identity(row) is None:
         missing.append("checksum-valid subject VIN")
-    if _actual_miles(row) is None:
+    if exact_miles(row) is None:
         missing.append("one unambiguous subject mileage")
     if (
         q.zip is None
         or q.radius_mi is None
         or not us_location(row)
-        or not in_origin(row, q.zip, q.radius_mi)
+        or (
+            (labels(row, "vehicle_zip") | labels(row, "location_zip")) != {q.zip}
+            and not in_origin(row, q.zip, q.radius_mi)
+        )
     ):
         missing.append("verified location within the requested ZIP and radius")
     names = (*_CONFIG, "title class", "sale channel", "damage class", "odometer qualifier")
@@ -108,7 +102,7 @@ def _missing(q: CarQuery, row: Row) -> tuple[str, ...]:
     if price(row) is None:
         missing.append("one comparable subject price")
     if sale_state(row) != "sold" and (
-        sale_state(row) != "active" or row.kind != "listing" or channel(row) != "retail"
+        sale_state(row) != "active" or row.kind != "listing" or channel(row) not in {None, "retail"}
     ):
         missing.append("confirmed sale or active retail ask")
     if sale_state(row) == "active" and not _simultaneous((row,)):
@@ -129,10 +123,10 @@ def _abstain(
     verdict = sourced("verdict", "Insufficient evidence", source_refs)
     reason = sourced("verdict_reason", " · ".join(reasons), source_refs)
     evidence = tuple(dict.fromkeys(ref for item in (group or ()) for ref in item.evidence))
+    count = len(group or ())
     extra = (
-        (sourced("unique_vehicles", len(group), evidence or source_refs, "count"),)
-        if (group is not None)
-        else ()
+        sourced("market_position", f"Not enough comparables ({count})", evidence or source_refs),
+        sourced("unique_vehicles", count, evidence or source_refs, "count"),
     )
     return row.model_copy(update={"claims": (*row.claims, verdict, reason, *extra)})
 
@@ -158,7 +152,7 @@ def _candidate(q: CarQuery, subject: Comparable, row: Row) -> str | None:
         return "sale state"
     if reason := exclusion(q, row, identify_vin=False):
         return reason
-    miles = _actual_miles(subject.row)
+    miles = exact_miles(subject.row)
     year, comp_year = _year(subject.row), _year(row)
     assert miles is not None and year is not None
     if (
@@ -212,7 +206,9 @@ def _eligible(
     return tuple(sorted(unique, key=lambda item: (item.amount, item.vin))), tuple(conflicts)
 
 
-def _verdict(q: CarQuery, subject: Comparable, group: tuple[Comparable, ...]) -> Row:
+def _verdict(
+    q: CarQuery, subject: Comparable, group: tuple[Comparable, ...], *, tiered: bool = False
+) -> Row:
     row = subject.row
     middle = median(item.amount for item in group)
     delta = subject.amount - middle
@@ -228,11 +224,27 @@ def _verdict(q: CarQuery, subject: Comparable, group: tuple[Comparable, ...]) ->
     operands = tuple(dict.fromkeys(r for item in group for r in item.evidence))
     evidence = tuple(dict.fromkeys((*subject.evidence, *operands)))
     window = " · concurrent reads within 24 hours" if asks else " · sales in preceding 180 days"
+    lower, _, upper = quantiles((item.amount for item in group), n=4, method="inclusive")
+    fit = adjustment(subject, group) if asks else None
+    fitted = fit.claims if fit else ()
+    adjusted = fit.median if fit and fit.median is not None else middle
+    position_evidence = tuple(dict.fromkeys((*evidence, *(ref for c in fitted for ref in c.refs))))
+    if subject.amount < adjusted * Decimal("0.95"):
+        position = "Below the market range"
+    elif subject.amount > adjusted * Decimal("1.05"):
+        position = "Above the market range"
+    else:
+        position = "Within the market range"
     derived = (
         sourced("verdict", band, evidence),
+        sourced("market_position", position, position_evidence),
+        sourced("sample_q1_usd", lower, operands, "USD"),
+        sourced("sample_q3_usd", upper, operands, "USD"),
         sourced("comparison_class", class_description(row), evidence),
         sourced(
-            "sample_scope", scope(q, group) + window + " · year ±1, mileage ±15,000 mi", evidence
+            "sample_scope",
+            scope(q, group) + window + ("" if tiered else " · year ±1, mileage ±15,000 mi"),
+            evidence,
         ),
         sourced("unique_vehicles", len(group), operands, "count"),
         sourced("sample_median_usd", middle, operands, "USD"),
@@ -247,15 +259,20 @@ def _verdict(q: CarQuery, subject: Comparable, group: tuple[Comparable, ...]) ->
             f"{percent:+} percent versus sample median",
         ),
     )
-    return row.model_copy(update={"claims": (*row.claims, *derived)})
+    return row.model_copy(update={"claims": (*row.claims, *derived, *fitted)})
 
 
 def fair_price(
-    q: CarQuery, rows: tuple[Row, ...], duplicates: dict[Row, int], excluded: Counter[str]
+    q: CarQuery,
+    rows: tuple[Row, ...],
+    duplicates: dict[Row, int],
+    excluded: Counter[str],
+    *,
+    selected: Row | None = None,
 ) -> tuple[Row, ...]:
     guides = tuple(row for row in rows if row.kind == "guide")
     vehicles = tuple(row for row in rows if is_vehicle(row))
-    observations = _subject(q, vehicles)
+    observations = (selected,) if selected is not None else _subject(q, vehicles)
     if not observations:
         excluded["identity"] += len(vehicles)
         return guides
@@ -263,6 +280,7 @@ def fair_price(
     row = combine(
         observations, key=f"vin/{vin}" if vin and observations[0].kind == "listing" else None
     )
+    row = red_flags(row, rows)
     excluded["duplicate"] += sum(duplicates.get(item, 0) for item in observations)
     excluded["identity"] += len(observations) - 1  # Subject repeats cannot become comps.
     if (q.market == "salvage" or channel(row) == "salvage") and sale_state(row) != "sold":
@@ -277,16 +295,26 @@ def fair_price(
             ),
             *guides,
         )
+    pool = tuple(
+        item
+        for item in vehicles
+        if item not in observations and not (selected and item.key == selected.key)
+    )
     if missing := _missing(q, row):
+        for item in pool:
+            if vin is not None and identity(item) == vin:
+                reason = "identity"
+            else:
+                reason = exclusion(q, item, identify_vin=False) or "unverified comparable cohort"
+            excluded[reason] += 1 + duplicates.get(item, 0)
         return (_abstain(row, missing), *guides)
     subject = comp(row)
     assert subject is not None
-    pool = tuple(item for item in vehicles if item not in observations)
     before_price = q.model_copy(update={"price_usd": None})
-    selected = choose(
+    candidates = choose(
         pool, duplicates, lambda item: _candidate(before_price, subject, item), excluded
     )
-    group, conflicts = _eligible(q, selected, excluded)
+    group, conflicts = _eligible(q, candidates, excluded)
     row = row.model_copy(update={"claims": (*row.claims, *conflicts)})
     comparable_rows = tuple(item.row for item in group)
     if subject.field == "ask_usd" and not _simultaneous((subject.row, *comparable_rows)):

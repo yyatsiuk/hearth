@@ -23,6 +23,7 @@ from hearth.cars.official.investigations import (
     LAYOUT_URL,
     parse_projection,
 )
+from hearth.cars.official.overview import model_page, overview
 from hearth.cars.official.safety import VEHICLE, VEHICLE_SEGMENT, vehicle_page
 from hearth.engine.adapters.official_urls import NHTSA as RECALL_API
 from hearth.engine.adapters.official_urls import vehicle_record
@@ -52,7 +53,7 @@ def _model_params(url: str) -> tuple[str, str, str] | None:
 
 
 def _accepts(url: str) -> bool:
-    if url in {ARCHIVE_URL, CATALOG_URL, LAYOUT_URL} or VEHICLE.fullmatch(url):
+    if url in {ARCHIVE_URL, CATALOG_URL, LAYOUT_URL} or VEHICLE.fullmatch(url) or model_page(url):
         return True
     args = _model_params(url)
     return (
@@ -139,6 +140,8 @@ def _recalls(t: ReadTarget, doc: Document, scope: tuple[str, str, str]) -> Batch
 
 
 def _read(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
+    if q.kind == "history":
+        return overview(q, t, doc)
     if q.effective_topic == "investigations":
         if t.url == ARCHIVE_URL:
             return parse_projection(q, t, doc)

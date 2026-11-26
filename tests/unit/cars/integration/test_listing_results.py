@@ -87,14 +87,15 @@ def test_join_uses_confirmed_vin_and_preserves_each_price_and_listing_link() -> 
     assert answer.count(VIN) == 1
 
 
-def test_grouping_applies_platform_coverage_before_filling_limit() -> None:
+def test_inventory_applies_price_order_before_filling_limit() -> None:
     sites = tuple(listing("first", str(i), 15000 + i) for i in range(12))
     other = listing("second", "1", 32000)
     report = listings(
         Q.model_copy(update={"limit": 10}), (Batch(rows=(*sites, other), coverage=()),)
     )
     assert report.eligible == 13 and report.shown == 10
-    assert any(row.key == other.key for row in report.rows[:10])
+    assert [row.key for row in report.rows[:10]] == [row.key for row in sites[:10]]
+    assert report.rows[-1].key == other.key
 
 
 def test_repeated_kbb_summary_keeps_one_price_pair_and_its_provenance() -> None:

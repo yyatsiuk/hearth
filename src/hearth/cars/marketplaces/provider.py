@@ -276,6 +276,7 @@ class _Observation:
     key: str | None
     row: Row | None
     beyond_radius: bool
+    unavailable: bool = False
 
 
 def _observations(
@@ -293,7 +294,10 @@ def _observations(
             locator = f"{key}; {card.platform} Results" if card.platform else key
             card_ref = ref.model_copy(update={"locator": locator})
             yield _Observation(
-                key, _row(q, card_ref, card, bound, origin, detail=detail), card.beyond_radius
+                key,
+                _row(q, card_ref, card, bound, origin, detail=detail),
+                card.beyond_radius,
+                any(INACTIVE.fullmatch(value) for value in text_parts((card.title, *card.details))),
             )
         else:
             yield _Observation(None, None, card.beyond_radius)
@@ -346,6 +350,8 @@ def _inventory_rows(q: CarQuery, target: ReadTarget, doc: Document, landed: Addr
     subjects = iter((detail,)) if detail is not None else cards(data, q)
     observations = tuple(_observations(q, ref, subjects, landed, origin))
     found, conflicts = _deduplicate(observations)
+    unavailable = tuple(dict.fromkeys(o.key for o in observations if o.unavailable and o.key))
+    found = tuple(r for r in found if r.key not in unavailable)
     unbound = sum(item.row is None for item in observations)
     beyond = len({item.key for item in observations if item.beyond_radius and item.key})
     notes = _notes(q, found, unbound, beyond)
@@ -361,7 +367,7 @@ def _inventory_rows(q: CarQuery, target: ReadTarget, doc: Document, landed: Addr
         reason=reason,
         total=_total(text_parts(before)),
     )
-    return Batch(rows=found, coverage=(coverage,))
+    return Batch(rows=found, coverage=(coverage,), unavailable_keys=unavailable)
 
 
 @dataclass(frozen=True, slots=True)

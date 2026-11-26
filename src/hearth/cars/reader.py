@@ -22,7 +22,7 @@ from hearth.cars.official.investigations import (
     prepare_investigations,
 )
 from hearth.cars.registry import require_providers
-from hearth.cars.service import host_key, wall_status
+from hearth.cars.service import host_key, projection_query, wall_status
 from hearth.config import paths
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
@@ -98,10 +98,16 @@ class PublicReader:
         provider = self._providers[target.source]
         if target.source == "nhtsa" and target.url == ARCHIVE_URL:
             return await self._archive(target, provider)
+        query = projection_query.get() or self._query
         inventory = (
-            self._query
-            if (self._query.kind == "listings" and target.role == "inventory")
-            or self._query.kind == "compare"
+            query
+            if (
+                target.role == "inventory"
+                or (
+                    target.role in {"subject", "detail"}
+                    and (query.effective_topic in {"fair", "price"} or query.kind == "compare")
+                )
+            )
             else None
         )
         doc = await read_public(self._engine, target, provider, inventory=inventory)

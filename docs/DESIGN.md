@@ -2862,7 +2862,7 @@ that site. A host with a port and no scheme is also left alone.
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `availability` | `kind`, `destination`, ISO `start`, optional `end`, `origin`, `adults`, `compare`, `sort`, `limit`, `max_stops`, `max_price`, hotel `free_cancellation`, `min_rating`, `breakfast`, `property_name`, `distance_m`, car `pickup_hour`, `dropoff_hour`, `car_class` | `flight` reads dated airfares, `calendar` finds the cheapest departure day, `hotel` finds rooms, `rental` finds entire vacation homes, and `car` finds airport rental cars by local hour, seats and class. `train` covers direct London–Paris trips in either direction, one adult, one way (GBP, other kinds USD). Accepts qualified cities and recognizable airport names or codes. Use a one-way flight comparison per leg when return stops cannot be checked. |
-| `cars` | `kind` (`listings`, `value`, `facts`, `history`, `compare`), optional `make`, `model`, `trim`, `years`, `price_usd`, `miles`, `zip`, `radius_mi`, `market`, `state`, `vin`, `urls`, `topic`, `limit` (10 for listings, 5 otherwise) | US car offers, prices, attributed history and model records. Includes source dates, omissions, unknowns and observed refusals. Available in `all` and `research`. |
+| `cars` | `kind` (`listings`, `value`, `facts`, `history`, `compare`), optional `make`, `model`, `trim`, `years`, `price_usd`, `miles`, `zip`, `radius_mi`, `market`, `state`, `vin`, `vins`, `urls`, `topic`, `sort`, `limit` (10 for listings, 5 otherwise) | US car offers, prices, attributed history and model records. Includes source dates, omissions, unknowns and observed refusals. Available in `all` and `research`. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3216,7 +3216,9 @@ rendered reader creates them. The raw document and health schemas stay unchanged
 ### US car research
 
 Use `hearth cars KIND` with the same selectors as MCP. Repeat `--url` for up to five
-public pages. For MCP, pass inclusive bounds as pairs with at least one populated end.
+public pages. Compare accepts two to five VINs with repeated `--vin` or MCP `vins`.
+Retail listings accept `--sort price|mileage|year|distance`. Year sorts newest first.
+For MCP, pass inclusive bounds as pairs with at least one populated end.
 The CLI accepts `--years 2019:2022`, `--years 2019`, `--price-usd :25000`
 and `--miles 25000:100000`. Keep ZIP codes as five-character strings. Checking a radius
 requires evidence of a physical location relative to the requested ZIP.
@@ -3229,8 +3231,14 @@ snapshot can supply these fields from publisher inventory data, with linked card
 Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie
 together the price links for the same car on different platforms. Listings default to ten rows and
 other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
-normalized rows and coverage. Medians use the full eligible sample. Fair-price verdicts require
-cited, comparable observations with distinct VINs.
+normalized rows and coverage. A VIN history read starts with public vehicle identification
+and reports attributed history and model-level records. Fair-price verdicts use the first
+sample of at least five distinct same-model asking prices with usable mileage. The initial
+sample uses the requested radius and year ±1. Later samples use two and four times the radius,
+then year ±2 and the widest returned coverage. Replies name the tier and disclose unmatched
+trim, configuration, title and price terms. A VIN deduplicates across sources when available.
+Offer links identify listings without VINs. The reply describes those omissions and distinguishes
+asking prices from confirmed completed sales.
 
 Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
 lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`

@@ -46,8 +46,10 @@ def single_year(q: CarQuery) -> int | None:
 
 
 def matches_model(q: CarQuery, year: str, make: str, model: str) -> bool:
+    low, high = q.years or (None, None)
     return (
-        (not q.years or q.years == (int(year), int(year)))
+        (low is None or low <= int(year))
+        and (high is None or int(year) <= high)
         and (not q.make or q.make.casefold() == make.casefold())
         and (not q.model or q.model.casefold() == model.casefold())
     )
@@ -105,6 +107,19 @@ def batch(
     return Batch(rows=tuple(rows), coverage=(coverage,), followups=followups)
 
 
+class HistoryTarget(ReadTarget):
+    """Keep a model/topic selector with the actual provider target, including EPA menu IDs."""
+
+    query: CarQuery
+    original: ReadTarget
+
+
+def history_target(q: CarQuery, target: ReadTarget) -> HistoryTarget:
+    return HistoryTarget(
+        query=q, original=target, source=target.source, url=target.url, role=target.role
+    )
+
+
 class DecodedTarget(ReadTarget):
     """Carry the verified model selector from the VIN decode to its model-level followup."""
 
@@ -132,6 +147,8 @@ def decoded_target(
 
 def record_query(q: CarQuery, target: ReadTarget) -> CarQuery:
     """Also used by the reader before preparing a VIN-selected investigation archive."""
+    if q.kind == "history" and isinstance(target, HistoryTarget):
+        return record_query(target.query, target.original)
     if q.kind != "facts" or not q.vin or target.source == "vpic":
         return q
     if isinstance(target, DecodedTarget) and target.vin == q.vin:
@@ -214,18 +231,7 @@ class RecordSource:
                 reason="Supply a matching vPIC URL or use the VIN alone to verify the model.",
             )
         try:
-            scoped = record_query(q, target)
-            parsed = self.read(scoped, target, doc)
-            if isinstance(target, DecodedTarget):
-                rows = tuple(
-                    r.model_copy(update={"refs": (*r.refs, target.identity)}) for r in parsed.rows
-                )
-                followups = tuple(
-                    decoded_target(u, scoped, target.vin, target.identity, target.observations)
-                    for u in parsed.followups
-                )
-                return parsed.model_copy(update={"rows": rows, "followups": followups})
-            return parsed
+            return self._scoped(q, target, doc)
         except (ValueError, RecursionError):
             # Deserialization exceptions can quote private fields in otherwise public records.
             return batch(
@@ -234,3 +240,21 @@ class RecordSource:
                 status="partial",
                 reason="Incomplete or mismatched record. Check the vehicle selector and source.",
             )
+
+    def _scoped(self, q: CarQuery, target: ReadTarget, doc: Document) -> Batch:
+        if q.kind == "history" and isinstance(target, HistoryTarget):
+            result = self.parse(target.query, target.original, doc)
+            next_reads = tuple(history_target(target.query, t) for t in result.followups)
+            return result.model_copy(update={"followups": next_reads})
+        scoped = record_query(q, target)
+        parsed = self.read(scoped, target, doc)
+        if isinstance(target, DecodedTarget):
+            rows = tuple(
+                r.model_copy(update={"refs": (*r.refs, target.identity)}) for r in parsed.rows
+            )
+            followups = tuple(
+                decoded_target(u, scoped, target.vin, target.identity, target.observations)
+                for u in parsed.followups
+            )
+            return parsed.model_copy(update={"rows": rows, "followups": followups})
+        return parsed

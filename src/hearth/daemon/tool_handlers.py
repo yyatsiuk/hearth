@@ -9,7 +9,7 @@ from pydantic import Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 from starlette.responses import StreamingResponse
 
 from hearth.availability_types import KIND_HELP, CarClassInput, Kind, Order
-from hearth.cars.contracts import CarQuery, Market, SaleState, Topic, report_json
+from hearth.cars.contracts import CarQuery, ListingSort, Market, SaleState, Topic, report_json
 from hearth.cars.contracts import Kind as CarKind
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
@@ -160,11 +160,14 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     market: Market | None = None,
     state: SaleState | None = None,
     vin: StrictStr | None = None,
+    vins: tuple[StrictStr, ...] | None = None,
+    sort: ListingSort | None = None,
     urls: tuple[StrictStr, ...] | None = None,
     topic: Topic | None = None,
     limit: StrictInt | None = None,
 ) -> Reply:
     arguments = locals().copy()
+    arguments.pop("vins")
     if limit is None:
         arguments["limit"] = 10 if kind == "listings" else 5
     from hearth.cars.reader import PublicReader, argument_error  # noqa: PLC0415
@@ -174,10 +177,14 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
 
     call = current.get()
     try:
+        if vins is not None:
+            if kind != "compare" or urls or vin or not 2 <= len(vins) <= 5:
+                raise CarArgumentError("Compare accepts 2 to 5 VINs or URLs.")
+            arguments["vin"] = vins[0]
         query = CarQuery.model_validate(arguments)
         families = require_providers()
         read = PublicReader(call.reads.service.engine, query, families=families)
-        report = await research(query, read, families=families)
+        report = await research(query, read, families=families, vin_selectors=vins or ())
     except ValidationError as error:
         return Reply(text=argument_error(error), tool_error=True)
     except CarArgumentError as error:

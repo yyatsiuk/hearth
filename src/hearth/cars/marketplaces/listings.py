@@ -1,26 +1,21 @@
 """Keep complete offers with explicit uncertainty for unchecked shopper filters."""
 
 import re
-from collections import Counter, defaultdict, deque
-from decimal import Decimal
+from collections import Counter
+from datetime import datetime
+from typing import Literal
+from urllib.parse import urlsplit
 
-from hearth.cars.analysis.evidence import (
-    claims,
-    combine,
-    in_origin,
-    labels,
-    mileage_interval,
-    number,
-    refs,
-    uncertain_odometer,
-)
-from hearth.cars.analysis.selection import in_bounds
-from hearth.cars.contracts import Batch, CarQuery, Claim, Report, Row
+from hearth.cars.analysis.evidence import claims, labels, number, refs
+from hearth.cars.analysis.selection import in_bounds, retail_listing_view
+from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Report, Row
+from hearth.cars.marketplaces.addresses import address, search_url
 from hearth.cars.marketplaces.structured import InventoryDocument
-from hearth.cars.vin import join_vin
 
-UNCHECKED = "unchecked_bound"
 _PLATFORM = "origin_platform"
+_INVENTORY_TITLE = re.compile(r"^(Used|New) .+ for Sale\b", re.I)
+type _Condition = Literal["used", "new"]
+type _Read = tuple[str, str, datetime | None]
 
 
 def platform(row: Row) -> str:
@@ -47,8 +42,11 @@ def _identity(row: Row) -> tuple[str, str, str]:
 def merge_inventory(batch: Batch, doc: InventoryDocument) -> Batch:
     """Prefer exact structured fields and fill missing values only on the same listing link."""
     visible = {link: row for row in batch.rows if (link := _offer_id(row))}
+    scope = _structured_search_scope(doc)
     structured: list[Row] = []
     for original in doc.inventory:
+        if original.key in batch.unavailable_keys:
+            continue
         row = original
         previous = visible.pop(_offer_id(row) or "", None)
         if previous and _identity(previous) == _identity(row) and _same_vin(previous, row):
@@ -57,6 +55,8 @@ def merge_inventory(batch: Batch, doc: InventoryDocument) -> Batch:
                 row = _fill(previous, row)
             else:
                 row = _fill(row, previous)
+        if scope is not None and previous is None and row.refs[0].source == "autotrader":
+            row = _scoped_row(row, scope)
         structured.append(row)
     rows = (*structured, *(r for r in batch.rows if _offer_id(r) in visible))
     coverage = tuple(
@@ -81,144 +81,96 @@ def _fill(row: Row, supplementary: Row) -> Row:
     return row.model_copy(update={"claims": (*row.claims, *extra)})
 
 
-def _miles(q: CarQuery, row: Row) -> bool | None:
-    assert q.miles is not None
-    if uncertain_odometer(row):
-        return None
-    observed = claims(row, "miles")
-    intervals = [
-        interval for claim in observed if (interval := mileage_interval(claim)) is not None
-    ]
-    if not intervals or len(intervals) != len(observed):
-        return None
-    low, high = q.miles
-    inside = [in_bounds(lo, q.miles) and in_bounds(hi, q.miles) for lo, hi in intervals]
-    outside = [
-        (low is not None and hi < low) or (high is not None and lo > high) for lo, hi in intervals
-    ]
-    return True if all(inside) else False if all(outside) else None
-
-
-def _geography(q: CarQuery, row: Row) -> bool | None:
-    assert q.zip is not None
-    if claims(row, "beyond_requested_radius") and labels(row, "origin_zip") == {q.zip}:
-        return False
-    if in_origin(row, q.zip, q.radius_mi):
-        return True
-    if q.radius_mi is not None and labels(row, "origin_zip") == {q.zip}:
-        ds = [
-            n
-            for c in claims(row, "distance_mi")
-            if (n := number(c, "mi")) is not None
-            and not any(
-                k in (c.qualifier or "").casefold() for k in ("delivery", "shipping", "ship to")
-            )
-        ]
-        if ds and all(n > q.radius_mi for n in ds):
-            return False
-    return None
-
-
-def _known(row: Row, field: str, expected: str) -> bool | None:
-    values = {_match_name(value) for value in labels(row, field)}
-    wanted = _match_name(expected)
-    if not values:
-        return None
-    if values == {wanted}:
-        return True
-    if field == "trim" and any(
-        value.startswith(wanted) or wanted.startswith(value) for value in values
-    ):
-        return None
-    return False
-
-
-def _constraints(q: CarQuery, row: Row) -> tuple[tuple[str, bool | None], ...]:
-    checks: list[tuple[str, bool | None]] = []
-    for field, expected in (("trim", q.trim), ("VIN", q.vin), ("condition", q.effective_market)):
-        if expected:
-            checks.append((field, _known(row, field.lower(), expected)))
-    if q.miles is not None:
-        checks.append(("mileage", _miles(q, row)))
-    if q.zip:
-        checks.append(
-            (
-                f"{q.radius_mi} mi from {q.zip}" if q.radius_mi else f"ZIP {q.zip}",
-                _geography(q, row),
-            )
-        )
-    return tuple(checks)
-
-
-def _candidate(q: CarQuery, row: Row) -> tuple[str | None, tuple[str, ...]]:  # noqa: PLR0911
+def _candidate(q: CarQuery, row: Row) -> str | None:  # noqa: PLR0911
     if row.kind != "listing" or not row.refs or not all(_identity(row)):
-        return "missing vehicle identity", ()
+        return "missing vehicle identity"
     for name, expected in (("make", q.make), ("model", q.model)):
-        if expected and _known(row, name, expected) is False:
-            return f"{name} mismatch", ()
+        values = {_match_name(value) for value in labels(row, name)}
+        if expected and values != {_match_name(expected)}:
+            return f"{name} mismatch"
     years = {number(claim, None) for claim in claims(row, "year")}
     if len(years) != 1 or None in years:
-        return "ambiguous model year", ()
+        return "ambiguous model year"
     year = next(iter(years))
     assert year is not None
     if q.years is not None and not in_bounds(year, q.years):
-        return "model year outside bound", ()
+        return "model year outside bound"
     prices = {number(claim, "USD") for claim in claims(row, "ask_usd")}
     if not _offer_id(row) or len(prices) != 1 or None in prices:
-        return "missing cash ask or listing link", ()
+        return "missing cash ask or listing link"
     price = next(iter(prices))
     assert price is not None
     if price <= 0 or (q.price_usd is not None and not in_bounds(price, q.price_usd)):
-        return "asking price outside bound", ()
-    checks = _constraints(q, row)
-    wrong = next((field for field, result in checks if result is False), None)
-    if wrong:
-        return f"{wrong} outside bound", ()
-    return None, tuple(field for field, result in checks if result is None)
+        return "asking price outside bound"
+    return None
 
 
-def _groups(rows: list[Row]) -> list[Row]:
-    candidates: dict[tuple[str, str, str, str], list[Row]] = defaultdict(list)
-    separate: list[Row] = []
-    for row in rows:
-        vins = labels(row, "vin")
-        vin = join_vin(next(iter(vins))) if len(vins) == 1 else None
-        if vin:
-            candidates[(vin, *_identity(row))].append(row)
-        else:
-            separate.append(row)
-    for (vin, *_), pool in candidates.items():
-        # Multiple independent cards on one platform never silently become one card.
-        platforms = {platform(row) for row in pool}
-        if len(platforms) > 1 and len(platforms) == len(pool):
-            separate.append(combine(tuple(pool), key=f"vin/{vin}"))
-        else:
-            separate.extend(pool)
-    return separate
+def _search_scope(q: CarQuery, read: Coverage) -> _Condition | None:
+    if read.status not in {"ok", "partial"}:
+        return None
+    parts = urlsplit(read.url)
+    if (
+        read.source == "lithia"
+        and parts.hostname in {"lithia.com", "www.lithia.com"}
+        and parts.path == "/used-inventory/index.htm"
+    ):
+        return "used"
+    # The verified AutoTempest make/model form is the publisher's used-car search.
+    if read.source == "autotempest" and not q.urls and read.url == search_url("autotempest", q):
+        return "used"
+    return None
 
 
-def _order(rows: list[Row]) -> list[Row]:
-    groups: dict[str, deque[Row]] = defaultdict(deque)
-    for row in sorted(rows, key=lambda r: min(Decimal(str(c.value)) for c in claims(r, "ask_usd"))):
-        groups[platform(row)].append(row)
-    result: list[Row] = []
-    while groups:
-        for key in tuple(groups):
-            group = groups[key]
-            result.append(group.popleft())
-            if not group:
-                del groups[key]
-    return result
+def _structured_search_scope(doc: InventoryDocument) -> _Condition | None:
+    route = address("autotrader", doc.final_url)
+    if (
+        doc.ok
+        and route
+        and not route.listing_id
+        and (title := _INVENTORY_TITLE.match(doc.title or ""))
+    ):
+        return "new" if title[1].casefold() == "new" else "used"
+    return None
+
+
+def _scoped_row(row: Row, condition: _Condition | None) -> Row:
+    if condition is None:
+        return row
+    if (labels(row, "condition") | labels(row, "market")) & {
+        "used",
+        "new",
+        "cpo",
+        "certified used",
+    }:
+        return row
+    ref = row.refs[0]
+    claim = Claim(
+        field="condition", value=condition, refs=(ref,), unit=None, qualifier="search scope"
+    )
+    return row.model_copy(update={"claims": (*row.claims, claim)})
 
 
 def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
     excluded: Counter[str] = Counter()
     found: dict[tuple[str, str], Row] = {}
+    seen: Counter[str] = Counter()
+    rejected: dict[str, Counter[str]] = {}
+    coverage = tuple(dict.fromkeys(c for batch in batches for c in batch.coverage))
+    scopes: dict[_Read, _Condition] = {
+        (c.source, c.url, c.read_at): condition
+        for c in coverage
+        if (condition := _search_scope(q, c)) is not None
+    }
     for batch in batches:
         for row in batch.rows:
-            reason, unchecked = _candidate(q, row)
-            if reason:
+            if not row.refs:
+                excluded["missing vehicle identity"] += 1
+                continue
+            source = row.refs[0].source
+            seen[source] += 1
+            if reason := _candidate(q, row):
                 excluded[reason] += 1
+                rejected.setdefault(source, Counter())[reason] += 1
                 continue
             link = _offer_id(row)
             assert link is not None
@@ -226,20 +178,49 @@ def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
             if key in found:
                 excluded["duplicate offer"] += 1
                 continue
-            flags = tuple(
-                Claim(field=UNCHECKED, value=flag, unit=None, refs=row.refs) for flag in unchecked
-            )
-            found[key] = row.model_copy(update={"claims": (*row.claims, *flags)})
-    rows = _groups(list(found.values()))
-    result = (
-        *_order([r for r in rows if not claims(r, UNCHECKED)]),
-        *_order([r for r in rows if claims(r, UNCHECKED)]),
+            ref = row.refs[0]
+            found[key] = _scoped_row(row, scopes.get((ref.source, ref.url, ref.read_at)))
+    rows = tuple(found.values())
+    report = retail_listing_view(
+        q,
+        Report(
+            rows=rows,
+            coverage=coverage,
+            eligible=len(rows),
+            shown=min(q.limit, len(rows)),
+            excluded=tuple(excluded.items()),
+            sources=refs(rows),
+        ),
     )
-    return Report(
-        rows=result,
-        coverage=tuple(dict.fromkeys(c for b in batches for c in b.coverage)),
-        eligible=len(result),
-        shown=min(q.limit, len(result)),
-        excluded=tuple(excluded.items()),
-        sources=refs(result),
+    scoped = Counter(
+        source
+        for row in report.rows
+        if not claims(row, "unchecked_bound")
+        for source in {ref.source for ref in row.refs}
     )
+    unchecked = Counter(
+        source
+        for row in report.rows
+        if claims(row, "unchecked_bound")
+        for source in {ref.source for ref in row.refs}
+    )
+    coverage = tuple(_retail_receipt(c, seen, rejected, scoped, unchecked) for c in coverage)
+    return report.model_copy(update={"coverage": coverage})
+
+
+def _retail_receipt(
+    read: Coverage,
+    seen: Counter[str],
+    rejected: dict[str, Counter[str]],
+    scoped: Counter[str],
+    unchecked: Counter[str],
+) -> Coverage:
+    if read.status not in {"ok", "partial", "empty"}:
+        return read
+    source = read.source
+    notes = f"{scoped[source]} in bounds, {unchecked[source]} unchecked"
+    if skips := rejected.get(source):
+        notes += " · " + ", ".join(f"{count} {why}" for why, count in skips.most_common(2))
+    if not seen[source]:
+        notes += " · no usable rows for this model"
+    return read.model_copy(update={"reason": f"{read.reason} {notes}".strip()})

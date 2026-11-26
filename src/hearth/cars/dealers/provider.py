@@ -9,7 +9,7 @@ from urllib.parse import urljoin
 from pydantic import ValidationError
 
 from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, ReadTarget, Ref, Row
-from hearth.cars.dealers.addresses import Address, Source, address, slug, targets
+from hearth.cars.dealers.addresses import Address, Source, address, model_slug, slug, targets
 from hearth.cars.dealers.cards import LINK, Card, cards, plain
 from hearth.cars.dealers.fields import NUMBER, claim, identifiers, mileage, vehicle_fields
 from hearth.cars.vin import normalize_vin
@@ -91,7 +91,7 @@ def _same_lithia_car(route: Address, card: Card) -> bool:
     return (
         slug(route.make) == slug(card.car.make)
         and route.year == card.car.year
-        and slug(route.model) == slug(card.car.model)
+        and model_slug(route.model) == model_slug(card.car.model)
     )
 
 
