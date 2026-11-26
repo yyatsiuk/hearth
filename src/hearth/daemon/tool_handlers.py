@@ -330,7 +330,8 @@ async def batch_scrape(
         return await stream_batch(call, request, max_chars_each, query)
     docs = await call.reads.batch(request, call.request)
     text = await asyncio.to_thread(render_batch, docs, max_chars_each, query)
-    return Reply(text=text, failed=any(not doc.ok for doc in docs))
+    # A batch fails only when no page was read; the reply names each one that was not.
+    return Reply(text=text, failed=not any(doc.ok for doc in docs))
 
 
 @tool(

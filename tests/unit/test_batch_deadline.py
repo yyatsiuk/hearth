@@ -106,9 +106,31 @@ async def test_installed_batch_reply_keeps_completed_pages_on_the_deadline(
         assert "transfer ended" not in reply.text
     else:
         reply = Reply.model_validate(response.json())
-    assert reply.failed
+    # One page was read: the call succeeds and names the pages that were not.
+    assert not reply.failed
     assert "The fixture's complete reading." in reply.text and "timeout" in reply.text
     assert [reply.text.index(url) for url in URLS] == sorted(reply.text.index(url) for url in URLS)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_installed_batch_reply_fails_only_when_no_page_was_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stream: bool
+) -> None:
+    monkeypatch.setattr(batch, "BATCH_LIMIT_S", 0.15)
+    settings = Settings(policy_defaults=PolicySettings(allow_private_hosts=True))
+    async with (
+        service_client(monkeypatch, tmp_path, MixedReads(), settings) as client,
+        asyncio.timeout(2),
+    ):
+        response = await client.post(
+            "/v1/reply/tools/batch_scrape",
+            json={"cwd": str(tmp_path), "arguments": {"urls": list(URLS[1:])}},
+            headers={"Accept": BATCH_REPLY_MEDIA} if stream else None,
+        )
+    reply = (
+        await read_rendered_batch(response) if stream else Reply.model_validate(response.json())
+    )
+    assert reply.failed and URLS[2] in reply.text and "blocked" in reply.text.lower()
 
 
 class PartialStream(httpx.AsyncByteStream):

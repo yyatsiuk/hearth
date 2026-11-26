@@ -55,6 +55,6 @@ def _recover(start: BatchReplyStart, docs: dict[int, Document]) -> Reply:
         text += "\n\nThe batch transfer ended before the final reply."
     return Reply(
         text=text,
-        failed=count < len(start.urls) or any(not d.ok for d in ordered),
+        failed=not any(d.ok for d in ordered),
         catalog=start.catalog,
     )

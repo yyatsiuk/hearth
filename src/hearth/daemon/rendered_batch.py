@@ -34,7 +34,8 @@ async def stream_batch(
                 yield await asyncio.to_thread(BATCH_ROW.dump_json, (index, doc)) + b"\n"
             ordered = tuple(docs[i] for i in range(len(body.urls)))
             text = await asyncio.to_thread(render_batch, ordered, max_chars_each, query)
-            reply = Reply(text=text, failed=any(not doc.ok for doc in ordered), catalog=revision)
+            # It fails only when no page was read; the text names each one that was not.
+            reply = Reply(text=text, failed=not any(doc.ok for doc in ordered), catalog=revision)
             yield await asyncio.to_thread(lambda: reply.model_dump_json().encode()) + b"\n"
 
     call.request.state.batch_stream = True
