@@ -10,6 +10,7 @@ from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.cars.privacy import contact_path, mentions_private_name
 from hearth.models import Document
 
+from ._bat_state import CompletedAuctions
 from ._evidence import Evidence, heading_matches_path, location, make_row
 from ._markdown import Label, cards, detail_subject, linked_label, split_product
 from ._outcomes import _RESERVED, closing_claims, running_claims
@@ -276,6 +277,9 @@ def _extract(
         item_id = card or f"{path.strip('/')}/line-{section.start}"
         ref = Ref(source=source.key, url=target.url, read_at=doc.fetched_at, locator=locator)
         if row := _lot(Evidence(ref, section), f"{source.key}/{item_id}", venue, detail=False):
+            if isinstance(doc, CompletedAuctions):
+                title = Claim(field="auction_title", value=section.title, refs=(ref,), unit=None)
+                row = row.model_copy(update={"claims": (*row.claims, title)})
             result.append(row)
     return tuple(result)
 
@@ -333,8 +337,8 @@ def _cab_notes(q: CarQuery, doc: Document) -> tuple[str, int | None]:
 def _bat_notes(_q: CarQuery, doc: Document) -> tuple[str, int | None]:
     if doc.markdown and re.fullmatch(_BAT_MODELS, urlsplit(doc.final_url).path):
         return (
-            "Public model page exposes its introduction and navigation. "
-            "No usable auction cards on this read.",
+            "Public model page did not yield matching completed auction cards "
+            "in its visible or embedded data.",
             None,
         )
     return "", None

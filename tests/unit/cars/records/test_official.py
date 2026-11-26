@@ -3,11 +3,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from hearth.cars.analysis import analyze
 from hearth.cars.contracts import CarQuery, ReadTarget
 from hearth.cars.official import PROVIDERS
 from hearth.cars.official.common import batch, claim, ref, row
 from hearth.cars.official.investigations import ARCHIVE_URL
+from hearth.cars.official.nhtsa import NHTSA
 from hearth.cars.official.reconcile import reconcile_investigations
+from hearth.cars.render import render
 from hearth.engine.adapters import official_data, official_output, official_urls
 from hearth.engine.direct import RawResource
 from hearth.models import Document, ScrapeOptions
@@ -301,3 +304,25 @@ def test_decode_accepts_year_inside_inclusive_range():
         }
         result = parse("vpic", q, target.url, json.dumps({"Count": 1, "Results": [vehicle]}))
         assert bool(result.rows) == (2018 <= year <= 2020)
+
+
+def test_model_year_reply_renders_every_recall_with_date_flag_and_summary() -> None:
+    q = CarQuery(kind="facts", topic="recalls", make="Demo", model="Comet", years=(2020, 2020))
+    (target,) = NHTSA.targets(q)
+    cards = "\n\n".join(
+        f"## 20V{i:06d} · ELECTRICAL SYSTEM:TRACTION BATTERY\n"
+        "Received (DD/MM/YYYY): 20/02/2020 · Park Outside: yes\n"
+        "Demo is recalling certain 2020 Comets. The battery may overheat while charging."
+        for i in range(1, 9)
+    )
+    doc = Document(
+        url=target.url,
+        final_url=target.url,
+        status="ok",
+        fetched_at=datetime(2026, 11, 26, tzinfo=UTC),
+        markdown="# 2020 Demo Comet recalls\nNHTSA lists 8 model-year campaigns.\n" + cards,
+    )
+    reply = render(analyze(q, (NHTSA.parse(q, target, doc),)), q)
+    assert "20V000008" in reply and "2020-02-20" in reply
+    assert "Park outside" in reply and "The battery may overheat while charging." in reply
+    assert "Traction battery" in reply

@@ -3183,16 +3183,21 @@ travel `compare` switch.
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
-paid report options follow the history. Fair pricing, history and facts run concurrently
-inside one call deadline and share host pacing and refusals. The VIN record search, listing badges,
+paid report options follow the history. History and fair pricing share a verified subject and one call deadline with host pacing and
+refusals. The VIN decode and a subject-bound live detail or inventory card supply the price
+inputs. A deterministic TrueCar VIN address is read once. VIN search can add other verified
+public listing evidence. A missing ask does not stop an expected-price estimate when the
+mileage and a fitted sample are available. Model checks use the resolved year, make and
+model. The VIN record search, listing badges,
 chronology and price-aware warning signs use the general search and original public reader.
 The exact-car recall result links to the official VIN lookup when the public reader cannot verify
 repair status. Each unfinished part gets one line. The overview fits within 2,500 characters.
 CLI `--json` returns the structured
 parts and per-part failures.
 
-Use a five-digit ZIP or `City, ST` for car `destination`. The daemon selects the closest
-shipped Census ZIP-area centroid to the named place centroid, an approximate search origin.
+Use a five-digit ZIP or `City, ST` for car `destination`. The daemon uses the supported
+central ZIP for known metros or the nearest Census ZIP-area point to the named place. It
+also passes a city selector to publishers that use a city path.
 Use an explicit ZIP if the location is ambiguous or precision matters. `radius_mi` counts
 whole miles. `distance_m` retains the hotel distance filter in metres. The price ceiling
 `max_price` is shared, with `min_price` for the lower car price bound. Car `years` describe
@@ -3202,6 +3207,12 @@ Add a kind and its topic names in `offers.py`, then map it to a query or a set o
 `daemon/offer_car_plan.py` or the travel adapter. The CLI and MCP catalog read the shared
 kind list. Keep provider imports on the execution path and test the mapping through
 `server.call_tool`. Ordinary research continues to use the general search and reader.
+
+EPA's published configuration catalog supplies model-year fuel economy and model cost
+inputs in one read. Where several vehicles match the trim, the check keeps their engine
+and ratings separate and cost uses the range. With no supplied odometer, cost depreciation
+starts at 12,000 miles per year of age. Model-year recall replies show every returned
+campaign with its received date, component, urgent flag and a short summary.
 
 The old MCP names `availability` and `cars` and the old CLI commands still work. `offers`
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
@@ -3305,7 +3316,10 @@ rendered reader creates them. The raw document and health schemas stay unchanged
 Use `hearth offers car_sale`, `car_check`, `car_compare` or `car_model`. Repeat
 `--url` for listing comparisons or `--vin` for VIN comparisons. Retail listings accept
 `--sort price|mileage|year|distance|value`. Year sorts newest first. Value sorts by the
-difference from the expected ask. The legend counts ranked and unranked cars. A tag needs
+difference from the expected ask. The fit uses a distinct same-model sample covering the
+requested years plus three on either end and up to 200 miles from the origin. Marketplace
+sample reads omit asking-price and mileage limits. Shopper bounds apply when selecting
+the displayed offers. The legend counts fitted, ranked and unranked cars. A tag needs
 a cash ask, exact mileage and model year in the sample. Use `--min-price` and `--max-price`
 for cash USD bounds. In MCP, `years` and `miles` are inclusive pairs. The CLI accepts
 `--years 2019:2022`, `--years 2019` and `--miles 25000:100000`. Use `--radius-mi 50`

@@ -58,9 +58,9 @@ def _row(r: Year, finding: Finding | None, focus: int | None, day: date | None) 
     )
     overview_date = dates.get("nhtsa_vehicle", "")
     if (r.complaint_conflict or r.complaints is None) and r.overview_complaints is not None:
-        counts += f" [page {r.overview_complaints}{overview_date}]"
+        counts += f" ({r.overview_complaints} on NHTSA overview{overview_date})"
     if r.recall_conflict:
-        recalls += f" [page {r.overview_recalls}{overview_date}]"
+        recalls += f" ({r.overview_recalls} on NHTSA overview{overview_date})"
     inv = _number(r.investigations)
     if r.investigation_source:
         ref = r.investigation_source
@@ -130,7 +130,7 @@ def render_problems(report: ProblemReport) -> str:
     day = days.most_common(1)[0][0] if days else None
     title = f"**{_text(report.make or '')} {_text(report.model or '')}** · [NHTSA]({_CATALOG})"
     title += f" · read {day} PT" if day else ""
-    title += " · exact-model ODI reports. — unavailable. Urgent = do not drive or park outside."
+    title += ". — means unavailable. Urgent means do not drive or park outside."
     found = {f.year: f for f in report.findings}
     lines = [
         title,
@@ -146,7 +146,9 @@ def render_problems(report: ProblemReport) -> str:
         if report.median is not None
         else "Span median unavailable (missing or disputed counts)"
     )
-    line = f"{median}. † one exact group has a majority (assumed minimum 3 reports)."
+    line = f"{median}."
+    if any(f.dominant for f in report.findings):
+        line += " † One component group has a majority (at least 3 reports)."
     if report.fewest:
         lowest = next(r.complaints for r in report.years if r.year in report.fewest)
         line += f" Fewest on record {_ranges(report.fewest)} ({lowest})."

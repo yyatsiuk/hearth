@@ -11,6 +11,7 @@ from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import Record
 from hearth.engine.direct import RawResource
 from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.request_context import original_redirect
 
 
 def refusal(url: str, raw: RawResource, *, contact: bool) -> Document:
@@ -97,8 +98,9 @@ def render(
     url: str, record: Record, resource: RawResource, summary: Summary, options: ScrapeOptions
 ) -> Document:
     fields: list[str] = []
+    complete = record.kind == "vehicle" and original_redirect.get() is not None
     for field in summary.fields:
-        if sum(map(len, fields)) + len(field) > 4950 and record.kind != "ep_xml":
+        if sum(map(len, fields)) + len(field) > 4950 and record.kind != "ep_xml" and not complete:
             fields.append("Additional fields omitted.")
             break
         fields.append(field)

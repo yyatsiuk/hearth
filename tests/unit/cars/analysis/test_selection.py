@@ -162,7 +162,7 @@ def test_auction_results_keep_labelled_bids_and_unchecked_radius() -> None:
     assert "Reserve not met" in answer
     assert "2026-11-24" in answer
     assert f"](<{url}>)" in answer
-    assert "location not stated" in answer
+    assert "location not stated" not in answer
     median = CarQuery(
         kind="value", make="BMW", model="M3", market="enthusiast", state="sold", topic="median"
     )

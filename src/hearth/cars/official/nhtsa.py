@@ -25,6 +25,7 @@ from hearth.cars.official.investigations import (
 )
 from hearth.cars.official.overview import model_page, overview
 from hearth.cars.official.safety import VEHICLE, VEHICLE_SEGMENT, vehicle_page
+from hearth.engine.adapters.official_data import recall_sentence
 from hearth.engine.adapters.official_urls import NHTSA as RECALL_API
 from hearth.engine.adapters.official_urls import vehicle_record
 from hearth.models import Document
@@ -114,7 +115,7 @@ def _recalls(t: ReadTarget, doc: Document, scope: tuple[str, str, str]) -> Batch
     rows: list[Row] = []
     for i, h in enumerate(heads):
         body = doc.markdown[h.end() : heads[i + 1].start() if i + 1 < len(heads) else None]
-        when = re.search(r"^Received \(DD/MM/YYYY\): (\d\d/\d\d/\d{4})$", body, re.M)
+        when = re.search(r"^Received \(DD/MM/YYYY\): (\d\d/\d\d/\d{4})(?: · |$)", body, re.M)
         remedy = re.search(r"^Remedy: (.+)$", body, re.M)
         date = datetime.strptime(when[1], "%d/%m/%Y").date() if when else None
         r = ref(t, doc, f"{h[1]} · {h[2]}", date)
@@ -127,6 +128,23 @@ def _recalls(t: ReadTarget, doc: Document, scope: tuple[str, str, str]) -> Batch
         ]
         if date:
             fields.append(claim(r, "event_date", date.isoformat()))
+        for field, flag in (
+            ("do_not_drive", r"(?:Park it|Do not drive)"),
+            ("park_outside", "Park outside"),
+        ):
+            if re.search(
+                rf" · {flag}: yes(?= · |$)",
+                body.splitlines()[1] if len(body.splitlines()) > 1 else "",
+                re.I,
+            ):
+                fields.append(claim(r, field, "yes"))
+        immediate = body.strip().splitlines()
+        if len(immediate) > 1 and not immediate[1].startswith(
+            ("Remedy:", "Consequence:", "Record outline:")
+        ):
+            text = recall_sentence(immediate[1].removeprefix("Summary: "))
+            if text and not text.startswith("["):
+                fields.append(claim(r, "campaign_summary", _CONTACT.sub("[contact omitted]", text)))
         if remedy:
             # The adapter includes manufacturer contacts in the remedy prose.
             fields.append(claim(r, "remedy", _CONTACT.sub("[contact omitted]", remedy[1])))

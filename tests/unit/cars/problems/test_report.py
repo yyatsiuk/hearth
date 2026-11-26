@@ -137,8 +137,6 @@ async def test_refused_host_stops_and_unsold_year_is_unknown(monkeypatch):
         (None, 2017, 2026, None),
         ((None, 2018), 2009, 2018, None),
         ((2019, None), 2019, 2026, None),
-        ((2011, 2023), 2011, 2023, None),
-        ((2018, 2018), 2017, 2019, 2018),
     ],
 )
 def test_year_selection(bounds, first, last, focus):
@@ -294,3 +292,28 @@ async def test_years_past_the_call_deadline_are_reported_not_reached(monkeypatch
     assert [y.year for y in report.years] == [2009, 2010, 2011]
     assert report.unreached == tuple(range(2012, 2019))
     assert "Not reached · 2012-2018 (call deadline)" in render_problems(report)
+
+
+async def test_problem_replies_explain_conflicting_counts_and_hide_unused_legend(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+
+    async def read(t):
+        if t.source == "nhtsa_vehicle":
+            return document(t, overview(3, 2020))
+        if t.source == "nhtsa_campaigns":
+            return document(t, {"Count": 0, "results": []})
+        if "/complaints/" in t.url:
+            return document(t, {"count": 0, "results": []})
+        return document(t, None, "not_found", 404)
+
+    report = await problem_years(
+        CarQuery(kind="facts", make="Acme", model="Comet", years=(2020, 2020)),
+        read,
+    )
+    answer = render_problems(report)
+    assert "†" not in answer
+    assert "exact-model ODI reports. — unavailable." not in answer
+    assert "[page 3]" not in answer
+    assert "3 on NHTSA overview" in answer

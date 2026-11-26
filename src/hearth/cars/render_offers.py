@@ -95,14 +95,10 @@ def _listing_line(row: Row) -> str:
 
 
 def _auction_line(row: Row) -> str:
-    fields = _fields(row)
-
-    def value(field: str) -> str:
-        return _values(fields, field)
-
+    fields = card_fields(row)
     outcome = next(
         (
-            (label, value(field))
+            (label, _values(fields, field))
             for field, label in (
                 ("sold_price_usd", "Sold for"),
                 ("high_bid_usd", "Bid to"),
@@ -110,28 +106,32 @@ def _auction_line(row: Row) -> str:
             )
             if field in fields
         ),
-        ("Price", "not stated"),
+        None,
     )
-    label = value("sale_label") if "sale_label" in fields else outcome[0]
-    heading = " ".join(value(k) for k in ("year", "make", "model"))
-    if "trim" in fields:
-        heading += f" {value('trim')}"
+    heading = (
+        _values(fields, "auction_title")
+        if "auction_title" in fields
+        else " ".join(_values(fields, k) for k in ("year", "make", "model", "trim") if k in fields)
+    )
     if links := fields.get("listing_url"):
         heading = f"[{heading}](<{links[0].value}>)"
-    seller = value("venue") if "venue" in fields else _source(row.refs[0].source)
-    date_label = "end date" if outcome[0] in {"Sold for", "Bid to"} else "auction date"
-    details = (
-        f"{label} {outcome[1]}",
-        value("reserve_label") if "reserve_label" in fields else "reserve not stated",
-        f"{date_label} {value('event_date')}",
-        seller,
-        f"mileage {value('miles')}",
-        f"location {value('location')}",
-        f"VIN {value('vin')}",
-        f"title {value('title_label')}",
-        f"damage {value('primary_damage') if 'primary_damage' in fields else value('damage')}",
+    seller = _values(fields, "venue") if "venue" in fields else _source(row.refs[0].source)
+    labels = (
+        ("reserve_label", ""),
+        ("event_date", ""),
+        ("miles", ""),
+        ("location", ""),
+        ("vin", "VIN "),
+        ("title_label", "title "),
+        ("primary_damage" if "primary_damage" in fields else "damage", "damage "),
     )
-    return "- " + " · ".join((heading, *details))
+    details = [f"{prefix}{_values(fields, field)}" for field, prefix in labels if field in fields]
+    if "reserve_label" in fields and details[0].casefold() == "reserve not met":
+        details[0] = "Reserve not met"
+    if outcome:
+        label = _values(fields, "sale_label") if "sale_label" in fields else outcome[0]
+        details.insert(0, f"{label} {outcome[1]}")
+    return "- " + " · ".join((heading, *details, seller))
 
 
 def offer_lines(rows: tuple[Row, ...]) -> list[str]:

@@ -155,11 +155,12 @@ def analyze(
         else _selected(q, selected, rows, duplicates, excluded)
     )
     rows = tuple(annotate_price(row) for row in selected_rows)
-    visible = (
-        min(len(rows), q.limit)
-        if selected is None or q.effective_topic != "fair"
-        else min(len(rows), 1)
-    )
+    if q.kind == "facts" and q.effective_topic == "recalls":
+        visible = len(rows)
+    elif selected is not None and q.effective_topic == "fair":
+        visible = min(len(rows), 1)
+    else:
+        visible = min(len(rows), q.limit)
     return Report(
         rows=rows,
         coverage=tuple(dict.fromkeys(item for batch in batches for item in batch.coverage)),

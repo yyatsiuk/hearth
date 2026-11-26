@@ -1,10 +1,19 @@
 """Synthetic regressions for the layouts the anonymous browser actually returned."""
 
+import json
+from datetime import UTC, datetime
+
 import pytest
 from tests.unit.cars.auctions.test_auctions import parse, values
 
-from hearth.cars.contracts import CarQuery
+from hearth.cars.analysis import analyze
+from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.enthusiast import PROVIDERS
+from hearth.cars.marketplaces.structured import project
 from hearth.cars.registry import providers
+from hearth.cars.render import render
+from hearth.engine.snapshot import Node, PageSnapshot
+from hearth.models import Document
 
 
 @pytest.mark.parametrize("reserve", ["Reserve Not Met", "Reserve Status: Reserve Not Met"])
@@ -168,3 +177,48 @@ def test_salvage_shells_report_the_public_evidence() -> None:
     )
     assert "All (0)" in shell.coverage[0].reason
     assert "Archived Auctions" in shell.coverage[0].reason
+
+
+def test_bat_embedded_completed_cards_keep_their_own_outcome_and_hide_empty_fields():
+    url = "https://bringatrailer.com/bmw/m3/"
+    now = datetime(2026, 11, 26, tzinfo=UTC)
+    target = ReadTarget(source="bat", url=url, role="inventory")
+    q = CarQuery(kind="listings", market="enthusiast", state="sold", make="BMW", model="M3")
+    listings = [
+        {
+            "title": "2008 BMW M3 Coupe",
+            "url": "https://bringatrailer.com/listing/2008-bmw-m3-coupe/",
+            "currency": "USD",
+            "current_bid": 21000,
+            "noreserve": False,
+            "sold_text": "Bid to USD $21,000 <span> on 11/25/2026 </span>",
+        },
+        {
+            "title": "2011 BMW M3 Sedan",
+            "url": "https://bringatrailer.com/listing/2011-bmw-m3-sedan/",
+            "currency": "USD",
+            "current_bid": 32000,
+            "sold_text": "Sold for USD $32,000 <span> on 11/24/2026 </span>",
+        },
+    ]
+    data = "var auctionsCompletedInitialData = " + json.dumps({"listings": listings}) + ";"
+    script = Node(
+        "script",
+        attrs={"id": "bat-theme-auctions-completed-initial-data"},
+        children=(Node("#text", text=data),),
+    )
+    doc = Document(
+        url=url,
+        final_url=url,
+        fetched_at=now,
+        status="ok",
+        markdown="# BMW M3\nIntroduction and navigation",
+    )
+    bat = next(p for p in PROVIDERS if p.key == "bat")
+    projected = project(
+        q, target, doc, PageSnapshot(url, url, Node("html", children=(script,)), captured_at=now)
+    )
+    answer = render(analyze(q, (bat.parse(q, target, projected),)), q)
+    assert "Bid to $21,000 · Reserve not met" in answer
+    assert "Sold for $32,000" in answer and "2026-11-24" in answer
+    assert "not stated" not in answer
