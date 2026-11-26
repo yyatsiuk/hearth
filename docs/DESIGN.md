@@ -3501,19 +3501,35 @@ summary leaves out the median and a variants line gives each one's lowest price 
 An aggregator row joins the merchant's own row at the same price and a compatible variant
 before the filters, so it takes that row's condition: on 2026-11-26 Bing listed "Apple iPad
 Air 11-Inch With M3 Chip ... 128Gb" at Walmart for $640 with no condition word, and
-Walmart's own page showed its $640 iPad Air 11-inch M3 128GB as Pre-Owned. An offer under 60% of its variant's median
-(the product's, when the variant has fewer than three offers) is shown with "check: far
-below the others" after the trusted rows and left out of the summary.
+Walmart's own page showed its $640 iPad Air 11-inch M3 128GB as Pre-Owned. When the
+merchant's own page, read in the same call, shows the same product and a compatible variant
+at another price, the store's page wins: the aggregator row is dropped and the store row
+says "Bing Shopping lists $295.99; Walmart's page says $348.00". An offer under 60% of its
+variant's median (the product's, when the variant has fewer than three offers) is shown
+with "check: far below the others" after the trusted rows and left out of the summary.
+
+The summary's lowest price and median come only from store pages read in this call, and the
+median says how many prices it covers. A price seen only through an aggregator is never the
+lowest: Bing showed the Sony WH-1000XM6 at Walmart for $295.99 while Walmart's own page, in
+the same call, showed $348.00, and an unknown Bing seller listed AirPods Pro 3 at $110.50
+against $149.00 on Walmart's page. When such a price is lower, one clause says so ("lower
+through Bing Shopping only, not confirmed on a store page: $295.99 at Walmart"). Rows list
+store-page offers first, cheapest first, then the aggregator-only offers under one label;
+variant lines say "only" when a variant's lowest price is an aggregator's.
 
 The reply is a header with offers read, distinct products (the asked one by variant, others
-by model number in the title), offers for the product and stores; a summary with stores,
-the lowest price and where, the median and a list price when a card labels one; up to
-`limit` rows, each the same record: price, sale and the regular price with the page's label
-(was, reg, comp. value) and end date, condition, online stock, shipping, who sells it, the
-variant and the link; then variants, what was left out, sources, failures and refusals.
-"Not stated" is said where the page says nothing. A marketplace seller's name is never kept.
-Pickup, store stock and delivery dates are left out, because each page answered them for a
-store or ZIP it picked itself (Target's page chose 00000); the note names that ZIP.
+by model number in the title), offers for the product and stores; the summary; up to
+`limit` rows, each the same record in the same order: price, sale and the regular price
+with the page's label (was, reg, comp. value) and end date, condition, online stock,
+shipping, who sells it, the variant, a check, the differs note and the link. A row shows
+only what the page states; one line under the rows names the fields most rows did not
+state, and the JSON lists them per offer (`not_stated`). Then variants, what was left out,
+sources, failures and refusals. A marketplace seller's name is never kept. An aggregator
+row links to Bing's product page by its id alone (`/shop/productdetails?goid=...`), which
+opened the same product and merchant offer on 2026-11-26; the card carries no merchant link,
+only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
+each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
+the note names that ZIP.
 
 ### CLI
 
