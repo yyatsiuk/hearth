@@ -132,7 +132,7 @@ async def _answer(
 
     loop = asyncio.get_running_loop()
     records = _records(body)
-    for url in records:
+    for url in records if early.enabled else ():
         # Named by the question itself, they need no search: read while it runs.
         reads.begin(url)
     try:
