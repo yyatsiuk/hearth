@@ -154,13 +154,23 @@ Never more than the requested page limit is fetched.
 
 The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
 between starts. After each ten successful responses, stable median latency permits
-one concurrency step and a 0.125-second interval reduction, to defaults of four and
-0.25 seconds. A median more than 50% above the previous window, HTTP 429/503, a
-timeout or a blocked result halves concurrency and doubles the interval. Comparing
-medians prevents normal 50–200 ms variation from causing repeated slowdown. An API data
-probe that reaches its own short limit is not a site timeout and is not reported: ten
-cut-off probes of large JSON replies once stretched one host's spacing past two minutes
-and stopped a ten-page batch (2026-11-25).
+one concurrency step and halves the interval, to defaults of four and 0.25 seconds.
+A median more than 50% above the previous window, HTTP 429/503, a timeout or a blocked
+result halves concurrency and doubles the interval, up to 8 seconds. Comparing medians
+prevents normal 50–200 ms variation from causing repeated slowdown. The 8-second ceiling
+is four doublings from the start: a ten-page batch on a host slowed to one request at a
+time still starts its last page at 72 seconds, inside the 120-second batch deadline.
+Waiting longer than that is the job of a pause (`Retry-After`, the address backoff
+below), not of spacing. Recovery mirrors the backoff, so fifty successes bring a host
+from the ceiling to the floor. A slowed host that sees no failure signal for ten minutes,
+counted from the end of any pause in force, starts again from two requests and
+0.5 seconds; speed it earned back since is kept. Before these three rules the interval
+doubled without limit and came back 0.125 seconds per ten successes, and the state lives
+as long as the daemon: on 2026-11-25 an official data service was left minutes apart,
+ten-page batches returned 0–2 pages in two minutes, and later three-page batches on the
+same host took 90 seconds. An API data probe that reaches its own short limit is not a
+site timeout and is not reported: ten cut-off probes of large JSON replies once
+stretched one host's spacing past two minutes and stopped a ten-page batch (2026-11-25).
 `Retry-After` delays are shared across jobs. Cached documents do not provide latency
 samples. Robots `Crawl-delay` is a floor for bulk work, not for a single scrape.
 Each actual direct/API/redirect hop acquires a host slot. Browser main-document
