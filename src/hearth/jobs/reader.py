@@ -30,7 +30,7 @@ from hearth.request_context import larger_feed, live_only, request_scope
 
 _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
 _PAGE_POSTS = frozenset(("usajobs",))
-_FEEDS = frozenset(("greenhouse", "ashby", "lever"))
+_FEEDS = frozenset(("greenhouse", "ashby", "lever", "smartrecruiters"))
 _FEED_CAP = 24 * 1024 * 1024
 type Capture = Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]]
 

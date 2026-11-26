@@ -143,7 +143,11 @@ def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
         url=url,
         ref=ref(page, f"Ashby posting {item.get('id')}"),
         place=place,
-        remote=bool(item.get("isRemote")) or item.get("workplaceType") == "Remote",
+        # The workplace type, when stated, outranks the older flag: OpenAI's "IP Infrastructure"
+        # page said "Location Type Hybrid" (2026-11-26) while its row read remote.
+        remote=item.get("workplaceType") == "Remote"
+        if item.get("workplaceType")
+        else bool(item.get("isRemote")),
         pay=_ashby_pay(item),
         posted=from_iso(item.get("publishedAt")),
         own=True,

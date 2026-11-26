@@ -67,7 +67,7 @@ def test_a_failure_line_only_for_a_source_that_gave_no_rows_and_one_line_without
             status="not_found",
             reason="No board for this employer here (HTTP 404).",
         )
-        for key in ("greenhouse", "ashby", "lever")
+        for key in ("greenhouse", "ashby", "lever", "smartrecruiters")
     ]
     broken = _failed("builtin", "Read failed: timeout.")
     text = render(
@@ -80,7 +80,8 @@ def test_a_failure_line_only_for_a_source_that_gave_no_rows_and_one_line_without
     assert "Indeed 4 of 900 read, 0 matched; page 2 not read: the site sent" in text
     assert "Failed · Built In (Read failed: timeout)" in text and "Failed · Indeed" not in text
     assert "No board · Costco's own board is on none of the systems hearth reads" in text
-    assert "Greenhouse, Ashby, Lever" in text and "Greenhouse board (no board" not in text
+    assert "(Greenhouse, Ashby, Lever, SmartRecruiters)" in text
+    assert "Greenhouse board (no board" not in text
 
 
 def test_ranges_starting_below_the_floor_say_so_and_come_last_with_the_sort_named() -> None:

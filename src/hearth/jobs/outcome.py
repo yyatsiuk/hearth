@@ -13,7 +13,7 @@ from hearth.models import Document
 
 log = logging.getLogger(__name__)
 _Status = Literal["ok", "empty", "refused", "paywall", "not_found", "error"]
-_JSON = frozenset(("greenhouse", "ashby", "lever", "remoteok", "usajobs_api"))
+_JSON = frozenset(("greenhouse", "ashby", "lever", "smartrecruiters", "remoteok", "usajobs_api"))
 
 
 def _coverage(
@@ -68,6 +68,15 @@ def outcome(
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         log.warning("Job source %s did not parse (%s)", source.key, type(exc).__name__)
         return None, _coverage(target, "error", "The page's postings did not parse.", doc)
+    return _read(source, target, doc, found)
+
+
+def _read(
+    source: Source, target: ReadTarget, doc: Document, found: Found
+) -> tuple[Found | None, Coverage]:
+    if not found.rows and source.group == "board" and not found.total:
+        # An empty board feed is no board: SmartRecruiters answers 200 for any name.
+        return None, _coverage(target, "not_found", "No board for this employer here.", doc)
     if not found.rows:
         return found, _coverage(target, "empty", "No postings on the page.", doc, found.total)
     reason = f"{len(found.rows)} postings read."

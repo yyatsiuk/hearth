@@ -6,7 +6,9 @@ from decimal import Decimal
 
 from tests.unit.jobs.fixtures import mosaic, page, query
 
-from hearth.jobs.sites import boards, builtin, indeed, usajobs
+from hearth.jobs.outcome import outcome
+from hearth.jobs.sites import boards, builtin, indeed, smartrecruiters, usajobs
+from hearth.jobs.sources import SOURCES
 
 _INDEED = "https://www.indeed.com/jobs?q=senior+backend+engineer&l=San+Francisco%2C+CA"
 
@@ -273,3 +275,26 @@ def test_remoteok_skips_the_terms_entry_and_unstated_pay() -> None:
     assert row.url == "https://remoteok.com/remote-jobs/9" and row.pay is None
     assert row.place == "Remote · US Only" and row.remote
     assert "@" not in row.text and "555" not in row.text  # contact details are never kept
+
+
+def test_smartrecruiters_reads_its_postings_and_an_unknown_company_is_no_board() -> None:
+    url = "https://api.smartrecruiters.com/v1/companies/acme/postings?limit=100"
+    item = {
+        "id": "7440001",
+        "name": "Senior Software Engineer",
+        "company": {"identifier": "Acme", "name": "Acme Inc"},
+        "releasedDate": "2026-10-28T15:14:43.941Z",
+        "location": {"city": "Austin", "region": "TX", "remote": False},
+        "department": {"label": "Engineering"},
+    }
+    found = smartrecruiters.postings(
+        page("smartrecruiters", url, data={"totalFound": 150, "content": [item]}), query()
+    )
+    (row,) = found.rows
+    assert row.url == "https://jobs.smartrecruiters.com/Acme/7440001" and row.own
+    assert (row.place, row.posted, row.employer) == ("Austin, TX", date(2026, 10, 28), "Acme Inc")
+    assert found.total == 150 and str(found.next_url).endswith("&offset=100")
+    empty = page("smartrecruiters", url, data={"totalFound": 0, "content": []})
+    target, doc = empty.target, empty.doc
+    gone, item_ = outcome(query(), SOURCES["smartrecruiters"], target, doc, None)
+    assert gone is None and item_.status == "not_found"
