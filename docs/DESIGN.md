@@ -3276,10 +3276,12 @@ rendered reader creates them. The raw document and health schemas stay unchanged
 
 Use `hearth offers car_sale`, `car_check`, `car_compare` or `car_model`. Repeat
 `--url` for listing comparisons or `--vin` for VIN comparisons. Retail listings accept
-`--sort price|mileage|year|distance`. Year sorts newest first. Use `--min-price` and
-`--max-price` for cash USD bounds. For MCP, pass `years` and `miles` as inclusive pairs
-with at least one populated end. The CLI accepts `--years 2019:2022`, `--years 2019`
-and `--miles 25000:100000`. Use `--radius-mi 50` for a 50-mile car search.
+`--sort price|mileage|year|distance|value`. Year sorts newest first. Value sorts by the
+difference from the expected ask. The legend counts ranked and unranked cars. A tag needs
+a cash ask, exact mileage and model year in the sample. Use `--min-price` and `--max-price`
+for cash USD bounds. In MCP, `years` and `miles` are inclusive pairs. The CLI accepts
+`--years 2019:2022`, `--years 2019` and `--miles 25000:100000`. Use `--radius-mi 50`
+for a 50-mile car search.
 
 Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
 eight reads across providers, allows two hosts at once and caps each host at two spaced
@@ -3290,13 +3292,18 @@ Offers with unchecked bounds appear after offers that satisfy every bound. A ver
 together the price links for the same car on different platforms. Listings default to ten rows and
 other queries to five, within the 6,000-character budget. CLI `--json` returns all eligible
 normalized rows and coverage. A VIN history read starts with public vehicle identification
-and reports attributed history and model-level records. Fair-price verdicts use the first
-sample of at least five distinct same-model asking prices with usable mileage. The initial
-sample uses the requested radius and year ±1. Later samples use two and four times the radius,
-then year ±2 and the widest returned coverage. Replies name the tier and disclose unmatched
-trim, configuration, title and price terms. A VIN deduplicates across sources when available.
-Offer links identify listings without VINs. The reply describes those omissions and distinguishes
-asking prices from confirmed completed sales.
+and reports attributed history and model-level records. Fair-price verdicts fit advertised cash asks by model year, mileage and supported trim.
+A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply reports the
+middle half of leave-one-out errors and the typical error. A thin sample uses the median
+of cars within one model year. Fair price first uses a complete detail observation, then
+an identity-bound inventory card, then caller input. Listings remember the inventory
+address so a later fair-price request can re-read the public cards that advertised an
+outbound link. The bounded index stores public discovery addresses and vehicle scope.
+Each verdict reads fresh public evidence under the normal source policy. For an address-free
+subject use `cars value --topic fair --make Honda --model Civic --years 2020 --miles 42000
+--price-usd 18000 --zip 90001`. A single year, mileage and ask can also be passed as equal
+bounds in MCP. Trim is optional. A search page passed as the subject reports the number of
+distinct cars read and asks for a listing, VIN or subject attributes.
 
 Auction searches include priced, linked lots without requiring location. A supplied ZIP moves
 lots with unchecked geography into a separate group. For enthusiast listings, `--state sold`

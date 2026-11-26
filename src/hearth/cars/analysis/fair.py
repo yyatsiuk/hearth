@@ -5,13 +5,15 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median, quantiles
 
-from hearth.cars.contracts import CarQuery, Claim, Row
+from hearth.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Row
 
+from .asking_fit import money, percent
 from .evidence import (
     amount_field,
     claims,
     combine,
     event_date,
+    exact_miles,
     identity,
     in_origin,
     is_vehicle,
@@ -24,7 +26,7 @@ from .evidence import (
 )
 from .flags import red_flags
 from .market import Comparable, channel, class_description, comp, price_terms, scope, title
-from .mileage_fit import adjustment, exact_miles
+from .market_model import Residuals
 from .selection import choose, exclusion, in_bounds, miles_match, price
 
 _CONFIG = ("make", "model", "trim", "body", "fuel", "drivetrain", "generation", "condition")
@@ -124,8 +126,9 @@ def _abstain(
     reason = sourced("verdict_reason", " · ".join(reasons), source_refs)
     evidence = tuple(dict.fromkeys(ref for item in (group or ()) for ref in item.evidence))
     count = len(group or ())
+    position = f"Not enough comparables ({count})" if count < 5 else "Insufficient evidence"
     extra = (
-        sourced("market_position", f"Not enough comparables ({count})", evidence or source_refs),
+        sourced("market_position", position, evidence or source_refs),
         sourced("unique_vehicles", count, evidence or source_refs, "count"),
     )
     return row.model_copy(update={"claims": (*row.claims, verdict, reason, *extra)})
@@ -140,7 +143,7 @@ def _window(subject: Comparable, row: Row) -> bool:
 
 
 def _simultaneous(rows: tuple[Row, ...]) -> bool:
-    dates = tuple(r.read_at for r in refs(rows))
+    dates = tuple(r.read_at for r in refs(rows) if r.source != CALLER_SOURCE)
     return bool(dates) and max(dates) - min(dates) <= timedelta(hours=24)
 
 
@@ -212,32 +215,29 @@ def _verdict(
     row = subject.row
     middle = median(item.amount for item in group)
     delta = subject.amount - middle
-    percent = (100 * delta / middle).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    delta_percent = (100 * delta / middle).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
     asks = subject.field == "ask_usd"
-    noun = "asks" if asks else "sales"
-    if subject.amount < middle * Decimal("0.95"):
-        band = f"below comparable {noun}"
-    elif subject.amount > middle * Decimal("1.05"):
-        band = f"above comparable {noun}"
-    else:
-        band = f"within 5% of comparable {noun}"
     operands = tuple(dict.fromkeys(r for item in group for r in item.evidence))
     evidence = tuple(dict.fromkeys((*subject.evidence, *operands)))
     window = " · concurrent reads within 24 hours" if asks else " · sales in preceding 180 days"
-    lower, _, upper = quantiles((item.amount for item in group), n=4, method="inclusive")
-    fit = adjustment(subject, group) if asks else None
-    fitted = fit.claims if fit else ()
-    adjusted = fit.median if fit and fit.median is not None else middle
-    position_evidence = tuple(dict.fromkeys((*evidence, *(ref for c in fitted for ref in c.refs))))
-    if subject.amount < adjusted * Decimal("0.95"):
-        position = "Below the market range"
-    elif subject.amount > adjusted * Decimal("1.05"):
-        position = "Above the market range"
-    else:
-        position = "Within the market range"
+    amounts = tuple(item.amount for item in group)
+    lower, _, upper = quantiles(amounts, n=4, method="inclusive")
+    residuals = Residuals(
+        tuple(
+            float(amount / median(amounts[:i] + amounts[i + 1 :]) - 1)
+            for i, amount in enumerate(amounts)
+        )
+    )
+    position = residuals.position(float(delta / middle))
+    low, high = residuals.middle_half
+    method = "Median fallback using cars within one model year" if asks else "Confirmed-sale median"
     derived = (
-        sourced("verdict", band, evidence),
-        sourced("market_position", position, position_evidence),
+        sourced("verdict", position, evidence),
+        sourced("market_position", position, evidence),
+        sourced("market_method", method, operands),
+        sourced("market_typical_error_pct", percent(residuals.typical_error), operands, "percent"),
+        sourced("market_typical_low_usd", money(float(middle) * (1 + low)), operands, "USD"),
+        sourced("market_typical_high_usd", money(float(middle) * (1 + high)), operands, "USD"),
         sourced("sample_q1_usd", lower, operands, "USD"),
         sourced("sample_q3_usd", upper, operands, "USD"),
         sourced("comparison_class", class_description(row), evidence),
@@ -253,13 +253,13 @@ def _verdict(
         sourced("difference_usd", delta, evidence, "USD", f"{delta:+,} USD versus sample median"),
         sourced(
             "difference_pct",
-            percent,
+            delta_percent,
             evidence,
             "percent",
-            f"{percent:+} percent versus sample median",
+            f"{delta_percent:+} percent versus sample median",
         ),
     )
-    return row.model_copy(update={"claims": (*row.claims, *derived, *fitted)})
+    return row.model_copy(update={"claims": (*row.claims, *derived)})
 
 
 def fair_price(

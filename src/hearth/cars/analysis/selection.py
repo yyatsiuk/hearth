@@ -4,29 +4,50 @@ from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal
 
-from hearth.cars.contracts import CarQuery, Claim, Ref, Report, Row
-from hearth.cars.geo import city_distance_mi
+from hearth.cars.contracts import CarQuery, Claim, Row
 
 from .evidence import (
-    amount_field,
     claims,
     combine,
     compatible_identity,
     event_date,
     identity,
+    in_bounds,
     in_origin,
     is_vehicle,
     label,
     labels,
+    listing_amount_field,
     mileage_interval,
     norm,
     number,
     numeric,
-    refs,
+    price,
     sale_state,
+    same_trim,
     uncertain_odometer,
     us_location,
 )
+from .listing_view import listing_anchor, listing_distances, retail_listing_view
+
+__all__ = [
+    "REASONS",
+    "by_vin",
+    "choose",
+    "comparison_subjects",
+    "exclusion",
+    "history_subject",
+    "in_bounds",
+    "listing_anchor",
+    "listing_distances",
+    "listing_order",
+    "miles_match",
+    "price",
+    "requested_order",
+    "retail_listing_view",
+    "stable_rows",
+    "unchecked_auction_origin",
+]
 
 REASONS = (
     "identity",
@@ -36,12 +57,6 @@ REASONS = (
     "incompatible price basis",
     "duplicate",
 )
-_NON_CASH = ("monthly", "per month", "/mo", "down payment", "finance only", "with financing")
-
-
-def in_bounds(value: Decimal, bounds: tuple[int | None, int | None]) -> bool:
-    low, high = bounds
-    return (low is None or value >= low) and (high is None or value <= high)
 
 
 def miles_match(row: Row, bounds: tuple[int | None, int | None]) -> bool:
@@ -53,23 +68,6 @@ def miles_match(row: Row, bounds: tuple[int | None, int | None]) -> bool:
         if interval is None or not all(in_bounds(edge, bounds) for edge in interval):
             return False
     return True
-
-
-def _listing_amount_field(row: Row) -> str:
-    if row.kind == "lot" and sale_state(row) == "ended":
-        return "high_bid_usd"
-    return amount_field(row)
-
-
-def price(row: Row, *, listing: bool = False) -> Decimal | None:
-    field = _listing_amount_field(row) if listing else amount_field(row)
-    observations = claims(row, field)
-    if any(any(token in norm(c.qualifier or "") for token in _NON_CASH) for c in observations):
-        return None
-    value = numeric(row, field, "USD")
-    if value is None or value < 0 or (value == 0 and field != "current_bid_usd"):
-        return None
-    return value
 
 
 def _auction_listing(q: CarQuery, row: Row) -> bool:
@@ -152,17 +150,6 @@ def _market_matches(q: CarQuery, row: Row) -> bool:
     return True
 
 
-def _same_trim(row: Row, expected: str) -> bool:
-    if labels(row, "trim") == {norm(expected)}:
-        return True
-    # A base trim plus a verified transmission can establish the composed trim selector.
-    trim = label(row, "trim")
-    transmission = label(row, "transmission")
-    return (
-        trim is not None and transmission is not None and f"{trim} {transmission}" == norm(expected)
-    )
-
-
 def exclusion(q: CarQuery, row: Row, *, identify_vin: bool = True) -> str | None:
     vehicle = is_vehicle(row)
     filtered = q.kind == "listings" or q.effective_topic == "median"
@@ -195,7 +182,7 @@ def exclusion(q: CarQuery, row: Row, *, identify_vin: bool = True) -> str | None
 def _constraint_reason(q: CarQuery, row: Row, state: str | None) -> str | None:
     vehicle = is_vehicle(row)
     auction = _auction_listing(q, row)
-    if q.trim and (vehicle or claims(row, "trim")) and not _same_trim(row, q.trim):
+    if q.trim and (vehicle or claims(row, "trim")) and not same_trim(row, q.trim):
         return "active filters"
     if vehicle and (not _market_matches(q, row) or (q.miles and not miles_match(row, q.miles))):
         return "active filters"
@@ -288,229 +275,11 @@ def listing_order(row: Row) -> tuple[bool, str, bool, Decimal, str, str]:
     amount = price(row, listing=True)
     return (
         bool(claims(row, "unchecked_bound")),
-        _listing_amount_field(row) if amount is not None else "~",
+        listing_amount_field(row) if amount is not None else "~",
         amount is None,
         amount or Decimal(0),
         row.refs[0].source if row.refs else "",
         row.key,
-    )
-
-
-def listing_anchor(row: Row, claim: Claim) -> Ref | None:
-    """Bind a field to a card, including when several cards share a source read."""
-    for root in row.refs:
-        if any(
-            (ref.source, ref.url, ref.read_at) == (root.source, root.url, root.read_at)
-            and (
-                ref.locator == root.locator
-                or ref.locator.startswith((root.locator + ";", root.locator + " /"))
-            )
-            for ref in claim.refs
-        ):
-            return root
-    return None
-
-
-_DELIVERY = ("delivery", "shipping", "ship to", "pickup")
-_CHECKED_DISTANCE = "checked_distance_mi"
-
-
-def _physical(claim: Claim) -> bool:
-    return not any(token in norm(claim.qualifier or "") for token in _DELIVERY)
-
-
-def _displayed_distances(row: Row, zip_code: str) -> tuple[Claim, ...]:
-    origins = tuple((listing_anchor(row, c), c) for c in claims(row, "origin_zip"))
-    verified: list[Claim] = []
-    for c in claims(row, "distance_mi"):
-        if not _physical(c) or (value := number(c, "mi")) is None or value < 0:
-            continue
-        anchor = listing_anchor(row, c)
-        zips = {
-            origin.value
-            for root, origin in origins
-            if (anchor is not None and root == anchor) or set(c.refs).intersection(origin.refs)
-        }
-        if zips == {zip_code}:
-            verified.append(c.model_copy(update={"field": _CHECKED_DISTANCE}))
-    return tuple(verified)
-
-
-def listing_distances(q: CarQuery, row: Row) -> tuple[Claim, ...]:
-    if q.zip is None:
-        return ()
-    displayed = _displayed_distances(row, q.zip)
-    with_distance = {listing_anchor(row, c) for c in displayed}
-    if len(row.refs) == 1 and displayed:
-        return displayed
-    with_distance.discard(None)
-    estimates = [
-        Claim(
-            field=_CHECKED_DISTANCE,
-            value=Decimal(str(distance)),
-            unit="mi",
-            refs=c.refs,
-            qualifier="city centre",
-        )
-        for c in claims(row, "location")
-        if _physical(c)
-        and listing_anchor(row, c) not in with_distance
-        and isinstance(c.value, str)
-        and (distance := city_distance_mi(q.zip, c.value)) is not None
-    ]
-    return (*displayed, *estimates)
-
-
-def _listing_geography(q: CarQuery, row: Row, distances: tuple[Claim, ...]) -> bool | None:
-    if labels(row, "country") and not us_location(row):
-        return False
-    if claims(row, "beyond_requested_radius") and labels(row, "origin_zip") == {q.zip}:
-        return False
-    if q.radius_mi is None:
-        physical = labels(row, "location_zip") or labels(row, "vehicle_zip")
-        if physical:
-            return True if physical == {q.zip} else False if q.zip not in physical else None
-        return True if labels(row, "origin_zip") == {q.zip} else None
-    checks = {value <= q.radius_mi for c in distances if (value := number(c, "mi")) is not None}
-    return next(iter(checks)) if len(checks) == 1 else None
-
-
-def _listing_miles(row: Row, bounds: tuple[int | None, int | None]) -> bool | None:
-    if uncertain_odometer(row):
-        return None
-    low, high = bounds
-    results: set[bool | None] = set()
-    for c in claims(row, "miles"):
-        if (interval := mileage_interval(c)) is None:
-            results.add(None)
-            continue
-        first, last = interval
-        outside = (low is not None and last < low) or (high is not None and first > high)
-        inside = in_bounds(first, bounds) and in_bounds(last, bounds)
-        results.add(False if outside else True if inside else None)
-    return next(iter(results)) if len(results) == 1 else None
-
-
-def _listing_prices(row: Row) -> tuple[Decimal, ...]:
-    return tuple(
-        amount
-        for c in claims(row, "ask_usd")
-        if (amount := number(c, "USD")) is not None
-        and amount > 0
-        and not any(token in norm(c.qualifier or "") for token in _NON_CASH)
-    )
-
-
-def _listing_checks(
-    q: CarQuery, row: Row, distances: tuple[Claim, ...]
-) -> tuple[tuple[str, bool | None], ...]:
-    checks: list[tuple[str, bool | None]] = []
-    if q.miles is not None:
-        checks.append(("mileage", _listing_miles(row, q.miles)))
-    if q.zip:
-        bound = f"{q.radius_mi} mi from {q.zip}" if q.radius_mi is not None else f"ZIP {q.zip}"
-        checks.append((bound, _listing_geography(q, row, distances)))
-    if q.price_usd is not None:
-        prices = {in_bounds(p, q.price_usd) for p in _listing_prices(row)}
-        checks.append(("asking price", next(iter(prices)) if len(prices) == 1 else None))
-    if q.effective_market in {"new", "used"}:
-        states = labels(row, "condition") | labels(row, "market")
-        conditions = {state for state in states if state in {"used", "new"}}
-        if states & {"cpo", "certified used"}:
-            conditions.add("used")
-        checks.append(
-            ("condition", q.effective_market in conditions if len(conditions) == 1 else None)
-        )
-    if q.trim is not None:
-        observed = labels(row, "trim") - {"unknown"}
-        expected = norm(q.trim)
-        partial = any(
-            value.startswith(expected) or expected.startswith(value) for value in observed
-        )
-        result = True if _same_trim(row, q.trim) else None if not observed or partial else False
-        checks.append(("trim", result))
-    if q.vin is not None:
-        vin = identity(row, checksum=False)
-        checks.append(("VIN", vin == q.vin if vin else None))
-    return tuple(checks)
-
-
-def _check_listing(q: CarQuery, row: Row, excluded: Counter[str]) -> Row | None:
-    distances = listing_distances(q, row)
-    checks = _listing_checks(q, row, distances)
-    wrong = next((name for name, result in checks if result is False), None)
-    if wrong is not None:
-        excluded[f"{wrong} outside bound"] += 1
-        return None
-    untouched = tuple(
-        c for c in row.claims if c.field not in {"unchecked_bound", _CHECKED_DISTANCE}
-    )
-    flags = tuple(
-        Claim(field="unchecked_bound", value=name, unit=None, refs=row.refs)
-        for name, result in checks
-        if result is None and row.refs
-    )
-    return row.model_copy(update={"claims": (*untouched, *distances, *flags)})
-
-
-def _retail_sort_key(q: CarQuery, row: Row) -> tuple[bool, bool, Decimal, Decimal, str]:
-    price = min(_listing_prices(row), default=Decimal("Infinity"))
-    value: Decimal | None = price
-    if q.sort == "mileage":
-        value = numeric(row, "miles", "mi") if not uncertain_odometer(row) else None
-    elif q.sort == "year":
-        year = numeric(row, "year")
-        value = -year if year is not None else None
-    elif q.sort == "distance":
-        value = min(
-            (
-                value
-                for c in claims(row, _CHECKED_DISTANCE)
-                if (value := number(c, "mi")) is not None
-            ),
-            default=None,
-        )
-    return bool(claims(row, "unchecked_bound")), value is None, value or Decimal(0), price, row.key
-
-
-def _retail_groups(rows: tuple[Row, ...]) -> tuple[Row, ...]:
-    groups: dict[str, list[Row]] = {}
-    separate: list[Row] = []
-    for row in rows:
-        if vin := identity(row):
-            groups.setdefault(vin, []).append(row)
-        else:
-            separate.append(row)
-    for vin, group in groups.items():
-        vehicles = {(numeric(r, "year"), label(r, "make"), label(r, "model")) for r in group}
-        if len(group) > 1 and len(vehicles) == 1 and all(next(iter(vehicles))):
-            separate.append(combine(tuple(group), key=f"vin/{vin}"))
-        else:
-            separate.extend(group)
-    return tuple(separate)
-
-
-def retail_listing_view(q: CarQuery, report: Report) -> Report:
-    """Check and order active retail offers before the visible row limit is applied."""
-    excluded = Counter(dict(report.excluded))
-    candidates = tuple(
-        checked for row in report.rows if (checked := _check_listing(q, row, excluded)) is not None
-    )
-    original = set(candidates)
-    selected = tuple(
-        checked
-        for row in _retail_groups(candidates)
-        if (checked := (row if row in original else _check_listing(q, row, excluded))) is not None
-    )
-    rows = tuple(sorted(selected, key=lambda row: _retail_sort_key(q, row)))
-    return report.model_copy(
-        update={
-            "rows": rows,
-            "eligible": len(rows),
-            "shown": min(report.shown, len(rows)),
-            "excluded": tuple(excluded.items()),
-            "sources": refs(rows),
-        }
     )
 
 

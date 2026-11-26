@@ -3,15 +3,19 @@
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
 from hearth.cars.analysis.presentation import render_market
-from hearth.cars.analysis.selection import listing_anchor
-from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row, _public_url
+from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.history.display import HistoryReport, render_history
-from hearth.cars.render_offers import offer_lines
+from hearth.cars.render_offers import (
+    card_fields,
+    card_prices,
+    offer_lines,
+    retail_lines,
+    value_legend,
+)
 from hearth.cars.render_text import _source, _text, _value
 from hearth.cars.vin import normalize_vin
 from hearth.document_output import _delimiters
@@ -61,21 +65,6 @@ _HISTORY = (
     "service_records_label",
 )
 _PREFERENCE = (*_PRICE_FIELDS, "miles", "odometer_qualifier", *_HISTORY)
-_CARD_FIELDS = (
-    ("trim", "trim"),
-    ("location", "location"),
-    ("distance_mi", "distance"),
-    ("seller_type", "seller"),
-    ("days_listed", "days listed"),
-    ("drop_usd", "price drop"),
-    ("deal_label", "deal label"),
-    ("vin", "VIN"),
-    ("miles", "mileage"),
-)
-_BOUND_ORDER = {
-    name: index
-    for index, name in enumerate(("condition", "trim", "VIN", "asking price", "mileage"))
-}
 
 
 def _label(field: str) -> str:
@@ -285,164 +274,6 @@ def _compact_retail(report: Report, q: CarQuery) -> bool:
     )
 
 
-def _stated(claim: Claim) -> bool:
-    return not isinstance(claim.value, str) or claim.value.strip().casefold() not in {
-        "",
-        "unknown",
-        "not stated",
-    }
-
-
-def _card_fields(row: Row) -> dict[str, list[Claim]]:
-    fields: dict[str, list[Claim]] = {}
-    for claim in row.claims:
-        if _stated(claim):
-            fields.setdefault(claim.field, []).append(claim)
-    return fields
-
-
-def _card_source(anchor: Ref, fields: dict[str, list[Claim]], row: Row) -> tuple[str, str]:
-    platform = next(
-        (_value(c) for c in fields.get("origin_platform", ()) if listing_anchor(row, c) == anchor),
-        None,
-    )
-    via = " via AutoTempest" if platform and anchor.source == "autotempest" else ""
-    return platform or _source(anchor.source), via
-
-
-def _card_prices(row: Row, fields: dict[str, list[Claim]]) -> list[str]:
-    offers: dict[str, None] = {}
-    for link in fields.get("listing_url", ()):
-        if not isinstance(link.value, str) or (anchor := listing_anchor(row, link)) is None:
-            continue
-        try:
-            url = _public_url(link.value)
-        except ValueError:
-            continue
-        prices = dict.fromkeys(
-            _value(c) for c in fields.get("ask_usd", ()) if listing_anchor(row, c) == anchor
-        )
-        if prices:
-            name, via = _card_source(anchor, fields, row)
-            offers[f"[{name} {' / '.join(prices)}](<{url}>){via}"] = None
-    return list(offers)
-
-
-def _card_distances(items: list[Claim]) -> str:
-    rendered = (
-        f"about {round(c.value):,} mi (city centre)"
-        if c.qualifier == "city centre" and isinstance(c.value, (int, Decimal))
-        else _value(c)
-        for c in items
-    )
-    return " / ".join(dict.fromkeys(rendered))
-
-
-def _card_locations(row: Row, locations: list[Claim], distances: list[Claim]) -> str:
-    remaining = list(distances)
-    places: list[str] = []
-    for location in locations:
-        root = _card_anchor(row, location)
-        related = [
-            c
-            for c in remaining
-            if c.refs == location.refs
-            or (root is not None and c.qualifier != "city centre" and _card_anchor(row, c) == root)
-        ]
-        places.append(", ".join(filter(None, (_value(location), _card_distances(related)))))
-        remaining = [c for c in remaining if c not in related]
-    if remaining:
-        places.append(_card_distances(remaining))
-    return " / ".join(dict.fromkeys(places))
-
-
-def _card_line(row: Row, fields: dict[str, list[Claim]], q: CarQuery) -> str:
-    def values(name: str) -> str:
-        return " / ".join(dict.fromkeys(_value(c) for c in fields.get(name, ())))
-
-    heading = " ".join(filter(None, map(values, ("year", "make", "model", "trim"))))
-    distance_key = "checked_distance_mi" if q.zip else "distance_mi"
-    location = _card_locations(row, fields.get("location", []), fields.get(distance_key, []))
-    days = " / ".join(
-        dict.fromkeys(_value(c).removesuffix(" days") for c in fields.get("days_listed", ()))
-    )
-    drop, vin = values("drop_usd"), values("vin")
-    pieces = (
-        heading,
-        *_card_prices(row, fields),
-        values("miles"),
-        location,
-        values("seller_type"),
-        f"{days} days listed" if days else "",
-        f"{drop} drop" if drop else "",
-        values("deal_label"),
-        f"VIN {vin}" if vin else "",
-    )
-    return "- " + " · ".join(filter(None, pieces))
-
-
-def _missing_fields(missing: dict[str, set[str]]) -> str:
-    sources: dict[tuple[str, ...], list[str]] = {}
-    for source, fields in missing.items():
-        labels = tuple(label for key, label in _CARD_FIELDS if key in fields)
-        if labels:
-            sources.setdefault(labels, []).append(source)
-    summary = " · ".join(
-        f"{', '.join(keys)} not stated by {', '.join(names)}" for keys, names in sources.items()
-    )
-    return f"{summary} (on some shown cards)" if summary else ""
-
-
-def _card_anchor(row: Row, claim: Claim) -> Ref | None:
-    if root := listing_anchor(row, claim):
-        return root
-    # A structured/visible merge may add claims without adding the visible card's root.
-    reads = {(ref.source, ref.url, ref.read_at) for ref in claim.refs}
-    candidates = [ref for ref in row.refs if (ref.source, ref.url, ref.read_at) in reads]
-    return candidates[0] if len(candidates) == 1 else None
-
-
-def _retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
-    checked: list[str] = []
-    unchecked: list[str] = []
-    unknown: dict[str, None] = {}
-    missing: dict[str, set[str]] = {}
-    for row in rows:
-        fields = _card_fields(row)
-        for anchor in row.refs:
-            source, via = _card_source(anchor, fields, row)
-            absent = missing.setdefault(source + via, set())
-            absent.update(
-                key
-                for key, _ in _CARD_FIELDS
-                if not any(_card_anchor(row, c) == anchor for c in fields.get(key, ()))
-            )
-        line = _card_line(row, fields, q)
-        flags = fields.get("unchecked_bound", ())
-        (unchecked if flags else checked).append(line)
-        unknown.update(dict.fromkeys(_value(flag) for flag in flags))
-    if unchecked:
-        note = " (one or more per car)" if len(unknown) > 1 else ""
-        bounds = ", ".join(
-            sorted(unknown, key=lambda name: _BOUND_ORDER.get(name, len(_BOUND_ORDER)))
-        )
-        checked.extend(("Could not be checked against " + bounds + note, *unchecked))
-    legend = [_missing_fields(missing)]
-    if any(
-        c.field == "condition" and c.qualifier == "search scope" for r in rows for c in r.claims
-    ):
-        legend.append("condition from the search scope")
-    if any(
-        c.field == "ask_usd" and c.qualifier == "USD assumed from the platform"
-        for r in rows
-        for c in r.claims
-    ):
-        legend.append("USD assumed from the platform")
-    if note := " · ".join(filter(None, legend)):
-        checked.append(note)
-    return checked
-
-
 def _header(report: Report, q: CarQuery, shown: int) -> str:
     unit = "records"
     if q.kind == "compare":
@@ -455,11 +286,14 @@ def _header(report: Report, q: CarQuery, shown: int) -> str:
         unit = "offers"
     if _compact_retail(report, q):
         unchecked = sum(any(c.field == "unchecked_bound" for c in r.claims) for r in report.rows)
-        grouped = any(row.key.startswith("vin/") for row in report.rows)
+        grouped = any(
+            row.key.startswith("vin/") or any(c.field == "offer_join" for c in row.claims)
+            for row in report.rows
+        )
         unit = "cars" if grouped else "vehicles"
         price_count = ""
         if grouped:
-            offers = sum(len(_card_prices(row, _card_fields(row))) for row in report.rows)
+            offers = sum(len(card_prices(row, card_fields(row))) for row in report.rows)
             if offers != report.eligible:
                 price_count = f" · {offers:,} price offers"
         return (
@@ -489,9 +323,11 @@ def _reply(
     elif q.kind == "compare" and len(rows) > 1 and all(r.kind in {"listing", "lot"} for r in rows):
         content = _comparison(rows, cites)
     elif _compact_retail(report, q):
-        content = _retail_lines(rows, q)
+        content = retail_lines(rows, q)
     else:
         content = ["\n".join(_row_lines(row, cites)) for row in rows]
+    if q.kind == "listings" and (legend := value_legend(report.rows, q)):
+        content.append(legend)
     if _compact_retail(report, q):
         total = sum(count for _, count in report.excluded)
         reasons = "".join(f" · {count:,} {_text(reason)}" for reason, count in report.excluded)
@@ -526,6 +362,8 @@ def _reply(
 
 def render(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Fit complete rows with their citations and price terms into the text budget."""
+    if report.message:
+        return report.message if len(report.message) <= max_chars else ""
     if isinstance(report, HistoryReport):
         return render_history(report, q, max_chars=max_chars)
     if q.kind == "compare" or (

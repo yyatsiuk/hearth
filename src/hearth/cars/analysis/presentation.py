@@ -6,10 +6,11 @@ from datetime import datetime
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
-from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
+from hearth.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.render_text import _source, _text, _value
 from hearth.document_output import _delimiters
 
+from .asking_fit import MARKET_CAVEAT
 from .evidence import amount_field, claims
 
 _PACIFIC = ZoneInfo("America/Los_Angeles")
@@ -25,6 +26,7 @@ class _Sources:
             dict.fromkeys(
                 self.seen.setdefault((ref.source, ref.url, ref.read_at), len(self.seen) + 1)
                 for ref in refs
+                if ref.source != CALLER_SOURCE
             )
         )
         return " [" + ",".join(map(str, numbers)) + "]" if numbers else ""
@@ -78,49 +80,61 @@ def _age(row: Row) -> str:
 def _price(row: Row, sources: _Sources | None = None) -> str:
     field = amount_field(row)
     noun = {"ask_usd": "ask", "sold_price_usd": "confirmed sale", "current_bid_usd": "current bid"}
+    if chosen := _items(row, "subject_ask_usd"):
+        value = _show(row, "subject_ask_usd", sources=sources)
+        return f"{value} {chosen[0].qualifier or 'ask'}"
     value = _show(row, field, sources=sources)
     return f"{value} {noun[field]}" if value else ""
 
 
-def _difference(row: Row, *, adjusted: bool = False) -> str:
-    prefix = "adjusted_" if adjusted else ""
-    amount = _show(row, prefix + "difference_usd")
-    delta = _show(row, prefix + "difference_pct")
-    if delta:
-        amount = amount if amount.startswith("-") else "+" + amount
-        delta = delta if delta.startswith("-") else "+" + delta
-    return f"{amount} ({delta}) vs median"
+def _difference(row: Row) -> str:
+    amount = _show(row, "difference_usd")
+    delta = _show(row, "difference_pct")
+    amount = amount if amount.startswith("-") else "+" + amount
+    delta = delta if delta.startswith("-") else "+" + delta
+    return f"{amount} ({delta})"
+
+
+def _typical(row: Row) -> str:
+    low = _show(row, "market_typical_low_usd")
+    high = _show(row, "market_typical_high_usd")
+    error = _show(row, "market_typical_error_pct")
+    return f"Typical range {low} to {high} · typical error about {error}"
 
 
 def _sample(row: Row, sources: _Sources) -> list[str]:
-    if middle := _show(row, "sample_median_usd", sources=sources):
-        unit = "asking prices" if claims(row, "ask_usd") else "confirmed sales"
-        low, high = (_show(row, f"sample_q{i}_usd") for i in (1, 3))
-        result = [
-            f"{_show(row, 'unique_vehicles')} comparables used · {unit} median {middle} · "
-            f"IQR {low} to {high} · {_difference(row)}"
+    if expected := _show(row, "market_expected_usd", sources=sources):
+        count = _show(row, "unique_vehicles")
+        lines = [
+            f"Expected ask {expected} · {_difference(row)} vs expected · {count} distinct cars"
         ]
-        if slope := _show(row, "mileage_slope_per_1000_usd"):
-            result.append(
-                f"Mileage fit · {slope}/1,000 mi · adjusted median "
-                f"{_show(row, 'adjusted_median_usd')} · {_difference(row, adjusted=True)}"
-                f" · {_show(row, 'mileage_adjustment')}"
+        lines.extend((_typical(row), _show(row, "sample_scope")))
+        if adjustments := _show(row, "market_adjustments"):
+            lines.append(adjustments)
+        elif share := _show(row, "market_share_above_pct"):
+            lines.append(
+                f"Priced below {share} of comparable cars "
+                "after adjusting for mileage, year and trim"
             )
-        elif explanation := _show(row, "mileage_adjustment"):
-            result.append(f"Mileage adjustment unavailable · {explanation}")
-        result.append(
-            "Market range · within 5% of "
-            + ("mileage-adjusted median" if claims(row, "adjusted_median_usd") else "sample median")
-        )
+        return [*lines, MARKET_CAVEAT]
+    if middle := _show(row, "sample_median_usd", sources=sources):
+        method = _show(row, "market_method")
+        result = [
+            f"{method} · {middle} · {_show(row, 'unique_vehicles')} comparables · "
+            f"{_difference(row)} vs median",
+            _typical(row),
+        ]
         if tier := _show(row, "market_tier"):
             result.append(f"{tier} · {_show(row, 'market_notes')}")
         elif scope := _show(row, "sample_scope"):
             result.append(scope)
+        if amount_field(row) == "ask_usd":
+            result.append(MARKET_CAVEAT)
         return result
     reason = _show(row, "verdict_reason")
     tiers = _show(row, "tier_counts")
     return [
-        *((f"Missing evidence · {reason}", "Mileage adjustment unavailable") if reason else ()),
+        *((f"Missing evidence · {reason}",) if reason else ()),
         *((f"Comparable counts · {tiers}",) if tiers else ()),
     ]
 
@@ -152,6 +166,8 @@ def _fair(report: Report, sources: _Sources) -> list[str]:
         )
     )
     received = heading + sources.cite(row.refs)
+    if any(ref.source == CALLER_SOURCE for claim in row.claims for ref in claim.refs):
+        received += " · Caller-supplied inputs"
     if location := _show(row, "location", sources=sources):
         received += " · " + location
     terms = _show(row, "fee_basis", "tax_basis")
@@ -177,6 +193,18 @@ def _fair(report: Report, sources: _Sources) -> list[str]:
             "Excluded · " + " · ".join(f"{n} {_text(reason)}" for reason, n in report.excluded)
         )
     return info
+
+
+def _compare_position(row: Row, sources: _Sources) -> str:
+    position = _show(row, "market_position", sources=sources)
+    if expected := _show(row, "market_expected_usd"):
+        summary = f"{position} · {expected} expected · {_difference(row)} · {_typical(row)}"
+        details = _show(row, "market_adjustments")
+        count = _show(row, "unique_vehicles")
+        return " · ".join(filter(None, (summary, details, f"{count} cars")))
+    if median := _show(row, "sample_median_usd"):
+        return f"{position} · {_show(row, 'market_method')} {median} · {_typical(row)}"
+    return " · ".join(filter(None, (position, _show(row, "tier_counts"))))
 
 
 def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
@@ -221,17 +249,7 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
                 title,
                 _show(row, "days_listed"),
                 _show(row, "deal_label", sources=sources),
-                " · ".join(
-                    filter(
-                        None,
-                        (
-                            _show(row, "market_position", sources=sources),
-                            _show(row, "market_tier", "unique_vehicles")
-                            if claims(row, "sample_median_usd")
-                            else _show(row, "tier_counts"),
-                        ),
-                    )
-                ),
+                _compare_position(row, sources),
                 sources.cite(row.refs).strip(),
             )
         )
@@ -245,6 +263,16 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
         + " |"
     )
     separator = "| " + " | ".join(("---",) * (len(rows) + 1)) + " |"
+    scopes = tuple(
+        dict.fromkeys(
+            scope
+            for row in rows
+            if claims(row, "market_expected_usd") and (scope := _show(row, "sample_scope"))
+        )
+    )
+    asks = any(
+        amount_field(row) == "ask_usd" and claims(row, "market_typical_error_pct") for row in rows
+    )
     return [
         headings,
         separator,
@@ -252,6 +280,8 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
             f"| {label} | " + " | ".join(cell or "—" for cell in cells) + " |"
             for label, cells in zip(labels, zip(*columns, strict=True), strict=True)
         ),
+        *scopes,
+        *((MARKET_CAVEAT,) if asks else ()),
     ]
 
 
@@ -283,6 +313,8 @@ def _bounded_market(report: Report, q: CarQuery, shown: int, budget: int) -> str
 
 def render_market(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Format market reports while preserving the reader's untrusted-text boundary."""
+    if report.message:
+        return report.message if len(report.message) <= max_chars else ""
     count = min(report.shown, q.limit) if q.kind == "compare" else 0
     budget = max_chars if q.kind == "compare" else min(max_chars, 1500)
     for shown in range(count, -1, -1):

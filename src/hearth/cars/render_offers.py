@@ -1,7 +1,27 @@
 """One-line retail and auction offers with their attributed price links."""
 
-from hearth.cars.contracts import Claim, Ref, Row
+from decimal import Decimal
+
+from hearth.cars.analysis.asking_fit import MARKET_CAVEAT
+from hearth.cars.analysis.selection import listing_anchor
+from hearth.cars.contracts import CarQuery, Claim, Ref, Row, _public_url
 from hearth.cars.render_text import _source, _text, _value
+
+_CARD_FIELDS = (
+    ("trim", "trim"),
+    ("location", "location"),
+    ("distance_mi", "distance"),
+    ("seller_type", "seller"),
+    ("days_listed", "days listed"),
+    ("drop_usd", "price drop"),
+    ("deal_label", "deal label"),
+    ("vin", "VIN"),
+    ("miles", "mileage"),
+)
+_BOUND_ORDER = {
+    name: index
+    for index, name in enumerate(("condition", "trim", "VIN", "asking price", "mileage"))
+}
 
 
 def _offer_anchor(row: Row, claim: Claim) -> Ref | None:
@@ -55,9 +75,11 @@ def _listing_line(row: Row) -> str:
         if asks:
             note = " via AutoTempest" if origin and anchor.source == "autotempest" else ""
             offers.append(f"[{name} {' / '.join(dict.fromkeys(asks))}](<{link.value}>){note}")
+    notes = [values(field) for field in ("market_value_tag", "offer_join") if field in fields]
     parts = [
         " ".join(values(k) for k in ("year", "make", "model")),
         *dict.fromkeys(offers),
+        *notes,
         f"trim {values('trim')}",
         f"mileage {values('miles')}",
         f"VIN {values('vin')}",
@@ -127,3 +149,185 @@ def offer_lines(rows: tuple[Row, ...]) -> list[str]:
     if unknown:
         return [*exact, "Could not be checked against " + ", ".join(map(_text, labels)), *unknown]
     return exact
+
+
+def _stated(claim: Claim) -> bool:
+    return not isinstance(claim.value, str) or claim.value.strip().casefold() not in {
+        "",
+        "unknown",
+        "not stated",
+    }
+
+
+def card_fields(row: Row) -> dict[str, list[Claim]]:
+    fields: dict[str, list[Claim]] = {}
+    for claim in row.claims:
+        if _stated(claim):
+            fields.setdefault(claim.field, []).append(claim)
+    return fields
+
+
+def _card_source(anchor: Ref, fields: dict[str, list[Claim]], row: Row) -> tuple[str, str]:
+    platform = next(
+        (_value(c) for c in fields.get("origin_platform", ()) if listing_anchor(row, c) == anchor),
+        None,
+    )
+    via = " via AutoTempest" if platform and anchor.source == "autotempest" else ""
+    return platform or _source(anchor.source), via
+
+
+def card_prices(row: Row, fields: dict[str, list[Claim]]) -> list[str]:
+    offers: dict[str, None] = {}
+    for link in fields.get("listing_url", ()):
+        if not isinstance(link.value, str) or (anchor := listing_anchor(row, link)) is None:
+            continue
+        try:
+            url = _public_url(link.value)
+        except ValueError:
+            continue
+        prices = dict.fromkeys(
+            _value(c) for c in fields.get("ask_usd", ()) if listing_anchor(row, c) == anchor
+        )
+        if prices:
+            name, via = _card_source(anchor, fields, row)
+            offers[f"[{name} {' / '.join(prices)}](<{url}>){via}"] = None
+    return list(offers)
+
+
+def _card_distances(items: list[Claim]) -> str:
+    rendered = (
+        f"about {round(c.value):,} mi (city centre)"
+        if c.qualifier == "city centre" and isinstance(c.value, (int, Decimal))
+        else _value(c)
+        for c in items
+    )
+    return " / ".join(dict.fromkeys(rendered))
+
+
+def _card_locations(row: Row, locations: list[Claim], distances: list[Claim]) -> str:
+    remaining = list(distances)
+    places: list[str] = []
+    for location in locations:
+        root = _card_anchor(row, location)
+        related = [
+            c
+            for c in remaining
+            if c.refs == location.refs
+            or (root is not None and c.qualifier != "city centre" and _card_anchor(row, c) == root)
+        ]
+        places.append(", ".join(filter(None, (_value(location), _card_distances(related)))))
+        remaining = [c for c in remaining if c not in related]
+    if remaining:
+        places.append(_card_distances(remaining))
+    return " / ".join(dict.fromkeys(places))
+
+
+def _card_line(row: Row, fields: dict[str, list[Claim]], q: CarQuery) -> str:
+    def values(name: str) -> str:
+        return " / ".join(dict.fromkeys(_value(c) for c in fields.get(name, ())))
+
+    heading = " ".join(filter(None, map(values, ("year", "make", "model", "trim"))))
+    distance_key = "checked_distance_mi" if q.zip else "distance_mi"
+    location = _card_locations(row, fields.get("location", []), fields.get(distance_key, []))
+    days = " / ".join(
+        dict.fromkeys(_value(c).removesuffix(" days") for c in fields.get("days_listed", ()))
+    )
+    drop, vin = values("drop_usd"), values("vin")
+    pieces = (
+        heading,
+        *card_prices(row, fields),
+        values("market_value_tag"),
+        values("offer_join"),
+        values("miles"),
+        location,
+        values("seller_type"),
+        f"{days} days listed" if days else "",
+        f"{drop} drop" if drop else "",
+        values("deal_label"),
+        f"VIN {vin}" if vin else "",
+    )
+    return "- " + " · ".join(filter(None, pieces))
+
+
+def _missing_fields(missing: dict[str, set[str]]) -> str:
+    sources: dict[tuple[str, ...], list[str]] = {}
+    for source, fields in missing.items():
+        labels = tuple(label for key, label in _CARD_FIELDS if key in fields)
+        if labels:
+            sources.setdefault(labels, []).append(source)
+    summary = " · ".join(
+        f"{', '.join(keys)} not stated by {', '.join(names)}" for keys, names in sources.items()
+    )
+    return f"{summary} (on some shown cards)" if summary else ""
+
+
+def _card_anchor(row: Row, claim: Claim) -> Ref | None:
+    if root := listing_anchor(row, claim):
+        return root
+    # A structured/visible merge may add claims without adding the visible card's root.
+    reads = {(ref.source, ref.url, ref.read_at) for ref in claim.refs}
+    candidates = [ref for ref in row.refs if (ref.source, ref.url, ref.read_at) in reads]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
+    checked: list[str] = []
+    unchecked: list[str] = []
+    unknown: dict[str, None] = {}
+    missing: dict[str, set[str]] = {}
+    value_sorted = q.sort == "value" and any(
+        c.field == "market_value_tag" for row in rows for c in row.claims
+    )
+    for row in rows:
+        fields = card_fields(row)
+        for anchor in row.refs:
+            source, via = _card_source(anchor, fields, row)
+            absent = missing.setdefault(source + via, set())
+            absent.update(
+                key
+                for key, _ in _CARD_FIELDS
+                if not any(_card_anchor(row, c) == anchor for c in fields.get(key, ()))
+            )
+        line = _card_line(row, fields, q)
+        flags = fields.get("unchecked_bound", ())
+        if value_sorted and flags:
+            checked.append(line + " · unchecked " + ", ".join(_value(flag) for flag in flags))
+        else:
+            (unchecked if flags else checked).append(line)
+            unknown.update(dict.fromkeys(_value(flag) for flag in flags))
+    if unchecked:
+        note = " (one or more per car)" if len(unknown) > 1 else ""
+        bounds = ", ".join(
+            sorted(unknown, key=lambda name: _BOUND_ORDER.get(name, len(_BOUND_ORDER)))
+        )
+        checked.extend(("Could not be checked against " + bounds + note, *unchecked))
+    legend = [_missing_fields(missing)]
+    if any(
+        c.field == "condition" and c.qualifier == "search scope" for r in rows for c in r.claims
+    ):
+        legend.append("condition from the search scope")
+    if any(
+        c.field == "ask_usd" and c.qualifier == "USD assumed from the platform"
+        for r in rows
+        for c in r.claims
+    ):
+        legend.append("USD assumed from the platform")
+    if note := " · ".join(filter(None, legend)):
+        checked.append(note)
+    return checked
+
+
+def value_legend(rows: tuple[Row, ...], q: CarQuery) -> str:
+    fields = [card_fields(row) for row in rows]
+    accuracy = tuple(
+        dict.fromkeys(_value(c) for card in fields for c in card.get("market_accuracy", ()))
+    )
+    if not accuracy and q.sort != "value":
+        return ""
+    count = sum("market_value_tag" in card for card in fields)
+    notes = [f"{count:,} ranked · {len(rows) - count:,} could not be ranked"]
+    if any("market_trim_default" in card for card in fields):
+        notes.append("unknown or rare trims use the reference trim")
+    if accuracy:
+        notes.extend((*accuracy, MARKET_CAVEAT))
+    return " · ".join(("Market estimates", *notes))

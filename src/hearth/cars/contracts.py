@@ -27,7 +27,7 @@ from hearth.models import Document, Frozen
 from hearth.policy import _tracking
 
 Kind = Literal["listings", "value", "facts", "history", "compare"]
-ListingSort = Literal["price", "mileage", "year", "distance"]
+ListingSort = Literal["price", "mileage", "year", "distance", "value"]
 Market = Literal["new", "used", "enthusiast", "salvage"]
 SaleState = Literal["active", "sold"]
 Topic = Literal[
@@ -262,11 +262,12 @@ class CarQuery(Frozen):
                 raise ValueError("decode requires vin or a vehicle url")
             if not self._has_model or not self.years or self.years[0] != self.years[1]:
                 raise ValueError("facts requires vin, urls, or make, model and one year")
-        if self.kind in {"history", "value"} and self.effective_topic != "reports":
-            if not (self.vin or self.urls or self._has_model):
-                raise ValueError(f"{self.kind} requires vin, urls, or make and model")
-            if self.effective_topic == "fair" and not (self.vin or self.urls):
-                raise ValueError("fair value requires a subject vin or first url")
+        if (
+            self.kind in {"history", "value"}
+            and self.effective_topic not in {"reports", "fair"}
+            and not (self.vin or self.urls or self._has_model)
+        ):
+            raise ValueError(f"{self.kind} requires vin, urls, or make and model")
 
     def _validate_vin_urls(self) -> None:
         if self.vin is None or self.urls is None:
@@ -309,12 +310,23 @@ class ReadTarget(Frozen):
     role: Literal["subject", "inventory", "detail", "record", "guide", "terms"]
 
 
+CALLER_SOURCE = "caller"
+CALLER_REF = "hearth:caller"
+
+
 class Ref(Frozen):
     source: _Text
-    url: _PublicURL
+    url: StrictStr
     read_at: _UTCDateTime
     locator: _Text
     published_on: date | None = None
+
+    @field_validator("url")
+    @classmethod
+    def _provenance_url(cls, value: str, info: ValidationInfo) -> str:
+        if value == CALLER_REF and info.data.get("source") == CALLER_SOURCE:
+            return value
+        return _public_url(value)
 
 
 class Claim(Frozen):
@@ -376,6 +388,7 @@ class Report(Frozen):
     shown: _Count
     excluded: tuple[tuple[_Text, _Count], ...]
     sources: tuple[Ref, ...]
+    message: _Text | None = None
 
 
 class Provider(Protocol):
@@ -405,4 +418,5 @@ def _exact_json(value: object) -> str:
 
 def report_json(report: Report) -> str:
     """Serialize JSON number tokens without Pydantic's Decimal-to-string or a float hop."""
-    return _exact_json(report.model_dump(mode="python"))
+    exclude = {"message"} if report.message is None else None
+    return _exact_json(report.model_dump(mode="python", exclude=exclude))

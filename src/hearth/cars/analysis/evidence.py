@@ -225,3 +225,53 @@ def sourced(
     qualifier: str | None = None,
 ) -> Claim:
     return Claim(field=field, value=value, refs=evidence, unit=unit, qualifier=qualifier)
+
+
+NON_CASH = ("monthly", "per month", "/mo", "down payment", "finance only", "with financing")
+
+
+def in_bounds(value: Decimal, bounds: tuple[int | None, int | None]) -> bool:
+    low, high = bounds
+    return (low is None or value >= low) and (high is None or value <= high)
+
+
+def listing_amount_field(row: Row) -> str:
+    if row.kind == "lot" and sale_state(row) == "ended":
+        return "high_bid_usd"
+    return amount_field(row)
+
+
+def price(row: Row, *, listing: bool = False) -> Decimal | None:
+    field = listing_amount_field(row) if listing else amount_field(row)
+    observations = claims(row, field)
+    if any(any(token in norm(c.qualifier or "") for token in NON_CASH) for c in observations):
+        return None
+    value = numeric(row, field, "USD")
+    if value is None or value < 0 or (value == 0 and field != "current_bid_usd"):
+        return None
+    return value
+
+
+def same_trim(row: Row, expected: str) -> bool:
+    if labels(row, "trim") == {norm(expected)}:
+        return True
+    # A base trim plus a verified transmission can establish the composed trim selector.
+    trim = label(row, "trim")
+    transmission = label(row, "transmission")
+    return (
+        trim is not None and transmission is not None and f"{trim} {transmission}" == norm(expected)
+    )
+
+
+def exact_miles(row: Row) -> int | None:
+    intervals = {mileage_interval(c) for c in claims(row, "miles")}
+    interval = next(iter(intervals)) if len(intervals) == 1 else None
+    if interval is None or interval[0] != interval[1] or uncertain_odometer(row):
+        return None
+    miles = interval[0]
+    return int(miles) if miles == int(miles) else None
+
+
+def model_year(row: Row) -> int | None:
+    year = numeric(row, "year")
+    return int(year) if year is not None and year == int(year) else None

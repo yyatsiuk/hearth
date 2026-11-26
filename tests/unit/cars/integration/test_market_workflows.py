@@ -76,7 +76,7 @@ async def test_refused_detail_uses_already_read_same_publisher_row(
     assert [(c.value, c.refs[0].url) for c in subject.claims if c.field == "ask_usd"] == [
         (20500, calls[0].url)
     ]
-    assert any(c.value == "Not enough comparables (0)" for c in subject.claims)
+    assert report.message == "Missing subject fields · make, model, model year, exact mileage."
 
 
 async def test_compare_vin_selectors_share_one_exact_inventory_read(
@@ -118,7 +118,7 @@ async def test_compare_vin_selectors_share_one_exact_inventory_read(
     reply = render_market(report, query)
     assert "| Price | $22,800 [1,2] ask" in reply
     market = next(line for line in reply.splitlines() if line.startswith("| Market position"))
-    assert market.count("Not enough comparables (1)") == 2
+    assert market.count("Not enough comparables (0)") == 2
 
 
 async def test_comparable_selection_widens_radius_and_discloses_unknown_title(
