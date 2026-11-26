@@ -3343,8 +3343,17 @@ the card quotes one.
 Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
 eight reads across providers, allows two hosts at once and caps each host at two spaced
 reads. Generated retail searches may use one additional spelling per source after a publisher
-error page or zero cards, within the same host cap and call deadline. Those spelling attempts
-can bring the six-source search to twelve reads. Other followups share the usual eight.
+error page or no card for the asked make and model, within the same host cap and call deadline.
+Those spelling attempts can bring the six-source search to twelve reads. Other followups share
+the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
+`PHEV`, `Prime`, `Electric`, `EV`) uses that slot for the base model instead: sites file a CR-V
+Hybrid under CR-V and mark it in trim or fuel, and the host cap leaves room for one retry. A
+base-model row counts only when its trim or model shows the variant, or, for the hybrids, its
+fuel; plain `Hybrid` excludes plug-ins and `EV` never matches on fuel alone. The same rule
+selects the price-model sample, the fair-price and compare cohorts, and the cost market. A
+search that the publisher redirects to its make and city page counts as a miss. The source line
+names base-model pages ("CR-V pages, hybrid rows only"). Cost guides without a page for the
+variant (CarEdge, RepairPal) are read once for the base model, with a note on the row.
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
