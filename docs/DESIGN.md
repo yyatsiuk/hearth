@@ -3356,7 +3356,10 @@ eight reads across providers, allows two hosts at once and caps each host at two
 reads. Generated retail searches may use one additional spelling per source after a publisher
 error page or no card for the asked make and model, within the same host cap and call deadline.
 Those spelling attempts can bring the six-source search to twelve reads. Other followups share
-the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
+the usual eight. Lithia is read last, and only when the other sources of a generated search
+found fewer than 20 cars in bounds: its search printed "0 Vehicles Matching" within 50 miles of
+Seattle and Dallas while the same filters found 108 Camrys nationwide, and its cards print no
+place (2026-11-26). A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
 `PHEV`, `Prime`, `Electric`, `EV`) reads the base model's page first, because sites file a
 CR-V Hybrid under CR-V and mark it in trim or fuel (the full label missed on 6 of 6 sites). The
 full label is the one retry, only where the base page showed no variant row: AutoTempest files
