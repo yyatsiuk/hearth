@@ -3,9 +3,10 @@
 from dataclasses import dataclass
 
 from hearth.data_tree import Data
-from hearth.json_cells import TEXT_CUT, Cell, asked, cells, cut, dotted, naming_rank
+from hearth.json_cells import TEXT_CUT, Cell, asked, cells, cut, describing, dotted, naming_rank
 from hearth.json_records import Records, beside, facts
 from hearth.json_terms import Ask, Hit, chosen, field_hit, terms
+from hearth.json_times import time_note
 
 # Five OpenAlex works fit in about 3,000 characters with the reply's header (case 1 of the
 # 2026-11-26 brief); a longer list gets MIN_LINE a record, up to the caller's budget.
@@ -71,17 +72,35 @@ def matching(columns: dict[str, list[Cell]], ask: Ask | None) -> dict[str, Hit]:
     return chosen(found)
 
 
-def _rank(column: list[Cell], order: int) -> tuple[int, ...]:
-    """Fields in most records first; then short, varying, shallow ones; then source order."""
+def _leading(columns: dict[str, list[Cell]], rows: list[Row], ask: Ask | None) -> list[str]:
+    """Fields that say what a record is about lead its line when nothing else orders it.
+
+    A question orders the line itself, and a list whose first field names the record
+    already reads well in its own order.
+    """
+    first = next(iter(rows[0].cells.values()), None) if rows else None
+    if ask is not None or first is None or naming_rank(first) is not None:
+        return []
+    return [label for label, column in columns.items() if describing(column[0])]
+
+
+def _constant(column: list[Cell]) -> bool:
+    """With four or more records, a value repeated in all of them says little per line."""
     filled = [cell for cell in column if not cell.empty]
     naming = naming_rank(column[0]) is not None
-    # With four or more records, a value repeated in all of them says little per line.
-    constant = len(filled) >= 4 and len({cell.text for cell in filled}) == 1 and not naming
+    return len(filled) >= 4 and len({cell.text for cell in filled}) == 1 and not naming
+
+
+def _rank(column: list[Cell], order: int, *, leads: bool = False) -> tuple[int, ...]:
+    """Fields in most records first, those that lead first among them; then short, varying,
+    shallow ones; then source order."""
+    filled = [cell for cell in column if not cell.empty]
+    naming = naming_rank(column[0]) is not None
     # A typical value, not the longest: one long author list does not make the field long.
     sizes = sorted(len(cell.shown(TEXT_CUT)) for cell in filled)
     typical = sizes[len(sizes) // 2] if sizes else 0
     deep = column[0].depth > 1 and not naming
-    return (-len(filled), typical > _LONG, constant, deep, order)
+    return (-len(filled), not leads, typical > _LONG, _constant(column), deep, order)
 
 
 def _pair(label: str, text: str) -> str:
@@ -202,14 +221,24 @@ def _plan(limit: int, head: int, rows: int, ask: Ask | None) -> _Plan:
     return _Plan(room, share, min(line, share), asked=True)
 
 
-def _head(found: Records, shown: int, start: int, source: str, paging: str) -> str:
+def _head(found: Records, shown: int, start: int, notes: tuple[str, ...]) -> str:
     total = len(found.items)
     count = (
         f"records {start:,}-{start + shown - 1:,} of {total:,} shown"
         if start and shown
         else f"{shown:,} of {total:,} records shown"
     )
-    return " ".join(filter(None, (f"{dotted(found.path)}: {count}.", source, paging)))
+    return " ".join(filter(None, (f"{dotted(found.path)}: {count}.", *notes)))
+
+
+def _times(rows: list[Row], labels: list[str]) -> str:
+    """The note on fields read from epoch times or compact dates, once for all records."""
+    return time_note(
+        (label, row.cells[label].unit)
+        for row in rows
+        for label in (*labels, *([row.name] if row.name else []))
+        if label in row.cells
+    )
 
 
 def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask | None) -> RowsReply:
@@ -219,7 +248,8 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
     position = {label: i for i, label in enumerate(columns)}
     matched = matching(columns, ask)
     source, paging, others = facts(envelope, found.path)
-    plan = _plan(limit, len(_head(found, total, start, source, paging)), len(rows), ask)
+    estimate = _head(found, total, start, (source, paging, _times(rows, list(columns))))
+    plan = _plan(limit, len(estimate), len(rows), ask)
     order = sorted(
         matched, key=lambda k: (ask.position(matched[k].words) if ask else 0, position[k])
     )
@@ -227,11 +257,18 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
     candidates = rows if ask else rows[: max(1, plan.budget // plan.share + 1)]
     # Fields are weighed over the records that can be shown.
     columns = _columns(candidates)
+    first = _leading(columns, candidates, ask)
     ranked = sorted(
         (k for k in columns if k not in matched and any(not c.empty for c in columns[k])),
-        key=lambda k: _rank(columns[k], position[k]),
+        key=lambda k: _rank(columns[k], position[k], leads=k in first),
     )
-    picked = _pick(candidates, leads, ranked, plan)
+    fitted = _pick(candidates, leads, ranked, plan)
+    # The fields that describe a record come first, then the rest in the source's order with
+    # a value repeated in every record last.
+    rest = sorted(
+        (k for k in fitted if k not in first), key=lambda k: (_constant(columns[k]), position[k])
+    )
+    picked = [k for k in first if k in fitted] + rest
     # Lines shorter than their room leave space for more records than were weighed.
     candidates = rows if ask else rows[: max(len(candidates), plan.budget // 12)]
     lines = {row.position: _line(row, leads[row.position], picked) for row in candidates}
@@ -245,7 +282,7 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
         filter(
             None,
             (
-                _head(found, len(kept), start, source, paging),
+                _head(found, len(kept), start, (source, paging, _times(kept, [*order, *picked]))),
                 *(lines[row.position] for row in kept),
                 *_notes(columns, ranked, picked, kept),
                 beside(others),

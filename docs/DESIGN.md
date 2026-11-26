@@ -3278,18 +3278,37 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   (`page`, `per_page`, `offset`, `start-index`, a cursor or next link; a control over 300
   characters is named by path, because a cut cursor is useless). The record's name
   (`title`, `name`, `display_name`, `label`, OpenReview's `title.value`, then a `*_name` or
-  `*title` key) leads the line; the other fields follow as `key: value`. Nested objects
+  `*title` key) leads the line. Without a question, the fields that say what the record is
+  about come next, in the source's order: a `*description` or `*summary`, a `reason*`,
+  `status` and `classification`. openFDA's recall rows started with city, state and event
+  id, and the product and the reason came last or not at all (2026-11-26 live check). A list
+  whose first field already names the record keeps its order. The other fields follow as
+  `key: value` in the source's order, a value repeated in every record last. Nested objects
   are flattened by path (`primary_location.source.display_name`, GeoJSON `properties.name`).
   A list of values shows its first three and a count; a list of objects shows the
   members' names (a naming key, `given` and `family`, a nested name, else a link or id),
   "Josh Abramson, Jonas Adler, Jack Dunger and 45 more". Text over 160 characters is cut
   with `…`, and a note says so.
+- **Times and dates.** In a field whose name says time or date (`time`, `timestamp`,
+  `updated`, `created`, `modified`, `generated`, a name with the word `date`, `*_at`,
+  `*Date`, and OpenReview's `cdate`, `mdate`, `tcdate`, `tmdate`, `pdate`, `odate`), an
+  integer of 10 digits (epoch seconds) or 13 (epoch milliseconds) that falls between 1990
+  and 2100 is shown as an ISO time in UTC to the second, and an eight-digit string that is
+  a real day (openFDA's `report_date` 20261019) as `2026-10-19`. The header says once which
+  fields were read so and from what ("Times in UTC (to the second), from epoch
+  milliseconds: properties.time, properties.updated."), not on every row. USGS rows showed
+  `properties.time: 1795157356340`. Any other number stays as it is: an id, a count or a
+  price, a short or a 14-digit number in a time field, an impossible day. Milliseconds are
+  dropped because OpenReview has five times a record; even so its readable times are 7
+  characters longer each and push its paper records' authors off a three-record line. The
+  fields-by-path view of one object reads its times the same way.
 - **Field choice.** The lines of a short list share 2,000 characters, so five records with
   the reply's header stay near 3,000; a longer list gets 300 characters a record up to
   `max_chars`, and a list that fits whole in lines of at least 120 characters does. Fields
-  present in most records win; among them short values (judged by the typical value, so one
-  long author list does not make the field long), fields that vary (with four or more
-  records) and fields of the record itself before nested ones, then source order. Once a
+  present in most records win; among them the fields that lead the line, then short values
+  (judged by the typical value, so one long author list does not make the field long),
+  fields that vary (with four or more records) and fields of the record itself before
+  nested ones, then source order. Once a
   field is refused for room, a field most records lack is not added. Fields empty in
   every record are named on one line, and so are the fields left out to fit; nothing is
   dropped silently. Other fields beside the records are named by path.
