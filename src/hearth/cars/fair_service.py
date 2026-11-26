@@ -7,7 +7,7 @@ from hearth.cars.analysis.evidence import refs, sourced
 from hearth.cars.analysis.fair_subject import caller_subject, missing, resolve_fair
 from hearth.cars.analysis.offer_identity import offer_groups
 from hearth.cars.contracts import CarQuery, ReadTarget, Report, Row
-from hearth.cars.inventory_hints import InventoryHint, lookup
+from hearth.cars.inventory_hints import InventoryHint, hint_scope, lookup
 from hearth.cars.service import CarArgumentError, _MarketReads, _named_market, _vin_market
 
 
@@ -19,17 +19,6 @@ def _target(reads: _MarketReads, url: str, *, subject: bool) -> ReadTarget | Non
     if subjects.inventory(target):
         return target.model_copy(update={"role": "inventory"})
     return target
-
-
-def _hint_scope(q: CarQuery, hint: InventoryHint) -> CarQuery:
-    return q.model_copy(
-        update={
-            "make": q.make or hint.make,
-            "model": q.model or hint.model,
-            "years": q.years or (hint.year, hint.year),
-            "zip": q.zip or hint.zip,
-        }
-    )
 
 
 def _message(reads: _MarketReads, text: str, row: Row | None = None) -> Report:
@@ -117,7 +106,7 @@ async def research_fair(q: CarQuery, reads: _MarketReads) -> Report:
             raise CarArgumentError(f"urls[{index}] must be a supported public car source page.")
         extras.append(target)
     hint = await asyncio.to_thread(lookup, first) if first else None
-    scope = _hint_scope(q, hint) if hint is not None else q
+    scope = hint_scope(q, hint) if hint is not None else q
     if first:
         await _named_reads(scope, reads, detail, tuple(extras), hint)
     elif q.vin:

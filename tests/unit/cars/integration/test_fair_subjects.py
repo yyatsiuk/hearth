@@ -188,3 +188,37 @@ async def test_inventory_address_names_the_number_of_cars(
         "A verdict needs one listing, a VIN or attributes."
     )
     assert len(public_inventory[1]) == 1
+
+
+async def test_compare_resolves_a_remembered_aggregator_address_like_check(
+    public_inventory: tuple[tuple[Row, ...], list[ReadTarget]],
+) -> None:
+    remembered = _reader(public_inventory)
+
+    async def read(target: ReadTarget) -> Document:
+        if target.url in {_INDEX, _AUTO}:
+            return await remembered(target)
+        # Wider comparable searches are other pages; here they list no further cars.
+        public_inventory[1].append(target)
+        return InventoryDocument(
+            url=target.url, final_url=target.url, status="ok", fetched_at=_NOW, inventory=()
+        )
+
+    search = CarQuery(
+        kind="listings",
+        make="Honda",
+        model="Civic",
+        zip="90001",
+        radius_mi=50,
+        years=(2019, 2022),
+        urls=(_INDEX,),
+    )
+    await research(search, read, families=_families())
+    public_inventory[1].clear()
+    q = CarQuery(kind="compare", urls=(_AUTO, _PARTNER), zip="90001", radius_mi=50)
+    report = await research(q, read, families=_families())
+    assert len(report.rows) == 2
+    partner = next(row for row in report.rows if row.key == "autotempest/38")
+    assert {c.value for c in partner.claims if c.field == "ask_usd"} == {16000}
+    assert all(target.url != _PARTNER for target in public_inventory[1])
+    assert "$16,000" in render(report, q)

@@ -3306,8 +3306,10 @@ A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply rep
 middle half of leave-one-out errors and the typical error. A thin sample uses the median
 of cars within one model year. Fair price first uses a complete detail observation, then
 an identity-bound inventory card, then caller input. Listings remember the inventory
-address so a later fair-price request can re-read the public cards that advertised an
-outbound link. The bounded index stores public discovery addresses and vehicle scope.
+address so a later fair-price request or comparison can re-read the public cards that
+advertised an outbound link. A comparison resolves such an address from the card on that
+remembered page, as a check does, and never reads the outbound address itself. The bounded
+index stores public discovery addresses and vehicle scope.
 Each verdict reads fresh public evidence under the normal source policy. For an address-free
 subject use `offers car_check --make Honda --model Civic --years 2020 --miles 42000
 --max-price 18000 --destination 90001`. Use equal bounds for the exact year and mileage in

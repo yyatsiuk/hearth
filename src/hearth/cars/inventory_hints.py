@@ -26,6 +26,18 @@ class InventoryHint:
     zip: str | None
 
 
+def hint_scope(q: CarQuery, hint: InventoryHint) -> CarQuery:
+    """Read a remembered inventory page with the vehicle and place it was found for."""
+    return q.model_copy(
+        update={
+            "make": q.make or hint.make,
+            "model": q.model or hint.model,
+            "years": q.years or (hint.year, hint.year),
+            "zip": q.zip or hint.zip,
+        }
+    )
+
+
 def _entries(q: CarQuery, report: Report, now: float) -> list[_Entry]:
     receipts = {(c.source, c.url) for c in report.coverage if c.status in {"ok", "partial"}}
     entries = []

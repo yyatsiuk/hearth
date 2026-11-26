@@ -33,6 +33,8 @@ _FALLBACK_FIELDS = frozenset({"origin_zip", "distance_mi", "location", "location
 class Selector:
     target: ReadTarget | None = None
     vin: str | None = None
+    # A remembered inventory page whose card stands for a listing address that is not read.
+    card_from: str | None = None
 
 
 def _normalized(url: str) -> str:
@@ -74,6 +76,13 @@ def _fallback(s: Selector, row: Row) -> bool:
     if target is None:
         return s.vin is not None and identity(row) == join_vin(s.vin) and identity(row) is not None
     item = _listing_id(target.source, target.url)
+    if s.card_from is not None:
+        links = tuple(str(c.value) for c in claims(row, "listing_url"))
+        return any(ref.url == s.card_from for ref in row.refs) and any(
+            _normalized(link) == _normalized(target.url)
+            or (item is not None and _listing_id(target.source, link) == item)
+            for link in links
+        )
     if item is None or not any(ref.source == target.source for ref in row.refs):
         return False
     return _matches_link(row, target.source, item) or (

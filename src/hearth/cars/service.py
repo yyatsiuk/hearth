@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from hearth.cars.analysis import analyze, subjects
 from hearth.cars.analysis.evidence import combine, identity, labels, refs
+from hearth.cars.compare_hints import compare_targets
 from hearth.cars.contracts import (
     Batch,
     CarQuery,
@@ -18,7 +19,7 @@ from hearth.cars.contracts import (
     Report,
     Row,
 )
-from hearth.cars.inventory_hints import remember
+from hearth.cars.inventory_hints import InventoryHint, hint_scope, remember
 from hearth.cars.marketplaces.alternate import alternate_targets
 from hearth.cars.marketplaces.listings import listings
 from hearth.cars.official.reconcile import reconcile_investigations
@@ -193,14 +194,16 @@ async def research(
         from hearth.cars.fair_service import research_fair  # noqa: PLC0415 - shared car scheduler
 
         return await research_fair(q, _MarketReads(read, queue, providers))
-    targets = (
-        _explicit(q, providers)
-        if q.urls
-        else tuple(dict.fromkeys(t for p in families for t in p.targets(q)))
-    )
+    hints: dict[str, InventoryHint] = {}
+    if q.urls and q.kind == "compare" and subjects.supports_market(q):
+        targets, hints = await compare_targets(q, providers)
+    elif q.urls:
+        targets = _explicit(q, providers)
+    else:
+        targets = tuple(dict.fromkeys(t for p in families for t in p.targets(q)))
     if subjects.supports_market(q):
         return await _research_market(
-            q, read, queue, providers, targets, tuple(vin for vin in vins if vin)
+            q, read, queue, providers, targets, tuple(vin for vin in vins if vin), hints
         )
     subject_targets = tuple(t for t in targets if t.role == "subject")
     rest = tuple(t for t in targets if t.role != "subject")
@@ -254,18 +257,32 @@ class _MarketReads:
 
 
 def _market_selectors(
-    q: CarQuery, targets: tuple[ReadTarget, ...]
+    q: CarQuery,
+    targets: tuple[ReadTarget, ...],
+    hints: dict[str, InventoryHint] | None = None,
 ) -> tuple[subjects.Selector, ...]:
     if not q.urls:
         return (subjects.Selector(vin=q.vin),)
     selected = targets if q.kind == "compare" else targets[:1]
-    return tuple(subjects.Selector(t, q.vin) for t in selected)
+    remembered = hints or {}
+    return tuple(
+        subjects.Selector(
+            t, q.vin, card_from=remembered[t.url].target.url if t.url in remembered else None
+        )
+        for t in selected
+    )
 
 
-async def _named_market(q: CarQuery, reads: _MarketReads, targets: tuple[ReadTarget, ...]) -> None:
+async def _named_market(
+    q: CarQuery,
+    reads: _MarketReads,
+    targets: tuple[ReadTarget, ...],
+    hints: dict[str, InventoryHint] | None = None,
+) -> None:
+    remembered = hints or {}
     supplied = targets if q.kind == "compare" else targets[:1]
     extras = () if q.kind == "compare" else targets[1:]
-    selectors = _market_selectors(q, supplied)
+    selectors = _market_selectors(q, supplied, remembered)
     # A preflight inventory read can outlive a later detail refusal. Never try that
     # publisher again after it has refused. Keep explicit non-inventory reads after details.
     prior = tuple(t for t in extras if subjects.inventory(t))
@@ -286,7 +303,10 @@ async def _named_market(q: CarQuery, reads: _MarketReads, targets: tuple[ReadTar
             before = len(reads.scheduled)
             await reads.extend(hint or q, subjects.prior_search(selector, q, reads.providers)[:1])
             room -= len(reads.scheduled) - before
-    await reads.extend(q, supplied)
+    await reads.extend(q, tuple(t for t in supplied if t.url not in remembered))
+    for card in remembered.values():
+        # As in a check, the remembered page is read again instead of the listing address.
+        await reads.extend(hint_scope(q, card), (card.target,))
     await reads.extend(q, extras)
 
 
@@ -343,13 +363,16 @@ async def _research_market(
     providers: dict[str, Provider],
     targets: tuple[ReadTarget, ...],
     vins: tuple[str, ...],
+    hints: dict[str, InventoryHint],
 ) -> Report:
     reads = _MarketReads(read, queue, providers)
     selectors = (
-        tuple(subjects.Selector(vin=vin) for vin in vins) if vins else _market_selectors(q, targets)
+        tuple(subjects.Selector(vin=vin) for vin in vins)
+        if vins
+        else _market_selectors(q, targets, hints)
     )
     if q.urls:
-        await _named_market(q, reads, targets)
+        await _named_market(q, reads, targets, hints)
     else:
         for selector in selectors:
             if not subjects.resolve(selector, reads.batches):
