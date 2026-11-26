@@ -40,6 +40,8 @@ class Found:
     next_url: str | None = None
     # Rows a full page holds; a page with fewer is the last one.
     page_size: int | None = None
+    # Why the next page is not asked although the source states more ("needs a sign-in").
+    stop: str | None = None
 
 
 def ref(page: Page, locator: str) -> Ref:

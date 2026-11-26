@@ -31,7 +31,8 @@ def test_indeed_cards_keep_stated_pay_and_flag_expired_postings() -> None:
     assert first.posted == date(2026, 11, 21)  # createDate: the age the page shows
     assert "AI" in first.text and first.closed is None
     assert second.pay is None and second.closed == "Indeed marks it expired"
-    assert found.total == 120 and found.next_url == _INDEED + "&start=10"
+    # Indeed answers its further pages with its sign-in page: they are not asked.
+    assert found.total == 120 and found.next_url is None and "sign-in" in str(found.stop)
 
 
 def test_simplyhired_reads_next_data_and_the_next_cursor() -> None:

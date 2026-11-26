@@ -4,7 +4,7 @@ import logging
 from typing import Literal
 
 from hearth.cars.contracts import Coverage, ReadTarget
-from hearth.cars.source_reads import wall_status
+from hearth.cars.source_reads import REDIRECT_LEFT, wall_status
 from hearth.engine.snapshot import PageSnapshot
 from hearth.jobs.contracts import JobQuery
 from hearth.jobs.pages import Found, Page
@@ -44,8 +44,12 @@ def _failure(source: Source, target: ReadTarget, doc: Document) -> Coverage:
         what = "No board for this employer here" if source.group == "board" else "Not found"
         return _coverage(target, "not_found", f"{what}{code}.", doc)
     if "size cap" in (doc.error or ""):
-        # Greenhouse with descriptions, a large Lever page and a large Ashby board did this.
-        return _coverage(target, "error", "The feed is larger than the reader takes (5 MB).", doc)
+        # A board feed may be 24 MB (jobs/reader.py); a page 5 MB.
+        cap = "24 MB" if source.group == "board" else "5 MB"
+        return _coverage(target, "error", f"The feed is larger than the reader takes ({cap}).", doc)
+    if doc.error == REDIRECT_LEFT:
+        # Indeed's further pages redirect to its sign-in page (sites/indeed.py).
+        return _coverage(target, "error", "The site sent this read to another address.", doc)
     detail = doc.block.kind if doc.block else doc.status
     return _coverage(target, "error", f"Read failed: {detail}{code}.", doc)
 
