@@ -47,6 +47,14 @@ _DOCUMENT_FAILURE: dict[str, FailureStatus] = {
 }
 
 
+class InventoryCoverage(Coverage):
+    """Per-read counts before VIN grouping. The public receipt also describes them in words."""
+
+    cards_read: int
+    in_bounds: int
+    unchecked: int
+
+
 def _failure_status(doc: Document) -> FailureStatus | None:
     http = doc.http_status or 0
     if failed := _HTTP_FAILURE.get(http) or _DOCUMENT_FAILURE.get(doc.status):

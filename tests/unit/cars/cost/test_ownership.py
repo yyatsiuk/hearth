@@ -160,7 +160,8 @@ async def test_wide_carmax_search_feeds_both_endpoints_and_ignores_unpriced_card
         families=tuple(p for p in require_providers() if p.key == "carmax"),
         year=2026,
     )
-    assert seen == {"https://www.carmax.com/cars/toyota/camry": 1}
+    # One CarMax read with its published year filter spans both curve endpoints.
+    assert seen == {"https://www.carmax.com/cars/toyota/camry?year=2014-2024": 1}
     assert market.curve and [(p.age, p.count) for p in market.curve.points] == [(2, 5), (7, 5)]
     dep = depreciation_cost(market, vehicle, 5)
     assert dep and dep.period_usd == 7000

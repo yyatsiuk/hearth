@@ -190,6 +190,19 @@ def card_prices(row: Row, fields: dict[str, list[Claim]]) -> list[str]:
         )
         if prices:
             name, via = _card_source(anchor, fields, row)
+            if any(
+                c.value == "delivered" and _card_anchor(row, c) == anchor
+                for c in fields.get("fulfillment", ())
+            ):
+                fee = next(
+                    (
+                        _value(c)
+                        for c in fields.get("delivery_fee_usd", ())
+                        if _card_anchor(row, c) == anchor
+                    ),
+                    None,
+                )
+                via += f" · delivered ({fee} delivery)" if fee else " · delivered"
             offers[f"[{name} {' / '.join(prices)}](<{url}>){via}"] = None
     return list(offers)
 
@@ -250,15 +263,12 @@ def _card_line(row: Row, fields: dict[str, list[Claim]], q: CarQuery) -> str:
 
 
 def _missing_fields(missing: dict[str, set[str]]) -> str:
-    sources: dict[tuple[str, ...], list[str]] = {}
-    for source, fields in missing.items():
-        labels = tuple(label for key, label in _CARD_FIELDS if key in fields)
-        if labels:
-            sources.setdefault(labels, []).append(source)
-    summary = " · ".join(
-        f"{', '.join(keys)} not stated by {', '.join(names)}" for keys, names in sources.items()
-    )
-    return f"{summary} (on some shown cards)" if summary else ""
+    absent = set().union(*missing.values()) if missing else set()
+    fields = ", ".join(label for key, label in _CARD_FIELDS if key in absent)
+    sources = [name for name, keys in missing.items() if keys]
+    # Beyond a pair of publishers the union of omitted fields no longer identifies a source.
+    attribution = f" ({', '.join(sources)})" if len(sources) <= 2 else ""
+    return f"{fields} not stated on every card{attribution}" if fields else ""
 
 
 def _card_anchor(row: Row, claim: Claim) -> Ref | None:
@@ -281,8 +291,8 @@ def retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
     for row in rows:
         fields = card_fields(row)
         for anchor in row.refs:
-            source, via = _card_source(anchor, fields, row)
-            absent = missing.setdefault(source + via, set())
+            source, _ = _card_source(anchor, fields, row)
+            absent = missing.setdefault(source, set())
             absent.update(
                 key
                 for key, _ in _CARD_FIELDS
@@ -301,7 +311,11 @@ def retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
             sorted(unknown, key=lambda name: _BOUND_ORDER.get(name, len(_BOUND_ORDER)))
         )
         checked.extend(("Could not be checked against " + bounds + note, *unchecked))
-    legend = [_missing_fields(missing)]
+    location_note = ""
+    if "location" in missing.get("Lithia", set()):
+        missing["Lithia"].difference_update(("location", "distance_mi"))
+        location_note = "Lithia: location not on the card"
+    legend = [location_note, _missing_fields(missing)]
     if any(
         c.field == "condition" and c.qualifier == "search scope" for r in rows for c in r.claims
     ):

@@ -10,7 +10,7 @@ from archives import prepare_archive
 from panel import Probe, route_key, url_key
 from transport import Attempt, Read, SkippedRead, refused
 
-from fixtures import synthetic_document
+from fixtures import filtered_fixture, synthetic_document
 from hearth.cars.analysis import analyze
 from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Report
 from hearth.models import Document
@@ -33,6 +33,7 @@ def research_path() -> Research:
 
 class ReplayReader:
     def __init__(self, probes: dict[str, Probe], captures: Path | None) -> None:
+        self.probes = probes
         self.by_url = {
             route_key(url): probe
             for probe in probes.values()
@@ -45,6 +46,8 @@ class ReplayReader:
 
     async def __call__(self, target: ReadTarget) -> Document:
         probe = self.by_url.get(route_key(target.url))
+        if probe is None and self.captures is None:
+            probe = filtered_fixture(self.query, target, self.probes)
         if probe is None or target.source != probe.provider:
             return self._missing(target, None, "No dated fixture for routed address")
         doc = self._document(target, probe)

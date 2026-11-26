@@ -24,7 +24,7 @@ _WALL = re.compile(
 )
 _TOTAL = re.compile(
     rf"(?:(?:Showing\s+\d+\s*[-\u2013]\s*\d+\s+of|All)\s+)?"
-    rf"({NUMBER})\s+(?:cars|vehicles|results|matches)(?:\s+found)?",
+    rf"({NUMBER})\s+(?:cars|vehicles|results|matches)(?:\s+(?:found|matching))?",
     re.I,
 )
 
@@ -192,7 +192,7 @@ class RetailProvider:
             or route.year != requested.year
             or route.item != requested.item
             or route.make.lower() != requested.make.lower()
-            or route.model.lower() != requested.model.lower()
+            or model_slug(route.model) != model_slug(requested.model)
         ):
             return Batch(
                 rows=(),
@@ -210,7 +210,7 @@ class RetailProvider:
         reason = []
         if route.origin:
             reason.append(f"Source search origin {route.origin}.")
-        if route.role == "inventory" and q.zip:
+        if route.role == "inventory" and q.zip and self.key != "carvana":
             reason.append(
                 "Pickup or delivery alone does not establish stock within the requested area."
             )

@@ -1,6 +1,7 @@
 """Check active listing bounds and order distinct cars before the visible limit."""
 
 from collections import Counter
+from collections.abc import Callable
 from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref, Report, Row
@@ -207,19 +208,26 @@ def _retail_sort_key(q: CarQuery, row: Row) -> tuple[bool, bool, Decimal, Decima
     return bool(claims(row, "unchecked_bound")), value is None, value or Decimal(0), price, row.key
 
 
+def retail_cars(
+    q: CarQuery, candidates: tuple[Row, ...], recheck: Callable[[Row], Row | None]
+) -> tuple[Row, ...]:
+    """Join checked offers into cars, check each joined car again, then rate and order them."""
+    selected: list[PricedListing] = []
+    for group in offer_groups(candidates):
+        row = joined_offer(group)
+        checked = row if len(group) == 1 else recheck(row)
+        if checked is not None:
+            selected.append((checked, group_ask(group)))
+    return tuple(sorted(rate_listings(tuple(selected)), key=lambda row: _retail_sort_key(q, row)))
+
+
 def retail_listing_view(q: CarQuery, report: Report) -> Report:
     """Check and order active retail offers before the visible row limit is applied."""
     excluded = Counter(dict(report.excluded))
     candidates = tuple(
         checked for row in report.rows if (checked := _check_listing(q, row, excluded)) is not None
     )
-    selected: list[PricedListing] = []
-    for group in offer_groups(candidates):
-        row = joined_offer(group)
-        checked = row if len(group) == 1 else _check_listing(q, row, excluded)
-        if checked is not None:
-            selected.append((checked, group_ask(group)))
-    rows = tuple(sorted(rate_listings(tuple(selected)), key=lambda row: _retail_sort_key(q, row)))
+    rows = retail_cars(q, candidates, lambda row: _check_listing(q, row, excluded))
     return report.model_copy(
         update={
             "rows": rows,

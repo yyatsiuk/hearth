@@ -226,3 +226,9 @@ def test_ford_f150_heading_matches_a_hyphenated_model_and_bound_link() -> None:
     (row,) = LITHIA.parse(q, target, doc).rows
     assert any(c.field == "model" and c.value == "F-150" for c in row.claims)
     assert any(c.field == "listing_url" and c.value == link for c in row.claims)
+
+
+def test_lithia_zero_matching_banner_identifies_an_empty_search() -> None:
+    batch = read(LITHIA, INDEX, "# Used Cars for Sale\n- **0 Vehicles Matching**")
+    assert not batch.rows
+    assert batch.coverage[0].source_total == 0

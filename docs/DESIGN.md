@@ -3285,10 +3285,16 @@ a cash ask, exact mileage and model year in the sample. Use `--min-price` and `-
 for cash USD bounds. In MCP, `years` and `miles` are inclusive pairs. The CLI accepts
 `--years 2019:2022`, `--years 2019` and `--miles 25000:100000`. Use `--radius-mi 50`
 for a 50-mile car search.
+Checking a radius requires evidence of a physical location relative to the requested ZIP. A
+delivered offer is checked against the remaining bounds and carries a delivery fee only if
+the card quotes one.
 
 Explicit URLs select publishers and pages. The scheduler starts with the subject, shares
 eight reads across providers, allows two hosts at once and caps each host at two spaced
-reads. It follows public, bound records or details one hop. A refusal ends that publisher's
+reads. Generated retail searches may use one additional spelling per source after a publisher
+error page or zero cards, within the same host cap and call deadline. Those spelling attempts
+can bring the six-source search to twelve reads. Other followups share the usual eight.
+It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
 Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie

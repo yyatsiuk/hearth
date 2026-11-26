@@ -7,6 +7,7 @@ from urllib.parse import SplitResult, parse_qsl, urlencode, urljoin, urlsplit, u
 from pydantic import ValidationError
 
 from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.marketplaces.model_forms import model_form
 from hearth.cars.vin import normalize_vin
 
 _SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -229,6 +230,13 @@ def same_selector(source: str, requested: Address, landed: Address) -> bool:
         # The observed price-filter redirect promotes maxPrice into the path.
         after = re.sub(r"^/cars-for-sale/cars-under-[0-9]+/", "/cars-for-sale/", after)
         before = re.sub(r"^/cars-for-sale/cars-under-[0-9]+/", "/cars-for-sale/", before)
+    if source in {"autotrader", "truecar"}:
+        # The two admitted city routes put the model immediately before the city selector.
+        def vehicle_path(path: str) -> tuple[str, str, str]:
+            prefix, model, city = path.rsplit("/", maxsplit=2)
+            return prefix, model.replace("-", ""), city
+
+        return vehicle_path(before) == vehicle_path(after)
     return before == after or source == "craigslist"
 
 
@@ -260,19 +268,24 @@ _CITY_BY_ZIP = {
 }
 
 
-def search_url(source: str, q: CarQuery) -> str | None:
-    if source == "hemmings" and q.effective_market == "enthusiast" and not q.zip:
+def market_city(zip_code: str | None) -> str | None:
+    return _CITY_BY_ZIP.get(zip_code or "")
+
+
+def search_url(source: str, q: CarQuery, *, alternate: bool = False) -> str | None:
+    if not alternate and source == "hemmings" and q.effective_market == "enthusiast" and not q.zip:
         return "https://www.hemmings.com/classifieds/cars-for-sale"
     if source not in _BOUND_KEYS or q.effective_market not in {None, "used"}:
         return None
-    make, model = ((value or "").lower().replace(" ", "-") for value in (q.make, q.model))
-    if not all(re.fullmatch(_SLUG, part) for part in (make, model)):
+    make = (q.make or "").lower().replace(" ", "-")
+    model = model_form(source, q.model or "", alternate=alternate)
+    if not model or not re.fullmatch(_SLUG, make):
         return None
-    city = _CITY_BY_ZIP.get(q.zip or "")
+    city = market_city(q.zip)
     params: dict[str, str | int] = {}
     if source == "autotempest":
         path = "/results"
-        params.update(make=(q.make or "").lower(), model=(q.model or "").lower())
+        params.update(make=make.replace("-", ""), model=model)
     elif city and source == "autotrader":
         path = f"/cars-for-sale/{make}/{model}/{city}"
     elif city:
