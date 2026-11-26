@@ -6,7 +6,7 @@ cuts its titles short, so its rows could not be placed with confidence.
 
 import re
 
-from hearth.products.contracts import Card, Listing, ProductPage
+from hearth.products.contracts import Card, Listing, ProductPage, SoldBy
 from hearth.products.rows import PRICE_PIECE, absolute, listing, title
 from hearth.products.text import money
 
@@ -21,8 +21,18 @@ _MERCHANTS = (
     (re.compile(r"^target\b", re.I), "Target"),
     (re.compile(r"^amazon\b", re.I), "Amazon"),
 )
-# Platforms where the offer belongs to an individual seller, never named here.
-_MARKETPLACES = frozenset(("ebay", "poshmark", "mercari", "facebook marketplace", "offerup"))
+# Platforms where the offer belongs to an individual seller, never named here ("eBay US" too).
+_MARKETPLACES = re.compile(
+    r"^(?:ebay|poshmark|mercari|facebook|offerup|etsy|temu|aliexpress|wish|depop)\b|marketplace",
+    re.I,
+)
+# Retailers whose site mixes their own offers with marketplace sellers, and delivery apps:
+# Bing's merchant name does not say who sells these.
+_MIXED = re.compile(
+    r"^(?:walmart|amazon|target|newegg|best ?buy|macy|kohl|bloomingdale|sam'?s club|doordash|"
+    r"instacart|shipt|gopuff|uber)",
+    re.I,
+)
 _CONDITION = re.compile(r"^(?:used|refurbished|renewed|open box|pre-owned)$", re.I)
 
 
@@ -31,6 +41,14 @@ def merchant(name: str) -> str:
         if pattern.search(name):
             return store
     return name
+
+
+def _seller(name: str) -> SoldBy | None:
+    """Bing's merchant is the seller: a marketplace platform's offer is a marketplace seller's,
+    a single shop's is the shop's own; a mixed site's merchant name does not say."""
+    if _MARKETPLACES.search(name):
+        return "marketplace seller"
+    return None if _MIXED.search(name) else "store"
 
 
 def _merchant_piece(texts: tuple[str, ...]) -> str | None:
@@ -72,7 +90,7 @@ def _row(page: ProductPage, index: int, card: Card) -> Listing | None:
         regular_label="was" if marked else None,
         sale="SALE" in card.texts,
         condition_text=next((t for t in card.texts if _CONDITION.match(t)), None),
-        sold_by="marketplace seller" if store.casefold() in _MARKETPLACES else None,
+        sold_by=_seller(seller),
         item_id=goid[1],
     )
 
