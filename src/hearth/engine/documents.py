@@ -14,6 +14,7 @@ from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
+from hearth.engine.place_facts import place_reading
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
@@ -207,7 +208,7 @@ def with_product_facts(
             )
         return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
-        return document
+        return _with_place_facts(document, snapshot)
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
     return document.model_copy(
         update={
@@ -222,5 +223,24 @@ def with_product_facts(
             "diagnostics": document.diagnostics.model_copy(
                 update={"warnings": (*document.diagnostics.warnings, *product.warnings)}
             ),
+        }
+    )
+
+
+def _with_place_facts(document: Document, snapshot: PageSnapshot) -> Document:
+    """A business or place page starts with its own facts (place_facts.py)."""
+    if (place := place_reading(snapshot)) is None:
+        return document
+    markdown = place.prefix + ("\n\n" + document.markdown if document.markdown else "")
+    return document.model_copy(
+        update={
+            "markdown": markdown,
+            "stats": document.stats.model_copy(
+                update={
+                    "words": document.stats.words + content_units(place.prefix),
+                    "chars": len(markdown),
+                }
+            ),
+            "meta": {**document.meta, "place_source": place.source},
         }
     )

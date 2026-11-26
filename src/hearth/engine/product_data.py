@@ -47,7 +47,7 @@ def _property(node: Node) -> str:
     return text_content(node).strip()
 
 
-def _micro_item(root: Node) -> dict[str, Any]:
+def micro_item(root: Node) -> dict[str, Any]:
     """A nested itemscope supplies one value; its properties belong to that item."""
     values: dict[str, list[object]] = {}
     stack = list(reversed(root.children))
@@ -58,7 +58,7 @@ def _micro_item(root: Node) -> dict[str, Any]:
         props = node.attrs.get("itemprop", "").split()
         nested = "itemscope" in node.attrs
         if props:
-            value = _micro_item(node) if nested else _property(node)
+            value = micro_item(node) if nested else _property(node)
             for prop in props:
                 values.setdefault(prop, []).append(value)
         if not nested:
@@ -343,7 +343,7 @@ def product_data(snapshot: PageSnapshot, *, known_product: bool = False) -> Prod
         sources.append(("JSON-LD", ld))
         names.add(_name_key(ld.get("name")))
     micro = _primary(
-        [_micro_item(n) for n in scopes], names, declared, snapshot.final_url, canonical, sku
+        [micro_item(n) for n in scopes], names, declared, snapshot.final_url, canonical, sku
     )
     if micro:
         sources.append(("microdata", micro))
