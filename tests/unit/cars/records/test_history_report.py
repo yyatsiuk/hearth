@@ -5,6 +5,7 @@ from hearth.cars.contracts import CarQuery
 from hearth.cars.history_report import history_report, render_history
 from hearth.cars.marketplaces import PROVIDERS as marketplace_sources
 from hearth.cars.official import PROVIDERS
+from hearth.cars.registry import require_providers
 from hearth.cars.salvage._lots import AUTOAUCTIONHISTORY, BIDCARS
 from hearth.models import Document
 
@@ -213,3 +214,19 @@ async def test_listing_badges_are_bound_to_the_exact_public_card():
     assert "owners 1" in text and "No accidents reported" in text
     assert "use rental" in text and "3 service records" in text and "open recall" in text
     assert "commercial" not in text and "97 service" not in text
+
+
+async def test_cold_vin_history_reads_vpic():
+    q = CarQuery(kind="history", vin="VINREMOVED0000000")
+    visited = []
+
+    async def read(target):
+        visited.append((target.source, target.url))
+        return Document(url=target.url, final_url=target.url, status="blocked", fetched_at=SEEN)
+
+    report = await history_report(q, read, families=require_providers())
+    assert visited and visited[0] == (
+        "vpic",
+        f"https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{q.vin}?format=json",
+    )
+    assert any(c.source == "vpic" and c.status == "refused" for c in report.coverage)
