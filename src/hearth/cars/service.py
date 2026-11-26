@@ -19,14 +19,10 @@ from hearth.cars.contracts import (
     Row,
 )
 from hearth.cars.inventory_hints import InventoryHint, hint_scope, remember
-from hearth.cars.marketplaces.alternate import (
-    Pick,
-    Run,
-    first_scope,
-    model_search,
-)
+from hearth.cars.marketplaces.alternate import Pick, Run, first_scope, model_search
 from hearth.cars.marketplaces.listings import listings
 from hearth.cars.official.reconcile import reconcile_investigations
+from hearth.cars.pacing import spacing_s
 from hearth.cars.source_reads import (
     CarArgumentError,
     Read,
@@ -108,9 +104,8 @@ class _Queue:
     ) -> Batch:
         loop = asyncio.get_running_loop()
         if host in self.started:
-            await asyncio.sleep(
-                max(0, min(self.deadline, self.started[host] + _SPACING_S) - loop.time())
-            )
+            ready = self.started[host] + spacing_s(host, _SPACING_S)
+            await asyncio.sleep(max(0, min(self.deadline, ready) - loop.time()))
         if loop.time() >= self.deadline:
             return _coverage(target, "skipped", "Public read deadline reached.")
         self.started[host] = loop.time()

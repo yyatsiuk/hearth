@@ -16,6 +16,7 @@ _VINS = TypeAdapter(Annotated[tuple[StrictStr, ...], Field(min_length=2, max_len
 _MODEL_FACTS = {"recalls", "complaints", "investigations", "safety", "economy", "problems"}
 # Official record sets that take one model year; a range reads the problem-years series.
 _RANGE_RECORDS = {"complaints", "recalls", "investigations"}
+_ONE_CAR = "car_check takes one listing URL or one VIN; use car_compare for two to five cars."
 
 
 @dataclass(frozen=True)
@@ -72,10 +73,10 @@ def _check(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
     if "vin" not in chosen and "urls" not in chosen:
         return _attributes(chosen, topic)
     if ("vin" in chosen) == ("urls" in chosen):
-        raise ToolError("car_check requires one listing URL or one VIN.")
+        raise ToolError(_ONE_CAR)
     identity = CarQuery.model_validate({**chosen, "kind": "history"})
     if identity.urls and len(identity.urls) != 1:
-        raise ToolError("car_check requires one listing URL or one VIN.")
+        raise ToolError(_ONE_CAR)
     if topic == "history":
         return (Part("History", identity),)
     if topic == "reports":
@@ -155,7 +156,7 @@ def plan(arguments: dict[str, Any]) -> tuple[Part, ...]:
         return (_compare(chosen, arguments.get("vins")),)
     if kind == "car_check":
         if arguments.get("vins") is not None:
-            raise ToolError("car_check requires one listing URL or one VIN.")
+            raise ToolError(_ONE_CAR)
         return _check(chosen, topic)
     if not chosen.get("make") or not chosen.get("model"):
         raise ToolError("car_model requires make and model.")

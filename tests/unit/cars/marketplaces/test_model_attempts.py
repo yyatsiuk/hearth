@@ -123,3 +123,37 @@ async def test_every_missed_generated_source_can_use_its_second_spelling(
     assert len(seen) == 6
     assert all(len(set(urls)) == len(urls) == 2 for urls in seen.values())
     assert not any(c.status == "skipped" for c in result.coverage)
+
+
+@pytest.mark.parametrize(("found", "lithia_reads"), [(20, 0), (19, 2)])
+async def test_lithia_is_read_only_when_the_other_sources_found_under_twenty_cars(
+    found: int, lithia_reads: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Lithia printed "0 Vehicles Matching" within 50 mi of 98101 and 75201 (2026-11-26).
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    q = CarQuery(kind="listings", make="Ford", model="F-150", zip="75201", radius_mi=50)
+    lithia = next(p for p in require_providers() if p.key == "lithia")
+    seen: list[str] = []
+
+    async def read(t: ReadTarget) -> Document:
+        seen.append(t.source)
+        body = "0 Vehicles Matching"
+        if t.source == "truecar":
+            body = "\n".join(
+                f"### [Used 2021 Ford F-150](/used-cars-for-sale/listing/1FTEW1E53LF{n:06d}/"
+                "2021-ford-f-150/)\n$20,000\nDallas, TX"
+                for n in range(found)
+            )
+        return Document(
+            url=t.url,
+            final_url=t.url,
+            status="ok",
+            http_status=200,
+            markdown=body,
+            fetched_at=datetime.now(UTC),
+        )
+
+    report = await research(q, read, families=(InventoryProvider("truecar"), lithia))
+    assert sum("unchecked_bound" not in {c.field for c in r.claims} for r in report.rows) == found
+    assert seen.count("lithia") == lithia_reads
+    assert seen[0] == "truecar"

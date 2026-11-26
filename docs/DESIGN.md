@@ -1911,6 +1911,16 @@ skips steps 3 to 7.
 2. Drop what is not rendered or not visible. Exception: content inside `<details>`, tab
    panels and accordions is kept, because a reader can reveal it.
    A ticket link's displayed time and a dated hours tab's time or closure are content.
+   So are open times written as a group of buttons (`engine/open_times.py`): an enabled
+   button whose label starts with a clock time, followed by at most four words (a seating
+   area, a service, a price), when two or more stand under one parent, bare or each in a
+   wrapper that shows nothing else. Each becomes a list item where it stood, in page order.
+   Resy's venue page (`fw-pizzeria-north-beach`, 2026-11-26) writes each open table as
+   "11:30 AM" over "Dining room"; the reading kept the headings "lunch" and "dinner" and
+   none of the 14 times. A lone time button, a disabled one, a control ("Notify") and a
+   longer label stay out: BBC News writes each video as a button "0:18 Robert Pattinson
+   asked about...", the only clock-led buttons in 297 stored snapshots. On the 107 eval
+   captures no reading changed, in either mode.
    Explicit split-price parts and accessible amounts that agree with the visible digits
    keep their decimal point. A graphical star rating can use the control's rating label.
    Repeated cards with independent title links and price, rating, address or time evidence
@@ -2540,7 +2550,7 @@ the product document already served to the ordinary reader.
 | arXiv papers (`/abs/`, `/pdf/`, `/html/`, any version) | arXiv API (Atom) for metadata; for full text, arXiv's LaTeXML HTML edition from `/abs/` and `/html/` links (the PDF when no HTML edition exists) and the PDF from `/pdf/` links; OpenAlex for citations | Title; authors, arXiv ID, dates; subjects by name, comments, journal reference; abstract, PDF, HTML, arXiv DOI and journal DOI links; author notes; abstract; "Cited by" count and the 15 most cited citing works, each line marked `Cited by:` (before the full text, so it fits the first page of output); full text with sections, TeX math (display equations as `$$` blocks with their numbers), figure captions and the paper's references |
 | Reddit threads | OAuth API (`oauth.reddit.com/comments/<id>`) with an application-only token from `[adapters.reddit]` `client_id` and `client_secret` in config | Post and the full comment tree as nested Markdown with author, score and time |
 | Research records | OpenAlex works and authors, arXiv search, European Patent Office Linked Data and publication XML, SEC submissions and ownership XML, Open Library editions | Dated records identify the index, edition or filing. Citation counts stay with the indexed version. Patent records distinguish filing from publication and reproduce claim 1. Ownership filings keep amendments, transaction dates, prices, quantities and transaction codes. [Routes, fields and limits](../src/hearth/engine/adapters/README.md#research-records) |
-| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS and Federal Register | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
+| Official public records | NWS, NHTSA, CPSC, DailyMed, PubMed, ClinicalTrials.gov, EDGAR, Treasury, BLS, Federal Register, Nasdaq quotes and earnings calendar, and the SEC insider report | A dated, identified record with selected fields, an outline and the publisher data URL. The [adapter reference](../src/hearth/engine/adapters/README.md#official-public-records) lists supported URLs, limits and attribution. |
 
 Official readers take over the main view of a matching record. A missing API record,
 including HTTP 404/410, leaves the ordinary page eligible. The Federal Register also uses
@@ -2554,6 +2564,39 @@ For periodic SEC filings, search reads the issuer directory and the issuer's rec
 submissions. An exact accession in the SEC's XBRL Assets series can confirm the fiscal
 label when the calendar alone leaves it uncertain (section 10, Primary records in search).
 All three reads use the same identified SEC adapter and host pacing.
+
+**Finance records.** Twelve finance tasks run with the general tools on 2026-11-26
+answered nine. A quote question took four calls and its focused replies dropped the
+price and the 52-week range; "the five largest companies reporting next week" took seven
+calls and ended with a stale row and no sort by market cap; "insider transactions in the
+last 90 days" took eight calls, one SEC filing at a time. Each has a publisher record that
+answers in one read. The Nasdaq quote page (`/market-activity/stocks/<symbol>`, `/etf/`,
+`/funds-and-etfs/`) is a page of widgets the browser reads in 6 to 7 s (858 words for
+MSFT, 1,149 for SPY); the page itself requests `api.nasdaq.com/api/quote/<SYMBOL>/info` and
+`/summary`, which answered a plain `hearth/<version>` request in 0.2 to 1.2 s. The quote
+read takes about 1.5 s because the host's ordinary one-second spacing separates the two
+requests; a calendar or the SEC report reads in under half a second. The reading
+keeps Nasdaq's own labels and values, leaves out a field the record lacks and names it,
+and computes nothing: on 2026-11-26 (a market holiday) the summary records of COST and
+MSFT carried no P/E, forward P/E or EPS entries, so those replies say so. The earnings
+page requests `api.nasdaq.com/api/calendar/earnings?date=`; the reading sorts its rows
+by market cap, largest first, states the record's own date and row count, and keeps the
+largest rows inside the field budget (47 of 306 rows on 2026-10-29) with the count
+of those left out. The SEC's issuer report at `/cgi-bin/own-disp?action=getissuer&CIK=`
+is HTML (53 KB for NVIDIA's first 80 lines) served to a plain request in 0.4 s; it has
+no price column, so the reading names the Form 4 listing that has prices. Its owner list
+supplies each reporting owner's relationship, joined by exact name, or by the owner CIK
+in a self-filed accession when the list shortens the name ("Teter Tim" for "Teter
+Timothy S."). None of these requests carries the optional SEC contact. A refusal or an
+unexpected payload leaves the ordinary page read in place. Quotes are cached for at most
+a minute, calendars and insider reports for at most an hour.
+
+`hearth/finance_records.py` names those addresses for a plainly financial question
+(quote or valuation figures, an earnings date, a named day's or week's calendar, insider
+transactions). Symbols come only from the question's own words or the SEC's ticker record
+passed in by the caller. A named week returns its five weekday calendars, more than the
+three addresses allowed otherwise, because three days cannot answer for a week. It is not
+called from `evidence` yet.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -2886,7 +2929,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car `radius_mi`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records. The reply names its sources, observations and gaps. |
+| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, and US homes for rent, for sale and recently sold. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3200,6 +3243,8 @@ travel `compare` switch.
 | `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
 | `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. An address that gives no car (refused, gone, not readable by hearth) is left out by its address with the reason and the advice to give that car's VIN; the others are still compared, and fewer than two readable cars is said plainly. Without a `destination`, comparables are searched around the first listing that states a place (its ZIP, or its city's nearest ZIP, as in `car_check`) and the reply names that place; with none, the reply says a place is needed for a price position. |
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
+| `home_rent` | `destination` (ZIP, `City, ST` or `Neighbourhood, City, ST`), `radius_mi` with a ZIP, monthly `min_price` and `max_price`, `beds`, `baths`, `features`, `sort`, `limit`. Homes and apartments for rent across six sites (US housing listings below). |
+| `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3240,9 +3285,11 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,164 characters** for the description and compact input
+The catalog definition is **3,510 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
-third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50.
+third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
+housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
+sort values and short notes on `destination`, `radius_mi` and `max_price`.
 
 ### Travel availability
 
@@ -3356,7 +3403,10 @@ eight reads across providers, allows two hosts at once and caps each host at two
 reads. Generated retail searches may use one additional spelling per source after a publisher
 error page or no card for the asked make and model, within the same host cap and call deadline.
 Those spelling attempts can bring the six-source search to twelve reads. Other followups share
-the usual eight. A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
+the usual eight. Lithia is read last, and only when the other sources of a generated search
+found fewer than 20 cars in bounds: its search printed "0 Vehicles Matching" within 50 miles of
+Seattle and Dallas while the same filters found 108 Camrys nationwide, and its cards print no
+place (2026-11-26). A model named with a trailing variant word (`Hybrid`, `Plug-in Hybrid`,
 `PHEV`, `Prime`, `Electric`, `EV`) reads the base model's page first, because sites file a
 CR-V Hybrid under CR-V and mark it in trim or fuel (the full label missed on 6 of 6 sites). The
 full label is the one retry, only where the base page showed no variant row: AutoTempest files
@@ -3380,7 +3430,12 @@ depreciation calls stop their reads at 100 s and reply at 115 s with the parts t
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
-call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
+call within that window answers "Refused N minutes ago, not asked again" without a request.
+Three refusals in a row with no answered read between them hold the publisher for 24 hours,
+recorded in `car-refusals.json` under the hearth home so a daemon restart keeps the hold; the
+source line then says "CarMax refuses automated reads; not asked until <date> UTC". An answered
+read starts the count over, and a refusal after the day holds the publisher again at once
+(CarMax answered HTTP 403 to every car search on 2026-11-26). Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
 Offers with unchecked bounds appear after offers that satisfy every bound. The
 reply's first observation line sums up the in-bounds cars, one lowest cash ask per joined car:
@@ -3392,6 +3447,8 @@ normalized rows and coverage. A VIN history read starts with public vehicle iden
 and reports attributed history and model-level records. Fair-price verdicts fit advertised cash asks by model year, mileage and supported trim.
 A trim with five or more cars gets its own effect, measured against the commonest such trim;
 an unknown trim, or one with fewer than five cars, is priced at the sample's mix of trims.
+Every price position names where its comparables came from ("107 cars within 200 mi of ZIP
+98101"): a check and a compare can centre the same car's sample on different places.
 A fit needs 25 distinct exact-mileage cars and a 20,000-mile span. The reply reports the
 middle half of leave-one-out errors and the typical error. A thin sample uses the median
 of cars within one model year. Fair price first uses a complete detail observation, then
@@ -3410,7 +3467,8 @@ MCP. Trim is optional. A search page passed as the subject reports the number of
 cars read and asks for a listing, VIN or subject attributes.
 
 For `car_model` depreciation, provide one model year or a range of up to 11 model years;
-the mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
+without years it takes the six latest model years at least one year old (2020-2025 in 2026)
+and says so in its first line. The mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
 ownership cost, and the reply says so. For one model year the fitted model reports the
 expected ask now and each of the next five years at 12,000 miles a year, alongside its
 sample size and typical error. A point outside the observed year or mileage range gets a
@@ -3419,7 +3477,9 @@ year (expected ask now at the assumed mileage, the drop to the next older year i
 and percent, and the cars of that year behind the fit), then the average drop per year. A
 year with fewer than five cars, or outside the observed years or mileage, says so in its
 row; the call still answers. Ownership cost uses that same projection for the depreciation row
-when it can, and labels cohort medians when it uses those instead. Without an odometer it
+when it can, and labels cohort medians when it uses those instead. The row names its sample
+(the model's cars of all trims and their model years), and the asking-price medians by age
+below it say whether they are the row's basis or shown for reference. Without an odometer it
 uses the same-year sample median for the model estimate. The US ownership-cost table shows
 its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
 recall and investigation records by model year and identify older generations separately.
@@ -3427,7 +3487,11 @@ A model-year complaint read leaves out reports whose products all name another m
 `focus` endpoint returns FOCUS ELECTRIC reports too) and says how many.
 The record series covers at most 12 model years per call. It has its own budget: one
 `api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
-recalls, three seconds apart, while every other host keeps the cap of two. No year starts
+recalls, while every other host keeps the cap of two. That host is official JSON, so its reads
+are one second apart instead of the three seconds every other car host keeps: the 30 reads of
+the Focus 2009-2018 call answered at that spacing with no 403, 429 or cool-down (2026-11-26),
+and the call took 84 s in the daemon instead of 100 to 111 s; the large complaint downloads now
+take most of it. No year starts
 after 240 seconds, which leaves the rest of the 360-second call for the dated investigation
 release. Years the deadline or a refusal stopped are listed as not reached, never shown as
 unknown counts.
@@ -3437,7 +3501,9 @@ lots with unchecked geography into a separate group. For enthusiast listings, `-
 includes completed sales and ended auctions with a reported high bid. The reply preserves the
 publisher's sale and reserve labels, names a Cars & Bids "Sold After" a sale agreed after the
 auction ended, and states the dates its sold lots cover. For auctions `trim` matches words in
-the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. Only confirmed sales enter sold-price comparables. An
+the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. A
+trim word no lot title shows says so, with the count of lots that match without it: neither
+site's titles printed E46 for 2001-2006 M3s (2026-11-26). Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
 
@@ -3530,6 +3596,65 @@ opened the same product and merchant offer on 2026-11-26; the card carries no me
 only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
 each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
 the note names that ZIP.
+
+### US housing listings
+
+Use `hearth offers home_rent` or `home_sale` (add `--state sold` for recent sales). Homes are
+live inventory behind search forms spread over several sites, and a page read gives card
+text, not rows: on 2026-11-26 agents answered about 4 of 12 housing tasks with the general
+tools in 59 calls and about 246,000 characters. So housing is a kind of `offers`; rent law,
+tax rules and market reports stay ordinary research.
+
+`destination` is a ZIP, `City, ST` or `Neighbourhood, City, ST`. `beds` is one number or
+`[low, high]` (0 is a studio; the CLI takes `--beds 3:`), `baths` a minimum, `features` a
+few words every listing must show ("in-unit laundry", "parking"); a listing that does not
+show a feature could not be checked, it is not a match. Prices are whole USD, monthly for
+rent. `sort` is `price` (default), `newest` (sold homes default to it) or `price_per_sqft`.
+`limit` is 10 by default and at most 20.
+
+Sources and how they read, measured live on 2026-11-26:
+
+| Site | Kinds | Search address | Rows from |
+|---|---|---|---|
+| Redfin | rent, sale, sold | ZIP only (`/zipcode/<zip>/…/filter/min-beds=…,max-price=6.5k`); city and neighbourhood pages need its own numeric id | JSON-LD per home (address, beds, floor size, price); the card adds baths, a range, "N units match", feature words and the sold date |
+| Zillow | rent, sale, sold | `/<city>-<st>-<zip>/`, `/<city>-<st>/`, `/<hood>-<city>-<st>/` with `searchQueryState` filters; a ZIP whose city no other site named, and every sold ZIP, use `/homes/recently_sold/<zip>_rb/` (and its `for_rent` and `for_sale` siblings, not yet read live) with the bounds checked locally | Next.js page data: units, buildings with a starting price per bed count, days on Zillow, sold date |
+| Trulia | rent, sale | `/for_rent/<zip>_zip/`, `/for_rent/City,Hood,ST/`, `2p_beds`, `0-6500_price` | Next.js search data; nearby homes come in a separate list and are not read |
+| HotPads | rent | `/<zip>/apartments-for-rent`, `/<hood>-<city>-<st>/…?beds=2&price=0-6500` | JSON-LD item list; a building's price spans every unit size |
+| Zumper | rent | `/apartments-for-rent/<city>-<st>/<hood>/2-beds/under-6500`; no ZIP pages | The page's preloaded state, with the site's neighbourhood per listing and amenity names |
+| Rent. | rent | `/<state>/<city>-apartments/<hood>-neighborhood/2-bedroom_max-price-6500`; no ZIP pages | Next.js listing data and each listing's match for the filter; neighbourhood ids per listing |
+
+apartments.com (no listing text), realtor.com (HTTP 429) and padmapper (network error) are
+not asked. Craigslist renders its results by script and is not asked. A ZIP is read first
+on the sites that take one; Zillow, Zumper and Rent. then use the ZIP's city as most of the
+ZIP's listings on those sites state it. Zumper and Rent. are not asked when none did. One read per site
+for the first page, a second page of Redfin or Zillow only when the first was full, eight
+reads at most, two per host, through the car offers read pool (spacing and the ten-minute
+refusal memory included). A wall gives no rows, even when the walled page carries data; a
+page that redirects to the home page or whose title names another place is a miss, said by
+name in the source line, and so is an empty page (Redfin answered HTTP 202 with no text after
+several reads on 2026-11-26; Zillow put up a PerimeterX check and Trulia answered HTTP 403
+the same day, each after a few reads).
+
+A listing's place is checked by its ZIP (or, with `radius_mi`, by the straight-line miles
+from the asked ZIP's centre to the listing's own point or ZIP centre), its city and state,
+and for a neighbourhood only by the site's own data for that listing (Zumper's
+neighbourhood name, Rent.'s neighbourhood ids, Zillow's strict results, Trulia's homes as
+opposed to its nearby homes): neighbourhood pages also list nearby homes.
+
+The same unit on two sites is one home with two offers: the street (postal spellings of
+suffixes and directions folded), the unit and the ZIP must agree. A building-level row (no
+unit) joins only with the same building; when in doubt, rows are not joined. Each row says
+whether its price is a unit's rent or a building's starting price ("from"), and the summary
+counts them apart. The reply is one header line (listings read, distinct homes, in bounds,
+could not be checked; for sold homes the dates the rows cover), one summary line over the
+in-bounds homes (count, median, middle half and cheapest of unit prices, starting prices
+counted apart, a breakdown by bedrooms, and for sales the median price per square foot from
+five homes with square feet), then rows, then the source line. `--json` gives every home
+with each site's row and its sourced claims. A listing agent's or landlord's name and phone
+are never kept: descriptions are not read and any label with a phone or e-mail is dropped.
+
+Out of scope for now: checking one listing against comparables, comparing listings, rent
+trends for an area, building records and property tax records. They will reuse these rows.
 
 ### CLI
 

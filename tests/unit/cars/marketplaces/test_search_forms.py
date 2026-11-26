@@ -215,6 +215,42 @@ def test_canonical_model_redirect_keeps_make_model_and_market(
     assert not same_selector(source, route(initial), route(neighbor))
 
 
+def test_autotrader_single_year_moved_into_the_path_is_the_same_search() -> None:
+    # Measured 2026-11-26: startYear=endYear=2020 lands on /cars-for-sale/2020/tesla/...
+    base = "https://www.autotrader.com/cars-for-sale"
+    city = "tesla/model-3/san-francisco-ca"
+
+    def route(url: str) -> Address:
+        result = address("autotrader", url)
+        assert result
+        return result
+
+    asked = route(f"{base}/{city}?zip=94103&startYear=2020&endYear=2020")
+    assert same_selector("autotrader", asked, route(f"{base}/2020/{city}"))
+    assert not same_selector("autotrader", asked, route(f"{base}/2021/{city}"))
+    assert not same_selector("autotrader", asked, route(f"{base}/2020/tesla/model-y/oakland-ca"))
+    ranged = route(f"{base}/{city}?startYear=2020&endYear=2022")
+    assert not same_selector("autotrader", ranged, route(f"{base}/2020/{city}"))
+    # A year asked in the path is never dropped.
+    assert not same_selector("autotrader", route(f"{base}/2020/{city}"), route(f"{base}/{city}"))
+    priced = route(f"{base}/{city}?startYear=2020&endYear=2020&maxPrice=30000")
+    for landed in (f"2020/cars-under-30000/{city}", f"cars-under-30000/2020/{city}"):
+        assert same_selector("autotrader", priced, route(f"{base}/{landed}"))
+    assert address("autotrader", f"{base}/2020/cars-under-1/2021/{city}") is None
+
+    q = CarQuery(kind="listings", make="Tesla", model="Model 3", years=(2020, 2020), zip="94103")
+    provider = next(p for p in providers() if p.key == "autotrader")
+    (target,) = provider.targets(q)
+    doc = Document(
+        url=target.url,
+        final_url=f"{base}/2020/{city}",
+        status="ok",
+        fetched_at=datetime.now(UTC),
+        markdown=f"- [Used 2020 Tesla Model 3]({base}/vehicle/123)\n    $24,000\n    40K mi",
+    )
+    assert len(provider.parse(q, target, doc).rows) == 1
+
+
 def test_filtered_retail_redirect_must_still_identify_the_same_model() -> None:
     q = CarQuery(kind="listings", make="Honda", model="CR-V", market="used")
     provider = next(p for p in providers() if p.key == "carvana")

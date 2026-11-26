@@ -26,7 +26,7 @@ from .evidence import (
 )
 from .fair import _abstain, _simultaneous, _verdict
 from .flags import red_flags
-from .market import Comparable, comp, price_terms, title
+from .market import Comparable, comp, comparables_area, price_terms, title
 from .market_model import MarketModel, fit_market_model
 from .offer_identity import (
     fits_subject_model,
@@ -191,6 +191,7 @@ class FittedMarket:
     model: MarketModel
     cars: tuple[Comparable, ...]
     scope: str
+    area: str
 
 
 def fitted_market(
@@ -231,12 +232,14 @@ def fitted_market(
         return None
     excluded.update(rejected)
     low, high = model.year_bounds
+    local = bool(distances and zip_code)
     scope = f"Years {low} to {high} within ±{_WIDE_YEARS} of subject years · " + (
         f"up to {_WIDE_RADIUS} mi from {zip_code} (farthest verified {round(max(distances)):,} mi)"
-        if distances and zip_code
+        if local
         else "U.S. listing sample · no local radius verified"
     )
-    return FittedMarket(model, tuple(cars), scope)
+    where = comparables_area(zip_code if local else None, _WIDE_RADIUS)
+    return FittedMarket(model, tuple(cars), scope, where)
 
 
 def fitted_quote(subject: Row, fit: FittedMarket) -> Row:
@@ -244,6 +247,7 @@ def fitted_quote(subject: Row, fit: FittedMarket) -> Row:
     evidence = refs((subject, *(item.row for item in fit.cars)))
     summary = (
         sourced("sample_scope", fit.scope, evidence),
+        sourced("sample_area", fit.area, evidence),
         sourced("unique_vehicles", fit.model.sample_size, evidence, "count"),
     )
     derived: tuple[Claim, ...]
