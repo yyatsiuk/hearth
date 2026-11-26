@@ -25,6 +25,7 @@ from hearth.cars.official.investigations import (
 )
 from hearth.cars.registry import require_providers
 from hearth.cars.service import host_key, projection_query, wall_status
+from hearth.cars.source_reads import REDIRECT_LEFT, REFUSED_REDIRECT
 from hearth.config import paths
 from hearth.engine import Engine
 from hearth.engine.router import ScrapeResult
@@ -60,33 +61,43 @@ async def read_public(
 ) -> Document:
     if target.source != provider.key or not provider.matches(target.url):
         raise ValueError("Use a supported public car source page")
+    refused: list[str] = []
 
     def redirect_allowed(url: str) -> bool:
         clean = clean_url(url)
-        return bool(
+        allowed = bool(
             clean
             and host_key(clean) == host_key(target.url)
             and urlsplit(clean).scheme == "https"
             and provider.matches(clean)
         )
+        if clean and not allowed:
+            refused.append(clean)
+        return allowed
 
     with request_scope("scrape"), original_public(redirect_allowed):
-        # The daemon facade and the direct Engine expose the same admitted snapshot.
-        capture = getattr(engine, "inventory_artifact", None) or getattr(
-            engine, "scrape_with_artifact", None
-        )
-        if inventory is not None and capture:
-            artifact = await cast(
-                Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]], capture
-            )(target.url, _OPTIONS)
-            if artifact is not None:
-                doc = artifact.document
-                if artifact.snapshot and not wall_status(doc):
-                    return await asyncio.to_thread(
-                        project, inventory, target, doc, artifact.snapshot
-                    )
-                return doc
-        return await engine.scrape(target.url, _OPTIONS)
+        doc = await _scrape(engine, target, inventory)
+    if refused and doc.error == REDIRECT_LEFT:
+        # Classification needs to know where the refused redirect pointed (source_reads).
+        doc = doc.model_copy(update={"meta": {**doc.meta, REFUSED_REDIRECT: refused[-1]}})
+    return doc
+
+
+async def _scrape(engine: ScrapeEngine, target: ReadTarget, inventory: CarQuery | None) -> Document:
+    # The daemon facade and the direct Engine expose the same admitted snapshot.
+    capture = getattr(engine, "inventory_artifact", None) or getattr(
+        engine, "scrape_with_artifact", None
+    )
+    if inventory is not None and capture:
+        artifact = await cast(
+            Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]], capture
+        )(target.url, _OPTIONS)
+        if artifact is not None:
+            doc = artifact.document
+            if artifact.snapshot and not wall_status(doc):
+                return await asyncio.to_thread(project, inventory, target, doc, artifact.snapshot)
+            return doc
+    return await engine.scrape(target.url, _OPTIONS)
 
 
 class PublicReader:
