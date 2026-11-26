@@ -172,6 +172,33 @@ Based on driving 15,000 miles per year.
     }.items()
 
 
+def test_cost_chart_values_and_conflicting_publisher_prose_are_separate() -> None:
+    result = read(
+        "costs",
+        """
+# Toyota Camry Costs
+The average cost of owning a Toyota Camry for 5 years is $7,000.
+## 5-Year Cost Breakdown
+$7,100
+Total Cost for 5 Years
+| Cost | Value | Percent |
+| --- | --- | --- |
+| [Insurance](/insurance) | $6,000 | 85% |
+| [Fuel](/fuel) | $1,100 | 15% |
+## Toyota Camry Fuel Costs
+Assuming 13,500 miles driven per year.
+""",
+    )
+    (row,) = result.rows
+    assert {c.field: c.value for c in row.claims}.items() >= {
+        "five_year_total_usd": 7100,
+        "publisher_prose_total_usd": 7000,
+        "insurance_usd": 6000,
+        "fuel_usd": 1100,
+        "annual_miles": 13500,
+    }.items()
+
+
 def test_cost_breakdown_reads_label_and_amount_on_separate_lines() -> None:
     result = read(
         "costs",

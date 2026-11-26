@@ -105,7 +105,8 @@ def _assumptions(ref: Ref, text: str, forecast: bool) -> Iterator[Claim]:
     patterns: tuple[tuple[str, str, Unit | None], ...] = (
         (
             "annual_miles",
-            rf"(?P<v>{_NUMBER})\s*(?:mi|miles)\s*(?:/\s*(?:year|yr)|(?:a|per) year|annually)",
+            rf"(?P<v>{_NUMBER})\s*(?:mi|miles)(?: driven)?\s*"
+            r"(?:/\s*(?:year|yr)|(?:a|per) year|annually)",
             "mi",
         ),
         ("condition", r"\b(?P<v>good|excellent|average|fair|poor) condition\b", None),
@@ -240,9 +241,11 @@ def _component_lines(text: str) -> Iterator[tuple[str, str]]:
                 amount_column = next(
                     (
                         i
-                        for i, c in enumerate(cells)
+                        for i, c in enumerate(cells[1:], 1)
                         if re.fullmatch(
-                            rf"(?:{_FIVE}(?: (?:ownership )?(?:cost|total))?|cost|amount)", c, re.I
+                            rf"(?:{_FIVE}(?: (?:ownership )?(?:cost|total))?|cost|amount|value)",
+                            c,
+                            re.I,
                         )
                     ),
                     None,
@@ -262,6 +265,7 @@ def _component_lines(text: str) -> Iterator[tuple[str, str]]:
 
 def _costs(ref: Ref, model: str, sections: tuple[tuple[str, str], ...]) -> dict[int, list[Claim]]:
     found: list[Claim] = []
+    prose: list[Claim] = []
     subject = (
         r"(?:^|(?<=[.?!])\s+|\n)(?:the )?(?:(?:average|estimated|total) )?"
         rf"(?:cost to own|cost of owning) (?:an? |the )?(?:new )?{re.escape(model)}"
@@ -274,7 +278,7 @@ def _costs(ref: Ref, model: str, sections: tuple[tuple[str, str], ...]) -> dict[
         )
         for pattern in totals:
             for total in re.finditer(pattern, text, re.I):
-                found.append(
+                prose.append(
                     claim(
                         part,
                         "five_year_total_usd",
@@ -285,6 +289,17 @@ def _costs(ref: Ref, model: str, sections: tuple[tuple[str, str], ...]) -> dict[
                 )
         if not re.search(rf"{_FIVE} (?:ownership )?cost breakdown", name, re.I):
             continue
+        header = re.search(rf"(?m)^{_MONEY}\s*\nTotal Cost for {_FIVE}\s*$", text, re.I)
+        if header:
+            found.append(
+                claim(
+                    at(part, f"{name} · Total Cost"),
+                    "five_year_total_usd",
+                    _number(header["amount"]),
+                    "USD",
+                    "Published cost-breakdown total",
+                )
+            )
         for label, token in _component_lines(text):
             field = _COMPONENTS.get(label.lower())
             if field and (money := re.fullmatch(_MONEY, token)):
@@ -292,6 +307,13 @@ def _costs(ref: Ref, model: str, sections: tuple[tuple[str, str], ...]) -> dict[
                 found.append(
                     claim(at(part, locator), field, _number(money["amount"]), "USD", locator)
                 )
+    chart_totals = {c.value for c in found if c.field == "five_year_total_usd"}
+    found.extend(
+        c.model_copy(update={"field": "publisher_prose_total_usd"})
+        if chart_totals and c.value not in chart_totals
+        else c
+        for c in prose
+    )
     return {5: found} if found else {}
 
 
@@ -357,4 +379,11 @@ def caredge(q: CarQuery, ref: Ref, markdown: str) -> Batch:
     if disputed:
         reason = "CarEdge reports conflicting values for " + "; ".join(disputed) + "."
         return batch(ref, tuple(rows), status="partial", reason=reason)
+    if any(c.field == "publisher_prose_total_usd" for item in rows for c in item.claims):
+        return batch(
+            ref,
+            tuple(rows),
+            status="partial",
+            reason="CarEdge's prose total differs from its displayed five-year breakdown.",
+        )
     return batch(ref, tuple(rows))

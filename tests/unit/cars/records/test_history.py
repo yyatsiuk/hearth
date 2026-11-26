@@ -66,7 +66,11 @@ def test_directory_lists_publisher_and_never_reports_a_title_or_follows_a_link()
     reply = menu(
         "nmvtis",
         """## Approved NMVTIS Data Providers
+## Approved NMVTIS Data Provider's Links for both Commercial & Public Customers - [Public](#public)
+## Approved NMVTIS Data Provider's Links for Commercial Customers Only - [Commercial](#commercial)
 [Go to ExampleReports.com](https://example.com/)
+## Approved NMVTIS Data Providers for Commercial Customers Only
+[Go to CommercialOnly.com](https://example.com/commercial)
 ## Other resources
 [Go to Outside.com](https://outside.com/)""",
     )

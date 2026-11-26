@@ -35,6 +35,10 @@ _RECALL_PAGE = re.compile(
     re.ASCII,
 )
 _HEAD = re.compile(r"^## ([0-9]{2}[A-Z][0-9]{6}) · ([^\n]+)$", re.M)
+_CONTACT = re.compile(
+    r"(?i)[\w.+-]+@[\w.-]+\.[a-z]{2,}|"
+    r"(?<!\d)(?:\+?1[ .-]?)?\(?[2-9]\d{2}\)?[ .-]*\d{3}[ .-]*\d{4}(?!\d)"
+)
 
 
 def _model_params(url: str) -> tuple[str, str, str] | None:
@@ -123,7 +127,8 @@ def _recalls(t: ReadTarget, doc: Document, scope: tuple[str, str, str]) -> Batch
         if date:
             fields.append(claim(r, "event_date", date.isoformat()))
         if remedy:
-            fields.append(claim(r, "remedy", remedy[1]))
+            # The adapter includes manufacturer contacts in the remedy prose.
+            fields.append(claim(r, "remedy", _CONTACT.sub("[contact omitted]", remedy[1])))
         rows.append(row(r, "campaign/" + h[1], fields))
     reason = "Model-year campaigns. Repair status for an individual VIN is unknown."
     if len(rows) < total:

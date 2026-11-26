@@ -3,6 +3,7 @@
 import re
 from datetime import date
 from decimal import Decimal
+from itertools import pairwise
 
 from hearth.cars.contracts import Claim, Ref
 from hearth.cars.marketplaces.cards import Card, pieces
@@ -10,7 +11,8 @@ from hearth.cars.marketplaces.cards import Card, pieces
 _NUM = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,3}|[0-9]{1,12})"
 _MONEY = rf"\$\s*({_NUM}(?:\.[0-9]{{2}})?)"
 _CASH = re.compile(
-    rf"(?:(?:asking price|advertised price|cash price|sale price|our price|price|buy for)"
+    r"(?:(?:asking price|advertised price|listing price|listed price|cash price|"
+    r"sale price|our price|price|buy for)"
     rf"\s*:?\s*)?{_MONEY}",
     re.I,
 )
@@ -18,8 +20,9 @@ _CURRENT = re.compile(rf"(?:current price|now)\s*:?\s*{_MONEY}", re.I)
 _PRIOR = re.compile(rf"(?:previous price|original price|was|reg(?:ular)?\.?)\s*:?\s*{_MONEY}", re.I)
 _DROP = re.compile(rf"(?:price drop\s*:?|price reduced by)\s*{_MONEY}", re.I)
 _SHIP = re.compile(rf"(?:shipping|delivery)(?: fee)?\s*:\s*{_MONEY}", re.I)
-_DEALER_FEE = r"(?:dealer|documentation|doc)(?: processing)? fee"
+_DEALER_FEE = r"(?:dealer|documentation|doc)(?: processing)? fees?"
 _AMOUNT_AND_FEE = re.compile(rf"{_MONEY}\s+{_DEALER_FEE}", re.I)
+_FEE_PANEL = re.compile(rf"{_DEALER_FEE}\s*\({_MONEY}\)\s+included", re.I)
 _INCLUDED = re.compile(
     rf"(?:price includes {_AMOUNT_AND_FEE.pattern}|"
     rf"includ(?:es|ing) (?:a |the )?{_AMOUNT_AND_FEE.pattern}|"
@@ -37,10 +40,11 @@ _TAX = re.compile(
 )
 _NO_HISTORY = re.compile(r"No price (?:change )?history(?: available)?", re.I)
 _DAYS = re.compile(rf"({_NUM})\s+days? on (?:the )?market", re.I)
+_DAYS_LABEL = re.compile(r"Days on (?:the )?market", re.I)
 _MARKET = re.compile(rf"{_MONEY}\s+(above|below)\s+(?:the )?(?:market )?average", re.I)
 _LISTED = re.compile(r"(?:Listed(?: on)?|Listing date)\s*:\s*(\d{4}-\d{2}-\d{2})", re.I)
 _STANDALONE_LABEL = re.compile(
-    r"(?:asking|advertised|cash|sale|our|current|previous|original) price|"
+    r"(?:asking|advertised|listing|listed|cash|sale|our|current|previous|original) price|"
     r"monthly payment|monthly|est\.? monthly payment|estimated payment|payment estimate|"
     r"down payment|MSRP|price drop|dealer fee|doc fee|shipping|delivery|purchase price|"
     r"selling price|out.the.door price|tax(?:es)?|discount|savings",
@@ -93,6 +97,17 @@ def _ref(ref: Ref, label: str) -> tuple[Ref, ...]:
 
 def price_claims(card: Card, ref: Ref) -> tuple[Claim, ...]:
     cash = tuple(p for line in card.details for p in pieces(line))
+    if ref.source == "autolist":
+        # The separate market comparison shows two more amounts beside the advertised offer.
+        boundary = next(
+            (
+                i
+                for i, value in enumerate(cash)
+                if value.casefold() in {"price analysis", "price insights"}
+            ),
+            len(cash),
+        )
+        cash = cash[:boundary]
     history = tuple(p for line in card.price_history for p in pieces(line))
     # A dated history table may have several prices. Only explicit same-listing labels apply.
     history_prices = tuple(p for p in history if _PRIOR.fullmatch(p) or _DROP.fullmatch(p))
@@ -115,8 +130,17 @@ def price_claims(card: Card, ref: Ref) -> tuple[Claim, ...]:
                 )
             )
     if ask:
-        claims.extend(_terms(cash, ref, ask.refs))
-    claims.extend(_age_and_history((*cash, *history), ref))
+        panel_fees = tuple(
+            line.text for line in card.prose if _FEE_PANEL.fullmatch(line.text.rstrip("."))
+        )
+        claims.extend(_terms((*cash, *panel_fees), ref, ask.refs))
+    # Autolist's detail places the displayed day count immediately above its label.
+    age = (
+        f"{left} {right}"
+        for left, right in pairwise(history)
+        if re.fullmatch(_NUM, left) and _DAYS_LABEL.fullmatch(right)
+    )
+    claims.extend(_age_and_history((*cash, *history, *age), ref))
     return tuple(claims)
 
 
@@ -127,9 +151,10 @@ def _terms(text: tuple[str, ...], ref: Ref, ask_refs: tuple[Ref, ...]) -> tuple[
         # Terms often arrive as two adjacent sentences under the price, including C18.
         for part in re.split(r"(?<=[.!])\s+", value):
             sentence = part.rstrip(".")
-            if _INCLUDED.fullmatch(sentence):
+            panel = _FEE_PANEL.fullmatch(sentence)
+            if panel or _INCLUDED.fullmatch(sentence):
                 terms.append(Claim(field="fee_basis", value=sentence, unit=None, refs=refs))
-                if match := _AMOUNT_AND_FEE.search(sentence):
+                if match := panel or _AMOUNT_AND_FEE.search(sentence):
                     terms.append(
                         Claim(
                             field="doc_fee_usd",

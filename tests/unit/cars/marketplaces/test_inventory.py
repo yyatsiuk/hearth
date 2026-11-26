@@ -222,7 +222,8 @@ $647 above average
 Seattle, WA
 
 ## Price History
-5 Days on market
+5
+Days on market
 No price change history
 """,
         q=CarQuery(kind="history", vin=LIST_VIN),
@@ -234,6 +235,34 @@ No price change history
     assert values(row, "market_delta_usd") == [647]
     assert values(row, "prior_ask_usd") == values(row, "drop_usd") == []
     assert row.refs[0].url == url
+
+
+def test_autotrader_subject_uses_h1_and_keeps_fields_across_sections() -> None:
+    reply = parse(
+        "autotrader",
+        AUTO,
+        f"""
+Used 2019 Toyota Camry SE
+Gallery image
+# Used 2019 Toyota Camry SE
+30,000 mi
+## Highlights
+Good Price
+## Pricing
+Asking price: $20,000
+Stock #ABC123 VIN: {VIN}
+## Dealer Description
+This Camry has 25,000 miles.
+## Similar vehicles
+### [Used 2019 Toyota Camry SE](/cars-for-sale/vehicle/123456789)
+Asking price: $5,000
+""",
+        q=CarQuery(kind="history", vin=VIN),
+    )
+    (row,) = reply.rows
+    assert values(row, "vin") == [VIN]
+    assert values(row, "ask_usd") == [20000]
+    assert set(values(row, "miles")) == {25000, 30000}
 
 
 def test_cargurus_keeps_card_bound_zip_distinct_from_requested_zip() -> None:

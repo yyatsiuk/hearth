@@ -74,7 +74,7 @@ def test_model_year_campaigns_from_real_adapter_output():
         "ReportReceivedDate": "07/03/2023",
         "Summary": "The latch can stick.",
         "Consequence": "The belt may remain open.",
-        "Remedy": "Replace the latch.",
+        "Remedy": "Replace the latch. Manufacturer support: 202-555-0142.",
     }
     body = json.dumps({"Count": 1, "results": [campaign]}).encode()
     raw = RawResource(
@@ -86,7 +86,7 @@ def test_model_year_campaigns_from_real_adapter_output():
     batch = SOURCES["nhtsa"].parse(q, t, doc)
     fields = {c.field: c.value for c in batch.rows[0].claims}
     assert fields["campaign_id"] == "23V158000"
-    assert fields["remedy"] == "Replace the latch."
+    assert fields["remedy"] == "Replace the latch. Manufacturer support: [contact omitted]."
     assert "vin_repair_status" not in fields
     assert "VIN" in batch.coverage[0].reason
 

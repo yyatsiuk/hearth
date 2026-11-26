@@ -15,7 +15,7 @@ from hearth.cars.marketplaces.addresses import (
     same_selector,
     search_url,
 )
-from hearth.cars.marketplaces.cards import INACTIVE, Card, cards, lines, prefix
+from hearth.cars.marketplaces.cards import INACTIVE, Card, autotrader_detail, cards, lines, prefix
 from hearth.cars.marketplaces.coverage import coverage as make_coverage
 from hearth.cars.marketplaces.coverage import failure_coverage
 from hearth.cars.marketplaces.facts import (
@@ -318,7 +318,11 @@ def _inventory_rows(q: CarQuery, target: ReadTarget, doc: Document, landed: Addr
     ref = Ref(
         source=target.source, url=target.url, read_at=doc.fetched_at, locator="vehicle listing"
     )
-    observations = tuple(_observations(q, ref, cards(data, q), landed, origin))
+    detail = (
+        autotrader_detail(data, q) if target.source == "autotrader" and landed.listing_id else None
+    )
+    subjects = iter((detail,)) if detail is not None else cards(data, q)
+    observations = tuple(_observations(q, ref, subjects, landed, origin))
     found, conflicts = _deduplicate(observations)
     unbound = sum(item.row is None for item in observations)
     beyond = len({item.key for item in observations if item.beyond_radius and item.key})

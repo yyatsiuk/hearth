@@ -9,7 +9,7 @@ from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.models import Document
 
 from ._evidence import Evidence, heading_matches_path, location, make_row
-from ._markdown import Label, cards, linked_label, split_product, subjects
+from ._markdown import Label, cards, detail_subject, linked_label, split_product
 from ._outcomes import _RESERVED, closing_claims, running_claims
 from ._provider import AuctionSource
 
@@ -162,10 +162,11 @@ def _extract(
         return match[1] if match else None
 
     if detail_id := key_for(doc.final_url):
-        matched = [s for s in subjects(lines, start) if heading_matches_path(s.title, path)]
-        if len(matched) != 1:
+        section = detail_subject(
+            lines, start, lambda title: heading_matches_path(title, path), page_title=doc.title
+        )
+        if section is None:
             return ()
-        section = matched[0]
         ref = Ref(
             source=source.key,
             url=target.url,

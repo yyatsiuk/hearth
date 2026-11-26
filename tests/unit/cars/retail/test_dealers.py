@@ -46,7 +46,10 @@ def read(provider: Provider, url: str, body: str, **updates: object) -> Batch:
 
 
 def test_lithia_price_details_reconcile_with_distinct_bases_and_absent_tax() -> None:
-    batch = read(LITHIA, DETAIL, MONTEREY, meta={"price": "25172"})
+    markdown = (
+        "Used 2022 Toyota Camry XSE in the test showroom\n- Estimated price $1,500\n\n" + MONTEREY
+    )
+    batch = read(LITHIA, DETAIL, markdown, meta={"price": "25172"})
     (row,) = batch.rows
     fields = {c.field: c for c in row.claims}
     assert fields["vin"].value == "VINREMOVED0000000"

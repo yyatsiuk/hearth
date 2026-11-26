@@ -38,6 +38,8 @@ def _endings(e: Evidence, *, closed_stats: bool = False) -> tuple[Outcome, ...]:
         if (match := _ENDING.fullmatch(line.split(" · ")[0])) is not None
     )
     if closed_stats:
+        # The detail stats may show a "Sold to" label with the amount on the next line.
+        entries.extend(e.section.labels("Sold to"))
         entries.extend(
             Label("Sold to", match[1], number)
             for number, line in e.section.visible()

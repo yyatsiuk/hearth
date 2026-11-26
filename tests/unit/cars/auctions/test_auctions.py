@@ -117,6 +117,7 @@ def test_detail_retains_service_record_and_odometer_qualifier_without_seller_tex
         "cars_bids",
         BMW,
         """
+        1989 BMW 318i Touring M42 Swap
         # 1989 BMW 318i Touring M42 Swap
         | VIN | VINREMOVED0000000 |
         | Mileage | 107,700 (Indicated) |

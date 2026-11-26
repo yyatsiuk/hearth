@@ -65,6 +65,16 @@ def test_price_table_uses_named_columns_and_full_trim() -> None:
     assert fields["fee_basis"] == "Excludes $995 destination charge"
 
 
+def test_visible_trim_price_beside_linked_image_and_footnote() -> None:
+    page = r"""# 2027CIVIC SEDAN
+## Trims \& Specs
+[[Image: Studio example (Sedan).]](/trim/demo) LX $22,000 Starting MSRP [\*](#terms)
+[[Image: Hybrid studio.]](/trim/hybrid) Sport Touring Hybrid $29,000 Starting MSRP [\*](#terms)
+"""
+    rows = honda(QUERY, REF, page).rows
+    assert [c.value for r in rows for c in r.claims if c.field == "msrp_usd"] == [22000, 29000]
+
+
 @pytest.mark.parametrize(
     "changed",
     [

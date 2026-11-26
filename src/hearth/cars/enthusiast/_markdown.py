@@ -140,8 +140,10 @@ def split_product(markdown: str) -> tuple[str, tuple[str, ...], int]:
     return "", lines, 1
 
 
-def _cut(lines: tuple[str, ...]) -> tuple[str, ...]:
+def _cut(lines: tuple[str, ...], *, detail: bool = False) -> tuple[str, ...]:
     for index, line in enumerate(lines):
+        if detail and _LINK.fullmatch(line):
+            continue  # The detail's navigation includes a Vehicle History Report tab.
         if _SECTION_END.fullmatch(clean(line)):
             return lines[:index]
     return lines
@@ -157,6 +159,34 @@ def subjects(lines: tuple[str, ...], start: int) -> Iterator[Section]:
     for index, (begin, title) in enumerate(headings):
         end = headings[index + 1][0] if index + 1 < len(headings) else len(lines)
         yield Section(title, start + begin, lines[begin:end])
+
+
+def detail_subject(
+    lines: tuple[str, ...], start: int, matches: Callable[[str], bool], *, page_title: str | None
+) -> Section | None:
+    # A detail's H1 is the subject. Repeated plain title text can occur in the
+    # gallery or in the lot description and does not start another vehicle.
+    lines = _cut(lines, detail=True)
+    headings = [
+        (index, clean(line))
+        for index, line in enumerate(lines)
+        if line.startswith("# ") and matches(clean(line))
+    ]
+    if len(headings) == 1:
+        begin, title = headings[0]
+        end = next(
+            (
+                index
+                for index, line in enumerate(lines[begin + 1 :], begin + 1)
+                if line.startswith("# ") or (line.startswith("## ") and _YEAR.match(clean(line)))
+            ),
+            len(lines),
+        )
+        return Section(title, start + begin, lines[begin:end])
+    if not headings and page_title and matches(clean(page_title)):
+        return Section(clean(page_title), start, lines)
+    matching = [section for section in subjects(lines, start) if matches(section.title)]
+    return matching[0] if len(matching) == 1 else None
 
 
 def _table_sections(

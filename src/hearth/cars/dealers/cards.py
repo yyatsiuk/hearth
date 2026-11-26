@@ -128,12 +128,22 @@ def _card(heading: str, lines: list[str], route: Address, q: CarQuery) -> Card |
 def _detail_card(doc: Document, route: Address, q: CarQuery) -> Card | None:
     title = plain(doc.title or "")
     identity = _identity(title, route, q)
-    if _ANY_VEHICLE.match(title) and not identity:
+    content = doc.markdown.splitlines()
+    # Lithia's snippet/price metadata precedes its actual product H1 in rendered Markdown.
+    main = next(
+        (
+            i
+            for i, raw in enumerate(content)
+            if raw.startswith("# ") and _ANY_VEHICLE.match(plain(raw))
+        ),
+        None,
+    )
+    if _ANY_VEHICLE.match(title) and not identity and main is None:
         return None
     heading = title if identity else ""
     seen_heading = False
     lines: list[str] = []
-    for line in doc.markdown.splitlines():
+    for line in content[main or 0 :]:
         s = plain(line)
         if _STOP.match(s) or _PROMOTION.fullmatch(s):
             break

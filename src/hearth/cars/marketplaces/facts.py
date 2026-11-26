@@ -43,6 +43,11 @@ _LOCATION = re.compile(
 )
 _DELIVERY = re.compile(r"(?:delivery|shipping|ships|delivers|pickup|pick up)\b", re.I)
 _VIN = re.compile(r"VIN\s*[:#]?\s*([A-HJ-NPR-Z0-9]{17})", re.I)
+_STOCK_VIN = re.compile(
+    r"Stock\s*(?:#|(?:Number|ID))?\s*:?\s*[A-Z0-9-]{1,30}\s+"
+    r"VIN\s*[:#]?\s*([A-HJ-NPR-Z0-9]{17})",
+    re.I,
+)
 _LABELS = {
     "deal_label": (
         r"(?:excellent|great|good|fair|high|overpriced|low|market|above market|below market) "
@@ -68,7 +73,12 @@ def text_parts(lines: tuple[Line, ...]) -> tuple[str, ...]:
 
 
 def vins(text: tuple[str, ...]) -> set[str]:
-    return {vin for value in text if (m := _VIN.fullmatch(value)) and (vin := normalize_vin(m[1]))}
+    return {
+        vin
+        for value in text
+        if (m := _VIN.fullmatch(value) or _STOCK_VIN.fullmatch(value))
+        and (vin := normalize_vin(m[1]))
+    }
 
 
 def _one[T](values: set[T]) -> T | None:

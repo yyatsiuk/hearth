@@ -9,7 +9,10 @@ from itertools import dropwhile
 from hearth.cars.contracts import Batch, CarQuery, Ref, Row
 from hearth.cars.guides._evidence import at, batch, claim
 
-_MODEL_YEAR = re.compile(r"^(?:(?:the|all[- ]new|new|Honda)\s+)*(19\d{2}|20\d{2})\s+", re.I)
+_MODEL_YEAR = re.compile(
+    r"^(?:(?:the|all[- ]new|new|Honda)\s+)*(19\d{2}|20\d{2})(?:\s+|(?=Civic\s+Sedan\b))",
+    re.I,
+)
 _SEDAN = re.compile(r"(?:Honda\s+)?Civic\s+Sedan\b", re.I)
 _MONEY = r"\$\s*(?P<amount>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?)"
 _LABEL = r"(?P<label>(?:starting\s+|base\s+)?MSRP)"
@@ -19,7 +22,7 @@ _PRICES = (
     re.compile(rf"{_MONEY}{_SEP}{_LABEL}{_SEP}", re.I),
 )
 # Names in arbitrary headings and cells can identify a person; admit only known trims.
-_TRIM = re.compile(r"(?:LX|EX(?:-L)?|Sport(?: Touring)?(?: Hybrid)?|Touring(?: Hybrid)?)", re.I)
+_TRIM = re.compile(r"(?:LX|EX(?:-L)?|Sport(?: Touring|-L)?(?: Hybrid)?|Touring(?: Hybrid)?)", re.I)
 _FEE_NOUN = re.compile(
     r"\b(?:destination|handling|delivery|freight|fees?|tax(?:es)?|registration|licens[ei])", re.I
 )
@@ -62,8 +65,10 @@ class _Price:
 
 def _plain(line: str) -> str:
     # Only the rendered link label is evidence for a price or model.
+    line = re.sub(r"^\s*\[\[Image: [^\]\n]+\]\]\([^\n)]*\)\s*", "", line)
     line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)
     line = re.sub(r"(\*\*|__)(\S(?:.*?\S)?)\1", r"\2", line)
+    line = line.replace(r"\&", "&").replace(r"\*", "*")
     return " ".join(line.split()).strip()
 
 

@@ -207,7 +207,11 @@ def test_cars_bids_stats_after_notes_and_miles_shown_are_scoped() -> None:
         #### Seller Notes
         - A mileage discrepancy was reported in June 2026.
         ### Closed Auction Stats
-        - Sold to example-handle for $25,250
+        #### Sold to
+
+        $25,250
+
+        - example-handle
     """,
         CarQuery(kind="history", urls=(BMW,)),
     )

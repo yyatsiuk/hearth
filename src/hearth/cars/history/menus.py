@@ -95,6 +95,9 @@ def _directory(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
     for line in doc.markdown.replace("**", "").splitlines():
         if heading := re.match(r"^(#{1,6}) (.+)$", line):
             level, title = len(heading[1]), heading[2].strip().casefold()
+            # Hearth's rendering can fold the two navigation link lists into headings.
+            if title.startswith("approved nmvtis data provider's links for ") and "](" in title:
+                continue
             if title.startswith("approved nmvtis data providers"):
                 section_level = 0 if "commercial customers only" in title else level
             elif level <= section_level:

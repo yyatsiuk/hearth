@@ -54,6 +54,8 @@ _SUBSECTIONS = {
     "price history": "price history",
     "dealer description": "dealer description",
     "dealer comments": "dealer description",
+    "dealer's description": "dealer description",
+    "more from the seller": "dealer description",
     "seller's description": "dealer description",
     "vehicle details": "listing",
     "vehicle specifications": "listing",
@@ -66,6 +68,10 @@ _SUBSECTIONS = {
 _BOUNDARY = re.compile(
     r"(?:similar|recommended|related|more) (?:cars|vehicles|listings)(?: near you)?|"
     r"filters|disclaimer|contact (?:the )?(?:seller|dealer)|results? \d+ of \d+",
+    re.I,
+)
+_DETAIL_RECOMMENDATIONS = re.compile(
+    r"(?:(?:view|see|shop) )?(?:more )?similar (?:cars|vehicles)(?: from (?:this|the) dealer)?",
     re.I,
 )
 INACTIVE = re.compile(
@@ -215,8 +221,48 @@ def _sections(card_lines: tuple[Line, ...]) -> dict[str, list[Line]]:
             if sep and rest.strip():
                 result[section].append(Line(rest.strip(), line.links, line.indent, 0, line.bullet))
             continue
+        if section == "dealer description" and re.match(
+            r"^Stock\s*#?:.*\bVIN\s*:", line.text, re.I
+        ):
+            result["listing"].append(line)
+            continue
         result[section].append(line)
     return result
+
+
+def autotrader_detail(data: tuple[Line, ...], q: CarQuery) -> Card | None:
+    """A detail's H1 owns its feature and quote sections, separate from linked alternatives."""
+    headings = [
+        (index, car)
+        for index, line in enumerate(data)
+        if line.heading == 1 and (car := identity(line.text, q)) is not None
+    ]
+    if len(headings) != 1:
+        return None
+    start, car = headings[0]
+    end = next(
+        (
+            index
+            for index, line in enumerate(data[start + 1 :], start + 1)
+            if (
+                line.heading == 1
+                or (line.heading and _BOUNDARY.fullmatch(line.text.rstrip(":")))
+                or _DETAIL_RECOMMENDATIONS.fullmatch(line.text)
+                or (line.links and identity(line.text, q))
+            )
+        ),
+        len(data),
+    )
+    sections = _sections(data[start + 1 : end])
+    return Card(
+        car,
+        data[start],
+        tuple(sections["listing"]),
+        tuple(sections["dealer description"]),
+        tuple(sections["price history"]),
+        None,
+        False,
+    )
 
 
 def cards(data: tuple[Line, ...], q: CarQuery) -> Iterator[Card]:
