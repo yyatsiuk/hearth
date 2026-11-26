@@ -246,3 +246,14 @@ async def test_a_failed_page_read_is_an_unread_source() -> None:
     document = pages[0].document
     assert document is not None and document.block is not None
     assert document.block.kind == "error"
+
+
+async def test_each_host_gets_its_first_read_before_any_host_gets_a_second() -> None:
+    # Two results of one store would queue for that host's admission while another store's
+    # result waited for a reading slot (Best Buy twice in one evidence call, 2026-11-26).
+    names = ["https://a.example.com/1", "https://a.example.com/2", "https://b.example.com/1"]
+    engine = Engine({name: Script() for name in names})
+    reads = call(engine, names, pages=2, wait_s=1.0, prefer_s=0.5)
+    pages = await reads.read()
+    assert engine.started[:2] == ["https://a.example.com/1", "https://b.example.com/1"]
+    assert [p.url for p in pages] == names
