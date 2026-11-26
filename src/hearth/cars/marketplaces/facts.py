@@ -139,26 +139,34 @@ def geography(
             if (m := _LOCATION.fullmatch(value)) and not mentions_private_name(m[1], names)
         }
     )
-    if city is None:
+    # Autotrader prints the dealer's distance ("19 mi. away") without a city; it counts only
+    # with the ZIP the card's own link names (measured on the 2026-11-26 Dallas F-150 results).
+    if city is None and source != "autotrader":
         return Geography(None, None, None)
     if not (bound := _one(_distances(card, source))):
         return Geography(city, None, None)
     distance, explicit = bound
     origins = {origin for origin in (explicit, page_origin, link_origin) if origin}
+    if city is None and not origins:
+        return Geography(None, None, None)
     # A delivery destination and the city slug of an inventory page never establish distance.
     return Geography(city, distance, _one(origins))
 
 
 def geography_claims(geo: Geography, card: Card, ref: Ref, q: CarQuery) -> tuple[Claim, ...]:
-    if geo.location is None:
-        return ()
-    refs = (_field_ref(ref, "physical location"),)
-    result = [
-        Claim(field="location", value=geo.location, unit=None, refs=refs),
-        Claim(
-            field="country", value="US", unit=None, refs=refs, qualifier="US city/state as listed"
-        ),
-    ]
+    result: list[Claim] = []
+    if geo.location is not None:
+        refs = (_field_ref(ref, "physical location"),)
+        result += (
+            Claim(field="location", value=geo.location, unit=None, refs=refs),
+            Claim(
+                field="country",
+                value="US",
+                unit=None,
+                refs=refs,
+                qualifier="US city/state as listed",
+            ),
+        )
     if geo.distance is None:
         return tuple(result)
     # Contradictory section and numeric distance cannot verify inclusion.
