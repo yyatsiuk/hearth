@@ -202,6 +202,19 @@ def supporting_facts(
     return visible
 
 
+# A record states a price or a distance as the value itself ("$22,326", "46,691 mi."),
+# without the word the question used for it (cars.com results, 2026-11-25).
+_STATED = (
+    (re.compile(r"[$€£¥]\s?\d"), frozenset({"price", "prices", "priced", "cost", "costs"})),
+    (re.compile(r"\d\s?(?:mi\b|miles\b)", re.I), frozenset({"miles", "mileage"})),
+    (re.compile(r"\d\s?(?:km\b|kilomet)", re.I), frozenset({"km", "kilometers", "mileage"})),
+)
+
+
+def _stated(text: str) -> frozenset[str]:
+    return frozenset().union(*(words for pattern, words in _STATED if pattern.search(text)))
+
+
 def competing_passages(
     page: tuple[Block, ...], focused: tuple[Block, ...], query: str, limit: int
 ) -> tuple[Block, ...]:
@@ -210,7 +223,8 @@ def competing_passages(
     # (a list of abbreviations has that shape) that only name words of the question.
     match = _matcher(query)
     asked = match(query).terms
-    covered = match(assemble(focused)[0]).terms & asked
+    text = assemble(focused)[0]
+    covered = (match(text).terms | _stated(text)) & asked
     missing = asked - covered
     if not missing:
         return ()
