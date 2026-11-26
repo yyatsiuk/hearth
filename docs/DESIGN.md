@@ -2975,7 +2975,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
@@ -5376,6 +5376,19 @@ interval left by earlier work, then one behind each page before it. The client w
 long too. A page that the site itself fails, refuses or keeps busy past its window is
 reported as before. Only an unset `wait_s` gets this. The same call afterwards: `3 results
 · 3 pages read` in 8.1 s.
+
+**Named pages that fit are shown whole** (`evidence._whole`; 2026-11-26). When the readings
+of the pages the caller names, in full and in rank order, fit the reply together (one
+named page, or a few short ones), the reply shows them whole, with no skipped-words gaps;
+otherwise passages are selected as before. On the hard panel, `evidence` with the USCIS
+G-1055 page at `max_chars=8000` returned 962 characters with 600 words skipped and 911
+page words omitted, while `scrape` with a similar question showed 977 of 985 words, and
+the answerer needed two more calls. Asked again before the change: 1,021 characters, one
+skipped-words gap, 911 words omitted; after it: 6,451 characters, the whole page, 0 words
+omitted, in 3.5 s. A search reply keeps its selection even when its pages would fit: it
+also weighs listings against each other (lookalike packages, competing values with their
+disagreement line, snippets the page lacks, linked files and units), and 36 tests that pin
+those rules showed a whole reading would drop them.
 
 ### Installation
 
