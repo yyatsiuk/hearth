@@ -153,7 +153,7 @@ def test_structured_names_with_packages_or_a_long_model_field_keep_vin_and_trim(
         str(values(row, "vin")[0]): (values(row, "model"), values(row, "trim"))
         for row in projected.inventory
     }
-    assert found == {VIN: (["F150"], ["XL"]), OTHER_VIN: (["F150"], ["XLT"])}
+    assert found == {VIN: (["F-150"], ["XL"]), OTHER_VIN: (["F-150"], ["XLT"])}
 
 
 def test_autotrader_page_state_names_vin_and_trim_for_cards_without_json_ld() -> None:
@@ -231,4 +231,14 @@ def test_a_structured_name_without_trim_takes_it_from_the_item_description() -> 
     projected = project(F150, target, doc, snapshot)
     assert isinstance(projected, InventoryDocument)
     (row,) = projected.inventory
-    assert (values(row, "model"), values(row, "trim")) == (["F150"], ["XL"])
+    assert (values(row, "model"), values(row, "trim")) == (["F-150"], ["XL"])
+
+
+def test_a_model_spelled_without_its_hyphen_takes_the_asked_spelling() -> None:
+    # Autotrader and Carvana write "F150"; other sites "F-150". With VINs on both, the two
+    # spellings kept 17 Dallas cars apart as separate cars (2026-11-26).
+    found = identity("2021 Ford F150 SuperCrew Cab XLT", F150)
+    assert found is not None
+    assert (found.make, found.model, found.trim) == ("Ford", "F-150", "XLT")
+    other = identity("2021 Ford Ranger XLT", F150)
+    assert other is not None and other.model == "Ranger"

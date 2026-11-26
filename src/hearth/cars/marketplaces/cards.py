@@ -196,10 +196,11 @@ def identity(
     # With the model boundary known, the rest of the title is the trim; else known words only.
     known = _known(make, makes) and _known(model, (*models, split[0] if split else None))
     remainder = rest[len(model) :].strip()
+    # One car's rows join by VIN only when their names agree; "F150" is the asked "F-150".
     return Identity(
         int(match[2]),
-        make,
-        model,
+        q.make if _known(make, (q.make,)) and q.make else make,
+        q.model if _known(model, (q.model,)) and q.model else model,
         title_trim(remainder) if known else trim_label(remainder),
         "used" if condition and condition.startswith("certified") else condition,
     )
