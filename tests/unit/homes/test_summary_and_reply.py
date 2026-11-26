@@ -11,6 +11,7 @@ from hearth.engine.snapshot import PageSnapshot
 from hearth.homes.analysis import homes
 from hearth.homes.contracts import HomeReport, SourceCount
 from hearth.homes.render import render
+from hearth.homes.service import _outcome
 from hearth.homes.summary import summary_line
 from hearth.mcp_server import server
 from hearth.models import Document
@@ -133,7 +134,7 @@ async def test_home_rent_goes_through_offers(monkeypatch: pytest.MonkeyPatch) ->
             return Document(
                 url=target.url, final_url=target.url, status="error", fetched_at=STAMP
             ), None
-        found = page(target.url, title="Rentals in 98102")
+        found = page(target.url, "Rentals", title="Rentals in 98102")
         return found, snapshot(target.url, next_data(pages[target.source]))
 
     monkeypatch.setattr(offer_homes, "read_page", fake)
@@ -158,3 +159,20 @@ async def test_home_rent_goes_through_offers(monkeypatch: pytest.MonkeyPatch) ->
         await server.call_tool(
             "offers", {"kind": "home_rent", "destination": "98102", "state": "sold"}
         )
+
+
+def test_an_empty_answer_is_said_and_gives_no_rows() -> None:
+    url = "https://www.redfin.com/zipcode/78704"
+    doc = Document(url=url, final_url=url, fetched_at=STAMP, status="ok", http_status=202)
+    found, item = _outcome(
+        query("sale", "78704"),
+        ReadTarget(source="redfin", url=url, role="inventory"),
+        doc,
+        snapshot(url),
+        None,
+    )
+    assert (
+        not found.rows
+        and item.status == "empty"
+        and item.reason == "The page was empty (HTTP 202)."
+    )

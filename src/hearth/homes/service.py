@@ -81,7 +81,7 @@ def _short(title: str) -> str:
     return title if len(title) <= 70 else title[:67] + "..."
 
 
-def _outcome(
+def _outcome(  # noqa: PLR0911 - each read outcome has its own coverage record
     q: HomeQuery,
     target: ReadTarget,
     doc: Document,
@@ -102,6 +102,9 @@ def _outcome(
         detail = doc.block.kind if doc.block else doc.status
         status: _Status = "not_found" if doc.status == "not_found" else "error"
         return Page(()), _coverage(target, status, f"Public read failed: {detail}{code}.", doc)
+    if not doc.markdown.strip():
+        # Redfin answered HTTP 202 with an empty page after several reads (2026-11-26).
+        return Page(()), _coverage(target, "empty", f"The page was empty{code}.", doc)
     if miss := landed(q, target, doc, town):
         return Page(()), _coverage(target, "not_found", f"Landed on another page: {miss}.", doc)
     try:
