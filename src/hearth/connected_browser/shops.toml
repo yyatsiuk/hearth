@@ -1,6 +1,12 @@
 # Only these exact origins can select the rules. The bare path is also accepted as input.
+# `identity`: account and saved-location widgets an owner-browser read withholds, as words
+# matched in ids, classes, data test ids and aria-labels (connected_browser/identity.py).
+# Target, Walmart and Home Depot: their signed-out pages, 2026-11-26. Amazon refused that read;
+# its location block is the one engine/shop_fulfillment.py parses. Best Buy refused too, so it
+# relies on the generic list in identity.toml.
 [amazon]
 hosts = ["www.amazon.com", "www.amazon.co.uk", "www.amazon.de", "www.amazon.ca"]
+identity = ["glow ingress", "contextual ingress", "account list"]
 [amazon.search]
 path = "/s"
 term = "k"
@@ -14,6 +20,10 @@ selectors = ["th=0", "th=1", "psc=0", "psc=1"]
 
 [walmart]
 hosts = ["www.walmart.com"]
+identity = [
+    "header sign in", "account flyout", "global intent center", "fulfillment banner",
+    "fulfillment address", "store selection header",
+]
 [walmart.search]
 path = "/search"
 term = "q"
@@ -26,6 +36,7 @@ selectors = ["classType=VARIANT"]
 
 [target]
 hosts = ["www.target.com"]
+identity = ["web account link", "zip code button", "web store name"]
 [target.search]
 path = "/s"
 term = "searchTerm"
@@ -60,6 +71,7 @@ id = "[0-9]{8,10}"
 
 [homedepot]
 hosts = ["www.homedepot.com"]
+identity = ["header my store", "delivery zip", "header button account"]
 [[homedepot.routes]]
 bare = "/p/{id}"
 aliases = ["/p/{slug}/{id}"]

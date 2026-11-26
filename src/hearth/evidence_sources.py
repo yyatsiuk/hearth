@@ -212,6 +212,7 @@ class Source:
     unread: str = ""
     page_date: str = ""
     snippet_date: str = ""
+    whole: str = ""  # the whole reading as a reply shows it (links as their labels)
 
     @property
     def missing_primary(self) -> str:
@@ -259,12 +260,14 @@ def sources(
     *,
     max_chars: int = 30_000,
     question: str | None = None,
+    amounts: bool = True,
 ) -> list[Source]:
+    """`amounts=False` leaves out the requested amount's filter (evidence.render)."""
     result = []
     question = response.query if question is None else question
     request = requested_period(question)
     figure = figure_target(question)
-    amount = amount_request(question)
+    amount = amount_request(question) if amounts else None
     rows_query = figure.row_query() if figure else question
     # Structured answers need room for the row and its labels; leave space for other readings.
     share = max_chars // max(1, sum(doc.ok for doc in docs))
@@ -325,6 +328,7 @@ def sources(
                 unread,
                 page_date,
                 snippet_date,
+                whole=(lookup or _visible_links(markdown).strip()) if doc and doc.ok else "",
             )
         )
     return result

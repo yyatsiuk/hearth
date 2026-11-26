@@ -39,6 +39,7 @@ from hearth.engine.http_first.checks import (
 from hearth.engine.http_first.client import plain_client
 from hearth.engine.http_first.extract import read_plain
 from hearth.engine.http_first.record import HostRecords, host_of
+from hearth.engine.http_first.refusals import PlainRefusals, refusal
 from hearth.engine.http_first.rescue import (
     MARGIN_S,
     SOURCE,
@@ -133,6 +134,7 @@ class HTTPFirst:
         self._settings, self.gate = settings, gate
         self.control, self.passes, self._browser = control, passes, browser
         self.store = store if store is not None else HostRecords()
+        self.refusals = PlainRefusals()
         self._client: DirectClient | None = None
         self._tasks: dict[str, asyncio.Task[None]] = {}
         # Cancelled work still ending: browser reads given up for a rescue (closing their
@@ -218,7 +220,8 @@ class HTTPFirst:
         served: Callable[[Document, RawResource | None], R],
     ) -> R:
         """The page: over plain HTTP for a trusted host when it passes, else `browser()`."""
-        if not await self.eligible(url, options):
+        # A host that refused a plain request lately wants a browser (refusals.py).
+        if self.refusals.recent(url) or not await self.eligible(url, options):
             _declined()
             return await browser()
         if (await self.store.get(url)).trusted:
@@ -493,6 +496,8 @@ class HTTPFirst:
         if reason := plain_verdict(fetched) or (
             "other_host" if host_of(fetched.final_url) != host_of(url) else None
         ):
+            if refusal(reason):
+                self.refusals.refused(url)
             return PlainRead(fetched, None, reason)
         extracting = time.monotonic()
         try:

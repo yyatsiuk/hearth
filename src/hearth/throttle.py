@@ -14,7 +14,7 @@ _ADDRESS_PAUSE_LIMIT = 4096
 # pages unstarted. Longer waits are pauses (Retry-After, address backoff), not spacing.
 _INTERVAL_CEILING_S = 8.0
 # The same ten minutes an API endpoint cools down for when the server names no time.
-_QUIET_S = 600.0
+QUIET_S = 600.0
 
 
 def retry_after_seconds(value: str | None, *, now: datetime | None = None) -> float:
@@ -72,7 +72,7 @@ class AdaptiveThrottle:
             return state
         # Quiet means no failure signal and no pause in force: a Retry-After keeps it slowed.
         calm_since = max(state.failed_at, state.hard_pause_until, state.backoff_until)
-        if now - calm_since < _QUIET_S:
+        if now - calm_since < QUIET_S:
             return state
         start = _State()
         # Forget the trouble, not the speed the host has earned back since.

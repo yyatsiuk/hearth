@@ -24,6 +24,7 @@ from hearth.document_output import (
 )
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport
 from hearth.paging import _slice
+from hearth.saved_body import writes_body
 from hearth.search_output import render_batch_search, render_search
 from hearth.sections import section_document
 
@@ -331,6 +332,8 @@ def save_document(
     overwrite: bool = False,
     section: str | None = None,
 ) -> str:
+    if writes_body(doc, path, section):
+        return write_confined(path, doc.markdown, roots, overwrite=overwrite, follow_file=False)
     note = doc.meta.get("remote_shop_note")
     # JSON values are valid YAML and cannot inject front-matter delimiters.
     front = "\n".join(

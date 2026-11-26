@@ -141,7 +141,9 @@ async def answer_pages(
         for result, document in zip(shown.results, documents, strict=False)
     )
     response = SearchResponse(query=request.query, results=results)
-    return await asyncio.to_thread(render, response, documents, request.query, max_chars)
+    return await asyncio.to_thread(
+        render, response, documents, request.query, max_chars, named=True
+    )
 
 
 async def read_results(

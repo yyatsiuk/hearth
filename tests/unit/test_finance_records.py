@@ -64,6 +64,18 @@ def test_plain_finance_questions_name_the_records_that_answer_them(
         "How does Python's asyncio event loop work?",
         "Is the ETF expense ratio for an IPO fund high?",
         "What was AAPL's closing price on 2026-11-20?",
+        # The real-task panel (evals/real-tasks): abbreviations beside a price that is not
+        # a share price.
+        "What 12-month change in the headline PCE price index does BEA report in its latest "
+        "Personal Income and Outlays release? Give the reference month and release date. "
+        "Include the publisher's own as-of date or reference period and the supporting "
+        "primary-source URL.",
+        "What is the lowest regular gasoline price per gallon currently displayed on "
+        "GasBuddy's San Mateo city list? Name the station. Include the publisher's own as-of "
+        "date or reference period and the supporting primary-source URL.",
+        "What current Amazon price does Camelcamelcamel track for the LG 65QNED73BUA TV "
+        "(ASIN B0GRKF45TY)? Include the publisher's own as-of date or reference period and "
+        "the supporting primary-source URL.",
     ],
 )
 def test_questions_without_a_named_company_or_finance_ask_return_nothing(question: str) -> None:

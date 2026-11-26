@@ -156,7 +156,11 @@ The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
 between starts. After each ten successful responses, stable median latency permits
 one concurrency step and halves the interval, to defaults of four and 0.25 seconds.
 A median more than 50% above the previous window, HTTP 429/503, a timeout or a blocked
-result halves concurrency and doubles the interval, up to 8 seconds. Comparing medians
+result halves concurrency and doubles the interval, up to 8 seconds. A refusal or wall
+answering HTTP first's own plain request for a page (401, 403, 406, a challenge) is not
+one: it says the site wants a browser, which hearth then renders (2026-11-26, Rank order at
+a host in section 10); a 429 or 503, a `Retry-After` and a timeout on that request still
+count, and so does anything the render meets. Comparing medians
 prevents normal 50–200 ms variation from causing repeated slowdown. The 8-second ceiling
 is four doublings from the start: a ten-page batch on a host slowed to one request at a
 time still starts its last page at 72 seconds, inside the 120-second batch deadline.
@@ -787,6 +791,13 @@ connected-browser login-fallback origin. `browser_http` must be omitted: `false`
 Chrome (also for a cached plain read), `true` selects the public-HTML path above, and so
 does `[browser_http] public_html`; the two never both ask.
 
+**A host that refuses plain requests** (`engine/http_first/refusals.py`; 2026-11-26). A
+401, 403 or 406, or a challenge, answering the plain request for a page is remembered for
+the host for the adaptive scheduler's quiet period (ten minutes, `throttle.QUIET_S`); its
+next pages skip the plain attempt and the background comparison and go to the browser at
+once. A rate limit is not remembered: the same request may be answered after it. Kept in
+memory, per daemon, like the scheduler's own state.
+
 **Untrusted host.** The page is read in the browser exactly as without the setting, and
 that is the reply. After it, without delaying it, a background comparison asks the same URL
 over plain HTTP, extracts it without a browser and compares the two readings. A comparison
@@ -1153,7 +1164,15 @@ are refused. Browser DNS/VPN applies, so corporate/private documents can be expl
 read. Page dependencies use normal browser access; grants do not constrain every
 subresource. A restrictive appended CSP blocks form submission, popups, downloads and
 frames. Service-worker interception is bypassed. Form values and editable drafts are
-omitted before extraction; static form labels remain. The extension compares rendered
+omitted before extraction; static form labels remain. Before anything reads the page, the
+account holder's name, e-mail, saved delivery address or ZIP, saved store, card label and
+member number are withheld (`connected_browser/identity.py`): widgets found by the markers
+in `identity.toml` and each shop's `identity` list in `shops.toml`, and whole short lines
+in such a widget's words ("Hello, Jordan", "Deliver to Jordan - Springfield 00000"); prose
+is left alone. A delivery promise keeps `[the account's saved delivery location is
+withheld]` where its address was, a store a stock line names stays, and the warnings count
+the pieces as `connected_browser_identity_omitted:N`. If that step fails, the read fails
+with no page. The extension compares rendered
 text in successive CDP snapshots 500 ms apart and sends the final sample through the
 native host. A heading-only shell or pending data gets a two-second grace. Past it, a data
 request still loading keeps the read waiting while it is under three seconds old, so a
@@ -2682,8 +2701,31 @@ a minute, calendars and insider reports for at most an hour.
 (quote or valuation figures, an earnings date, a named day's or week's calendar, insider
 transactions). Symbols come only from the question's own words or the SEC's ticker record
 passed in by the caller. A named week returns its five weekday calendars, more than the
-three addresses allowed otherwise, because three days cannot answer for a week. It is not
-called from `evidence` yet.
+three addresses allowed otherwise, because three days cannot answer for a week. With only
+bare capitalised tokens for symbols, a quote record needs a share-price word (stock,
+shares, market cap, P/E, dividend, EPS, 52-week, quote): on the 90 real-task questions the
+word "price" alone had named records for PCE, BEA, URL, LG, TV and ASIN.
+
+`evidence` without `urls` reads them (`daemon/evidence_answer.py`; 2026-11-26): it begins
+reading the named records when the call begins, lists them first, marked `[Primary source]`
+and titled as the publisher's own record, and counts them toward `pages`, so web results
+fill the remaining places; the search still runs. A search restricted to one site gets
+none, and a question the helper names nothing for reads exactly as before (it names
+nothing for any of the 90 real-task questions). Company names are not resolved: no cached
+copy of the SEC ticker record exists, and reading it on each call would add a request.
+Asked live: insider transactions at NVDA read the SEC report first in 5.7 s, MSFT's price
+and market cap the Nasdaq quote record in 2.9 s, the December 1 calendar Nasdaq's in 3.3 s.
+Cut to passages like any page, the records lost what was asked: at 4,000 characters the
+insider report showed its header and none of its transaction rows, and at 5,000 the quote
+showed its last sale but not the market cap two lines below it, which the reply then took
+from a third party. A record the call added this way (not any primary source) is shown
+first and whole when its reading fits about 2,500 characters (`evidence_records.py`); a
+longer one keeps its first lines, a table's header and first rows newest first as the
+adapter writes them, and says how many rows it left out. The rest of the reply's room goes
+to the other sources as before. Asked again: the MSFT quote record whole (market cap, and
+"Not in Nasdaq's summary record: P/E ratio, forward P/E, EPS"), 4,010 characters in all
+against 1,608; the NVDA report's first 13 transactions and "18 more rows of this record
+left out", against none.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -3015,7 +3057,7 @@ that site. A host with a port and no scheme is also left alone.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
+| `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown, a JSON record list as one line per record (paged by record with `offset`), a large JSON object as fields by path, or an XML preview (section 8, JSON records). `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `save_to` with a `.json` path writes a JSON answer's exact body. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
 | `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, US homes for rent, for sale and recently sold, one product's store prices or the products of a kind, and job postings. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
@@ -3028,7 +3070,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
 | `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26) |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
-| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
+| `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
@@ -3336,13 +3378,109 @@ appear in source order. XML uses
 element paths with repeated sibling elements shown as arrays. A `query` consisting
 of a source path starting at `$`, such as `$.results["worker-app"][0]`, selects that
 exact value within the character budget. If it is missing or too large, the reply
-labels the issue and shows the available data shape. Without a question,
-a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
-is shown in full when it fits. When such a reply does
-not fit, a record array can show values from up to three rows within a 2,400-character
-preview. Short complete fields share the space and a partial row names its omitted
-fields when the names fit. Other large typed documents show their shape and samples. `offset=0` starts raw paging
-and `save_to` writes the full document. Malformed data keeps its text rendering.
+labels the issue and shows the available data shape. Malformed data keeps its text
+rendering.
+
+**JSON records.** A JSON reply shows the records, not a shape with one sample
+(`data_reply.py`, `json_records.py`, `json_rows.py`, `json_object.py`). Public JSON APIs are
+the most reliable sources an agent has, and hearth read them in about a second and then
+showed a shape: in the real-task runs of 2026-11-26 the testers' first request was this
+change ("nearly every scholarly task needed a local script"). The replies that showed it:
+
+| Read | Before | After |
+|---|---|---|
+| OpenAlex works, five ranked papers with `select` | `$.results: 1 of 5 items (sample)`, key lists | 5 rows: title, year, citations, venue, first authors, DOI (2,623 characters) |
+| OpenReview notes search, `limit=3` | `$.notes: 1 of 3 items (sample)`, one review's text | 3 rows, each with its paper's title and forum id |
+| Crossref works list, `rows=2` | the minified body; "20 words" | 2 rows with title, DOI, authors, citations, date; the source's 3,526,429 total |
+| NYC restaurant inspections (Socrata), 3 rows | the whole body, 3,401 characters | 3 rows with name, borough, street, grade, grade date, inspection date, score, violation code |
+| Photon places, 5 results | the minified body | 5 rows with name, street, city, coordinates |
+| Socrata catalog, empty `results` | `"results" : []`, read as "no complaints on record" | the sentence below, status ok |
+| Crossref work by DOI, one object | a shape: title and one author, no citation count | its fields by path: title, authors, journal, dates, DOI, licence, citations |
+
+- **Finding the records.** The records are the top-level array of objects, or the one array
+  of objects that holds most of the document (by its JSON size), found under envelope
+  objects at any depth: `results`, `message.items`, `notes`, `features`, a World Bank style
+  `[metadata, records]` pair. An object around the list is a record itself, not an
+  envelope, when it has more than 12 fields or a field that describes it (a title, name,
+  description or abstract): Crossref's work holds 44 fields beside 73 references, which are
+  65% of it, and `{title, authors: [...]}` is one paper. Under a records name (`results`,
+  `items`, `hits`, `data`, `features` and the like) the envelope may hold 24 fields, since
+  Algolia answers with 13 beside its hits. A list of one large record (over 2,400
+  characters) is shown as that record's fields by path, as an object is.
+- **One line per record**, in the source's order, each with its position (`[3]`), under one
+  header line: `N of M records shown`, the total the source states (`meta.count`,
+  `total-results`, `count`, `resultSetSize` and the like) and the paging controls it names
+  (`page`, `per_page`, `offset`, `start-index`, a cursor or next link; a control over 300
+  characters is named by path, because a cut cursor is useless). The record's name
+  (`title`, `name`, `display_name`, `label`, OpenReview's `title.value`, then a `*_name` or
+  `*title` key) leads the line. Without a question, the fields that say what the record is
+  about come next, in the source's order: a `*description` or `*summary`, a `reason*`,
+  `status` and `classification`. openFDA's recall rows started with city, state and event
+  id, and the product and the reason came last or not at all (2026-11-26 live check). A list
+  whose first field already names the record keeps its order. The other fields follow as
+  `key: value` in the source's order, a value repeated in every record last. Nested objects
+  are flattened by path (`primary_location.source.display_name`, GeoJSON `properties.name`).
+  A list of values shows its first three and a count; a list of objects shows the
+  members' names (a naming key, `given` and `family`, a nested name, else a link or id),
+  "Josh Abramson, Jonas Adler, Jack Dunger and 45 more". Text over 160 characters is cut
+  with `…`, and a note says so.
+- **Times and dates.** In a field whose name says time or date (`time`, `timestamp`,
+  `updated`, `created`, `modified`, `generated`, a name with the word `date`, `*_at`,
+  `*Date`, and OpenReview's `cdate`, `mdate`, `tcdate`, `tmdate`, `pdate`, `odate`), an
+  integer of 10 digits (epoch seconds) or 13 (epoch milliseconds) that falls between 1990
+  and 2100 is shown as an ISO time in UTC to the second, and an eight-digit string that is
+  a real day (openFDA's `report_date` 20261019) as `2026-10-19`. The header says once which
+  fields were read so and from what ("Times in UTC (to the second), from epoch
+  milliseconds: properties.time, properties.updated."), not on every row. USGS rows showed
+  `properties.time: 1795157356340`. Any other number stays as it is: an id, a count or a
+  price, a short or a 14-digit number in a time field, an impossible day. Milliseconds are
+  dropped because OpenReview has five times a record; even so its readable times are 7
+  characters longer each and push its paper records' authors off a three-record line. The
+  fields-by-path view of one object reads its times the same way.
+- **Field choice.** The lines of a short list share 2,000 characters, so five records with
+  the reply's header stay near 3,000; a longer list gets 300 characters a record up to
+  `max_chars`, and a list that fits whole in lines of at least 120 characters does. Fields
+  present in most records win; among them the fields that lead the line, then short values
+  (judged by the typical value, so one long author list does not make the field long),
+  fields that vary (with four or more records) and fields of the record itself before
+  nested ones, then source order. Once a
+  field is refused for room, a field most records lack is not added. Fields empty in
+  every record are named on one line, and so are the fields left out to fit; nothing is
+  dropped silently. Other fields beside the records are named by path.
+- **A question** that only names fields (`--query "grade inspection date"`) keeps this view
+  and leads each line with the fields it names, in the question's order; a partial name or
+  value match counts only for a word no full field name covers, so `record_date` does not
+  answer "date" next to `grade_date`. British and American spellings match (`licence`,
+  `license`). Those fields are cut only at a sentence end beyond 900 characters or their
+  record's share, and the other fields keep the room they have without a question. When the
+  budget cannot hold every record, records matching more of the question's words are kept
+  first, still shown in source order with their positions. A question that picks records,
+  an identifier, a quoted value, a glob, a date window or `newest`, or one that matches only
+  values and no field name, keeps the selection reply above.
+- **One large object** (over 2,400 characters) is shown as labelled lines of its leaves by
+  path, lists capped with counts, within 3,000 characters: the object's own fields before
+  nested parts, names and titles at any depth with them. When one object holds most of the
+  document beside short scalars (Crossref's `message`), those scalars share a line and the
+  labels are paths under it. With a question the fields it names come first. If the lines
+  would show less than half of the leaves, the old shape view stays: such a document is too
+  irregular for either view. A small object (up to 2,400 characters) is still shown whole.
+- **An empty list is said in words**: "The source answered with an empty list ($.results):
+  no record matched this request.", with the total the source states. The read stays ok,
+  and the reply asks to check the request's filters before concluding nothing exists.
+- **Paging.** `offset` counts records in this view: `offset=20` shows records from position
+  20, and the reply names the next one (`Next records: offset=25`). Past the end it says how
+  many records there are. For a JSON document without records, and for XML, `offset` still
+  pages raw characters.
+- **Saving.** `save_to` (CLI `-o`) with a path ending in `.json`, for a source that answered
+  JSON, writes exactly the body received, without the front matter: before, `json.load`
+  failed on line 1 of every such file. The reply names the file and its size in bytes. Other
+  paths keep the front matter and Markdown.
+- **Word count.** A JSON body's words are counted with its punctuation read as spaces:
+  minified JSON has spaces only inside strings, and the 1,075-character Crossref list
+  counted 20 words (now 101).
+
+A site adapter's own view (OpenAlex without `select`, official records, Nasdaq, SEC) is not
+JSON content and reads as before.
 
 The text reply bounds the document title, search result descriptions, and other
 header lines separately from the content budget. A shortened field ends in
@@ -3789,7 +3927,8 @@ sources, failures and refusals. A marketplace seller's name is never kept. An ag
 row links to Bing's product page by its id alone (`/shop/productdetails?goid=...`), which
 opened the same product and merchant offer on 2026-11-26; the card carries no merchant link,
 only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
-each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
+each page answered them for a store or ZIP it picked itself (Target's page chose a ZIP near
+the reader's network location);
 the note names that ZIP.
 
 Round 2 (2026-11-26, after twelve shopping tasks answered 4 of 12). A tier or size word right
@@ -3844,9 +3983,9 @@ minutes later, and closed federal postings read as current. Career advice, pay s
 company reviews stay ordinary research.
 
 The query (`jobs.contracts.JobQuery`) holds `query` (every word must be in a posting's title
-once "Back-End", "Sr." and "Information Technology" are folded to backend, senior and IT, so
-"senior backend engineer" finds "Sr. Software Engineer, Back-End" and not "Backend
-Engineer"), `employer`, `destination` (`City, ST`, a state, or `remote`), `radius_mi` with a
+once spellings and short forms are folded the same way on both sides, so "senior backend
+engineer" finds "Sr. Software Engineer, Back-End" and not "Backend Engineer"; see Matching
+below), `employer`, `destination` (`City, ST`, a state, or `remote`), `radius_mi` with a
 city, `min_price` (yearly pay), `start` (posted on or after), `features` (words or phrases
 each posting must show in its title, its card's text, tags or grade; "AI" is not found in
 "OpenAI"), `limit` (default 10, at most 20) and `sort` (`newest`, the default, or `pay`).
@@ -3855,13 +3994,14 @@ Sources, measured 2026-11-26 through the public reader with the paid fallback of
 
 | Source | Asked | Address | Rows from |
 |---|---|---|---|
-| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs` | the board's JSON: every posting and `meta.total` in one read (634 of 634); no pay, since `?content=true` passed the reader's 5 MB cap on that board |
-| Ashby | with `employer`, no Greenhouse board | `api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | JSON with salary components; a large board passed the 5 MB cap, and the feed has no paging |
-| Lever | with `employer`, neither of the above | `api.lever.co/v0/postings/<name>?mode=json&limit=100`, then `&skip=100` | JSON, `salaryRange` or a range stated in the description; the whole feed of a large board passed 5 MB, a page of 100 was 1.9 MB |
-| USAJOBS announcements | a feature is a four-digit occupational series (2210) | `data.usajobs.gov/api/historicjoa?PositionSeries=…&StartPositionCloseDate=<today>` | JSON, no key: the full pay range, grade, open and close dates and the announcement's status; it held postings opened the day before |
+| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs` | the board's JSON: every posting and `meta.total` in one read (634 of 634); no pay in the list, so a shown posting is read for it (Pay from the posting below) |
+| Ashby | with `employer`, no Greenhouse board | `api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | JSON with salary components, else a range stated in the description; the feed has no paging and may be up to 24 MB |
+| Lever | with `employer`, none of the above | `api.lever.co/v0/postings/<name>?mode=json&limit=100`, then `&skip=100` | JSON, `salaryRange` or a range stated in the description; the whole feed of a large board passed 5 MB, a page of 100 was 1.9 MB |
+| SmartRecruiters | with `employer`, none of the above | `api.smartrecruiters.com/v1/companies/<name>/postings?limit=100`, then `&offset=100` | JSON with `totalFound`; no pay; an unknown company answers 200 with `totalFound` 0, so an empty feed is no board |
+| USAJOBS announcements | a feature, or a query word, is a four-digit occupational series (2210) | `data.usajobs.gov/api/historicjoa?PositionSeries=…&StartPositionCloseDate=<today>` | JSON, no key: the full pay range, grade, open and close dates and the announcement's status; it held postings opened the day before |
 | USAJOBS | without `employer` | `www.usajobs.gov/search/results/?k=…&l=…` | card Markdown: agency, place, open and close dates, "Starting at" pay and grade, "1 – 25 of 170" |
 | Remote OK | `destination` remote | `remoteok.com/api?tag=` | JSON with yearly pay numbers (0 when not stated) |
-| Indeed | always | `www.indeed.com/jobs?q=…&l=…` | the `mosaic-provider-jobcards` page data: the pay line as shown, dates, an `expired` flag |
+| Indeed | always | `www.indeed.com/jobs?q=…&l=…`, first page only | the `mosaic-provider-jobcards` page data: the pay line as shown, dates, an `expired` flag; further pages redirect to a sign-in page |
 | SimplyHired | always | `www.simplyhired.com/search?q=…&l=…` | `__NEXT_DATA__`, `resultCount` and a cursor per further page |
 | Built In | always | `builtin.com/jobs?search=…&city=…&state=…&country=USA`, `/jobs/remote` | card Markdown; dates from the page's own tracking call, short descriptions from JSON-LD; no total |
 
@@ -3869,9 +4009,30 @@ linkedin.com is never asked. ZipRecruiter answered one search (its cards are Nex
 an active flag and pay marked visible or not) and refused the next read in the same session
 with a Cloudflare challenge (HTTP 403), so it is not asked. Lever and Ashby looked like network errors in the reader before
 this work: both answered with JSON larger than the 5 MB cap. The board name is the employer
-lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404 moves the
-search to the next, any other answer ends it. Glassdoor, levels.fyi and Y Combinator's board
-answered an earlier probe and are not asked yet.
+lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404, or an empty
+board feed, moves the search to the next, any other answer ends it. When no system has a
+board, the reply says so in one line and names the systems once. Glassdoor, levels.fyi and Y
+Combinator's board answered an earlier probe and are not asked yet. Probed on 2026-11-26 with
+a plain GET: Recruitee (`recruitee.recruitee.com/api/offers/`, 404), Workable
+(`apply.workable.com/api/v1/widget/accounts/workable`, 404) and BambooHR
+(`bamboohr.bamboohr.com/careers/list`, a redirect to the vendor's home page) could not be
+checked with a real tenant, and Eightfold's address needs the employer's own host and domain,
+which the lower-cased name does not give; none is asked.
+
+Indeed answers its further pages (`&start=10`) to an anonymous reader with a redirect to
+`secure.indeed.com/auth?...branding=page-two-signin` (measured 2026-11-26). In the job reader
+that redirect, refused as leaving the site, was the `Failed · Indeed (Read failed: network)`
+of 16 of 26 calls in the twelve-task check while Indeed's first-page rows were shown. Only the
+first page is read now, and Indeed's source line says the rest needs a sign-in. A refusal of
+the first page (a challenge, HTTP 403) is remembered for ten minutes, as for every source.
+
+A board feed is read up to 24 MB, not the reader's 5 MB page cap
+(`request_context.larger_feed`, JSON bodies only, used by the job reader for board feeds).
+Measured 2026-11-26 through this reader: OpenAI's Ashby feed of 876 postings was 15,341,410
+bytes in 3.2 s with `includeCompensation=true` and 14,646,220 bytes in 2.8 s without it.
+Neither fits 5 MB, so the feed with compensation is read (it priced 23 of 24 matching rows;
+without it, 2 had pay, both from a job site); 24 MB leaves half again that board's size. The
+feed is parsed in a worker thread.
 
 The USAJOBS search page loads its results with its own POST after it opens; the original
 public read that the other sources get lets a page send only GET requests, and showed the
@@ -3885,14 +4046,59 @@ in 100 seconds, 50 seconds a page. Every page of an employer's board is read ins
 a further page of a job site or of the USAJOBS search is read only while fewer postings match
 than `limit`, at most four of them and only with 25 seconds left. Each source line says how
 many postings the source states against how many were read ("Greenhouse board 634 of 634
-read", "Indeed 45 of 2,375 read"); a source that states no total says only what was read.
+read", "Indeed 45 of 2,375 read"); a source that states no total, or states fewer than were
+read (Indeed's "8 of 5", 2026-11-26), says only what was read. Both numbers come from one
+function (`jobs/lines.py`). What was not read is said on that source's line ("page 2 not
+read: Indeed sends further pages to its sign-in page", "page 3 not read: read reached its
+deadline"); a failure line appears only for a source that gave no rows.
+
+**Pay from the posting.** Greenhouse's board list states no pay. For the shown rows (at most
+`limit`) whose employer posting is on Greenhouse and that state no pay, the posting itself is
+read: on a Greenhouse-hosted board its record
+(`/v1/boards/<name>/jobs/<id>?pay_transparency=true`: `pay_input_ranges` in cents, or the same
+words in `content`), else the employer's own page that the board links to. Measured
+2026-11-26: Stripe's record 8417797 has no "$" in its content and empty `pay_input_ranges`,
+while its stripe.com page says "The annual US base salary range for this role is $224,000 -
+$336,000"; Anthropic's hosted record 5490979008 has `pay_input_ranges` 32000000 - 48500000
+"Annual Salary:". At most 8 such reads, two at a time, records before pages, each started only
+while 20 seconds of the call remain, in their own pool of up to 8 a host. Ashby and Lever feeds
+already carry each posting's whole description and structured pay, and their per-posting
+records add nothing, so they are not read again. Pay is taken only from words that state it
+(`jobs/pay_words.py`): a clause that names pay (salary, pay, compensation, wage, base, rate)
+and not a benefit (bonus, stipend, 401(k), budget, match), with a range of dollar figures (a
+salary-sized range without a period is yearly) or one figure with its period. The summary says
+how many rows' pay came from the posting itself; the row names a source only when the pay is
+not from the first link. Only the pay is kept.
+
+**Matching.** Spellings and short forms fold the same way in the query, titles and texts:
+Back-End, Front-End, Full Stack, Dev Ops, machine learning, artificial intelligence,
+information technology, C++ and C#; Sr., Snr., Jr., Eng., Mgr., Dev.; SWE is software
+engineer; PM is a manager only when product, project or program is among the other words;
+and for nursing (the twelve-task check's K2, where "registered nurse new graduate", "new
+graduate nurse" and "nurse residency" matched nothing while the postings read "New Grad RN
+Resident", "Graduate Nurse" and "RN Residency") registered nurse is RN, new grad and new
+graduate are one word, graduate nurse and nurse or RN resident or residency are a new-graduate
+RN, and residency beside RN is a new-graduate program. "Resident" alone is not folded: beside
+RN it was a nursing home's residents and a contract's "local resident". A four-digit number
+from 0001 to 2299 in a query without `employer` (federal series run 0006 to 2299) is matched
+as a feature, not a title word, and asked of the announcement API: "IT specialist 2210"
+equals "IT specialist" with the feature 2210. A feature is found wherever a title word is, so
+this loses nothing; a note names it a federal series only when the API lists postings in it.
+While fewer than `limit` postings match by title, a posting whose title holds every query word
+but one and whose card text or description holds that one, not negated within three words
+("no new grads"), is a close match: marked, and listed after the title matches. With no
+match, the reply names the five titles read closest to the query (query words held, then
+five-letter stems, then shared letter triples), each with its source, and the call still
+fails as before.
 
 Only pay a posting states is kept, exactly as posted; a pay line that says it is estimated is
 left out. For the floor, the sort and the summary,
 hourly pay counts 2,080 hours a year, monthly 12, weekly 52 and daily 260. `min_price` is met
 by the top of a stated range ($120,000 - $160,000 meets $150,000); a posting without stated
 pay, or one stating only "Starting at" a lower figure, counts as "pay not stated", not as a
-match. The pay sort is by the same yearly top.
+match. A row whose range starts below the floor says so ("range starts at $120,000") and comes
+after the rows whose whole range meets it. The pay sort is by the same yearly top, and the
+header says "sorted by the top of the stated range".
 
 Listings join when a source numbers them alike (the USAJOBS card and its announcement share
 the control number) or when the employer (legal suffixes dropped), the title (folded as
@@ -3912,13 +4118,17 @@ Pacific, so its central ZIP stands in), when its state is the asked state, or wh
 is remote for `remote`. Remote postings seen for a city are counted apart ("remote, not in the
 place").
 
-The reply is one header line (postings read, distinct after joining, matching, how many of
-those state pay), one summary line (count, stated pay, the median and middle half of the
-yearly midpoints of stated ranges, newest and oldest posting date), then rows: title,
-employer, place or remote, pay as posted (with the site it came from when that is not the
-first link), federal grade, date posted, closing date when stated, the employer's own link
-first and where else it was seen. Then what was left out and why, the source lines, sources
-that gave nothing and why, failures and refusals. `--json` gives every matching posting
+The reply is one header line (postings read, distinct after joining, matching and how many
+of those are close matches, how many state pay, and the sort when it is by pay), one summary
+line (count, stated pay and how much of it came from the posting itself, the median and middle
+half of the yearly midpoints of stated ranges, newest and oldest posting date), then rows:
+title, "close match" when it is one, employer, place or remote, pay as posted (with the site
+it came from when that is not the first link), where a range starts when that is below the
+floor, federal grade, date posted, closing date when stated, the employer's own link first
+and where else it was seen. With no match, the closest titles read. Then what was left out
+and why, the source lines with what was not read, the reads for pay, the one line for an
+employer on no board system, sources that gave nothing and why, failures and refusals of
+sources that gave no rows. `--json` gives every matching posting
 compactly, each page read named once with postings pointing at it by index. A recruiter's or
 hiring manager's name, e-mail or phone is never kept: descriptions are read only for words,
 cut to 1,500 characters, with e-mail addresses and phone numbers removed, and never shown.
@@ -5508,8 +5718,10 @@ rank once it is the page's only reading (its plain request was refused, or none 
 A key can change while a request waits, and the queues look again when it does. At the
 turn, a better-ranked page of the call sets up beside a lower-ranked one that holds it; the
 gate then admits it first. Chrome's request events run in the context of the read that
-launched Chrome, so the browser path carries the page's place to them as it carries the job
-(`egress/browser.py`). Between calls, and for requests outside an evidence call, the order is
+launched Chrome, so the browser path carries the page's place and its stand-in slot to them
+as it carries the job (`egress/browser.py`); with the launching read's slot, a render's
+admission measured a host pause against that read's call, long over, and refused any
+pause at once. Between calls, and for requests outside an evidence call, the order is
 unchanged: an urgent plain request first, then first come, first served. A request defers
 only to a request of its own call that is free to start, so two calls never wait for each
 other. A page begun before the order is known has no rank and is admitted as it comes.
@@ -5521,8 +5733,16 @@ result, which halves the host's concurrency to one and doubles its interval, up 
 ten quiet minutes. On a fresh daemon, two car questions in a row: in the second, a 403 to
 result 1's plain request took www.edmunds.com from 2 to 4 s between starts (the first
 question had already slowed it), and result 1's render waited 3.7 s of that and timed out.
-Whether a refused plain request of an evidence read should
-count toward that backoff is a question for the scheduler and is left open here.
+By maintainer decision a refused plain request no longer counts (Crawl scheduling, section
+4), and the host's next pages skip the plain attempt (HTTP first, section 5).
+
+*Measured* (2026-11-26, the 13 questions below and the two car questions, the `evidence`
+call alone, one cold daemon per arm, two seconds apart, live searches): before, 34 of the 45
+first-three results and 12 of 15 first results read in 101.0 s, 33 of 133 host admissions on
+a slowed host, and two renders refused (www.edmunds.com HTTP 403, a Cloudflare challenge on
+www.cars.com); after, 40 and 15 of 15 in 76.7 s, 7 of 127 admissions on a host with a
+slower spacing, all on www.bls.gov, where the BLS adapter keeps one second between starts,
+and no refused render. No search engine or page answered 429 in either arm.
 
 **Waiting for the first results** (`[evidence_extend] extra_s`, `read_window.py`;
 2026-11-26). At the deadline, a call holding fewer readings than `pages` asks for, with one
@@ -5552,9 +5772,18 @@ Thirteen of the questions whose first results shared a host, asked again after t
 place was fixed: 33 of their 39 first-three results and 13 of 13 first results read in
 79.4 s, against 22 and 5 in 86.9 s on main and 27 and 9 in 120.8 s in the branch's first
 run. In one call a first-three result on www.bls.gov was never admitted while two
-lower-ranked pages of its host were; the log does not show whether its request was waiting
-at the gate. Keying a page's non-render requests by rank (above) came after this run and
-was not measured live.
+lower-ranked pages of its host were. It was a BLS release page, read by the official
+adapter, whose request was then keyed like a render that a plain reading may replace, so
+results 3 and 4's plain requests took the host's starts, one second apart under the
+adapter's floor; 2.5 s into its read the call held three readings and gave it up
+(`later_kept_s`). Keying a page's non-render requests by rank (above) came after this run;
+in an instrumented run afterwards the adapter's pages of that question were admitted
+first, in rank order.
+
+One call of the 90 returned 1.2 s after its extended deadline. In instrumented runs the
+read set ended within 1 ms of its deadline whenever the daemon's event loop was free, and
+the loop stalled for 0.23 to 0.46 s at times, beside PDF downloads and renders; the late
+reply waited out such a stall. The blocking code was not identified.
 
 **Pages the caller names** (`read_window.named_until`, `EvidenceReadRequest.named`;
 2026-11-26). The caller of `evidence(urls=…)` asks for every page it names, and hearth's
@@ -5570,6 +5799,43 @@ interval left by earlier work, then one behind each page before it. The client w
 long too. A page that the site itself fails, refuses or keeps busy past its window is
 reported as before. Only an unset `wait_s` gets this. The same call afterwards: `3 results
 · 3 pages read` in 8.1 s.
+
+**Named pages that fit are shown whole** (`evidence._whole`; 2026-11-26). When the readings
+of the pages the caller names, in full and in rank order, fit the reply together (one
+named page, or a few short ones), the reply shows them whole, with no skipped-words gaps;
+otherwise passages are selected as before. On the hard panel, `evidence` with the USCIS
+G-1055 page at `max_chars=8000` returned 962 characters with 600 words skipped and 911
+page words omitted, while `scrape` with a similar question showed 977 of 985 words, and
+the answerer needed two more calls. Asked again before the change: 1,021 characters, one
+skipped-words gap, 911 words omitted; after it: 6,451 characters, the whole page, 0 words
+omitted, in 3.5 s. A search reply keeps its selection even when its pages would fit: it
+also weighs listings against each other (lookalike packages, competing values with their
+disagreement line, snippets the page lacks, linked files and units), and 36 tests that pin
+those rules showed a whole reading would drop them.
+
+**A reply never leaves out every page it read for want of an amount** (`evidence.py`,
+`_amount_left_nothing`; `evidence_values.amount_request`; 2026-11-26). "latest PCE price
+index year over year" read five pages and showed none: 766 characters, one listing quoting
+"$20" and `9 sources omitted`. The word price made it a money question; a money question
+keeps only blocks that state a sum, the five pages give percentages, and offers without a
+sum were refused, so every page was dropped. A price index, its level or its inflation is no
+longer a money question. And when the requested amount leaves no page read with a passage
+to offer, the reply is chosen by relevance alone, so the pages read come before listings
+shown only by their snippet. A page that states the amount still wins as before, and a read
+page with no matching passage still gives way to its listing (both pinned by tests).
+Rendered offline over the 158 stored answer captures at 2,000 and 4,000 characters, no reply
+showed none of its pages read before or after, and the classification change touches none
+of their questions; of the 90 real-task questions it touches only the PCE one. Asked again:
+3,998 characters, BEA's own row (October 2026, +3.8% from a year ago) first, then two more
+pages read and one snippet.
+
+*Starting every host's first read before any host's second, measured and not adopted*
+(2026-11-26, another builder's candidate). On the 13 same-host questions and the two car
+questions, one cold daemon per arm, live searches: without it 41 of 45 first-three results
+and 15 of 15 first results read in 86.8 s; with it 40 and 15 in 79.2 s. It lost a
+first-three result in four calls, three of them never started because a host's second
+result now waited behind every other host's first (www.bls.gov's second result for the
+unemployment question), and gained one in two. Reads start in rank order, as before.
 
 ### Installation
 

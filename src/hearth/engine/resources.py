@@ -3,6 +3,7 @@
 import re
 
 from hearth.data_tree import compact, parse
+from hearth.engine.content import content_units
 from hearth.engine.detect import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
@@ -146,7 +147,20 @@ def from_raw(
                 ),
             }
         )
-    return base.model_copy(update={"markdown": text, "content_type": kind, "stats": stats(text)})
+    counted = stats(text)
+    if kind == "json":
+        counted = counted.model_copy(update={"words": json_words(text)})
+    return base.model_copy(update={"markdown": text, "content_type": kind, "stats": counted})
+
+
+# Minified JSON has spaces only inside its strings: Crossref's two-record answer of 1,075
+# characters counted 20 words (2026-11-26 brief, case 3).
+_JSON_SYNTAX = re.compile(r'"\s*:|[{}\[\],"]')
+
+
+def json_words(text: str) -> int:
+    """Words of a JSON body's keys and values, its punctuation read as spaces."""
+    return content_units(_JSON_SYNTAX.sub(" ", text))
 
 
 def _office_document(raw: RawResource, office: OfficeKind, base: Document) -> Document:

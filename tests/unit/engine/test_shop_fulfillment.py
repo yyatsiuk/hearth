@@ -96,6 +96,9 @@ def test_visible_facts_belong_to_this_item(
             snapshot={"documents": [{"nodes": {}}]},
         )
         doc = document_from_capture(cap, ScrapeOptions(), product_page=True)
+        # The owner's browser shows the account's saved location; that read withholds it.
+        expected = tuple(line for line in expected if "00000" not in line)
+        assert " 00000" not in doc.model_dump_json()
     facts = doc.markdown.partition("*Product facts")[0]
     assert all(line in facts for line in expected), facts
     assert "OTHER OFFER" not in facts

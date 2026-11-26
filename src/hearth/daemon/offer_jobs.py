@@ -12,6 +12,7 @@ from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.engine.snapshot import PageSnapshot
+from hearth.jobs import posting_pay
 from hearth.jobs.contracts import DEFAULT_LIMIT, JobQuery
 from hearth.jobs.places import destination
 from hearth.jobs.reader import read_page
@@ -123,9 +124,11 @@ async def job_offers(body: ReplyCall) -> Reply:
     # The installed reply service always has one; a test's fixture service may not.
     engine = cast(ScrapeEngine, getattr(current.get().reads.service, "engine", None))
     pool = PublicReads()
+    # A shown posting's own record or page, read for its pay: up to 8 on one host.
+    postings = PublicReads(max_per_host=posting_pay.READS)
 
     async def read(target: ReadTarget) -> tuple[Document, PageSnapshot | None]:
-        return await read_page(engine, pool, target)
+        return await read_page(engine, postings if target.role == "detail" else pool, target)
 
     report = await research(q, read)
     if body.json_output:

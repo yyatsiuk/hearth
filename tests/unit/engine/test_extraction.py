@@ -297,3 +297,18 @@ def test_a_break_that_ends_a_code_line_adds_no_line() -> None:
     )
     code = n("pre", "", line(n("span", "a = 1"), n("br")), line(placeholder), line(n("span", "b")))
     assert md(code) == "```\na = 1\n\nb\n```"
+
+
+def test_unrendered_template_lines_are_dropped_and_code_is_kept() -> None:
+    markdown = md(
+        n("h1", "Lamp"),
+        n("p", "A brass lamp for a small desk, with a cloth cord and a weighted base."),
+        n("p", "${cardName} not available for the seller you chose"),
+        n("ul", "", n("li", "{{ item.price }}"), n("li", "Brass")),
+        n("p", "Set ${HOME} before you start the build."),
+        n("p", "Use ", n("code", "${cardName}"), n("span", " in the template.")),
+        n("pre", "{{ price }}"),
+    )
+    assert "not available" not in markdown and "item.price" not in markdown
+    assert "- Brass" in markdown and "Set ${HOME} before you start the build." in markdown
+    assert "`${cardName}`" in markdown and "```\n{{ price }}\n```" in markdown

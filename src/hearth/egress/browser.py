@@ -14,6 +14,7 @@ from hearth.request_context import (
     current_job,
     host_place,
     request_scope,
+    standing_in,
 )
 
 
@@ -25,17 +26,20 @@ class BrowserRouting:
         # An evidence call's page: its render's main-frame request queues as a render of it
         # (host_order.py).
         self._place = place.rendering() if (place := host_place.get()) is not None else None
+        # Its call's deadline bounds how long the render may wait out a host pause.
+        self._slot = standing_in.get()
 
     @contextmanager
     def request_scope(self) -> Iterator[None]:
         # Playwright callbacks may run outside the caller's task context: they inherit the
         # context of the read that launched Chrome.
-        token = host_place.set(self._place)
+        place, slot = host_place.set(self._place), standing_in.set(self._slot)
         try:
             with request_scope(self.job), copy_host_scope(self._excluded_hosts):
                 yield
         finally:
-            host_place.reset(token)
+            standing_in.reset(slot)
+            host_place.reset(place)
 
     @property
     def route(self) -> str:
