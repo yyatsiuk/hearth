@@ -40,12 +40,15 @@ def year_group(row: Row) -> str | None:
     return str(year) if year is not None else None
 
 
-def _groups(cars: list[tuple[Row, Decimal]], group: Group, label: str) -> list[str]:
+def _groups(
+    cars: list[tuple[Row, Decimal]], group: Group, label: str
+) -> tuple[list[tuple[str, int]], int]:
+    """Each group's part and car count in display order, and the count of cars without one."""
     asks: dict[str, list[Decimal]] = {}
     spelled: dict[str, Counter[str]] = {}
     for row, ask in cars:
         if (name := group(row)) is None:
-            continue  # counted in the total only
+            continue
         key = " ".join(name.casefold().split())
         asks.setdefault(key, []).append(ask)
         spelled.setdefault(key, Counter())[name] += 1
@@ -53,10 +56,25 @@ def _groups(cars: list[tuple[Row, Decimal]], group: Group, label: str) -> list[s
         order = sorted(asks)
     else:
         order = sorted(asks, key=lambda key: (-len(asks[key]), min(asks[key]), key))
-    return [
-        f"{spelled[key].most_common(1)[0][0]} {len(asks[key])} from {_usd(min(asks[key]))}"
-        for key in order[:_GROUPS]
+    parts = [
+        (
+            f"{spelled[key].most_common(1)[0][0]} {len(asks[key])} from {_usd(min(asks[key]))}",
+            len(asks[key]),
+        )
+        for key in order
     ]
+    return parts, len(cars) - sum(len(found) for found in asks.values())
+
+
+def _by(label: str, parts: list[tuple[str, int]], shown: int, unnamed: int) -> str:
+    # The parts add up to the total: an agent read 57 of 75 cars as a discrepancy (2026-11-26).
+    others = sum(count for _, count in parts[shown:])
+    tail = (
+        f"other {label}s {others}" if others else "",
+        f"no {label} {unnamed}" if unnamed else "",
+    )
+    named = (text for text, _ in parts[:shown])
+    return f" · by {label}: " + " · ".join(part for part in (*named, *tail) if part)
 
 
 def ask_summary(
@@ -80,7 +98,8 @@ def ask_summary(
         f" · median {_usd(median(asks))} · middle half {_usd(low)} to {_usd(high)}"
         f" · from {_usd(asks[0])}"
     )
-    parts = _groups(cars, group, label)
-    while parts and len(f"{line} · by {label}: " + " · ".join(parts)) > _MAX_CHARS:
-        parts = parts[:-1]
-    return f"{line} · by {label}: " + " · ".join(parts) if parts else line
+    parts, unnamed = _groups(cars, group, label)
+    shown = min(_GROUPS, len(parts))
+    while shown and len(line + _by(label, parts, shown, unnamed)) > _MAX_CHARS:
+        shown -= 1
+    return line + _by(label, parts, shown, unnamed) if shown else line
