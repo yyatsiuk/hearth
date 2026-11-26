@@ -206,7 +206,9 @@ def _eligible(
     return tuple(sorted(unique, key=lambda item: (item.amount, item.vin))), tuple(conflicts)
 
 
-def _verdict(q: CarQuery, subject: Comparable, group: tuple[Comparable, ...]) -> Row:
+def _verdict(
+    q: CarQuery, subject: Comparable, group: tuple[Comparable, ...], *, tiered: bool = False
+) -> Row:
     row = subject.row
     middle = median(item.amount for item in group)
     delta = subject.amount - middle
@@ -240,7 +242,9 @@ def _verdict(q: CarQuery, subject: Comparable, group: tuple[Comparable, ...]) ->
         sourced("sample_q3_usd", upper, operands, "USD"),
         sourced("comparison_class", class_description(row), evidence),
         sourced(
-            "sample_scope", scope(q, group) + window + " · year ±1, mileage ±15,000 mi", evidence
+            "sample_scope",
+            scope(q, group) + window + ("" if tiered else " · year ±1, mileage ±15,000 mi"),
+            evidence,
         ),
         sourced("unique_vehicles", len(group), operands, "count"),
         sourced("sample_median_usd", middle, operands, "USD"),

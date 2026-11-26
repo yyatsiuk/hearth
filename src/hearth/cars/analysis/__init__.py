@@ -5,7 +5,7 @@ from collections import Counter
 from hearth.cars.contracts import Batch, CarQuery, Report, Row
 
 from .differences import annotate_price, compare_msrp
-from .evidence import refs
+from .evidence import refs, sale_state
 from .fair import fair_price
 from .market import market_sample
 from .records import complaint_groups, record_order
@@ -22,6 +22,7 @@ from .selection import (
     unchecked_auction_origin,
 )
 from .subjects import origin
+from .tiered import tiered_fair
 
 __all__ = ["analyze"]
 
@@ -72,6 +73,8 @@ def _quote(
             "radius_mi": (q.radius_mi or 50) if zip_code else None,
         }
     )
+    if row.kind == "listing" and sale_state(row) == "active":
+        return tiered_fair(fair, row, rows, excluded)
     return fair_price(fair, rows, duplicates, excluded, selected=row)
 
 

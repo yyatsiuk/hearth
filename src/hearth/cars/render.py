@@ -7,8 +7,10 @@ from decimal import Decimal
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
+from hearth.cars.analysis.presentation import render_market
 from hearth.cars.analysis.selection import listing_anchor
 from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row, _public_url
+from hearth.cars.history.display import HistoryReport, render_history
 from hearth.cars.render_offers import offer_lines
 from hearth.cars.render_text import _source, _text, _value
 from hearth.cars.vin import normalize_vin
@@ -430,6 +432,12 @@ def _retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
         c.field == "condition" and c.qualifier == "search scope" for r in rows for c in r.claims
     ):
         legend.append("condition from the search scope")
+    if any(
+        c.field == "ask_usd" and c.qualifier == "USD assumed from the platform"
+        for r in rows
+        for c in r.claims
+    ):
+        legend.append("USD assumed from the platform")
     if note := " · ".join(filter(None, legend)):
         checked.append(note)
     return checked
@@ -518,6 +526,12 @@ def _reply(
 
 def render(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Fit complete rows with their citations and price terms into the text budget."""
+    if isinstance(report, HistoryReport):
+        return render_history(report, q, max_chars=max_chars)
+    if q.kind == "compare" or (
+        q.effective_topic == "fair" and report.rows and report.rows[0].kind == "listing"
+    ):
+        return render_market(report, q, max_chars=max_chars)
     wanted = min(report.shown, q.limit, len(report.rows))
     read_counts = Counter(item.source for item in report.coverage)
     coverage = list(

@@ -95,6 +95,32 @@ def _ref(ref: Ref, label: str) -> tuple[Ref, ...]:
     return (ref.model_copy(update={"locator": f"{ref.locator}; {label}"}),)
 
 
+_BARE_AT_ASK = re.compile(r"[0-9]{1,3}(?:,[0-9]{3}){1,2}")
+_AT_PRICE_TAG = re.compile(
+    r"(?:great|good|fair|high) price|dealer fees(?: and add-ons)? included", re.I
+)
+
+
+def _autotrader_card_ask(text: tuple[str, ...], ref: Ref) -> Claim | None:
+    # On the US listing card a bare price precedes a deal badge or the fee inclusion label.
+    if re.search(r"\b(?:CAD|EUR|GBP|AUD|CNY|MXN)\b", " ".join(text), re.I):
+        return None
+    prices = {
+        _decimal(value)
+        for value, badge in pairwise(text)
+        if _BARE_AT_ASK.fullmatch(value) and _AT_PRICE_TAG.fullmatch(badge)
+    }
+    if len(prices) != 1:
+        return None
+    return Claim(
+        field="ask_usd",
+        value=prices.pop(),
+        unit="USD",
+        refs=_ref(ref, "advertised card price"),
+        qualifier="USD assumed from the platform",
+    )
+
+
 def price_claims(card: Card, ref: Ref) -> tuple[Claim, ...]:
     cash = tuple(p for line in card.details for p in pieces(line))
     if ref.source == "autolist":
@@ -115,6 +141,13 @@ def price_claims(card: Card, ref: Ref) -> tuple[Claim, ...]:
         Claim(field=field, value=value, unit="USD", refs=_ref(ref, field), qualifier=label)
         for field, value, label in _prices((*cash, *history_prices))
     ]
+    if (
+        ref.source == "autotrader"
+        and card.title.links
+        and not any(c.field == "ask_usd" for c in claims)
+        and (assumed := _autotrader_card_ask(cash, ref))
+    ):
+        claims.append(assumed)
     amounts = {claim.field: claim for claim in claims}
     ask, prior = amounts.get("ask_usd"), amounts.get("prior_ask_usd")
     if ask and prior and "drop_usd" not in amounts:

@@ -112,11 +112,17 @@ def _sample(row: Row, sources: _Sources) -> list[str]:
             "Market range · within 5% of "
             + ("mileage-adjusted median" if claims(row, "adjusted_median_usd") else "sample median")
         )
-        if scope := _show(row, "sample_scope"):
+        if tier := _show(row, "market_tier"):
+            result.append(f"{tier} · {_show(row, 'market_notes')}")
+        elif scope := _show(row, "sample_scope"):
             result.append(scope)
         return result
     reason = _show(row, "verdict_reason")
-    return [f"Missing evidence · {reason}", "Mileage adjustment unavailable"] if reason else []
+    tiers = _show(row, "tier_counts")
+    return [
+        *((f"Missing evidence · {reason}", "Mileage adjustment unavailable") if reason else ()),
+        *((f"Comparable counts · {tiers}",) if tiers else ()),
+    ]
 
 
 def _coverage(coverage: tuple[Coverage, ...], *, with_links: bool) -> list[str]:
@@ -178,6 +184,7 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
     if not rows:
         return ["No verified comparison vehicles"]
     labels = (
+        "VIN",
         "Price",
         "Mileage",
         "Year",
@@ -188,6 +195,8 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
         "Market position",
         "Sources",
     )
+    for row in rows:
+        sources.cite(row.refs)
     columns = []
     for row in rows:
         title = _show(
@@ -199,25 +208,39 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
             "red_flag",
             sources=sources,
         )
+        terms = _show(row, "fee_basis", "tax_basis", sources=sources)
+        if selling := _show(row, "selling_usd", sources=sources):
+            terms = " · ".join(filter(None, (terms, f"{selling} published selling price")))
         columns.append(
             (
-                " · ".join(
-                    filter(None, (_price(row, sources), _show(row, "fee_basis", "tax_basis")))
-                ),
+                _show(row, "vin"),
+                " · ".join(filter(None, (_price(row, sources), terms))),
                 _show(row, "miles"),
                 _show(row, "year"),
                 _show(row, "trim"),
                 title,
                 _show(row, "days_listed"),
                 _show(row, "deal_label", sources=sources),
-                _show(row, "market_position", sources=sources),
+                " · ".join(
+                    filter(
+                        None,
+                        (
+                            _show(row, "market_position", sources=sources),
+                            _show(row, "market_tier", "unique_vehicles")
+                            if claims(row, "sample_median_usd")
+                            else _show(row, "tier_counts"),
+                        ),
+                    )
+                ),
                 sources.cite(row.refs).strip(),
             )
         )
     headings = (
         "| Vehicle | "
         + " | ".join(
-            _source(row.refs[0].source) if row.refs else _name(row) or "Vehicle" for row in rows
+            " · ".join(filter(None, (_name(row), _source(row.refs[0].source) if row.refs else "")))
+            or "Vehicle"
+            for row in rows
         )
         + " |"
     )
@@ -232,22 +255,21 @@ def _compare(report: Report, q: CarQuery, sources: _Sources) -> list[str]:
     ]
 
 
-def render_market(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
-    """Format market reports while preserving the reader's untrusted-text boundary."""
+def _bounded_market(report: Report, q: CarQuery, shown: int, budget: int) -> str | None:
     sources = _Sources()
     compare = q.kind == "compare"
-    budget = max_chars if compare else min(max_chars, 1500)
-    header = (
-        f"Showing {report.shown} of {report.eligible} verified vehicles"
-        if compare
-        else "Fair price"
-    )
-    lines = _compare(report, q, sources) if compare else _fair(report, sources)
+    header = f"Showing {shown} of {report.eligible} verified vehicles" if compare else "Fair price"
+    visible = report.model_copy(update={"rows": report.rows[:shown]}) if compare else report
+    lines = _compare(visible, q, sources) if compare else _fair(visible, sources)
+    if compare and shown < min(report.eligible, q.limit):
+        lines.insert(0, "Reply shortened. Use --json for all vehicles.")
     coverage = _coverage(report.coverage, with_links=compare)
     refused = [line for line in coverage if " · refused" in line or " · paywall" in line]
     optional = [line for line in coverage if line not in refused]
-    ordered = (*refused, *sources.links(), *optional)
-    for end in range(len(ordered), -1, -1):
+    citations = sources.links()
+    ordered = (*citations, *refused, *optional)
+    minimum = len(citations) if compare else min(1, len(citations))
+    for end in range(len(ordered), minimum - 1, -1):
         omitted = len(ordered) - end
         suffix = (f"{omitted} source lines omitted",) if omitted else ()
         body = "\n".join((*lines, *ordered[:end], *suffix))
@@ -256,4 +278,15 @@ def render_market(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
         reply = "\n".join((header, opening, body, closing))
         if len(reply) <= budget:
             return reply
-    return header + "\n" + "Reply exceeds the text budget."
+    return None
+
+
+def render_market(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
+    """Format market reports while preserving the reader's untrusted-text boundary."""
+    count = min(report.shown, q.limit) if q.kind == "compare" else 0
+    budget = max_chars if q.kind == "compare" else min(max_chars, 1500)
+    for shown in range(count, -1, -1):
+        if reply := _bounded_market(report, q, shown, budget):
+            return reply
+    text = "Reply exceeds the text budget."
+    return text if len(text) <= budget else ""

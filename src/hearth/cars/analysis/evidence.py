@@ -69,6 +69,21 @@ def identity(row: Row, *, checksum: bool = True) -> str | None:
     return None
 
 
+def compatible_identity(rows: Iterable[Row]) -> bool:
+    group = tuple(rows)
+    return all(
+        len(
+            {
+                claim.value if name == "year" else norm(str(claim.value))
+                for row in group
+                for claim in claims(row, name)
+            }
+        )
+        <= 1
+        for name in ("year", "make", "model")
+    )
+
+
 def combine(rows: tuple[Row, ...], *, key: str | None = None) -> Row:
     return Row(
         key=key or rows[0].key,
@@ -162,7 +177,17 @@ def mileage_interval(claim: Claim) -> tuple[Decimal, Decimal] | None:
     if value is None or value < 0:
         return None
     qualifier = norm(claim.qualifier or "")
-    if any(token in qualifier for token in ("not actual", "exempt", "unknown", "tmu")):
+    if any(
+        token in qualifier
+        for token in (
+            "not actual",
+            "exempt",
+            "unknown",
+            "tmu",
+            "exceeds mechanical limits",
+            "rollover",
+        )
+    ):
         return None
     if rounded := _ROUNDED.search(qualifier):
         # A K token could be rounded or truncated by a publisher. Bound both displays.
@@ -180,7 +205,15 @@ def uncertain_odometer(row: Row) -> bool:
     return any(
         token in item
         for item in labels(row, "odometer_qualifier")
-        for token in ("not actual", "exempt", "unknown", "tmu", "inoperable")
+        for token in (
+            "not actual",
+            "exempt",
+            "unknown",
+            "tmu",
+            "inoperable",
+            "exceeds mechanical limits",
+            "rollover",
+        )
     )
 
 

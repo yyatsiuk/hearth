@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from hearth.cars.contracts import CarQuery
-from hearth.cars.dealers.addresses import MAKES, Address, slug
+from hearth.cars.dealers.addresses import MAKES, Address, model_slug, slug
 from hearth.models import Document
 
 LINK = re.compile(r"(?<!!)\[([^\]\n]*)\]\(([^\s()]+)\)")
@@ -85,7 +85,11 @@ def _identity(line: str, route: Address, q: CarQuery) -> Identity | None:
     if (route.make and slug(make) != slug(route.make)) or (q.make and slug(make) != slug(q.make)):
         return None
     tail = _SUFFIX.sub("", tail).strip()
+    if make.casefold() == "ford":
+        tail = re.sub(r"^F([1-9][0-9]{2})(?= |$)", r"F-\1", tail, flags=re.I)
     hints = [text for text in (q.model, route.model) if text]
+    if make.casefold() == "ford":
+        hints = [model_slug(text) for text in hints]
     model_match: re.Match[str] | None
     if compound := _MULTI_MODEL.match(tail):
         model_match = compound
@@ -98,7 +102,7 @@ def _identity(line: str, route: Address, q: CarQuery) -> Identity | None:
     if not model_match:
         return None
     model, trim = model_match[0], tail[model_match.end() :].strip()
-    if any(slug(model) != slug(hint) for hint in hints):
+    if any(model_slug(model) != model_slug(hint) for hint in hints):
         return None
     if trim and not _trim(trim):
         return None
@@ -167,7 +171,7 @@ def _same_vehicle(a: Identity, b: Identity) -> bool:
     return (
         a.year == b.year
         and slug(a.make) == slug(b.make)
-        and slug(a.model) == slug(b.model)
+        and model_slug(a.model) == model_slug(b.model)
         and (not a.trim or not b.trim or slug(a.trim) == slug(b.trim))
     )
 

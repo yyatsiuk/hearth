@@ -45,6 +45,8 @@ def merge_inventory(batch: Batch, doc: InventoryDocument) -> Batch:
     scope = _structured_search_scope(doc)
     structured: list[Row] = []
     for original in doc.inventory:
+        if original.key in batch.unavailable_keys:
+            continue
         row = original
         previous = visible.pop(_offer_id(row) or "", None)
         if previous and _identity(previous) == _identity(row) and _same_vin(previous, row):
@@ -151,6 +153,8 @@ def _scoped_row(row: Row, condition: _Condition | None) -> Row:
 def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
     excluded: Counter[str] = Counter()
     found: dict[tuple[str, str], Row] = {}
+    seen: Counter[str] = Counter()
+    rejected: dict[str, Counter[str]] = {}
     coverage = tuple(dict.fromkeys(c for batch in batches for c in batch.coverage))
     scopes: dict[_Read, _Condition] = {
         (c.source, c.url, c.read_at): condition
@@ -159,8 +163,14 @@ def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
     }
     for batch in batches:
         for row in batch.rows:
+            if not row.refs:
+                excluded["missing vehicle identity"] += 1
+                continue
+            source = row.refs[0].source
+            seen[source] += 1
             if reason := _candidate(q, row):
                 excluded[reason] += 1
+                rejected.setdefault(source, Counter())[reason] += 1
                 continue
             link = _offer_id(row)
             assert link is not None
@@ -171,7 +181,7 @@ def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
             ref = row.refs[0]
             found[key] = _scoped_row(row, scopes.get((ref.source, ref.url, ref.read_at)))
     rows = tuple(found.values())
-    return retail_listing_view(
+    report = retail_listing_view(
         q,
         Report(
             rows=rows,
@@ -182,3 +192,35 @@ def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
             sources=refs(rows),
         ),
     )
+    scoped = Counter(
+        source
+        for row in report.rows
+        if not claims(row, "unchecked_bound")
+        for source in {ref.source for ref in row.refs}
+    )
+    unchecked = Counter(
+        source
+        for row in report.rows
+        if claims(row, "unchecked_bound")
+        for source in {ref.source for ref in row.refs}
+    )
+    coverage = tuple(_retail_receipt(c, seen, rejected, scoped, unchecked) for c in coverage)
+    return report.model_copy(update={"coverage": coverage})
+
+
+def _retail_receipt(
+    read: Coverage,
+    seen: Counter[str],
+    rejected: dict[str, Counter[str]],
+    scoped: Counter[str],
+    unchecked: Counter[str],
+) -> Coverage:
+    if read.status not in {"ok", "partial", "empty"}:
+        return read
+    source = read.source
+    notes = f"{scoped[source]} in bounds, {unchecked[source]} unchecked"
+    if skips := rejected.get(source):
+        notes += " · " + ", ".join(f"{count} {why}" for why, count in skips.most_common(2))
+    if not seen[source]:
+        notes += " · no usable rows for this model"
+    return read.model_copy(update={"reason": f"{read.reason} {notes}".strip()})

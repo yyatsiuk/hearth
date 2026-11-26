@@ -28,6 +28,10 @@ def slug(text: str) -> str:
     return text.lower().replace(" ", "-")
 
 
+def model_slug(text: str) -> str:
+    return re.sub(r"^f-?([1-9][0-9]{2})(?=-|$)", r"f-\1", slug(text))
+
+
 @dataclass(frozen=True)
 class Address:
     role: Role

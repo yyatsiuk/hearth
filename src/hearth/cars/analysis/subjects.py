@@ -10,7 +10,17 @@ from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.marketplaces.addresses import address as marketplace_address
 from hearth.cars.vin import join_vin
 
-from .evidence import claims, combine, identity, label, labels, mileage_interval, norm, numeric
+from .evidence import (
+    claims,
+    combine,
+    compatible_identity,
+    identity,
+    label,
+    labels,
+    mileage_interval,
+    norm,
+    numeric,
+)
 from .selection import price
 
 _MARKETPLACES = frozenset({"autotrader", "truecar", "autolist", "cargurus", "autotempest"})
@@ -141,9 +151,13 @@ def resolve(selector: Selector, batches: tuple[Batch, ...]) -> Row | None:
             )
         )
         return _complete(row, compatible)
-    if cards and (
-        len(cards) == 1
-        or (identity(cards[0]) is not None and len({identity(r) for r in cards}) == 1)
+    if (
+        cards
+        and compatible_identity(cards)
+        and (
+            len(cards) == 1
+            or (identity(cards[0]) is not None and len({identity(r) for r in cards}) == 1)
+        )
     ):
         return combine(cards)
     return None
@@ -187,7 +201,9 @@ def _url_identity(selector: Selector) -> tuple[str | None, str | None, int | Non
     return None, None, None
 
 
-def search(q: CarQuery, selector: Selector, row: Row | None) -> CarQuery | None:
+def search(
+    q: CarQuery, selector: Selector, row: Row | None, *, wide: bool = False
+) -> CarQuery | None:
     url_make, url_model, url_year = _url_identity(selector)
     make = _as_seen(row, "make") or q.make or url_make
     model = _as_seen(row, "model") or q.model or url_model
@@ -195,7 +211,9 @@ def search(q: CarQuery, selector: Selector, row: Row | None) -> CarQuery | None:
         return None
     year = numeric(row, "year") if row is not None else None
     center = int(year) if year is not None and year == int(year) else url_year
-    years = (max(1886, center - 1), center + 1) if center is not None else q.years
+    offset = 2 if wide else 1
+    years = (max(1886, center - offset), center + offset) if center is not None else q.years
+    radius = min(3000, (q.radius_mi or 50) * (4 if wide else 1))
     zip_code = origin(q, row)
     return CarQuery(
         kind="listings",
@@ -203,7 +221,7 @@ def search(q: CarQuery, selector: Selector, row: Row | None) -> CarQuery | None:
         model=model,
         years=years,
         zip=zip_code,
-        radius_mi=(q.radius_mi or 50) if zip_code else None,
+        radius_mi=radius if zip_code else None,
         market=q.market or "used",
     )
 

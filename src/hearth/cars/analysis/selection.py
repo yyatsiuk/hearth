@@ -11,6 +11,7 @@ from .evidence import (
     amount_field,
     claims,
     combine,
+    compatible_identity,
     event_date,
     identity,
     in_origin,
@@ -261,14 +262,21 @@ def choose(
 
 
 def by_vin(rows: tuple[Row, ...]) -> tuple[Row, ...]:
-    groups: dict[str | tuple[int, str], list[Row]] = {}
-    for index, row in enumerate(rows):
-        vin = identity(row) if row.kind == "listing" and sale_state(row) == "active" else None
-        groups.setdefault(vin or (index, row.key), []).append(row)
-    return tuple(
-        combine(tuple(group), key=f"vin/{key}" if isinstance(key, str) else None)
-        for key, group in groups.items()
-    )
+    groups: dict[str, list[Row]] = {}
+    for row in rows:
+        if row.kind == "listing" and sale_state(row) == "active" and (vin := identity(row)):
+            groups.setdefault(vin, []).append(row)
+    joined: set[str] = set()
+    result: list[Row] = []
+    for row in rows:
+        vin = identity(row)
+        group = groups.get(vin or "", [])
+        if row not in group or not compatible_identity(group):
+            result.append(row)
+        elif vin and vin not in joined:
+            result.append(combine(tuple(group), key=f"vin/{vin}"))
+            joined.add(vin)
+    return tuple(result)
 
 
 def requested_order(q: CarQuery, row: Row) -> int:
@@ -328,7 +336,7 @@ def _displayed_distances(row: Row, zip_code: str) -> tuple[Claim, ...]:
     return tuple(verified)
 
 
-def _distances(q: CarQuery, row: Row) -> tuple[Claim, ...]:
+def listing_distances(q: CarQuery, row: Row) -> tuple[Claim, ...]:
     if q.zip is None:
         return ()
     displayed = _displayed_distances(row, q.zip)
@@ -428,7 +436,7 @@ def _listing_checks(
 
 
 def _check_listing(q: CarQuery, row: Row, excluded: Counter[str]) -> Row | None:
-    distances = _distances(q, row)
+    distances = listing_distances(q, row)
     checks = _listing_checks(q, row, distances)
     wrong = next((name for name, result in checks if result is False), None)
     if wrong is not None:
@@ -508,7 +516,7 @@ def retail_listing_view(q: CarQuery, report: Report) -> Report:
 
 def history_subject(q: CarQuery, rows: tuple[Row, ...], excluded: Counter[str]) -> tuple[Row, ...]:
     """Keep a description-level index only when it can be bound to the supplied subject."""
-    if q.vin or (q.make and q.model) or not q.urls or len(rows) <= 1:
+    if q.vin or (q.make and q.model) or not q.urls:
         return rows
     subject_url = q.urls[0]
     anchors = tuple(row for row in rows if any(ref.url == subject_url for ref in row.refs))

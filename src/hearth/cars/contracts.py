@@ -366,6 +366,7 @@ class Batch(Frozen):
     rows: tuple[Row, ...]
     coverage: tuple[Coverage, ...]
     followups: tuple[ReadTarget, ...] = ()
+    unavailable_keys: tuple[str, ...] = ()
 
 
 class Report(Frozen):

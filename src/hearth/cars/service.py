@@ -334,6 +334,10 @@ async def research(
     vin_selectors: tuple[str, ...] = (),
 ) -> Report:
     """Read only the selected public forms, then analyze the complete bounded sample."""
+    if q.kind == "history" and q.topic is None:
+        from hearth.cars.history_report import history_report  # noqa: PLC0415
+
+        return await history_report(q, read, families=families)
     vins = tuple(normalize_vin(vin) for vin in vin_selectors)
     if vins and (
         q.kind != "compare"
@@ -455,6 +459,32 @@ async def _vin_market(q: CarQuery, reads: _MarketReads) -> None:
         await reads.extend(hint, subjects.sources(hint, selector, reads.providers, finding=True))
 
 
+async def _market_searches(
+    q: CarQuery, reads: _MarketReads, selectors: tuple[subjects.Selector, ...]
+) -> None:
+    resolved = tuple(
+        (selector, row)
+        for selector in selectors
+        if (row := subjects.resolve(selector, reads.batches))
+    )
+    for wide in (False, True):
+        proposed = tuple(
+            (
+                hint,
+                subjects.sources(hint, selector, reads.providers, finding=not subjects.usable(row)),
+            )
+            for selector, row in resolved
+            if (hint := subjects.search(q, selector, row, wide=wide)) and hint.zip
+        )
+        for index in range(max((len(items) for _, items in proposed), default=0)):
+            wave: dict[CarQuery, list[ReadTarget]] = {}
+            for hint, items in proposed:
+                if index < len(items):
+                    wave.setdefault(hint, []).append(items[index])
+            for hint, items_at_scope in wave.items():
+                await reads.extend(hint, tuple(items_at_scope))
+
+
 async def _research_market(
     q: CarQuery,
     read: Read,
@@ -473,22 +503,9 @@ async def _research_market(
         for selector in selectors:
             if not subjects.resolve(selector, reads.batches):
                 await _vin_market(q.model_copy(update={"vin": selector.vin}), reads)
-    # Explicit inventory is already a selected comparable search. Otherwise obtain one
-    # local page per cohort before using spare budget on additional sources.
-    if not q.urls or not any(subjects.inventory(t) for t in targets if t not in targets[:1]):
-        proposed = tuple(
-            (hint, subjects.sources(hint, selector, providers, finding=not subjects.usable(row)))
-            for selector in selectors
-            if (row := subjects.resolve(selector, reads.batches))
-            if (hint := subjects.search(q, selector, row)) and hint.zip
-        )
-        for index in range(max((len(items) for _, items in proposed), default=0)):
-            wave: dict[CarQuery, list[ReadTarget]] = {}
-            for hint, items in proposed:
-                if index < len(items):
-                    wave.setdefault(hint, []).append(items[index])
-            for hint, items_at_scope in wave.items():
-                await reads.extend(hint, tuple(items_at_scope))
+    explicit_inventory = any(subjects.inventory(t) for t in targets[1:])
+    if not explicit_inventory:
+        await _market_searches(q, reads, selectors)
     selected = tuple(subjects.resolve(selector, reads.batches) for selector in selectors)
     return analyze(q, reads.batches, selected=selected)
 

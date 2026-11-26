@@ -17,7 +17,7 @@ from hearth.availability_types import KIND_HELP, CarClass, Kind, Order
 from hearth.browser_cli import app as browser_app
 from hearth.cache import SQLiteCache
 from hearth.cars.contracts import Kind as CarKind
-from hearth.cars.contracts import Market, SaleState, Topic
+from hearth.cars.contracts import ListingSort, Market, SaleState, Topic
 from hearth.changes.target import (
     DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS,
 )
@@ -308,11 +308,12 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     radius_mi: int | None = None,
     market: Market | None = None,
     state: SaleState | None = None,
-    vin: str | None = None,
+    vin: Annotated[list[str] | None, typer.Option("--vin", help="Repeat for compare.")] = None,
     urls: Annotated[
         list[str] | None, typer.Option("--url", help="Repeat for multiple sources.")
     ] = None,
     topic: Topic | None = None,
+    sort: ListingSort | None = None,
     limit: Annotated[
         int | None, typer.Option(help="Defaults to 10 for listings and 5 otherwise.")
     ] = None,
@@ -321,6 +322,9 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     """Research US cars for sale, prices, history and model facts."""
     arguments = locals().copy()
     arguments.pop("json_output")
+    arguments["vin"] = vin[0] if vin and len(vin) == 1 else None
+    if vin and len(vin) > 1:
+        arguments["vins"] = vin
     for name, value in (("years", years), ("price_usd", price_usd), ("miles", miles)):
         arguments[name] = _car_range(value, "--" + name.replace("_", "-"))
     _reply("cars", arguments, json_output=json_output)
