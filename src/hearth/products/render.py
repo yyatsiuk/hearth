@@ -19,6 +19,13 @@ def _name(source: str) -> str:
     return shop.name if shop else source
 
 
+_SINGULAR = {"bundles": "bundle", "accessories": "accessory", "other products": "other product"}
+
+
+def _one(name: str, count: int) -> str:
+    return _SINGULAR.get(name, name) if count == 1 else name
+
+
 def _header(r: ProductReport) -> str:
     q = r.query
     asked = " · ".join((q.label, q.market))
@@ -162,7 +169,7 @@ def render(r: ProductReport) -> str:
         if r.variants:
             lines.append(_variants(r.variants))
     if r.left_out:
-        lines.append("Left out · " + ", ".join(f"{n} {name}" for name, n in r.left_out))
+        lines.append("Left out · " + ", ".join(f"{n} {_one(name, n)}" for name, n in r.left_out))
     lines.extend(_sources(r))
     lines.extend(f"Note · {note}" for note in r.notes)
     return "\n".join(lines)
