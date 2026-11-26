@@ -102,16 +102,28 @@ _NOT_NAMES = frozenset(
         "latest",
     ]
 )
+# Two titles in one citation question: "X versus Y", "X or Y", "X compared with Y".
+_JOINS = r"\s+(?:versus|vs\.?|or|and|compared (?:with|to))\s+"
+# Words of paper titles that are nobody's name ("Deep Residual Learning").
+_TITLE_WORDS = frozenset(
+    """
+    learning deep neural network networks model models attention recognition language image
+    images transformer transformers generation retrieval reasoning residual vision large
+    survey analysis data training system systems approach method methods towards toward
+    using via graph diffusion representation representations convolutional generative
+    """.split()  # noqa: SIM905 - a word list reads best as words
+)
 _PAPERISH = re.compile(r"\b(?:paper|article|study|titled|preprint)\b|[\"\u201c]", re.I)
 
 
 def papers(question: str, today: date) -> tuple[Record, ...]:
-    """OpenAlex's own record for an author's metrics, a paper's citations, the works that cite
-    it, the most cited works on a topic, or a DOI; nothing for any other question."""
+    """OpenAlex's own records for authors' metrics, papers' citations, the works citing a
+    paper, the most cited works on a topic, or a DOI; nothing for any other question."""
     if _OTHER_INDEX.search(question):
         return ()
-    record = _identified(question) or _listed(question, today) or _counted_record(question)
-    return (record,) if record else ()
+    if record := _identified(question) or _listed(question, today):
+        return (record,)
+    return _counted_records(question)
 
 
 def _identified(question: str) -> Record | None:
@@ -128,15 +140,21 @@ def _listed(question: str, today: date) -> Record | None:
     return None
 
 
-def _counted_record(question: str) -> Record | None:
-    metric = _H_INDEX.search(question) or (
-        _CITATIONS.search(question) and not _PAPERISH.search(question)
-    )
-    if metric and (name := _person(question)):
-        return _author(name)
-    if _CITATIONS.search(question) and (title := _counted(question)):
-        return _paper(title)
-    return None
+def _counted_records(question: str) -> tuple[Record, ...]:
+    """Authors for an h-index; otherwise the titles a citation question names, then authors.
+
+    "citation count of Attention Is All You Need versus Deep Residual Learning for Image
+    Recognition" named an author record for "Deep Residual Learning" (research run,
+    2026-11-26): titles joined by versus, or or and are papers, never people.
+    """
+    authors = tuple(_author(name) for name in _people(question))
+    if _H_INDEX.search(question):
+        return authors
+    if not _CITATIONS.search(question):
+        return ()
+    if titles := _counted(question):
+        return tuple(_paper(title) for title in titles)
+    return authors if not _PAPERISH.search(question) else ()
 
 
 def _clean(text: str) -> str:
@@ -177,13 +195,16 @@ def _title(text: str, question: str) -> str | None:
     return title if len(title.split()) >= 3 and _person(title) != title else None
 
 
-def _counted(question: str) -> str | None:
-    if quoted := _QUOTED.search(question):
-        return _clean(quoted[1])
+def _counted(question: str) -> tuple[str, ...]:
+    quoted = [_clean(q) for q in _QUOTED.findall(question)]
+    if quoted:
+        return tuple(dict.fromkeys(quoted))[:3]
     for pattern in _COUNT:
         if match := pattern.search(question):
-            return _title(match["t"], "")
-    return None
+            parts = re.split(_JOINS, match["t"], flags=re.I)
+            titles = [t for part in parts if (t := _title(part, ""))]
+            return tuple(dict.fromkeys(titles))[:3]
+    return ()
 
 
 def _paper(title: str, follow: Callable[[str], Record | None] | None = None) -> Record:
@@ -234,13 +255,24 @@ def _citing(title: str) -> Callable[[str], Record | None]:
 
 
 def _person(text: str) -> str | None:
+    found = _people(text)
+    return found[0] if found else None
+
+
+def _people(text: str) -> tuple[str, ...]:
+    """Every run of capitalised words shaped like a person's name, at most three."""
+    names: list[str] = []
     for match in _NAME.finditer(text):
         words = match[1].split()
         while words and words[0].casefold() in _NOT_NAMES:
             words = words[1:]
-        if 2 <= len(words) <= 4 and not any(w.casefold() in _NOT_NAMES for w in words):
-            return " ".join(words)
-    return None
+        if (
+            2 <= len(words) <= 4
+            and not any(w.casefold() in _NOT_NAMES for w in words)
+            and not any(w.casefold() in _TITLE_WORDS for w in words)
+        ):
+            names.append(" ".join(words))
+    return tuple(dict.fromkeys(names))[:3]
 
 
 def _author(name: str) -> Record:

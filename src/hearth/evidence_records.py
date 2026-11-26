@@ -139,6 +139,16 @@ def _terms(text: str) -> frozenset[str]:
     return frozenset(_stem(w) for w in words if w not in _STOP)
 
 
+def _named(paragraph: str, asked: frozenset[str], weight: dict[str, float]) -> float:
+    """A bonus for a paragraph under a section the question names ("boxed warning"): its
+    words also run through every reference to that section, so they weigh little alone, and
+    two labels' dosage paragraphs took the room of their boxed warnings (2026-11-26, H6)."""
+    label = re.match(r"\*\*([^*]+)\*\*", paragraph)
+    named = _terms(label[1]) if label else frozenset()
+    # More than any paragraph can score on the other words: the named section comes first.
+    return sum(weight.values()) + 1.0 if named and named <= asked else 0.0
+
+
 def record_focus(text: str, size: int, question: str, naming: str = "") -> str:
     """The record whole when it fits; otherwise its opening paragraphs (title and date, up to
     the first one in bold or under a heading) and the paragraphs holding the question's
@@ -162,7 +172,10 @@ def record_focus(text: str, size: int, question: str, naming: str = "") -> str:
     seen = {t: sum(t in w for w in words) for t in asked}
     # A word in half the paragraphs or more ("apixaban" in its own label) says nothing.
     weight = {t: math.log(len(body) / n) for t, n in seen.items() if 0 < n * 2 <= len(body)}
-    scores = [sum(weight.get(t, 0.0) for t in w) for w in words]
+    scores = [
+        sum(weight.get(t, 0.0) for t in w) + _named(p, asked, weight)
+        for p, w in zip(body, words, strict=True)
+    ]
     room = size - len(_PARAGRAPHS.format(len(body))) - 2 - sum(len(p) + 2 for p in head)
     chosen: set[int] = set()
     for i in sorted(range(len(body)), key=lambda i: (-scores[i], i)):

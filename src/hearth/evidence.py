@@ -8,6 +8,7 @@ from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
 from hearth.engine.table_excerpt import excerpt as table_excerpt
+from hearth.evidence_checks import drop_unmatched
 from hearth.evidence_query import follow_up
 from hearth.evidence_ranking import (
     FigureConflicts,
@@ -549,6 +550,8 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     `response.results[i]`. A capture may hold readings of all ten results; an evidence
     call's spares can read past the fifth, and the client then raises the limit to them.
     `named`: the caller named the pages; those that fit together are shown whole."""
+    # A record the call named that is not what was asked is never a source (evidence_checks).
+    response, documents = drop_unmatched(response, documents)
     docs = usable(documents[: min(page_limit, len(response.results))])
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))

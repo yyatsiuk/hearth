@@ -2,7 +2,7 @@
 
 from hearth.evidence import render
 from hearth.evidence_official import PRIMARY_MARK
-from hearth.evidence_records import RECORD_CHARS, record_excerpt, record_text
+from hearth.evidence_records import RECORD_CHARS, record_excerpt, record_focus, record_text
 from hearth.finance_records import record_title
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
@@ -143,3 +143,19 @@ def test_a_long_label_keeps_the_paragraphs_on_the_asked_drug_class_not_the_publi
     text = record_text(result, label, 1500, "FDA label for apixaban: does it warn about NSAIDs")
     assert "effective 2026-08-17" in text and "NSAIDs increases" in text and "NSAID use" in text
     assert "1-800-FDA-1088" not in text and "more paragraphs of this record left out" in text
+
+
+def test_a_section_the_question_names_keeps_its_paragraph_beside_the_dosage() -> None:
+    paragraphs = [
+        "# Sertraline Hydrochloride · Example Labeler",
+        "openFDA drug label · Generic name: SERTRALINE HYDROCHLORIDE · effective 2026-11-05",
+        "**Boxed warning**: WARNING: SUICIDAL THOUGHTS AND BEHAVIORS in young adult patients.",
+        *[f"**Dosage and administration**: MDD adults starting dose {i}. " * 6 for i in range(4)],
+        *[f"**Warnings and precautions**: see Boxed Warning ({i})." * 5 for i in range(12)],
+    ]  # fmt: skip
+    question = "FDA label sertraline starting dose adults MDD and boxed warning"
+    naming = "openFDA's own current label, the maker's newest by effective date"
+    text = record_focus("\n\n".join(paragraphs), 1500, question, naming)
+    assert (
+        "**Boxed warning**: WARNING: SUICIDAL" in text and "**Dosage and administration**" in text
+    )
