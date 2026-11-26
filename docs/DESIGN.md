@@ -2886,7 +2886,7 @@ that site. A host with a port and no scheme is also left alone.
 | Tool | Arguments | Returns |
 |---|---|---|
 | `scrape` | `url`, `max_chars=30000`, `offset`, `mode="main"`, `fresh=false`, `fallback=None`, `browser_recovery=None`, `browser_http=None`, `browser="auto"`, `timeout_s=None`, `save_to`, `section`, `query`, `images=false`, `screenshots=false`, `first_page=1` | Bounded header (resolved URL, title, status, provenance, dates and warnings), then Markdown or a JSON/XML preview. `query` selects passages, named JSON values, or matching rows from CSV/XLSX downloads. `browser_recovery` overrides the browser recovery setting (on by default) and `browser_http` the HTTP reading setting (off by default); `browser="auto"` permits the configured login and visitor-check fallbacks and `browser="public"` disables them; `browser="connected"` explicitly selects the uncached granted browser and requires MCP opt-in; `timeout_s` is a hard cap (CLI `--timeout`); with `section`, only that section and its breadcrumb; `first_page` reads a long PDF's window of pages from that page |
-| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car `radius_mi`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records. The reply names its sources, observations and gaps. |
+| `offers` | `kind`, `destination`, `max_price`, `sort`, `limit` (10 for listings, 5 otherwise), hotel `distance_m`, car and home `radius_mi`, home `beds`, `baths`, `features`, and the kind-specific fields below | Dated travel quotes and calendars, US car listings, one-car checks, vehicle comparisons and model records, and US homes for rent, for sale and recently sold. The reply names its sources, observations and gaps. |
 | `mcp` (CLI) | `--tools all\|research\|small` | Starts a stdio MCP connection with the selected catalog. Defaults to `[mcp] tools`, whose default is `all`. |
 | `setup` (CLI) | `--dry-run`, `--quick`, `--register` | Prepares the reader and optional search service, runs doctor and offers to add an agent entry. Dry run prints manual commands. |
 | `doctor` (CLI) | `--quick` | Local health, tool sets of supported user-level agent registrations and live per-engine canaries. Quick mode reads the enabled engines from SearXNG without sending a search. |
@@ -3200,6 +3200,8 @@ travel `compare` switch.
 | `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
 | `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. An address that gives no car (refused, gone, not readable by hearth) is left out by its address with the reason and the advice to give that car's VIN; the others are still compared, and fewer than two readable cars is said plainly. Without a `destination`, comparables are searched around the first listing that states a place (its ZIP, or its city's nearest ZIP, as in `car_check`) and the reply names that place; with none, the reply says a place is needed for a price position. |
 | `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `depreciation` takes one year or a range of up to 11, and an optional mileage. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
+| `home_rent` | `destination` (ZIP, `City, ST` or `Neighbourhood, City, ST`), `radius_mi` with a ZIP, monthly `min_price` and `max_price`, `beds`, `baths`, `features`, `sort`, `limit`. Homes and apartments for rent across six sites (US housing listings below). |
+| `home_sale` | The same selectors with prices in USD; `state="sold"` for recently sold homes with their sale dates. |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3240,9 +3242,11 @@ The old MCP names `availability` and `cars` and the old CLI commands still work.
 accepts the former kind values `car`, `listings`, `value`, `facts`, `history` and `compare`
 as unlisted aliases. Existing sessions get the catalog-refresh message on the next reply.
 
-The catalog definition is **3,164 characters** for the description and compact input
+The catalog definition is **3,510 characters** for the description and compact input
 schema combined. The first folded catalog was 2,683 characters, the second 2,877 and the
-third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50.
+third 3,061; stating the `limit` maximum added 53 and the auction meaning of `trim` 50. The
+housing kinds added 346 (budget 350): two kind names, `beds`, `baths` and `features`, two
+sort values and short notes on `destination`, `radius_mi` and `max_price`.
 
 ### Travel availability
 
@@ -3440,6 +3444,65 @@ auction ended, and states the dates its sold lots cover. For auctions `trim` mat
 the lot title ("6-Speed", "Coupe"), since lot titles carry body and gearbox but rarely a trim. Only confirmed sales enter sold-price comparables. An
 explicit zero current bid counts as a price. An empty salvage read shows what each publisher
 returned and offers a browser handoff or a lookup by lot URL or VIN.
+
+### US housing listings
+
+Use `hearth offers home_rent` or `home_sale` (add `--state sold` for recent sales). Homes are
+live inventory behind search forms spread over several sites, and a page read gives card
+text, not rows: on 2026-11-26 agents answered about 4 of 12 housing tasks with the general
+tools in 59 calls and about 246,000 characters. So housing is a kind of `offers`; rent law,
+tax rules and market reports stay ordinary research.
+
+`destination` is a ZIP, `City, ST` or `Neighbourhood, City, ST`. `beds` is one number or
+`[low, high]` (0 is a studio; the CLI takes `--beds 3:`), `baths` a minimum, `features` a
+few words every listing must show ("in-unit laundry", "parking"); a listing that does not
+show a feature could not be checked, it is not a match. Prices are whole USD, monthly for
+rent. `sort` is `price` (default), `newest` (sold homes default to it) or `price_per_sqft`.
+`limit` is 10 by default and at most 20.
+
+Sources and how they read, measured live on 2026-11-26:
+
+| Site | Kinds | Search address | Rows from |
+|---|---|---|---|
+| Redfin | rent, sale, sold | ZIP only (`/zipcode/<zip>/…/filter/min-beds=…,max-price=6.5k`); city and neighbourhood pages need its own numeric id | JSON-LD per home (address, beds, floor size, price); the card adds baths, a range, "N units match", feature words and the sold date |
+| Zillow | rent, sale, sold | `/<city>-<st>-<zip>/`, `/<city>-<st>/`, `/<hood>-<city>-<st>/` with `searchQueryState` filters; a ZIP whose city no other site named, and every sold ZIP, use `/homes/recently_sold/<zip>_rb/` (and its `for_rent` and `for_sale` siblings, not yet read live) with the bounds checked locally | Next.js page data: units, buildings with a starting price per bed count, days on Zillow, sold date |
+| Trulia | rent, sale | `/for_rent/<zip>_zip/`, `/for_rent/City,Hood,ST/`, `2p_beds`, `0-6500_price` | Next.js search data; nearby homes come in a separate list and are not read |
+| HotPads | rent | `/<zip>/apartments-for-rent`, `/<hood>-<city>-<st>/…?beds=2&price=0-6500` | JSON-LD item list; a building's price spans every unit size |
+| Zumper | rent | `/apartments-for-rent/<city>-<st>/<hood>/2-beds/under-6500`; no ZIP pages | The page's preloaded state, with the site's neighbourhood per listing and amenity names |
+| Rent. | rent | `/<state>/<city>-apartments/<hood>-neighborhood/2-bedroom_max-price-6500`; no ZIP pages | Next.js listing data and each listing's match for the filter; neighbourhood ids per listing |
+
+apartments.com (no listing text), realtor.com (HTTP 429) and padmapper (network error) are
+not asked. Craigslist renders its results by script and is not asked. A ZIP is read first
+on the sites that take one; Zillow, Zumper and Rent. then use the ZIP's city as most of the
+ZIP's listings on those sites state it. Zumper and Rent. are not asked when none did. One read per site
+for the first page, a second page of Redfin or Zillow only when the first was full, eight
+reads at most, two per host, through the car offers read pool (spacing and the ten-minute
+refusal memory included). A wall gives no rows, even when the walled page carries data; a
+page that redirects to the home page or whose title names another place is a miss, said by
+name in the source line, and so is an empty page (Redfin answered HTTP 202 with no text after
+several reads on 2026-11-26; Zillow put up a PerimeterX check and Trulia answered HTTP 403
+the same day, each after a few reads).
+
+A listing's place is checked by its ZIP (or, with `radius_mi`, by the straight-line miles
+from the asked ZIP's centre to the listing's own point or ZIP centre), its city and state,
+and for a neighbourhood only by the site's own data for that listing (Zumper's
+neighbourhood name, Rent.'s neighbourhood ids, Zillow's strict results, Trulia's homes as
+opposed to its nearby homes): neighbourhood pages also list nearby homes.
+
+The same unit on two sites is one home with two offers: the street (postal spellings of
+suffixes and directions folded), the unit and the ZIP must agree. A building-level row (no
+unit) joins only with the same building; when in doubt, rows are not joined. Each row says
+whether its price is a unit's rent or a building's starting price ("from"), and the summary
+counts them apart. The reply is one header line (listings read, distinct homes, in bounds,
+could not be checked; for sold homes the dates the rows cover), one summary line over the
+in-bounds homes (count, median, middle half and cheapest of unit prices, starting prices
+counted apart, a breakdown by bedrooms, and for sales the median price per square foot from
+five homes with square feet), then rows, then the source line. `--json` gives every home
+with each site's row and its sourced claims. A listing agent's or landlord's name and phone
+are never kept: descriptions are not read and any label with a phone or e-mail is dropped.
+
+Out of scope for now: checking one listing against comparables, comparing listings, rent
+trends for an area, building records and property tax records. They will reuse these rows.
 
 ### CLI
 
