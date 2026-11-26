@@ -208,7 +208,7 @@ async def test_check_keeps_finished_parts_in_order_when_history_stalls(
     expected = (
         "Identity",
         "Price position",
-        "6 comparables",
+        "6 Camry comparables",
         "Mileage conflict",
         "History did not finish before the call deadline.",
         "Free sources",
