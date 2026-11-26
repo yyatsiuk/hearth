@@ -8,7 +8,13 @@ from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import current_trace
 from hearth.egress.errors import EgressUnavailable
 from hearth.ports import Admission, Gatekeeper
-from hearth.request_context import copy_excluded_hosts, copy_host_scope, current_job, request_scope
+from hearth.request_context import (
+    copy_excluded_hosts,
+    copy_host_scope,
+    current_job,
+    host_place,
+    request_scope,
+)
 
 
 class BrowserRouting:
@@ -16,12 +22,19 @@ class BrowserRouting:
         self.gate, self.proxy = gate, proxy
         self.job, self.trace = current_job.get(), current_trace.get()
         self._excluded_hosts = copy_excluded_hosts.get()
+        # An evidence call's page: its main-frame request queues under its rank (host_order.py).
+        self._place = host_place.get()
 
     @contextmanager
     def request_scope(self) -> Iterator[None]:
-        # Playwright callbacks may run outside the caller's task context.
-        with request_scope(self.job), copy_host_scope(self._excluded_hosts):
-            yield
+        # Playwright callbacks may run outside the caller's task context: they inherit the
+        # context of the read that launched Chrome.
+        token = host_place.set(self._place)
+        try:
+            with request_scope(self.job), copy_host_scope(self._excluded_hosts):
+                yield
+        finally:
+            host_place.reset(token)
 
     @property
     def route(self) -> str:
