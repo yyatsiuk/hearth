@@ -167,9 +167,8 @@ async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, .
     )
     if targets and not q.vin and inventory(targets[0]):
         return None, (), None
-    if targets and hint:
-        # The same joined card can anchor facts and price if the detail is incomplete.
-        targets = ()
+    # A check of one listing reads that listing's own page; a remembered card only stands in
+    # when the page yields no vehicle (it used to replace the read and lose the page's badges).
     batches = await reads.stage(q, targets)
     pages = _vehicles(batches)
     # The first supplied page anchors a URL-only query, even when a provider canonicalizes its URL.
