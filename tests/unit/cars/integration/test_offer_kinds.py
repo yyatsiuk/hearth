@@ -50,6 +50,8 @@ async def test_catalog_distinguishes_rental_from_sale(monkeypatch: pytest.Monkey
         "car_check",
         "car_compare",
         "car_model",
+        "home_rent",
+        "home_sale",
     ]
     assert "radius_mi" in fields
     assert "car_check" in fields["topic"]["description"]
