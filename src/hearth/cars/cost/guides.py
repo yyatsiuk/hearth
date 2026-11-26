@@ -1,6 +1,7 @@
 """Read two independent model benchmarks without submitting calculator inputs."""
 
 import re
+from collections.abc import Callable
 from decimal import Decimal
 
 from hearth.cars.analysis.evidence import claims, number, numeric
@@ -9,10 +10,31 @@ from hearth.cars.cost.maintenance import MAINTENANCE, maintenance_url
 from hearth.cars.cost.models import Assumptions, CostLine
 from hearth.cars.cost.prices import REPAIRPAL, repairpal_url
 from hearth.cars.cost.reader import failure, fetch
+from hearth.cars.model_variants import base_query, guide_note
 from hearth.cars.service import Read
 from hearth.models import Document
 
 type Outcome = CostLine | Coverage | None
+type Found = tuple[CarQuery, ReadTarget, Document | Coverage]
+
+
+async def _read_or_base(
+    q: CarQuery, read: Read, target_for: Callable[[CarQuery], ReadTarget | None]
+) -> Found | None:
+    if (target := target_for(q)) is None:
+        return None
+    doc = await fetch(read, target)
+    base = base_query(q) if isinstance(doc, Coverage) and doc.status == "not_found" else None
+    # Guides file most variants (CR-V Hybrid) under the base model: one read of its page.
+    if base and (other := target_for(base)):
+        return base, other, await fetch(read, other)
+    return q, target, doc
+
+
+def _noted(q: CarQuery, scope: CarQuery, line: CostLine | None) -> CostLine | None:
+    if line is None or scope is q or not q.model or (note := guide_note(q.model)) is None:
+        return line
+    return line.model_copy(update={"basis": f"{note} {line.basis}"})
 
 
 def _insurance(
@@ -47,48 +69,60 @@ async def _read_insurance(
     q: CarQuery, read: Read, families: tuple[Provider, ...], assumptions: Assumptions
 ) -> Outcome:
     guide = next((p for p in families if p.key == "caredge"), None)
-    if not guide or not (targets := guide.targets(q)):
+    if not guide or not (found := await _read_or_base(q, read, _first(guide))):
         return None
-    target = targets[0]
-    doc = await fetch(read, target)
+    scope, target, doc = found
     if isinstance(doc, Coverage):
         return doc
-    return _insurance(q, target, doc, guide, assumptions) or failure(
+    return _noted(q, scope, _insurance(scope, target, doc, guide, assumptions)) or failure(
         target, "empty", "No usable model insurance benchmark.", doc
     )
 
 
+def _first(guide: Provider) -> Callable[[CarQuery], ReadTarget | None]:
+    return lambda q: next(iter(guide.targets(q)), None)
+
+
+def _record(
+    source: Provider, url: Callable[[str, str], str]
+) -> Callable[[CarQuery], ReadTarget | None]:
+    def target(q: CarQuery) -> ReadTarget | None:
+        if not q.make or not q.model:
+            return None
+        found = ReadTarget(source=source.key, url=url(q.make, q.model), role="record")
+        return found if source.matches(found.url) else None
+
+    return target
+
+
 async def _repairpal(q: CarQuery, read: Read, assumptions: Assumptions) -> Outcome:
-    assert q.make and q.model
-    target = ReadTarget(source=REPAIRPAL.key, url=repairpal_url(q.make, q.model), role="record")
-    if not REPAIRPAL.matches(target.url):
+    if not (found := await _read_or_base(q, read, _record(REPAIRPAL, repairpal_url))):
         return None
-    doc = await fetch(read, target)
+    scope, target, doc = found
     if isinstance(doc, Coverage):
         return doc
-    batch = REPAIRPAL.parse(q, target, doc)
+    batch = REPAIRPAL.parse(scope, target, doc)
     for row in batch.rows:
         if (annual := numeric(row, "maintenance_usd", "USD")) is not None:
-            return CostLine(
+            line = CostLine(
                 name="Maintenance and repairs",
                 period_usd=annual * assumptions.years,
                 source=row.refs,
                 basis="All model years, unscheduled work. Assumes a constant rate.",
             )
+            return _noted(q, scope, line)
     return batch.coverage[0]
 
 
 async def _age_schedule(q: CarQuery, read: Read, assumptions: Assumptions, age: int) -> Outcome:
-    assert q.make and q.model
-    if age < 0:
+    if age < 0 or not (
+        found := await _read_or_base(q, read, _record(MAINTENANCE, maintenance_url))
+    ):
         return None
-    target = ReadTarget(source=MAINTENANCE.key, url=maintenance_url(q.make, q.model), role="record")
-    if not MAINTENANCE.matches(target.url):
-        return None
-    doc = await fetch(read, target)
+    scope, target, doc = found
     if isinstance(doc, Coverage):
         return doc
-    batch = MAINTENANCE.parse(q, target, doc)
+    batch = MAINTENANCE.parse(scope, target, doc)
     years = range(age + 1, age + assumptions.years + 1)
     amounts = {
         service_year: (annual, row.refs)
@@ -98,13 +132,14 @@ async def _age_schedule(q: CarQuery, read: Read, assumptions: Assumptions, age: 
     }
     if len(amounts) != len(years):
         return failure(target, "partial", "Annual model schedule does not cover the period.", doc)
-    return CostLine(
+    line = CostLine(
         name="Maintenance and repairs",
         period_usd=sum((value for value, _ in amounts.values()), Decimal(0)),
         source=tuple(ref for _, refs in amounts.values() for ref in refs),
         basis=f"Sum of model estimates for service years {years.start} to {years.stop - 1}. "
         "Assumes model age tracks years in service. No mileage adjustment.",
     )
+    return _noted(q, scope, line)
 
 
 async def guide_costs(
