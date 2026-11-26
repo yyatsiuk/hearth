@@ -70,6 +70,8 @@ class PublicReads:
                 self.stopped[source] = doc
                 if wall == "refused":
                     self.refusals.remember((host, source), doc)
+            elif doc.ok:
+                self.refusals.answered((host, source))
             if share is not None:
                 self.shared[share] = doc
             return doc

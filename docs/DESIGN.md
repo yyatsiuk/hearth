@@ -3383,7 +3383,12 @@ depreciation calls stop their reads at 100 s and reply at 115 s with the parts t
 It follows public, bound records or details one hop. A refusal ends that publisher's
 queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
 the window it keeps an origin that refused both readers, capped at 256 publishers. A later
-call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
+call within that window answers "Refused N minutes ago, not asked again" without a request.
+Three refusals in a row with no answered read between them hold the publisher for 24 hours,
+recorded in `car-refusals.json` under the hearth home so a daemon restart keeps the hold; the
+source line then says "CarMax refuses automated reads; not asked until <date> UTC". An answered
+read starts the count over, and a refusal after the day holds the publisher again at once
+(CarMax answered HTTP 403 to every car search on 2026-11-26). Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
 Offers with unchecked bounds appear after offers that satisfy every bound. The
 reply's first observation line sums up the in-bounds cars, one lowest cash ask per joined car:
