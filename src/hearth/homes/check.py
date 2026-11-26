@@ -128,9 +128,7 @@ def standing(subject: Subject, homes: tuple[Home, ...]) -> Standing:
     )
 
 
-def nearest(
-    subject: Subject, rows: list[Row] | tuple[Row, ...], count: int = NEAREST
-) -> list[Row]:
+def nearest(subject: Subject, rows: list[Row] | tuple[Row, ...], count: int = NEAREST) -> list[Row]:
     """The comparables most like the subject: size first, then baths, then price."""
 
     def distance(row: Row) -> tuple[Decimal, Decimal, Decimal]:
