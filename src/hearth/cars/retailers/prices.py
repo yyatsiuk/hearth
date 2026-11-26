@@ -11,7 +11,7 @@ from hearth.cars.dealers.fields import CASH, claim, labelled_amount, labelled_li
 _LABELS = (
     ("ask_usd", r"(?:Current|Cash|Vehicle|Sale|Asking|CarMax|Carvana) Price|Price|Now"),
     ("prior_ask_usd", r"(?:Former|Original|Previous|Prior) Price|Was"),
-    ("shipping_usd", r"Shipping(?: fee| charge)?|Delivery fee|Transfer fee"),
+    ("shipping_usd", r"Shipping(?: fee| charge)?|(?:Home )?Delivery fee|Transfer fee"),
 )
 
 
@@ -37,7 +37,7 @@ def retail_prices(card: Card, ref: Ref) -> tuple[Claim, ...]:
             if amount := labelled_amount(line, labels):
                 label, value = amount
                 amounts.append(claim(ref, field, value, "USD", label, label=label))
-        if line.lower() == "free shipping":
+        if line.lower() in {"free shipping", "free delivery", "free home delivery"}:
             amounts.append(claim(ref, "shipping_usd", 0, "USD", line))
     if not any(c.field == "ask_usd" for c in amounts):
         # A single price displayed alone in a fixed-price card is its offer. Label/value

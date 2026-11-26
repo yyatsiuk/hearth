@@ -210,7 +210,7 @@ class RetailProvider:
         reason = []
         if route.origin:
             reason.append(f"Source search origin {route.origin}.")
-        if route.role == "inventory" and q.zip:
+        if route.role == "inventory" and q.zip and self.key != "carvana":
             reason.append(
                 "Pickup or delivery alone does not establish stock within the requested area."
             )

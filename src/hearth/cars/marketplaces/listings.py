@@ -7,10 +7,16 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.cars.analysis.evidence import claims, labels, number, refs
-from hearth.cars.analysis.selection import in_bounds, retail_listing_view
+from hearth.cars.analysis.selection import (
+    _check_listing,
+    _retail_groups,
+    _retail_sort_key,
+    in_bounds,
+)
 from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, Report, Row
 from hearth.cars.marketplaces.addresses import address, search_url
 from hearth.cars.marketplaces.structured import InventoryDocument
+from hearth.cars.retailers.delivery import delivery_offer
 
 _PLATFORM = "origin_platform"
 _INVENTORY_TITLE = re.compile(r"^(Used|New) .+ for Sale\b", re.I)
@@ -115,6 +121,9 @@ def _search_scope(q: CarQuery, read: Coverage) -> _Condition | None:
         and parts.path == "/used-inventory/index.htm"
     ):
         return "used"
+    if read.source in {"carvana", "carmax"} and parts.hostname == f"www.{read.source}.com":
+        # Structured cards from these used-car retailers sometimes omit itemCondition.
+        return "used"
     # The verified AutoTempest make/model form is the publisher's used-car search.
     if read.source == "autotempest" and not q.urls and read.url == search_url("autotempest", q):
         return "used"
@@ -179,33 +188,56 @@ def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
                 excluded["duplicate offer"] += 1
                 continue
             ref = row.refs[0]
-            found[key] = _scoped_row(row, scopes.get((ref.source, ref.url, ref.read_at)))
-    rows = tuple(found.values())
-    report = retail_listing_view(
-        q,
-        Report(
-            rows=rows,
-            coverage=coverage,
-            eligible=len(rows),
-            shown=min(q.limit, len(rows)),
-            excluded=tuple(excluded.items()),
-            sources=refs(rows),
-        ),
+            scoped_row = _scoped_row(row, scopes.get((ref.source, ref.url, ref.read_at)))
+            found[key] = delivery_offer(q, scoped_row, platform(row))
+    checked, rows = _checked_cars(q, tuple(found.values()), excluded)
+    report = Report(
+        rows=rows,
+        coverage=coverage,
+        eligible=len(rows),
+        shown=min(q.limit, len(rows)),
+        excluded=tuple(excluded.items()),
+        sources=refs(rows),
     )
     scoped = Counter(
         source
-        for row in report.rows
+        for row in checked
         if not claims(row, "unchecked_bound")
         for source in {ref.source for ref in row.refs}
     )
     unchecked = Counter(
         source
-        for row in report.rows
+        for row in checked
         if claims(row, "unchecked_bound")
         for source in {ref.source for ref in row.refs}
     )
     coverage = tuple(_retail_receipt(c, seen, rejected, scoped, unchecked) for c in coverage)
     return report.model_copy(update={"coverage": coverage})
+
+
+def _checked_cars(
+    q: CarQuery, rows: tuple[Row, ...], excluded: Counter[str]
+) -> tuple[tuple[Row, ...], tuple[Row, ...]]:
+    delivered = q.model_copy(update={"zip": None, "radius_mi": None})
+
+    def check(row: Row) -> Row | None:
+        if "delivered" not in labels(row, "fulfillment"):
+            return _check_listing(q, row, excluded)
+        checked = _check_listing(delivered, row, excluded)
+        # A joined car can still have local stock distances verified on other offers.
+        distances = claims(row, "checked_distance_mi")
+        if checked and distances:
+            return checked.model_copy(update={"claims": (*checked.claims, *distances)})
+        return checked
+
+    offers = tuple(offer for row in rows if (offer := check(row)) is not None)
+    original = set(offers)
+    grouped = (
+        car
+        for group in _retail_groups(offers)
+        if (car := group if group in original else check(group)) is not None
+    )
+    return offers, tuple(sorted(grouped, key=lambda row: _retail_sort_key(q, row)))
 
 
 def _retail_receipt(

@@ -103,9 +103,13 @@ def _place_fields(line: str, ref: Ref) -> Iterator[Claim]:
         yield claim(ref, "location", m[1])
         yield claim(ref, "country", "US", qualifier="US state in vehicle location")
     elif m := re.fullmatch(
-        rf"(?:Deliver(?:y)? to|Ship(?:ping)? to)\s*[:|]?\s*({_CITY}|[0-9]{{5}})", line, re.I
+        rf"(Home delivery to|Deliver(?:y)? to|Ship(?:ping)? to)\s*[:|]?\s*({_CITY}|[0-9]{{5}})",
+        line,
+        re.I,
     ):
-        yield claim(ref, "shipping_destination", m[1])
+        yield claim(ref, "shipping_destination", m[2], qualifier=m[1].casefold())
+    elif re.fullmatch(r"pickup only|delivery (?:is )?(?:not available|unavailable)", line, re.I):
+        yield claim(ref, "fulfillment", "pickup only", qualifier=line)
     elif m := re.fullmatch(
         r"(?:Pick[ -]?up(?: available)? (?:at|in)|Pick[ -]?up:)\s*(CarMax [a-zA-Z .'-]{2,40})",
         line,
