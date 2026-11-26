@@ -7,7 +7,7 @@ from decimal import Decimal
 from statistics import median
 from typing import cast
 
-from hearth.cars.analysis.asking_fit import market_point, money
+from hearth.cars.analysis.asking_fit import market_point
 from hearth.cars.analysis.evidence import (
     claims,
     identity,
@@ -28,9 +28,18 @@ from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarge
 from hearth.cars.cost.carmax import CARMAX
 from hearth.cars.cost.curve import Curve, Listing, depreciation_curve, typical_mileage_sample
 from hearth.cars.cost.models import CostLine, Vehicle
+from hearth.cars.cost.variant_depreciation import (
+    Terms,
+    VariantFit,
+    projection_line,
+    variant_fit,
+    variant_line,
+)
 from hearth.cars.dealers.addresses import Source as RetailSource
 from hearth.cars.dealers.addresses import address as retail_address
 from hearth.cars.marketplaces.addresses import address
+from hearth.cars.marketplaces.listings import for_vehicle
+from hearth.cars.model_variants import variant_split
 from hearth.cars.service import Read, research
 from hearth.cars.vin import normalize_vin
 from hearth.models import Document
@@ -51,6 +60,7 @@ class Market:
     fit: MarketModel | None = None
     fit_sources: tuple[Ref, ...] = ()
     points: tuple[MarketPoint, ...] = ()
+    variant: VariantFit | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,7 +217,8 @@ async def market_curve(
         return Market()
     first = max(1886, vehicle.year - 10)
     radius = (q.radius_mi or _ZIP_RADIUS) if q.zip else None
-    query = CarQuery(
+    split = variant_split(vehicle.model)
+    asked = CarQuery(
         kind="listings",
         market="used",
         make=vehicle.make,
@@ -217,14 +228,14 @@ async def market_curve(
         place=q.place,
         radius_mi=radius,
     )
+    # A variant reads the base model: its fit gives the slope, the variant rows the level.
+    query = asked.model_copy(update={"model": split[0]}) if split else asked
     report = await research(query, read, families=_inventory_sources(q, families))
-    sampled, platforms, citations = _sample(report.rows)
-    training = tuple(
-        (row, point)
-        for row in report.rows
-        if not claims(row, "unchecked_bound") and (point := market_point(row, price(row)))
-    )
+    shown = tuple(r for r in report.rows if for_vehicle(asked, r)) if split else report.rows
+    sampled, platforms, citations = _sample(shown)
+    training = _training(report.rows)
     points = tuple(point for _, point in training)
+    fit = fit_market_model(points)
     scope = (
         f"{radius:,} mi from ZIP {q.zip}, checked distances"
         if q.zip and radius is not None
@@ -236,14 +247,43 @@ async def market_curve(
         coverage=report.coverage,
         platforms=platforms,
         scope=scope,
-        fit=fit_market_model(points),
+        fit=fit,
         fit_sources=tuple(
             {
                 (ref.source, ref.url, ref.read_at): ref for row, _ in training for ref in row.refs
             }.values()
         ),
         points=points,
+        variant=variant_fit(
+            vehicle.model, fit, tuple(p for _, p in _training(shown)), q.trim, year
+        ),
     )
+
+
+def _training(rows: tuple[Row, ...]) -> tuple[tuple[Row, MarketPoint], ...]:
+    return tuple(
+        (row, point)
+        for row in rows
+        if not claims(row, "unchecked_bound") and (point := market_point(row, price(row)))
+    )
+
+
+def depreciation_row(
+    market: Market,
+    vehicle: Vehicle,
+    years: int,
+    *,
+    odometer_miles: int | None = None,
+    trim: str | None = None,
+    miles_per_year: int = 12_000,
+) -> tuple[CostLine | None, str | None]:
+    """The depreciation line, or for a variant label the few words saying why there is none."""
+    terms = Terms(years, odometer_miles, trim, miles_per_year)
+    if market.variant is None:
+        return _plain_depreciation(market, vehicle, terms), None
+    # Never the plain base-model figure: the slope is shifted to the variant's level.
+    found = variant_line(market.fit, market.fit_sources, market.variant, vehicle, terms)
+    return (found, None) if isinstance(found, CostLine) else (None, found)
 
 
 def depreciation_cost(
@@ -255,29 +295,31 @@ def depreciation_cost(
     trim: str | None = None,
     miles_per_year: int = 12_000,
 ) -> CostLine | None:
+    line, _ = depreciation_row(
+        market,
+        vehicle,
+        years,
+        odometer_miles=odometer_miles,
+        trim=trim,
+        miles_per_year=miles_per_year,
+    )
+    return line
+
+
+def _plain_depreciation(market: Market, vehicle: Vehicle, terms: Terms) -> CostLine | None:
+    years = terms.years
     if market.fit and market.curve:
-        current = (
-            odometer_miles
-            if odometer_miles is not None
-            else max(0, market.curve.as_of_year - vehicle.year) * miles_per_year
-        )
+        current = terms.current(vehicle, market.curve.as_of_year)
         estimate = project_depreciation(
-            market.fit, vehicle.year, current, trim, years=years, miles_per_year=miles_per_year
+            market.fit,
+            vehicle.year,
+            current,
+            terms.trim,
+            years=years,
+            miles_per_year=terms.miles_per_year,
         )
         if estimate and market.fit_sources:
-            origin = (
-                "supplied odometer"
-                if odometer_miles is not None
-                else f"assumed {miles_per_year:,} mi/year of age"
-            )
-            details = f" · {' · '.join(estimate.unapplied)}" if estimate.unapplied else ""
-            return CostLine(
-                name="Depreciation",
-                period_usd=money(estimate.expected_now - estimate.expected_future),
-                source=market.fit_sources,
-                basis=f"Fitted asking-price model · {estimate.sample_size} cars · "
-                f"{estimate.typical_error:.1%} typical error · {current:,} mi ({origin}){details}.",
-            )
+            return projection_line(market.fit_sources, estimate, current, terms)
     if market.curve is None:
         return None
     start = market.curve.as_of_year - vehicle.year

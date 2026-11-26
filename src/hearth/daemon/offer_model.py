@@ -6,11 +6,17 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from hearth.cars import problems
-from hearth.cars.analysis.market_model import project_depreciation
+from hearth.cars.analysis.market_model import (
+    DepreciationProjection,
+    MarketModel,
+    project_depreciation,
+)
+from hearth.cars.analysis.variant_level import with_level
 from hearth.cars.contracts import CarQuery, Provider, _exact_json
 from hearth.cars.cost import Assumptions, bind_cost_reader, ownership_cost, render_cost
 from hearth.cars.cost.market import market_curve
 from hearth.cars.cost.models import Vehicle
+from hearth.cars.cost.variant_depreciation import VariantFit
 from hearth.cars.reader import PublicReader
 from hearth.cars.service import CarArgumentError
 from hearth.daemon.offer_reads import PublicReads
@@ -84,6 +90,30 @@ async def _problem(
     )
 
 
+def _projected(
+    model: MarketModel,
+    variant: VariantFit | None,
+    year: int,
+    miles: int,
+    trim: str | None,
+    years: int,
+) -> DepreciationProjection | None:
+    """A variant label takes the base model's slope at the variant's own price level."""
+    found = project_depreciation(model, year, miles, trim, years=years, miles_per_year=12_000)
+    level = variant.level if variant is not None else None
+    return with_level(found, level) if found is not None and level is not None else found
+
+
+def _level_note(model: MarketModel, variant: VariantFit | None) -> tuple[str, ...]:
+    if variant is None or variant.level is None:
+        return ()
+    level = variant.level
+    return (
+        f"Age and mileage slope from {model.sample_size} {variant.base} cars; price level "
+        f"from {level.cars} {variant.label} cars ({level.factor - 1:+.0%}).",
+    )
+
+
 async def _depreciation(
     q: CarQuery, engine: ScrapeEngine, families: tuple[Provider, ...], *, json_output: bool
 ) -> Reply:
@@ -105,8 +135,14 @@ async def _depreciation(
             "at least 25 and a 20,000 mi span needed.",
             failed=True,
         )
-    model = market.fit
-    now = project_depreciation(model, year, miles, q.trim, years=0, miles_per_year=12_000)
+    model, variant = market.fit, market.variant
+    if variant is not None and variant.level is None:
+        return Reply(
+            text=f"No price level for {year} {q.make} {q.model}: {variant.cars} cars observed "
+            f"among {model.sample_size} {variant.base}; at least 5 needed.",
+            failed=True,
+        )
+    now = _projected(model, variant, year, miles, q.trim, 0)
     if now is None:
         return Reply(
             text=f"Subject is outside the observed model years "
@@ -114,10 +150,7 @@ async def _depreciation(
             f"{model.mileage_bounds[0]:,}-{model.mileage_bounds[1]:,} mi.",
             failed=True,
         )
-    future = {
-        n: project_depreciation(model, year, miles, q.trim, years=n, miles_per_year=12_000)
-        for n in range(1, 6)
-    }
+    future = {n: _projected(model, variant, year, miles, q.trim, n) for n in range(1, 6)}
     if json_output:
         text = _exact_json(
             {
@@ -137,6 +170,7 @@ async def _depreciation(
                 for n, p in future.items()
             ),
             *now.unapplied,
+            *_level_note(model, variant),
             "Estimates use current asking prices for older cars.",
             *(f"{ref.source} · <{ref.url}>" for ref in market.fit_sources[:4]),
         ]

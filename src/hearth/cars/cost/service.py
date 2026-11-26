@@ -13,7 +13,12 @@ from hearth.cars.cost.economy import (
     subject,
 )
 from hearth.cars.cost.guides import guide_costs
-from hearth.cars.cost.market import Market, depreciation_cost, inventory_url, market_curve
+from hearth.cars.cost.market import (
+    Market,
+    depreciation_row,
+    inventory_url,
+    market_curve,
+)
 from hearth.cars.cost.models import Assumptions, CostLine, CostReport, VehicleCost
 from hearth.cars.cost.reader import ReadSet
 from hearth.cars.registry import require_providers
@@ -136,19 +141,24 @@ async def _case(
     if energy:
         lines.append(energy)
     coverage.extend(energy_coverage)
-    if depreciation := depreciation_cost(
+    depreciation, gap = depreciation_row(
         market,
         vehicle,
         assumptions.years,
         odometer_miles=odometer_miles,
         trim=q.trim,
         miles_per_year=assumptions.miles_per_year,
-    ):
+    )
+    if depreciation:
         lines.append(depreciation)
     lines.extend(benchmarks)
     names = {line.name for line in lines}
     included = names | ({"Energy"} if {"Fuel", "Electricity"} & names else set())
-    omitted = [name for name in _MISSING if name not in included]
+    omitted = [
+        f"{name} ({gap})" if name == "Depreciation" and gap else name
+        for name in _MISSING
+        if name not in included
+    ]
     if any(
         line.name == "Maintenance and repairs" and line.source[0].source == "repairpal"
         for line in lines
