@@ -11,13 +11,13 @@ its terms ask to link back and name it, which every row does.
 """
 
 import re
-from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.jobs.contracts import JobQuery, Pay, Period, Posting
 from hearth.jobs.pages import Found, Page, from_iso, from_millis, json_body, plain, ref
-from hearth.jobs.pay import amount, numbers, parse_pay, pay_in_text
+from hearth.jobs.pay import amount, numbers, parse_pay, range_text
+from hearth.jobs.pay_words import stated_pay
 from hearth.jobs.places import is_remote
 
 LEVER_PAGE = 100
@@ -27,13 +27,6 @@ _LEVER_PERIODS: dict[str, Period] = {
     "per-hour-wage": "hour",
 }
 _ASHBY_PERIODS: dict[str, Period] = {"1 YEAR": "year", "1 MONTH": "month", "1 HOUR": "hour"}
-
-
-def _range_text(low: Decimal | None, high: Decimal | None, period: Period) -> str:
-    words = {"year": "a year", "month": "a month", "hour": "an hour"}.get(period, f"a {period}")
-    if low is not None and high is not None and low != high:
-        return f"${low:,} - ${high:,} {words}"
-    return f"${low or high:,} {words}"
 
 
 def _greenhouse_row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | None:
@@ -51,7 +44,7 @@ def _greenhouse_row(page: Page, item: dict[str, Any], employer: str | None) -> P
         ref=ref(page, f"Greenhouse posting {item.get('id')}"),
         place=place if isinstance(place, str) else None,
         remote=is_remote(place) or "remote" in kinds.casefold(),
-        pay=pay_in_text(content) if content else None,
+        pay=stated_pay(content) if content else None,
         posted=from_iso(item.get("first_published")) or from_iso(item.get("updated_at")),
         closes=from_iso(item.get("application_deadline")),
         own=True,
@@ -79,8 +72,8 @@ def _lever_pay(item: dict[str, Any]) -> Pay | None:
         low, high = amount(salary.get("min")), amount(salary.get("max"))
         currency = str(salary.get("currency") or "USD")
         if low is not None or high is not None:
-            return numbers(low, high, period, _range_text(low, high, period), currency)
-    return pay_in_text(f"{item.get('additionalPlain') or ''}\n{item.get('descriptionPlain') or ''}")
+            return numbers(low, high, period, range_text(low, high, period), currency)
+    return stated_pay(f"{item.get('additionalPlain') or ''}\n{item.get('descriptionPlain') or ''}")
 
 
 def _lever_row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | None:
@@ -127,9 +120,13 @@ def _ashby_pay(item: dict[str, Any]) -> Pay | None:
         low, high = amount(part.get("minValue")), amount(part.get("maxValue"))
         if period and (low is not None or high is not None):
             currency = str(part.get("currencyCode") or "USD")
-            return numbers(low, high, period, _range_text(low, high, period), currency)
+            return numbers(low, high, period, range_text(low, high, period), currency)
     summary = compensation.get("compensationTierSummary")
-    return parse_pay(summary) if isinstance(summary, str) else None
+    if isinstance(summary, str) and (pay := parse_pay(summary)) is not None:
+        return pay
+    # A board without structured pay may still state it in the posting's description.
+    described = item.get("descriptionPlain")
+    return stated_pay(described) if isinstance(described, str) else None
 
 
 def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | None:
@@ -183,7 +180,7 @@ def _remoteok_row(page: Page, item: dict[str, Any]) -> Posting | None:
         ref=ref(page, f"Remote OK posting {item.get('id')}"),
         place=f"Remote · {location}" if location else "Remote",
         remote=True,
-        pay=numbers(low, high, "year", _range_text(low, high, "year")) if low or high else None,
+        pay=numbers(low, high, "year", range_text(low, high, "year")) if low or high else None,
         posted=from_iso(item.get("date")),
         text=f"{' '.join(str(t) for t in tags)} {plain(item.get('description'))}",
         ident=f"remoteok:{item.get('id')}",
