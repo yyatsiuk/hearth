@@ -1153,7 +1153,15 @@ are refused. Browser DNS/VPN applies, so corporate/private documents can be expl
 read. Page dependencies use normal browser access; grants do not constrain every
 subresource. A restrictive appended CSP blocks form submission, popups, downloads and
 frames. Service-worker interception is bypassed. Form values and editable drafts are
-omitted before extraction; static form labels remain. The extension compares rendered
+omitted before extraction; static form labels remain. Before anything reads the page, the
+account holder's name, e-mail, saved delivery address or ZIP, saved store, card label and
+member number are withheld (`connected_browser/identity.py`): widgets found by the markers
+in `identity.toml` and each shop's `identity` list in `shops.toml`, and whole short lines
+in such a widget's words ("Hello, Jordan", "Deliver to Jordan - Springfield 00000"); prose
+is left alone. A delivery promise keeps `[the account's saved delivery location is
+withheld]` where its address was, a store a stock line names stays, and the warnings count
+the pieces as `connected_browser_identity_omitted:N`. If that step fails, the read fails
+with no page. The extension compares rendered
 text in successive CDP snapshots 500 ms apart and sends the final sample through the
 native host. A heading-only shell or pending data gets a two-second grace. Past it, a data
 request still loading keeps the read waiting while it is under three seconds old, so a
@@ -3688,7 +3696,8 @@ sources, failures and refusals. A marketplace seller's name is never kept. An ag
 row links to Bing's product page by its id alone (`/shop/productdetails?goid=...`), which
 opened the same product and merchant offer on 2026-11-26; the card carries no merchant link,
 only click-tracking redirects. Pickup, store stock and delivery dates are left out, because
-each page answered them for a store or ZIP it picked itself (Target's page chose 00000);
+each page answered them for a store or ZIP it picked itself (Target's page chose a ZIP near
+the reader's network location);
 the note names that ZIP.
 
 Round 2 (2026-11-26, after twelve shopping tasks answered 4 of 12). A tier or size word right
