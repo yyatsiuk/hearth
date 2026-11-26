@@ -11,6 +11,7 @@ from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
 from hearth.passages import Selection, selection
+from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
@@ -263,32 +264,26 @@ def render_document(
             f"Section {part.number} of {len(outline)}" if record else _bounded(_line(where))
         )
     if saved_path:
-        # save_section wrote exactly this text, so its length is the size on disk.
-        size = f"{len(doc.markdown):,} characters"
+        if writes_body(doc, saved_path, section):
+            size = f"{len(doc.markdown.encode()):,} bytes, the JSON body as received"
+        else:
+            # save_section wrote exactly this text, so its length is the size on disk.
+            size = f"{len(doc.markdown):,} characters"
         return "\n".join([*lines, _bounded(f"Saved: {_line(saved_path)} ({size})")])
     embedded_xml = (
         query is not None
         and doc.content_type == "text"
         and (doc.markdown.lstrip().startswith("<?xml") or "\n<XML>" in doc.markdown)
     )
-    if section is None and offset is None and (doc.content_type in {"json", "xml"} or embedded_xml):
-        from hearth.data_output import render_data  # noqa: PLC0415 - typed reads only
+    typed = doc.content_type in {"json", "xml"} or embedded_xml
+    # A JSON record list pages by record; other typed documents page raw characters.
+    if section is None and typed and (offset is None or doc.content_type == "json"):
+        from hearth.data_reply import render_data  # noqa: PLC0415 - typed reads only
 
-        structured = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at)
-        if structured:
-            label, body = structured
+        data = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at, offset)
+        if data:
             opening, closing = _delimiters("page content")
-            return "\n".join(
-                (
-                    *lines,
-                    label,
-                    "",
-                    opening,
-                    body,
-                    closing,
-                    "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page.",
-                )
-            )
+            return "\n".join((*lines, data.label, "", opening, data.body, closing, data.footer))
     if query is not None and doc.meta.get("focused_read") != "true":
         return "\n".join(
             [*lines, *_passage_lines(doc, query, max_chars, seen, names, record, section)]

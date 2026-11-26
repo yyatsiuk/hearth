@@ -5,11 +5,16 @@ in the `mosaic-data` script: title, company, place, the pay line it shows with i
 dates and an `expired` flag. Its "30+ days ago" follows `createDate`, not `pubDate`, so the
 posting date is `createDate`. SimplyHired (an Indeed site) puts the same kind of card in
 `__NEXT_DATA__` with `resultCount` and a cursor per further page.
+
+Indeed answers its further pages (`&start=10`) to an anonymous reader with a redirect to its
+sign-in page (`secure.indeed.com/auth?...branding=page-two-signin`, measured 2026-11-26), and
+that redirect was the "Read failed: network" of 16 of 26 job calls. Only the first page is
+read, and the source line says the rest needs a sign-in.
 """
 
 import re
 from typing import Any
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 
 from hearth.homes.pages import json_script
 from hearth.jobs.contracts import JobQuery, Posting
@@ -19,6 +24,7 @@ from hearth.jobs.places import is_remote
 
 _CARDS = re.compile(r'providerData\["mosaic-provider-jobcards"\]\s*=\s*')
 _TOTAL = re.compile(r'"totalJobCount"\s*:\s*(\d+)')
+_SIGN_IN = "Indeed sends further pages to its sign-in page"
 # Only pay the posting states is kept: a line or source that says "estimated" is not.
 _ESTIMATE = re.compile(r"\bestimat", re.I)
 
@@ -55,15 +61,6 @@ def _indeed_row(page: Page, item: dict[str, Any]) -> Posting | None:
     )
 
 
-def _next(url: str, read: int, total: int | None) -> str | None:
-    parts = urlsplit(url)
-    start = int(m[1]) if (m := re.search(r"(?:^|&)start=(\d+)", parts.query)) else 0
-    if total is None or read == 0 or start + 10 >= total:
-        return None
-    query = re.sub(r"(?:^|&)start=\d+", "", parts.query).lstrip("&")
-    return parts._replace(query=f"{query}&start={start + 10}").geturl()
-
-
 def indeed(page: Page, q: JobQuery) -> Found:
     text = next((t for a, t in scripts(page.snapshot) if a.get("id") == "mosaic-data"), "")
     match = _CARDS.search(text)
@@ -72,7 +69,8 @@ def indeed(page: Page, q: JobQuery) -> Found:
     items = model.get("results") or []
     rows = tuple(r for item in items if isinstance(item, dict) and (r := _indeed_row(page, item)))
     total = int(m[1]) if (m := _TOTAL.search(text)) else None
-    return Found(rows, total, _next(page.target.url, len(items), total))
+    more = total is not None and total > len(rows)
+    return Found(rows, total, None, stop=_SIGN_IN if more else None)
 
 
 def _simply_row(page: Page, item: dict[str, Any]) -> Posting | None:
