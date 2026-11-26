@@ -1,7 +1,9 @@
-"""Reserve one more read only for a generated inventory page that missed.
+"""Decide the read order of generated retail searches and their one retry per source.
 
-A variant label (CR-V Hybrid) retries the base model, whose rows the listing filter narrows to
-the variant; any other label retries its other spelling.
+A variant label (CR-V Hybrid) reads the base model's page first, because most sites file the
+variant there: the full label missed on 6 of 6 sites for CR-V Hybrid and 5 of 6 for Bolt EV
+(2026-11-26). The full label is the retry, only where the base page showed no variant row
+(AutoTempest files RAV4 Hybrid as its own model). Any other label retries its other spelling.
 """
 
 from hearth.cars.contracts import Batch, CarQuery, ReadTarget
@@ -13,9 +15,9 @@ from hearth.cars.model_variants import base_note, base_query
 _RETAIL: dict[str, Source] = {"lithia": "lithia", "carmax": "carmax", "carvana": "carvana"}
 
 
-def retry_scope(q: CarQuery) -> CarQuery:
-    """The query the retry reads and parses with: the base model for a variant label."""
-    return base_query(q) or q
+def first_scope(q: CarQuery) -> CarQuery:
+    """The query of the first reads: the base model for a variant label."""
+    return q if q.urls else base_query(q) or q
 
 
 def _missed(q: CarQuery, batch: Batch) -> str | None:
@@ -31,25 +33,24 @@ def _missed(q: CarQuery, batch: Batch) -> str | None:
 
 
 def alternate_targets(q: CarQuery, batches: tuple[Batch, ...]) -> tuple[ReadTarget, ...]:
+    """One retry for each source whose first read showed no row for the asked vehicle."""
     if q.urls or not q.model:
         return ()
-    base = base_query(q)
-    # The host cap leaves one retry per source. Every source has another spelling of a
-    # variant label (crvhybrid, cr-v-hybrid), so the base model takes that slot.
-    scope, alternate = (base, False) if base else (q, True)
+    # After a base-model read the retry is the full label as asked, not another spelling.
+    alternate = first_scope(q) is q
     result: list[ReadTarget] = []
     for batch in batches:
         if (source := _missed(q, batch)) is None:
             continue
         if retail := _RETAIL.get(source):
-            result.extend(targets(retail, scope, alternate=alternate))
-        elif url := search_url(source, scope, alternate=alternate):
+            result.extend(targets(retail, q, alternate=alternate))
+        elif url := search_url(source, q, alternate=alternate):
             result.append(ReadTarget(source=source, url=url, role="inventory"))
     return tuple(result)
 
 
 def base_receipts(q: CarQuery, batches: tuple[Batch, ...]) -> tuple[Batch, ...]:
-    """Name the base-model pages on the receipts of a variant label's retries."""
+    """Name the base-model pages on the receipts of a variant label's first reads."""
     if not q.model or (note := base_note(q.model)) is None:
         return batches
     return tuple(

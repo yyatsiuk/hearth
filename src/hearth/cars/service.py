@@ -20,7 +20,7 @@ from hearth.cars.contracts import (
     Row,
 )
 from hearth.cars.inventory_hints import InventoryHint, hint_scope, remember
-from hearth.cars.marketplaces.alternate import alternate_targets, base_receipts, retry_scope
+from hearth.cars.marketplaces.alternate import alternate_targets, base_receipts, first_scope
 from hearth.cars.marketplaces.listings import listings
 from hearth.cars.official.reconcile import reconcile_investigations
 from hearth.cars.source_reads import (
@@ -255,6 +255,35 @@ async def research(
     return await _research_standard(q, read, queue, providers, targets)
 
 
+def _carmax_last(q: CarQuery, targets: tuple[ReadTarget, ...]) -> tuple[ReadTarget, ...]:
+    if q.urls or q.kind != "listings":
+        return targets
+    return tuple(sorted(targets, key=lambda t: t.source == "carmax"))
+
+
+async def _retail_reads(
+    q: CarQuery,
+    read: Read,
+    queue: _Queue,
+    providers: dict[str, Provider],
+    targets: tuple[ReadTarget, ...],
+) -> tuple[Batch, ...]:
+    """A variant label reads its base model first, then retries the full label (alternate.py)."""
+    scope = first_scope(q)
+    if scope is not q:
+        found = dict.fromkeys(t for p in providers.values() for t in p.targets(scope))
+        targets = _carmax_last(q, tuple(found))
+    batches = await _stage(scope, read, queue, providers, targets)
+    if scope is not q:
+        batches = base_receipts(q, batches)
+    if alternates := alternate_targets(q, batches):
+        # Only distinct model alternatives get these slots; detail followups keep the usual cap.
+        batches += await _stage(
+            q, read, queue, providers, alternates, read_cap=queue.total + len(alternates)
+        )
+    return batches
+
+
 async def _research_standard(
     q: CarQuery,
     read: Read,
@@ -270,27 +299,17 @@ async def _research_standard(
     ):
         return await _value_search(q, read, queue, providers, targets)
     subject_targets = tuple(t for t in targets if t.role == "subject")
-    rest = tuple(t for t in targets if t.role != "subject")
-    if not q.urls and q.kind == "listings":
-        rest = tuple(sorted(rest, key=lambda t: t.source == "carmax"))
+    rest = _carmax_last(q, tuple(t for t in targets if t.role != "subject"))
     batches = await _stage(q, read, queue, providers, subject_targets)
-    batches += await _stage(q, read, queue, providers, rest)
     retail_listings = (
         q.kind == "listings"
         and q.effective_market in {"used", "new"}
         and q.effective_state == "active"
     )
-    if retail_listings and (alternates := alternate_targets(q, batches)):
-        # Only distinct model alternatives get these slots; detail followups keep the usual cap.
-        retried = await _stage(
-            retry_scope(q),
-            read,
-            queue,
-            providers,
-            alternates,
-            read_cap=queue.total + len(alternates),
-        )
-        batches += base_receipts(q, retried)
+    if retail_listings:
+        batches += await _retail_reads(q, read, queue, providers, rest)
+    else:
+        batches += await _stage(q, read, queue, providers, rest)
     if retail_listings and (inventory := listings(q, batches)).rows:
         return await asyncio.to_thread(remember, q, inventory)
     followups = tuple(
