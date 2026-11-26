@@ -1,17 +1,66 @@
 """Independently authored synthetic inputs in the public source's document shape."""
 
+import base64
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlencode
 
-from panel import Probe
+from panel import Probe, route_key
 
-from hearth.cars.contracts import ReadTarget
+from hearth.cars.contracts import CarQuery, ReadTarget
 from hearth.models import ContentType, Document, Status
 
 _LINK = re.compile(r"\]\((https://[^()\s]+)\)")
 # Reconstruct these failure shapes solely for offline coverage checks.
 _REFUSAL_FIXTURES = frozenset({"edmunds", "statvin"})
+
+
+# This synthetic panel reuses the authored inventory cards at these three filtered
+# addresses. A ledger capture from the old national inventory address is not equivalent.
+_C01 = CarQuery(
+    kind="listings",
+    make="Toyota",
+    model="Camry",
+    years=(2019, 2022),
+    zip="98101",
+    radius_mi=50,
+    price_usd=(10000, 25000),
+    miles=(25000, 80000),
+    market="used",
+)
+_CARVANA_FILTERS = (
+    b'{"filters":{"makes":[{"name":"Toyota","parentModels":[{"name":"Camry"}]}],'
+    b'"year":{"min":2019,"max":2022},"price":{"min":10000,"max":25000},'
+    b'"mileage":{"min":25000,"max":80000}}}'
+)
+_C01_INVENTORY = {
+    "lithia": route_key(
+        "https://www.lithia.com/used-inventory/index.htm?make=Toyota&model=Camry"
+        "&geoZip=98101&geoRadius=50&year=2019-2022&internetPrice=10000-25000&odometer=25000-80000"
+    ),
+    "carmax": route_key(
+        "https://www.carmax.com/cars/toyota/camry?year=2019-2022&price=25000"
+        "&mileage=80000&location=seattle+wa"
+    ),
+    "carvana": route_key(
+        "https://www.carvana.com/cars/filters?"
+        + urlencode({"cvnaid": base64.b64encode(_CARVANA_FILTERS).decode("ascii")})
+    ),
+}
+
+
+def filtered_fixture(
+    q: CarQuery | None, target: ReadTarget, probes: dict[str, Probe]
+) -> Probe | None:
+    if q != _C01 or target.role != "inventory":
+        return None
+    if _C01_INVENTORY.get(target.source) != route_key(target.url):
+        return None
+    original = probes.get(target.source)
+    if not original:
+        return None
+    return original.model_copy(update={"requested": target.url, "landed": target.url})
 
 
 def _complaints() -> str:
