@@ -3637,13 +3637,20 @@ Sources, measured 2026-11-26 through the public reader with the paid fallback of
 | Indeed | always | `www.indeed.com/jobs?q=…&l=…` | the `mosaic-provider-jobcards` page data: the pay line as shown, dates, an `expired` flag |
 | SimplyHired | always | `www.simplyhired.com/search?q=…&l=…` | `__NEXT_DATA__`, `resultCount` and a cursor per further page |
 | Built In | always | `builtin.com/jobs?search=…&city=…&state=…&country=USA`, `/jobs/remote` | card Markdown; dates from the page's own tracking call, short descriptions from JSON-LD; no total |
-| ZipRecruiter | always | `www.ziprecruiter.com/jobs-search?search=…&location=…` | Next.js `jobCards`: an active flag, the posting time, pay with a `visible` flag |
 
-linkedin.com is never asked. Lever and Ashby looked like network errors in the reader before
+linkedin.com is never asked. ZipRecruiter answered one search (its cards are Next.js data with
+an active flag and pay marked visible or not) and refused the next read in the same session
+with a Cloudflare challenge (HTTP 403), so it is not asked. Lever and Ashby looked like network errors in the reader before
 this work: both answered with JSON larger than the 5 MB cap. The board name is the employer
 lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404 moves the
 search to the next, any other answer ends it. Glassdoor, levels.fyi and Y Combinator's board
 answered an earlier probe and are not asked yet.
+
+The USAJOBS search page loads its results with its own POST after it opens; the original
+public read that the other sources get lets a page send only GET requests, and showed the
+search form without results (684 characters against 25 cards from an ordinary read of the same
+address), so that page alone is read as an ordinary scrape: live only, fresh, no paid fallback,
+no browser recovery (`jobs/reader.py`).
 
 Reads go through the car offers read pool (`daemon/offer_reads.PublicReads`): two at a time,
 two per host, spaced, and a refusal remembered for ten minutes. A call reads at most 12 pages
@@ -3653,8 +3660,8 @@ than `limit`, at most four of them and only with 25 seconds left. Each source li
 many postings the source states against how many were read ("Greenhouse board 634 of 634
 read", "Indeed 45 of 2,375 read"); a source that states no total says only what was read.
 
-Only pay a posting states is kept, exactly as posted: ZipRecruiter's pay with its `visible`
-flag off (the card shows none) is left out, and so is a pay line that says it is estimated. For the floor, the sort and the summary,
+Only pay a posting states is kept, exactly as posted; a pay line that says it is estimated is
+left out. For the floor, the sort and the summary,
 hourly pay counts 2,080 hours a year, monthly 12, weekly 52 and daily 260. `min_price` is met
 by the top of a stated range ($120,000 - $160,000 meets $150,000); a posting without stated
 pay, or one stating only "Starting at" a lower figure, counts as "pay not stated", not as a
@@ -3669,7 +3676,7 @@ board was read in full, a job site's listing for that employer that the board do
 is left out as "not on the employer's board". A posting is shown only from a list read in
 this call. One whose list says it is closed (an announcement with any status but "Accepting
 applications": in the 2026-11-26 sample 49 of those 50 carried a past expire date; Indeed's
-`expired`; ZipRecruiter's inactive flag) or whose closing date has passed is dropped and counted
+`expired` flag) or whose closing date has passed is dropped and counted
 as "closed or gone".
 
 A place fits when a city the posting names is the asked one (or, with `radius_mi`, within that
