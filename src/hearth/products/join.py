@@ -77,7 +77,7 @@ def _key(offer: Offer, pinned: frozenset[str]) -> Variant:
 
 
 def _name(key: Variant) -> str:
-    return " · ".join(v for _, v in key) or "not stated"
+    return " · ".join(v for _, v in key) or "no other variant words"
 
 
 def _join_aggregators(offers: list[Offer]) -> list[Offer]:
@@ -114,6 +114,11 @@ def _flag(offers: list[Offer], pinned: frozenset[str]) -> list[Offer]:
     return flagged
 
 
+def _where(offer: Offer) -> str:
+    row = offer.listing
+    return f"{row.store} via {row.via}" if row.via else row.store
+
+
 def _summary(offers: list[Offer], groups: int) -> Summary | None:
     trusted = [o for o in offers if not o.flags]
     if not trusted:
@@ -124,7 +129,7 @@ def _summary(offers: list[Offer], groups: int) -> Summary | None:
     return Summary(
         stores=len({o.listing.store for o in trusted}),
         lowest=best.listing.price,
-        lowest_store=best.listing.store,
+        lowest_store=_where(best),
         median=middle.quantize(_CENT, ROUND_HALF_EVEN) if middle is not None else None,
         list_price=listed.listing.list_price if listed else None,
         list_price_store=listed.listing.store if listed else None,
@@ -146,7 +151,7 @@ def _variant_lines(offers: list[Offer], pinned: frozenset[str]) -> tuple[Variant
                 name=_name(key),
                 offers=len(members),
                 lowest=best.listing.price,
-                store=best.listing.store,
+                store=_where(best),
             )
         )
     return tuple(sorted(lines, key=lambda line: line.lowest))

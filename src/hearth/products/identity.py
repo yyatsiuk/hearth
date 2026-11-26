@@ -350,16 +350,27 @@ def missing_feature(q: ProductQuery, listing: Listing, dims: Variant) -> str | N
     title = words(listing.title)
     for feature in q.features:
         wanted = " ".join(words(feature))
-        if wanted in {"wifi", "wi fi", "cellular", "wi fi cellular", "wifi cellular"}:
-            target = "wi-fi + cellular" if "cellular" in wanted else "wi-fi"
-            if values.get("connectivity") != target:
-                return feature
-        elif re.fullmatch(r"\d+ ?(gb|tb)", wanted):
-            if values.get("storage") != compact(wanted).upper():
-                return feature
-        elif set(wanted.split()) <= _COLOURS | {"platinum", "space", "rose", "jet", "sky"}:
-            if not set(wanted.split()) <= set(re.split(r"[ /]", values.get("colour", ""))):
-                return feature
-        elif has_phrase(title, feature) is None:
+        dim = feature_dimension(feature)
+        if dim == "connectivity":
+            shown = values.get(dim) == ("wi-fi + cellular" if "cellular" in wanted else "wi-fi")
+        elif dim == "storage":
+            shown = values.get(dim) == compact(wanted).upper()
+        elif dim == "colour":
+            shown = set(wanted.split()) <= set(re.split(r"[ /]", values.get(dim, "")))
+        else:
+            shown = has_phrase(title, feature) is not None
+        if not shown:
             return feature
+    return None
+
+
+def feature_dimension(feature: str) -> str | None:
+    """The variant dimension a feature names, when it names one."""
+    wanted = " ".join(words(feature))
+    if wanted in {"wifi", "wi fi", "cellular", "wi fi cellular", "wifi cellular"}:
+        return "connectivity"
+    if re.fullmatch(r"\d+ ?(gb|tb)", wanted):
+        return "storage"
+    if set(wanted.split()) <= _COLOURS | {"platinum", "space", "rose", "jet", "sky"}:
+        return "colour"
     return None

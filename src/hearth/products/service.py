@@ -1,0 +1,179 @@
+"""One product call: read each store's search page, settle a few rows, join the offers."""
+
+import asyncio
+import logging
+import re
+from collections.abc import Mapping
+
+from hearth.cars.contracts import Coverage, ReadTarget
+from hearth.cars.service import _SPACING_S, _Queue, host_key
+from hearth.cars.source_reads import Read, _coverage, wall_status
+from hearth.models import Document
+from hearth.products.contracts import Listing, ProductPage, ProductReport
+from hearth.products.identity import classify, feature_dimension, missing_feature, variant
+from hearth.products.join import assemble
+from hearth.products.product_page import refine
+from hearth.products.query import ProductQuery
+from hearth.products.shops import SHOPS, Shop
+
+log = logging.getLogger(__name__)
+# Six search pages, then product pages for the few rows a card leaves undecided.
+_READ_CAP = 9
+_DETAIL_CAP = 3
+_READ_DEADLINE_S = 45.0
+_CALL_DEADLINE_S = 110.0
+# A product page is only worth starting while a slow one (Target took 20-78 s) can finish.
+_DETAIL_ROOM_S = 40.0
+_SHIP_TO = re.compile(r"\bShip to\s+(\d{5})\b")
+
+
+async def _one(
+    queue: _Queue, read: Read, target: ReadTarget, host: str
+) -> tuple[Document | None, Coverage]:
+    loop = asyncio.get_running_loop()
+    if host in queue.started:
+        await asyncio.sleep(max(0.0, queue.started[host] + _SPACING_S - loop.time()))
+    queue.started[host] = loop.time()
+    try:
+        async with asyncio.timeout(min(_READ_DEADLINE_S, max(1.0, queue.deadline - loop.time()))):
+            doc = await read(target)
+    except TimeoutError:
+        return None, _coverage(target, "error", "Public read reached its deadline.").coverage[0]
+    except Exception as exc:
+        # Reader errors can carry page text or private URL parameters; log only the kind.
+        log.warning("Product read for %s failed (%s)", target.source, type(exc).__name__)
+        return None, _coverage(target, "error", "Public read failed.").coverage[0]
+    return _outcome(queue, target, host, doc)
+
+
+def _outcome(
+    queue: _Queue, target: ReadTarget, host: str, doc: Document
+) -> tuple[Document | None, Coverage]:
+    code = f" (HTTP {doc.http_status})" if doc.http_status else ""
+    if wall := wall_status(doc):
+        # A refusal ends this store for the call; the daemon's memory keeps it ten minutes.
+        queue.stopped.update((target.source, host))
+        reason = doc.meta.get("remembered_refusal") or f"Public source refused this read{code}."
+        return None, _coverage(target, wall, reason, doc.fetched_at).coverage[0]
+    if not doc.ok:
+        failed = _coverage(target, "error", f"Public read failed{code}.", doc.fetched_at)
+        if doc.status == "not_found":
+            failed = _coverage(target, "not_found", f"Page unavailable{code}.", doc.fetched_at)
+        return None, failed.coverage[0]
+    return doc, _coverage(target, "empty", "", doc.fetched_at).coverage[0]
+
+
+async def _stage(
+    queue: _Queue, read: Read, targets: tuple[ReadTarget, ...]
+) -> list[tuple[ReadTarget, Document | None, Coverage]]:
+    """Two hosts at a time, each host spaced and capped as a car call is (cars/service)."""
+    done: list[tuple[ReadTarget, Document | None, Coverage]] = []
+    pending = list(targets)
+    while pending:
+        wave: list[tuple[ReadTarget, str]] = []
+        rest: list[ReadTarget] = []
+        for target in pending:
+            host = host_key(target.url)
+            if len(wave) == 2 or any(h == host for _, h in wave):
+                rest.append(target)
+            elif skipped := queue.reserve(target, host, _READ_CAP):
+                done.append((target, None, skipped.coverage[0]))
+            else:
+                wave.append((target, host))
+        results = await asyncio.gather(*(_one(queue, read, t, h) for t, h in wave))
+        done.extend((t, doc, cov) for (t, _), (doc, cov) in zip(wave, results, strict=True))
+        pending = rest
+    return done
+
+
+def _parsed(
+    shop: Shop, doc: Document | None, coverage: Coverage
+) -> tuple[tuple[Listing, ...], Coverage]:
+    if doc is None:
+        return (), coverage
+    page = doc if isinstance(doc, ProductPage) else ProductPage(**doc.model_dump())
+    try:
+        rows = shop.parse(page)
+    except (ValueError, TypeError, KeyError) as exc:
+        log.warning("Product rows for %s could not be parsed (%s)", shop.key, type(exc).__name__)
+        rows = ()
+    if rows:
+        return rows, coverage.model_copy(update={"status": "ok", "reason": f"{len(rows)} offers."})
+    reason = "No offer cards on the page." if page.cards or page.state else "No readable cards."
+    return (), coverage.model_copy(update={"reason": reason})
+
+
+def _undecided(q: ProductQuery, row: Listing) -> bool:
+    """A row that is the asked model but whose card does not show an asked variant."""
+    if classify(q, row)[0] != "match":
+        return False
+    dims = dict(variant(q, row))
+    feature = missing_feature(q, row, tuple(dims.items()))
+    dimension = feature_dimension(feature) if feature else None
+    return dimension is not None and dimension not in dims
+
+
+def _details(
+    q: ProductQuery, rows: tuple[Listing, ...], shops: Mapping[str, Shop]
+) -> tuple[tuple[ReadTarget, Listing], ...]:
+    picked: dict[str, tuple[ReadTarget, Listing]] = {}
+    for row in sorted(rows, key=lambda r: r.price):
+        shop = shops.get(row.source)
+        if shop is None or not shop.product_pages or row.source in picked:
+            continue
+        if _undecided(q, row) and shop.product_url(row.url):
+            picked[row.source] = (ReadTarget(source=row.source, url=row.url, role="detail"), row)
+        if len(picked) >= _DETAIL_CAP:
+            break
+    return tuple(picked.values())
+
+
+def _notes(
+    q: ProductQuery, docs: list[tuple[ReadTarget, Document | None, Coverage]]
+) -> tuple[str, ...]:
+    zips = sorted(
+        {
+            f"{SHOPS[t.source].name}: {m[1]}"
+            for t, d, _ in docs
+            if d and (m := _SHIP_TO.search(d.markdown))
+        }
+    )
+    picked = f" ({', '.join(zips)})" if zips else ""
+    local = "Pickup, local stock and delivery dates are left out"
+    notes = [f"{local}: each page chose its own store or ZIP{picked}."]
+    if q.destination:
+        unused = "none of these stores takes a ZIP in its search address"
+        notes.append(f"ZIP {q.destination} was not used: {unused}.")
+    return tuple(notes)
+
+
+async def research(
+    q: ProductQuery, read: Read, *, shops: Mapping[str, Shop] = SHOPS
+) -> ProductReport:
+    """Read every store's search page once, then product pages for undecided rows."""
+    loop = asyncio.get_running_loop()
+    queue = _Queue(deadline=loop.time() + _CALL_DEADLINE_S)
+    targets = tuple(
+        ReadTarget(source=s.key, url=s.search_url(q), role="inventory") for s in shops.values()
+    )
+    searched = await _stage(queue, read, targets)
+    rows: list[Listing] = []
+    coverage: list[Coverage] = []
+    for target, doc, read_cov in searched:
+        found, cov = _parsed(shops[target.source], doc, read_cov)
+        rows.extend(found)
+        coverage.append(cov)
+    details = _details(q, tuple(rows), shops)
+    if details and queue.deadline - loop.time() >= _DETAIL_ROOM_S:
+        settled = await _stage(queue, read, tuple(t for t, _ in details))
+        pages = {t.url: (doc, cov) for t, doc, cov in settled}
+        for target, row in details:
+            doc, cov = pages[target.url]
+            if doc is not None:
+                rows[rows.index(row)] = refine(row, doc)
+            status = "ok" if doc is not None else cov.status
+            reason = "read" if doc is not None else cov.reason.rstrip(".").casefold()
+            coverage.append(
+                cov.model_copy(update={"status": status, "reason": f"Product page {reason}."})
+            )
+    return assemble(q, tuple(rows), tuple(coverage), _notes(q, searched))
