@@ -11,6 +11,7 @@ from hearth.models import Document
 from hearth.paging import _slice
 from hearth.passage_history import History, remember
 from hearth.passages import Selection, selection
+from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
 from hearth.temporal import document_dates, document_period, requested_period
@@ -263,8 +264,11 @@ def render_document(
             f"Section {part.number} of {len(outline)}" if record else _bounded(_line(where))
         )
     if saved_path:
-        # save_section wrote exactly this text, so its length is the size on disk.
-        size = f"{len(doc.markdown):,} characters"
+        if writes_body(doc, saved_path, section):
+            size = f"{len(doc.markdown.encode()):,} bytes, the JSON body as received"
+        else:
+            # save_section wrote exactly this text, so its length is the size on disk.
+            size = f"{len(doc.markdown):,} characters"
         return "\n".join([*lines, _bounded(f"Saved: {_line(saved_path)} ({size})")])
     embedded_xml = (
         query is not None
