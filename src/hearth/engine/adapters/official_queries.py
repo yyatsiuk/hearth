@@ -40,6 +40,7 @@ def studies(path: str, query: dict[str, str]) -> str | None:
         "query.lead",
         "filter.overallStatus",
         "filter.ids",
+        "filter.geo",
     }
     if "fields" in query:
         fields = set(query["fields"].split(","))
@@ -58,6 +59,12 @@ def studies(path: str, query: dict[str, str]) -> str | None:
             return None
     if not (filters & query.keys()) or query.keys() - (
         filters | {"fields", "format", "pageSize", "countTotal", "sort", "pageToken"}
+    ):
+        return None
+    # A distance from a point, as the registry's own "near" search: distance(lat,lon,50mi).
+    geo = query.get("filter.geo")
+    if geo is not None and not re.fullmatch(
+        r"distance\(-?\d{1,2}(?:\.\d+)?,-?\d{1,3}(?:\.\d+)?,\d{1,4}(?:mi|km)\)", geo
     ):
         return None
     if (

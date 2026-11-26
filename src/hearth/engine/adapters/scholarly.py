@@ -64,6 +64,8 @@ class _Author(BaseModel):
     id: str = Field(pattern=r"^https://openalex\.org/A\d+$")
     display_name: str
     orcid: str | None = None
+    works_count: int | None = Field(default=None, ge=0)
+    cited_by_count: int | None = Field(default=None, ge=0)
     summary_stats: _Metrics
     last_known_institutions: tuple[_Named, ...] | None = None
     updated_date: str | None = None
@@ -134,6 +136,11 @@ def authors(record: Record, body: bytes) -> Summary:
                     (
                         f"[{author.display_name}]({author.id})",
                         f"h-index {h if h is not None else 'unavailable'}",
+                        # The question "h-index and total citations" asks for both (2026-11-26).
+                        f"{author.cited_by_count:,} citations"
+                        if author.cited_by_count is not None
+                        else "",
+                        f"{author.works_count:,} works" if author.works_count is not None else "",
                         "Last known institutions: " + (institutions or "not supplied"),
                         author.orcid,
                         "Index updated " + author.updated_date[:10] if author.updated_date else "",
@@ -146,7 +153,7 @@ def authors(record: Record, body: bytes) -> Summary:
     return Summary(
         "OpenAlex authors · " + record.key,
         tuple(fields) or ("No matching authors.",),
-        ("OpenAlex h-index", "last known institutions"),
+        ("OpenAlex h-index", "citations", "works", "last known institutions"),
     )
 
 

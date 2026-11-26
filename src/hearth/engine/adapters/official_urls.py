@@ -5,7 +5,13 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
-from hearth.engine.adapters import finance_urls, ownership, patents, research_urls
+from hearth.engine.adapters import (
+    finance_urls,
+    ownership,
+    patents,
+    public_records,
+    research_urls,
+)
 from hearth.engine.adapters.official_queries import Record, company_query, studies
 
 __all__ = ["Record", "target", "vehicle_record"]
@@ -351,6 +357,7 @@ def _register(host: str, path: str, q: dict[str, str], url: str) -> Record | Non
 
 _MATCHERS = {
     **research_urls.MATCHERS,
+    **public_records.MATCHERS,
     "data.epo.org": patents.target,
     "www.nhtsa.gov": _road,
     "nhtsa.gov": _road,

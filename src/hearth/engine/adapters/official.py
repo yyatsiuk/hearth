@@ -30,6 +30,7 @@ from hearth.engine.adapters import (
     official_text,
     ownership,
     patents,
+    public_views,
     research_access,
     research_data,
     scholarly,
@@ -82,6 +83,10 @@ _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "facts": official_sec.facts,
     "nasdaq_earnings": nasdaq.calendar,
     "sec_insiders": insiders.report,
+    "fda_label": public_views.label,
+    "fda_recalls": public_views.recalls,
+    "quakes": public_views.quakes,
+    "ecb_rates": public_views.rates,
 }
 _RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
     "ep_publication": patents.resolve,

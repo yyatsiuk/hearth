@@ -2,7 +2,7 @@
 
 from hearth.evidence import render
 from hearth.evidence_official import PRIMARY_MARK
-from hearth.evidence_records import RECORD_CHARS, record_excerpt
+from hearth.evidence_records import RECORD_CHARS, record_excerpt, record_text
 from hearth.finance_records import record_title
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
@@ -84,3 +84,62 @@ def test_an_excerpt_names_exactly_the_rows_it_leaves_out() -> None:
     kept = sum(line.startswith("| 2026-") for line in excerpt.splitlines())
     assert f"[… {60 - kept} more rows of this record left out …]" in excerpt
     assert record_excerpt(quote_record(), RECORD_CHARS) == quote_record()
+
+
+def forecast_record() -> str:
+    names = ["Tonight", "Thanksgiving Day", "Thursday Night", "Friday", "Friday Night"]
+    names += ["Saturday", "Saturday Night", "Sunday", "Sunday Night", "Monday", "Monday Night"]
+    periods = [f"**{name}** (2026-11-2x): Mostly cloudy, a high near 3{i}. " * 4 for i, name in
+               enumerate(names)]  # fmt: skip
+    head = [
+        "# NWS forecast near Truckee, CA",
+        "NWS forecast office REV · grid 30,98",
+        "National Weather Service · point 39.3505,-120.1939 · forecast issued 2026-11-26T14:02",
+    ]
+    return "\n\n".join([*head, *periods])
+
+
+def test_a_long_forecast_keeps_its_issue_time_and_the_asked_day() -> None:
+    url = "https://api.weather.gov/points/39.3505,-120.1939"
+    title = "NWS's own point forecast · Truckee, CA · Saturday"
+    question = "weather forecast for Truckee, CA on Saturday"
+    response = SearchResponse(
+        query=question,
+        results=(
+            SearchResult(title=PRIMARY_MARK + title, url=url),
+            SearchResult(title="Truckee weather", url=OTHER),
+        ),
+    )
+    docs = (page(url, text=forecast_record()), page(OTHER, text="Truckee snow. " * 300))
+    text = render(response, docs, question, 3000)
+    assert "forecast issued 2026-11-26T14:02" in text
+    assert "**Saturday** (" in text and "**Saturday Night** (" in text
+    # Days the question did not ask for give their room to the rest of the reply.
+    assert "**Tonight** (" not in text and "**Monday** (" not in text
+    assert "more paragraphs of this record left out" in text
+    assert text.index("[1] ") < text.index("[2] ")
+
+
+def test_a_long_label_keeps_the_paragraphs_on_the_asked_drug_class_not_the_publishers_name() -> (
+    None
+):
+    url = "https://api.fda.gov/drug/label.json?search=x&sort=effective_time%3Adesc&limit=1"
+    title = "openFDA's own current label, the maker's newest by effective date · apixaban"
+    filler = [
+        f"**Clinical studies**: apixaban trial {i} enrolled patients. " * 8 for i in range(30)
+    ]
+    label = "\n\n".join(
+        [
+            "# ELIQUIS · E.R. Squibb & Sons",
+            "openFDA drug label · effective 2026-08-17 · version 39",
+            "**Adverse reactions**: To report adverse reactions contact FDA at 1-800-FDA-1088. "
+            * 3,
+            "**Boxed warning**: concomitant use of NSAIDs increases the risk of hematoma.",
+            *filler,
+            "**Drug interactions**: chronic NSAID use increases the risk of bleeding.",
+        ]
+    )
+    result = SearchResult(title=PRIMARY_MARK + title, url=url)
+    text = record_text(result, label, 1500, "FDA label for apixaban: does it warn about NSAIDs")
+    assert "effective 2026-08-17" in text and "NSAIDs increases" in text and "NSAID use" in text
+    assert "1-800-FDA-1088" not in text and "more paragraphs of this record left out" in text
