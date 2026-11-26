@@ -463,7 +463,7 @@ def _rows_or_cards(
     page: tuple[Block, ...], query: str, q: Question, limit: int
 ) -> tuple[Block, ...]:
     rows = _focus_rows(page, query, limit)
-    cards = listing_cards(page, q.words, _words, limit)
+    cards = listing_cards(page, q.words, _words, limit, q.raw)
     if not cards or not rows:
         return cards or rows
     # The answer covering more of the question wins and ties keep the labelled rows: a

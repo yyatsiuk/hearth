@@ -11,6 +11,7 @@ from heapq import heapify, heappop, heappush
 from itertools import chain, pairwise
 
 from hearth.passage_blocks import Block, assemble, prefix, table_passages, without_captions
+from hearth.passage_field_values import stated
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
 from hearth.search.features import quoted_phrases, tokens
@@ -210,24 +211,11 @@ def supporting_facts(
     return visible
 
 
-# A record states a price or a distance as the value itself ("$22,326", "46,691 mi."),
-# without the word the question used for it (cars.com results, 2026-11-25).
-_STATED = (
-    (re.compile(r"[$€£¥]\s?\d"), frozenset({"price", "prices", "priced", "cost", "costs"})),
-    (re.compile(r"\d\s?(?:mi\b|miles\b)", re.I), frozenset({"miles", "mileage"})),
-    (re.compile(r"\d\s?(?:km\b|kilomet)", re.I), frozenset({"km", "kilometers", "mileage"})),
-)
-
-
-def _stated(text: str) -> frozenset[str]:
-    return frozenset().union(*(words for pattern, words in _STATED if pattern.search(text)))
-
-
 def coverage(focused: Sequence[Block], query: str) -> frozenset[str]:
     """Question terms a focused answer covers, with its headings and stated values."""
     match = _matcher(query)
     text = assemble(focused)[0]
-    return (match(text).terms | _stated(text)) & match(query).terms
+    return (match(text).terms | stated(text)) & match(query).terms
 
 
 # Words that ask for a list ("top 10 holdings", "list of topics") rather than name a fact.
