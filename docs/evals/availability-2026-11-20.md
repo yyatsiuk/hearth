@@ -59,12 +59,12 @@ During this run the public reader encountered successful HTTP pages that contain
 ## How an agent uses the result
 
 ```bash
-hearth availability flight JFK --origin SFO --start 2027-02-09 --compare
-hearth availability flight ORD --origin LAX --start 2027-02-09 --end 2027-02-16
-hearth availability hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
+hearth offers flight JFK --origin SFO --start 2027-02-09 --compare
+hearth offers flight ORD --origin LAX --start 2027-02-09 --end 2027-02-16
+hearth offers hotel Lisbon --start 2027-02-09 --end 2027-02-12 --adults 2
 ```
 
-The full MCP set accepts `availability({"kind":"flight","origin":"SFO","destination":"JFK","start":"2027-02-09"})`. The four-tool set can use the exact public search URLs in the table with `scrape(url, fresh=true, browser="public", fallback=false)`. Use `hearth scrape "$url" --fresh --browser public --no-browser-recovery --no-fallback` to inspect an offer in the complete results. These lookups only read.
+The full MCP set accepts `offers({"kind":"flight","origin":"SFO","destination":"JFK","start":"2027-02-09"})`. The four-tool set can use the exact public search URLs in the table with `scrape(url, fresh=true, browser="public", fallback=false)`. Use `hearth scrape "$url" --fresh --browser public --no-browser-recovery --no-fallback` to inspect an offer in the complete results. These lookups only read.
 
 A visitor check leaves availability unknown. Follow a returned `hearth unlock "$url"` suggestion only when the owner wants to pass the check. A user with a connected, explicitly granted origin can inspect the URL with `hearth scrape "$url" --fresh --browser connected --no-fallback`. An exact origin grant is required, and a path-limited grant can refuse query strings. Stop at a rate limit. Connected recovery was outside this measurement. [Connected reader](../CONNECTED_BROWSER.md)
 
@@ -143,7 +143,7 @@ hearth scrape 'https://www.adafruit.com/product/3405' --fresh --browser public -
 | CLI and MCP | A public JFK–Paris CLI read and a public London MCP read produced priced rows. On the final entry points, recorded responses also exercised the two-source mode through both CLI and MCP, including the two-fare partial result. |
 | Stable evals | The amounts, inventory and ranking in this panel can change. No live-price assertion was added. The owner’s reviewer runs the full unit and browser suites. |
 
-The tool definition occupies 731 characters of compact JSON in the full set, which lists 15 tools. The four-tool set adds zero characters for availability. The change introduces no setting, schema field or daemon endpoint. After the last measurement all four scratch daemon sockets were inactive and the process check found no remaining Chrome process for these profiles.
+At the tested revision, the original travel tool definition occupied 731 characters of compact JSON in the 15-tool full set. The four-tool set added zero characters for it. The current definition is shared with car sale lookups under `offers`. The change introduces no setting, schema field or daemon endpoint. After the last measurement all four scratch daemon sockets were inactive and the process check found no remaining Chrome process for these profiles.
 
 
 ## Initial panel

@@ -18,7 +18,7 @@ ReplyAdapter = Callable[[str, ReplyCall], Awaitable[Reply]]
 
 
 def cli_args(query: CarQuery) -> list[str]:
-    args = ["cars", query.kind]
+    args = ["offers", query.kind]
     for field, value in query.model_dump(exclude_none=True, exclude_defaults=True).items():
         if field == "kind":
             continue
@@ -59,7 +59,7 @@ async def mcp_parity(query: CarQuery, expected: Report, *, reply_once: ReplyAdap
     """Invoke the real MCP server entry point with the same fixture reply adapter."""
     with patch("hearth.mcp_server.reply_once", reply_once):
         result = await server.call_tool(
-            "cars", query.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
+            "offers", query.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
         )
     if result.is_error or not result.content or not isinstance(result.content[0], TextContent):
         raise AssertionError("Car MCP invocation failed")

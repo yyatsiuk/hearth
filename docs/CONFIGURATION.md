@@ -254,12 +254,12 @@ second DNS lookup cannot bypass admission.
 
 `hearth mcp` lists all fifteen tools by default, and `hearth setup --register` writes that
 default. `hearth mcp --tools research` lists `scrape`, `evidence`, `search`, `batch_search`,
-`batch_scrape`, `changes` and `availability`: add `--tools research` to a registration's
+`batch_scrape`, `changes` and `offers`: add `--tools research` to a registration's
 arguments for an agent that only does web research. Use `all` for maps, outlines, crawling
 and the docs library.
 If the agent calls a known tool outside its set, Hearth tells it how to reconnect with `all`.
 `hearth doctor` shows the set selected by each user-level registration that setup supports.
-The CLI also provides `hearth availability`. Each source uses a fresh public scrape with paid fallback off. Flight lookups try Google Flights if KAYAK cannot supply a matching fare. `--compare` requests both. A source that times out, rate-limits or still shows an unfinished search cools down for ten minutes in the running daemon. Calendar mode reads Alaska Airlines and tries Ryanair for an incomplete calendar month. A seven-day lookup also checks KAYAK’s flexible grid. A named hotel comparison also searches for the property’s official site and follows its public booking link when the reservation engine is supported. London–Paris train lookups use the public Eurostar search. Airport car lookups use KAYAK’s completed vehicle totals. KAYAK flights, flexible weeks and car lookups have a 70-second scrape deadline. Ryanair’s calendar has 20 seconds. Other availability sources have 40 seconds. Sort order and filters are per request. Host policy and pacing apply.
+Use `hearth offers` from the CLI. Each travel source uses a fresh public scrape with paid fallback off. Flight lookups try Google Flights if KAYAK cannot supply a matching fare. `--compare` requests both. A source that times out, rate-limits or still shows an unfinished search cools down for ten minutes in the running daemon. Calendar mode reads Alaska Airlines and tries Ryanair for an incomplete calendar month. A seven-day lookup also checks KAYAK’s flexible grid. A named hotel comparison also searches for the property’s official site and follows its public booking link when the reservation engine is supported. London–Paris train lookups use the public Eurostar search. Airport car lookups use KAYAK’s completed vehicle totals. KAYAK flights, flexible weeks and car lookups have a 70-second scrape deadline. Ryanair’s calendar has 20 seconds. Other availability sources have 40 seconds. Sort order and filters are per request. Host policy and pacing apply.
 
 The server argument `--tools all|research|small` takes precedence over the home default.
 Existing `[mcp] tools` and `HEARTH_MCP__TOOLS` values continue to accept `all` and `small`

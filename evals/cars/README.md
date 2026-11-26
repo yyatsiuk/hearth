@@ -38,8 +38,8 @@ capture scores each have their own mode label.
 Before brief 08, the offline runner uses `replay.replay_research(q, read, *, families)`.
 When available it calls `hearth.cars.service.research` with the same injected reader.
 The analysis API is `hearth.cars.analysis.analyze(q, batches)`. The fixture-backed parity
-helpers in `interfaces.py` exercise the CLI and real `server.call_tool` through a supplied
-daemon reply adapter. The live entry point expects the integrated constrained reader as
+helpers in `interfaces.py` exercise `hearth offers` and `server.call_tool("offers", …)`
+through a supplied daemon reply adapter. The live entry point expects the integrated constrained reader as
 `hearth.cars.reader.eval_reader(ReadTarget)`, which may delegate to the existing first-attempt
 closure. The harness limits live reads to selected case addresses in the ledger, shares the
 eight-read budget, reuses identical reads, and stops a publisher at its first refusal.
