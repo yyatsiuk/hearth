@@ -34,6 +34,7 @@ from hearth.passage_ranking import (
     supporting_facts,
 )
 from hearth.passage_records import product_price_history, product_prices
+from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
 from hearth.sections import section_names
@@ -427,7 +428,12 @@ def _ranked(
     # one, each under the table's column headings.
     page = answering_rows(source.candidates, query, max_chars)
     page, copies = previously_shown(page, seen)
-    pinned = tuple((i,) for i in product_prices(page, query)) + hours_lists(page, query, max_chars)
+    page, subjects = subject_tables(page, query, max_chars)
+    pinned = (
+        tuple((i,) for i in product_prices(page, query))
+        + hours_lists(page, query, max_chars)
+        + subjects
+    )
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
     if required is not None and not ranked:
