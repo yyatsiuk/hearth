@@ -42,6 +42,7 @@ class EarlyReadSet(ReadSet):
         table_query: str | None = None,
         spares: EvidenceSparesSettings | None = None,
         enough: EvidenceEnoughSettings | None = None,
+        extend_s: float = 0,
     ) -> None:
         """`until` bounds the early reads until the order sets the call's deadline."""
         super().__init__(
@@ -53,12 +54,12 @@ class EarlyReadSet(ReadSet):
             prefer_until=until,
             spares=spares,
             enough=enough,
+            extend_s=extend_s,
         )
         self._prefer_s, self._most = prefer_s, min(most, pages)
         self._queue_allowance_s = queue_allowance_s
         self._queue_hosts: set[str] = set()
         self._requested: list[_Page] = []
-        self._extending = False
         # Respect a larger coverage requirement or an unlimited wait for protected ranks.
         self._allow_early_reply = (
             enough is not None
@@ -125,6 +126,7 @@ class EarlyReadSet(ReadSet):
                 early.primary = page.primary
                 self._pages[page.index] = early
                 self.kept_early += 1
+                early.moved()  # it has a rank now (host_order.py)
         self.abandon()
         if self._queue_allowance_s:
             self._requested = [self._pages[page.index] for page in first]
@@ -168,7 +170,7 @@ class EarlyReadSet(ReadSet):
 
     def _extend_deadline(self) -> bool:
         if not self._queue_hosts:
-            return False
+            return super()._extend_deadline()
         # The loop can wake after the cutoff. A late task or plain offer needs the
         # extension to count, even if it is already in hand when we decide.
         late = {
@@ -204,6 +206,8 @@ class EarlyReadSet(ReadSet):
             super()._refill(now)
 
     def _enough(self, now: float) -> bool:
+        if self._holding():
+            return False
         if now >= self._reply_at:
             requested = self._first_pages()
             # A passing plain reading is already available, even during render preference.

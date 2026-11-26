@@ -55,9 +55,10 @@ def test_an_adapter_read_names_its_source_once() -> None:
 
 
 def _response() -> SearchResponse:
-    doc = page("https://example.com/a", text="word " * 4000)
+    doc = page("https://example.com/a", text=" ".join(f"word w{i}" for i in range(2000)))
     result = SearchResult(title="A", url="https://example.com/a", document=doc)
-    return SearchResponse(query="q", results=(result,))
+    # The query matches the page: an unmatched query gets a short page map instead.
+    return SearchResponse(query="word", results=(result,))
 
 
 def test_search_page_reads_honour_a_per_page_cap() -> None:
@@ -76,4 +77,4 @@ async def test_mcp_search_passes_the_per_page_cap(monkeypatch: pytest.MonkeyPatc
     )
     assert isinstance(result, CallToolResult) and not result.is_error
     text = "\n".join(item.text for item in result.content if item.type == "text")
-    assert len(text) < 2500 and "showing 200 of 4,000 words" in text
+    assert len(text) < 2500 and "showing 222 of 4,000 words" in text

@@ -16,7 +16,9 @@ from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import Admission
+from hearth.request_context import host_place
 from tests.support.engine_defaults import SchemeGate
+from tests.unit.test_host_order import Place
 
 URL = "https://api.example.test/v1/measurements"
 
@@ -69,6 +71,28 @@ async def test_batch_navigation_wait_is_local_to_host() -> None:
         finally:
             next_page.cancel()
             await asyncio.gather(next_page, return_exceptions=True)
+
+
+async def test_a_better_ranked_page_of_the_call_sets_up_beside_the_lower_ranked_holder() -> None:
+    queue, call, other = BrowserQueue(), object(), object()
+    entered: list[str] = []
+
+    async def render(name: str, place: Place) -> None:
+        host_place.set(place)
+        async with queue.turn("paced.test"):
+            entered.append(name)
+            await asyncio.sleep(0.05)
+
+    host_place.set(Place(call, 2, only_render=True))
+    async with queue.turn("paced.test"):
+        # The holder waits for admission inside Chrome: result 1 of its call does not wait
+        # for it, another call's page does.
+        first = asyncio.create_task(render("1", Place(call, 0, only_render=True)))
+        theirs = asyncio.create_task(render("theirs", Place(other, 0, only_render=True)))
+        await asyncio.sleep(0.02)
+        assert entered == ["1"]
+    await asyncio.gather(first, theirs)
+    assert entered == ["1", "theirs"]
 
 
 async def test_api_probe_leaves_redirects_and_browser_override_to_chrome(

@@ -470,6 +470,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "--deep", help="Read the first results to rank them and show short matching passages"
         ),
     ] = False,
+    fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search the web, mark matched primary records, and report engine health."""
@@ -483,6 +484,7 @@ def search(  # noqa: PLR0913, PLR0917 - Typer exposes each search option.
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
+            "fallback": fallback,
         },
         json_output=json_output,
     )
@@ -493,7 +495,16 @@ def evidence(  # noqa: PLR0913, PLR0917 - CLI flags are the specified public int
     question: str,
     max_chars: Annotated[int, typer.Option(min=1000, max=30_000)] = 4000,
     pages: Annotated[int, typer.Option(min=1, max=5)] = 5,
-    wait_s: Annotated[float, typer.Option(min=1, max=30)] = 6,
+    wait_s: Annotated[
+        float | None,
+        typer.Option(
+            min=1,
+            max=30,
+            help="Seconds for the reads after the search (default 6). Unset, the reply may "
+            "wait up to 6 s more for a top-three result still being read and asks every --url "
+            "despite hearth's own pacing; set, it is a hard limit.",
+        ),
+    ] = None,
     time_range: Annotated[TimeRange | None, typer.Option("--time", "--time-range")] = None,
     site: str | None = None,
     lang: str | None = None,
@@ -543,6 +554,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "--deep", help="Read the first results to rank them and show short matching passages"
         ),
     ] = False,
+    fallback: Fallback = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Search 1-10 queries concurrently and report each query's engine health."""
@@ -558,6 +570,7 @@ def batch_search(  # noqa: PLR0913, PLR0917 - Typer exposes each shared search o
             "scrape_top": scrape_top,
             "max_chars_each": max_chars_each,
             "deep": deep,
+            "fallback": fallback,
         },
         json_output=json_output,
     )
@@ -572,7 +585,15 @@ def batch_scrape(
     query: Annotated[
         str | None, typer.Option(help="Select passages or CSV/XLSX rows from each URL.")
     ] = None,
-    max_chars_each: Annotated[int, typer.Option(min=1, help="Character budget per page")] = 8000,
+    max_chars_each: Annotated[
+        int,
+        typer.Option(
+            "--max-chars-each",
+            "--max-chars",
+            min=1,
+            help="Character budget per page (--max-chars is the same option)",
+        ),
+    ] = 8000,
 ) -> None:
     """Read several URLs, optionally replacing a previously indexed output run."""
     _reply(

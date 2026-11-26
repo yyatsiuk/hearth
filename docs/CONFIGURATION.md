@@ -367,6 +367,15 @@ when an older daemon runs the search separately, `/v1/evidence-read` counts `wai
 from receipt of the page-read request, including its time in the queue. Both endpoints
 stop unfinished reads 0.25 seconds before the end of their budget to prepare the reply.
 
+When the caller leaves `wait_s` unset (6 s), the budget can stretch. `[evidence_extend]
+extra_s` (default 6, `0` turns it off) is how long a searching call may wait past it for
+those of its three best-ranked results still being read or queued, when it holds fewer
+readings than `pages`; everything else still ends at the deadline. Pages named with `urls`
+each keep the time they waited in hearth's own queues (host admission, spacing, an API's
+pacing), at most 8 s per named page of their host, so every named page is asked. A
+`wait_s` the caller sets is a hard limit. The section is its own, so an open session started
+before it ignores it ([DESIGN.md](DESIGN.md) section 10, Waiting for the first results).
+
 In any-site mode, a page supplied through `urls` can get the same connected-browser retry
 as `scrape` after its public result. Up to two attempts run in sequence inside the shared
 budget and use the same hourly limits. MCP access follows `connected_browser.allow_mcp`.
