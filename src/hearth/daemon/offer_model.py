@@ -66,7 +66,12 @@ def _problem_reads(q: CarQuery) -> PublicReads:
 
 
 async def _problem(
-    q: CarQuery, engine: ScrapeEngine, families: tuple[Provider, ...], *, json_output: bool
+    q: CarQuery,
+    engine: ScrapeEngine,
+    families: tuple[Provider, ...],
+    *,
+    json_output: bool,
+    view: str | None = None,
 ) -> Reply:
     reads = _problem_reads(q)
     read = PublicReader(engine, q, families=(*families, *problems.PROVIDERS))
@@ -79,7 +84,7 @@ async def _problem(
             text="Problem-years reads did not finish before the call deadline.", failed=True
         )
     return Reply(
-        text=report.model_dump_json() if json_output else problems.render_problems(report),
+        text=report.model_dump_json() if json_output else problems.render_problems(report, view),
         failed=not report.has_counts,
     )
 
@@ -151,9 +156,10 @@ async def model_reply(
     *,
     json_output: bool,
     legacy: bool = False,
+    view: str | None = None,
 ) -> Reply:
     if q.topic == "ownership_cost":
         return await _cost(q, engine, families, json_output=json_output, legacy=legacy)
     if q.topic == "problems":
-        return await _problem(q, engine, families, json_output=json_output)
+        return await _problem(q, engine, families, json_output=json_output, view=view)
     return await _depreciation(q, engine, families, json_output=json_output)

@@ -138,7 +138,9 @@ async def car_offers(body: ReplyCall) -> Reply:
         call = current.get()
         engine = call.reads.service.engine
         if len(parts) == 1 and model_topic(parts[0].query):
-            return await model_reply(parts[0].query, engine, families, json_output=body.json_output)
+            return await model_reply(
+                parts[0].query, engine, families, json_output=body.json_output, view=parts[0].view
+            )
         pool = _PublicReads()
 
         def reader(q: CarQuery) -> Read:

@@ -3191,7 +3191,7 @@ travel `compare` switch.
 | `car_sale` | `make`, `model`, `trim`, `years`, `miles`, cash `min_price` and `max_price`, `destination`, `radius_mi`, `market`, `state`, `sort` and `limit` (at most 20; a larger limit is capped and the header says so). Uses the listings query. `sort=value` ranks by distance below or above the expected ask and shows the model legend. |
 | `car_check` | One public listing in `urls`, one `vin`, or `make`, `model`, one year, exact mileage and an ask in `max_price`. `trim` is optional. Omit `topic` for the combined report. Choose `price`, `history`, `recalls`, `specs` (decode, safety, economy) or `reports` for detail. |
 | `car_compare` | Two to five public listings in `urls` or two to five `vins`. Cars of the same make and model share one set of market comparables. |
-| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years. |
+| `car_model` | `make`, `model`, `years`, `trim` and a price `destination` where applicable. Topics are `value` (guide, and the `car_sale` sample for the same selectors summed up: count, median, middle half, cheapest, by year for a year range), `depreciation`, `cost`, `problems`, `recalls`, `complaints`, `investigations`, `safety`, `economy`, `msrp` and `incentives`. Official records that use a model selector take one exact year. `problems` accepts a range of up to 12 model years; `complaints`, `recalls` and `investigations` over a range answer with that table's columns for the topic. |
 
 The one-car report starts with identity and any observed price position, including the
 number of comparables. Attributed warning signs precede the history. The public gaps and
@@ -3381,6 +3381,8 @@ when it can, and labels cohort medians when it uses those instead. Without an od
 uses the same-year sample median for the model estimate. The US ownership-cost table shows
 its horizon, assumptions, missing rows and sources. Problem years align NHTSA complaint,
 recall and investigation records by model year and identify older generations separately.
+A model-year complaint read leaves out reports whose products all name another model (the
+`focus` endpoint returns FOCUS ELECTRIC reports too) and says how many.
 The record series covers at most 12 model years per call. It has its own budget: one
 `api.nhtsa.gov` request per model year for each of the vehicle overview, complaints and
 recalls, three seconds apart, while every other host keeps the cap of two. No year starts

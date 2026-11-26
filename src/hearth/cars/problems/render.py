@@ -21,6 +21,24 @@ _LABELS = {
     "nhtsa_vehicle": "NHTSA vehicle search",
 }
 _CATALOG = "https://www.nhtsa.gov/nhtsa-datasets-and-apis"
+_HEADS = (
+    ("Year", "---"),
+    ("Complaints (crash/fire/injured/dead)", "---:"),
+    ("Top component (reports)", "---"),
+    ("Recalls (urgent)", "---:"),
+    ("Investigations / mfr comms", "---:"),
+)
+# Columns per asked record topic; the problems topic shows them all.
+_VIEWS: dict[str | None, tuple[int, ...]] = {
+    None: (0, 1, 2, 3, 4),
+    "complaints": (0, 1, 2),
+    "recalls": (0, 3),
+    "investigations": (0, 4),
+}
+_TWO_COUNTS = (
+    "Where a cell has two counts, the first counts records naming this exact model and the "
+    "second is NHTSA's overview total, which can include related models."
+)
 
 
 def _date(c: Coverage) -> date | None:
@@ -43,7 +61,7 @@ def _component(name: str) -> str:
     return _text(name.title() if len(name) <= 45 else name[:44].title() + "…")
 
 
-def _row(r: Year, finding: Finding | None, focus: int | None, day: date | None) -> str:
+def _cells(r: Year, finding: Finding | None, focus: int | None, day: date | None) -> list[str]:
     year = f"**{r.year}**" if r.year == focus else str(r.year)
     if finding:
         year += ("↑" if finding.above_twice_median else "") + ("†" if finding.dominant else "")
@@ -69,7 +87,16 @@ def _row(r: Year, finding: Finding | None, focus: int | None, day: date | None) 
         elif ref.read_at.astimezone(_PACIFIC).date() != day:
             inv += f" [{ref.read_at.astimezone(_PACIFIC).date()}]"
     inv += f" / {_number(r.communications)}{overview_date}"
-    return f"|{year}|{counts}|{component}|{recalls}|{inv}|"
+    return [year, counts, component, recalls, inv]
+
+
+def _two_counts(report: ProblemReport, view: str | None) -> bool:
+    shown = _VIEWS.get(view, _VIEWS[None])
+    return any(
+        (1 in shown and (r.complaint_conflict or r.complaints is None) and r.overview_complaints)
+        or (3 in shown and r.recall_conflict)
+        for r in report.years
+    )
 
 
 def _example(r: Year, found: Finding | None) -> str:
@@ -122,7 +149,19 @@ def _unreached(report: ProblemReport) -> str:
     return f"Not reached · {_ranges(report.unreached)} ({report.unreached_reason})."
 
 
-def render_problems(report: ProblemReport) -> str:
+def _table(report: ProblemReport, view: str | None, day: date | None) -> list[str]:
+    shown = _VIEWS.get(view, _VIEWS[None])
+    found = {f.year: f for f in report.findings} if 1 in shown else {}
+    rows = (_cells(r, found.get(r.year), report.focus, day) for r in report.years)
+    return [
+        "|" + "|".join(_HEADS[i][0] for i in shown) + "|",
+        "|" + "|".join(_HEADS[i][1] for i in shown) + "|",
+        *("|" + "|".join(cells[i] for i in shown) + "|" for cells in rows),
+    ]
+
+
+def render_problems(report: ProblemReport, view: str | None = None) -> str:
+    """The problem-years table; `view` keeps one record topic's columns (complaints...)."""
     if not report.years:
         reason = _notes(report) or "NHTSA vPIC could not verify the selected vehicle."
         return " ".join(filter(None, ("No model-year comparison.", _unreached(report), reason)))
@@ -132,15 +171,11 @@ def render_problems(report: ProblemReport) -> str:
     title += f" · read {day} PT" if day else ""
     title += ". — means unavailable. Urgent means do not drive or park outside."
     found = {f.year: f for f in report.findings}
-    lines = [
-        title,
-        "",
-        "|Year|Complaints (crash/fire/injured/dead)|Top component (reports)|"
-        "Recalls (urgent)|Investigations / mfr comms|",
-        "|---|---:|---|---:|---:|",
-        *(_row(r, found.get(r.year), report.focus, day) for r in report.years),
-        "",
-    ]
+    lines = [title, "", *_table(report, view, day), ""]
+    if _two_counts(report, view):
+        lines.append(_TWO_COUNTS)
+    if view in {"recalls", "investigations"}:
+        return "\n".join((*lines, *filter(None, (_unreached(report), _notes(report)))))
     median = (
         f"↑ above twice the span median ({report.median:g})"
         if report.median is not None
