@@ -89,6 +89,8 @@ class Pay(Frozen):
     currency: str = "USD"
     # "Starting at $89,508": the low end only; the top of the range is not stated.
     open_top: bool = False
+    # Read from the posting's own record or page, not from the list it was found in.
+    from_posting: bool = False
 
 
 class Posting(Frozen):
@@ -126,15 +128,20 @@ class Job(Frozen):
     postings: tuple[Posting, ...]
     status: Status
     reason: str | None = None
+    # The title holds every query word but one, and its text holds that one.
+    close: bool = False
 
 
 class SourceLine(Frozen):
     source: str
     read: int
     matched: int
-    # The count the source states for the search or board; None when it states none.
+    # The count the source states for the search or board; None when it states none, or
+    # when it states fewer than were read (Indeed: "8 of 5", 2026-11-26).
     total: int | None = None
     pages: int = 1
+    # What of the source was not read and why: "page 2 not read: needs a sign-in".
+    unread: tuple[str, ...] = ()
 
 
 class Summary(Frozen):
@@ -159,3 +166,9 @@ class JobReport(Frozen):
     sources: tuple[SourceLine, ...]
     coverage: tuple[Coverage, ...]
     notes: tuple[str, ...] = ()
+    close: int = 0
+    # With no match: the titles read closest to the query, each with its source.
+    near: tuple[tuple[str, str], ...] = ()
+    # Reads of shown postings' own records or pages for the pay their list did not state.
+    posting_reads: tuple[Coverage, ...] = ()
+    pay_read: int = 0

@@ -17,6 +17,7 @@ from urllib.parse import quote_plus, urlencode
 from hearth.homes.places import STATES
 from hearth.jobs.contracts import JobQuery
 from hearth.jobs.pages import Found, Page
+from hearth.jobs.series import query_series
 from hearth.jobs.sites import boards, builtin, indeed, usajobs
 from hearth.jobs.text import query_words, slug
 
@@ -51,8 +52,10 @@ def _where(q: JobQuery) -> str:
 
 
 def series(q: JobQuery) -> tuple[str, ...]:
-    """Features that name a federal occupational series, such as 2210."""
-    return tuple(f for f in q.features if _SERIES.fullmatch(f))
+    """Features, or a query word, that name a federal occupational series, such as 2210."""
+    codes = tuple(f for f in q.features if _SERIES.fullmatch(f))
+    typed = query_series(q)
+    return (*codes, typed) if typed and typed not in codes else codes
 
 
 def _indeed(q: JobQuery, today: date) -> str:

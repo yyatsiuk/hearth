@@ -1,9 +1,10 @@
 """The words titles, employers and features are compared on.
 
 Titles are compared word by word after folding common spellings ("Back-End", "Sr.",
-"Information Technology"), so "senior backend engineer" finds "Sr. Software Engineer,
-Back-End" and not "Backend Engineer". Features are whole words or phrases: "AI" is not
-found inside "OpenAI".
+"Information Technology") and short forms, the same way on both sides, so "senior backend
+engineer" finds "Sr. Software Engineer, Back-End" and not "Backend Engineer", and "new grad
+registered nurse" finds "RN Residency Program". Features are whole words or phrases: "AI" is
+not found inside "OpenAI".
 """
 
 import re
@@ -20,7 +21,21 @@ _FOLDS = (
     (re.compile(r"\binformation technology\b"), "it"),
     (re.compile(r"\bc\+\+"), "cplusplus"),
     (re.compile(r"\bc#"), "csharp"),
+    # Nursing (K2, 2026-11-26): the asks "registered nurse new graduate", "new graduate nurse"
+    # and "nurse residency" matched nothing while the postings read "New Grad RN Resident",
+    # "Graduate Nurse" and "RN Residency".
+    (re.compile(r"\bnew[\s-]+grad(?:uate)?s?\b"), "newgrad"),
+    (re.compile(r"\bregistered[\s-]+nurses?\b|\brns\b"), "rn"),
+    (re.compile(r"\b(?:newgrad|graduate)\s+nurses?\b"), "newgrad rn"),
+    (re.compile(r"\b(?:nurse|rn)\s+residen(?:t|ts|cy)\b"), "newgrad rn"),
+    # Named in the round-2 brief; no "SWE" title was in the 2026-11-26 sample.
+    (re.compile(r"\bswes?\b"), "software engineer"),
 )
+# "Resident" is a new graduate only beside a nurse ("New Grad RN Resident", K2); a "Resident
+# Engineer" stays one.
+_NURSING_RESIDENT = frozenset(("resident", "residents", "residency"))
+# PM is a product, project or program manager; only the other words can say which.
+_MANAGED = frozenset(("product", "project", "program"))
 _ABBREVIATIONS = {
     "sr": "senior",
     "snr": "senior",
@@ -29,7 +44,6 @@ _ABBREVIATIONS = {
     "engr": "engineer",
     "mgr": "manager",
     "dev": "developer",
-    "swe": "engineer",
 }
 # Words a person types around a title that no title needs to repeat.
 _STOP = frozenset(("a", "an", "and", "or", "the", "of", "for", "in", "at", "to", "with"))
@@ -43,7 +57,12 @@ def words(text: str) -> tuple[str, ...]:
     folded = text.casefold()
     for pattern, replacement in _FOLDS:
         folded = pattern.sub(replacement, folded)
-    return tuple(_ABBREVIATIONS.get(w, w) for w in re.findall(r"[a-z0-9]+", folded))
+    found = tuple(_ABBREVIATIONS.get(w, w) for w in re.findall(r"[a-z0-9]+", folded))
+    if "rn" in found:
+        found = tuple("newgrad" if w in _NURSING_RESIDENT else w for w in found)
+    if "pm" in found and _MANAGED.intersection(found):
+        found = tuple("manager" if w == "pm" else w for w in found)
+    return found
 
 
 def query_words(query: str) -> tuple[str, ...]:
@@ -54,6 +73,14 @@ def title_matches(query: str, title: str) -> bool:
     have = set(words(title))
     wanted = query_words(query)
     return bool(wanted) and all(w in have for w in wanted)
+
+
+def missing_word(query: str, title: str) -> str | None:
+    """The one query word a title lacks when it holds all the others (two words or more)."""
+    have = set(words(title))
+    wanted = query_words(query)
+    absent = [w for w in wanted if w not in have]
+    return absent[0] if len(wanted) >= 2 and len(absent) == 1 else None
 
 
 def _contains(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
