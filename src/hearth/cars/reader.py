@@ -69,7 +69,11 @@ async def read_public(
         )
 
     with request_scope("scrape"), original_public(redirect_allowed):
-        if inventory is not None and (capture := getattr(engine, "inventory_artifact", None)):
+        # The daemon facade and the direct Engine expose the same admitted snapshot.
+        capture = getattr(engine, "inventory_artifact", None) or getattr(
+            engine, "scrape_with_artifact", None
+        )
+        if inventory is not None and capture:
             artifact = await cast(
                 Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]], capture
             )(target.url, _OPTIONS)
