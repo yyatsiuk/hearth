@@ -3,7 +3,6 @@
 from collections import Counter
 from decimal import Decimal
 
-from hearth.cars.contracts import _exact_json
 from hearth.products.contracts import Offer, ProductReport, Summary, VariantLine
 from hearth.products.shops import SHOPS
 
@@ -173,8 +172,3 @@ def render(r: ProductReport) -> str:
     lines.extend(_sources(r))
     lines.extend(f"Note · {note}" for note in r.notes)
     return "\n".join(lines)
-
-
-def report_json(r: ProductReport) -> str:
-    """Exact decimal prices, as the car reply serializes them."""
-    return _exact_json(r.model_dump(mode="python"))

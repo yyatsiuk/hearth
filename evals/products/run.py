@@ -27,7 +27,8 @@ from hearth.models import Document
 from hearth.products.contracts import ProductPage
 from hearth.products.query import ProductQuery
 from hearth.products.reader import ProductReader
-from hearth.products.render import render, report_json
+from hearth.products.render import render
+from hearth.products.reply_json import report_json
 from hearth.products.service import research
 from hearth.products.shops import SHOPS
 
