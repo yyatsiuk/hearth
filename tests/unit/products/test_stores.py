@@ -223,6 +223,7 @@ def test_bing_card_names_its_merchant() -> None:
     assert (row.store, row.via, row.source) == ("B&H Photo", "Bing Shopping", "bing")
     assert (row.price, row.regular, row.sale) == (Decimal("348.00"), Decimal("458.00"), True)
     assert row.title.endswith("(Platinum Silver)")
+    assert row.url == "https://www.bing.com/shop/productdetails?goid=320308325121"
 
 
 def test_bhphoto_used_from_link_is_not_the_offers_condition() -> None:

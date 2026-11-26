@@ -43,11 +43,17 @@ def _merchant_piece(texts: tuple[str, ...]) -> str | None:
 
 
 def _row(page: ProductPage, index: int, card: Card) -> Listing | None:
-    name, url = title(card), absolute(page, card.href, SOURCE)
+    name = title(card)
     prices = [money(t) for t in card.texts if PRICE_PIECE.match(t)]
     seller = _merchant_piece(card.texts)
     goid = re.search(r"[?&]goid=(\d+)", card.href)
-    if not name or not url or not prices or prices[0] is None or not seller or not goid:
+    if not name or not prices or prices[0] is None or not seller or not goid:
+        return None
+    # The card's link also carries the search words and a form code; the product id alone
+    # opened the same product and merchant offer (goid 495692841315, read 2026-11-26). The
+    # card carries no merchant link, only Bing's click-tracking redirects.
+    url = absolute(page, f"/shop/productdetails?goid={goid[1]}", SOURCE)
+    if url is None:
         return None
     price = prices[0]
     regular = prices[1] if len(prices) > 1 and "SALE" in card.texts else None
