@@ -113,3 +113,35 @@ def test_compare_shares_wide_sample_and_discloses_unsupported_inputs() -> None:
     assert "mileage adjustment beyond the sample not applied" in output
     assert "trim adjustment not applied (fewer than five cars with that trim)" in output
     assert output.count("asking prices, not sale prices") == 1
+
+
+def test_value_sort_leaves_missing_and_rounded_mileage_untagged() -> None:
+    training = tuple(_listing(i) for i in range(36))
+    unknown_trim = training[0].model_copy(
+        update={"claims": tuple(c for c in training[0].claims if c.field != "trim")}
+    )
+    missing = _listing(36, ask_usd=1000)
+    missing = missing.model_copy(
+        update={"claims": tuple(c for c in missing.claims if c.field != "miles")}
+    )
+    rounded = _listing(37, ask_usd=2000, miles=45000)
+    rounded = rounded.model_copy(
+        update={
+            "claims": tuple(
+                c.model_copy(update={"qualifier": "45K"}) if c.field == "miles" else c
+                for c in rounded.claims
+            )
+        }
+    )
+    q = CarQuery(kind="listings", market="used", sort="value", limit=3)
+    batch = Batch(rows=(unknown_trim, *training[1:], missing, rounded), coverage=())
+    report = retail_listing_view(q, analyze(q, (batch,)))
+    assert {r.key for r in report.rows[-2:]} == {missing.key, rounded.key}
+    assert all(numeric(r, "market_residual_pct") is None for r in report.rows[-2:])
+    assert (
+        numeric(next(r for r in report.rows if r.key == unknown_trim.key), "market_residual_pct")
+        is not None
+    )
+    answer = render(report, q)
+    assert "36 ranked · 2 could not be ranked" in answer
+    assert answer.count("unknown or rare trims use the reference trim") == 1

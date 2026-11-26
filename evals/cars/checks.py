@@ -351,7 +351,11 @@ def _verdict(case: Case, report: Report, *, live: bool) -> bool:
     if case.id == "C40":
         return "cannot establish a bid ceiling" in reasons and verdicts == ["insufficient evidence"]
     if case.id == "C17" and not live:
-        return verdicts == ["insufficient evidence"] and "mileage" in reasons
+        return (
+            not verdicts
+            and "exact mileage" in reasons
+            and report.message == "Missing subject fields · exact mileage."
+        )
     return bool(verdicts)
 
 

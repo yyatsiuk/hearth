@@ -6,7 +6,7 @@ from datetime import datetime
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
-from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
+from hearth.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.render_text import _source, _text, _value
 from hearth.document_output import _delimiters
 
@@ -26,6 +26,7 @@ class _Sources:
             dict.fromkeys(
                 self.seen.setdefault((ref.source, ref.url, ref.read_at), len(self.seen) + 1)
                 for ref in refs
+                if ref.source != CALLER_SOURCE
             )
         )
         return " [" + ",".join(map(str, numbers)) + "]" if numbers else ""
@@ -79,6 +80,9 @@ def _age(row: Row) -> str:
 def _price(row: Row, sources: _Sources | None = None) -> str:
     field = amount_field(row)
     noun = {"ask_usd": "ask", "sold_price_usd": "confirmed sale", "current_bid_usd": "current bid"}
+    if chosen := _items(row, "subject_ask_usd"):
+        value = _show(row, "subject_ask_usd", sources=sources)
+        return f"{value} {chosen[0].qualifier or 'ask'}"
     value = _show(row, field, sources=sources)
     return f"{value} {noun[field]}" if value else ""
 
@@ -162,6 +166,8 @@ def _fair(report: Report, sources: _Sources) -> list[str]:
         )
     )
     received = heading + sources.cite(row.refs)
+    if any(ref.source == CALLER_SOURCE for claim in row.claims for ref in claim.refs):
+        received += " · Caller-supplied inputs"
     if location := _show(row, "location", sources=sources):
         received += " · " + location
     terms = _show(row, "fee_basis", "tax_basis")
@@ -307,6 +313,8 @@ def _bounded_market(report: Report, q: CarQuery, shown: int, budget: int) -> str
 
 def render_market(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Format market reports while preserving the reader's untrusted-text boundary."""
+    if report.message:
+        return report.message if len(report.message) <= max_chars else ""
     count = min(report.shown, q.limit) if q.kind == "compare" else 0
     budget = max_chars if q.kind == "compare" else min(max_chars, 1500)
     for shown in range(count, -1, -1):

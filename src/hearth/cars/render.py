@@ -326,7 +326,7 @@ def _reply(
         content = retail_lines(rows, q)
     else:
         content = ["\n".join(_row_lines(row, cites)) for row in rows]
-    if q.kind == "listings" and (legend := value_legend(rows)):
+    if q.kind == "listings" and (legend := value_legend(report.rows, q)):
         content.append(legend)
     if _compact_retail(report, q):
         total = sum(count for _, count in report.excluded)
@@ -362,6 +362,8 @@ def _reply(
 
 def render(report: Report, q: CarQuery, *, max_chars: int = 6000) -> str:
     """Fit complete rows with their citations and price terms into the text budget."""
+    if report.message:
+        return report.message if len(report.message) <= max_chars else ""
     if isinstance(report, HistoryReport):
         return render_history(report, q, max_chars=max_chars)
     if q.kind == "compare" or (

@@ -23,6 +23,7 @@ from hearth.cars.contracts import (
     Report,
     Row,
 )
+from hearth.cars.inventory_hints import remember
 from hearth.cars.marketplaces import autotrader_detail
 from hearth.cars.marketplaces.addresses import address as marketplace_address
 from hearth.cars.marketplaces.listings import listings, merge_inventory
@@ -348,12 +349,16 @@ async def research(
     ):
         raise CarArgumentError("Compare requires 2 to 5 distinct full VINs or public listing URLs.")
     providers = {p.key: p for p in families}
+    queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
+    if q.effective_topic == "fair" and q.state != "sold" and q.market in {None, "used", "new"}:
+        from hearth.cars.fair_service import research_fair  # noqa: PLC0415 - shared car scheduler
+
+        return await research_fair(q, _MarketReads(read, queue, providers))
     targets = (
         _explicit(q, providers)
         if q.urls
         else tuple(dict.fromkeys(t for p in families for t in p.targets(q)))
     )
-    queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
     if subjects.supports_market(q):
         return await _research_market(
             q, read, queue, providers, targets, tuple(vin for vin in vins if vin)
@@ -368,7 +373,7 @@ async def research(
         and q.effective_state == "active"
     )
     if retail_listings and (inventory := listings(q, batches)).rows:
-        return inventory
+        return await asyncio.to_thread(remember, q, inventory)
     followups = tuple(
         t for t in dict.fromkeys(t for b in batches for t in b.followups) if t.url not in queue.seen
     )
@@ -376,7 +381,7 @@ async def research(
     if q.effective_topic == "investigations":
         batches = reconcile_investigations(batches)
     if retail_listings:
-        return listings(q, batches)
+        return await asyncio.to_thread(remember, q, listings(q, batches))
     report = analyze(q, batches)
     return _guide(report, q.limit) if q.effective_topic == "guide" else report
 

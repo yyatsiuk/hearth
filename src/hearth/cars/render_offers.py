@@ -317,8 +317,17 @@ def retail_lines(rows: tuple[Row, ...], q: CarQuery) -> list[str]:
     return checked
 
 
-def value_legend(rows: tuple[Row, ...]) -> str:
+def value_legend(rows: tuple[Row, ...], q: CarQuery) -> str:
+    fields = [card_fields(row) for row in rows]
     accuracy = tuple(
-        dict.fromkeys(_value(c) for row in rows for c in row.claims if c.field == "market_accuracy")
+        dict.fromkeys(_value(c) for card in fields for c in card.get("market_accuracy", ()))
     )
-    return " · ".join(("Market estimates", *accuracy, MARKET_CAVEAT)) if accuracy else ""
+    if not accuracy and q.sort != "value":
+        return ""
+    count = sum("market_value_tag" in card for card in fields)
+    notes = [f"{count:,} ranked · {len(rows) - count:,} could not be ranked"]
+    if any("market_trim_default" in card for card in fields):
+        notes.append("unknown or rare trims use the reference trim")
+    if accuracy:
+        notes.extend((*accuracy, MARKET_CAVEAT))
+    return " · ".join(("Market estimates", *notes))

@@ -226,7 +226,7 @@ def fitted_market(
 
 
 def fitted_quote(subject: Row, fit: FittedMarket) -> Row:
-    amount = price(subject)
+    amount = numeric(subject, "subject_ask_usd", "USD") or price(subject)
     if amount is None:
         return _abstain(subject, ("one active subject ask",), fit.cars)
     evidence = refs((subject, *(item.row for item in fit.cars)))
@@ -267,7 +267,7 @@ def tiered_fair(
     )
     if omitted := len(pool) - len(group):
         excluded["outside selected tier"] += omitted
-    amount = price(subject)
+    amount = numeric(subject, "subject_ask_usd", "USD") or price(subject)
     incomplete = []
     if len(group) < _MINIMUM:
         incomplete.append("Fewer than five comparable listings")

@@ -85,14 +85,14 @@ def _listing_value(
     )
     if len({c.value for c in claims(row, "ask_usd")}) > 1:
         tag = "best ask " + tag
-    if estimate.unapplied:
-        tag += " (rough estimate)"
     basis = tuple(dict.fromkeys((*row.refs, *evidence)))
-    extra = (
+    extra: tuple[Claim, ...] = (
         sourced("market_value_tag", tag, basis),
         sourced("market_residual_pct", residual, basis, "percent"),
         sourced("market_accuracy", f"{name} · {accuracy(model)}", evidence),
     )
+    if estimate.unapplied:
+        extra = (*extra, sourced("market_trim_default", True, basis))
     return row.model_copy(update={"claims": (*row.claims, *extra)})
 
 
@@ -122,6 +122,12 @@ def rate_listings(items: tuple[PricedListing, ...]) -> tuple[Row, ...]:
         first = group[0][0]
         name = f"{label(first, 'make')} {label(first, 'model')} ({'new' if new else 'used'})"
         for row, amount in group:
-            if amount is not None:
+            point = market_point(row, amount)
+            if (
+                amount is not None
+                and point is not None
+                and model.year_bounds[0] <= point.year <= model.year_bounds[1]
+                and model.mileage_bounds[0] <= point.miles <= model.mileage_bounds[1]
+            ):
                 rated[row] = _listing_value(model, row, amount, evidence, name)
     return tuple(rated.get(row, row) for row, _ in items)

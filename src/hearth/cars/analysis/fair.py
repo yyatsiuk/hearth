@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import median, quantiles
 
-from hearth.cars.contracts import CarQuery, Claim, Row
+from hearth.cars.contracts import CALLER_SOURCE, CarQuery, Claim, Row
 
 from .asking_fit import money, percent
 from .evidence import (
@@ -143,7 +143,7 @@ def _window(subject: Comparable, row: Row) -> bool:
 
 
 def _simultaneous(rows: tuple[Row, ...]) -> bool:
-    dates = tuple(r.read_at for r in refs(rows))
+    dates = tuple(r.read_at for r in refs(rows) if r.source != CALLER_SOURCE)
     return bool(dates) and max(dates) - min(dates) <= timedelta(hours=24)
 
 
