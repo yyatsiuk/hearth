@@ -5,7 +5,6 @@ import json
 from tests.unit.homes.fixtures import listing, query
 
 from hearth.homes.analysis import homes
-from hearth.homes.buildings import buildings
 from hearth.homes.contracts import HomeReport
 from hearth.homes.export import report_json
 
@@ -30,7 +29,7 @@ def test_json_lists_each_page_once_and_keeps_every_claim() -> None:
     )
     found = homes(q, rows)
     report = HomeReport(homes=found, coverage=(), listings=3, sources=())
-    data = json.loads(report_json(q, report, buildings(found)))
+    data = json.loads(report_json(q, report))
     assert data["counts"]["homes"] == 3 and data["counts"]["offers"] == 3
     assert len(data["sources"]) == 3
     offers = [offer for home in data["homes"] for offer in home["offers"]]
@@ -43,3 +42,23 @@ def test_json_lists_each_page_once_and_keeps_every_claim() -> None:
     )
     assert unit["offers"][0]["features"] == ["Dishwasher"]
     assert unit["offers"][0]["rent_usd"] == 6462
+
+
+def test_json_follows_the_limit_and_the_asked_bounds() -> None:
+    q = query(destination="00000", price=(None, 3000), limit=2)
+    rows = tuple(
+        listing("zillow", str(i), address=f"{i} A St", zip="00000", rent_usd=rent)
+        for i, rent in enumerate((2000, 2500, 2800, 9000))
+    )
+    found = homes(q, rows)
+    data = json.loads(report_json(q, HomeReport(homes=found, coverage=(), listings=4, sources=())))
+    assert [h["offers"][0]["rent_usd"] for h in data["homes"]] == [2000, 2500]
+    assert data["counts"] == {
+        "listings": 4,
+        "homes": 4,
+        "in_bounds": 3,
+        "not_checked": 0,
+        "outside": 1,
+        "offers": 4,
+        "shown": 2,
+    }

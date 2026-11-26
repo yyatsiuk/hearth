@@ -5,7 +5,7 @@ from hearth.cars.render_text import _text
 from hearth.document_output import _delimiters
 from hearth.homes.addresses import NAMES
 from hearth.homes.analysis import features, number, offer, per_sqft, price, span, text
-from hearth.homes.buildings import buildings
+from hearth.homes.buildings import shown
 from hearth.homes.contracts import Home, HomeQuery, HomeReport
 from hearth.homes.normalize import feature_match
 from hearth.homes.summary import summary_line, usd
@@ -90,7 +90,8 @@ def home_line(q: HomeQuery, index: int | str, home: Home) -> str:
         " · ".join(_offer(q, row) for row in ordered[:4]),
         f"${rate:,}/sqft" if rate is not None and q.kind == "sale" else None,
         _features(q, home.offers),
-        _dates(q, chosen),
+        # Days listed from whichever site states them (2026-11-26: 1 text row in 10 had them).
+        next(filter(None, (_dates(q, row) for row in ordered)), None),
         "not checked: " + ", ".join(home.unknown) if home.status == "unchecked" else None,
     ]
     return " · ".join(part for part in parts if part)
@@ -154,21 +155,10 @@ def source_line(report: HomeReport) -> str:
 
 def _rows(q: HomeQuery, report: HomeReport) -> list[str]:
     """Shown homes in order; a unit follows the building it was placed under, indented."""
-    visible = [h for h in report.homes if h.status != "out"]
-    keys = {h.key for h in visible}
-    parents = {u: b for u, b in buildings(report.homes).items() if u in keys and b in keys}
-    units: dict[str, list[Home]] = {}
-    for home in visible:
-        if home.key in parents:
-            units.setdefault(parents[home.key], []).append(home)
     rows = []
-    top = [h for h in visible if h.key not in parents][: q.limit]
-    for i, home in enumerate(top, start=1):
+    for i, (home, units) in enumerate(shown(report.homes, q.limit), start=1):
         rows.append(home_line(q, i, home))
-        rows.extend(
-            "   ↳ " + home_line(q, f"{i}.{k}", unit)
-            for k, unit in enumerate(units.get(home.key, ()), start=1)
-        )
+        rows.extend("   ↳ " + home_line(q, f"{i}.{k}", u) for k, u in enumerate(units, start=1))
     return rows
 
 

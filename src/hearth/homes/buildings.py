@@ -103,3 +103,17 @@ def buildings(homes: Sequence[Home]) -> dict[str, str]:
         if len(candidates) == 1:
             placed[home.key] = candidates[0].key
     return placed
+
+
+def shown(homes: Sequence[Home], limit: int) -> list[tuple[Home, tuple[Home, ...]]]:
+    """The homes a reply shows, in order: up to `limit` homes inside or near the bounds, each
+    followed by the units placed under it. Homes outside the bounds are counted, not shown."""
+    visible = [h for h in homes if h.status != "out"]
+    keys = {h.key for h in visible}
+    parents = {u: p for u, p in buildings(homes).items() if u in keys and p in keys}
+    units: dict[str, list[Home]] = defaultdict(list)
+    for home in visible:
+        if home.key in parents:
+            units[parents[home.key]].append(home)
+    top = [h for h in visible if h.key not in parents][:limit]
+    return [(home, tuple(units.get(home.key, ()))) for home in top]

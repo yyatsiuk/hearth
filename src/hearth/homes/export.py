@@ -1,4 +1,4 @@
-"""The `--json` reply for homes: every home and offer, each source listed once.
+"""The `--json` reply for homes: the shown homes with every offer, each source listed once.
 
 Wave 1 dumped the report model, where every claim repeats its full source reference:
 617,861 characters for 46 homes on the saved Example District pages (13,400 a home). Every claim of
@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from hearth.cars.contracts import Coverage, Ref, Row, _exact_json
+from hearth.homes.buildings import shown
 from hearth.homes.contracts import Home, HomeQuery, HomeReport
 
 UNITS = {"*_usd": "USD", "days_on_site": "days"}
@@ -77,9 +78,15 @@ def _coverage(items: Iterable[Coverage]) -> list[dict[str, Any]]:
     ]
 
 
-def report_data(q: HomeQuery, report: HomeReport, parents: dict[str, str]) -> dict[str, Any]:
+def report_data(q: HomeQuery, report: HomeReport) -> dict[str, Any]:
+    """The homes the text reply shows (the limit and the asked bounds apply the same way),
+    each with every offer and claim, and the counts of all homes read."""
     sources = _Sources()
-    homes = [_home(home, sources, parents.get(home.key)) for home in report.homes]
+    homes = [
+        _home(home, sources, parent)
+        for building, units in shown(report.homes, q.limit)
+        for home, parent in ((building, None), *((unit, building.key) for unit in units))
+    ]
     counts = {
         "listings": report.listings,
         "homes": len(report.homes),
@@ -87,6 +94,7 @@ def report_data(q: HomeQuery, report: HomeReport, parents: dict[str, str]) -> di
         "not_checked": sum(h.status == "unchecked" for h in report.homes),
         "outside": sum(h.status == "out" for h in report.homes),
         "offers": sum(len(h.offers) for h in report.homes),
+        "shown": len(homes),
     }
     data: dict[str, Any] = {
         "kind": q.kind,
@@ -103,5 +111,5 @@ def report_data(q: HomeQuery, report: HomeReport, parents: dict[str, str]) -> di
     return data
 
 
-def report_json(q: HomeQuery, report: HomeReport, parents: dict[str, str] | None = None) -> str:
-    return _exact_json(report_data(q, report, parents or {}))
+def report_json(q: HomeQuery, report: HomeReport) -> str:
+    return _exact_json(report_data(q, report))
