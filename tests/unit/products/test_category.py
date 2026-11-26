@@ -1,0 +1,79 @@
+"""Category questions: rows with every asked feature, grouped into distinct products."""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from hearth.cars.contracts import Ref
+from hearth.products.category import CategoryQuery, group
+from hearth.products.contracts import Listing
+
+AT = datetime(2026, 11, 26, tzinfo=UTC)
+
+
+def _row(source: str, store: str, title: str, price: str, via: str | None = None) -> Listing:
+    ref = Ref(source=source, url=f"https://{source}.example.com/s", read_at=AT, locator="card")
+    return Listing(
+        source=source,
+        store=store,
+        title=title,
+        price=Decimal(price),
+        url=f"https://{source}.example.com/p/{abs(hash(title))}",
+        ref=ref,
+        via=via,
+    )
+
+
+# Titles read live on 2026-11-26 for "65 inch OLED TV".
+ROWS = (
+    _row(
+        "walmart",
+        "Walmart",
+        'LG 65" C5 Series 4K UHD OLED evo AI Smart webOS 25 TV, OLED65C5PUA',
+        "1239.95",
+    ),
+    _row(
+        "bestbuy",
+        "Best Buy",
+        'LG - 65" Class C5 Series OLED evo 4K UHD Smart webOS TV (2025)',
+        "1299.99",
+    ),
+    _row("bhphoto", "B&H Photo", 'Samsung S85H 65" 4K HDR Smart OLED TV', "1197.99"),
+    _row("newegg", "Newegg", "Samsung S85H OLED 65-Inch 4K Smart TV - QN65S85HAEXZA", "1197.99"),
+    _row("target", "Target", 'Roku 65" Select Series 4K QLED HDR Smart Roku TV', "349.99"),
+    _row("walmart", "Walmart", "Full Motion TV Wall Mount for 65 inch OLED TVs", "39.99"),
+    _row("bing", "Abt", "LG OLED Evo AI G6 4K 65-Inch Smart TV", "1999.99", via="Bing Shopping"),
+)
+OLED = CategoryQuery(query="65 inch OLED TV", features=("65 inch", "OLED"))
+
+
+def test_rows_group_into_distinct_products_across_stores() -> None:
+    report = group(OLED, ROWS, (), ())
+    names = [(p.key, p.stores, p.lowest, p.store) for p in report.products]
+    assert names == [
+        ("samsung s85h 65", 2, Decimal("1197.99"), "B&H Photo"),
+        ("lg c5 65", 2, Decimal("1239.95"), "Walmart"),
+        ("lg g6 65", 1, Decimal("1999.99"), "Abt via Bing Shopping"),
+    ]
+    lg = report.products[1]
+    assert lg.model_number == "OLED65C5PUA"
+    assert {"65 inch", "4K", "OLED"} <= set(lg.specs)
+    assert report.products[2].confirmed is False
+    left = dict(report.left_out)
+    assert left == {"without 'OLED'": 1, "accessories": 1}
+
+
+def test_price_bounds_apply_before_grouping() -> None:
+    capped = OLED.model_copy(update={"max_price": Decimal(1200)})
+    report = group(capped, ROWS, (), ())
+    assert [p.key for p in report.products] == ["samsung s85h 65"]
+
+
+def test_a_title_that_starts_with_its_size_keeps_its_brand() -> None:
+    rows = (
+        _row(
+            "walmart", "Walmart", "65 Inch Class LG OLED AI B6 4K Smart TV OLED65B6GUA", "1199.99"
+        ),
+        _row("newegg", "Newegg", "LG OLED B6 4K 65-Inch Smart TV - OLED65B6GUA", "1199.99"),
+    )
+    report = group(OLED, rows, (), ())
+    assert [(p.key, p.stores) for p in report.products] == [("lg b6 65", 2)]

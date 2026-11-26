@@ -25,12 +25,31 @@ def _one(name: str, count: int) -> str:
     return _SINGULAR.get(name, name) if count == 1 else name
 
 
+def _not_read(r: ProductReport) -> str:
+    return stores_line(r.stores_asked, r.not_read)
+
+
+def stores_line(asked: int, not_read: tuple[tuple[str, str], ...]) -> str:
+    """ "4 of 6 stores read; Walmart and Target not asked: refused 6 minutes ago"."""
+    groups: dict[str, list[str]] = {}
+    for source, why in not_read:
+        groups.setdefault(why, []).append(_name(source))
+    clauses = (
+        f"{' and '.join(names)} {why}"
+        if why.startswith("not asked")
+        else f"{', '.join(names)}: {why}"
+        for why, names in groups.items()
+    )
+    return f"{asked - len(not_read)} of {asked} stores read; " + "; ".join(clauses)
+
+
 def _header(r: ProductReport) -> str:
     q = r.query
     asked = " · ".join((q.label, q.market))
     stores = f"{r.stores} store{'s' if r.stores != 1 else ''}"
+    loud = f"{_not_read(r)}. " if r.not_read else ""
     return (
-        f"{asked}: {r.offers_read} offers read, {r.products} distinct products, "
+        f"{asked}: {loud}{r.offers_read} offers read, {r.products} distinct products, "
         f"{r.matched} for this product at {stores}"
     )
 
@@ -44,8 +63,11 @@ def _unconfirmed(s: Summary) -> str:
 def _summary(s: Summary, r: ProductReport) -> str:
     pages = f"{s.store_pages} with a store page" if s.store_pages else "none with a store page"
     parts = [f"{s.stores} stores, {pages}"]
+    if s.by_version:
+        parts.append("versions differ: lowest of each version below, no single lowest")
     if s.lowest is not None:
-        parts.append(f"lowest {_usd(s.lowest)} at {s.lowest_store}")
+        partial = " of the stores read" if r.not_read else ""
+        parts.append(f"lowest {_usd(s.lowest)} at {s.lowest_store}{partial}")
     if s.median is not None:
         parts.append(f"median {_usd(s.median)} of {s.median_of} store-page prices")
     elif r.variants and s.lowest is not None:
@@ -88,7 +110,9 @@ def _row(index: int, o: Offer, variants: bool) -> str:
         f"{price} at {store}",
         _sale(o),
         _condition(o),
-        row.stock,
+        f"{row.stock} at {row.stock_where} (a store the page chose)"
+        if row.stock and row.stock_where
+        else row.stock,
         row.shipping,
         seller.get(row.sold_by or ""),
         row.membership,
@@ -140,7 +164,9 @@ def _sources(r: ProductReport) -> list[str]:
     failed: dict[str, list[str]] = {}
     pages = Counter(c.source for c in r.coverage if c.reason == "Product page read.")
     for c in r.coverage:
-        if c.status in _FAILED and c.reason.startswith("Product page"):
+        if c.status in _FAILED and not c.reason.startswith("Product page"):
+            continue  # Named in the first line.
+        if c.status in _FAILED:
             failed.setdefault("Product pages failed", []).append(f"{_name(c.source)} ({c.reason})")
         elif c.status in _FAILED:
             failed.setdefault(_FAILED[c.status], []).append(f"{_name(c.source)} ({c.reason})")

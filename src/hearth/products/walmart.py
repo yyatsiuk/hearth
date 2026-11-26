@@ -2,12 +2,13 @@
 
 import json
 import logging
+import re
 from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from typing import Any
 
 from hearth.products.contracts import Condition, Listing, ProductPage
-from hearth.products.rows import absolute, listing
+from hearth.products.rows import absolute, listing, stock
 from hearth.products.text import plain_amount
 
 log = logging.getLogger(__name__)
@@ -54,7 +55,17 @@ def _badges(item: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(t for t in texts if t)
 
 
-def _row(page: ProductPage, item: Mapping[str, Any]) -> Listing | None:
+def _stock(data: object, texts: tuple[str, ...]) -> str | None:
+    """The page data's stock word, and the card's own words when they say otherwise."""
+    shown = stock(texts)
+    if not isinstance(data, str):
+        return shown
+    if shown and shown.casefold() != data.casefold() and data.casefold() == "in stock":
+        return f'{data} in the page data; "{shown}" in the page text'
+    return data
+
+
+def _row(page: ProductPage, item: Mapping[str, Any], texts: tuple[str, ...] = ()) -> Listing | None:
     lines = _lines(item)
     price = lines.get("DISCOUNTED_PRICE") or lines.get("CURRENT_PRICE")
     name, item_id = item.get("name"), str(item.get("usItemId") or "")
@@ -84,7 +95,7 @@ def _row(page: ProductPage, item: Mapping[str, Any]) -> Listing | None:
         sale=marked or any(b.casefold() in _SALE_BADGES for b in badges),
         condition=_CONDITIONS.get(code) if isinstance(code, int) else None,
         condition_text=words,
-        stock=(item.get("availabilityStatusV2") or {}).get("display"),
+        stock=_stock((item.get("availabilityStatusV2") or {}).get("display"), texts),
         shipping=shipping,
         # A marketplace seller's name is never kept; Walmart's own offers say Walmart.com.
         sold_by="store" if item.get("sellerName") == "Walmart.com" else "marketplace seller",
@@ -92,11 +103,17 @@ def _row(page: ProductPage, item: Mapping[str, Any]) -> Listing | None:
     )
 
 
+def _card_id(href: str) -> str:
+    found = re.search(r"/ip/(?:[^/?#]+/)?(\d+)", href)
+    return found[1] if found else ""
+
+
 def parse(page: ProductPage) -> tuple[Listing, ...]:
     rows: dict[str, Listing] = {}
+    cards = {_card_id(c.href): c.texts for c in page.cards}
     for item in _items(page):
         try:
-            row = _row(page, item)
+            row = _row(page, item, cards.get(str(item.get("usItemId") or ""), ()))
         except (ValueError, TypeError, AttributeError) as exc:
             log.debug("Skipping a Walmart item (%s)", type(exc).__name__)
             continue

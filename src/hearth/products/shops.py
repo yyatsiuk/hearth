@@ -15,7 +15,6 @@ from urllib.parse import quote_plus, urlsplit
 from hearth.products import bing, walmart
 from hearth.products.card_shops import bestbuy, bhphoto, cards_parser, newegg, target
 from hearth.products.contracts import Listing, ProductPage
-from hearth.products.query import ProductQuery
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,8 +29,8 @@ class Shop:
     # Product pages that read in time and can settle a variant the card leaves out.
     product_pages: bool = False
 
-    def search_url(self, q: ProductQuery) -> str:
-        return f"https://{self.host}{self.search}{quote_plus(q.search_text)}"
+    def search_url(self, text: str) -> str:
+        return f"https://{self.host}{self.search}{quote_plus(text)}"
 
     def matches(self, url: str) -> bool:
         parts = urlsplit(url)

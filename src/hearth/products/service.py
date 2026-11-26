@@ -10,17 +10,12 @@ from hearth.cars.service import _SPACING_S, _Queue, host_key
 from hearth.cars.source_reads import Read, _coverage, wall_status
 from hearth.models import Document
 from hearth.products.contracts import Listing, ProductPage, ProductReport
-from hearth.products.identity import (
-    classify,
-    condition,
-    feature_dimension,
-    missing_feature,
-    variant,
-)
+from hearth.products.identity import classify
 from hearth.products.join import assemble
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS, Shop
+from hearth.products.variants import condition, feature_dimension, missing_feature, variant
 
 log = logging.getLogger(__name__)
 # Six search pages, then product pages for the few rows a card leaves undecided.
@@ -30,6 +25,27 @@ _READ_DEADLINE_S = 45.0
 _CALL_DEADLINE_S = 110.0
 # A product page is only worth starting while a slow one (Target took 20-78 s) can finish.
 _DETAIL_ROOM_S = 40.0
+_BOT_CHECK = re.compile(
+    r"robot or human|press (?:&|and) hold|confirm you are (?:a )?human|pardon our interruption|"
+    r"access to this page has been denied|are you a robot",
+    re.I,
+)
+_FAILURES = {
+    "timeout": "read timed out",
+    "error_page": "error page",
+    "network": "network error",
+    "dns": "host did not resolve",
+    "policy": "denied by policy",
+}
+
+
+def _failure(doc: Document) -> str:
+    if "host admission" in (doc.error or ""):
+        return "waited for host admission"
+    kind = doc.block.kind if doc.block else ""
+    return _FAILURES.get(kind, "read failed")
+
+
 _NO_RESULTS = re.compile(
     r"\b(?:we have found|found|showing) 0 (?:items|results|products)\b|\b0 results for\b|"
     r"\bno results for\b|\bdid not match any products\b",
@@ -67,8 +83,15 @@ def _outcome(
         check = f" with a {doc.block.kind} check" if doc.block and doc.http_status == 200 else code
         reason = doc.meta.get("remembered_refusal") or f"Public source refused this read{check}."
         return None, _coverage(target, wall, reason, doc.fetched_at).coverage[0]
+    if doc.ok and _BOT_CHECK.search(f"{doc.title or ''}\n{doc.markdown[:600]}"):
+        # A page that answers 200 with a bot check is a refusal, never content.
+        queue.stopped.update((target.source, host))
+        reason = "Public source refused this read with a bot check page."
+        return None, _coverage(target, "refused", reason, doc.fetched_at).coverage[0]
     if not doc.ok:
-        failed = _coverage(target, "error", f"Public read failed{code}.", doc.fetched_at)
+        failed = _coverage(
+            target, "error", f"Public read failed: {_failure(doc)}{code}.", doc.fetched_at
+        )
         if doc.status == "not_found":
             failed = _coverage(target, "not_found", f"Page unavailable{code}.", doc.fetched_at)
         return None, failed.coverage[0]
@@ -143,8 +166,8 @@ def _details(
     return tuple(picked.values())
 
 
-def _notes(
-    q: ProductQuery, docs: list[tuple[ReadTarget, Document | None, Coverage]]
+def notes(
+    destination: str | None, docs: list[tuple[ReadTarget, Document | None, Coverage]]
 ) -> tuple[str, ...]:
     zips = sorted(
         {
@@ -154,12 +177,12 @@ def _notes(
         }
     )
     picked = f" ({', '.join(zips)})" if zips else ""
-    local = "Pickup, local stock and delivery dates are left out"
-    notes = [f"{local}: each page chose its own store or ZIP{picked}."]
-    if q.destination:
+    local = "Pickup and delivery dates are left out, and a stock line names its store"
+    found = [f"{local}: each page chose its own store or ZIP{picked}."]
+    if destination:
         unused = "none of these stores takes a ZIP in its search address"
-        notes.append(f"ZIP {q.destination} was not used: {unused}.")
-    return tuple(notes)
+        found.append(f"ZIP {destination} was not used: {unused}.")
+    return tuple(found)
 
 
 async def research(
@@ -168,16 +191,7 @@ async def research(
     """Read every store's search page once, then product pages for undecided rows."""
     loop = asyncio.get_running_loop()
     queue = _Queue(deadline=loop.time() + _CALL_DEADLINE_S)
-    targets = tuple(
-        ReadTarget(source=s.key, url=s.search_url(q), role="inventory") for s in shops.values()
-    )
-    searched = await _stage(queue, read, targets)
-    rows: list[Listing] = []
-    coverage: list[Coverage] = []
-    for target, doc, read_cov in searched:
-        found, cov = _parsed(shops[target.source], doc, read_cov)
-        rows.extend(found)
-        coverage.append(cov)
+    rows, coverage, searched = await search_stores(q.search_text, read, shops, queue)
     details = _details(q, tuple(rows), shops)
     if details and queue.deadline - loop.time() >= _DETAIL_ROOM_S:
         settled = await _stage(queue, read, tuple(t for t, _ in details))
@@ -191,4 +205,21 @@ async def research(
             coverage.append(
                 cov.model_copy(update={"status": status, "reason": f"Product page {reason}."})
             )
-    return assemble(q, tuple(rows), tuple(coverage), _notes(q, searched))
+    return assemble(q, tuple(rows), tuple(coverage), notes(q.destination, searched))
+
+
+async def search_stores(
+    text: str, read: Read, shops: Mapping[str, Shop], queue: _Queue
+) -> tuple[list[Listing], list[Coverage], list[tuple[ReadTarget, Document | None, Coverage]]]:
+    """Each store's search page for the words, read once, with its rows and coverage."""
+    targets = tuple(
+        ReadTarget(source=s.key, url=s.search_url(text), role="inventory") for s in shops.values()
+    )
+    searched = await _stage(queue, read, targets)
+    rows: list[Listing] = []
+    coverage: list[Coverage] = []
+    for target, doc, read_cov in searched:
+        found, cov = _parsed(shops[target.source], doc, read_cov)
+        rows.extend(found)
+        coverage.append(cov)
+    return rows, coverage, searched

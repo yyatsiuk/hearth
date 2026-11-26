@@ -3,10 +3,11 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from hearth.cars.contracts import Ref
+from hearth.cars.contracts import Coverage, Ref
 from hearth.products.contracts import Listing
 from hearth.products.join import assemble
 from hearth.products.query import ProductQuery
+from hearth.products.render import render
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 
@@ -155,3 +156,47 @@ def test_only_aggregator_prices_leave_no_confirmed_lowest() -> None:
     report = assemble(SONY, (via,), (), ())
     assert report.summary is not None
     assert (report.summary.lowest, report.summary.unconfirmed) == (None, Decimal("359.99"))
+
+
+def test_a_carrier_price_is_left_out_unless_asked() -> None:
+    q = ProductQuery(model="iPhone 17", features=("256GB",))
+    rows = (
+        _row("agg", "Walmart", "Verizon iPhone 17 256Gb Black", "25.81", via="Aggregator"),
+        _row("agg", "NFM", "Apple iPhone 17 256GB - Black", "929.00", via="Aggregator"),
+    )
+    report = assemble(q, rows, (), ())
+    assert [o.listing.price for o in report.offers] == [Decimal("929.00")]
+    assert dict(report.left_out) == {"locked to a carrier": 1}
+
+
+def test_versions_give_a_lowest_each_and_no_single_lowest() -> None:
+    dyson = ProductQuery(model="Dyson V15 Detect")
+    rows = (
+        _row("a", "A", "Dyson V15 Detect Absolute Cordless Vacuum", "649.99"),
+        _row("b", "B", "Dyson V15 Detect Extra Cordless Vacuum", "599.99"),
+        _row("c", "C", "Dyson V15 Detect Cordless Vacuum", "549.99"),
+    )
+    report = assemble(dyson, rows, (), ())
+    assert report.summary is not None
+    assert (report.summary.lowest, report.summary.by_version) == (None, True)
+    assert {v.name: v.lowest for v in report.variants}["absolute"] == Decimal("649.99")
+
+
+def _coverage(source: str, status: str, reason: str) -> Coverage:
+    url = f"https://{source}.example.com/search?q=x"
+    return Coverage(source=source, url=url, read_at=AT, status=status, reason=reason)
+
+
+def test_stores_not_read_are_named_in_the_first_line() -> None:
+    coverage = (
+        _coverage("walmart", "refused", "Refused 6 minutes ago, not asked again."),
+        _coverage("target", "refused", "Refused 6 minutes ago, not asked again."),
+        _coverage("bestbuy", "error", "Public read failed: read timed out."),
+        _coverage("shopb", "ok", "1 offers."),
+    )
+    report = assemble(SONY, (_row("shopb", "Shop B", BLACK, "348.00"),), coverage, ())
+    assert (report.stores_asked, len(report.not_read)) == (4, 3)
+    first, second = render(report).splitlines()[:2]
+    assert "1 of 4 stores read; Walmart and Target not asked: refused 6 minutes ago" in first
+    assert "Best Buy: read timed out" in first
+    assert "lowest $348.00 at Shop B of the stores read" in second

@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from hearth.products.contracts import Card, ProductPage
-from hearth.products.identity import missing_feature, variant
 from hearth.products.product_page import refine
 from hearth.products.query import ProductQuery
 from hearth.products.shops import SHOPS
+from hearth.products.variants import missing_feature, variant
 
 AT = datetime(2026, 11, 26, tzinfo=UTC)
 
@@ -260,3 +260,38 @@ def test_product_page_title_settles_the_preselected_colour() -> None:
     settled = refine(row, page)
     assert missing_feature(q, settled, variant(q, settled)) is None
     assert settled.price == row.price and "product page" in settled.ref.locator
+
+
+def test_stock_names_the_store_the_page_chose() -> None:
+    card = Card(
+        href="/p/sony-headphones/-/A-94760871",
+        texts=("$349.99", "Sony", "WH-1000XM6 Headphones", "Only 2 left", "at Tanforan"),
+        labels=("Sony WH-1000XM6 Headphones",),
+    )
+    (row,) = SHOPS["target"].parse(_page("target", (card,)))
+    assert (row.stock, row.stock_where) == ("Only 2 left", "Tanforan")
+
+
+def test_walmart_data_and_text_that_disagree_on_stock_are_both_said() -> None:
+    item = _walmart_item("101", "Sony WH-1000XM6 Headphones, Black", [("CURRENT_PRICE", "348.00")])
+    data = {
+        "props": {
+            "pageProps": {"initialData": {"searchResult": {"itemStacks": [{"items": [item]}]}}}
+        }
+    }
+    card = Card(href="/ip/item/101", texts=("$348.00", "Out of stock"), labels=())
+    (row,) = SHOPS["walmart"].parse(_page("walmart", (card,), state=(json.dumps(data),)))
+    assert row.stock == 'In stock in the page data; "Out of stock" in the page text'
+
+
+def test_a_card_title_is_its_link_name_not_a_longer_image_description() -> None:
+    card = Card(
+        href="/p/roku-65-select/-/A-1001",
+        texts=("$349.99", "Roku", 'Roku 65" Select Series 4K QLED HDR Smart Roku TV'),
+        labels=(
+            'Roku 65" Select Series 4K QLED HDR Smart Roku TV',
+            "A wall-mounted smart TV displaying a Roku interface with app icons like Netflix",
+        ),
+    )
+    (row,) = SHOPS["target"].parse(_page("target", (card,)))
+    assert row.title == 'Roku 65" Select Series 4K QLED HDR Smart Roku TV'

@@ -159,8 +159,8 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
     props = {key: _compact(value) for key, value in fields.items()}
     props["kind"]["description"] = (
         "Travel needs destination and start. car_sale finds cars; car_check checks one; "
-        "car_compare checks 2-5; car_model needs make and model; product needs model; "
-        "job needs query."
+        "car_compare checks 2-5; car_model needs make and model; product needs model, "
+        "or query for a kind of product; job needs query."
     )
     props["destination"]["description"] = (
         "City or airport; hotel: landmark, city also; car ZIP or City, ST; home: Area, City, ST; "

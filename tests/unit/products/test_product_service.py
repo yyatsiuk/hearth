@@ -50,7 +50,7 @@ async def test_a_product_page_settles_the_colour_and_a_refusal_is_reported(
     assert f"1. $349.99 at Target · sale, reg $458.99 · <{ITEM}>" in text
     assert "Not stated on most rows: condition, stock, shipping, seller." in text
     assert report.offers[0].not_stated == ("condition", "stock", "shipping", "sold_by")
-    assert "Refused · Walmart (Public source refused this read with a perimeterx check.)" in text
+    assert "5 of 6 stores read; Walmart: refused (perimeterx check)." in text.splitlines()[0]
     assert "Product pages read · Target 1" in text
 
 
@@ -60,3 +60,15 @@ async def test_nothing_found_is_said_in_a_few_lines(monkeypatch: pytest.MonkeyPa
     lines = render(report).splitlines()
     assert lines[1] == "No offer for Zentrix QX-4812 Pro at the stores read."
     assert len(lines) <= 8
+
+
+async def test_a_bot_check_page_with_http_200_is_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+
+    async def read(target: ReadTarget) -> Document:
+        url = target.url
+        title = "Robot or human?" if "bestbuy.com" in url else "Results"
+        return ProductPage(url=url, final_url=url, status="ok", title=title, fetched_at=AT)
+
+    report = await research(ProductQuery(model="Sony WH-1000XM6"), read)
+    assert ("bestbuy", "refused") in {(c.source, c.status) for c in report.coverage}

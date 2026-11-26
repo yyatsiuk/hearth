@@ -1,4 +1,5 @@
-"""Run the product kind of `offers`: one product's current offers across several stores."""
+"""Run the product kind of `offers`: one product's current offers across several stores, or,
+with `query` instead of `model`, the distinct products of a kind ("65 inch OLED TV")."""
 
 import asyncio
 from decimal import Decimal
@@ -11,6 +12,9 @@ from hearth.daemon.offer_reads import PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
 from hearth.ports import ScrapeEngine
+from hearth.products.category import CategoryQuery
+from hearth.products.category_render import category_json, render_category
+from hearth.products.category_service import research_category
 from hearth.products.query import DEFAULT_LIMIT, ProductQuery
 from hearth.products.reader import ProductReader
 from hearth.products.render import render
@@ -28,7 +32,12 @@ _ACCEPTED = {
     "limit",
     "sort",
     "destination",
+    "query",
 }
+_NEEDS = (
+    'product needs model: the product as a person names it, such as "Sony WH-1000XM6", '
+    'or query: a kind of product, such as "65 inch OLED TV".'
+)
 
 
 class ProductArgumentError(ValueError):
@@ -52,16 +61,22 @@ def _price(value: Any, name: str) -> Decimal | None:
     return Decimal(str(value))
 
 
-def product_query(arguments: dict[str, Any]) -> tuple[ProductQuery, bool]:
+def _text(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def product_query(arguments: dict[str, Any]) -> tuple[ProductQuery | CategoryQuery, bool]:
     """The validated query, and whether a larger limit was capped."""
     extra = sorted(k for k, v in arguments.items() if k not in _ACCEPTED and v is not None)
     if extra:
         raise ProductArgumentError(f"product does not take {', '.join(extra)}.")
-    model = arguments.get("model")
-    if not isinstance(model, str) or not model.strip():
+    model, kind_of = _text(arguments.get("model")), _text(arguments.get("query"))
+    if model and kind_of:
         raise ProductArgumentError(
-            'product needs model: the product as a person names it, such as "Sony WH-1000XM6".'
+            "product takes model (one product) or query (a kind of product), not both."
         )
+    if not model and not kind_of:
+        raise ProductArgumentError(_NEEDS)
     if (market := arguments.get("market") or "new") not in ("new", "used"):
         raise ProductArgumentError(
             "Check market: product takes new or used (used includes refurbished and open box)."
@@ -70,17 +85,28 @@ def product_query(arguments: dict[str, Any]) -> tuple[ProductQuery, bool]:
         raise ProductArgumentError("Check sort: product offers are sorted by price.")
     limit = arguments.get("limit")
     capped = type(limit) is int and limit > LIMIT_CAP
+    features = _features(arguments.get("features"))
+    make = _text(arguments.get("make"))
+    shared = {
+        "market": market,
+        "min_price": _price(arguments.get("min_price"), "min_price"),
+        "max_price": _price(arguments.get("max_price"), "max_price"),
+        "limit": LIMIT_CAP if capped else (limit if limit is not None else DEFAULT_LIMIT),
+    }
+    if kind_of:
+        # A brand asked with a kind of product is a word every title must show.
+        wanted = (make, *features) if make else features
+        return CategoryQuery.model_validate(
+            {"query": kind_of, "features": wanted, **shared}
+        ), capped
     query = ProductQuery.model_validate(
         {
             "model": model,
-            "make": arguments.get("make"),
-            "features": _features(arguments.get("features")),
-            "market": market,
-            "min_price": _price(arguments.get("min_price"), "min_price"),
-            "max_price": _price(arguments.get("max_price"), "max_price"),
-            "limit": LIMIT_CAP if capped else (limit if limit is not None else DEFAULT_LIMIT),
+            "make": make,
+            "features": features,
             "sort": sort,
             "destination": arguments.get("destination"),
+            **shared,
         }
     )
     return query, capped
@@ -105,11 +131,17 @@ async def product_offers(body: ReplyCall) -> Reply:
     # The installed reply service always has one; a test's fixture service may not.
     engine = cast(ScrapeEngine, getattr(current.get().reads.service, "engine", None))
     # PublicReads keeps the daemon's ten-minute memory of a store that refused.
-    report = await research(q, PublicReads().wrap(ProductReader(engine)))
-    if body.json_output:
-        return Reply(text=await asyncio.to_thread(report_json, report), failed=not report.offers)
-    text = await asyncio.to_thread(render, report)
-    if capped:
+    read = PublicReads().wrap(ProductReader(engine))
+    if isinstance(q, CategoryQuery):
+        kinds = await research_category(q, read)
+        failed = not kinds.products
+        shown = category_json if body.json_output else render_category
+        text = await asyncio.to_thread(shown, kinds)
+    else:
+        report = await research(q, read)
+        failed = not report.offers
+        text = await asyncio.to_thread(report_json if body.json_output else render, report)
+    if capped and not body.json_output:
         first, newline, rest = text.partition("\n")
         text = f"{first} · limit capped at {LIMIT_CAP}{newline}{rest}"
-    return Reply(text=text, failed=not report.offers)
+    return Reply(text=text, failed=failed)

@@ -25,6 +25,12 @@ CARD = Card(
     ),
     labels=("Sony - WH-1000XM6 Headphones - Black",),
 )
+TV_ITEM = "https://www.bestbuy.com/product/lg-65-class-c5-series-oled/JJGRF87Q6W"
+TV = Card(
+    href=TV_ITEM,
+    texts=("LG - 65 inch Class C5 Series OLED 4K UHD Smart webOS TV", "$1,299.99"),
+    labels=("LG - 65 inch Class C5 Series OLED 4K UHD Smart webOS TV",),
+)
 
 
 class _Reader:
@@ -32,7 +38,7 @@ class _Reader:
         self.engine = engine
 
     async def __call__(self, target: ReadTarget) -> Document:
-        cards = (CARD,) if "bestbuy.com" in target.url else ()
+        cards = ((TV if "OLED" in target.url else CARD),) if "bestbuy.com" in target.url else ()
         url = target.url
         return ProductPage(url=url, final_url=url, status="ok", cards=cards, fetched_at=AT)
 
@@ -56,3 +62,20 @@ async def test_product_goes_through_offers(monkeypatch: pytest.MonkeyPatch) -> N
         await server.call_tool(
             "offers", {"kind": "product", "model": "Sony WH-1000XM6", "start": "2026-12-01"}
         )
+
+
+async def test_a_kind_of_product_goes_through_offers_by_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed_replies(monkeypatch)
+    monkeypatch.setattr(offer_products, "ProductReader", _Reader)
+    asked = {"kind": "product", "query": "65 inch OLED TV", "features": ["OLED"]}
+    reply = await server.call_tool("offers", asked | {"max_price": 1500})
+    text = reply.content[0].text
+    assert "1 with every feature, 1 distinct products" in text
+    assert "$1,299.99 at Best Buy" in text and TV_ITEM in text
+    # A price ceiling under the only offer leaves nothing, said plainly.
+    reply = await server.call_tool("offers", asked | {"max_price": 900})
+    assert "0 distinct products" in reply.content[0].text
+    with pytest.raises(ToolError, match=r"model .* or query .*, not both"):
+        await server.call_tool("offers", asked | {"model": "LG C5"})
