@@ -101,7 +101,9 @@ def _rentcom_amenities(snapshot: PageSnapshot) -> tuple[str, ...]:
 def facts(source: str, doc: Document, snapshot: PageSnapshot) -> Facts:
     home = _ld_home(snapshot)
     address = home.get("address") or {}
-    size = (home.get("floorSize") or {}).get("value")
+    floor = home.get("floorSize")
+    # A page's own JSON-LD can give a size as text ("1236 sqft", Zumper 2026-11-26).
+    size = floor.get("value") if isinstance(floor, dict) else floor
     rooms = home.get("numberOfBedrooms", home.get("numberOfRooms"))
     baths = home.get("numberOfBathroomsTotal")
     data = _zumper(snapshot) if source == "zumper" else {}

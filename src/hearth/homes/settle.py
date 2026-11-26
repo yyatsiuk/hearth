@@ -6,6 +6,7 @@ homes that miss only the feature check get their listing page read, one page per
 the call's read cap; the page says the home has it, does not, or does not say.
 """
 
+import logging
 from collections import Counter
 from urllib.parse import urlsplit
 
@@ -18,6 +19,7 @@ from hearth.homes.detail import facts, page_row, settle
 from hearth.homes.pages import price_field
 from hearth.models import Document
 
+log = logging.getLogger(__name__)
 PAGES = 3
 # Sites whose listing pages were read live, first; HotPads answered HTTP 403 (2026-11-26).
 _PREFERRED = ("zumper", "rentcom", "redfin", "trulia", "zillow", "hotpads")
@@ -69,7 +71,11 @@ def page_offer(
     """The page's facts as one more offer of the home, and each asked feature's answer."""
     if wall_status(doc) or not doc.ok or snapshot is None or not doc.markdown.strip():
         return None, {"page": "page refused or empty"}
-    found = facts(target.source, doc, snapshot)
+    try:
+        found = facts(target.source, doc, snapshot)
+    except (AttributeError, TypeError, ValueError, KeyError) as exc:
+        log.warning("Housing listing page %s did not parse (%s)", target.source, type(exc).__name__)
+        return None, {"page": "page refused or empty"}
     answers: dict[str, str] = {wanted: settle(wanted, found.labels) for wanted in q.features}
     row = page_row(target, doc, found, base, price_field(q))
     if row is None:

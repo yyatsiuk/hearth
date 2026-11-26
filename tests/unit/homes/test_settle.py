@@ -51,6 +51,7 @@ def test_zumper_listing_page_gives_the_listing_facts() -> None:
     }
     ld = {
         "@type": "SingleFamilyResidence",
+        "floorSize": "1236 sqft",
         "address": {
             "streetAddress": "207 King St #510",
             "addressLocality": "San Francisco",

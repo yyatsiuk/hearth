@@ -5,6 +5,7 @@ reader in; a refused page is said by name and the check goes on from the attribu
 The comparables are a fresh search of the same place and bedrooms (`research_homes`).
 """
 
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
@@ -18,6 +19,7 @@ from hearth.homes.contracts import HomeQuery, HomeReport, Place
 from hearth.homes.detail import Facts, facts, page_row
 from hearth.homes.service import ReadPage, research_homes
 
+log = logging.getLogger(__name__)
 SITES = {
     "www.redfin.com": "redfin",
     "www.zillow.com": "zillow",
@@ -77,7 +79,11 @@ async def _listing(ask: CheckAsk, read: ReadPage) -> tuple[Facts | None, Row | N
         )
     if not doc.ok or snapshot is None or not doc.markdown.strip():
         return None, None, f"the listing page could not be read{code}"
-    found = facts(source, doc, snapshot)
+    try:
+        found = facts(source, doc, snapshot)
+    except (AttributeError, TypeError, ValueError, KeyError) as exc:
+        log.warning("Housing listing page %s did not parse (%s)", source, type(exc).__name__)
+        return None, None, "the listing page's data did not parse"
     field = "rent_usd" if ask.topic == "rent" else "ask_usd"
     return found, page_row(target, doc, found, None, field), None
 
