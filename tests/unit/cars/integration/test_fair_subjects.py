@@ -191,8 +191,9 @@ async def test_inventory_address_names_the_number_of_cars(
 
 
 async def test_compare_resolves_a_remembered_aggregator_address_like_check(
-    public_inventory: tuple[tuple[Row, ...], list[ReadTarget]],
+    public_inventory: tuple[tuple[Row, ...], list[ReadTarget]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
     remembered = _reader(public_inventory)
 
     async def read(target: ReadTarget) -> Document:
