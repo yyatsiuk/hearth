@@ -3050,6 +3050,29 @@ It fits matched rows before adding their neighbors and counts omitted rows or it
 link labels without their destinations unless the question asks for links, then fit
 whole rows in source order.
 
+A question that asks for a list gets the list's rows from the top. "top 10 holdings",
+"5 largest banks", "list of topics and intents", "topics list", "all fees" and "Table 3"
+name a table when the listed noun appears in its heading, numbered caption or column
+labels; the reply is that table's first rows (the counted number, or as many as fit),
+and the other facts the question asks for are matched as before. The number in a count
+is not a row name: "top 10" once returned only the row numbered 10 of a holdings table
+(stockanalysis.com, 2026-11-26). A numbered caption ("Table 2: ...", even when it ends
+with a period or was split for size) belongs to the tables directly below it, competes
+with them as one passage and is never joined to the table above as its explanation.
+
+Cards can also be written as separate lines: a photo line, badges, then a title link and
+short lines such as an address, amenities, beds, baths and a price, up to the next
+photo. Such a grid is selected by the fields a question names rather than by titles:
+when most cards state two values the question asks for (a price, beds, baths, an area,
+a street address), the cards whose named fields no other card's fields contain come
+back as compact records. "2 bedroom" is matched against the beds a card states,
+including a range such as "Studio-2 beds". Words alone never select such a grid, because
+forum posts and issue timelines also open with a link (zumper.com, 2026-11-26).
+
+A question asking for shares, counts, rates, amounts or prices is not answered by a
+focused extract without a single number; it goes to passage ranking instead (a topic
+mapping table was returned for a question about a figure's shares, nber.org w34255).
+
 A compact structured reply can leave budget unused once its confident matches fit.
 Named rows and distinct supported values get the room first. When a summary table
 matches multiple requested numeric fields, nearby prose that states another requested
@@ -3081,7 +3104,24 @@ prefix can also identify a passage when the complete reference is absent. Excerp
 word positions for skipped-word counts. Tagged fences stay whole.
 
 Short related blocks compete together. Introductions stay with examples and a short
-connecting sentence can join two matches.
+connecting sentence can join two matches. A bold or colon label and the list items
+directly below it are one passage, with its opening items as the fallback when the
+whole list cannot fit: ranked in pieces, the 2026 tax-bracket list showed 37% and
+skipped the rest as repeats (irs.gov in an evidence reply, 2026-11-26). A run of at
+least three short lines in one section, at least half of them carrying a number (days
+and their hours, a list of open times, a price list), is one passage with the label line
+that opens it, and a run that opens a section is named by that section's heading: the
+lines themselves rarely contain a word of the question (zoomcare.com clinic hours).
+Sentences, settings and code examples are not such runs. When a PDF gives each printed
+line its own block, lines that leave a sentence open are read as one paragraph, past
+page numbers, page markers and floating "Figure N:" captions when the next line visibly
+continues the sentence; a note mark after a sentence ("issue.[1](#footnote-1)") closes it.
+"Figure 9" or "Table 3" in a question is matched as a phrase, since its number alone is
+too short a word to match. A number the question does not write as money does not match
+a money amount ("401(k)" is not "$401"), and a one- or two-digit part of a hyphenated or
+dotted name is not a term of its own ("10" of "10-Q" matched milestone 10 in a filing).
+Identical rows under identical column labels in one section compete once, so copies of
+one table printed per period do not repeat the same row.
 A table larger than the budget competes row by row, each row under its column
 headings. A row whose first cell is empty continues the labelled row above it, up to
 four lines, so a row of values never competes without the name it belongs to. A unit
@@ -3099,7 +3139,14 @@ These context paragraphs cannot pull in further neighbors. The reply shows the p
 in page order, with their headings, skipped-word counts, and the number
 of source words shown. It names up to four omitted matching sections, excludes a root
 enclosing the entire outline, and points to `save_to`. Later pages in the reply refer to the
-earlier URL for repeated passages. With no match the reply labels the page start. An
+earlier URL for repeated passages. With no match on a page longer than the budget, the
+reply says so and shows a map of the page within 1,500 characters: each heading with the
+first sentence or line under it, or the page start when the page has fewer than two
+headings. It names the next step: ask with words the page uses, read one section, or read
+the page in order without a query. Before, the page start filled the whole budget (30,182
+characters for a Redfin list asked about days on market). A focused reply leaves out
+lines that hold only images (photo captions, Markdown images) unless the question asks for
+images; a line with an image and a link keeps both. An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
@@ -3161,6 +3208,27 @@ the judge preferred it to this one slightly more often (71 to 54 on public pairs
 on the private pairs; the answer mostly or fully there on 73.1% for both). It showed page
 furniture and returned little but the page start on some pages, so this build was kept for
 its rules. That small gap is open.
+
+Measured 2026-11-26 on the 442 public development pairs (pages of 8,000 characters or
+more), before and after the list, caption, value-run, printed-paragraph, card, labelled
+list, number and page-map rules above:
+
+| Budget | Pages | Holds the quote, before | After | Median / mean characters, before | After |
+|---|---|---|---|---|---|
+| 30,000 | 335 that fit | 96.4% | 96.4% | 14,377 / 15,326 | 14,172 / 15,135 |
+| 30,000 | 107 longer | 74.8% | 75.7% | 14,769 / 14,566 | 14,971 / 14,956 |
+| 6,000 | 442 | 67.9% | 67.6% | 5,840 / 4,653 | 5,826 / 4,701 |
+| 3,000 | 442 | 56.3% | 56.3% | 2,944 / 2,631 | 2,938 / 2,643 |
+
+A page that fits the budget still comes back whole when no compact answer takes
+precedence. Returning only its matching passages with their neighbours was measured on
+the 335 fitting pairs and not adopted: the quote was held on 86.3% with two neighbouring
+blocks on each side (median 8,245 characters), against 96.4% for the whole page. Keeping
+the page's first 6,000 characters as well held it on 94.9% (median 10,677). The misses
+included answers a lexical match does not reach, such as a ruff page's explanation of
+per-file ignores and a Go page's sentence on nil maps. Fourteen replies from the real-task
+runs of 2026-11-26 are checked offline by `evals/tools/focused_reads.py`; the four whole
+fitting pages and one long comparison page among them are the size failures left.
 
 Web content in a tool result is delimited and labelled as untrusted page content.
 Evidence replies lead with the relevant follow-up and put source passages inside
