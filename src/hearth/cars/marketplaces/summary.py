@@ -64,6 +64,13 @@ def _why(c: Coverage) -> str:
     }.get(c.status, "no usable cards")
 
 
+def _when(c: Coverage) -> str:
+    # A refusal remembered from an earlier call says when, since no request was sent now.
+    if c.reason.startswith("Refused ") and c.reason.endswith("not asked again."):
+        return " " + c.reason.removeprefix("Refused ").removesuffix(".")
+    return ""
+
+
 def source_lines(report: Report) -> list[str]:
     by_source: dict[str, list[Coverage]] = {}
     for read in report.coverage:
@@ -83,7 +90,7 @@ def source_lines(report: Report) -> list[str]:
             cars.append(f"{name} {total}{detail}")
         refused = [c for c in reads if c.status in _REFUSED]
         if refused:
-            refusals.extend(f"{name} <{c.url}>" for c in refused)
+            refusals.extend(f"{name}{_when(c)} <{c.url}>" for c in refused)
         elif not total and reads:
             last = next((c for c in reversed(reads) if c.status != "skipped"), reads[-1])
             address = f" <{last.url}>" if last.status in _FAILED else ""

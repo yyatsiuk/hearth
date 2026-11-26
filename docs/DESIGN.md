@@ -3295,7 +3295,9 @@ reads. Generated retail searches may use one additional spelling per source afte
 error page or zero cards, within the same host cap and call deadline. Those spelling attempts
 can bring the six-source search to twelve reads. Other followups share the usual eight.
 It follows public, bound records or details one hop. A refusal ends that publisher's
-queue. Active retail searches use priced, linked offers with a year, make and model. The public
+queue. The daemon also remembers a refusal per publisher (host and source) for ten minutes,
+the window it keeps an origin that refused both readers, capped at 256 publishers. A later
+call within that window answers "Refused N minutes ago, not asked again" without a request. Active retail searches use priced, linked offers with a year, make and model. The public
 snapshot can supply these fields from publisher inventory data, with linked cards as a fallback.
 Offers with unchecked bounds appear after offers that satisfy every bound. A verified VIN can tie
 together the price links for the same car on different platforms. Listings default to ten rows and

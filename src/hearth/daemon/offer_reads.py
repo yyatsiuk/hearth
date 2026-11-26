@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from hearth.cars.contracts import ReadTarget
 from hearth.cars.history.web import ReadURL
 from hearth.cars.service import _SPACING_S, Read, _host, host_key, wall_status
+from hearth.daemon.offer_refusals import PublisherRefusals, daemon_refusals
 from hearth.models import Document
 
 
@@ -23,6 +24,7 @@ class PublicReads:
     started: dict[str, float] = field(default_factory=dict)
     counts: Counter[str] = field(default_factory=Counter)
     shared: dict[ReadTarget, Document] = field(default_factory=dict)
+    refusals: PublisherRefusals = field(default_factory=daemon_refusals)
 
     async def fetch(
         self,
@@ -44,6 +46,8 @@ class PublicReads:
                     error="Publisher already refused a read.",
                     fetched_at=prior.fetched_at,
                 )
+            if remembered := self.refusals.answer(url, (host, source)):
+                return remembered
             cap = self.host_caps.get(host, self.max_per_host)
             if cap is not None and self.counts[host] >= cap:
                 return Document(
@@ -61,9 +65,11 @@ class PublicReads:
                 self.started[host] = loop.time()
                 self.counts[host] += 1
                 doc = await operation()
-            if wall_status(doc):
+            if wall := wall_status(doc):
                 self.stopped[host] = doc
                 self.stopped[source] = doc
+                if wall == "refused":
+                    self.refusals.remember((host, source), doc)
             if share is not None:
                 self.shared[share] = doc
             return doc

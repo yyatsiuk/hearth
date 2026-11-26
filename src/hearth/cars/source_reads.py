@@ -29,6 +29,8 @@ _REFUSAL = re.compile(
     re.I,
 )
 _PAYWALL = re.compile(r"subscribe to continue|subscription required", re.I)
+# Document.meta key for a refusal answered from the daemon's memory, not a new request.
+REMEMBERED_REFUSAL = "remembered_refusal"
 
 
 class SkippedRead(ValueError):
@@ -105,7 +107,9 @@ def _public_result(  # noqa: PLR0911 - each read outcome has its own coverage re
 ) -> Batch:
     code = f" (HTTP {doc.http_status})" if doc.http_status is not None else ""
     if wall := wall_status(doc):
-        return _coverage(target, wall, f"Public source refused this read{code}.", doc.fetched_at)
+        # A refusal the daemon remembers from an earlier call says so instead of a new read.
+        reason = doc.meta.get(REMEMBERED_REFUSAL) or f"Public source refused this read{code}."
+        return _coverage(target, wall, reason, doc.fetched_at)
     if (
         target.source in {"copart", "iaa"}
         and target.role == "inventory"

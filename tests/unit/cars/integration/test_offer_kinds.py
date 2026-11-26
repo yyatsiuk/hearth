@@ -11,7 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 from typer.testing import CliRunner
 
-from hearth.cars.contracts import Claim, Provider, ReadTarget, Ref, Report, Row
+from hearth.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
 from hearth.cli import app
 from hearth.daemon import offer_cars, replies
 from hearth.daemon.offer_car_plan import Part, plan
@@ -240,3 +240,47 @@ async def test_check_parts_share_publisher_refusals() -> None:
     assert first.http_status == 403
     assert second.error == "Publisher already refused a read."
     assert observed == [_LISTING]
+
+
+async def test_a_refusal_is_not_asked_again_on_the_next_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace  # noqa: PLC0415 - a stub daemon for the call context
+
+    from hearth.cars.registry import require_providers  # noqa: PLC0415
+    from hearth.cars.service import _result  # noqa: PLC0415
+    from hearth.config import Settings  # noqa: PLC0415
+    from hearth.policy import PolicyGate  # noqa: PLC0415
+
+    observed: list[str] = []
+
+    async def refuse(target: ReadTarget) -> Document:
+        observed.append(target.url)
+        return Document(
+            url=target.url,
+            final_url=target.url,
+            status="blocked",
+            http_status=403,
+            fetched_at=datetime(2026, 11, 25, tzinfo=UTC),
+        )
+
+    a = ReadTarget(source="autotrader", url=_LISTING, role="subject")
+    b = ReadTarget(source="autotrader", url=_SECOND, role="detail")
+    q = CarQuery(kind="compare", urls=(_LISTING, _SECOND))
+    provider = next(p for p in require_providers() if p.key == "autotrader")
+    daemon = SimpleNamespace(
+        reads=SimpleNamespace(service=SimpleNamespace(gate=PolicyGate(Settings())))
+    )
+    token = current.set(daemon)  # type: ignore[arg-type]
+    try:
+        first = await offer_cars._PublicReads().read(refuse, a)
+        second = await offer_cars._PublicReads().read(refuse, b)
+        assert first.http_status == 403 and observed == [_LISTING]
+        (coverage,) = _result(q, provider, b, second).coverage
+        assert coverage.status == "refused"
+        assert coverage.reason == "Refused less than a minute ago, not asked again."
+        monkeypatch.setattr("hearth.daemon.offer_refusals._TTL_S", 0)
+        third = await offer_cars._PublicReads().read(refuse, b)
+    finally:
+        current.reset(token)
+    assert third.http_status == 403 and observed == [_LISTING, _SECOND]
