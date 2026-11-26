@@ -412,7 +412,10 @@ def product(  # noqa: PLR0913, PLR0917 - public product query selectors
     min_price: Annotated[int | None, typer.Option(help="USD.")] = None,
     max_price: Annotated[int | None, typer.Option(help="USD.")] = None,
     limit: Annotated[int | None, typer.Option(help="Rows shown; at most 20.")] = None,
-    destination: Annotated[str | None, typer.Option(help="US ZIP; not yet used.")] = None,
+    destination: Annotated[
+        str | None,
+        typer.Option(help="US ZIP; stock for a ZIP is not available (the stores take none)."),
+    ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """The current offers for one product across several stores."""

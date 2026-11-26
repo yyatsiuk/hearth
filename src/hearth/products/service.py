@@ -58,6 +58,8 @@ _NO_RESULTS = re.compile(
     re.I,
 )
 _SHIP_TO = re.compile(r"\bShip to\s+(\d{5})\b")
+# Walmart's page data: the location it picked ("intent":"SHIPPING","postalCode":"00000").
+_POSTAL = re.compile(r'"intent":"[A-Z]+","postalCode":"(\d{5})"')
 
 
 async def _one(
@@ -172,22 +174,33 @@ def _details(
     return tuple(picked.values())
 
 
+def _chosen(target: ReadTarget, doc: Document | None) -> str | None:
+    """The ZIP a page chose for itself: Target's "Ship to", Walmart's location in its data."""
+    if doc is None:
+        return None
+    if found := _SHIP_TO.search(doc.markdown):
+        return f"{SHOPS[target.source].name}: {found[1]}"
+    data = doc.state if isinstance(doc, ProductPage) else ()
+    found = next((m for text in data if (m := _POSTAL.search(text))), None)
+    return f"{SHOPS[target.source].name}: {found[1]}" if found else None
+
+
 def notes(
     destination: str | None, docs: list[tuple[ReadTarget, Document | None, Coverage]]
 ) -> tuple[str, ...]:
-    zips = sorted(
-        {
-            f"{SHOPS[t.source].name}: {m[1]}"
-            for t, d, _ in docs
-            if d and (m := _SHIP_TO.search(d.markdown))
-        }
-    )
+    zips = sorted({chosen for t, d, _ in docs if (chosen := _chosen(t, d))})
     picked = f" ({', '.join(zips)})" if zips else ""
     local = "Pickup and delivery dates are left out, and a stock line names its store"
     found = [f"{local}: each page chose its own store or ZIP{picked}."]
     if destination:
-        unused = "none of these stores takes a ZIP in its search address"
-        found.append(f"ZIP {destination} was not used: {unused}.")
+        # Checked 2026-11-26 on the six stores' search pages and their data: no link or
+        # parameter sets a store or ZIP; only each page's location form does (section 8).
+        found.append(
+            f"Stock and pickup for ZIP {destination} are not available: no store's search"
+            " page takes a ZIP or a store in its address; each picks one from the network"
+            " location, and choosing another needs the page's location form, which hearth"
+            " does not fill."
+        )
     return tuple(found)
 
 
