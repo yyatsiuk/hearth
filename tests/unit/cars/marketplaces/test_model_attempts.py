@@ -99,3 +99,27 @@ async def test_carmax_refusal_teardown_cannot_close_a_sibling_read() -> None:
     report = await research(q, read, families=families)
     assert max(overlapped) == 1
     assert len(report.coverage) == 2
+
+
+async def test_every_missed_generated_source_can_use_its_second_spelling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    q = CarQuery(kind="listings", make="Ford", model="F-150", years=(2019, 2022), zip="75201")
+    seen: dict[str, list[str]] = {}
+
+    async def empty(t: ReadTarget) -> Document:
+        seen.setdefault(t.source, []).append(t.url)
+        return Document(
+            url=t.url,
+            final_url=t.url,
+            status="ok",
+            http_status=200,
+            markdown="0 vehicles",
+            fetched_at=datetime.now(UTC),
+        )
+
+    result = await research(q, empty, families=require_providers())
+    assert len(seen) == 6
+    assert all(len(set(urls)) == len(urls) == 2 for urls in seen.values())
+    assert not any(c.status == "skipped" for c in result.coverage)

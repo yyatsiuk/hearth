@@ -72,14 +72,14 @@ class _Queue:
     stopped: set[str] = field(default_factory=set)
     started: dict[str, float] = field(default_factory=dict)
 
-    def reserve(self, target: ReadTarget, host: str) -> Batch | None:
+    def reserve(self, target: ReadTarget, host: str, read_cap: int) -> Batch | None:
         reason = None
         if target.source in self.stopped or host in self.stopped:
             reason = "Publisher already refused a read."
         elif target.url in self.seen:
             reason = "This address was already selected."
         elif (
-            self.total >= _READ_CAP
+            self.total >= read_cap
             or self.counts[host] >= _HOST_CAP
             or asyncio.get_running_loop().time() >= self.deadline
         ):
@@ -116,6 +116,8 @@ async def _stage(
     queue: _Queue,
     providers: dict[str, Provider],
     targets: tuple[ReadTarget, ...],
+    *,
+    read_cap: int = _READ_CAP,
 ) -> tuple[Batch, ...]:
     pending = list(enumerate(targets))
     batches: dict[int, Batch] = {}
@@ -143,7 +145,7 @@ async def _stage(
                 ):
                     # Generated routes may not be included in a reply without a public binding.
                     log.warning("A car provider proposed an unsupported address")
-                elif skipped := queue.reserve(target, host):
+                elif skipped := queue.reserve(target, host, read_cap):
                     batches[index] = skipped
                 else:
                     active.update((host, target.source))
@@ -197,7 +199,10 @@ async def research(
         and q.effective_state == "active"
     )
     if retail_listings and (alternates := alternate_targets(q, batches)):
-        batches += await _stage(q, read, queue, providers, alternates)
+        # Only distinct model alternatives get these slots; detail followups keep the usual cap.
+        batches += await _stage(
+            q, read, queue, providers, alternates, read_cap=queue.total + len(alternates)
+        )
     if retail_listings and (inventory := listings(q, batches)).rows:
         return inventory
     followups = tuple(
