@@ -166,8 +166,8 @@ def _details(
     return tuple(picked.values())
 
 
-def _notes(
-    q: ProductQuery, docs: list[tuple[ReadTarget, Document | None, Coverage]]
+def notes(
+    destination: str | None, docs: list[tuple[ReadTarget, Document | None, Coverage]]
 ) -> tuple[str, ...]:
     zips = sorted(
         {
@@ -178,11 +178,11 @@ def _notes(
     )
     picked = f" ({', '.join(zips)})" if zips else ""
     local = "Pickup and delivery dates are left out, and a stock line names its store"
-    notes = [f"{local}: each page chose its own store or ZIP{picked}."]
-    if q.destination:
+    found = [f"{local}: each page chose its own store or ZIP{picked}."]
+    if destination:
         unused = "none of these stores takes a ZIP in its search address"
-        notes.append(f"ZIP {q.destination} was not used: {unused}.")
-    return tuple(notes)
+        found.append(f"ZIP {destination} was not used: {unused}.")
+    return tuple(found)
 
 
 async def research(
@@ -191,16 +191,7 @@ async def research(
     """Read every store's search page once, then product pages for undecided rows."""
     loop = asyncio.get_running_loop()
     queue = _Queue(deadline=loop.time() + _CALL_DEADLINE_S)
-    targets = tuple(
-        ReadTarget(source=s.key, url=s.search_url(q), role="inventory") for s in shops.values()
-    )
-    searched = await _stage(queue, read, targets)
-    rows: list[Listing] = []
-    coverage: list[Coverage] = []
-    for target, doc, read_cov in searched:
-        found, cov = _parsed(shops[target.source], doc, read_cov)
-        rows.extend(found)
-        coverage.append(cov)
+    rows, coverage, searched = await search_stores(q.search_text, read, shops, queue)
     details = _details(q, tuple(rows), shops)
     if details and queue.deadline - loop.time() >= _DETAIL_ROOM_S:
         settled = await _stage(queue, read, tuple(t for t, _ in details))
@@ -214,4 +205,21 @@ async def research(
             coverage.append(
                 cov.model_copy(update={"status": status, "reason": f"Product page {reason}."})
             )
-    return assemble(q, tuple(rows), tuple(coverage), _notes(q, searched))
+    return assemble(q, tuple(rows), tuple(coverage), notes(q.destination, searched))
+
+
+async def search_stores(
+    text: str, read: Read, shops: Mapping[str, Shop], queue: _Queue
+) -> tuple[list[Listing], list[Coverage], list[tuple[ReadTarget, Document | None, Coverage]]]:
+    """Each store's search page for the words, read once, with its rows and coverage."""
+    targets = tuple(
+        ReadTarget(source=s.key, url=s.search_url(text), role="inventory") for s in shops.values()
+    )
+    searched = await _stage(queue, read, targets)
+    rows: list[Listing] = []
+    coverage: list[Coverage] = []
+    for target, doc, read_cov in searched:
+        found, cov = _parsed(shops[target.source], doc, read_cov)
+        rows.extend(found)
+        coverage.append(cov)
+    return rows, coverage, searched

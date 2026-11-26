@@ -26,9 +26,13 @@ def _one(name: str, count: int) -> str:
 
 
 def _not_read(r: ProductReport) -> str:
+    return stores_line(r.stores_asked, r.not_read)
+
+
+def stores_line(asked: int, not_read: tuple[tuple[str, str], ...]) -> str:
     """ "4 of 6 stores read; Walmart and Target not asked: refused 6 minutes ago"."""
     groups: dict[str, list[str]] = {}
-    for source, why in r.not_read:
+    for source, why in not_read:
         groups.setdefault(why, []).append(_name(source))
     clauses = (
         f"{' and '.join(names)} {why}"
@@ -36,8 +40,7 @@ def _not_read(r: ProductReport) -> str:
         else f"{', '.join(names)}: {why}"
         for why, names in groups.items()
     )
-    read = r.stores_asked - len(r.not_read)
-    return f"{read} of {r.stores_asked} stores read; " + "; ".join(clauses)
+    return f"{asked - len(not_read)} of {asked} stores read; " + "; ".join(clauses)
 
 
 def _header(r: ProductReport) -> str:
