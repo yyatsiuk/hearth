@@ -1,5 +1,6 @@
 """Exercise the daemon's connected read routes with the real public fetch ladder."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -31,6 +32,7 @@ from tests.unit.test_evidence_connected import QUESTION, TEXT, ask, tool
 
 SIBLING = PAGE + "other"
 OTHER = "https://other.example.org/"
+RENDERED = "The public page is available again."
 
 
 @asynccontextmanager
@@ -90,6 +92,16 @@ async def readers(
             yield http, public, services, opened
 
 
+async def single(
+    http: httpx.AsyncClient, url: str = PAGE, *, browser: str = "auto", fresh: bool = False
+) -> Document:
+    response = await http.post(
+        "/v1/scrape", json={"cwd": "/", "url": url, "browser": browser, "options": {"fresh": fresh}}
+    )
+    response.raise_for_status()
+    return Document.model_validate(response.json())
+
+
 @pytest.mark.parametrize("door", ["batch", "evidence"])
 @pytest.mark.parametrize("chrome_blocked", [False, True])
 async def test_bulk_chrome_runs_before_archive(
@@ -120,3 +132,64 @@ async def test_bulk_chrome_runs_before_archive(
     else:
         assert TEXT in text and "connected_browser" in text
         assert "web.archive.org" not in text
+
+
+async def test_both_checks_shortcut_later_reads_of_the_same_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with readers(monkeypatch) as (http, public, services, opened):
+        first = await single(http)
+        again = await single(http, SIBLING)
+        await single(http, OTHER)
+    assert first.block and again.block and again.block.kind == first.block.kind
+    assert again.url == again.final_url == SIBLING
+    text = render_document(again)
+    assert "Both readers met a check here less than a minute ago" in text
+    assert "Chrome" in text and f"hearth unlock {SIBLING}" in text
+    assert public.calls == opened == [PAGE, OTHER]
+    assert services.requests == [_availability(PAGE), _availability(OTHER)]
+
+
+@pytest.mark.parametrize("browser", ["auto", "connected"])
+async def test_retry_overrides_memory_and_a_live_success_clears_it(
+    monkeypatch: pytest.MonkeyPatch, browser: str
+) -> None:
+    async with readers(monkeypatch) as (http, public, _, opened):
+        await single(http)
+        remembered = await single(http, SIBLING)
+        assert "Both readers met a check here" in render_document(remembered)
+        public.pages[SIBLING] = _doc(SIBLING, markdown=RENDERED)
+        success = await single(http, SIBLING, browser=browser, fresh=browser == "auto")
+        await single(http)
+    assert success.ok
+    assert public.calls == ([PAGE, SIBLING, PAGE] if browser == "auto" else [PAGE, PAGE])
+    assert opened == ([PAGE, PAGE] if browser == "auto" else [PAGE, SIBLING, PAGE])
+
+
+async def test_the_origin_memory_expires_after_ten_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = asyncio.get_running_loop()
+    clock = loop.time
+    elapsed = 0.0
+    monkeypatch.setattr(loop, "time", lambda: clock() + elapsed)
+    async with readers(monkeypatch) as (http, public, _, opened):
+        await single(http)
+        elapsed = 599
+        again = await single(http, SIBLING)
+        assert "9 minutes ago" in render_document(again)
+        assert public.calls == opened == [PAGE]
+        elapsed = 600
+        await single(http, SIBLING)
+    assert public.calls == opened == [PAGE, SIBLING]
+
+
+async def test_remembered_check_keeps_the_labelled_archive_without_asking_for_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with readers(monkeypatch, archived=True) as (http, public, services, opened):
+        first = await single(http)
+        again = await single(http)
+    assert first.meta["read_instead"] == again.meta["read_instead"]
+    assert "archived_copy" in again.diagnostics.warnings
+    assert "Both readers met a check here" in render_document(again)
+    assert public.calls == [PAGE, _snapshot()] and opened == [PAGE]
+    assert services.requests == [_availability(PAGE)]

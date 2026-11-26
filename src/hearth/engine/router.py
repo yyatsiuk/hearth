@@ -21,7 +21,8 @@ from hearth.availability.responses import OfferResponses
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
-from hearth.connected_browser.after_check import BulkAfterCheck
+from hearth.connected_browser.after_check import MET_CHECK, BulkAfterCheck
+from hearth.connected_browser.recent_checks import RecentChecks, recent_checks
 from hearth.egress.bridge import ProxyBridge
 from hearth.egress.context import RouteTrace, route_partition, route_scope, routing_active
 from hearth.egress.errors import EgressUnavailable, OriginRefused, origin_refusal, reader_phase
@@ -132,6 +133,9 @@ class Engine:
         )
         self.cache = cache if cache is not None else SQLiteCache(settings=self.settings.cache)
         self.gate = gate if gate is not None else PolicyGate(self.settings)
+        self._checks = (
+            recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
+        )
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._browser_queue = BrowserQueue()
         self.browser = ChromeManager(self.settings.browser, slots=slots)
@@ -231,7 +235,7 @@ class Engine:
                     route = await selected_route_name(self.gate, normalized)
                 with route_scope(route, route_partition(self.gate)) as trace:
                     return await self._read_admitted(
-                        normalized, options, budget, start, admission.retry_on_block, trace
+                        normalized, options, budget, start, admission, trace
                     )
         except HostCooldown as pause:
             trace = trace or RouteTrace(route, "")
@@ -273,15 +277,36 @@ class Engine:
         options: ScrapeOptions,
         budget: RequestBudget,
         started: float,
-        retry_on_block: bool,
+        admission: Admission,
         trace: RouteTrace,
     ) -> ScrapeResult:
+        retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
         # Screenshot files are written per read; a cached document would point at old images.
         reuse = not options.fresh and not options.screenshots
         cache_options = self._browser_http.options(self._recovery.options(options), url)
         cached = await self.cache.get(url, cache_options) if reuse else None
+        if (
+            not options.fresh
+            and retry_on_block
+            and trace.primary == "direct"
+            and current_job.get() in {"scrape", "batch"}
+            and copies_allowed.get()
+            and (not glancing.get() or isinstance(after_check.get(), BulkAfterCheck))
+            and (recent := self._checks.get(url)) is not None
+            and not await self.passes.newer_than(url, recent.checked_at)
+        ):
+            copy = (
+                cached
+                if admission.fallback
+                and cached
+                and cached.ok
+                and clean_url(cached.url) == url
+                and cached.meta.get("read_instead")
+                else None
+            )
+            return ScrapeResult(mark_remote_shopping(recent.answer(url, copy)))
         if (
             cached
             and (passable(cached) or archived_check(cached))
@@ -347,6 +372,7 @@ class Engine:
                 document, options, budget.deadline, requested=requested_fallback
             )
         document = mark_remote_shopping(self._stamped(trace, document, started))
+        self._checks.clear_on_success(document)
         # A glance can hold less than the page; the next scrape must read the page itself.
         # An evidence call's reads are glances too, and what they read whole is cached.
         partial = glancing.get() and (standing_in.get() is None or holds_less(document))
@@ -456,6 +482,8 @@ class Engine:
         outcome = await read(url, options, failed.document, deadline)
         if outcome is None:
             return failed
+        if outcome.warning == MET_CHECK:
+            self._checks.remember(url, failed.document)
         if outcome.document is None:
             return replace(failed, note=outcome)
         attempts = failed.document.diagnostics.attempts + outcome.document.diagnostics.attempts

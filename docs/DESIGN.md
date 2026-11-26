@@ -1073,7 +1073,11 @@ hour limits apply. A qualified page skipped at a limit keeps its public result w
 the reason and the suggestion to read the address alone. The stream emits one final
 row per address. Batch logs count rows answered through the profile in `connected_reads`.
 Named evidence reads retain their two-attempt limit. Search results, discovered
-evidence, crawl, map and library sync use the public profile.
+evidence, crawl, map and library sync use the public profile. When both readers meet
+a check, the daemon remembers the exact origin for 10 minutes, capped at 256 origins.
+A subsequent read can return the block or an already cached copy for that URL without
+asking the site or opening Chrome. Fresh reads, explicit connected reads and newly saved
+unlock passes can try again. A successful live read clears the record.
 
 In the default per-site mode, MCP requires `connected_browser.allow_mcp`
 (default false). The person installs an extension, grants exact origins and connects
