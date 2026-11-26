@@ -286,3 +286,18 @@ def test_model_count_rejects_an_unrelated_heading_even_if_title_matches():
         title="2010 Demo Example | NHTSA",
     )
     assert not result.rows
+
+
+def test_decode_accepts_year_inside_inclusive_range():
+    q = CarQuery(kind="facts", topic="decode", vin=VIN, years=(2018, 2020))
+    (target,) = SOURCES["vpic"].targets(q)
+    for year in (2019, 2018, 2020, 2017, 2021):
+        vehicle = {
+            "VIN": VIN,
+            "ErrorCode": "0",
+            "ModelYear": str(year),
+            "Make": "Example",
+            "Model": "Demo",
+        }
+        result = parse("vpic", q, target.url, json.dumps({"Count": 1, "Results": [vehicle]}))
+        assert bool(result.rows) == (2018 <= year <= 2020)

@@ -46,8 +46,10 @@ def single_year(q: CarQuery) -> int | None:
 
 
 def matches_model(q: CarQuery, year: str, make: str, model: str) -> bool:
+    low, high = q.years or (None, None)
     return (
-        (not q.years or q.years == (int(year), int(year)))
+        (low is None or low <= int(year))
+        and (high is None or int(year) <= high)
         and (not q.make or q.make.casefold() == make.casefold())
         and (not q.model or q.model.casefold() == model.casefold())
     )
