@@ -240,6 +240,15 @@ def same_selector(source: str, requested: Address, landed: Address) -> bool:
     return before == after or source == "craigslist"
 
 
+def dropped_model(requested: str, landed: str) -> bool:
+    """The publisher sent a make/model/city search to its make/city page: no such model."""
+    before, after = urlsplit(requested), urlsplit(landed)
+    if (before.scheme, before.hostname) != (after.scheme, after.hostname):
+        return False
+    asked, got = ([s for s in p.path.casefold().split("/") if s] for p in (before, after))
+    return len(asked) >= 3 and got == [*asked[:-2], asked[-1]]
+
+
 def same_request(requested: Address, initial: Address) -> bool:
     def components(item: Address) -> tuple[str, str, list[tuple[str, str]], list[tuple[str, str]]]:
         parts = urlsplit(item.url)
