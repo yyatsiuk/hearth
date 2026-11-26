@@ -3,8 +3,8 @@
 import re
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass
-from urllib.parse import urlsplit
+from dataclasses import dataclass, replace
+from urllib.parse import parse_qs, urlsplit
 
 from hearth.cars.contracts import Batch, CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.cars.marketplaces.addresses import (
@@ -68,7 +68,7 @@ def _vehicle_slug_agrees(source: str, bound: Address, card: Card) -> bool:
     expected = f"{identity.year}-{_slug(identity.make)}-{_slug(identity.model)}"
     path = urlsplit(bound.url).path.rstrip("/").rsplit("/", 1)[-1].lower()
     if source == "truecar":
-        return path == expected
+        return path == expected or path == (bound.listing_id or "").lower()
     trim = _slug(identity.trim or "")
     return path in {f"{expected}-{bound.listing_id}", f"{expected}-{trim}-{bound.listing_id}"}
 
@@ -96,6 +96,19 @@ def _card_address(source: str, card: Card, base: str) -> Address | None:
             ):
                 found[item.url] = item
     return next(iter(found.values())) if len(found) == 1 else None
+
+
+def _partner(card: Card, base: str) -> Card:
+    if card.platform is not None:
+        return card
+    # The publisher's "Other Results" section identifies the platform on the title link.
+    linked = {
+        name
+        for raw in card.title.links
+        for name, key in _PARTNER_KEY.items()
+        if listing_link(key, raw, base)
+    }
+    return replace(card, platform=linked.pop()) if len(linked) == 1 else card
 
 
 def _subject(source: str, card: Card, found: Address, base: str) -> Address | None:
@@ -161,6 +174,14 @@ def _row(
     ]
     geo = geography(card, ref.source, page_origin, bound.origin_zip)
     claims.extend(geography_claims(geo, card, ref, q))
+    if ref.source == "autotrader" and card.beyond_radius and q.zip and q.radius_mi:
+        filters = parse_qs(urlsplit(ref.url).query)
+        if filters.get("zip") == [q.zip] and filters.get("searchRadius") == [str(q.radius_mi)]:
+            if geo.origin is None:
+                claims.append(Claim(field="origin_zip", value=q.zip, unit=None, refs=(ref,)))
+            claims.append(
+                Claim(field="beyond_requested_radius", value=True, unit=None, refs=(ref,))
+            )
     claims.extend(mileage(card, ref, prose=detail and ref.source == "autotrader"))
     prices = price_claims(card, ref)
     claims.extend(prices)
@@ -261,7 +282,8 @@ def _observations(
     q: CarQuery, ref: Ref, seen: Iterator[Card], landed: Address, origin: str | None
 ) -> Iterator[_Observation]:
     detail = landed.listing_id is not None
-    for card in seen:
+    for observation in seen:
+        card = _partner(observation, landed.url) if ref.source == "autotempest" else observation
         if detail:
             bound = _subject(ref.source, card, landed, landed.url)
         else:

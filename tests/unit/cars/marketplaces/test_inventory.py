@@ -75,6 +75,31 @@ $20,000
     assert not batch.followups
 
 
+def test_autotempest_other_results_bind_by_the_card_title_link() -> None:
+    provider = next(p for p in providers() if p.key == "autotempest")
+    (target,) = provider.targets(Q)
+    batch = parse(
+        "autotempest",
+        target.url,
+        """
+## Other Results
+- [2020 Toyota Camry SE](https://www.cargurus.com/Cars/listing/787878?sourceContext=test&cgfv=1)
+    $21,500
+    44,319 mi.12 days on site
+    Auburn, WA (22 mi. away)
+- [2021 Toyota Camry LE](https://example.com/Cars/listing/717171)
+    $20,000
+""",
+    )
+    (row,) = batch.rows
+    assert values(row, "listing_url") == ["https://www.cargurus.com/Cars/listing/787878"]
+    assert values(row, "origin_platform") == ["CarGurus"]
+    assert values(row, "ask_usd") == [21500]
+    assert values(row, "miles") == [44319]
+    assert values(row, "days_listed") == [12]
+    assert values(row, "distance_mi") == []
+
+
 def test_autotrader_card_scope_rounding_duplicate_and_beyond_radius() -> None:
     batch = parse(
         "autotrader",

@@ -313,7 +313,9 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
         list[str] | None, typer.Option("--url", help="Repeat for multiple sources.")
     ] = None,
     topic: Topic | None = None,
-    limit: int = 5,
+    limit: Annotated[
+        int | None, typer.Option(help="Defaults to 10 for listings and 5 otherwise.")
+    ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
     """Research US cars for sale, prices, history and model facts."""

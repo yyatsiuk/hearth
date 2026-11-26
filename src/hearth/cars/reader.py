@@ -2,14 +2,17 @@
 
 import asyncio
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
+from typing import cast
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
 from hearth.cars.contracts import CarQuery, Provider, ReadTarget
+from hearth.cars.marketplaces.structured import project
 from hearth.cars.official.common import record_query
 from hearth.cars.official.investigations import (
     ARCHIVE_URL,
@@ -22,6 +25,7 @@ from hearth.cars.registry import require_providers
 from hearth.cars.service import host_key, wall_status
 from hearth.config import paths
 from hearth.engine import Engine
+from hearth.engine.router import ScrapeResult
 from hearth.engine.urls import clean_url
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
@@ -45,7 +49,13 @@ def argument_error(error: ValidationError) -> str:
     return "Use the documented car query arguments."
 
 
-async def read_public(engine: ScrapeEngine, target: ReadTarget, provider: Provider) -> Document:
+async def read_public(
+    engine: ScrapeEngine,
+    target: ReadTarget,
+    provider: Provider,
+    *,
+    inventory: CarQuery | None = None,
+) -> Document:
     if target.source != provider.key or not provider.matches(target.url):
         raise ValueError("Use a supported public car source page")
 
@@ -59,6 +69,17 @@ async def read_public(engine: ScrapeEngine, target: ReadTarget, provider: Provid
         )
 
     with request_scope("scrape"), original_public(redirect_allowed):
+        if inventory is not None and (capture := getattr(engine, "inventory_artifact", None)):
+            artifact = await cast(
+                Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]], capture
+            )(target.url, _OPTIONS)
+            if artifact is not None:
+                doc = artifact.document
+                if artifact.snapshot and not wall_status(doc):
+                    return await asyncio.to_thread(
+                        project, inventory, target, doc, artifact.snapshot
+                    )
+                return doc
         return await engine.scrape(target.url, _OPTIONS)
 
 
@@ -77,7 +98,13 @@ class PublicReader:
         provider = self._providers[target.source]
         if target.source == "nhtsa" and target.url == ARCHIVE_URL:
             return await self._archive(target, provider)
-        doc = await read_public(self._engine, target, provider)
+        inventory = (
+            self._query
+            if (self._query.kind == "listings" and target.role == "inventory")
+            or self._query.kind == "compare"
+            else None
+        )
+        doc = await read_public(self._engine, target, provider, inventory=inventory)
         if target.source == "nhtsa" and target.url == CATALOG_URL and catalog_stamp(doc):
             self._catalog = doc
         return doc

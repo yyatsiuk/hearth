@@ -46,7 +46,7 @@ _INVENTORY = {
 _DETAILS = {
     "autotrader": rf"/cars-for-sale/vehicle/({_ID})/?",
     "truecar": rf"/used-cars-for-sale/listing/({_VIN})/[0-9]{{4}}-{_SLUG}/?",
-    "cargurus": rf"/details/({_ID})/?",
+    "cargurus": rf"/(?:details|Cars/listing)/({_ID})/?",
     "cars_com": r"/vehicledetail/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/?",
     "carvana": rf"/vehicle/({_ID})/?",
     "hemmings": rf"/classifieds/listing/[0-9]{{4}}-{_SLUG}-({_ID})/?",
@@ -189,6 +189,14 @@ def address(source: str, url: str, *, card_link: bool = False) -> Address | None
     if parts is None:
         return None
     detail = re.fullmatch(_DETAILS.get(source, r"(?!)"), parts.path, re.I)
+    if card_link and source == "truecar" and detail is None:
+        detail = re.fullmatch(rf"/used-cars-for-sale/listing/({_VIN})/?", parts.path, re.I)
+    if (
+        not card_link
+        and source == "cargurus"
+        and parts.path.casefold().startswith("/cars/listing/")
+    ):
+        return None  # Outbound partner link, not a demonstrated read route.
     if detail:
         allowed = {"zip": _ZIP} if source == "cargurus" else {}
         params = _params(parts.query, allowed)
@@ -242,8 +250,14 @@ _BOUND_KEYS = {
     "autotrader": ("startYear", "endYear", None, "maxPrice", None, "maxMileage"),
     "truecar": ("yearLow", "yearHigh", None, None, None, None),
 }
-# One observed location mapping. Other cities can be selected with a public inventory URL.
-_CITY_BY_ZIP = {"98101": "seattle-wa"}
+# City selectors are explicit. The city's name alone never establishes the requested radius.
+_CITY_BY_ZIP = {
+    "98101": "seattle-wa",
+    "90001": "los-angeles-ca",
+    "75201": "dallas-tx",
+    "94103": "san-francisco-ca",
+    "10001": "new-york-ny",
+}
 
 
 def search_url(source: str, q: CarQuery) -> str | None:
@@ -251,14 +265,14 @@ def search_url(source: str, q: CarQuery) -> str | None:
         return "https://www.hemmings.com/classifieds/cars-for-sale"
     if source not in _BOUND_KEYS or q.effective_market not in {None, "used"}:
         return None
-    make, model = (q.make or "").lower(), (q.model or "").lower()
+    make, model = ((value or "").lower().replace(" ", "-") for value in (q.make, q.model))
     if not all(re.fullmatch(_SLUG, part) for part in (make, model)):
         return None
     city = _CITY_BY_ZIP.get(q.zip or "")
     params: dict[str, str | int] = {}
     if source == "autotempest":
         path = "/results"
-        params.update(make=make, model=model)
+        params.update(make=(q.make or "").lower(), model=(q.model or "").lower())
     elif city and source == "autotrader":
         path = f"/cars-for-sale/{make}/{model}/{city}"
     elif city:

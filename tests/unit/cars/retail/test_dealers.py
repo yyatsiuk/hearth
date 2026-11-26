@@ -204,3 +204,14 @@ def test_conflicting_vins_and_bare_stock_prefix_do_not_identify_an_offer() -> No
     assert not read(
         LITHIA, DETAIL, MONTEREY.replace("Stock #:", "VIN: VINREMOVED0000000\nStock #:")
     ).rows
+
+
+def test_lithia_index_uses_the_labelled_second_amount_in_flat_card() -> None:
+    body = f"""- [2020 Toyota Camry SE]({DETAIL.replace("2022-", "2020-")})
+  ## $22,281$22,100 Price
+  38,181 miles
+"""
+    result = read(LITHIA, INDEX, body)
+    assert len(result.rows) == 1
+    assert {c.value for c in result.rows[0].claims if c.field == "ask_usd"} == {22100}
+    assert not any(c.field == "selling_usd" for c in result.rows[0].claims)

@@ -11,7 +11,7 @@ from hearth.cars.vin import normalize_vin
 _NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,9})"
 _MILES = re.compile(
     rf"(?:(Mileage|Odometer)\s*:?\s*)?({_NUMBER})(\.\d{{1,2}})?([kK])?"
-    rf"\s*(mi(?:les?)?)?",
+    rf"\s*(mi(?:les?)?)?\.?",
     re.I,
 )
 _PROSE_MILES = re.compile(
@@ -23,7 +23,7 @@ _NON_ODOMETER = re.compile(
     r"\b(?:warranty|interval|service|warranties|range|coverage|away)\b", re.I
 )
 _DISTANCE = re.compile(
-    rf"\(?({_NUMBER}(?:\.\d{{1,2}})?)\s+mi(?:les?)?"
+    rf"\(?({_NUMBER}(?:\.\d{{1,2}})?)\s+mi(?:les?)?\.?"
     rf"(?:\s+away)?(?:\s+from (?:ZIP\s+)?([0-9]{{5}}))?\)?",
     re.I,
 )

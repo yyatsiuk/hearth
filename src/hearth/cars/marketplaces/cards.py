@@ -151,7 +151,9 @@ def lines(markdown: str) -> tuple[Line, ...]:
 
 
 def pieces(line: Line) -> list[str]:
-    return _SPLIT.split(line.text)
+    # AutoTempest puts the mileage and listing age in adjacent spans.
+    text = re.sub(r"(\bmi\.)\s*(?=\d+\s+days?\b)", r"\1 · ", line.text, flags=re.I)
+    return _SPLIT.split(text)
 
 
 def trim_label(text: str) -> str | None:

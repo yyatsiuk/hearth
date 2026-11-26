@@ -92,9 +92,10 @@ def test_carmax_store_pickup_and_shipping_are_separate_from_physical_locality() 
     assert fields["shipping_destination"].value == "Seattle, WA"
     assert fields["miles"].qualifier == "68K mi"
     assert {"origin_zip", "location", "distance_mi", "days_listed"}.isdisjoint(fields)
-    assert not CARMAX.targets(
+    (target,) = CARMAX.targets(
         CarQuery(kind="listings", make="Toyota", model="Camry", zip="98101", radius_mi=25)
     )
+    assert target.url == MAX_INDEX
 
 
 def test_no_rows_or_followups_from_ok_verification_wall_or_blank_page() -> None:

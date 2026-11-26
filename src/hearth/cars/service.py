@@ -11,7 +11,19 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Report
+from hearth.cars.analysis.evidence import combine, labels, refs
+from hearth.cars.contracts import (
+    Batch,
+    CarQuery,
+    Claim,
+    Coverage,
+    Provider,
+    ReadTarget,
+    Report,
+    Row,
+)
+from hearth.cars.marketplaces.listings import listings, merge_inventory
+from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.official.reconcile import reconcile_investigations
 from hearth.engine.adapters.official_urls import target as official_target
 from hearth.models import Document
@@ -120,7 +132,12 @@ def _result(q: CarQuery, provider: Provider, target: ReadTarget, doc: Document) 
     if wall := wall_status(doc):
         return _coverage(target, wall, f"Public source refused this read{code}.", doc.fetched_at)
     if doc.ok:
-        return provider.parse(q, target, doc)
+        batch = provider.parse(q, target, doc)
+        if isinstance(doc, InventoryDocument) and not any(
+            c.status in {"refused", "paywall", "unsupported"} for c in batch.coverage
+        ):
+            return merge_inventory(batch, doc)
+        return batch
     if doc.status == "not_found":
         return _coverage(target, "not_found", f"Public page was unavailable{code}.", doc.fetched_at)
     if doc.status == "unsupported":
@@ -246,10 +263,69 @@ async def research(q: CarQuery, read: Read, *, families: tuple[Provider, ...]) -
     rest = tuple(t for t in targets if t.role != "subject")
     batches = await _stage(q, read, queue, providers, subjects)
     batches += await _stage(q, read, queue, providers, rest)
+    retail_listings = (
+        q.kind == "listings"
+        and q.effective_market in {"used", "new"}
+        and q.effective_state == "active"
+    )
+    if retail_listings and (inventory := listings(q, batches)).rows:
+        return inventory
     followups = tuple(
         t for t in dict.fromkeys(t for b in batches for t in b.followups) if t.url not in queue.seen
     )
     batches += await _stage(q, read, queue, providers, followups)
     if q.effective_topic == "investigations":
         batches = reconcile_investigations(batches)
-    return analyze(q, batches)
+    if retail_listings:
+        return listings(q, batches)
+    report = analyze(q, batches)
+    return _guide(report, q.limit) if q.effective_topic == "guide" else report
+
+
+_GUIDE_PRICES = frozenset({"resale_usd", "trade_in_usd"})
+_GUIDE_SCOPE = ("year", "make", "model", "trim", "zip", "region", "condition", "miles")
+
+
+def _guide(report: Report, limit: int) -> Report:
+    unique: dict[object, Row] = {}
+    for observation in report.rows:
+        row = observation
+        prices = frozenset(
+            (c.field, c.value, c.unit) for c in row.claims if c.field in _GUIDE_PRICES
+        )
+        if (
+            not prices
+            or not row.refs
+            or row.refs[0].source != "kbb"
+            or labels(row, "valuation_period") not in ({"now"}, {"current"})
+        ):
+            unique[row.key] = row
+            continue
+        key = (
+            row.refs[0].url,
+            row.refs[0].read_at,
+            prices,
+            *(frozenset(c.value for c in row.claims if c.field == field) for field in _GUIDE_SCOPE),
+        )
+        if (previous := unique.get(key)) is not None:
+            row = combine((previous, row))
+            fields: dict[object, Claim] = {}
+            for claim in row.claims:
+                c = claim
+                item = (c.field, c.value, c.unit) if c.field in _GUIDE_PRICES else c
+                if (earlier := fields.get(item)) is not None:
+                    c = earlier.model_copy(
+                        update={"refs": tuple(dict.fromkeys((*earlier.refs, *c.refs)))}
+                    )
+                fields[item] = c
+            row = row.model_copy(update={"claims": tuple(fields.values())})
+        unique[key] = row
+    rows = tuple(unique.values())
+    return report.model_copy(
+        update={
+            "rows": rows,
+            "eligible": len(rows),
+            "shown": min(limit, len(rows)),
+            "sources": refs(rows),
+        }
+    )

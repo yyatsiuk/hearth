@@ -1,10 +1,12 @@
 """Dealer selling quotes and the components of Lithia's price panel."""
 
+import re
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Claim, Ref
 from hearth.cars.dealers.cards import Card
-from hearth.cars.dealers.fields import claim, labelled_amount, labelled_lines
+from hearth.cars.dealers.fields import CASH, claim, labelled_amount, labelled_lines
 
 _LABELS = (
     (
@@ -17,9 +19,19 @@ _LABELS = (
     ("emissions_usd", r"Emissions(?: (?:Testing|Inspection))?(?: Charges?| Fees?)?"),
 )
 _COMPONENTS = ("doc_fee_usd", "additional_dealer_fees_usd", "emissions_usd")
+_CARD_PRICES = re.compile(rf"{CASH}\s*{CASH}\s+Price", re.I)
 
 
 def dealer_prices(card: Card, ref: Ref) -> tuple[Claim, ...]:
+    if ref.source == "lithia" and urlsplit(ref.url).path == "/used-inventory/index.htm":
+        pair = {
+            Decimal(m[2].replace(",", ""))
+            for line in card.lines
+            if (m := _CARD_PRICES.fullmatch(line))
+        }
+        if len(pair) == 1:
+            # This display appends the label "Price" to the second amount only.
+            return (claim(ref, "ask_usd", pair.pop(), "USD", "Price", label="Price"),)
     fields: list[Claim] = []
     in_panel = False
     for line in labelled_lines(card.lines):

@@ -39,7 +39,7 @@ _TAX = re.compile(
     re.I,
 )
 _NO_HISTORY = re.compile(r"No price (?:change )?history(?: available)?", re.I)
-_DAYS = re.compile(rf"({_NUM})\s+days? on (?:the )?market", re.I)
+_DAYS = re.compile(rf"({_NUM})\s+days? on (?:the )?(?:market|site)", re.I)
 _DAYS_LABEL = re.compile(r"Days on (?:the )?market", re.I)
 _MARKET = re.compile(rf"{_MONEY}\s+(above|below)\s+(?:the )?(?:market )?average", re.I)
 _LISTED = re.compile(r"(?:Listed(?: on)?|Listing date)\s*:\s*(\d{4}-\d{2}-\d{2})", re.I)

@@ -117,7 +117,7 @@ def targets(source: Source, q: CarQuery) -> tuple[ReadTarget, ...]:
     # These are national make/model forms; AutoNation's tested form ignored the selector.
     if (
         source == "autonation"
-        or q.zip
+        or (q.zip and q.kind != "listings")
         or q.vin
         or not q.make
         or not q.model
