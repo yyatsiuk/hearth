@@ -139,6 +139,10 @@ class HostPlace(Protocol):
         """Call `wake` whenever the key may have changed; returns the call that stops it."""
         ...
 
+    def rendering(self) -> "HostPlace":
+        """The same page as its render's requests see it (egress/browser.py)."""
+        ...
+
 
 # Set for each page read of one `evidence` call (read_set.py); None for every other read.
 host_place: ContextVar[HostPlace | None] = ContextVar("hearth_host_place", default=None)

@@ -1,9 +1,12 @@
 """Which request waiting for one host goes first (host_order.py)."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from hearth.host_order import Waiter, bypasses, goes_later, next_turn
+from hearth.read_set import _Page
 
 
 @dataclass(eq=False)
@@ -21,6 +24,9 @@ class Place:
     def watch(self, wake: Callable[[], None]) -> Callable[[], None]:
         self.watchers.append(wake)
         return lambda: self.watchers.remove(wake)
+
+    def rendering(self) -> "Place":
+        return self
 
 
 def test_a_better_ranked_render_with_no_plain_reading_goes_before_a_lower_ranked_page() -> None:
@@ -96,3 +102,16 @@ def test_a_free_turn_goes_to_the_first_waiters_call_and_its_best_page() -> None:
     single = Waiter()
     assert next_turn([single, a_second]) is single
     assert next_turn([]) is None
+
+
+def test_a_render_goes_behind_its_calls_plain_requests_until_it_is_the_pages_only_reading() -> None:
+    call = SimpleNamespace(changed=asyncio.Event())
+    first, sixth = _Page(call, 0, "https://example.com/a"), _Page(call, 5, "https://example.com/f")
+    render = first.rendering()
+    # The page's other requests (a trusted host's plain read, an API) go by rank.
+    assert first.key(urgent=False) < sixth.key(urgent=True)
+    assert render.key(urgent=False) > sixth.key(urgent=True)
+    woken: list[int] = []
+    first.watch(lambda: woken.append(1))
+    first.declined()  # its plain request was refused
+    assert woken == [1] and render.key(urgent=False) < sixth.key(urgent=True)

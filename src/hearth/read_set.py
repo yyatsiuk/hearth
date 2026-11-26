@@ -103,12 +103,12 @@ class _Page:
         self.moved()
 
     def key(self, *, urgent: bool) -> tuple[int, ...]:
-        """Its place at a host's queues (host_order.py). Its plain request, or a render that
-        is its only reading, goes by rank (primary listings first, as they are read); a render
-        a plain reading may still stand in for goes after those, as every render did before.
-        A page begun before the order is known has no rank yet."""
-        first = urgent or self.no_plain
-        return (0 if first else 1, 0 if self.primary else 1, self.index if self.index >= 0 else 99)
+        """Its place at a host's queues (host_order.py): by rank, primary listings first as
+        they are read. A page begun before the order is known has no rank yet."""
+        return (0, 0 if self.primary else 1, self.index if self.index >= 0 else 99)
+
+    def rendering(self) -> _Render:
+        return _Render(self)
 
     def watch(self, wake: Callable[[], None]) -> Callable[[], None]:
         self.watchers.append(wake)
@@ -161,6 +161,29 @@ class _Page:
         if task is not None and task.done() and not task.cancelled() and not task.exception():
             return task.result().final_url
         return self.public.final_url if self.public is not None else self.offered
+
+
+class _Render:
+    """A page as its render's requests see it: while a plain reading may still stand in for
+    the render, the render goes after the call's other requests of its host, as every render
+    did before; once it is the page's only reading, it goes by rank."""
+
+    def __init__(self, page: _Page) -> None:
+        self.page = page
+
+    @property
+    def call(self) -> object:
+        return self.page.call
+
+    def key(self, *, urgent: bool) -> tuple[int, ...]:
+        first, *place = self.page.key(urgent=urgent)
+        return (first if urgent or self.page.no_plain else 1, *place)
+
+    def watch(self, wake: Callable[[], None]) -> Callable[[], None]:
+        return self.page.watch(wake)
+
+    def rendering(self) -> _Render:
+        return self
 
 
 class ReadSet:

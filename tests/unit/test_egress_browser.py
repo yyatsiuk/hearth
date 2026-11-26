@@ -13,6 +13,7 @@ from hearth.engine.browser import ChromeManager, hidden_launch_args
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.policy import PolicyGate
 from hearth.request_context import copy_host_scope, host_place
+from tests.unit.test_host_order import Place
 
 
 @pytest.mark.parametrize(
@@ -89,13 +90,16 @@ async def test_copy_browser_callbacks_keep_the_refused_host_out_of_scope() -> No
 def test_browser_callbacks_carry_the_page_place_of_the_read_that_made_them() -> None:
     # Chrome's events run in the context of whichever read launched Chrome; the render's
     # main-frame admission must queue under its own page's place (host_order.py).
-    page, stale = object(), object()
-    token = host_place.set(page)  # type: ignore[arg-type]
+    page, stale = Place(object(), 0), Place(object(), 2)
+    token = host_place.set(page)
     try:
         routing = BrowserRouting(PolicyGate(Settings()), None)
     finally:
         host_place.reset(token)
-    host_place.set(stale)  # type: ignore[arg-type]
+    host_place.set(stale)
     with routing.request_scope():
-        assert host_place.get() is page
+        rendering = host_place.get()
+        assert rendering is not None and rendering.call is page.call
+        # A render a plain reading may still stand in for goes after the call's other requests.
+        assert rendering.key(urgent=False) == (1, 0)
     assert host_place.get() is stale

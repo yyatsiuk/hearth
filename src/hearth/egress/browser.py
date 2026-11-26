@@ -22,8 +22,9 @@ class BrowserRouting:
         self.gate, self.proxy = gate, proxy
         self.job, self.trace = current_job.get(), current_trace.get()
         self._excluded_hosts = copy_excluded_hosts.get()
-        # An evidence call's page: its main-frame request queues under its rank (host_order.py).
-        self._place = host_place.get()
+        # An evidence call's page: its render's main-frame request queues as a render of it
+        # (host_order.py).
+        self._place = place.rendering() if (place := host_place.get()) is not None else None
 
     @contextmanager
     def request_scope(self) -> Iterator[None]:
