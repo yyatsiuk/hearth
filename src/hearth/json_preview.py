@@ -55,4 +55,7 @@ def _sample_record(item: Data, budget: int) -> str | None:
             room -= needed
     if not chosen:
         return None
-    return "{" + ",".join(pair for key, pair in fields.items() if key in chosen) + "}" + tail
+    literal = "{" + ",".join(pair for key, pair in fields.items() if key in chosen) + "}"
+    # Name what was left out (a recall's Remedy, say) when the names fit the budget.
+    named = f" (fields omitted: {', '.join(key for key in fields if key not in chosen)})"
+    return literal + (named if len(literal) + len(named) <= budget else tail)

@@ -117,7 +117,7 @@ async def batch_pages(
             task.cancel()
     expired = {
         i: (connected.public.get(i) if connected else None)
-        or _expired(url, timing, started=bool(tasks))
+        or _expired(url, timing, started=bool(tasks), batch=request.urls)
         for i, (url, timing) in enumerate(zip(request.urls, timings, strict=True))
         if i not in documents
     }
@@ -174,7 +174,9 @@ async def _read(
         pass
     finally:
         timing_scope.reset(token)
-    return (connected.public.get(i) if connected else None) or _expired(url, timing, started=True)
+    return (connected.public.get(i) if connected else None) or _expired(
+        url, timing, started=True, batch=request.urls
+    )
 
 
 async def _read_public(
@@ -213,7 +215,9 @@ async def _save(output: BatchOutput | None, doc: Document, i: int, *, overwrite:
     )
 
 
-def _expired(url: str, timing: ReadTiming, *, started: bool) -> Document:
+def _expired(
+    url: str, timing: ReadTiming, *, started: bool, batch: tuple[str, ...] = ()
+) -> Document:
     queued = timing.reader.started or timing.host.started
     not_started = not started or (queued and not timing.site.started)
     evidence = timing.describe(
@@ -228,9 +232,28 @@ def _expired(url: str, timing: ReadTiming, *, started: bool) -> Document:
         block=BlockInfo(
             kind="not_started" if not_started else "timeout",
             evidence=evidence,
-            suggestion=timeout_step(timing),
+            suggestion=(_behind_batch(url, batch) if not_started else "") or timeout_step(timing),
         ),
     )
+
+
+def _behind_batch(url: str, batch: tuple[str, ...]) -> str:
+    """A page that never started behind its own batch's pages on that host was not refused."""
+    host = _host(url)
+    same = sum(_host(other) == host for other in batch)
+    if not host or same < 2:
+        return ""
+    return (
+        f"Read it again in a separate call or a smaller batch: {same} of this batch's "
+        f"{len(batch)} addresses are on {host}, and hearth spaces requests to one host."
+    )
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
 
 
 async def _write_index(output: BatchOutput, documents: tuple[Document, ...]) -> None:

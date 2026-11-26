@@ -24,11 +24,15 @@ from hearth.data_tree import (
 )
 from hearth.json_preview import few_records, sample_rows
 from hearth.search.features import tokens
+from hearth.text_cut import sentence_cut
 
 _GLOB = re.compile(r"[\w.-]*\*[\w.*?/-]+|[\w.-]+\*")
 # An intact version, dated key or code can identify a record even without quotes.
 _COMPOUND = re.compile(r"(?<![\w./:+-])[\w]+(?:[./:+-][\w]+)+(?![\w/+-]|[.:][\w./:+-])")
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A field name as an agent copies it from the data, such as parkIt or NHTSACampaignNumber.
+_NAME = re.compile(r"[A-Za-z_][\w-]*")
+_COUNT = re.compile(r"^(\$[^:\n]*): ([\d,]+) of ([\d,]+) items\.", re.M)
 _HELPERS = {
     "all",
     "also",
@@ -52,6 +56,8 @@ _HELPERS = {
 _IDENTITY = {"id", "name", "title", "label", "key"}
 _MAX_ROWS = 20
 _MAX_FIELD_CHARS = 900
+# A shorter cut of a text field says too little to be worth its name and quotes.
+_MIN_TEXT_CHARS = 40
 _PREVIEW_CHARS = 2400
 # Short JSON responses often contain only a handful of complete records.
 _SMALL_JSON_CHARS = 8 * 1024
@@ -75,6 +81,7 @@ class Question:
     date: DateRequest
     identifiers: frozenset[str]
     unquoted: str
+    names: frozenset[str] = frozenset()
 
     @classmethod
     def parse(cls, query: str, fetched_at: datetime, tree: Data) -> "Question":
@@ -105,6 +112,7 @@ class Question:
             date,
             identifiers,
             unquoted.casefold(),
+            frozenset(name.casefold() for name in _NAME.findall(query)),
         )
 
 
@@ -143,11 +151,14 @@ class Match:
 
 def _match(field: Field, q: Question) -> Match:
     key = _words(" ".join(field.path))
+    # A field spelled out in the query is asked for, even when its name holds a stop word
+    # ("it" in parkIt dropped that flag from every recall when parkOutSide was also named).
+    keys = key if field.path and field.path[-1].casefold() in q.names else key & q.words
     value = field.value
     if isinstance(value, Number):
         value = value.raw
     if not isinstance(value, str):
-        return Match(keys=key & q.words)
+        return Match(keys=keys)
     literal = value.casefold()
     probes = frozenset(
         phrase
@@ -180,7 +191,7 @@ def _match(field: Field, q: Question) -> Match:
         else frozenset()
     )
     return Match(
-        keys=key & q.words,
+        keys=keys,
         values=matches if len(value) <= 90 else frozenset(),
         literals=probes,
         globs=globs,
@@ -314,22 +325,63 @@ def _chosen_fields(row: Row, date_path: tuple[str, ...] | None, *, broad: bool) 
 def _record(row: Row, limit: int, date_path: tuple[str, ...] | None, broad: bool) -> str:
     chosen = _chosen_fields(row, date_path, broad=broad)
     name = address(row.path)
-    fitting = [
-        field for field in chosen if len(compact(field.value)) <= min(_MAX_FIELD_CHARS, limit)
-    ]
-    if fitting and len(fitting) == len(chosen):
-        line = f"{name} {compact(project(fitting))}"
-        if len(line) <= limit:
-            return line
-    # Do not slice a value, number, or object. Drop whole fields and identify the projection.
+    # Long text ends at a sentence with a visible mark; numbers, flags and objects are whole.
+    shown = {field: _within(field, _MAX_FIELD_CHARS) for field in chosen}
+    whole = {field: value for field, value in shown.items() if value is not None}
+    if chosen and len(whole) == len(chosen) and len(line := _line(name, chosen, whole)) <= limit:
+        return line
     tail = " (fields omitted)"
-    kept: list[Field] = []
-    requested = [field for field, hit in zip(row.leaves, row.hits, strict=True) if any(hit.rank)]
-    for field in sorted(fitting, key=lambda f: (f.path != date_path, f not in requested)):
-        trial = [*kept, field]
-        if len(name) + len(compact(project(trial))) + len(tail) + 1 <= limit:
-            kept.append(field)
-    return f"{name} {compact(project([f for f in chosen if f in kept]))}{tail}" if kept else ""
+    requested = {field for field, hit in zip(row.leaves, row.hits, strict=True) if any(hit.rank)}
+    # The date and the requested fields first and, among them, short values first: a flag
+    # or a number is never dropped to make room for a description.
+    order = sorted(
+        whole,
+        key=lambda f: (f.path != date_path, f not in requested, len(compact(whole[f].value))),
+    )
+    kept: dict[Field, Field] = {}
+    for field in order:
+        if len(_line(name, chosen, {**kept, field: whole[field]})) + len(tail) <= limit:
+            kept[field] = whole[field]
+    for field in order:
+        if field not in kept and isinstance(field.value, str):
+            empty = _line(name, chosen, {**kept, field: Field(field.path, "")})
+            if (text := _cut_text(field.value, limit - len(tail) - len(empty) + 2)) is not None:
+                kept[field] = Field(field.path, text)
+    if not kept:
+        return ""
+    line = _line(name, chosen, kept)
+    if len(kept) == len(chosen):
+        return line
+    left_out = ", ".join(dict.fromkeys(str(f.path[-1]) for f in chosen if f not in kept and f.path))
+    named = f" (fields omitted: {left_out})"
+    return line + (named if left_out and len(line) + len(named) <= limit else tail)
+
+
+def _line(name: str, chosen: list[Field], shown: dict[Field, Field]) -> str:
+    return f"{name} {compact(project([shown[f] for f in chosen if f in shown]))}"
+
+
+def _within(field: Field, size: int) -> Field | None:
+    """The field, with text over `size` characters cut at a sentence; None if it cannot fit."""
+    if len(compact(field.value)) <= size:
+        return field
+    if not isinstance(field.value, str):
+        return None
+    text = _cut_text(field.value, size)
+    return Field(field.path, text) if text is not None else None
+
+
+def _cut_text(value: str, size: int) -> str | None:
+    """The value, or its sentence cut, whose JSON literal fits `size` characters."""
+    room = size - 2  # the quotes
+    while room >= _MIN_TEXT_CHARS:
+        text = sentence_cut(value, room)
+        # Escapes can lengthen the literal; shorten by the excess and cut again.
+        excess = len(compact(text)) - size
+        if excess <= 0:
+            return text
+        room -= excess
+    return None
 
 
 def _group_text(group: Group, q: Question, limit: int) -> str:
@@ -343,15 +395,29 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
     if room < 0:
         return ""
     picked: list[tuple[int, str]] = []
+    matched = f" {len(group.rows):,} matched."
+    shown = min(len(group.rows), _MAX_ROWS)
+    reserve = len(matched) if shown < len(group.rows) else 0
+    room -= reserve
+    crowded = False
     for row in sorted(group.rows, key=lambda r: r.match.rank, reverse=True):
-        # A nested collection must use the same parent row as the fields above it.
-        value = _row_text(row, q, room, group.date_path, broad=not row.match.keys)
+        # Share the room among the records still to show, so long first records cannot
+        # leave the rest out. A record that needs more than its share takes what is left.
+        # Once one record did not fit in all of it, later ones get a single try, as before.
+        size = room if crowded else max(1, room // max(1, shown - len(picked)))
+        while True:
+            # A nested collection must use the same parent row as the fields above it.
+            value = _row_text(row, q, size, group.date_path, broad=not row.match.keys)
+            if value or size >= room:
+                break
+            size = min(room, size * 2)
+        crowded = crowded or not value
         if value:
             picked.append((int(row.path[-1]), value))
             room -= len(value) + 1
         if len(picked) == _MAX_ROWS or room <= 0:
             break
-    matched = f" {len(group.rows):,} matched."
+    room += reserve
     if len(picked) < len(group.rows):
         # Make room for the match count without cutting any record mid-field.
         room -= len(matched)
@@ -543,6 +609,46 @@ def render_data(
         )
     except (ValueError, RecursionError):
         return None
+
+
+def named_fields(source: bytes, query: str, limit: int, fetched_at: datetime) -> str | None:
+    """Fields the query names exactly (parkIt, Remedy) from every record of the response."""
+    try:
+        parsed = parse(source.decode("utf-8-sig"), "json")
+    except UnicodeDecodeError:
+        return None
+    if parsed is None or not set(_NAME.findall(query)) & _keys(parsed[0]):
+        return None
+    label = "Matching fields and records."
+    try:
+        found, body = _matching(parsed[0], query, limit - len(label) - 1, fetched_at)
+    except (ValueError, RecursionError):
+        return None
+    if found != label:
+        return None
+    text = f"{label}\n{body}"
+    # A summary written from these records cannot be paged by path; name the way to the rest.
+    if counts := _COUNT.search(body):
+        shown, total = (int(n.replace(",", "")) for n in counts.groups()[1:])
+        hint = f"\nQuery a left-out record by its path, such as {counts[1]}[{shown}]."
+        if total > shown and len(text) + len(hint) <= limit:
+            text += hint
+    return text if len(text) <= limit else None
+
+
+def _keys(tree: Data, budget: int = 20_000) -> frozenset[str]:
+    """Object keys in the response, visiting a bounded number of values."""
+    keys: set[str] = set()
+    pending = [tree]
+    while pending and budget > 0:
+        budget -= 1
+        value = pending.pop()
+        if isinstance(value, dict):
+            keys.update(value)
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return frozenset(keys)
 
 
 def named_value(source: bytes, query: str, limit: int) -> str | None:

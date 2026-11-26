@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 from hearth.engine.adapters.official_text import Summary, excerpt, flat
 from hearth.engine.adapters.official_urls import Record, target
 from hearth.request_context import original_redirect
+from hearth.text_cut import sentence_cut
 
 
 def obj(body: bytes) -> dict[str, Any]:
@@ -62,6 +64,24 @@ def trial(record: Record, body: bytes) -> Summary:
     return Summary(ident["briefTitle"], tuple(fields), tuple(k.removesuffix("Module") for k in p))
 
 
+# render() keeps 4,950 characters of fields; the separators between them count here too.
+_VEHICLE_CHARS = 4_950
+_FLAGS = (
+    ("parkIt", "Park it"),
+    ("parkOutSide", "Park outside"),
+    ("overTheAirUpdate", "Over-the-air update"),
+)
+
+
+def recall_flags(row: dict[str, Any]) -> str:
+    """NHTSA's yes/no advice per campaign, such as park outside; never cut for size."""
+    return " · ".join(
+        f"{label}: {'yes' if row[key] else 'no'}"
+        for key, label in _FLAGS
+        if isinstance(row.get(key), bool)
+    )
+
+
 def vehicle(record: Record, body: bytes) -> Summary:
     data = obj(body)
     campaigns = data["results"]
@@ -75,28 +95,64 @@ def vehicle(record: Record, body: bytes) -> Summary:
         or (not campaigns and original_redirect.get() is None)
     ):
         raise ValueError("No complete vehicle recall list")
-    fields = [
-        f"NHTSA lists {len(campaigns)} model-year campaigns. Unrepaired status requires a VIN."
-    ]
-    ids = []
-    for c in sorted(
+    ordered = sorted(
         campaigns,
         key=lambda c: datetime.strptime(c["ReportReceivedDate"], "%d/%m/%Y"),
         reverse=True,
+    )
+    if any(
+        " ".join([c["ModelYear"], c["Make"], c["Model"]]).upper() != record.key for c in ordered
     ):
-        if " ".join([c["ModelYear"], c["Make"], c["Model"]]).upper() != record.key:
-            raise ValueError("Vehicle does not match")
-        number = c["NHTSACampaignNumber"]
-        ids.append(number)
-        if len(ids) <= 8:
-            fields.append(
-                f"## {number} · {c['Component']}\n"
-                f"Received (DD/MM/YYYY): {c['ReportReceivedDate']}\n"
-                f"{excerpt(c['Summary'], 210)}\n"
-                f"Consequence: {excerpt(c['Consequence'], 160)}\n"
-                f"Remedy: {excerpt(c['Remedy'], 235)}"
-            )
-    return Summary(record.key + " recalls", tuple(fields), tuple(ids))
+        raise ValueError("Vehicle does not match")
+    intro = f"NHTSA lists {len(campaigns)} model-year campaigns. Unrepaired status requires a VIN."
+    ids = tuple(c["NHTSACampaignNumber"] for c in ordered)
+    sections, brief = _campaigns(ordered, len(intro), 0)
+    if brief:
+        # Read again leaving room for the note at its longest, naming every campaign.
+        sections, brief = _campaigns(ordered, len(intro), len(_cut_note(ids)) + 2)
+    note = (_cut_note(brief),) if brief else ()
+    return Summary(record.key + " recalls", (intro, *sections, *note), ids)
+
+
+def _campaigns(
+    ordered: list[dict[str, Any]], used: int, reserve: int
+) -> tuple[list[str], list[str]]:
+    """Every campaign keeps its heading and flags; text goes to those that still fit."""
+    heads = [_campaign_head(c) for c in ordered]
+    sections: list[str] = []
+    brief: list[str] = []
+    for i, (c, head) in enumerate(zip(ordered, heads, strict=True)):
+        full = (
+            f"{head}\n{sentence_cut(flat(c['Summary']), 210)}\n"
+            f"Consequence: {sentence_cut(flat(c['Consequence']), 160)}\n"
+            f"Remedy: {sentence_cut(flat(c['Remedy']), 235)}"
+        )
+        later = sum(len(h) + 2 for h in heads[i + 1 :])
+        if used + len(full) + 2 + later + reserve <= _VEHICLE_CHARS:
+            sections.append(full)
+        else:
+            sections.append(head)
+            brief.append(c["NHTSACampaignNumber"])
+        used += len(sections[-1]) + 2
+    return sections, brief
+
+
+def _cut_note(brief: Sequence[str]) -> str:
+    return (
+        f"Summary, consequence and remedy not shown for size: {', '.join(brief)}. "
+        "Read one at its campaign address, such as "
+        f"https://api.nhtsa.gov/recalls/campaignNumber?campaignNumber={brief[0]}, "
+        "or name the fields in a query (for example Remedy parkOutSide) to get them "
+        "for every campaign."
+    )
+
+
+def _campaign_head(c: dict[str, Any]) -> str:
+    flags = recall_flags(c)
+    return (
+        f"## {c['NHTSACampaignNumber']} · {c['Component']}\n"
+        f"Received (DD/MM/YYYY): {c['ReportReceivedDate']}" + (f" · {flags}" if flags else "")
+    )
 
 
 def product(record: Record, body: bytes) -> Summary:

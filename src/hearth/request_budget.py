@@ -18,9 +18,16 @@ current_budget: ContextVar[RequestBudget | None] = ContextVar("hearth_budget", d
 
 class RequestBudget:
     def __init__(
-        self, seconds: float, *, exclude_queue: bool, ceiling_s: float | None = None
+        self,
+        seconds: float,
+        *,
+        exclude_queue: bool,
+        ceiling_s: float | None = None,
+        probe: bool = False,
     ) -> None:
         self.exclude_queue = exclude_queue
+        # A probe gives up after its own short limit, which says nothing about the site.
+        self.probe = probe
         self._timeout = asyncio.timeout(seconds)
         self._parent = current_budget.get()
         self.timing: ReadTiming = (

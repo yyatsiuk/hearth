@@ -154,10 +154,23 @@ Never more than the requested page limit is fetched.
 
 The host scheduler begins bulk jobs at two concurrent requests and 0.5 seconds
 between starts. After each ten successful responses, stable median latency permits
-one concurrency step and a 0.125-second interval reduction, to defaults of four and
-0.25 seconds. A median more than 50% above the previous window, HTTP 429/503, a
-timeout or a blocked result halves concurrency and doubles the interval. Comparing
-medians prevents normal 50–200 ms variation from causing repeated slowdown.
+one concurrency step and halves the interval, to defaults of four and 0.25 seconds.
+A median more than 50% above the previous window, HTTP 429/503, a timeout or a blocked
+result halves concurrency and doubles the interval, up to 8 seconds. Comparing medians
+prevents normal 50–200 ms variation from causing repeated slowdown. The 8-second ceiling
+is four doublings from the start: a ten-page batch on a host slowed to one request at a
+time still starts its last page at 72 seconds, inside the 120-second batch deadline.
+Waiting longer than that is the job of a pause (`Retry-After`, the address backoff
+below), not of spacing. Recovery mirrors the backoff, so fifty successes bring a host
+from the ceiling to the floor. A slowed host that sees no failure signal for ten minutes,
+counted from the end of any pause in force, starts again from two requests and
+0.5 seconds; speed it earned back since is kept. Before these three rules the interval
+doubled without limit and came back 0.125 seconds per ten successes, and the state lives
+as long as the daemon: on 2026-11-25 an official data service was left minutes apart,
+ten-page batches returned 0–2 pages in two minutes, and later three-page batches on the
+same host took 90 seconds. An API data probe that reaches its own short limit is not a
+site timeout and is not reported: ten cut-off probes of large JSON replies once
+stretched one host's spacing past two minutes and stopped a ten-page batch (2026-11-25).
 `Retry-After` delays are shared across jobs. Cached documents do not provide latency
 samples. Robots `Crawl-delay` is a floor for bulk work, not for a single scrape.
 Each actual direct/API/redirect hop acquires a host slot. Browser main-document
@@ -512,10 +525,14 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    After adapters, an extensionless URL on an `api.` hostname can answer from a short,
    cookie-free HTTP read when it returns JSON, text or XML. This uses the same dispatch
    and peer admission as other direct reads. Host pacing uses the caller's deadline,
-   and the probe's own short limit applies to the transfer. Redirects, HTML and unusable responses
+   and the probe's own short limit applies to the transfer; reaching it says nothing
+   about the site, so it does not slow bulk pacing for the host. Redirects, HTML and unusable responses
    take the ordinary reader. A JSON 404 with a short body (up to 8 KiB) can itself answer
    the request. Its status stays `not_found` and the reply shows the service's own
-   message, limited to 300 characters. A rate limit is terminal for the original site. A
+   message, limited to 300 characters. Any other HTTP error with a JSON body or no body
+   names the status, the address that answered and the service's message or its body
+   (up to 300 characters), or says the body was empty and that this does not show that
+   no records exist. A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -3073,7 +3090,15 @@ A glob such as `17.*-bookworm` matches a string field. The reply shows selected
 fields with zero-based source paths. Arrays report the number shown, the number
 received, and the match count when the budget or display limit leaves matches
 out. Nested arrays keep their own counts and remain attached to their parent
-record. A relative date window uses the document's fetch time. When a
+record. A field the query names exactly, such as `parkIt`, is selected even when its
+name holds a stop word. Records share the character budget, so long early records do
+not leave later ones out; within a record the date and requested fields come first and
+short values before long ones. Text over 900 characters, or over its share, is cut at a
+sentence end and marked ` […]`; numbers, booleans and objects are never cut, and a
+field that cannot fit is named in `(fields omitted: …)`. When a query names a field of
+an official record's own API response exactly, the reply lists that field for every
+record from the response, not passages of the written summary, and names a path for a
+record that did not fit. A relative date window uses the document's fetch time. When a
 collection has comparable dates, `newest` selects one record by default.
 A standalone number after it can set the count unless that number identifies
 a record family in the data. A supplied date field takes precedence over the
@@ -3087,8 +3112,8 @@ labels the issue and shows the available data shape. Without a question,
 a JSON reply of up to 8,192 characters with at most 20 items per top-level collection
 is shown in full when it fits. When such a reply does
 not fit, a record array can show values from up to three rows within a 2,400-character
-preview. Short complete fields share the space and a partial row identifies omitted
-fields. Other large typed documents show their shape and samples. `offset=0` starts raw paging
+preview. Short complete fields share the space and a partial row names its omitted
+fields when the names fit. Other large typed documents show their shape and samples. `offset=0` starts raw paging
 and `save_to` writes the full document. Malformed data keeps its text rendering.
 
 The text reply bounds the document title, search result descriptions, and other
@@ -3535,7 +3560,9 @@ by its session and runs in a separate process so it survives the runner being ki
 - `/v1/batch` takes up to 120 seconds from daemon receipt to finish the reads, including
   queueing. Each page still has its own active read budget. At the deadline the daemon
   cancels unfinished reads, keeps completed documents and marks each outstanding URL as
-  timed out or unstarted. Legacy clients get an ordered JSON array. Clients that request
+  timed out or unstarted. An unstarted page that shared its host with other pages of the
+  same batch says how many and suggests a separate call or a smaller batch, because the
+  queue it waited in was its own batch's. Legacy clients get an ordered JSON array. Clients that request
   `application/x-ndjson` receive indexed documents as they finish and restore input order.
   A client whose transfer ends early keeps the documents it received and reports the
   received count. The rendered batch path also streams indexed documents, followed by

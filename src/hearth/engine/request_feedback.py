@@ -50,6 +50,10 @@ class RequestFeedback:
                 )
 
     def failure(self, error: BaseException | None) -> None:
+        if self.budget is not None and self.budget.probe:
+            # Bulk pacing halves and doubles on each timeout; ten API probes cut at 1.5 s
+            # stretched one host's spacing to minutes and stalled a batch (2026-11-25 run).
+            return
         if isinstance(error, asyncio.CancelledError):
             if self.budget and self.budget.expired:
                 self.record("timeout")

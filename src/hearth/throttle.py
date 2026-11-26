@@ -9,6 +9,12 @@ from statistics import median
 # Leave a gap longer than the default single-read spacing plus jitter before a sibling can try.
 _FIRST_ADDRESS_PAUSE_S = 2
 _ADDRESS_PAUSE_LIMIT = 4096
+# Four doublings from the 0.5 s start. A ten-page batch on one host at concurrency one
+# then starts its last page at 72 s, inside the 120 s batch deadline; 16 s would leave
+# pages unstarted. Longer waits are pauses (Retry-After, address backoff), not spacing.
+_INTERVAL_CEILING_S = 8.0
+# The same ten minutes an API endpoint cools down for when the server names no time.
+_QUIET_S = 600.0
 
 
 def retry_after_seconds(value: str | None, *, now: datetime | None = None) -> float:
@@ -34,6 +40,8 @@ class _State:
     hard_pause_until: float = 0
     backoff_until: float = 0
     generation: int = 0
+    # Clock reading of the last failure signal; inf when it came without one.
+    failed_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +61,29 @@ class AdaptiveThrottle:
     def configure(self, *, max_concurrency: int, min_interval_s: float) -> None:
         self._ceiling, self._floor = max_concurrency, min_interval_s
 
-    def limits(self, host: str) -> tuple[int, float]:
-        state = self._states.get(host, _State())
+    def limits(self, host: str, *, now: float | None = None) -> tuple[int, float]:
+        """`now` is the clock `pause` uses; without it a slowed host is not forgiven."""
+        state = self._settled(self._states.get(host, _State()), now)
         return min(self._ceiling, state.concurrency), max(self._floor, state.interval_s)
+
+    @staticmethod
+    def _settled(state: _State, now: float | None) -> _State:
+        if now is None or state.failed_at is None:
+            return state
+        # Quiet means no failure signal and no pause in force: a Retry-After keeps it slowed.
+        calm_since = max(state.failed_at, state.hard_pause_until, state.backoff_until)
+        if now - calm_since < _QUIET_S:
+            return state
+        start = _State()
+        # Forget the trouble, not the speed the host has earned back since.
+        return replace(
+            state,
+            concurrency=max(state.concurrency, start.concurrency),
+            interval_s=min(state.interval_s, start.interval_s),
+            samples=(),
+            median_s=None,
+            failed_at=None,
+        )
 
     def pause(self, host: str, address: str, *, now: float) -> tuple[float, str | None]:
         self._expire_addresses(now)
@@ -141,8 +169,9 @@ class AdaptiveThrottle:
         latency_s: float,
         status: str,
         http_status: int | None = None,
+        now: float | None = None,
     ) -> None:
-        state = self._states.get(host, _State())
+        state = self._settled(self._states.get(host, _State()), now)
         samples = (*state.samples, latency_s)
         # A stable 50-200 ms distribution must not back off on each slow sample
         # (crawl_bench); compare complete ten-response medians instead.
@@ -152,20 +181,23 @@ class AdaptiveThrottle:
             and median(samples) > state.median_s * 1.5
         )
         if status in {"blocked", "timeout"} or http_status in {429, 503} or spike:
-            concurrency, interval = self.limits(host)
+            concurrency = min(self._ceiling, state.concurrency)
+            interval = max(self._floor, state.interval_s)
             state = replace(
                 state,
                 concurrency=max(1, concurrency // 2),
-                interval_s=interval * 2,
+                interval_s=min(max(self._floor, _INTERVAL_CEILING_S), interval * 2),
                 samples=(),
                 median_s=None,
+                failed_at=math.inf if now is None else now,
             )
         elif status == "ok" and math.isfinite(latency_s) and latency_s >= 0:
             if len(samples) == 10:
+                # Recover as the backoff grew: at most 50 successes from the ceiling to the floor.
                 state = replace(
                     state,
                     concurrency=min(self._ceiling, state.concurrency + 1),
-                    interval_s=max(self._floor, state.interval_s - 0.125),
+                    interval_s=max(self._floor, state.interval_s / 2),
                     samples=(),
                     median_s=median(samples),
                 )
