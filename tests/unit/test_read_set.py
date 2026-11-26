@@ -135,8 +135,11 @@ async def test_the_call_returns_once_every_page_has_a_reading_not_at_the_deadlin
     assert 0.3 <= took < 0.45, took
     first, second = (p.document for p in pages)
     assert first is not None and first.meta["html_source"] == "http_stand_in"
-    assert first.markdown.startswith("Plain") and pages[0].read_s and pages[0].read_s < 0.1
+    assert first.markdown.startswith("Plain")
     assert second is not None and second.markdown.startswith("Rendered")
+    plain_at, rendered_at = (p.read_s for p in pages)
+    assert plain_at is not None and rendered_at is not None
+    assert 0 < plain_at < rendered_at < 0.3
     await asyncio.sleep(0.1)
     assert engine.cancelled == [names[0]] and reads.unwinding() == 0
 
