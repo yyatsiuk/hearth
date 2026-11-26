@@ -1,0 +1,174 @@
+"""The product reply: a header, a summary, compact offer rows and a source line; or JSON."""
+
+from collections import Counter
+from decimal import Decimal
+
+from hearth.products.contracts import Offer, ProductReport, Summary, VariantLine
+from hearth.products.shops import SHOPS
+
+_FAILED = {"refused": "Refused", "paywall": "Refused", "error": "Failed", "not_found": "Failed"}
+
+
+def _usd(amount: Decimal) -> str:
+    return f"${amount:,.2f}"
+
+
+def _name(source: str) -> str:
+    shop = SHOPS.get(source)
+    return shop.name if shop else source
+
+
+_SINGULAR = {"bundles": "bundle", "accessories": "accessory", "other products": "other product"}
+
+
+def _one(name: str, count: int) -> str:
+    return _SINGULAR.get(name, name) if count == 1 else name
+
+
+def _header(r: ProductReport) -> str:
+    q = r.query
+    asked = " · ".join((q.label, q.market))
+    stores = f"{r.stores} store{'s' if r.stores != 1 else ''}"
+    return (
+        f"{asked}: {r.offers_read} offers read, {r.products} distinct products, "
+        f"{r.matched} for this product at {stores}"
+    )
+
+
+def _unconfirmed(s: Summary) -> str:
+    where = f"through {s.unconfirmed_via} only, not confirmed on a store page"
+    price = f"{_usd(s.unconfirmed)} at {s.unconfirmed_store}" if s.unconfirmed else ""
+    return f"lower {where}: {price}" if s.lowest is not None else f"{where}: lowest {price}"
+
+
+def _summary(s: Summary, r: ProductReport) -> str:
+    pages = f"{s.store_pages} with a store page" if s.store_pages else "none with a store page"
+    parts = [f"{s.stores} stores, {pages}"]
+    if s.lowest is not None:
+        parts.append(f"lowest {_usd(s.lowest)} at {s.lowest_store}")
+    if s.median is not None:
+        parts.append(f"median {_usd(s.median)} of {s.median_of} store-page prices")
+    elif r.variants and s.lowest is not None:
+        parts.append("prices by variant below")
+    if s.unconfirmed is not None:
+        parts.append(_unconfirmed(s))
+    if s.list_price is not None:
+        parts.append(f"list price {_usd(s.list_price)} ({s.list_price_store})")
+    flagged = sum(1 for o in r.offers if o.flags)
+    if flagged:
+        parts.append(f"{flagged} offer{'s' if flagged > 1 else ''} with a check not counted")
+    return "Summary · " + " · ".join(parts)
+
+
+def _sale(o: Offer) -> str | None:
+    row = o.listing
+    if not row.sale:
+        return None
+    text = f"sale, {row.regular_label} {_usd(row.regular)}" if row.regular else "sale"
+    return f"{text}, ends {row.sale_end}" if row.sale_end else text
+
+
+def _condition(o: Offer) -> str | None:
+    row = o.listing
+    if row.condition is None:
+        return None
+    text: str = row.condition
+    if row.condition_text and row.condition_text.casefold() != text:
+        text += f" ({row.condition_text})"
+    return text
+
+
+def _row(index: int, o: Offer, variants: bool) -> str:
+    """Only what the page states; the JSON names what it did not (`not_stated`)."""
+    row = o.listing
+    price = f"from {_usd(row.price)}" if row.price_range else _usd(row.price)
+    store = row.store + (f" (also on {', '.join(o.also_via)})" if o.also_via else "")
+    seller = {"store": "sold by the store", "marketplace seller": "marketplace seller"}
+    fields = [
+        f"{price} at {store}",
+        _sale(o),
+        _condition(o),
+        row.stock,
+        row.shipping,
+        seller.get(row.sold_by or ""),
+        row.membership,
+        " · ".join(v for _, v in o.variant) if variants and o.variant else None,
+        *o.flags,
+        o.note,
+    ]
+    return f"{index}. " + " · ".join(f for f in fields if f) + f" · <{row.url}>"
+
+
+_FIELDS = {"condition": "condition", "stock": "stock", "shipping": "shipping", "sold_by": "seller"}
+
+
+def _legend(shown: tuple[Offer, ...]) -> str | None:
+    counts = Counter(field for o in shown for field in o.not_stated)
+    missing = [name for field, name in _FIELDS.items() if counts[field] * 2 > len(shown)]
+    return f"Not stated on most rows: {', '.join(missing)}." if missing else None
+
+
+def _rows(r: ProductReport) -> list[str]:
+    shown = r.offers[: r.query.limit]
+    variants = bool(r.variants)
+    lines: list[str] = []
+    for index, offer in enumerate(shown, 1):
+        via = offer.listing.via
+        if via and (index == 1 or shown[index - 2].listing.via is None):
+            vias = ", ".join(dict.fromkeys(o.listing.via for o in shown if o.listing.via))
+            lines.append(f"Through {vias} only, not confirmed on a store page:")
+        lines.append(_row(index, offer, variants))
+    if len(r.offers) > len(shown):
+        lines.append(f"{len(r.offers) - len(shown)} more offers in the JSON reply.")
+    if legend := _legend(shown):
+        lines.append(legend)
+    return lines
+
+
+def _variants(lines: tuple[VariantLine, ...]) -> str:
+    items = (
+        f"{v.name}: {_usd(v.lowest)} at {v.store}{'' if v.confirmed else ' only'} ({v.offers})"
+        for v in lines
+    )
+    return "Variants · " + " · ".join(items)
+
+
+def _sources(r: ProductReport) -> list[str]:
+    read = [f"{_name(s.source)} {s.read} offers, {s.matched} for this product" for s in r.sources]
+    seen = {s.source for s in r.sources}
+    empty: list[str] = []
+    failed: dict[str, list[str]] = {}
+    pages = Counter(c.source for c in r.coverage if c.reason == "Product page read.")
+    for c in r.coverage:
+        if c.status in _FAILED and c.reason.startswith("Product page"):
+            failed.setdefault("Product pages failed", []).append(f"{_name(c.source)} ({c.reason})")
+        elif c.status in _FAILED:
+            failed.setdefault(_FAILED[c.status], []).append(f"{_name(c.source)} ({c.reason})")
+        elif c.status in {"empty", "skipped"} and c.source not in seen:
+            empty.append(f"{_name(c.source)} ({c.reason.rstrip('.').casefold()})")
+    lines = ["Sources · " + " · ".join(read)] if read else []
+    if pages:
+        lines.append(
+            "Product pages read · " + ", ".join(f"{_name(s)} {n}" for s, n in pages.items())
+        )
+    if empty:
+        lines.append("Nothing from · " + ", ".join(empty))
+    lines.extend(f"{label} · {', '.join(items)}" for label, items in failed.items())
+    return lines
+
+
+def render(r: ProductReport) -> str:
+    q = r.query
+    lines = [_header(r)]
+    if r.summary is None:
+        lines.append(f"No offer for {q.search_text} at the stores read.")
+    else:
+        lines.append(_summary(r.summary, r))
+        lines.extend(_rows(r))
+        if r.variants:
+            lines.append(_variants(r.variants))
+    if r.left_out:
+        lines.append("Left out · " + ", ".join(f"{n} {_one(name, n)}" for name, n in r.left_out))
+    lines.extend(_sources(r))
+    lines.extend(f"Note · {note}" for note in r.notes)
+    return "\n".join(lines)
