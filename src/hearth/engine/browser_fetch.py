@@ -453,6 +453,12 @@ class BrowserFetch:
             )
             self._observed = True
 
+    def ran_out_of_time(self) -> None:
+        """A page read as it stood at its deadline paces its host as a timeout would."""
+        if self._feedback and not self._observed:
+            self._feedback.record("timeout")
+            self._observed = True
+
     async def _check_redirect(self, paused: _Paused) -> None:
         if self._is_main_response(paused) and self._feedback:
             self._feedback.record("ok", paused.responseStatusCode)

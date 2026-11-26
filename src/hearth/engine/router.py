@@ -68,6 +68,7 @@ from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.table_read import fetch_table, needs_source, table_failure
 from hearth.engine.urls import clean_url
 from hearth.host_pause import HostCooldown
@@ -974,13 +975,21 @@ class Engine:
         budget = current_budget.get()
         navigation_start = budget.active_s if budget else time.monotonic()
         response = None
+        # Kept back to capture the page as it stands when its time runs out (still_loading.py).
+        reserve = reserve_s(options.budget_s)
         try:
             timeout_ms = (
                 0
                 if budget and budget.exclude_queue
                 else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
             )
-            response = await navigate(page, reader, url, options, timeout_ms)
+            response = await in_time(
+                navigate(page, reader, url, options, timeout_ms),
+                lambda: request_deadline(deadline),
+                reserve,
+            )
+        except Late:
+            return await self._as_it_stands(page, reader, url, options, deadline, navigation_start)
         except Error as exc:
             if failure := reader.failure or reader.connection_refusal(exc):
                 raise failure from exc
@@ -1012,7 +1021,7 @@ class Engine:
                     page,
                     self.settings.settle,
                     # Leave time to capture the observed shell if it stays pending.
-                    deadline=max(time.monotonic(), request_deadline(deadline) - 0.5),
+                    deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
                     wait_for=options.wait_for,
                     mode=options.mode,
                     glance=glancing.get(),
@@ -1100,6 +1109,29 @@ class Engine:
             )
         reader.observe(document)
         return ScrapeResult(document, snapshot, raw=served[1] if served else None)
+
+    @staticmethod
+    async def _as_it_stands(
+        page: Page,
+        reader: BrowserFetch,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        navigation_start: float,
+    ) -> ScrapeResult:
+        """The deadline nears and the page is still loading: read it as it is now."""
+        reader.navigation_done()
+        budget = current_budget.get()
+        navigation_ms = int(
+            ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
+        )
+        document, snapshot = await read_as_it_stands(
+            page, reader, url, options, lambda: request_deadline(deadline)
+        )
+        # It did not finish in time: its host is paced as after a timeout.
+        reader.ran_out_of_time()
+        diagnostics = document.diagnostics.model_copy(update={"navigation_ms": navigation_ms})
+        return ScrapeResult(document.model_copy(update={"diagnostics": diagnostics}), snapshot)
 
     async def _background_browser(self, url: str, options: ScrapeOptions) -> Document:
         """A browser read outside any request: an HTTP-first spot check."""

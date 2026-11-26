@@ -45,6 +45,12 @@ _WARNING_NOTES = {
     "connected_subscription_preview": (
         "The signed-in browser also sees only the preview. A subscription is needed."
     ),
+    # The public reader's time ran out with the page's text on screen (still_loading.py).
+    "incomplete: still loading when the time ran out": (
+        "The page was still loading when its time ran out: this is what it showed by then, "
+        "and content it had yet to show may be missing. To read it whole, allow more time "
+        "with timeout_s (CLI --timeout), up to 120 s."
+    ),
     # The extension took the page before its text settled or its data requests answered.
     "connected_browser_incomplete": (
         "The page was still loading when it was read: content it had yet to show may be missing."
