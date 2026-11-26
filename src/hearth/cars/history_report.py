@@ -1,0 +1,286 @@
+"""Compose default vehicle history from bounded first-attempt reads on one shared queue."""
+
+import asyncio
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
+
+from hearth.cars.analysis.evidence import identity as vehicle_vin
+from hearth.cars.analysis.evidence import is_vehicle, refs
+from hearth.cars.contracts import Batch, CarQuery, Claim, Provider, ReadTarget, Row, Topic
+from hearth.cars.history.addresses import PUBLIC_SOURCES, known, listing_lookup, remember
+from hearth.cars.history.display import GAPS, MENUS, HistoryReport, render_history
+from hearth.cars.history.pages import ARCHIVE_DIRECTORY, HistoryPage
+from hearth.cars.history.summary import (
+    identity,
+    official_lines,
+    past_auction,
+    val,
+    values,
+    vehicle_lines,
+)
+from hearth.cars.official.common import history_target
+from hearth.cars.official.investigations import ARCHIVE_URL, CATALOG_URL
+from hearth.cars.official.overview import overview_url
+from hearth.cars.service import _CALL_DEADLINE_S, CarArgumentError, Read, _explicit, _Queue, _stage
+from hearth.cars.vin import join_vin
+
+__all__ = ["history_report", "render_history"]
+
+_PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+def _vehicles(batches: Iterable[Batch]) -> tuple[Row, ...]:
+    return tuple(row for b in batches for row in b.rows if is_vehicle(row))
+
+
+def _vin(row: Row) -> str | None:
+    return vehicle_vin(row, checksum=False)
+
+
+def _model(q: CarQuery, row: Row | None) -> CarQuery | None:
+    if row:
+        f = values(row)
+        year = f.get("year")
+        make, model = val(f, "make"), val(f, "model")
+        if not (year and isinstance(year.value, int) and make and model):
+            return None
+        lo, hi = q.years or (None, None)
+        if (
+            (q.make and q.make.casefold() != make.casefold())
+            or (q.model and q.model.casefold() != model.casefold())
+            or (lo and year.value < lo)
+            or (hi and year.value > hi)
+        ):
+            return None
+        return CarQuery(kind="history", make=make, model=model, years=(year.value, year.value))
+    if q.make and q.model and q.years and not (q.vin or q.urls):
+        return q
+    return None
+
+
+def _official(
+    scope: CarQuery, identity_row: Row | None, providers: dict[str, Provider]
+) -> tuple[ReadTarget, ...]:
+    fields = values(identity_row) if identity_row else {}
+    result: list[ReadTarget] = []
+    topic: Topic
+    for source, topic in (("nhtsa", "recalls"), ("nhtsa", "complaints"), ("epa", "economy")):
+        if source not in providers:
+            continue
+        sub = scope.model_copy(update={"kind": "facts", "topic": topic, "trim": None})
+        if topic == "economy" and (size := val(fields, "engine_l")):
+            sub = sub.model_copy(update={"trim": size + " L"})
+        result.extend(history_target(sub, t) for t in providers[source].targets(sub))
+    if "nhtsa" in providers and (
+        url := overview_url(scope, val(fields, "body"), val(fields, "drivetrain"))
+    ):
+        result.append(history_target(scope, ReadTarget(source="nhtsa", url=url, role="record")))
+    return tuple(result)
+
+
+def _report_row(key: str, notes: list[Claim]) -> Row:
+    sources = tuple(dict.fromkeys(ref for c in notes for ref in c.refs))
+    return Row(key=key, kind="record", refs=sources, claims=tuple(dict.fromkeys(notes)))
+
+
+@dataclass(frozen=True, slots=True)
+class _Reads:
+    read: Read
+    providers: dict[str, Provider]
+    queue: _Queue
+    batches: list[Batch] = field(default_factory=list)
+
+    async def stage(self, q: CarQuery, targets: Iterable[ReadTarget]) -> tuple[Batch, ...]:
+        result = await _stage(q, self.read, self.queue, self.providers, tuple(targets))
+        self.batches.extend(result)
+        return result
+
+    async def vehicles(self, q: CarQuery, targets: Iterable[ReadTarget]) -> tuple[Row, ...]:
+        pages = _vehicles(await self.stage(q, targets))
+        return tuple(r for r in pages if q.vin is None or _vin(r) == q.vin)
+
+
+async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, ...], Row | None]:
+    public = {k: p for k, p in reads.providers.items() if k in PUBLIC_SOURCES}
+    targets = _explicit(q, public) if q.urls else ()
+    batches = await reads.stage(q, targets)
+    pages = _vehicles(batches)
+    # The first supplied page anchors a URL-only query, even when a provider canonicalizes its URL.
+    first = _vehicles(batches[:1])
+    if not q.vin and len(first) > 1:
+        raise CarArgumentError("Several vehicles on the first page. Supply a VIN or one listing.")
+    vin = q.vin or (_vin(first[0]) if first else None)
+    if vin and join_vin(vin):
+        vehicles = tuple(r for r in pages if _vin(r) == vin)
+        known_urls = await asyncio.to_thread(known, vin, public)
+        distinct = (t for t in known_urls if t.url not in reads.queue.seen)
+        vehicles += await reads.vehicles(q.model_copy(update={"vin": vin, "urls": None}), distinct)
+    else:
+        vehicles = tuple(r for r in first[:1] if _vin(r) == vin)
+    # An unjoinable listing supplies its own identity; never attach a different source's
+    # decode (even ErrorCode 0) to that observed chassis.
+    if vin and "vpic" in reads.providers and (not vehicles or join_vin(vin)):
+        decode = CarQuery(kind="facts", topic="decode", vin=vin)
+        batch = await reads.stage(decode, reads.providers["vpic"].targets(decode))
+        decoded = next((r for b in batch for r in b.rows if _vin(r) == vin), None)
+    else:
+        decoded = None
+    return vin, vehicles, decoded
+
+
+async def _discover(
+    q: CarQuery, scope: CarQuery | None, reads: _Reads, vehicles: tuple[Row, ...]
+) -> tuple[Row, ...]:
+    if not q.vin or not join_vin(q.vin):
+        return vehicles
+    if (
+        not q.urls
+        and not vehicles
+        and scope
+        and scope.make
+        and scope.model
+        and scope.years
+        and (year := scope.years[0])
+        and (p := reads.providers.get("truecar"))
+    ):
+        url = listing_lookup(q.vin, year, scope.make, scope.model)
+        if url and p.matches(url):
+            vehicles += await reads.vehicles(q, (ReadTarget(source=p.key, url=url, role="detail"),))
+    return vehicles
+
+
+def _same_model(row: Row, subject: Row) -> bool:
+    observed, expected = values(row), values(subject)
+    keys = ("year", "make", "model")
+    return all(val(observed, k).casefold() == val(expected, k).casefold() for k in keys)
+
+
+async def _past(
+    q: CarQuery, reads: _Reads, vehicles: tuple[Row, ...], *, directory_only: bool = False
+) -> tuple[Row, ...]:
+    if not q.vin or not join_vin(q.vin) or any(past_auction(r) for r in vehicles):
+        return vehicles
+    leads = []
+    if p := reads.providers.get("autoauctionhistory"):
+        leads.append(ReadTarget(source=p.key, url=ARCHIVE_DIRECTORY, role="inventory"))
+    if not directory_only and (cab := reads.providers.get("cars_bids")):
+        # The confirmed Cars & Bids public search form accepts a single term.
+        url = "https://carsandbids.com/search?q=" + q.vin.lower()
+        if cab.matches(url):
+            leads.append(ReadTarget(source=cab.key, url=url, role="inventory"))
+    for target in leads:
+        if target.url in reads.queue.seen:
+            continue
+        results = await reads.stage(q, (target,))
+        found = tuple(r for r in _vehicles(results) if _vin(r) == q.vin)
+        if not found:
+            found = await reads.vehicles(q, (t for b in results for t in b.followups))
+        if found:
+            return (*vehicles, *found)
+    return vehicles
+
+
+async def _model_facts(scope: CarQuery, vehicle: Row | None, reads: _Reads) -> tuple[Batch, ...]:
+    main = await reads.stage(scope, _official(scope, vehicle, reads.providers))
+    followups = await reads.stage(scope, (t for b in main for t in b.followups))
+    if "nhtsa" in reads.providers and not any(
+        c.field == "investigations_count" for b in main for r in b.rows for c in r.claims
+    ):
+        inv = scope.model_copy(update={"kind": "facts", "topic": "investigations"})
+        targets = tuple(
+            history_target(inv, ReadTarget(source="nhtsa", url=url, role="record"))
+            for url in (CATALOG_URL, ARCHIVE_URL)
+        )
+        followups += await reads.stage(scope, targets)
+    return main + followups
+
+
+def _years(scope: CarQuery | None, limit: int) -> tuple[int, ...]:
+    if not scope or not scope.years:
+        return ()
+    lo, hi = scope.years
+    if lo is None or hi is None:
+        raise CarArgumentError("Supply a model year or a closed model-year range.")
+    return tuple(range(lo, min(hi, lo + limit - 1) + 1))
+
+
+async def _model_rows(
+    scope: CarQuery | None, years: tuple[int, ...], decoded: Row | None, reads: _Reads, limit: int
+) -> tuple[list[Row], list[str]]:
+    notes = []
+    rows = []
+    omitted = list(years)
+    for year in years:
+        assert scope is not None
+        sub = scope.model_copy(update={"years": (year, year), "urls": None, "vin": None})
+        facts = official_lines(await _model_facts(sub, decoded, reads), limit)
+        if facts:
+            rows.append(_report_row(f"{year} {scope.make} {scope.model}", facts))
+            omitted.remove(year)
+    if omitted:
+        notes.append("Model-year checks unverified for " + ", ".join(map(str, omitted)) + ".")
+    if scope and scope.years and years and years[-1] != scope.years[1]:
+        notes.append(f"Years beyond {years[-1]} omitted by --limit.")
+    return rows, notes
+
+
+async def history_report(
+    q: CarQuery, read: Read, *, families: tuple[Provider, ...]
+) -> HistoryReport:
+    providers: dict[str, Provider] = {
+        p.key: HistoryPage(p) if p.key in PUBLIC_SOURCES else p for p in families
+    }
+    queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
+    reads = _Reads(read, providers, queue)
+    vin, vehicles, decoded = await _subject(q, reads)
+    selected = q.model_copy(update={"vin": vin})
+    if not decoded and not vehicles:
+        vehicles = await _past(selected, reads, vehicles)
+    source = decoded or next(iter(vehicles), None)
+    scope = _model(q, source)
+    years = _years(scope, q.limit)
+    if (q.vin or q.urls) and source and not scope and (q.make or q.model or q.years):
+        raise CarArgumentError("Vehicle identity conflicts with the supplied make, model or year.")
+    notes = []
+    if q.urls and not vehicles:
+        notes.append("Supplied page did not establish a matching vehicle.")
+    if vin and not decoded:
+        notes.append("vPIC identity unverified.")
+    vehicles = await _discover(selected, scope, reads, vehicles)
+    vehicles = await _past(selected, reads, vehicles, directory_only=True)
+    rows, model_notes = await _model_rows(scope, years, decoded, reads, q.limit)
+    notes.extend(model_notes)
+    vehicles = await _past(selected, reads, vehicles)
+    if source:
+        matching = tuple(r for r in vehicles if _same_model(r, source))
+        for r in vehicles:
+            if r not in matching:
+                ref = r.refs[0]
+                day = ref.read_at.astimezone(_PACIFIC).date()
+                notes.append(
+                    f"{ref.source} {day} · conflicting vehicle identity. Listing or lot omitted."
+                )
+        vehicles = matching
+    if vehicles:
+        await asyncio.to_thread(remember, vehicles, providers)
+    if vin or q.urls:
+        data = [c for row in rows for c in row.claims]
+        if source:
+            data.insert(0, identity(source))
+        data.extend(vehicle_lines(vehicles))
+        rows = [_report_row(vin or "vehicle", data)] if data else []
+    if not years:
+        notes.append("Model-year checks need a verified year, make and model.")
+    return HistoryReport(
+        rows=tuple(rows),
+        coverage=tuple(c for b in reads.batches for c in b.coverage),
+        vin=vin,
+        unchecked=GAPS if vin or q.urls else "",
+        paid_menus=MENUS if vin or q.urls else (),
+        notes=tuple(notes),
+        eligible=len(rows),
+        shown=len(rows),
+        excluded=(),
+        sources=refs(rows),
+    )
