@@ -3722,7 +3722,9 @@ unless it enters the caller's requested `scrape_top` results.
 ### Evidence for a question
 
 `evidence` searches for ten listings, leaves out the listings that are copies of an earlier
-one, and has the daemon read the first `pages` of the rest with one deadline, in the same
+one, and gives primary listings the first reading slots within `pages`, followed by
+the other listings in search order. A marked or named publisher can take a slot from
+below the cutoff. The daemon reads the selected pages with one deadline, in the same
 daemon call as the search (`/v1/evidence`, `read_set.py`; Reading the pages, Enough readings
 and Reading while the search runs, below). The receipt identifies a page that hearth
 did not ask for while waiting for host admission or reader capacity and suggests a separate
@@ -3777,7 +3779,10 @@ domain matches a name or address in the question gets first opportunity when it 
 matching passage. Matching primary quotations appear before the other sources. When
 an aggregator supplies the figure and the listed primary page is unread, one line
 beside the quotation gives the address and the reason from the reading receipt.
-Other sources are ordered by the strength of their selected evidence.
+Other sources are ordered by the strength of their selected evidence. For a question
+asking for an amount, fee or rate, a passage must state an amount in its own text.
+An amount in an enclosing heading or search result title cannot qualify an excerpt
+that omits the amount.
 Within a source, passages stay in page order, with heading paths, table labels and markers
 for skipped words. Ordinary prose links show their labels. Each source provides its URL,
 read method (including first-party API), and publication and update dates when supplied.
@@ -4487,10 +4492,10 @@ search's own time):
   first `top` (3) results of `engines` (2) lists begins to be read at once, as any page of
   the call is read, at most `most` (5) such pages a call. A site-restricted search starts
   at most one speculative read per hostname while the ranking is provisional.
-- When the search ends, its final order decides. A page begun early that is among the first
-  `pages` distinct results keeps its read in that place (matched by `result_copies.page_key`,
-  so another address of the same page counts); any other is stopped at once. The rest of
-  the first `pages` start then, and the call goes on as before: spares, enough readings, one
+- When the search ends, the primary-first reading order decides which distinct
+  listings occupy the `pages` slots. A selected page begun early keeps its read (matched
+  by `result_copies.page_key`, so another address of the same page counts). Other early
+  reads stop at once. The remaining selected reads start in that order, with one
   deadline for the reads, `wait_s` after the search ended less 0.25 s for the reply.
   For a site restriction with multiple requested pages on one hostname, the daemon
   checks for progress at the original deadline. At least one requested page must
@@ -4512,6 +4517,8 @@ search's own time):
   reading, and the highest `pages` ranks must supply the configured number of distinct
   readings (three by default). A checked plain HTTP reading in hand can count. The reply
   includes all available readings, including spares, and cancels the outstanding work.
+  Both stopping conditions wait for any primary read still running, within the existing
+  deadline.
   For an explicitly requested measurement and unit, a release date, or a named district,
   county, province or subdivision, this shortcut also needs two distinct publishers
   reporting the same labelled value. A contrary value in another completed read or in a

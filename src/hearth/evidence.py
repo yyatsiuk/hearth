@@ -25,7 +25,15 @@ from hearth.evidence_sources import (
     sources,
     sparse_listings,
 )
-from hearth.evidence_values import Citation, Target, citations, difference, target
+from hearth.evidence_values import (
+    Citation,
+    Target,
+    amount_request,
+    citations,
+    difference,
+    has_amount,
+    target,
+)
 from hearth.models import Document, SearchResponse
 from hearth.passage_blocks import Block, assemble, blocks
 from hearth.passage_history import History, previously_shown, remember
@@ -172,6 +180,7 @@ class _Pack:
     def __init__(self, items: Sequence[Source], question: str, room: int) -> None:
         self.items = items
         self.question = question
+        self.amount = amount_request(question)
         self.room = room
         self.pinned: set[int] = set()
         self.views: dict[int, View] = {}
@@ -225,7 +234,7 @@ class _Pack:
         if room < 100 or len(snippet) <= room:
             return False
         excerpt = _line(select(snippet, self.question, room).text)
-        if not excerpt:
+        if not excerpt or (answer and self.amount and not has_amount(self.amount, excerpt)):
             return False
         start = "" if snippet.startswith(excerpt) else "… "
         end = "" if snippet.endswith(excerpt) else " …"
@@ -257,6 +266,13 @@ class _Pack:
             blocks = tuple(self.items[i].page[j] for j in indices)
             parts, copies = previously_shown(blocks, self.seen)
             fresh = tuple(b for j, b in enumerate(parts) if j not in copies)
+            if (
+                fresh
+                and c.answer
+                and self.amount
+                and not has_amount(self.amount, assemble(fresh)[0])
+            ):
+                continue
             also = view.also.union(int(owner) for owner in copies.values()) - {i}
             if not fresh and also == view.also:
                 continue
@@ -437,6 +453,12 @@ def _focus_page(
     visible, _ = focus_or_rank(
         page, question, room - len(items[0].header) - 1, ranked_page=items[0].page
     )
+    if (
+        visible
+        and (kind := amount_request(question))
+        and not has_amount(kind, assemble(visible)[0])
+    ):
+        return None
     return View(visible) if visible else None
 
 

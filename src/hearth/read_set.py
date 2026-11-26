@@ -71,6 +71,7 @@ class _Page:
 
     def __init__(self, call: ReadSet, index: int, url: str) -> None:
         self.call, self.index, self.url = call, index, url
+        self.primary = False
         self.task: asyncio.Task[Document] | None = None
         self.copy_of: int | None = None
         self.offered: str | None = None  # the final URL of a passing plain reading
@@ -172,14 +173,24 @@ class ReadSet:
         self.changed, self.needed = asyncio.Event(), asyncio.Event()
         self._unwinding: set[asyncio.Future[Any]] = set()
 
-    def _set_order(self, urls: Sequence[str]) -> None:
+    def _set_order(self, urls: Sequence[str], *, primary: frozenset[str] = frozenset()) -> None:
         self._pages = [_Page(self, i, url) for i, url in enumerate(urls)]
         first: dict[tuple[str, str, str], int] = {}
         for page in self._pages:
+            page.primary = page.url in primary
             # Copies the addresses already show (result_copies.py) are never read.
             page.copy_of = first.setdefault(page_key(page.url), page.index)
             if page.copy_of == page.index:
                 page.copy_of = None
+
+    def _read_order(self) -> list[_Page]:
+        return sorted(
+            (page for page in self._pages if page.copy_of is None),
+            key=lambda page: not page.primary,
+        )
+
+    def _first_pages(self) -> list[_Page]:
+        return self._read_order()[: self._slots]
 
     def track(self, work: asyncio.Future[Any]) -> None:
         """Work of this call that was given up and is still ending (closing a page)."""
@@ -202,7 +213,7 @@ class ReadSet:
 
     async def read(self) -> tuple[PageRead, ...]:
         """Every result in order: its reading, or none; cancelled work ends in the background."""
-        first = [page for page in self._pages if page.copy_of is None][: self._slots]
+        first = self._first_pages()
         # Pages begun before the order was known (early_reads.py) already have their read.
         for _ in range(sum(page.task is None for page in first)):
             self._start_next()
@@ -218,8 +229,7 @@ class ReadSet:
         # Every requested rank needs a receipt even if it never started. Include any
         # intervening ranks when a lower result began early or took a spare slot.
         last = max((p.index for p in self._pages if p.task and p.copy_of is None), default=-1)
-        if first:
-            last = max(last, first[-1].index)
+        last = max(last, max((page.index for page in first), default=-1))
         return tuple(self._result(page, last, unfinished) for page in self._pages)
 
     async def _run(self) -> _End:
@@ -240,7 +250,7 @@ class ReadSet:
                 self.needed.set()
             if expired:
                 return "timeout"
-            if self._enough(now):
+            if not any(page.primary and page.running for page in self._pages) and self._enough(now):
                 # The plain readings in hand stand in rather than being given up with the rest.
                 self.needed.set()
                 if not any(page.running and page.offered for page in self._pages):
@@ -272,13 +282,14 @@ class ReadSet:
         and 5.6 s to 2.6 and 2.7 s with as many answers and first results read
         (docs/DESIGN.md section 10, Enough readings).
         """
-        own = [page.index for page in self._pages if page.copy_of is None]
+        own = self._read_order()
         now = self.clock()
-        return {
-            index
-            for place, index in enumerate(own[: self._spares.keep_first])
-            if place == 0 or now < self._keep_until(self._pages[index])
+        timed = {
+            page.index
+            for place, page in enumerate(own[: self._spares.keep_first])
+            if place == 0 or now < self._keep_until(page)
         }
+        return timed | {page.index for page in own if page.primary}
 
     def _keep_until(self, page: _Page) -> float:
         started = page.started_at
@@ -351,7 +362,7 @@ class ReadSet:
 
     def _start_next(self) -> bool:
         own = sum(page.task is not None and page.copy_of is None for page in self._pages)
-        page = next((p for p in self._pages if p.task is None and p.copy_of is None), None)
+        page = next((p for p in self._read_order() if p.task is None), None)
         left = self.deadline - self.clock()
         if page is None or left <= 0 or own >= self._slots + self._spares.extra:
             return False
@@ -399,7 +410,10 @@ class ReadSet:
                 if other.index == index or other.copy_of is not None or other.expired is not None:
                     continue
                 if key in (page_key(other.url), landed.get(other.index)):
-                    self._copy(max(index, other.index), min(index, other.index))
+                    keep, copy = sorted(
+                        (index, other.index), key=lambda i: (not self._pages[i].primary, i)
+                    )
+                    self._copy(copy, keep)
                     if self._pages[index].copy_of is not None:
                         break
 
@@ -419,8 +433,9 @@ class ReadSet:
             return PageRead(page.url, None, page.copy_of)
         task = page.task
         if page.expired is not None or task is None:
-            kind = NOT_STARTED if unfinished == "timeout" else unfinished
-            unread = page.expired or (_unread(page.url, kind) if page.index <= last else None)
+            unread = page.expired or (
+                _unread(page.url, NOT_STARTED) if page.index <= last else None
+            )
             return PageRead(page.url, unread)
         if not task.done() or task.cancelled():
             # Not read by the deadline, or given up once the call held enough readings.

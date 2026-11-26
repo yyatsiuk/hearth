@@ -1,6 +1,7 @@
 """One additional reading when a result identifies the same publisher record exactly."""
 
 import re
+from contextvars import ContextVar
 
 from hearth.engine.adapters.official_urls import target
 from hearth.evidence_query import words
@@ -13,6 +14,31 @@ _FILING = re.compile(
 )
 
 PRIMARY_MARK = "[Primary source] "
+
+
+class PrimaryListings:
+    """Marks added during one evidence search, inherited by its search tasks."""
+
+    def __init__(self) -> None:
+        self._urls: set[str] | None = set()
+
+    def add(self, url: str) -> None:
+        if self._urls is not None:
+            self._urls.add(url)
+
+    def close(self) -> frozenset[str]:
+        urls = frozenset(self._urls or ())
+        self._urls = None
+        return urls
+
+
+_PRIMARY_LISTINGS: ContextVar[PrimaryListings | None] = ContextVar("primary_listings", default=None)
+
+
+def watch_primary_listings() -> PrimaryListings:
+    listings = PrimaryListings()
+    _PRIMARY_LISTINGS.set(listings)
+    return listings
 
 
 def publisher(host: str) -> str:
@@ -28,9 +54,11 @@ def publisher(host: str) -> str:
 
 
 def primary_source(item: SearchResult, question: str) -> bool:
-    if item.title.startswith(PRIMARY_MARK):
-        return True
-    host = page_key(item.url)[0]
+    return item.title.startswith(PRIMARY_MARK) or named_publisher(item.url, question)
+
+
+def named_publisher(url: str, question: str) -> bool:
+    host = page_key(url)[0]
     domain = publisher(host)
     if not domain or "." not in domain:
         return False
@@ -120,6 +148,10 @@ def with_primary(
     others = tuple(r for r in response.results if page_key(r.url) != key)
     position = min(slot, options.max_results - 1)
     results = (*others[:position], result, *others[position:])[: options.max_results]
+    # The reader receives URLs from the search. Preserve the generated mark without changing
+    # the URL, the listing text, or the daemon reply schema.
+    if (listings := _PRIMARY_LISTINGS.get()) is not None:
+        listings.add(result.url)
     return response.model_copy(update={"results": results})
 
 

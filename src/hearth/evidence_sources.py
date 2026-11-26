@@ -9,10 +9,17 @@ from urllib.parse import urlsplit
 from hearth.document_output import _line, _source, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.evidence_official import primary_source, publisher
-from hearth.evidence_values import Figure, figure_date_caption, figure_target
+from hearth.evidence_values import (
+    Amount,
+    Figure,
+    amount_request,
+    figure_date_caption,
+    figure_target,
+    has_amount,
+)
 from hearth.host_pause import pause_receipt
 from hearth.models import Document, SearchResponse, SearchResult
-from hearth.passage_blocks import Block, assemble, blocks, with_table_caption
+from hearth.passage_blocks import Block, assemble, blocks, table_passages, with_table_caption
 from hearth.passage_facts import plan_cards
 from hearth.passage_preformatted import preformatted_parts
 from hearth.passage_ranking import answering_rows
@@ -145,7 +152,13 @@ def _stanzas(block: Block) -> Iterator[Block]:
 
 
 def _page(
-    original: tuple[Block, ...], question: str, limit: int, max_chars: int, *, dated: bool
+    original: tuple[Block, ...],
+    question: str,
+    limit: int,
+    max_chars: int,
+    *,
+    dated: bool,
+    amount: Amount | None,
 ) -> tuple[Block, ...]:
     page: list[Block] = []
     for i, b in enumerate(original):
@@ -156,7 +169,17 @@ def _page(
             page.append(with_table_caption(original, i, extra_qualifier=figure_date_caption))
         else:
             page.append(b)
-    return answering_rows(tuple(page), question, limit)
+    prepared = tuple(page)
+    if not amount:
+        return answering_rows(prepared, question, limit)
+    # Generic keyword matches can discard the price row before cross-source scoring.
+    # For amount questions let the rows with an actual amount enter the comparison.
+    return tuple(
+        block
+        for unit in table_passages(prepared, limit)
+        for block in unit
+        if has_amount(amount, assemble((block,))[0])
+    )
 
 
 def _focused_figures(page: tuple[Block, ...], figure: Figure) -> tuple[Block, ...]:
@@ -241,6 +264,7 @@ def sources(
     question = response.query if question is None else question
     request = requested_period(question)
     figure = figure_target(question)
+    amount = amount_request(question)
     rows_query = figure.row_query() if figure else question
     # Structured answers need room for the row and its labels; leave space for other readings.
     share = max_chars // max(1, sum(doc.ok for doc in docs))
@@ -262,7 +286,9 @@ def sources(
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
         original = blocks(_visible_links(markdown), limit) if not lookup else ()
-        page = _page(original, rows_query, limit, max_chars, dated=figure is not None)
+        page = _page(
+            original, rows_query, limit, max_chars, dated=figure is not None, amount=amount
+        )
         room = max(0, share - len(head) - 2)
         focused, page = focus_or_rank(original, question, room, ranked_page=page)
         if figure and figure.kind == "price":
@@ -270,6 +296,8 @@ def sources(
             focused = plan_cards(original, question, room, price_lead=3) or focused
         if focused and figure and figure.kind in {"bag", "holdings", "stores"}:
             focused = _focused_figures(focused, figure)
+        if amount and focused and not has_amount(amount, assemble(focused)[0]):
+            focused = ()
         primary = primary_source(item, question)
         if primary and doc and doc.ok:
             primary = publisher(page_key(doc.final_url)[0]) == publisher(page_key(item.url)[0])

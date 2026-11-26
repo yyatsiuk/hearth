@@ -68,7 +68,10 @@ _LOCAL_DATE = re.compile(
 )
 _NUMERIC_DATE = re.compile(r"\d{1,2}/\d{1,2}/\d{4}\b")
 _NON_QUARTERLY = re.compile(r"\b(?:annual(?:ized)?|monthly|special)\s+$", re.I)
-_BAG_COST = re.compile(r"\s*(?:fees?\s*)?(?:(?:costs?|is|was|at)\s+|[:=]\s*)?", re.I)
+_BAG_COST = re.compile(
+    r"\s*(?:fees?\s*)?(?:(?:costs?|is|was|at|(?:starts?|starting|begins?) at)\s+|[:=]\s*)?",
+    re.I,
+)
 _BAG_SCOPE = re.compile(r"\b(?:transatlantic|international)\b", re.I)
 _DOMESTIC = re.compile(r"\b(?:domestic|within)\b", re.I)
 _BAG_SEASON = re.compile(r"\s*(?:each way\s*)?(?:during\s+)?(off[- ]peak|peak)\b", re.I)
@@ -80,6 +83,73 @@ _STORE_COUNT = re.compile(r"\b(?:stores? open|store counts?|number of stores)\b"
 _STORE_SCOPE = re.compile(r"\b(?:company[- ]operated|licensed)\b", re.I)
 _STORE_SCALE = re.compile(r"\b(?:figures|counts|numbers)\s+in\s+(thousands|millions)\b", re.I)
 _HOLDING_COHORT = re.compile(r"\btop\s+(\d{1,3})\s+(?=holdings?\b)", re.I)
+
+type Amount = Literal["bag", "money", "rate", "quantity"]
+_FEE = re.compile(r"\b(?:fees?|prices?|pricing|costs?)\b", re.I)
+_RATE_REQUEST = re.compile(r"\b(?:rates?|target range)\b", re.I)
+_EXPLANATION = re.compile(r"^\s*(?:why|what (?:causes|happens)|how (?:do|does|can|to))\b", re.I)
+_BAG_AMOUNT = re.compile(
+    _BAG.pattern
+    + r"(?:(?!\b(?:second|2nd|third|3rd|included|free|savings?)\b)[^.|!\n;?$€£¥]){0,72}"
+    + _CURRENCY.pattern,
+    re.I,
+)
+_MEASURED = re.compile(
+    rf"{_NUMBER}\s*(?:dollars?|euros?|pounds?|kg|[KMGT]i?B|[kMGT]?Wh|"
+    r"hours?|minutes?|seconds?|days?|requests?|units?)\b",
+    re.I,
+)
+_DOLLARS = re.compile(rf"{_NUMBER}\s*(?:USD|EUR|GBP|dollars?|euros?)\b", re.I)
+_RATE_COLUMN = re.compile(
+    r"\brates?\b|\btarget\b|%|\bpercent\b|^\d+\s*(?:[- ]\s*)?(?:days?|mo(?:nths?)?|yrs?|years?)$",
+    re.I,
+)
+_RATE_CELL = re.compile(r"[\u2212-]?\d+(?:\.\d+)?")
+
+
+def amount_request(question: str) -> Amount | None:
+    if _EXPLANATION.match(question):
+        return None
+    if _BAG.search(question) and _FEE.search(question):
+        return "bag"
+    if _FEE.search(question):
+        return "money"
+    if _RATE_REQUEST.search(question) and not re.search(r"\brate limit", question, re.I):
+        return "rate"
+    return "quantity" if re.search(r"\bhow much\b", question, re.I) else None
+
+
+def has_amount(kind: Amount, text: str) -> bool:
+    # Search-result titles and heading paths can contain an amount that the passage never states.
+    body = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+    body = re.sub(r"\[([^\[\]]*)\]\([^()\s]*\)", r"\1", body).replace("*", "")
+    if kind == "bag":
+        return bool(_BAG_AMOUNT.search(body)) or any(
+            row.startswith("|")
+            and (parts := cells(row))
+            and _BAG.search(parts[0])
+            and any(_CURRENCY.search(cell) for cell in parts[1:])
+            for row in body.splitlines()
+        )
+    if kind == "rate":
+        return bool(re.search(r"\d\s*(?:%|percent\b)", body, re.I) or _table_rate(body))
+    if _CURRENCY.search(body) or _DOLLARS.search(body):
+        return True
+    return kind == "quantity" and bool(_MEASURED.search(body) or _PERCENT.search(body))
+
+
+def _table_rate(text: str) -> bool:
+    columns: tuple[int, ...] = ()
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            columns = ()
+            continue
+        row = cells(line)
+        if not columns:
+            columns = tuple(i for i, label in enumerate(row) if _RATE_COLUMN.search(label))
+        elif any(i < len(row) and _RATE_CELL.fullmatch(row[i]) for i in columns):
+            return True
+    return False
 
 
 def _number(number: str) -> str:

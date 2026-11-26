@@ -3,8 +3,8 @@
 docs/DESIGN.md section 10, Evidence for a question, Reading while the search runs. A search
 waits for its slowest engine. Once the first engines agree on a page (search/agreement.py)
 its read begins, as any page of the call is read (read_set.py). When the search ends, its
-final order decides: a page begun early that is among the first `pages` distinct results
-keeps its read in that place; one that is not is given up at once. The deadline is
+final order puts primary listings first for reading. A page begun early that takes one of
+the `pages` slots keeps its read. Other speculative reads end at once. The deadline is
 `wait_s` from the end of the search. Pending site-scoped reads may get bounded extra
 time after a requested page from that host has finished successfully. The preference
 window opens when the first read begins.
@@ -18,6 +18,7 @@ from collections import Counter
 from collections.abc import Sequence
 
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
+from hearth.evidence_official import named_publisher, watch_primary_listings
 from hearth.evidence_values import Citation, Target, citations, independent, target
 from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
@@ -71,6 +72,7 @@ class EarlyReadSet(ReadSet):
         self._reply_at = math.inf
         self._early: dict[tuple[str, str, str], _Page] = {}
         self._window_open = self._ordered = False
+        self._primary_listings = watch_primary_listings()
         self.begun = self.kept_early = 0
 
     def begin(self, url: str) -> bool:
@@ -101,20 +103,26 @@ class EarlyReadSet(ReadSet):
         """The search's final order; the pages begun early keep their place or end."""
         self._ordered = True
         self.deadline = deadline
+        marked = self._primary_listings.close()
+        primary = marked | frozenset(url for url in urls if named_publisher(url, question))
+        self._set_order(urls, primary=primary)
+        first = self._first_pages()
         if self._allow_early_reply and reply_after_s:
             self._reply_at = self.clock() + reply_after_s
             self._target = target(question)
             if self._target:
                 self._listed = {
-                    v for text in snippets[: self._slots] for v in self._target.claims(text)
+                    v
+                    for page in first
+                    if page.index < len(snippets)
+                    for v in self._target.claims(snippets[page.index])
                 }
         self._open_window()
         self._prefer_until = min(self._prefer_until, deadline - NEED_MARGIN_S)
-        self._set_order(urls)
-        first = [page for page in self._pages if page.copy_of is None][: self._slots]
         for page in first:
             if (early := self._early.pop(page_key(page.url), None)) is not None:
                 early.index, early.url = page.index, page.url
+                early.primary = page.primary
                 self._pages[page.index] = early
                 self.kept_early += 1
         self.abandon()
@@ -197,13 +205,19 @@ class EarlyReadSet(ReadSet):
 
     def _enough(self, now: float) -> bool:
         if now >= self._reply_at:
+            requested = self._first_pages()
             # A passing plain reading is already available, even during render preference.
             ready = [
                 page.index
-                for page in self._pages[: self._slots]
+                for page in requested
                 if page.read or (page.running and page.offered is not None)
             ]
-            if ready and ready[0] == 0 and len(ready) >= self._need and self._corroborated():
+            if (
+                ready
+                and ready[0] == requested[0].index
+                and len(ready) >= self._need
+                and self._corroborated()
+            ):
                 return True
         return super()._enough(now)
 
@@ -233,6 +247,7 @@ class EarlyReadSet(ReadSet):
 
     def abandon(self) -> None:
         """End the early reads that have no place (the search failed, or the caller left)."""
+        self._primary_listings.close()
         for page in self._early.values():
             if page.task is not None and not page.task.done():
                 page.task.cancel()

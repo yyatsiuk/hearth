@@ -11,7 +11,14 @@ from hearth.evidence_names import standings
 from hearth.evidence_official import publisher
 from hearth.evidence_query import DATE_TERM, VERSION, Question, answer_signal, flags, parse, words
 from hearth.evidence_sources import Source
-from hearth.evidence_values import Figure, FigureValue, figure_target
+from hearth.evidence_values import (
+    Amount,
+    Figure,
+    FigureValue,
+    amount_request,
+    figure_target,
+    has_amount,
+)
 from hearth.passage_blocks import Block, assemble
 from hearth.passage_ranking import Candidate, Evidence, Terms, rank_collection
 from hearth.passage_tables import Question as TableQuestion
@@ -300,7 +307,12 @@ def lookup_snippets(
 
 
 def _priority(
-    c: Offer, source: Source, count: int, lookup_pages: frozenset[int], figure: Figure | None
+    c: Offer,
+    source: Source,
+    count: int,
+    lookup_pages: frozenset[int],
+    figure: Figure | None,
+    amount: Amount | None,
 ) -> Offer | None:
     # A short row or lead can deliver as much evidence as a long introductory paragraph.
     size = (
@@ -310,17 +322,20 @@ def _priority(
     section = (c.section * count + c.source) * 2 + int(c.snippet)
     score = c.score**0.91 / cost
     values: tuple[FigureValue, ...] = ()
-    if figure:
+    if figure or amount:
         text = (
             source.snippet
             if c.snippet
             else assemble(tuple(source.page[j] for j in c.unit.indices))[0]
         )
-        if not figure.in_scope(text):
+        if amount and not has_amount(amount, text):
             return None
-        values = figure.values(text, source.snippet_date if c.snippet else source.page_date)
+        if figure:
+            if not figure.in_scope(text):
+                return None
+            values = figure.values(text, source.snippet_date if c.snippet else source.page_date)
     structured = source.focused and not c.snippet
-    answer = bool(values) or structured
+    answer = bool(values) or structured or amount is not None
     # A recognized figure outranks a mention of its label. For other questions require
     # actual passage overlap before giving the publisher precedence.
     primary = (
@@ -343,6 +358,7 @@ def offers(
     items: Sequence[Source], question: str, limit: int, indexes: frozenset[int] = frozenset()
 ) -> tuple[list[Offer], dict[str, float]]:
     figure = figure_target(question)
+    amount = amount_request(question)
     # Holding weights can be identified by a column label even if the question says "holdings".
     q = parse(
         figure.row_query() + " holding weight" if figure and figure.kind == "holdings" else question
@@ -361,7 +377,7 @@ def offers(
         choices.extend(
             pick
             for c in candidates
-            if (pick := _priority(c, items[i], len(items), indexes, figure)) is not None
+            if (pick := _priority(c, items[i], len(items), indexes, figure, amount)) is not None
         )
     return sorted(choices, key=lambda c: -c.score), weights
 
