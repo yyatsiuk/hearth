@@ -240,7 +240,7 @@ class SQLiteCache:
         )
 
     async def get_search(self, query: str, options: SearchOptions) -> SearchResponse | None:
-        response = await self._load("searches", _key([query, options.model_dump()]), SearchResponse)
+        response = await self._load("searches", _search_key(query, options), SearchResponse)
         return response.model_copy(update={"cached": True}) if response is not None else None
 
     async def put_search(
@@ -250,7 +250,7 @@ class SQLiteCache:
             return
         await self._store(
             "searches",
-            _key([query, options.model_dump()]),
+            _search_key(query, options),
             response.model_dump_json(),
             self._clock(),
             self.settings.ttl_search_s,
@@ -275,3 +275,9 @@ class SQLiteCache:
 
     async def clear(self) -> dict[str, int]:
         return await asyncio.to_thread(self._stats, True)
+
+
+def _search_key(query: str, options: SearchOptions) -> str:
+    # An unset paid-fallback choice keeps the keys searches had before the option existed.
+    dumped = options.model_dump(exclude={"fallback"} if options.fallback is None else set())
+    return _key([query, dumped])

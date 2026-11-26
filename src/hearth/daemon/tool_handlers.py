@@ -338,7 +338,8 @@ async def batch_scrape(
         "Find public URLs and snippets. Matched publisher records are marked Primary source. "
         "Use evidence for a question, or scrape(url, query) "
         "when you have the right URL. deep=true reads top pages for ranking, dates and short "
-        "passages. scrape_top adds passages or matching CSV/XLSX rows (max_chars_each per page)."
+        "passages. scrape_top adds passages or matching CSV/XLSX rows (max_chars_each per page); "
+        "fallback=false disables paid Firecrawl for those reads."
     ),
 )
 async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -351,6 +352,7 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
     max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
     deep: bool = False,
+    fallback: bool | None = None,
 ) -> Reply:
     call = current.get()
     request = SearchRequest(
@@ -364,6 +366,7 @@ async def search(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
             categories=categories,
             scrape_top=scrape_top,
             deep=deep,
+            fallback=fallback,
         ),
     )
     response = await call.search(request)
@@ -427,7 +430,7 @@ async def evidence(  # noqa: PLR0913, PLR0917 - tool parameters are the public i
         "Search 1-10 queries concurrently with individual engine health. deep=true reads "
         "the first results of each query before ordering them (slower; see search). "
         "scrape_top shows passages for each search query within max_chars_each "
-        "characters."
+        "characters; fallback=false disables paid Firecrawl for those reads."
     ),
 )
 async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the public interface
@@ -440,6 +443,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
     scrape_top: Annotated[int, Field(ge=0, le=5)] = 0,
     max_chars_each: Annotated[int, Field(ge=200, le=30_000)] = 6000,
     deep: bool = False,
+    fallback: bool | None = None,
 ) -> Reply:
     call = current.get()
     request = BatchSearchRequest(
@@ -454,6 +458,7 @@ async def batch_search(  # noqa: PLR0913, PLR0917 - tool parameters are the publ
             categories=categories,
             scrape_top=scrape_top,
             deep=deep,
+            fallback=fallback,
         ),
     )
     responses = await call.reads.batch_search(request, call.request)
