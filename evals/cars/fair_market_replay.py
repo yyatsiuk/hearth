@@ -80,8 +80,8 @@ def score(q: CarQuery, report: Report, count: int) -> list[str]:
             difference_usd=1807,
             difference_pct=Decimal("8.6"),
             market_typical_error_pct=Decimal("7.3"),
-            market_typical_low_usd=Decimal("19534.88"),
-            market_typical_high_usd=Decimal("22536.59"),
+            market_typical_low_usd=19535,
+            market_typical_high_usd=22537,
         )
     failures = [
         f"{field}: got {summary.get(field)!r}, expected {value!r}"

@@ -216,6 +216,8 @@ class RetailProvider:
             )
         if not offers:
             reason.append("No identifiable matching vehicle on this read.")
+            if self.key == "carvana" and route.role == "inventory":
+                reason.append("Visible cards without a vehicle link cannot establish an offer.")
         total = _total(doc) if route.role == "inventory" else None
         status = "ok" if offers else "partial" if doc.markdown.strip() else "empty"
         return Batch(

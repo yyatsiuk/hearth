@@ -1,13 +1,14 @@
 """Compose default vehicle history from bounded first-attempt reads on one shared queue."""
 
 import asyncio
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
 from hearth.cars.analysis.evidence import identity as vehicle_vin
 from hearth.cars.analysis.evidence import is_vehicle, refs
-from hearth.cars.analysis.fair_subject import resolve_fair
+from hearth.cars.analysis.fair_subject import missing, resolve_fair
+from hearth.cars.analysis.subjects import inventory
 from hearth.cars.contracts import Batch, CarQuery, Claim, Provider, ReadTarget, Row, Topic
 from hearth.cars.history.addresses import PUBLIC_SOURCES, known, listing_lookup, remember
 from hearth.cars.history.display import GAPS, MENUS, HistoryReport, render_history
@@ -15,6 +16,7 @@ from hearth.cars.history.flags import ExpectedPrice, evidence_flags
 from hearth.cars.history.observations import Observation, from_row
 from hearth.cars.history.pages import ARCHIVE_DIRECTORY, HistoryPage
 from hearth.cars.history.recalls import RecallLookup
+from hearth.cars.history.subject import history_subject
 from hearth.cars.history.summary import (
     identity,
     official_lines,
@@ -28,6 +30,7 @@ from hearth.cars.history.web import HistoryWeb, exact_recalls, lookup
 from hearth.cars.inventory_hints import InventoryHint
 from hearth.cars.inventory_hints import lookup as inventory_hint
 from hearth.cars.official.common import history_target
+from hearth.cars.official.economy_catalog import catalog_target
 from hearth.cars.official.investigations import ARCHIVE_URL, CATALOG_URL
 from hearth.cars.official.overview import overview_url
 from hearth.cars.service import _CALL_DEADLINE_S, CarArgumentError, Read, _explicit, _Queue, _stage
@@ -62,7 +65,13 @@ def _model(q: CarQuery, row: Row | None) -> CarQuery | None:
             or (hi and year.value > hi)
         ):
             return None
-        return CarQuery(kind="history", make=make, model=model, years=(year.value, year.value))
+        return CarQuery(
+            kind="history",
+            make=make,
+            model=model,
+            trim=val(f, "trim") or None,
+            years=(year.value, year.value),
+        )
     if q.make and q.model and q.years and not (q.vin or q.urls):
         return q
     return None
@@ -78,9 +87,12 @@ def _official(
         if source not in providers:
             continue
         sub = scope.model_copy(update={"kind": "facts", "topic": topic, "trim": None})
-        if topic == "economy" and (size := val(fields, "engine_l")):
-            sub = sub.model_copy(update={"trim": size + " L"})
-        result.extend(history_target(sub, t) for t in providers[source].targets(sub))
+        if topic == "economy":
+            sub = sub.model_copy(update={"trim": val(fields, "trim") or scope.trim})
+            observations = identity_row.claims if identity_row else ()
+            result.append(history_target(sub, catalog_target(observations)))
+        else:
+            result.extend(history_target(sub, t) for t in providers[source].targets(sub))
     if "nhtsa" in providers and (
         url := overview_url(scope, val(fields, "body"), val(fields, "drivetrain"))
     ):
@@ -146,15 +158,18 @@ class _Reads:
 async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, ...], Row | None]:
     public = {k: p for k, p in reads.providers.items() if k in PUBLIC_SOURCES}
     hint = (
-        await asyncio.to_thread(inventory_hint, q.urls[0])
-        if q.urls and len(q.urls) == 1 and reads.documents is not None
-        else None
+        await asyncio.to_thread(inventory_hint, q.urls[0]) if q.urls and len(q.urls) == 1 else None
     )
     targets = (
         _explicit(q, public)
         if q.urls and (not hint or any(p.matches(q.urls[0]) for p in public.values()))
         else ()
     )
+    if targets and not q.vin and inventory(targets[0]):
+        return None, (), None
+    if targets and hint:
+        # The same joined card can anchor facts and price if the detail is incomplete.
+        targets = ()
     batches = await reads.stage(q, targets)
     pages = _vehicles(batches)
     # The first supplied page anchors a URL-only query, even when a provider canonicalizes its URL.
@@ -162,6 +177,8 @@ async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, .
     if not first and hint:
         first = await _inventory_subject(q, reads, hint)
         pages = first + pages
+        if not first and q.urls and any(p.matches(q.urls[0]) for p in public.values()):
+            pages = first = _vehicles(await reads.stage(q, _explicit(q, public)))
     if not q.vin and len(first) > 1:
         raise CarArgumentError("Several vehicles on the first page. Supply a VIN or one listing.")
     vin = q.vin or (_vin(first[0]) if first else None)
@@ -197,24 +214,18 @@ async def _inventory_subject(q: CarQuery, reads: _Reads, hint: InventoryHint) ->
     return (match,) if match.key != "caller/subject" else ()
 
 
-async def _discover(
-    q: CarQuery, scope: CarQuery | None, reads: _Reads, vehicles: tuple[Row, ...]
-) -> tuple[Row, ...]:
+async def _discover(q: CarQuery, reads: _Reads, vehicles: tuple[Row, ...]) -> tuple[Row, ...]:
     if not q.vin or not join_vin(q.vin):
         return vehicles
-    if (
-        not q.urls
-        and not vehicles
-        and scope
-        and scope.make
-        and scope.model
-        and scope.years
-        and (year := scope.years[0])
-        and (p := reads.providers.get("truecar"))
-    ):
-        url = listing_lookup(q.vin, year, scope.make, scope.model)
+    if not q.urls and not vehicles and (p := reads.providers.get("truecar")):
+        url = listing_lookup(q.vin)
         if url and p.matches(url):
             vehicles += await reads.vehicles(q, (ReadTarget(source=p.key, url=url, role="detail"),))
+            if not vehicles and (hint := await asyncio.to_thread(inventory_hint, url)):
+                # The remembered address is a lead. Require a new card with this VIN.
+                vehicles = await _inventory_subject(
+                    q.model_copy(update={"urls": (url,)}), reads, hint
+                )
     return vehicles
 
 
@@ -328,6 +339,7 @@ async def history_report(
     families: tuple[Provider, ...],
     web: HistoryWeb | None = None,
     expected_price: ExpectedPrice | None = None,
+    on_subject: Callable[[Row | None], None] | None = None,
 ) -> HistoryReport:
     providers: dict[str, Provider] = {
         p.key: HistoryPage(p) if p.key in PUBLIC_SOURCES else p for p in families
@@ -337,6 +349,7 @@ async def history_report(
     vin, vehicles, decoded = await _subject(q, reads)
     selected = q.model_copy(update={"vin": vin})
     open_web = web if vin and join_vin(vin) else None
+    vehicles = await _discover(selected, reads, vehicles)
     if not open_web and not decoded and not vehicles:
         vehicles = await _past(selected, reads, vehicles)
     source = decoded or next(iter(vehicles), None)
@@ -349,22 +362,18 @@ async def history_report(
         notes.append("Supplied page did not establish a matching vehicle.")
     if vin and not decoded:
         notes.append("vPIC identity unverified.")
+    early = history_subject(
+        source, tuple(r for r in vehicles if source and _same_model(r, source)), ()
+    )
+    if on_subject and early is not None and not missing(early):
+        on_subject(early)
     public = recall = None
     if open_web and vin:
         make = val(values(source), "make") if source else q.make or ""
         documents = _nonconflicting_documents(reads.documents or (), vehicles, source)
-        detail = (
-            listing_lookup(vin, years[0], make, scope.model)
-            if ("truecar" in providers and years and scope and scope.model)
-            else None
-        )
-        public = await lookup(open_web, selected, make, queue, providers, documents, detail=detail)
-        recall = await exact_recalls(open_web.recall, vin)
+        public = await lookup(open_web, selected, make, queue, providers, documents)
     else:
-        vehicles = await _discover(selected, scope, reads, vehicles)
         vehicles = await _past(selected, reads, vehicles, directory_only=True)
-    rows, model_notes = await _model_rows(scope, years, decoded, reads, q.limit)
-    notes.extend(model_notes)
     if not open_web:
         vehicles = await _past(selected, reads, vehicles)
     vehicles, identity_notes = await _verified_vehicles(vehicles, source, providers)
@@ -378,6 +387,13 @@ async def history_report(
         if public
         else ()
     )
+    subject = history_subject(source, vehicles, entries)
+    if on_subject:
+        on_subject(subject)
+    if open_web and vin:
+        recall = await exact_recalls(open_web.recall, vin)
+    rows, model_notes = await _model_rows(scope, years, subject or source, reads, q.limit)
+    notes.extend(model_notes)
     if vin or q.urls:
         data = (
             _public_claims(rows, entries, recall)
@@ -394,6 +410,7 @@ async def history_report(
         coverage=tuple(c for b in reads.batches for c in b.coverage)
         + (public.coverage if public else ()),
         vin=vin,
+        subject=subject,
         unchecked=GAPS if vin or q.urls else "",
         paid_menus=MENUS if vin or q.urls else (),
         notes=tuple(notes),

@@ -5,11 +5,12 @@ from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 
-from hearth.cars.contracts import CarQuery, Row
+from hearth.cars.contracts import CarQuery, Claim, Row
 
-from .asking_fit import estimate_claims, group_ask, market_point
+from .asking_fit import estimate_claims, group_ask, market_point, money
 from .evidence import (
     claims,
+    exact_miles,
     identity,
     label,
     labels,
@@ -27,7 +28,7 @@ from .fair import _abstain, _simultaneous, _verdict
 from .flags import red_flags
 from .market import Comparable, comp, price_terms, title
 from .market_model import MarketModel, fit_market_model
-from .offer_identity import joined_offer, model_key, offer_groups, same_offer
+from .offer_identity import joined_offer, model_key, offer_groups, row_trim, same_offer
 from .selection import in_bounds, listing_distances, price
 from .subjects import origin
 
@@ -187,13 +188,18 @@ class FittedMarket:
 
 
 def fitted_market(
-    q: CarQuery, subjects: tuple[Row, ...], rows: tuple[Row, ...], excluded: Counter[str]
+    q: CarQuery,
+    subjects: tuple[Row, ...],
+    rows: tuple[Row, ...],
+    excluded: Counter[str],
+    *,
+    allow_unlocalized: bool = False,
 ) -> FittedMarket | None:
     """Use the subject year windows together with one verified origin."""
     if not subjects or not any(model_year(subject) is not None for subject in subjects):
         return None
     zip_code = next((z for subject in subjects if (z := origin(q, subject))), None)
-    if zip_code is None:
+    if zip_code is None and not allow_unlocalized:
         return None
     area = q.model_copy(update={"zip": zip_code, "radius_mi": _WIDE_RADIUS})
     rejected: Counter[str] = Counter()
@@ -204,37 +210,47 @@ def fitted_market(
     for item in pool:
         distance = _distance(area, item.row)
         point = market_point(item.row, item.amount)
-        if distance is None or distance > _WIDE_RADIUS:
+        if zip_code and (distance is None or distance > _WIDE_RADIUS):
             rejected["outside or unverified 200 mi radius"] += 1
         elif point is None:
             rejected["exact mileage or model year unavailable"] += 1
         else:
             cars.append(item)
             points.append(point)
-            distances.append(distance)
+            if distance is not None:
+                distances.append(distance)
     if (model := fit_market_model(tuple(points))) is None or not _simultaneous(
         (*subjects, *(item.row for item in cars))
     ):
         return None
     excluded.update(rejected)
     low, high = model.year_bounds
-    scope = (
-        f"Years {low} to {high} within ±{_WIDE_YEARS} of subject years · "
+    scope = f"Years {low} to {high} within ±{_WIDE_YEARS} of subject years · " + (
         f"up to {_WIDE_RADIUS} mi from {zip_code} (farthest verified {round(max(distances)):,} mi)"
+        if distances and zip_code
+        else "U.S. listing sample · no local radius verified"
     )
     return FittedMarket(model, tuple(cars), scope)
 
 
 def fitted_quote(subject: Row, fit: FittedMarket) -> Row:
     amount = numeric(subject, "subject_ask_usd", "USD") or price(subject)
-    if amount is None:
-        return _abstain(subject, ("one active subject ask",), fit.cars)
     evidence = refs((subject, *(item.row for item in fit.cars)))
     summary = (
         sourced("sample_scope", fit.scope, evidence),
         sourced("unique_vehicles", fit.model.sample_size, evidence, "count"),
     )
-    derived = estimate_claims(fit.model, subject, amount, evidence)
+    derived: tuple[Claim, ...]
+    if amount is None:
+        estimate = fit.model.estimate(model_year(subject), exact_miles(subject), row_trim(subject))
+        sample_evidence = refs(item.row for item in fit.cars)
+        derived = (
+            sourced("market_expected_usd", money(estimate.expected), sample_evidence, "USD"),
+        )
+        if estimate.unapplied:
+            derived += (sourced("market_adjustments", " · ".join(estimate.unapplied), evidence),)
+    else:
+        derived = estimate_claims(fit.model, subject, amount, evidence)
     return subject.model_copy(update={"claims": (*subject.claims, *summary, *derived)})
 
 

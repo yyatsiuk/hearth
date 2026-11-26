@@ -214,6 +214,7 @@ async def market_curve(
         model=vehicle.model,
         years=(first, vehicle.year),
         zip=q.zip,
+        place=q.place,
         radius_mi=radius,
     )
     report = await research(query, read, families=_inventory_sources(q, families))
@@ -254,15 +255,20 @@ def depreciation_cost(
     trim: str | None = None,
     miles_per_year: int = 12_000,
 ) -> CostLine | None:
-    same_year = [p.miles for p in market.points if p.year == vehicle.year]
-    if market.fit and (odometer_miles is not None or same_year):
-        current = odometer_miles if odometer_miles is not None else int(median(same_year))
+    if market.fit and market.curve:
+        current = (
+            odometer_miles
+            if odometer_miles is not None
+            else max(0, market.curve.as_of_year - vehicle.year) * miles_per_year
+        )
         estimate = project_depreciation(
             market.fit, vehicle.year, current, trim, years=years, miles_per_year=miles_per_year
         )
         if estimate and market.fit_sources:
             origin = (
-                "supplied odometer" if odometer_miles is not None else "same-year sample median"
+                "supplied odometer"
+                if odometer_miles is not None
+                else f"assumed {miles_per_year:,} mi/year of age"
             )
             details = f" · {' · '.join(estimate.unapplied)}" if estimate.unapplied else ""
             return CostLine(

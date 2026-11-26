@@ -9,6 +9,7 @@ from urllib.parse import urljoin
 from hearth.cars.contracts import CarQuery, Claim, ReadTarget, Ref, Row
 from hearth.cars.dealers.addresses import Source
 from hearth.cars.dealers.addresses import address as retail_address
+from hearth.cars.enthusiast._bat_state import completed_cards
 from hearth.cars.marketplaces.addresses import listing_link
 from hearth.cars.marketplaces.cards import Identity, identity
 from hearth.cars.marketplaces.truecar_state import read_state
@@ -118,7 +119,12 @@ def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -
         "make": car.make,
         "model": car.model,
         "trim": car.trim,
-        "condition": {"usedcondition": "used", "newcondition": "new"}.get(condition, car.condition),
+        "condition": {
+            "usedcondition": "used",
+            "newcondition": "new",
+            "used": "used",
+            "new": "new",
+        }.get(condition, car.condition),
         "vin": normalize_vin(vin_value) if isinstance(vin_value, str) else None,
         "listing_url": url,
         "sale_state": "active",
@@ -131,6 +137,9 @@ def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -
     ]
     claims.append(Claim(field="ask_usd", value=amount, unit="USD", refs=(ref,)))
     mileage = item.get("mileageFromOdometer")
+    if target.source == "carvana" and type(mileage) is int:
+        # The retailer's public vehicle schema publishes a bare odometer in US miles.
+        mileage = {"value": mileage, "unitCode": "SMI"}
     if (
         isinstance(mileage, dict)
         and str(mileage.get("unitCode", "")).casefold() in _US_MILE
@@ -144,6 +153,8 @@ def _row(q: CarQuery, target: ReadTarget, doc: Document, item: dict[str, Any]) -
 
 
 def project(q: CarQuery, target: ReadTarget, doc: Document, snapshot: PageSnapshot) -> Document:
+    if target.source == "bat" and target.role == "inventory":
+        return completed_cards(q, doc, snapshot)
     if target.source not in _STRUCTURED or not doc.ok:
         return doc
     subject = _parts(target.source, target.url, doc.final_url)

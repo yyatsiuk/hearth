@@ -1,6 +1,7 @@
 """Resolve compare addresses as a check does, including cards remembered from a search."""
 
 import asyncio
+from urllib.parse import urlsplit
 
 from hearth.cars.analysis.fair_subject import address_keys
 from hearth.cars.contracts import CarQuery, Provider, ReadTarget
@@ -22,11 +23,18 @@ async def compare_targets(
     urls = q.urls or ()
     hints: dict[str, InventoryHint] = {}
     for index, url in enumerate(urls):
-        if any(p.matches(url) for p in providers.values()):
-            continue
-        if (hint := await asyncio.to_thread(lookup, url)) is None:
+        supported = any(p.matches(url) for p in providers.values())
+        parts = urlsplit(url)
+        # The short TrueCar address is a VIN lead. Prefer an admitted card if we have one.
+        short = (
+            parts.hostname in {"truecar.com", "www.truecar.com"}
+            and parts.path.rstrip("/").count("/") == 3
+            and parts.path.startswith("/used-cars-for-sale/listing/")
+        )
+        if (short or not supported) and (hint := await asyncio.to_thread(lookup, url)):
+            hints[url] = hint
+        elif not supported:
             raise CarArgumentError(f"urls[{index + 1}] must be a supported public car source page.")
-        hints[url] = hint
     readable = q.model_copy(update={"urls": tuple(url for url in urls if url not in hints)})
     explicit = iter(_explicit(readable, providers))
     targets = tuple(

@@ -4,11 +4,17 @@ import asyncio
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from hearth.cars.contracts import CarQuery, Provider
-from hearth.cars.cost.economy import energy_cost, is_vehicle_url, resolve_vehicle, subject
+from hearth.cars.contracts import CarQuery, Coverage, Provider
+from hearth.cars.cost.economy import (
+    Selection,
+    energy_cost,
+    is_vehicle_url,
+    resolve_cost_vehicle,
+    subject,
+)
 from hearth.cars.cost.guides import guide_costs
 from hearth.cars.cost.market import depreciation_cost, inventory_url, market_curve
-from hearth.cars.cost.models import Assumptions, CostReport, VehicleCost
+from hearth.cars.cost.models import Assumptions, CostLine, CostReport, VehicleCost
 from hearth.cars.cost.reader import ReadSet
 from hearth.cars.registry import require_providers
 from hearth.cars.service import CarArgumentError, Read
@@ -44,6 +50,37 @@ def _validate(q: CarQuery, families: tuple[Provider, ...]) -> None:
         )
 
 
+async def _energy(
+    q: CarQuery, read: Read, selected: Selection, assumptions: Assumptions
+) -> tuple[CostLine | None, tuple[Coverage, ...]]:
+    candidates = selected.alternatives
+    if selected.rating:
+        candidates = ((selected.configuration or "", selected.rating),)
+    lines = []
+    issues = []
+    for description, rating in candidates:
+        cost, issue = await energy_cost(q, read, rating, assumptions)
+        if cost:
+            lines.append(
+                cost.model_copy(
+                    update={"basis": f"{description} · {cost.basis}" if description else cost.basis}
+                )
+            )
+        if issue and issue not in issues:
+            issues.append(issue)
+    if len(lines) <= 1:
+        return next(iter(lines), None), tuple(issues)
+    low, high = min(line.period_usd for line in lines), max(line.period_usd for line in lines)
+    name = lines[0].name if len({line.name for line in lines}) == 1 else "Energy"
+    return CostLine(
+        name=name,
+        period_usd=low,
+        upper_period_usd=high if high != low else None,
+        source=tuple(dict.fromkeys(ref for line in lines for ref in line.source)),
+        basis=" ".join(dict.fromkeys(line.basis for line in lines)),
+    ), tuple(issues)
+
+
 async def _case(
     q: CarQuery,
     read: Read,
@@ -52,7 +89,7 @@ async def _case(
     year: int,
     odometer_miles: int | None,
 ) -> VehicleCost:
-    selected = await resolve_vehicle(q, read)
+    selected = await resolve_cost_vehicle(q, read)
     coverage = list(selected.coverage)
     notes = [selected.note] if selected.note else []
     vehicle = selected.vehicle
@@ -68,12 +105,10 @@ async def _case(
     )
     coverage.extend((*market.coverage, *guide_coverage))
     lines = []
-    if selected.rating:
-        line, issue = await energy_cost(guide, read, selected.rating, assumptions)
-        if line:
-            lines.append(line)
-        if issue:
-            coverage.append(issue)
+    energy, energy_coverage = await _energy(guide, read, selected, assumptions)
+    if energy:
+        lines.append(energy)
+    coverage.extend(energy_coverage)
     if depreciation := depreciation_cost(
         market,
         vehicle,

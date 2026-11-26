@@ -1,14 +1,15 @@
 """Map public offers kinds onto the unchanged car query contracts."""
 
+import re
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Annotated, Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field, StrictStr, TypeAdapter
 
 from hearth.cars.contracts import CarQuery, Kind, Topic
-from hearth.cars.geo import _points, city_distance_mi
+from hearth.cars.geo import nearest_zip
+from hearth.cars.marketplaces.addresses import central_zip
 from hearth.offers import CAR_TOPICS, offer_arguments
 
 _VINS = TypeAdapter(Annotated[tuple[StrictStr, ...], Field(min_length=2, max_length=5)])
@@ -23,20 +24,6 @@ class Part:
     resolve_listing: bool = False
 
 
-@lru_cache(maxsize=128)
-def _nearest_zip(place: str) -> str | None:
-    # Both the place and the ZIP-area reference points come from the installed Census data.
-    first = next((zip_code for state, zip_code in _points() if not state), None)
-    if first is None or city_distance_mi(first, place) is None:
-        return None
-    nearest = min(
-        (distance, zip_code)
-        for state, zip_code in _points()
-        if not state and (distance := city_distance_mi(zip_code, place)) is not None
-    )
-    return nearest[1]
-
-
 def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
     if arguments.get("distance_m") is not None:
         raise ToolError("distance_m is hotel-only. Use radius_mi for cars.")
@@ -46,9 +33,12 @@ def _selectors(arguments: dict[str, Any]) -> dict[str, Any]:
         if key not in {"kind", "topic", "vins"} and val is not None
     }
     if isinstance(zip_code := chosen.get("zip"), str) and "," in zip_code:
-        if len(zip_code) > 80 or not (nearest := _nearest_zip(zip_code.strip())):
+        if len(zip_code) > 80 or not (nearest := central_zip(zip_code) or nearest_zip(zip_code)):
             raise ToolError("City, ST could not be resolved. Use a five-digit ZIP.")
         chosen["zip"] = nearest
+        slug = re.sub(r"[^a-z0-9]+", "-", zip_code.casefold()).strip("-")
+        if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*-[a-z]{2}", slug):
+            chosen["place"] = slug
     return chosen
 
 
@@ -77,12 +67,12 @@ def _check(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
     price = Part("Price", CarQuery.model_validate({**chosen, "kind": "value", "topic": "fair"}))
     if topic == "price":
         return (price,)
+    if topic is None:
+        return price, Part("History", identity)
     facts: tuple[tuple[str, Topic], ...] = (
         (("Recalls", "recalls"),)
         if topic == "recalls"
         else (("Identity", "decode"), ("Safety", "safety"), ("Economy", "economy"))
-        if topic == "specs"
-        else (("Facts", "decode"),)
     )
     parts = tuple(
         Part(
@@ -92,7 +82,7 @@ def _check(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
         )
         for name, record in facts
     )
-    return (price, Part("History", identity), *parts) if topic is None else parts
+    return parts
 
 
 def _attributes(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:

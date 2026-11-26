@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.cars.analysis import analyze, subjects
-from hearth.cars.analysis.evidence import combine, identity, labels, refs
+from hearth.cars.analysis.evidence import claims, combine, identity, labels, refs
 from hearth.cars.compare_hints import compare_targets
 from hearth.cars.contracts import (
     Batch,
@@ -163,6 +163,52 @@ async def _stage(
     return tuple(batches[index] for index in sorted(batches))
 
 
+async def _value_search(
+    q: CarQuery,
+    read: Read,
+    queue: _Queue,
+    providers: dict[str, Provider],
+    targets: tuple[ReadTarget, ...],
+) -> Report:
+    low, high = q.years or (None, None)
+    wide = q.model_copy(
+        update={
+            "years": (max(1886, low - 3) if low else None, high + 3 if high else None)
+            if q.years
+            else None,
+            "trim": None,
+            "price_usd": None,
+            "miles": None,
+            "radius_mi": 200 if q.zip else None,
+        }
+    )
+    primary = {"autotempest", "autotrader", "truecar"}
+    display = tuple(t for t in targets if t.source not in {"autotrader", "truecar"})
+    sample = tuple(t for key, p in providers.items() if key in primary for t in p.targets(wide))
+    initial_sample = tuple(t for t in sample if t.source != "autotempest")
+    first = tuple(t for t in display if t.source != "carmax")
+    batches = await _stage(q, read, queue, providers, first)
+    fit_batches = await _stage(wide, read, queue, providers, initial_sample)
+    aggregate = tuple(t for t in sample if t.source == "autotempest")
+    if aggregate and aggregate[0] in first:
+        fit_batches += tuple(
+            b for b in batches if any(c.url == aggregate[0].url for c in b.coverage)
+        )
+    else:
+        fit_batches += await _stage(
+            wide, read, queue, providers, aggregate, read_cap=len(first) + 4
+        )
+    delayed = tuple(t for t in display if t.source == "carmax")
+    batches += await _stage(q, read, queue, providers, delayed)
+    training = tuple(
+        r
+        for r in listings(wide, fit_batches, training=()).rows
+        if not claims(r, "unchecked_bound") and not (q.zip and claims(r, "fulfillment"))
+    )
+    observed = tuple(dict.fromkeys((*batches, *fit_batches)))
+    return await asyncio.to_thread(remember, q, listings(q, observed, training=training))
+
+
 async def research(
     q: CarQuery,
     read: Read,
@@ -171,6 +217,7 @@ async def research(
     vin_selectors: tuple[str, ...] = (),
     history_web: "HistoryWeb | None" = None,
     expected_price: "ExpectedPrice | None" = None,
+    subject: Row | None = None,
 ) -> Report:
     """Read only the selected public forms, then analyze the complete bounded sample."""
     if q.kind == "history" and q.topic is None:
@@ -193,7 +240,7 @@ async def research(
     if q.effective_topic == "fair" and q.state != "sold" and q.market in {None, "used", "new"}:
         from hearth.cars.fair_service import research_fair  # noqa: PLC0415 - shared car scheduler
 
-        return await research_fair(q, _MarketReads(read, queue, providers))
+        return await research_fair(q, _MarketReads(read, queue, providers), subject=subject)
     hints: dict[str, InventoryHint] = {}
     if q.urls and q.kind == "compare" and subjects.supports_market(q):
         targets, hints = await compare_targets(q, providers)
@@ -205,6 +252,23 @@ async def research(
         return await _research_market(
             q, read, queue, providers, targets, tuple(vin for vin in vins if vin), hints
         )
+    return await _research_standard(q, read, queue, providers, targets)
+
+
+async def _research_standard(
+    q: CarQuery,
+    read: Read,
+    queue: _Queue,
+    providers: dict[str, Provider],
+    targets: tuple[ReadTarget, ...],
+) -> Report:
+    if (
+        not q.urls
+        and q.kind == "listings"
+        and q.sort == "value"
+        and (q.effective_market in {"new", "used"} and q.effective_state == "active")
+    ):
+        return await _value_search(q, read, queue, providers, targets)
     subject_targets = tuple(t for t in targets if t.role == "subject")
     rest = tuple(t for t in targets if t.role != "subject")
     if not q.urls and q.kind == "listings":

@@ -1,5 +1,6 @@
 """Order and bound the combined public report for one vehicle."""
 
+from decimal import Decimal
 from hashlib import blake2s
 from itertools import chain
 
@@ -21,13 +22,13 @@ _HISTORY = {
     "complaints": "Complaints",
     "investigations": "Investigations",
     "crash": "Crash rating",
-    "fuel": "Fuel economy",
 }
 _FLAG_WORDS = (("title",), ("accident",), ("auction",), ("mileage", "odometer"), ("recall",))
 
 
-def _claims(report: Report | None, field: str) -> tuple[Claim, ...]:
-    return tuple(c for row in report.rows for c in row.claims if c.field == field) if report else ()
+def _claims(report: Report | None, field: str, *, subject: bool = False) -> tuple[Claim, ...]:
+    rows = (report.rows[:1] if subject else report.rows) if report else ()
+    return tuple(c for row in rows for c in row.claims if c.field == field)
 
 
 def _line(label: str, *claims: Claim) -> str:
@@ -52,28 +53,51 @@ def _identity(history: Report | None, facts: Report | None, price: Report | None
 
 
 def _price(report: Report | None) -> str:
-    position = _claims(report, "market_position")
+    if report is None:
+        return ""
+    position = _claims(report, "market_position", subject=True)
     amount = next(
         (
             claim
             for field in ("subject_ask_usd", "ask_usd", "sold_price_usd", "current_bid_usd")
-            for claim in _claims(report, field)
+            for claim in _claims(report, field, subject=True)
         ),
         None,
     )
-    if not position:
-        if report and report.message:
-            return _text(report.message)
-        return _line("Observed price", amount) if amount else ""
-    sample = _claims(report, "unique_vehicles")
-    verdict = _line("Price position", position[0], *((amount,) if amount else ()))
-    if sample and not str(position[0].value).startswith("Not enough comparables"):
-        verdict += f" · {_value(sample[0])} comparables"
-    if expected := _claims(report, "market_expected_usd"):
-        verdict += f" · expected {_value(expected[0])}"
-    if accuracy := _claims(report, "market_typical_error_pct"):
-        verdict += f" · {_value(accuracy[0])} typical error"
-    return verdict
+    expected = _claims(report, "market_expected_usd", subject=True) or _claims(
+        report, "sample_median_usd", subject=True
+    )
+    sample = _claims(report, "unique_vehicles", subject=True)
+    pieces = []
+    if position:
+        pieces.append(_line("Price position", position[0], *((amount,) if amount else ())))
+    elif amount:
+        pieces.append(_line("Observed price", amount))
+    if report.message:
+        pieces.append(_text(report.message))
+    if expected:
+        pieces.append(
+            f"expected {_value(expected[0])}" if position else _line("Expected ask", expected[0])
+        )
+    difference = _claims(report, "difference_usd", subject=True)
+    pct = _claims(report, "difference_pct", subject=True)
+    if difference and pct:
+        delta, rate = difference[0], pct[0]
+        if isinstance(delta.value, (int, Decimal)) and isinstance(rate.value, (int, Decimal)):
+            direction = "below" if delta.value < 0 else "above"
+            cash = _value(delta.model_copy(update={"value": abs(delta.value)}))
+            relative = _value(rate.model_copy(update={"value": abs(rate.value)}))
+            pieces.append(
+                f"{cash} {direction} expected, {relative}" if delta.value else "at expected"
+            )
+    if sample and (
+        expected or (position and not str(position[0].value).startswith("Not enough comparables"))
+    ):
+        pieces.append(f"{_value(sample[0])} comparables")
+    scope = _claims(report, "sample_scope", subject=True)
+    if scope and "no local radius verified" in str(scope[0].value):
+        pieces.append("U.S. sample, local radius unverified")
+    return " · ".join(pieces)
 
 
 def _flags(history: Report | None, price: Report | None) -> tuple[str, ...]:
@@ -85,7 +109,7 @@ def _flags(history: Report | None, price: Report | None) -> tuple[str, ...]:
             ("accident_label", "Accident wording"),
             ("reported_open_recalls", "Listing-reported open recalls"),
         ):
-            for claim in _claims(report, field):
+            for claim in _claims(report, field, subject=report is price):
                 flags.setdefault(str(claim.value).casefold(), _line(label, claim))
 
     def rank(item: tuple[str, str]) -> int:
@@ -128,10 +152,13 @@ def _fit(sections: tuple[str, ...], footer: tuple[str, ...]) -> str:
 
 def render_check(reports: dict[str, Report], notices: tuple[str, ...]) -> str:
     history, facts, price = (reports.get(name) for name in ("History", "Facts", "Price"))
+    vehicle_history = not isinstance(history, HistoryReport) or bool(history.unchecked)
     history_lines = tuple(
         _line(label, c) for field, label in _HISTORY.items() for c in _claims(history, field)
     )
-    if history is not None and not history_lines:
+    if fuel := _claims(history, "fuel"):
+        history_lines += (_line("Fuel economy (city/hwy/combined)", *fuel),)
+    if vehicle_history and history is not None and not history_lines:
         history_lines = ("History unavailable from public sources.",)
     web = history if isinstance(history, HistoryReport) and history.web else None
     web_flags, web_lines, exact = _web_sections(web)
@@ -149,16 +176,15 @@ def render_check(reports: dict[str, Report], notices: tuple[str, ...]) -> str:
         *(("Source access · " + " · ".join(access[:4]) + ".",) if access else ()),
         *(
             ("Auction past unverified.",)
-            if history and not web and not _claims(history, "auction")
+            if vehicle_history and history and not web and not _claims(history, "auction")
             else ()
         ),
         *(
             ("Listing history unverified.",)
-            if history and not web and not _claims(history, "listing")
+            if vehicle_history and history and not web and not _claims(history, "listing")
             else ()
         ),
-        _text(GAPS),
-        _paid(),
+        *((_text(GAPS), _paid()) if vehicle_history else ()),
     )
     notes = tuple(map(_text, history.notes)) if isinstance(history, HistoryReport) else ()
     return _fit(
@@ -190,7 +216,7 @@ def _web_sections(
         _listing_badges(report.timeline),
         f"VIN web · {counts.verified_pages} verified · "
         f"{counts.pages_read}/{counts.attempts} pages read.",
-        *map(_event, spotlight(report.timeline, 3)),
+        *map(_event, spotlight(report.timeline, 1)),
         *_reports(report),
     )
     exact: tuple[str, ...] = ()

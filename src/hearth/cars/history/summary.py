@@ -259,21 +259,7 @@ def official_lines(batches: tuple[Batch, ...], limit: int) -> list[Claim]:
         if stars:
             config = val(f, "body") + " " + val(f, "drivetrain")
             notes.append(line("crash", config.strip() + " · " + ", ".join(stars), records))
-        if "combined_mpg" in f or "combined_mpge" in f:
-            unit = "mpg" if "combined_mpg" in f else "mpge"
-            modes = (mode + "_" + unit for mode in ("city", "highway", "combined"))
-            mpg = "/".join(val(f, k) or "?" for k in modes)
-            desc = " ".join(
-                filter(None, (val(f, "transmission"), val(f, "drivetrain"), val(f, "fuel")))
-            )
-            measure = "MPG" if unit == "mpg" else "MPGe"
-            notes.append(
-                line(
-                    "fuel",
-                    f"model configuration · {mpg} {measure} city/hwy/combined · {desc}",
-                    records,
-                )
-            )
+        notes.extend(fuel for row in b.rows if (fuel := _fuel(row)) is not None)
     # Use the overview badges when the corresponding detailed API provided no count.
     by_field = {
         c.field: c
@@ -293,6 +279,35 @@ def official_lines(batches: tuple[Batch, ...], limit: int) -> list[Claim]:
             )
         )
     return notes
+
+
+def _fuel(row: Row) -> Claim | None:
+    fields = values(row)
+    unit = "mpg" if "combined_mpg" in fields else "mpge"
+    if f"combined_{unit}" not in fields:
+        return None
+    modes = tuple(f"{mode}_{unit}" for mode in ("city", "highway", "combined"))
+    mpg = "/".join(val(fields, key) or "?" for key in modes)
+    engine = val(fields, "engine_l")
+    cylinders = val(fields, "cylinders")
+    desc = " · ".join(
+        part
+        for part in (
+            val(fields, "configuration") or "model configuration",
+            " ".join(
+                filter(
+                    None, (engine + " L" if engine else "", cylinders + " cyl" if cylinders else "")
+                )
+            ),
+            val(fields, "drivetrain")
+            .replace("Front-Wheel Drive", "FWD")
+            .replace("All-Wheel Drive", "AWD")
+            .replace("Rear-Wheel Drive", "RWD"),
+            val(fields, "transmission"),
+        )
+        if part
+    )
+    return line("fuel", f"{mpg} {unit.upper()} · {desc}", row.claims)
 
 
 def _auction(row: Row, f: Fields, venue: str, event: str) -> Claim:

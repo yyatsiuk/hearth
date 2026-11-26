@@ -18,6 +18,7 @@ from hearth.cars.official.common import (
     row,
     single_year,
 )
+from hearth.cars.official.economy_catalog import CATALOG, CatalogTarget, catalog_records
 from hearth.data_tree import Data, parse
 from hearth.models import Document
 
@@ -37,6 +38,8 @@ class _MenuSelection(ReadTarget):
 
 
 def _accepts(url: str) -> bool:
+    if url == CATALOG:
+        return True
     if url.partition("?")[0] == _MENU:
         p = parameters(url)
         return (
@@ -289,7 +292,63 @@ def _vehicle(q: CarQuery, t: ReadTarget, doc: Document, data: Data) -> Batch:
     )
 
 
+def _matches_observations(t: ReadTarget, data: dict[str, str]) -> bool:
+    if not isinstance(t, CatalogTarget):
+        return True
+    facts = {c.field: c.value for c in t.observations}
+    engine = facts.get("engine_l")
+    if isinstance(engine, Decimal) and not _includes(data.get("displ", "") + " L", f"{engine} L"):
+        return False
+    if (cylinders := facts.get("cylinders")) and str(cylinders) != data.get("cylinders"):
+        return False
+    drive = str(facts.get("drivetrain", "")).split("/")[0].strip()
+    expected = _DRIVES.get(drive.casefold(), drive.upper())
+    if expected in _DRIVES.values() and not _drive_matches(dict(data), expected):
+        return False
+    propulsion = str(facts.get("propulsion", "")).upper()
+    if "BEV" in propulsion:
+        return data.get("fuelType1") == "Electricity"
+    hybrid = "Plug-in Hybrid" if "PHEV" in propulsion else "Hybrid" if "HEV" in propulsion else None
+    return hybrid is None or data.get("atvType") == hybrid
+
+
+def _read_catalog(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
+    rows = []
+    for data in catalog_records(doc, q):
+        if not _matches_observations(t, data):
+            continue
+        identifier = data["id"]
+        r = ref(t, doc, f"EPA configuration {identifier}")
+        fields = [claim(r, "configuration", data["model"])]
+        for name, key in (
+            ("transmission", "trany"),
+            ("drivetrain", "drive"),
+            ("fuel", "fuelType1"),
+            ("engine_l", "displ"),
+            ("cylinders", "cylinders"),
+        ):
+            if value := label(data.get(key)):
+                if name == "engine_l" and re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]{1,2})?", value):
+                    fields.append(claim(r, name, Decimal(value), "L"))
+                elif name == "cylinders" and value.isdigit():
+                    fields.append(claim(r, name, int(value), "count"))
+                elif name not in {"engine_l", "cylinders"}:
+                    fields.append(claim(r, name, value))
+        fields.extend(_ratings(dict(data), t, doc, identifier))
+        if any(c.field in {"combined_mpg", "combined_mpge"} for c in fields):
+            rows.append(row(r, identifier, fields))
+    return batch(
+        t,
+        doc,
+        rows,
+        status="ok" if rows else "empty",
+        reason="" if rows else "No EPA configuration matched the known model and trim.",
+    )
+
+
 def _read(q: CarQuery, t: ReadTarget, doc: Document) -> Batch:
+    if t.url == CATALOG:
+        return _read_catalog(q, t, doc)
     parsed = parse(doc.markdown.strip(), "xml")
     if q.effective_topic != "economy" or parsed is None or not isinstance(parsed[0], dict):
         raise ValueError("Invalid vehicle XML")

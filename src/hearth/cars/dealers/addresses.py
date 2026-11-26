@@ -184,7 +184,7 @@ def _inventory_path(source: Source, make: str, model: str, q: CarQuery) -> str:
             if pair and pair[1] is not None:
                 params[key] = str(pair[1])
         # Public location links name a city and state; the store radius is not in those links.
-        if city := market_city(q.zip):
+        if city := market_city(q.zip, q.place):
             params["location"] = city.replace("-", " ")
         path = f"/cars/{slug(make)}/{model}"
         return path + ("?" + urlencode(params) if params else "")

@@ -11,6 +11,7 @@ from hearth.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
 from hearth.cars.cost.reader import failure, fetch
 from hearth.cars.official.common import label as official_label
 from hearth.cars.official.economy import BASE, EPA
+from hearth.cars.official.economy_catalog import catalog_records, catalog_target
 from hearth.cars.official.vpic import VPIC
 from hearth.cars.service import Read
 from hearth.data_tree import Data, parse
@@ -61,6 +62,7 @@ class Selection:
     coverage: tuple[Coverage, ...] = ()
     note: str | None = None
     configuration_source: Ref | None = None
+    alternatives: tuple[tuple[str, Rating], ...] = ()
 
 
 def is_vehicle_url(url: str) -> bool:
@@ -286,6 +288,36 @@ async def _selected(
     )
     rating, note = _rating(data, origin)
     return Selection(vehicle, description, rating, note=note, configuration_source=origin)
+
+
+async def resolve_cost_vehicle(q: CarQuery, read: Read) -> Selection:
+    if q.vin or any(is_vehicle_url(url) for url in q.urls or ()):
+        return await resolve_vehicle(q, read)
+    model = subject(q)
+    target = catalog_target()
+    doc = await fetch(read, target)
+    if isinstance(doc, Coverage):
+        return Selection(model, coverage=(doc,))
+    alternatives = []
+    notes = set()
+    for record in catalog_records(doc, q):
+        origin = Ref(
+            source=target.source,
+            url=target.url,
+            read_at=doc.fetched_at,
+            locator=f"EPA configuration {record['id']}",
+        )
+        amount, note = _rating(dict(record), origin)
+        if amount:
+            description = record["model"]
+            if size := record.get("displ"):
+                description += f" {size} L"
+            alternatives.append((description, amount))
+        elif note:
+            notes.add(note)
+    if not alternatives and not notes:
+        notes.add("No EPA configuration matched the known model and trim.")
+    return Selection(model, note=" ".join(sorted(notes)) or None, alternatives=tuple(alternatives))
 
 
 async def energy_cost(

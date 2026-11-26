@@ -1,17 +1,29 @@
 """The fair workflow resolves named offers and caller inputs against one public sample."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from math import exp
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from tests.support.reply_service import installed_replies
 
 from hearth.cars.analysis.evidence import numeric
 from hearth.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Row
+from hearth.cars.fair_service import research_fair
+from hearth.cars.history.observations import Observation
+from hearth.cars.history.subject import history_subject
 from hearth.cars.marketplaces.structured import InventoryDocument
 from hearth.cars.registry import require_providers
 from hearth.cars.render import render
-from hearth.cars.service import research
+from hearth.cars.service import _MarketReads, _Queue, research
+from hearth.daemon import replies
+from hearth.daemon.reply_protocol import ReplyCall
+from hearth.daemon.tool_registry import ToolResult
+from hearth.daemon.tool_support import current
+from hearth.mcp_server import server
 from hearth.models import Document
 
 _INDEX = (
@@ -223,3 +235,169 @@ async def test_compare_resolves_a_remembered_aggregator_address_like_check(
     assert {c.value for c in partner.claims if c.field == "ask_usd"} == {16000}
     assert all(target.url != _PARTNER for target in public_inventory[1])
     assert "$16,000" in render(report, q)
+
+
+async def test_history_uses_the_exact_remembered_inventory_card(public_inventory) -> None:
+    read = _reader(public_inventory)
+    query = CarQuery(kind="listings", make="Honda", model="Civic", zip="90001", urls=(_INDEX,))
+    await research(query, read, families=_families())
+    history = CarQuery(kind="history", urls=(_PARTNER,))
+    report = await research(history, read, families=_families())
+    assert "2021 Honda Civic" in render(report, history)
+    assert "Model-year checks need a verified year" not in render(report, history)
+
+
+async def test_seeded_vin_with_odometer_and_no_ask_still_gets_an_estimate(public_inventory) -> None:
+    read = _reader(public_inventory)
+    base = _card("autotrader", _AUTO, 37, link=_AUTO, asks=())
+    subject = base.model_copy(
+        update={
+            "claims": (
+                *base.claims,
+                Claim(
+                    field="vin",
+                    value="VINREMOVED0000000",
+                    unit=None,
+                    refs=base.refs,
+                ),
+            )
+        }
+    )
+    q = CarQuery(kind="value", topic="fair", vin="VINREMOVED0000000", zip="90001")
+    reads = _MarketReads(
+        read,
+        _Queue(deadline=asyncio.get_running_loop().time() + 5),
+        {p.key: p for p in _families()},
+    )
+    report = await research_fair(q, reads, subject=subject)
+    assert report.message == "Missing subject fields · asking price."
+    assert numeric(report.rows[0], "market_expected_usd", "USD") is not None
+    assert numeric(report.rows[0], "difference_pct", "percent") is None
+
+
+async def test_value_search_fits_read_without_shopper_bounds(public_inventory, monkeypatch) -> None:
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    rows, seen = public_inventory
+    displayed = rows[4]
+
+    async def read(target: ReadTarget) -> Document:
+        seen.append(target)
+        params = parse_qs(urlsplit(target.url).query)
+        narrow = "maxprice" in params
+        return InventoryDocument(
+            url=target.url,
+            final_url=target.url,
+            status="ok",
+            fetched_at=_NOW,
+            markdown="Used Honda Civics",
+            inventory=(displayed,) if narrow else rows,
+        )
+
+    q = CarQuery(
+        kind="listings",
+        make="Honda",
+        model="Civic",
+        zip="90001",
+        radius_mi=50,
+        years=(2019, 2022),
+        price_usd=(None, 25000),
+        miles=(20000, 40000),
+        sort="value",
+    )
+    report = await research(q, read, families=_families()[:1])
+    reads = [parse_qs(urlsplit(t.url).query) for t in seen]
+    assert len(reads) == 2
+    assert {key: reads[1][key] for key in ("minyear", "maxyear", "radius")} == {
+        "minyear": ["2016"],
+        "maxyear": ["2025"],
+        "radius": ["200"],
+    }
+    assert not reads[1].keys() & {"maxprice", "minmiles", "maxmiles"}
+    assert report.rows and "distinct cars" in render(report, q)
+    assert all(20000 <= numeric(r, "miles", "mi") <= 40000 for r in report.rows)
+
+
+async def test_combined_check_uses_the_card_seen_by_history(public_inventory, monkeypatch) -> None:
+    installed_replies(monkeypatch)
+    run = replies._run
+
+    async def with_engine(name: str, call: ReplyCall) -> ToolResult:
+        current.get().reads.service.engine = object()  # type: ignore[assignment]
+        return await run(name, call)
+
+    monkeypatch.setattr(replies, "_run", with_engine)
+    read = _reader(public_inventory)
+    q = CarQuery(kind="listings", make="Honda", model="Civic", zip="90001", urls=(_INDEX,))
+    await research(q, read, families=_families())
+
+    async def split_reader(target: ReadTarget) -> Document:
+        # The remembered public page is only accessible to the first part that reads it.
+        if target.url == _INDEX and any(t.url == _INDEX for t in public_inventory[1]):
+            return Document(
+                url=target.url, final_url=target.url, status="not_found", fetched_at=_NOW
+            )
+        return await read(target)
+
+    public_inventory[1].clear()
+    monkeypatch.setattr("hearth.daemon.offer_cars.PublicReader", lambda *a, **kw: split_reader)
+    monkeypatch.setattr("hearth.daemon.offer_cars.require_providers", _families)
+    monkeypatch.setattr("hearth.daemon.offer_reads._SPACING_S", 0)
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    result = await server.call_tool(
+        "offers", {"kind": "car_check", "urls": [_PARTNER], "destination": "90001"}
+    )
+    reply = result.content[0].text
+    assert "$16,000" in reply and "expected" in reply
+    assert "Missing subject fields" not in reply
+    assert "Supplied page did not establish" not in reply
+    assert sum(t.url == _INDEX for t in public_inventory[1]) == 1
+
+
+async def test_compare_can_use_a_card_for_a_short_truecar_address(public_inventory, monkeypatch):
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    vin = "VINREMOVED0000000"
+    short = f"https://www.truecar.com/used-cars-for-sale/listing/{vin}/"
+    actual = short + "2021-honda-civic/"
+    rows, calls = public_inventory
+    card = _card("autotempest", _INDEX, 41, link=actual, asks=(16400,), origin="truecar")
+    family = tuple(p for p in require_providers() if p.key in {"truecar", "autotempest"})
+
+    async def read(target: ReadTarget) -> Document:
+        calls.append(target)
+        if target.url == _INDEX:
+            return InventoryDocument(
+                url=target.url,
+                final_url=target.url,
+                status="ok",
+                fetched_at=_NOW,
+                markdown="# Used Honda Civics",
+                inventory=(*rows, card),
+            )
+        return Document(url=target.url, final_url=target.url, status="not_found", fetched_at=_NOW)
+
+    await research(
+        CarQuery(kind="listings", make="Honda", model="Civic", urls=(_INDEX,)),
+        read,
+        families=family,
+    )
+    q = CarQuery(kind="compare", urls=(short, _PARTNER))
+    report = await research(q, read, families=family)
+    assert len(report.rows) == 2
+    assert "$16,400" in render(report, q)
+
+
+def test_live_vin_quote_is_preferred_over_an_incomplete_inventory_card() -> None:
+    card = _card("autotrader", _AUTO, 5, link=_AUTO, asks=())
+    observed = Observation(
+        ref=card.refs[0],
+        live_listing=True,
+        model_year=2020,
+        trim="LX",
+        miles=41000,
+        price=Decimal("15500"),
+        price_kind="ask",
+    )
+    result = history_subject(card, (card,), (observed,))
+    assert result is not None
+    assert numeric(result, "ask_usd", "USD") == 15500
+    assert numeric(result, "miles", "mi") == 41000

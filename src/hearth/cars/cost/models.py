@@ -10,7 +10,7 @@ from hearth.cars.cost.curve import Curve
 from hearth.models import Frozen
 
 type CostKind = Literal[
-    "Fuel", "Electricity", "Depreciation", "Insurance", "Maintenance and repairs"
+    "Fuel", "Electricity", "Energy", "Depreciation", "Insurance", "Maintenance and repairs"
 ]
 type EnergyKind = Literal[
     "Regular Gasoline", "Midgrade Gasoline", "Premium Gasoline", "Diesel", "Electricity"
@@ -31,6 +31,7 @@ class Vehicle(Frozen):
 class CostLine(Frozen):
     name: CostKind
     period_usd: Decimal
+    upper_period_usd: Decimal | None = None
     source: tuple[Ref, ...]
     basis: str
 
@@ -51,6 +52,18 @@ class VehicleCost(Frozen):
     @property
     def total_usd(self) -> Decimal | None:
         return sum((line.period_usd for line in self.lines), Decimal(0)) if self.lines else None
+
+    @property
+    def upper_total_usd(self) -> Decimal | None:
+        if any(line.upper_period_usd is not None for line in self.lines):
+            return sum(
+                (
+                    line.upper_period_usd if line.upper_period_usd is not None else line.period_usd
+                    for line in self.lines
+                ),
+                Decimal(0),
+            )
+        return None
 
 
 class CostReport(Frozen):

@@ -30,6 +30,7 @@ _SOURCES = {
 _ORDER: tuple[CostKind, ...] = (
     "Fuel",
     "Electricity",
+    "Energy",
     "Depreciation",
     "Insurance",
     "Maintenance and repairs",
@@ -46,6 +47,12 @@ def _money(value: Decimal) -> str:
     if not value:
         return "$0"
     return f"{'-' if value < 0 else ''}${abs(value):,.0f}"
+
+
+def _range(low: Decimal, high: Decimal | None, divisor: int = 1) -> str:
+    first = _money(low / divisor)
+    last = _money(high / divisor) if high is not None else first
+    return first if first == last else f"{first} to {last}"
 
 
 def _source(ref: Ref) -> str:
@@ -164,14 +171,16 @@ def _single(case: VehicleCost, assumptions: Assumptions) -> list[str]:
             title += f" · {_source(case.configuration_source)}"
     table = [title, "", "| Cost | Period | Per year | Source |", "|---|---:|---:|---|"]
     table.extend(
-        f"| {line.name} | {_money(line.period_usd)} | {_money(line.period_usd / year)} "
+        f"| {line.name} | {_range(line.period_usd, line.upper_period_usd)} | "
+        f"{_range(line.period_usd, line.upper_period_usd, year)} "
         f"| {_line_source(line)} |"
         for line in case.lines
     )
     if (total := case.total_usd) is not None:
         label = "Partial total" if case.omitted else "Total"
         table.append(
-            f"| **{label}** | **{_money(total)}** | **{_money(total / year)}** | Rows above |"
+            f"| **{label}** | **{_range(total, case.upper_total_usd)}** | "
+            f"**{_range(total, case.upper_total_usd, year)}** | Rows above |"
         )
     else:
         table.append("| Partial total | — | — | No priced lines |")
@@ -193,14 +202,15 @@ def _compare(cases: tuple[VehicleCost, ...], assumptions: Assumptions) -> list[s
         if not any(kind in lines for lines in indexed):
             continue
         cells = [
-            f"{_money(line.period_usd)} / {_money(line.period_usd / year)}. {_line_source(line)}"
+            f"{_range(line.period_usd, line.upper_period_usd)} / "
+            f"{_range(line.period_usd, line.upper_period_usd, year)}. {_line_source(line)}"
             if (line := lines.get(kind))
             else "—"
             for lines in indexed
         ]
         table.append(f"| {kind} | " + " | ".join(cells) + " |")
     totals = [
-        f"{_money(total)} / {_money(total / year)}"
+        f"{_range(total, case.upper_total_usd)} / {_range(total, case.upper_total_usd, year)}"
         if (total := case.total_usd) is not None
         else "—"
         for case in cases

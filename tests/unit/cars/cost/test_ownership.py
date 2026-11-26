@@ -4,13 +4,16 @@ import json
 from collections import Counter
 from datetime import UTC, datetime
 from decimal import Decimal
+from math import exp
 
 import pytest
 
-from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.analysis.market_model import MarketPoint, fit_market_model
+from hearth.cars.contracts import CarQuery, ReadTarget, Ref
 from hearth.cars.cost import Assumptions, ownership_cost, render_cost
+from hearth.cars.cost.curve import depreciation_curve
 from hearth.cars.cost.economy import resolve_vehicle
-from hearth.cars.cost.market import depreciation_cost, market_curve
+from hearth.cars.cost.market import Market, depreciation_cost, market_curve
 from hearth.cars.cost.models import Vehicle
 from hearth.cars.cost.prices import EIA, ELECTRIC_URL, GAS_URL
 from hearth.cars.official.economy import BASE
@@ -225,3 +228,70 @@ async def test_vin_energy_requires_the_selected_drivetrain(vin_drive: str, found
     selected = await resolve_vehicle(q, read)
     assert selected.vehicle == Vehicle(year=2024, make="Toyota", model="Camry")
     assert (selected.rating is not None) is found
+
+
+async def test_ownership_hybrid_trims_show_both_configurations_at_one_read() -> None:
+    q = CarQuery(
+        kind="value",
+        topic="ownership_cost",
+        make="Honda",
+        model="CR-V",
+        trim="Hybrid",
+        years=(2023, 2023),
+    )
+    known = {
+        "year": "2023",
+        "make": "Honda",
+        "baseModel": "CR-V",
+        "fuelType1": "Regular Gasoline",
+        "displ": "2.0",
+        "cylinders": "4",
+    }
+    config = [
+        {**known, "model": "CR-V Hybrid FWD", "id": "301", "comb08": "40"},
+        {**known, "model": "CR-V Hybrid AWD", "id": "302", "comb08": "37"},
+        {**known, "model": "CR-V AWD", "id": "303", "comb08": "28"},
+    ]
+    seen = []
+
+    async def read(t):
+        seen.append(t)
+        if t.url.endswith("vehicles.csv.zip"):
+            return _doc(t, json.dumps(config))
+        if t.url == GAS_URL:
+            return _doc(t, GAS)
+        return _doc(t, "").model_copy(update={"status": "not_found", "http_status": 404})
+
+    report = await ownership_cost(q, read, families=())
+    answer = render_cost(report)
+    assert "Hybrid FWD" in answer and "Hybrid AWD" in answer
+    assert "28 mpg" not in answer
+    assert sum(t.source == "epa" for t in seen) == 1
+
+
+def test_ownership_uses_age_for_starting_mileage() -> None:
+    points = tuple(
+        MarketPoint(
+            2014 + i % 10,
+            21_000 + i * 2500,
+            "SE",
+            32000 * exp(-0.01 * i - 0.045 * (2023 - (2014 + i % 10))),
+        )
+        for i in range(35)
+    )
+    fitted = fit_market_model(points)
+    assert fitted is not None
+    receipt = Ref(
+        source="autotempest",
+        url="https://www.autotempest.com/results",
+        read_at=STAMP,
+        locator="Synthetic inventory",
+    )
+    market = Market(
+        curve=depreciation_curve((), as_of_year=2026),
+        fit=fitted,
+        fit_sources=(receipt,),
+        points=points,
+    )
+    derived = depreciation_cost(market, Vehicle(year=2023, make="Honda", model="CR-V"), 5)
+    assert derived and "36,000 mi (assumed 12,000 mi/year of age)" in derived.basis

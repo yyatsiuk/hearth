@@ -209,7 +209,11 @@ def _retail_sort_key(q: CarQuery, row: Row) -> tuple[bool, bool, Decimal, Decima
 
 
 def retail_cars(
-    q: CarQuery, candidates: tuple[Row, ...], recheck: Callable[[Row], Row | None]
+    q: CarQuery,
+    candidates: tuple[Row, ...],
+    recheck: Callable[[Row], Row | None],
+    *,
+    training: tuple[Row, ...] | None = None,
 ) -> tuple[Row, ...]:
     """Join checked offers into cars, check each joined car again, then rate and order them."""
     selected: list[PricedListing] = []
@@ -218,7 +222,10 @@ def retail_cars(
         checked = row if len(group) == 1 else recheck(row)
         if checked is not None:
             selected.append((checked, group_ask(group)))
-    return tuple(sorted(rate_listings(tuple(selected)), key=lambda row: _retail_sort_key(q, row)))
+    sample = tuple((row, group_ask((row,))) for row in training) if training is not None else None
+    return tuple(
+        sorted(rate_listings(tuple(selected), sample), key=lambda row: _retail_sort_key(q, row))
+    )
 
 
 def retail_listing_view(q: CarQuery, report: Report) -> Report:

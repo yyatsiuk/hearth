@@ -231,6 +231,7 @@ def search(
         model=model,
         years=years,
         zip=zip_code,
+        place=q.place,
         radius_mi=radius if zip_code else None,
         market=q.market or "used",
     )

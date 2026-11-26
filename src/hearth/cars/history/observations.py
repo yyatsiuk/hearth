@@ -12,7 +12,15 @@ from hearth.cars.analysis.evidence import mileage_interval, uncertain_odometer
 from hearth.cars.contracts import CarQuery, Ref, Row, _public_url
 from hearth.cars.enthusiast._markdown import cells, clean
 from hearth.cars.history.listing_details import dealer_id, description_terms, history_companies
-from hearth.cars.marketplaces.cards import Line, autotrader_detail, cards, identity, lines, pieces
+from hearth.cars.marketplaces.cards import (
+    INACTIVE,
+    Line,
+    autotrader_detail,
+    cards,
+    identity,
+    lines,
+    pieces,
+)
 from hearth.cars.marketplaces.facts import _LOCATION
 from hearth.cars.privacy import has_contact, mentions_private_name, private_names
 from hearth.cars.vin import normalize_vin
@@ -162,6 +170,10 @@ class Observation(Frozen):
     history_companies: tuple[str, ...] = ()
     dealer_id: str | None = None
     model_year: int | None = None
+    live_listing: bool = False
+    trim: str | None = None
+    make: str | None = None
+    model: str | None = None
 
 
 def public_page(url: str) -> str | None:
@@ -410,7 +422,8 @@ def projection(doc: Document, region: tuple[Line, ...], url: str) -> Observation
     }
     seller = _seller(text, auction)
     dealer = dealer_id(region) if not auction and seller != "private" else None
-    model = re.match(r"(?:used |new )?((?:19|20)\d{2}) ", region[0].text, re.I)
+    model = identity(region[0].text, CarQuery(kind="listings"))
+    live = bool(model and not auction and not any(INACTIVE.fullmatch(part) for part in text))
     return Observation(
         ref=Ref(
             source=host.removeprefix("www."),
@@ -429,7 +442,11 @@ def projection(doc: Document, region: tuple[Line, ...], url: str) -> Observation
         dealer_id=dealer,
         description_flags=description_terms(region) if not auction else (),
         history_companies=history_companies(region) if not auction else (),
-        model_year=int(model[1]) if model else None,
+        model_year=model.year if model else None,
+        trim=model.trim if model else None,
+        make=model.make if model else None,
+        model=model.model if model else None,
+        live_listing=live,
         auction=auction,
         price_change=only(changes),
         salvage_venue=host.removeprefix("www.") in {"copart.com", "iaai.com"},

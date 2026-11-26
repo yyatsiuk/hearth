@@ -199,6 +199,10 @@ class CarQuery(Frozen):
     price_usd: _Bounds | None = None
     miles: _Bounds | None = None
     zip: Annotated[StrictStr, Field(pattern=r"^[0-9]{5}$")] | None = None
+    place: (
+        Annotated[StrictStr, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*-[a-z]{2}$", max_length=80)]
+        | None
+    ) = None
     radius_mi: Annotated[StrictInt, Field(ge=1, le=3000)] | None = None
     market: Market | None = None
     state: SaleState | None = None

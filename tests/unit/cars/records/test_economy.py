@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, ReadTarget
-from hearth.cars.official import PROVIDERS
+from hearth.cars.official import PROVIDERS, economy_catalog
 from hearth.models import Document
 
 EPA = next(p for p in PROVIDERS if p.key == "epa")
@@ -137,3 +137,41 @@ def test_electric_ratings_stay_in_miles_per_gallon_equivalent():
     fields = {c.field: c for c in EPA.parse(q, t, doc).rows[0].claims}
     assert fields["combined_mpge"].value == 88 and fields["combined_mpge"].qualifier == "MPGe"
     assert "combined_mpg" not in fields
+
+
+def test_epa_menu_matches_all_configs_with_the_requested_trim() -> None:
+    rows = (
+        {
+            "model": "Example",
+            "baseModel": "Example",
+            "year": "2021",
+            "make": "Demo",
+            "id": "1",
+            "displ": "3.5",
+            "cylinders": "6",
+        },
+        {
+            "model": "Example SE/LE",
+            "baseModel": "Example",
+            "year": "2021",
+            "make": "Demo",
+            "id": "2",
+            "displ": "2.5",
+            "cylinders": "4",
+            "drive": "Front-Wheel Drive",
+        },
+        {
+            "model": "Example AWD SE/LE",
+            "baseModel": "Example",
+            "year": "2021",
+            "make": "Demo",
+            "id": "3",
+            "displ": "2.5",
+            "cylinders": "4",
+            "drive": "All-Wheel Drive",
+        },
+    )
+    q = CarQuery(
+        kind="facts", topic="economy", make="Demo", model="Example", years=(2021, 2021), trim="SE"
+    )
+    assert [r["id"] for r in economy_catalog.catalog_matches(q, rows)] == ["2", "3"]

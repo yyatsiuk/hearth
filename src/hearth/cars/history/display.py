@@ -4,7 +4,9 @@ from datetime import datetime
 from hashlib import blake2s
 from zoneinfo import ZoneInfo
 
-from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report
+from pydantic import Field
+
+from hearth.cars.contracts import CarQuery, Claim, Coverage, Ref, Report, Row
 from hearth.cars.history.menus import _AUTOCHECK, _CARFAX, _NMVTIS
 from hearth.cars.history.observations import Observation
 from hearth.cars.history.recalls import RecallLookup
@@ -57,6 +59,7 @@ MENUS = tuple(
 
 class HistoryReport(Report):
     vin: str | None
+    subject: Row | None = Field(default=None, exclude=True)
     notes: tuple[str, ...]
     unchecked: str
     paid_menus: tuple[Claim, ...]

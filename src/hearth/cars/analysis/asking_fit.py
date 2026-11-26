@@ -28,7 +28,7 @@ def market_point(row: Row, amount: Decimal | None) -> MarketPoint | None:
 
 
 def money(value: float) -> Decimal:
-    return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return Decimal(str(value)).quantize(Decimal(1), rounding=ROUND_HALF_UP)
 
 
 def percent(value: float) -> Decimal:
@@ -52,7 +52,12 @@ def estimate_claims(
         sourced("verdict", position, evidence),
         sourced("market_position", position, evidence),
         sourced("market_expected_usd", expected, evidence, "USD"),
-        sourced("difference_usd", amount - expected, evidence, "USD"),
+        sourced(
+            "difference_usd",
+            (amount - Decimal(str(estimate.expected))).quantize(Decimal(1), rounding=ROUND_HALF_UP),
+            evidence,
+            "USD",
+        ),
         sourced("difference_pct", percent(residual), evidence, "percent"),
         sourced(
             "market_typical_error_pct", percent(model.residuals.typical_error), evidence, "percent"
@@ -103,25 +108,34 @@ def _listing_model_key(row: Row) -> tuple[ModelKey, bool] | None:
     return key, new
 
 
-def rate_listings(items: tuple[PricedListing, ...]) -> tuple[Row, ...]:
+def rate_listings(
+    items: tuple[PricedListing, ...], training: tuple[PricedListing, ...] | None = None
+) -> tuple[Row, ...]:
     groups: dict[tuple[ModelKey, bool], list[PricedListing]] = defaultdict(list)
-    for row, amount in items:
+    for row, amount in items if training is None else training:
         if (key := _listing_model_key(row)) is not None:
             groups[key].append((row, amount))
-    rated: dict[Row, Row] = {}
-    for (_, new), group in groups.items():
-        training = tuple((row, p) for row, amount in group if (p := market_point(row, amount)))
-        if (model := fit_market_model(tuple(p for _, p in training))) is None:
+    models = {}
+    for key, group in groups.items():
+        _, new = key
+        observations = tuple((row, p) for row, amount in group if (p := market_point(row, amount)))
+        if (model := fit_market_model(tuple(p for _, p in observations))) is None:
             continue
         # Cite each sample read once per tag. The full cards retain their own provenance.
         evidence = tuple(
             {
-                (ref.source, ref.url, ref.read_at): ref for row, _ in training for ref in row.refs
+                (ref.source, ref.url, ref.read_at): ref
+                for row, _ in observations
+                for ref in row.refs
             }.values()
         )
         first = group[0][0]
         name = f"{label(first, 'make')} {label(first, 'model')} ({'new' if new else 'used'})"
-        for row, amount in group:
+        models[key] = (model, evidence, name)
+    rated: dict[Row, Row] = {}
+    for row, amount in items:
+        if (key := _listing_model_key(row)) and (fit := models.get(key)):
+            model, evidence, name = fit
             point = market_point(row, amount)
             if (
                 amount is not None

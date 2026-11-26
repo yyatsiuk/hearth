@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
-from hearth.cars.contracts import CarQuery, Provider, Report, _exact_json, report_json
+from hearth.cars.contracts import CarQuery, Provider, Report, Row, _exact_json, report_json
 from hearth.cars.history.recalls import recall_url
 from hearth.cars.history.web import HistoryWeb
+from hearth.cars.history_report import history_report
 from hearth.cars.reader import PublicReader, argument_error
 from hearth.cars.registry import require_providers
 from hearth.cars.render import render
@@ -136,9 +137,40 @@ async def car_offers(body: ReplyCall) -> Reply:
         def reader(q: CarQuery) -> Read:
             return pool.wrap(PublicReader(engine, q, families=families))
 
+        exact_overview = (
+            engine is not None
+            and len(parts) > 1
+            and bool(parts[0].query.vin or parts[0].query.urls)
+            and any(part.name == "History" for part in parts)
+        )
+        subject: asyncio.Future[Row | None] = asyncio.get_running_loop().create_future()
+
+        def publish(row: Row | None) -> None:
+            if not subject.done():
+                subject.set_result(row)
+
         async def execute(part: Part) -> Report:
+            if exact_overview and part.name == "Price":
+                seed = await subject
+                return await research(
+                    part.query,
+                    reader(part.query),
+                    families=families,
+                    subject=seed,
+                )
             if part.query.kind == "history" and part.query.topic is None and engine is not None:
-                return await read_part(part, reader, families, web=history_web(call, pool))
+                if not exact_overview:
+                    return await read_part(part, reader, families, web=history_web(call, pool))
+                try:
+                    return await history_report(
+                        part.query,
+                        reader(part.query),
+                        families=families,
+                        web=history_web(call, pool),
+                        on_subject=publish,
+                    )
+                finally:
+                    publish(None)
             return await read_part(part, reader, families)
 
         outcomes = await collect(parts, execute, budget_s=_CALL_DEADLINE_S)

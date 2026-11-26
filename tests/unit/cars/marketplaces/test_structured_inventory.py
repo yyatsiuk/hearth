@@ -142,3 +142,33 @@ def test_truecar_uses_primary_search_nodes_when_the_client_failed() -> None:
         fields["listing_url"]
         == f"https://www.truecar.com/used-cars-for-sale/listing/{vin}/2020-toyota-camry/"
     )
+
+
+def test_carvana_numeric_odometer_and_offer_url_keep_the_delivery_card() -> None:
+    url = "https://www.carvana.com/cars/toyota-camry"
+    target = ReadTarget(source="carvana", url=url, role="inventory")
+    doc = BASE.model_copy(update={"url": url, "final_url": url})
+    projected = project(
+        QUERY,
+        target,
+        doc,
+        json_ld(
+            {
+                "@type": "Vehicle",
+                "name": "2022 Toyota Camry",
+                "mileageFromOdometer": 30869,
+                "itemCondition": "Used",
+                "description": "Test Camry SE with 30869 miles - $24,990",
+                "offers": {
+                    "@type": "Offer",
+                    "price": 24990,
+                    "priceCurrency": "USD",
+                    "availability": "http://schema.org/InStock",
+                    "url": "https://www.carvana.com/vehicle/999999",
+                },
+            }
+        ),
+    )
+    assert isinstance(projected, InventoryDocument)
+    fields = {c.field: c.value for c in projected.inventory[0].claims}
+    assert fields["miles"] == 30869 and fields["listing_url"].endswith("/999999")

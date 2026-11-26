@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import zipfile
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from pydantic import ValidationError
 from hearth.cars.contracts import CarQuery, Provider, ReadTarget
 from hearth.cars.marketplaces.structured import project
 from hearth.cars.official.common import record_query
+from hearth.cars.official.economy_catalog import CATALOG, prepare_catalog
 from hearth.cars.official.investigations import (
     ARCHIVE_URL,
     CATALOG_URL,
@@ -102,6 +104,17 @@ class PublicReader:
         provider = self._providers[target.source]
         if target.source == "nhtsa" and target.url == ARCHIVE_URL:
             return await self._archive(target, provider)
+        if target.source == "epa" and target.url == CATALOG:
+            started = datetime.now(UTC)
+            doc = await read_public(self._engine, target, provider)
+            if _current_archive(doc, paths().out_dir, started, url=CATALOG):
+                try:
+                    return await asyncio.to_thread(
+                        prepare_catalog, doc, record_query(self._query, target)
+                    )
+                except (ValueError, OSError, zipfile.BadZipFile):
+                    return doc.model_copy(update={"error": "EPA catalog could not be read."})
+            return doc
         query = projection_query.get() or self._query
         inventory = (
             query
@@ -162,10 +175,12 @@ class PublicReader:
             cancelled.set()
 
 
-def _current_archive(doc: Document, root: Path, started: datetime) -> bool:
+def _current_archive(
+    doc: Document, root: Path, started: datetime, *, url: str = ARCHIVE_URL
+) -> bool:
     if (
-        doc.url != ARCHIVE_URL
-        or doc.final_url != ARCHIVE_URL
+        doc.url != url
+        or doc.final_url != url
         or doc.status != "unsupported"
         or doc.http_status != 200
         or doc.cached

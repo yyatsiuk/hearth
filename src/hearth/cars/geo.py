@@ -3,7 +3,7 @@
 import gzip
 import re
 import unicodedata
-from functools import cache
+from functools import cache, lru_cache
 from math import asin, cos, radians, sin, sqrt
 from pathlib import Path
 
@@ -37,6 +37,22 @@ def _points() -> dict[tuple[str, str], _Point | None]:
     return points
 
 
+@lru_cache(maxsize=128)
+def nearest_zip(place: str) -> str | None:
+    match = _LOCATION.fullmatch(place.strip())
+    if not match:
+        return None
+    key = match[2].upper(), _place_name(match[1])
+    city = _points().get(_PLACE_ALIASES.get(key, key))
+    if city is None:
+        return None
+    return min(
+        (_distance(zip_point, city), zip_code)
+        for (state, zip_code), zip_point in _points().items()
+        if not state and zip_point is not None
+    )[1]
+
+
 def city_distance_mi(zip_code: str, location: str) -> float | None:
     """Approximate straight-line distance from a ZIP area to a stated city and state."""
     match = _LOCATION.fullmatch(location.strip())
@@ -47,6 +63,10 @@ def city_distance_mi(zip_code: str, location: str) -> float | None:
     city = _points().get(_PLACE_ALIASES.get(place, place))
     if origin is None or city is None:
         return None
+    return _distance(origin, city)
+
+
+def _distance(origin: _Point, city: _Point) -> float:
     lat1, lon1 = map(radians, origin)
     lat2, lon2 = map(radians, city)
     a = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2

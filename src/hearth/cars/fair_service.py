@@ -1,12 +1,15 @@
 """Schedule evidence for an active asking-price verdict."""
 
 import asyncio
+from collections import Counter
 
 from hearth.cars.analysis import analyze, subjects
-from hearth.cars.analysis.evidence import refs, sourced
+from hearth.cars.analysis.evidence import exact_miles, identity, label, model_year, refs, sourced
 from hearth.cars.analysis.fair_subject import caller_subject, missing, resolve_fair
-from hearth.cars.analysis.offer_identity import offer_groups
+from hearth.cars.analysis.offer_identity import model_key, offer_groups
+from hearth.cars.analysis.tiered import fitted_market, fitted_quote
 from hearth.cars.contracts import CarQuery, ReadTarget, Report, Row
+from hearth.cars.geo import nearest_zip
 from hearth.cars.inventory_hints import InventoryHint, hint_scope, lookup
 from hearth.cars.service import CarArgumentError, _MarketReads, _named_market, _vin_market
 
@@ -94,7 +97,17 @@ def _sample_scope(q: CarQuery) -> CarQuery:
     return q
 
 
-async def research_fair(q: CarQuery, reads: _MarketReads) -> Report:
+def _compatible_subject(a: Row, b: Row) -> bool:
+    return bool(
+        (vin := identity(a))
+        and vin == identity(b)
+        and model_key(a) == model_key(b)
+        and model_year(a) == model_year(b)
+        and exact_miles(a) in {None, exact_miles(b)}
+    )
+
+
+async def research_fair(q: CarQuery, reads: _MarketReads, *, subject: Row | None = None) -> Report:
     first, *other = q.urls or (None,)
     detail = _target(reads, first, subject=True) if first else None
     if detail is not None and detail.role == "inventory" and not q.vin:
@@ -107,19 +120,37 @@ async def research_fair(q: CarQuery, reads: _MarketReads) -> Report:
         extras.append(target)
     hint = await asyncio.to_thread(lookup, first) if first else None
     scope = hint_scope(q, hint) if hint is not None else q
-    if first:
+    if subject and subjects.origin(scope, subject) is None and (city := label(subject, "location")):
+        scope = scope.model_copy(update={"zip": nearest_zip(city)})
+    if first and subject is None:
         await _named_reads(scope, reads, detail, tuple(extras), hint)
-    elif q.vin:
+    elif q.vin and subject is None:
         await _vin_market(scope, reads)
-    elif fields := missing(caller_subject(q)):
+    elif subject is None and (fields := missing(caller_subject(q))):
         return _missing_fields(reads, fields)
 
-    row = resolve_fair(q, detail, reads.batches)
+    row = subject or resolve_fair(q, detail, reads.batches)
     if row.kind == "lot":
         return analyze(q, reads.batches, selected=(row,))
     if not any(target.role == "inventory" for target in extras):
         await _comparables(scope, reads, subjects.Selector(detail, q.vin), row)
-        row = resolve_fair(q, detail, reads.batches)
-    if fields := missing(row):
+        resolved = resolve_fair(q, detail, reads.batches)
+        if subject is None or (
+            not missing(resolved) and missing(subject) and _compatible_subject(subject, resolved)
+        ):
+            row = resolved
+    return _quote(_sample_scope(scope), reads, row, allow_unlocalized=subject is not None)
+
+
+def _quote(q: CarQuery, reads: _MarketReads, row: Row, *, allow_unlocalized: bool) -> Report:
+    fields = missing(row)
+    missing_ask = fields == ("asking price",)
+    if missing_ask or (not fields and allow_unlocalized and subjects.origin(q, row) is None):
+        peers = tuple(r for batch in reads.batches for r in batch.rows)
+        if fit := fitted_market(q, (row,), peers, Counter(), allow_unlocalized=True):
+            row = fitted_quote(row, fit)
+            if not fields:
+                return _message(reads, "", row)
+    if fields:
         return _missing_fields(reads, fields, row if row.key != "caller/subject" else None)
-    return analyze(_sample_scope(scope), reads.batches, selected=(row,))
+    return analyze(q, reads.batches, selected=(row,))

@@ -198,7 +198,11 @@ def _fair(report: Report, sources: _Sources) -> list[str]:
 def _compare_position(row: Row, sources: _Sources) -> str:
     position = _show(row, "market_position", sources=sources)
     if expected := _show(row, "market_expected_usd"):
-        summary = f"{position} · {expected} expected · {_difference(row)} · {_typical(row)}"
+        low = _show(row, "market_typical_low_usd")
+        high = _show(row, "market_typical_high_usd")
+        summary = (
+            f"{position} · {expected} expected · {_difference(row)} · typical range {low} to {high}"
+        )
         details = _show(row, "market_adjustments")
         count = _show(row, "unique_vehicles")
         return " · ".join(filter(None, (summary, details, f"{count} cars")))

@@ -230,3 +230,43 @@ async def test_cold_vin_history_reads_vpic():
         f"https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{q.vin}?format=json",
     )
     assert any(c.source == "vpic" and c.status == "refused" for c in report.coverage)
+
+
+async def test_vin_prefers_confirmed_marketplace_detail_and_reuses_the_decode(monkeypatch):
+    monkeypatch.setattr("hearth.cars.service._SPACING_S", 0)
+    detail = f"https://www.truecar.com/used-cars-for-sale/listing/{VIN}/"
+    seen = []
+
+    async def read(t):
+        seen.append(t.url)
+        if t.source == "vpic":
+            body = json.dumps(
+                {
+                    "Count": 1,
+                    "Results": [
+                        {
+                            "VIN": VIN,
+                            "ErrorCode": "0",
+                            "ModelYear": "2003",
+                            "Make": "Honda",
+                            "Model": "Accord",
+                        }
+                    ],
+                }
+            )
+        elif t.url == detail:
+            body = (
+                f"# 2003 Honda Accord EX\nVIN: {VIN}\n"
+                "$9,500\nMileage: 49,000 miles\nAlbany, NY\nNo Accidents"
+            )
+        else:
+            return Document(url=t.url, final_url=t.url, fetched_at=SEEN, status="not_found")
+        return Document(url=t.url, final_url=t.url, fetched_at=SEEN, status="ok", markdown=body)
+
+    providers = tuple(p for p in require_providers() if p.key in {"truecar", "vpic"})
+    report = await history_report(CarQuery(kind="history", vin=VIN), read, families=providers)
+    assert detail in seen
+    subject = getattr(report, "subject", None)
+    assert subject is not None
+    fields = {c.field: c.value for c in subject.claims}
+    assert (fields["year"], fields["miles"], fields["ask_usd"]) == (2003, 49000, 9500)

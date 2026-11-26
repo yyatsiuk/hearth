@@ -190,7 +190,7 @@ def address(source: str, url: str, *, card_link: bool = False) -> Address | None
     if parts is None:
         return None
     detail = re.fullmatch(_DETAILS.get(source, r"(?!)"), parts.path, re.I)
-    if card_link and source == "truecar" and detail is None:
+    if source == "truecar" and detail is None:
         detail = re.fullmatch(rf"/used-cars-for-sale/listing/({_VIN})/?", parts.path, re.I)
     if (
         not card_link
@@ -268,8 +268,13 @@ _CITY_BY_ZIP = {
 }
 
 
-def market_city(zip_code: str | None) -> str | None:
-    return _CITY_BY_ZIP.get(zip_code or "")
+def market_city(zip_code: str | None, place: str | None = None) -> str | None:
+    return place or _CITY_BY_ZIP.get(zip_code or "")
+
+
+def central_zip(place: str) -> str | None:
+    slug = re.sub(r"[^a-z0-9]+", "-", place.casefold()).strip("-")
+    return next((zip_code for zip_code, city in _CITY_BY_ZIP.items() if city == slug), None)
 
 
 def search_url(source: str, q: CarQuery, *, alternate: bool = False) -> str | None:
@@ -281,7 +286,7 @@ def search_url(source: str, q: CarQuery, *, alternate: bool = False) -> str | No
     model = model_form(source, q.model or "", alternate=alternate)
     if not model or not re.fullmatch(_SLUG, make):
         return None
-    city = market_city(q.zip)
+    city = market_city(q.zip, q.place)
     params: dict[str, str | int] = {}
     if source == "autotempest":
         path = "/results"

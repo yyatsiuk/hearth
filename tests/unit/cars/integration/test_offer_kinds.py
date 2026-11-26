@@ -12,6 +12,7 @@ from tests.support.reply_service import installed_replies
 from typer.testing import CliRunner
 
 from hearth.cars.contracts import CarQuery, Claim, Provider, ReadTarget, Ref, Report, Row
+from hearth.cars.history.display import HistoryReport
 from hearth.cli import app
 from hearth.daemon import offer_cars, replies
 from hearth.daemon.offer_car_plan import Part, plan
@@ -111,7 +112,7 @@ def test_new_kinds_select_existing_queries(
     assert [(p.query.kind, p.query.topic) for p in parts] == expected
     if arguments["kind"] == "car_sale":
         assert (parts[0].query.zip, parts[0].query.radius_mi, parts[0].query.limit) == (
-            "98121",
+            "98101",
             50,
             10,
         )
@@ -152,12 +153,20 @@ def _report(*fields: tuple[str, str | int | Decimal]) -> Report:
         read_at=datetime(2026, 11, 25, tzinfo=UTC),
         locator="Synthetic vehicle",
     )
-    claims = tuple(Claim(field=k, value=v, unit=None, refs=(source,)) for k, v in fields)
+    claims = tuple(
+        Claim(
+            field=k,
+            value=v,
+            unit="USD" if k.endswith("_usd") else "percent" if k.endswith("_pct") else None,
+            refs=(source,),
+        )
+        for k, v in fields
+    )
     row = Row(key="vehicle", kind="record", refs=(source,), claims=claims)
     return Report(rows=(row,), coverage=(), eligible=1, shown=1, excluded=(), sources=(source,))
 
 
-async def test_check_keeps_finished_parts_in_order_when_facts_stall(
+async def test_check_keeps_finished_parts_in_order_when_history_stalls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     installed_replies(monkeypatch)
@@ -174,21 +183,21 @@ async def test_check_keeps_finished_parts_in_order_when_facts_stall(
 
     async def read(part: Part, reader: Reader, providers: tuple[Provider, ...]) -> Report:
         entered.add(part.name)
-        if len(entered) == 3:
+        if len(entered) == 2:
             all_started.set()
         await all_started.wait()
-        if part.name == "Facts":
+        if part.name == "History":
             try:
                 await asyncio.Future()
             finally:
                 cancelled.set()
-        if part.name == "Price":
-            return _report(("market_position", "Within the market range"), ("unique_vehicles", 6))
         return _report(
-            ("identity", "2022 Toyota Camry"),
+            ("year", 2022),
+            ("make", "Toyota"),
+            ("model", "Camry"),
+            ("market_position", "Within the market range"),
+            ("unique_vehicles", 6),
             ("red_flag", "Mileage conflict"),
-            ("odometer", "35,000 mi"),
-            ("recalls", "2 model-year campaigns"),
             ("engine_l", Decimal("2.1234567890123456789")),
         )
 
@@ -201,23 +210,21 @@ async def test_check_keeps_finished_parts_in_order_when_facts_stall(
         "Price position",
         "6 comparables",
         "Mileage conflict",
-        "Odometer",
-        "Recalls",
-        "Facts did not finish before the call deadline.",
+        "History did not finish before the call deadline.",
         "Free sources",
         "Paid reports",
     )
     offsets = [text.index(item) for item in expected]
     assert offsets == sorted(offsets)
     assert len(text) <= 2500
-    assert cancelled.is_set() and entered == {"Price", "History", "Facts"}
+    assert cancelled.is_set() and entered == {"Price", "History"}
 
     argv = ["offers", "car_check", "--url", _LISTING, "--json"]
     result = await asyncio.to_thread(CliRunner().invoke, app, argv)
     assert result.exit_code == 0
     report = json.loads(result.stdout, parse_float=Decimal)
-    assert report["History"]["rows"][0]["claims"][-1]["value"] == Decimal("2.1234567890123456789")
-    assert report["Facts"] == {"error": "Facts did not finish before the call deadline."}
+    assert report["Price"]["rows"][0]["claims"][-1]["value"] == Decimal("2.1234567890123456789")
+    assert report["History"] == {"error": "History did not finish before the call deadline."}
 
 
 async def test_check_parts_share_publisher_refusals() -> None:
@@ -284,3 +291,32 @@ async def test_a_refusal_is_not_asked_again_on_the_next_call(
     finally:
         current.reset(token)
     assert third.http_status == 403 and observed == [_LISTING, _SECOND]
+
+
+def test_check_excludes_history_of_comparables() -> None:
+    subject = _report(("make", "Toyota"), ("model", "Camry"), ("year", 2021))
+    comparable = _report(("accident_label", "No Accidents"))
+    price = subject.model_copy(update={"rows": (*subject.rows, *comparable.rows)})
+    assert "No Accidents" not in offer_cars.render_check({"Price": price}, ())
+
+
+def test_check_displays_whole_dollar_difference() -> None:
+    price = _report(
+        ("market_position", "within the typical range"),
+        ("market_expected_usd", Decimal("25100.60")),
+        ("difference_usd", Decimal("-1110.60")),
+        ("difference_pct", Decimal("-4.4")),
+        ("market_typical_error_pct", Decimal("4.5")),
+    )
+    reply = offer_cars.render_check({"Price": price}, ())
+    assert "expected $25,101" in reply
+    assert "$1,111 below expected, 4.4%" in reply
+    assert "4.5%" not in reply
+
+
+def test_attributes_only_check_has_no_vehicle_history_lines() -> None:
+    facts = _report(("recalls", "1 model-year campaign"))
+    history = HistoryReport(**facts.model_dump(), vin=None, notes=(), unchecked="", paid_menus=())
+    reply = offer_cars.render_check({"History": history}, ())
+    assert "1 model-year campaign" in reply
+    assert "Listing history" not in reply and "Auction past" not in reply

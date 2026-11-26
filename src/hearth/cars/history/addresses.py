@@ -4,7 +4,6 @@ The small address book is a discovery hint. Every result requires a new public r
 """
 
 import logging
-import re
 import sqlite3
 from collections.abc import Iterable
 from contextlib import closing
@@ -98,9 +97,7 @@ def remember(rows: Iterable[Row], providers: dict[str, Provider]) -> None:
         _LOG.info("Public VIN addresses were not saved (%s)", type(exc).__name__)
 
 
-def listing_lookup(vin: str, year: int, make: str, model: str) -> str | None:
-    # TrueCar's admitted public detail route includes the full VIN and model heading.
-    slug = "-".join((str(year), make, model)).lower().replace(" ", "-")
-    if join_vin(vin) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-        return f"https://www.truecar.com/used-cars-for-sale/listing/{vin}/{slug}/"
+def listing_lookup(vin: str) -> str | None:
+    if join_vin(vin):
+        return f"https://www.truecar.com/used-cars-for-sale/listing/{vin}/"
     return None

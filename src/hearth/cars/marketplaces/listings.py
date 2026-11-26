@@ -198,7 +198,9 @@ def _offer_rank(row: Row) -> tuple[int, bool, int, datetime, str, str]:
     )
 
 
-def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
+def listings(
+    q: CarQuery, batches: tuple[Batch, ...], *, training: tuple[Row, ...] | None = None
+) -> Report:
     excluded: Counter[str] = Counter()
     found: dict[tuple[str, str], Row] = {}
     seen: Counter[Coverage] = Counter()
@@ -230,7 +232,10 @@ def listings(q: CarQuery, batches: tuple[Batch, ...]) -> Report:
                     continue
             found[key] = offer
     rows = retail_cars(
-        q, tuple(found.values()), lambda car: _check_offer(q, delivered, car, excluded)
+        q,
+        tuple(found.values()),
+        lambda car: _check_offer(q, delivered, car, excluded),
+        training=training,
     )
     reads = dict.fromkeys(c for batch in batches for c in batch.coverage)
     return Report(
