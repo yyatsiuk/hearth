@@ -18,6 +18,8 @@ from hearth.daemon.reply_protocol import Reply
 from hearth.ports import ScrapeEngine
 
 PROBLEM_BUDGET_S = 360
+# No new model year starts after this; the rest of the budget covers the dated release.
+PROBLEM_SERIES_S = 240
 _TOPIC_METHODS = {"ownership_cost", "problems", "depreciation"}
 
 
@@ -58,18 +60,20 @@ async def _cost(
     return Reply(text=text, failed=not any(case.lines for case in report.cases))
 
 
-def _problem_reads() -> PublicReads:
-    # The paced model-year series legitimately needs several addresses per publisher.
-    return PublicReads(max_per_host=None)
+def _problem_reads(q: CarQuery) -> PublicReads:
+    # The paced model-year series needs one official read per year and data set.
+    return PublicReads(host_caps=problems.read_budget(q))
 
 
 async def _problem(
     q: CarQuery, engine: ScrapeEngine, families: tuple[Provider, ...], *, json_output: bool
 ) -> Reply:
+    reads = _problem_reads(q)
     read = PublicReader(engine, q, families=(*families, *problems.PROVIDERS))
+    deadline = asyncio.get_running_loop().time() + PROBLEM_SERIES_S
     try:
         async with asyncio.timeout(PROBLEM_BUDGET_S):
-            report = await problems.problem_years(q, _problem_reads().wrap(read))
+            report = await problems.problem_years(q, reads.wrap(read), deadline=deadline)
     except TimeoutError:
         return Reply(
             text="Problem-years reads did not finish before the call deadline.", failed=True

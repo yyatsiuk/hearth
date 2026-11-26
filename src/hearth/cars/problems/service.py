@@ -19,6 +19,12 @@ from hearth.models import Document
 
 PROVIDERS: tuple[Provider, ...] = (OVERVIEW, CAMPAIGNS, CARCOMPLAINTS, REPAIRPAL, RELEASE)
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .+\-]{0,49}")
+MAX_YEARS = 12
+# Each model year needs its vehicle overview, complaints and recalls from this one host.
+_SERIES_HOST = "api.nhtsa.gov"
+_SERIES_READS = 3
+_VIN_YEARS = 3  # a decoded VIN's model year and the year either side
+_DEADLINE = "call deadline"
 
 
 def _span(bounds: tuple[int | None, int | None] | None, current: int) -> tuple[range, int | None]:
@@ -50,38 +56,83 @@ async def _one(q: CarQuery, read: Read, queue: _Queue, provider: Provider) -> Ba
     )
 
 
-async def _years(read: Read, queue: _Queue, q: CarQuery, span: range) -> tuple[Year, ...]:
-    rows = []
-    for year in span:
-        scoped = q.model_copy(update={"years": (year, year)})
-        overview = await _one(scoped, read, queue, OVERVIEW)
-        claims = [c for r in overview.rows for c in r.claims]
-        fields = {c.field: c.value for c in claims}
-        lookup = fields.get("lookup_model")
-        subject = (
-            ProductQuery.model_validate(
-                scoped.model_dump()
-                | {
-                    "lookup_model": lookup,
-                    "product_models": tuple(c.value for c in claims if c.field == "product_model"),
-                }
-            )
-            if isinstance(lookup, str)
-            else scoped
+def _current_year() -> int:
+    return datetime.now(ZoneInfo("America/Los_Angeles")).year
+
+
+def _requested(q: CarQuery, current: int) -> tuple[range, int | None]:
+    span, focus = _span(q.years, current)
+    # With a VIN the years only bound the decoded year, which selects three years itself.
+    if not q.vin and len(span) > MAX_YEARS:
+        raise CarArgumentError(f"Problem years cover at most {MAX_YEARS} model years per call.")
+    return span, focus
+
+
+def read_budget(q: CarQuery) -> dict[str, int]:
+    """One official read per model year per data set; other hosts keep the general cap."""
+    years = _VIN_YEARS if q.vin else len(_requested(q, _current_year())[0])
+    return {_SERIES_HOST: _SERIES_READS * years}
+
+
+def _stopped(queue: _Queue) -> str | None:
+    if asyncio.get_running_loop().time() >= queue.deadline:
+        return _DEADLINE
+    return "NHTSA refused" if _SERIES_HOST in queue.stopped else None
+
+
+def _cut(queue: _Queue, batches: tuple[Batch, ...]) -> str | None:
+    # A year whose reads the deadline stopped is reported as not reached, never as unknown.
+    late = asyncio.get_running_loop().time() >= queue.deadline
+    lost = any(c.status in {"error", "skipped"} for b in batches for c in b.coverage)
+    return _DEADLINE if late and lost else None
+
+
+async def _years(
+    read: Read, queue: _Queue, q: CarQuery, span: range
+) -> tuple[tuple[Year, ...], tuple[int, ...], str | None]:
+    rows: list[Year] = []
+    for index, year in enumerate(span):
+        if reason := _stopped(queue):
+            return tuple(rows), tuple(span[index:]), reason
+        batches = await _year(read, queue, q, year)
+        if reason := _cut(queue, batches):
+            return tuple(rows), tuple(span[index:]), reason
+        rows.append(year_row(year, batches))
+    return tuple(rows), (), None
+
+
+async def _year(read: Read, queue: _Queue, q: CarQuery, year: int) -> tuple[Batch, Batch, Batch]:
+    scoped = q.model_copy(update={"years": (year, year)})
+    overview = await _one(scoped, read, queue, OVERVIEW)
+    claims = [c for r in overview.rows for c in r.claims]
+    fields = {c.field: c.value for c in claims}
+    lookup = fields.get("lookup_model")
+    subject = (
+        ProductQuery.model_validate(
+            scoped.model_dump()
+            | {
+                "lookup_model": lookup,
+                "product_models": tuple(c.value for c in claims if c.field == "product_model"),
+            }
         )
-        complaints = await _one(subject, read, queue, COMPLAINTS)
-        campaigns = await _one(scoped, read, queue, CAMPAIGNS)
-        rows.append(year_row(year, (overview, complaints, campaigns)))
-    return tuple(rows)
+        if isinstance(lookup, str)
+        else scoped
+    )
+    complaints = await _one(subject, read, queue, COMPLAINTS)
+    campaigns = await _one(scoped, read, queue, CAMPAIGNS)
+    return overview, complaints, campaigns
 
 
-async def problem_years(q: CarQuery, read: Read) -> ProblemReport:
-    """Compare model years. A VIN is used only for an exact vPIC identity before reading ODI."""
+async def problem_years(q: CarQuery, read: Read, *, deadline: float | None = None) -> ProblemReport:
+    """Compare model years. A VIN is used only for an exact vPIC identity before reading ODI.
+
+    No model year is started at or after `deadline` (event-loop time); those are reported.
+    """
     if q.urls or q.trim:
         raise CarArgumentError("Use make and model, or a VIN, for model-wide problem years.")
-    current = datetime.now(ZoneInfo("America/Los_Angeles")).year
-    span, focus = _span(q.years, current)
-    queue = _Queue(deadline=float("inf"))
+    current = _current_year()
+    span, focus = _requested(q, current)
+    queue = _Queue(deadline=float("inf") if deadline is None else deadline)
     make, model = q.make, q.model
     identity = Batch(rows=(), coverage=())
     if q.vin:
@@ -117,7 +168,7 @@ async def problem_years(q: CarQuery, read: Read) -> ProblemReport:
             group.create_task(_one(scoped, read, queue, provider))
             for provider in (CARCOMPLAINTS, REPAIRPAL)
         ]
-    years = official.result()
+    years, unreached, reason = official.result()
     archive_coverage: tuple[Coverage, ...] = ()
     if "api.nhtsa.gov" not in queue.stopped:
         years, archive_coverage = await fill_investigations(scoped, read, years)
@@ -135,4 +186,6 @@ async def problem_years(q: CarQuery, read: Read) -> ProblemReport:
         coverage=identity.coverage
         + archive_coverage
         + tuple(c for b in supplements for c in b.coverage),
+        unreached=unreached,
+        unreached_reason=reason,
     )

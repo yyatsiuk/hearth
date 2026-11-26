@@ -1,5 +1,8 @@
+import asyncio
 import json
+from collections import Counter
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -8,6 +11,9 @@ from hearth.cars import service
 from hearth.cars.contracts import CarQuery
 from hearth.cars.problems import problem_years, render_problems
 from hearth.cars.problems.service import _span
+from hearth.cars.registry import require_providers
+from hearth.cars.service import CarArgumentError
+from hearth.daemon import offer_model, offer_reads
 from hearth.models import Document
 
 STAMP = datetime(2026, 11, 26, tzinfo=UTC)
@@ -227,3 +233,64 @@ async def test_shared_trim_route_still_checks_base_product_and_compares_all_year
         for r in report.years
     )
     assert len(render_problems(report)) < 1800
+
+
+def _series(t):
+    """Synthetic NHTSA answers for every model year of Acme Comet, or None for other pages."""
+    args = parse_qs(urlsplit(t.url).query)
+    if "query" in args:
+        return document(t, overview(1, int(args["query"][0].split()[0])))
+    if "complaintsByVehicle" in t.url:
+        year = args["modelYear"][0]
+        product = {"productYear": year, "productMake": "ACME", "productModel": "COMET"}
+        record = {"odiNumber": 7, "components": "ENGINE", "products": [product]}
+        return document(t, {"count": 1, "results": [record | {"dateComplaintFiled": "01/02/2025"}]})
+    if "recallsByVehicle" in t.url:
+        return document(t, {"Count": 0, "results": []})
+    return None
+
+
+async def test_problem_series_reads_every_requested_year_within_its_own_budget(monkeypatch):
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    monkeypatch.setattr(offer_reads, "_SPACING_S", 0.0)
+    hosts: Counter[str] = Counter()
+
+    class Engine:
+        async def scrape(self, url, options):
+            hosts[urlsplit(url).hostname] += 1
+            t = SimpleNamespace(url=url)
+            return _series(t) or document(t, None, "not_found", 404)
+
+    def ask(years):
+        q = CarQuery(kind="facts", topic="problems", make="Acme", model="Comet", years=years)
+        return offer_model.model_reply(q, Engine(), require_providers(), json_output=True)
+
+    reply = await ask((2009, 2018))
+    report = json.loads(reply.text)
+    assert [y["year"] for y in report["years"]] == list(range(2009, 2019))
+    assert all(y["complaints"] == 1 and y["recalls"] == 0 for y in report["years"])
+    assert report["unreached"] == []
+    # One request per model year per data set on the official service; two elsewhere.
+    assert hosts["api.nhtsa.gov"] == 30
+    assert all(count <= 2 for host, count in hosts.items() if host != "api.nhtsa.gov")
+    with pytest.raises(CarArgumentError, match="at most 12 model years"):
+        await ask((2005, 2018))
+
+
+async def test_years_past_the_call_deadline_are_reported_not_reached(monkeypatch):
+    monkeypatch.setattr(service, "_SPACING_S", 0.0)
+    never = asyncio.Event()
+
+    async def read(t):
+        args = parse_qs(urlsplit(t.url).query)
+        year = args.get("modelYear") or [args.get("query", ["0"])[0].split()[0]]
+        if int(year[0]) >= 2012:
+            await never.wait()
+        return _series(t) or document(t, None, "not_found", 404)
+
+    q = CarQuery(kind="facts", topic="problems", make="Acme", model="Comet", years=(2009, 2018))
+    deadline = asyncio.get_running_loop().time() + 0.5
+    report = await problem_years(q, read, deadline=deadline)
+    assert [y.year for y in report.years] == [2009, 2010, 2011]
+    assert report.unreached == tuple(range(2012, 2019))
+    assert "Not reached · 2012-2018 (call deadline)" in render_problems(report)

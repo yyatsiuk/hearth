@@ -116,10 +116,16 @@ def _notes(report: ProblemReport) -> str:
     return " · ".join([*notes, *problems, *missing])
 
 
+def _unreached(report: ProblemReport) -> str:
+    if not report.unreached:
+        return ""
+    return f"Not reached · {_ranges(report.unreached)} ({report.unreached_reason})."
+
+
 def render_problems(report: ProblemReport) -> str:
     if not report.years:
         reason = _notes(report) or "NHTSA vPIC could not verify the selected vehicle."
-        return f"No model-year comparison. {reason}"
+        return " ".join(filter(None, ("No model-year comparison.", _unreached(report), reason)))
     days = Counter(d for r in report.years for c in r.coverage if (d := _date(c)))
     day = days.most_common(1)[0][0] if days else None
     title = f"**{_text(report.make or '')} {_text(report.model or '')}** · [NHTSA]({_CATALOG})"
@@ -147,6 +153,8 @@ def render_problems(report: ProblemReport) -> str:
     else:
         line += " No years with verified complaint totals."
     lines.append(line)
+    if unreached := _unreached(report):
+        lines.append(unreached)
     observed = sorted(
         (r for r in report.years if r.complaints and r.top),
         key=lambda r: (r.year != report.focus, r.year not in found, -(r.complaints or 0), r.year),

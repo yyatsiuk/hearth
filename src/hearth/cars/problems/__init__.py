@@ -2,6 +2,6 @@
 
 from hearth.cars.problems.models import ProblemReport
 from hearth.cars.problems.render import render_problems
-from hearth.cars.problems.service import PROVIDERS, problem_years
+from hearth.cars.problems.service import PROVIDERS, problem_years, read_budget
 
-__all__ = ["PROVIDERS", "ProblemReport", "problem_years", "render_problems"]
+__all__ = ["PROVIDERS", "ProblemReport", "problem_years", "read_budget", "render_problems"]

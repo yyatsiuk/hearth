@@ -55,6 +55,9 @@ class ProblemReport(Frozen):
     findings: tuple[Finding, ...]
     notes: tuple[Claim, ...]
     coverage: tuple[Coverage, ...]
+    # Requested years no official read reached in this call, and why.
+    unreached: tuple[int, ...] = ()
+    unreached_reason: str | None = None
 
     @property
     def has_counts(self) -> bool:

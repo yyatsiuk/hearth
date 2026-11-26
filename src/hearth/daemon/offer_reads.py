@@ -15,6 +15,8 @@ from hearth.models import Document
 @dataclass
 class PublicReads:
     max_per_host: int | None = 2
+    # A topic with its own bounded series names the hosts that need more than the cap.
+    host_caps: dict[str, int] = field(default_factory=dict)
     slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
     hosts: dict[str, asyncio.Lock] = field(default_factory=dict)
     stopped: dict[str, Document] = field(default_factory=dict)
@@ -42,7 +44,8 @@ class PublicReads:
                     error="Publisher already refused a read.",
                     fetched_at=prior.fetched_at,
                 )
-            if self.max_per_host is not None and self.counts[host] >= self.max_per_host:
+            cap = self.host_caps.get(host, self.max_per_host)
+            if cap is not None and self.counts[host] >= cap:
                 return Document(
                     url=url,
                     final_url=url,
