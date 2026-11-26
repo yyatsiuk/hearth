@@ -3418,7 +3418,8 @@ MCP. Trim is optional. A search page passed as the subject reports the number of
 cars read and asks for a listing, VIN or subject attributes.
 
 For `car_model` depreciation, provide one model year or a range of up to 11 model years;
-the mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
+without years it takes the six latest model years at least one year old (2020-2025 in 2026)
+and says so in its first line. The mileage is optional. Without one the car is taken at 12,000 miles per year of age, as in
 ownership cost, and the reply says so. For one model year the fitted model reports the
 expected ask now and each of the next five years at 12,000 miles a year, alongside its
 sample size and typical error. A point outside the observed year or mileage range gets a
