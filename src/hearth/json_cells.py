@@ -145,6 +145,10 @@ def name_of(item: dict[str, Data]) -> str | None:
     return next((t for k in _FALLBACK_KEYS if (t := _name_value(lowered.get(k)))), None)
 
 
+# What a "<word>_description" may describe and still be the record's own description.
+_DESCRIBED = frozenset({"product", "item", "event", "study", "job", "short", "long", "brief"})
+
+
 def describing(cell: Cell) -> bool:
     """A field that says what the record is about: a description, summary, reason or status.
 
@@ -153,12 +157,12 @@ def describing(cell: Cell) -> bool:
     """
     keys = [key for key in cell.path if key != "value"]
     words = key_words(keys[-1]) if keys else ()
-    return bool(words) and (
-        "description" in words
-        or "summary" in words
-        or words[0] == "reason"
-        or keys[-1].casefold() in {"status", "classification"}
-    )
+    if not words:
+        return False
+    # The record's own description, not the label of one coded attribute: NYC inspection
+    # rows led with "cuisine_description: American" (2026-11-26 review).
+    about = words[-1] in {"description", "summary"} and (len(words) == 1 or words[0] in _DESCRIBED)
+    return about or words[0] == "reason" or keys[-1].casefold() in {"status", "classification"}
 
 
 def naming_rank(cell: Cell) -> tuple[int, int] | None:

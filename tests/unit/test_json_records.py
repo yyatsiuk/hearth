@@ -234,6 +234,13 @@ def test_rows_lead_with_the_fields_that_describe_a_record() -> None:
     ]
     for row in _rows(render_document(_doc(titled))):
         assert row.index("city:") < row.index("description:")
+    # The label of one coded attribute is not the record's description: source order stays.
+    coded = [
+        {"camis": f"5006{i}", "dba": "A DELI", "cuisine_description": "American", "score": i}
+        for i in range(3)
+    ]
+    for row in _rows(render_document(_doc(coded))):
+        assert row.split("] ", 1)[1].startswith("camis:")
 
 
 def test_with_little_room_matching_records_come_first_with_their_positions() -> None:
