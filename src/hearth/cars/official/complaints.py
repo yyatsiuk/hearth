@@ -94,6 +94,7 @@ def complaints(t: ReadTarget, doc: Document) -> Batch:
     reply = _Response.model_validate_json(doc.markdown)
     if len(reply.results) != reply.count:
         raise ValueError("Incomplete array")
+    listed = reply.count  # the source's own total, other models included
     reply, elsewhere = _other_models(reply, parameters(t.url))
     groups = _groups(reply, parameters(t.url))
     unique = len({odi for group in groups.values() for odi in group})
@@ -103,7 +104,7 @@ def complaints(t: ReadTarget, doc: Document) -> Batch:
         claim(population, "unique_reports", unique, "count"),
     )
     if not groups:
-        return batch(t, doc, [row(population, t.url, totals)], total=reply.count)
+        return batch(t, doc, [row(population, t.url, totals)], total=listed)
     examples: list[Row] = []
     others: list[Row] = []
     for component, group in sorted(groups.items(), key=lambda pair: (-len(pair[1]), pair[0])):
@@ -129,7 +130,7 @@ def complaints(t: ReadTarget, doc: Document) -> Batch:
         t,
         doc,
         _distinct_rows((*examples, *others)),
-        total=reply.count,
+        total=listed,
         reason=(
             "Counts use distinct ODI reports per entire published component label. "
             "Vehicle exposure is unknown." + _left_out(elsewhere)

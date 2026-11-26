@@ -348,3 +348,4 @@ def test_complaints_leave_out_reports_that_name_only_another_model():
     assert (fields["unique_reports"], fields["component_count"]) == (2, 2)
     assert batch.coverage[0].status == "ok"
     assert "1 report names another model (FOCUS ELECTRIC)" in batch.coverage[0].reason
+    assert batch.coverage[0].source_total == 3
