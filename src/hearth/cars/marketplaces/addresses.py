@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from urllib.parse import SplitResult, parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qs, parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
@@ -17,7 +17,11 @@ _VIN = r"[a-hj-npr-z0-9]{17}"
 _NAT = r"[0-9]{1,9}"
 _ZIP = r"[0-9]{5}"
 _WORDS = r"[a-zA-Z0-9]+(?:[ +.-][a-zA-Z0-9]+){0,6}"
-_AUTO_LIST = rf"/cars-for-sale/(?:cars-under-{_NAT}/)?{_SLUG}/{_SLUG}/{_CITY}/?"
+_YEAR = r"[0-9]{4}"
+_UNDER = rf"cars-under-{_NAT}"
+# Autotrader moves a price ceiling (cars-under-N) and a single model year into the path.
+_PROMOTED = rf"/cars-for-sale/(?:(?P<a>{_YEAR})/(?:{_UNDER}/)?|{_UNDER}/(?:(?P<b>{_YEAR})/)?)?"
+_AUTO_LIST = rf"{_PROMOTED}{_SLUG}/{_SLUG}/{_CITY}/?"
 _TRUE_LIST = rf"/used-cars-for-sale/listings/{_SLUG}/{_SLUG}/location-{_CITY}/?"
 _HOSTS = {
     "autotempest": "autotempest.com",
@@ -218,14 +222,30 @@ def listing_link(source: str, url: str, base: str) -> Address | None:
     return bound if bound and bound.listing_id else None
 
 
+def _promoted(path: str) -> tuple[str, str | None]:
+    """The path without the price and model year Autotrader promotes into it, and that year."""
+    match = re.match(_PROMOTED, path)
+    if match is None:
+        return path, None
+    return "/cars-for-sale/" + path[match.end() :], match["a"] or match["b"]
+
+
+def _single_year(url: str) -> str | None:
+    years = parse_qs(urlsplit(url).query)
+    start, end = years.get("startYear", []), years.get("endYear", [])
+    return start[0] if len(start) == 1 and start == end else None
+
+
 def same_selector(source: str, requested: Address, landed: Address) -> bool:
     if requested.listing_id or landed.listing_id:
         return requested.listing_id == landed.listing_id
     before, after = (urlsplit(item.url).path.rstrip("/").casefold() for item in (requested, landed))
     if source == "autotrader":
-        # The observed price-filter redirect promotes maxPrice into the path.
-        after = re.sub(r"^/cars-for-sale/cars-under-[0-9]+/", "/cars-for-sale/", after)
-        before = re.sub(r"^/cars-for-sale/cars-under-[0-9]+/", "/cars-for-sale/", before)
+        # Observed redirects move maxPrice, and one model year (startYear=endYear), into the
+        # path. A landed year must be the one asked; a year asked in the path is never dropped.
+        (before, asked), (after, year) = _promoted(before), _promoted(after)
+        if year != asked and (asked or year != _single_year(requested.url)):
+            return False
     if source in {"autotrader", "truecar"}:
         # The two admitted city routes put the model immediately before the city selector.
         def vehicle_path(path: str) -> tuple[str, str, str]:
