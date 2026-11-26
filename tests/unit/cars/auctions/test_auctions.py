@@ -30,6 +30,7 @@ def parse(
     status: Status = "ok",
     http_status: int = 200,
     final_url: str | None = None,
+    fetched_at: datetime = AT,
 ) -> Batch:
     provider = next((item for item in providers() if item.key == key), None)
     assert provider is not None, f"missing auction provider {key}"
@@ -43,7 +44,7 @@ def parse(
             status=status,
             http_status=http_status,
             markdown=dedent(body).strip(),
-            fetched_at=AT,
+            fetched_at=fetched_at,
         ),
     )
 
@@ -155,6 +156,7 @@ def test_detail_retains_service_record_and_odometer_qualifier_without_seller_tex
 
 
 def test_copart_schema_price_is_unclassified_and_zero_is_a_bid() -> None:
+    read_at = datetime(2026, 11, 25, 19, tzinfo=UTC)
     result = parse(
         "copart",
         COPART,
@@ -177,6 +179,7 @@ def test_copart_schema_price_is_unclassified_and_zero_is_a_bid() -> None:
         Seller: sample private seller
     """,
         CarQuery(kind="value", market="salvage", topic="price", urls=(COPART,)),
+        fetched_at=read_at,
     )
     row = values(result)
     assert row["current_bid_usd"] == 0
@@ -190,7 +193,7 @@ def test_copart_schema_price_is_unclassified_and_zero_is_a_bid() -> None:
     assert "vin" not in row and "sold_price_usd" not in row
     refs = {claim.field: claim.refs[0] for claim in result.rows[0].claims}
     assert refs["current_bid_usd"].locator != refs["unclassified_product_price_usd"].locator
-    assert refs["retail_estimate_usd"].read_at == AT
+    assert refs["retail_estimate_usd"].read_at == read_at
 
 
 def test_iaa_table_filters_model_year_trim_and_country() -> None:

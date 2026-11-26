@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from hearth.cars.contracts import CarQuery, Claim, Ref
 from hearth.cars.marketplaces.cards import Card, Line, pieces, trim_label
+from hearth.cars.privacy import mentions_private_name, private_names
 from hearth.cars.vin import normalize_vin
 
 _NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,9})"
@@ -122,7 +123,14 @@ def geography(
 ) -> Geography:
     # Keep a delivery destination and any distance on its line out of the physical geography.
     text = tuple(piece for piece in text_parts(card.details) if not _DELIVERY.match(piece))
-    city = _one({m[1] for value in text if (m := _LOCATION.fullmatch(value))})
+    names = private_names(line.text for line in card.details)
+    city = _one(
+        {
+            m[1]
+            for value in text
+            if (m := _LOCATION.fullmatch(value)) and not mentions_private_name(m[1], names)
+        }
+    )
     if city is None:
         return Geography(None, None, None)
     if not (bound := _one(_distances(card, source))):

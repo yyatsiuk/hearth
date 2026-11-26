@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from hearth.cars.privacy import contact_path
 from hearth.cars.vin import join_vin, normalize_vin
 from hearth.models import Document, Frozen
 from hearth.policy import _tracking
@@ -152,6 +153,8 @@ def _clean_parameters(text: str) -> str:
 
 def _public_url(url: str) -> str:
     parts = _public_parts(url)
+    if contact_path(parts.path):
+        raise ValueError("remove contact text from the public URL")
     assert parts.hostname is not None
     # Keep identity-bearing fragments and the publisher's encoding of supported filters.
     return urlunsplit(

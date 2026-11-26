@@ -73,7 +73,7 @@ def _standalone_prices(lines: tuple[str, ...]) -> set[Decimal]:
         after = lines[i + 1] if i + 1 < len(lines) else ""
         # Unlabelled dollars are usable at the head of a fixed-price card or beside its
         # odometer. A preceding label (e.g. trade-in, MSRP, taxes) owns its own amount.
-        if before and before.casefold() != "price drop" and not tuple(mileage((before,))):
+        if before and not tuple(mileage((before,))):
             continue
         if (
             after

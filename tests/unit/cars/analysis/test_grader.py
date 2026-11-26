@@ -3,14 +3,14 @@
 import importlib
 import socket
 from datetime import UTC, datetime
-from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 from hearth.cars.analysis import analyze
-from hearth.cars.contracts import Batch, CarQuery, Claim, Coverage, ReadTarget, Ref, Row
+from hearth.cars.contracts import Batch, Claim, ReadTarget, Ref, Row
+from hearth.cars.enthusiast._venues import CARS_BIDS
 from hearth.cars.render import render
 from hearth.models import Document
 
@@ -28,64 +28,20 @@ def modules(monkeypatch: pytest.MonkeyPatch) -> dict[str, ModuleType]:
     }
 
 
-class AuctionFixture:
-    """Minimal synthetic source parser, using the same injection contract as normal providers."""
-
-    key = "cars_bids"
-
-    def matches(self, url: str) -> bool:
-        return url == URL
-
-    def targets(self, q: CarQuery) -> tuple[ReadTarget, ...]:
-        return ()
-
-    def parse(self, q: CarQuery, target: ReadTarget, doc: Document) -> Batch:
-        maker, state, price = doc.markdown.splitlines()
-        ref = Ref(source=self.key, url=target.url, read_at=doc.fetched_at, locator="lot 42")
-        row = Row(
-            key="cars_bids/42",
-            kind="lot",
-            refs=(ref,),
-            claims=(
-                Claim(field="make", value=maker, unit=None, refs=(ref,)),
-                Claim(field="year", value=1989, unit=None, refs=(ref,)),
-                Claim(field="model", value="318i", unit=None, refs=(ref,)),
-                Claim(field="auction_state", value=state, unit=None, refs=(ref,)),
-                Claim(
-                    field="sold_price_usd" if state == "Sold for" else "high_bid_usd",
-                    value=Decimal(price),
-                    unit="USD",
-                    refs=(ref,),
-                    qualifier=state,
-                ),
-            ),
-        )
-        return Batch(
-            rows=(row,),
-            coverage=(
-                Coverage(
-                    source=self.key,
-                    url=target.url,
-                    read_at=doc.fetched_at,
-                    status="ok",
-                    reason="",
-                ),
-            ),
-        )
-
-
 @pytest.mark.parametrize(
-    ("markdown", "expected"),
+    ("vehicle", "label", "amount", "expected"),
     (
-        ("BMW\nSold for\n25250", "pass"),
-        ("BMW\nSold for\n25251", "fail"),
-        ("Jaguar\nSold for\n25250", "missing"),
-        ("BMW\nBid to\n25250", "missing"),
+        ("BMW 318i Touring", "Sold for", "25,250", "pass"),
+        ("BMW 318i Touring", "Sold for", "25,251", "fail"),
+        ("Jaguar XJS", "Sold for", "25,250", "missing"),
+        ("BMW 318i Touring", "Bid to", "25,250", "missing"),
     ),
 )
 async def test_value_identity_and_auction_label_mutations(
     modules: dict[str, ModuleType],
-    markdown: str,
+    vehicle: str,
+    label: str,
+    amount: str,
     expected: str,
 ) -> None:
     panel, grader, replay, transport = (
@@ -112,6 +68,8 @@ async def test_value_identity_and_auction_label_mutations(
         status="ok",
         usability="results",
     )
+    link = f"/auctions/demo48AZ/1989-{vehicle.lower().replace(' ', '-')}"
+    markdown = f"### [1989 {vehicle}]({link})\n{label} ${amount}\nNov 25, 2026"
     doc = Document(url=URL, final_url=URL, status="ok", markdown=markdown, fetched_at=READ_AT)
     attempts = []
 
@@ -119,11 +77,13 @@ async def test_value_identity_and_auction_label_mutations(
         attempts.append(transport.Attempt(target, doc))
         return doc
 
-    report = await replay.replay_research(case.query(), read, families=(AuctionFixture(),))
+    report = await replay.replay_research(case.query(), read, families=(CARS_BIDS,))
     assertions = grader.grade_gold(case, report, {"cab": probe}, tuple(attempts), live=False)
     assert tuple(a.status for a in assertions) == (expected,)
-    if "Bid to" in markdown:
-        assert not any(c.field == "sold_price_usd" for c in report.rows[0].claims)
+    if label == "Bid to":
+        fields = {c.field: c.value for c in report.rows[0].claims}
+        assert fields["high_bid_usd"] == 25250
+        assert "sold_price_usd" not in fields
         assert modules["checks"].sales(report)
         bad = tuple(
             c.model_copy(update={"field": "sold_price_usd"}) if c.field == "high_bid_usd" else c

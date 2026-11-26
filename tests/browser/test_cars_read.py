@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from unittest.mock import AsyncMock
 from urllib.parse import urlsplit
@@ -10,11 +11,17 @@ from urllib.parse import urlsplit
 import pytest
 from tests.support.engine_defaults import NullCache
 
-from hearth.cars.service import wall_status
+from hearth.cars.contracts import CarQuery, ReadTarget
+from hearth.cars.enthusiast._venues import BAT
+from hearth.cars.service import research, wall_status
 from hearth.config import HostPolicy, Settings
+from hearth.daemon.batch import batch_scrape
+from hearth.daemon.schemas import BatchRequest
 from hearth.engine import Engine
-from hearth.models import ScrapeOptions
+from hearth.models import Document, ScrapeOptions
+from hearth.read_set import ReadSet
 from hearth.request_context import original_public
+from hearth.search.deep import read_pages
 
 pytestmark = pytest.mark.browser
 
@@ -33,7 +40,7 @@ def car_site() -> Iterator[tuple[str, list[str]]]:
                 self.send_header("Location", f"http://{host}:{self.server.server_port}/landing")
                 self.end_headers()
                 return
-            status = {"/forbidden": 403, "/limited": 429}.get(path, 200)
+            status = {"/forbidden": 403, "/limited": 429, "/method-refused": 405}.get(path, 200)
             body = (
                 "<title>Verification failed</title><main><p>Verify you are human.</p></main>"
                 "<script>fetch('/must-not-post', {method: 'POST'}).catch(() => {});"
@@ -111,3 +118,56 @@ async def test_redirect_admission_is_scoped_to_cars(car_site: tuple[str, list[st
         assert started.count("/landing") == 0
         assert await car("/redirect-ok") == "ok"
         assert started.count("/landing") == 1
+
+
+async def test_car_http_405_stops_the_same_publisher(car_site: tuple[str, list[str]]) -> None:
+    base, started = car_site
+    urls = ("https://bringatrailer.com/auctions/", "https://bringatrailer.com/bmw/m3/")
+    paths = dict(zip(urls, ("/method-refused", "/plain"), strict=True))
+    documents = []
+    async with Engine(Settings(), cache=NullCache()) as engine:
+
+        async def read(target: ReadTarget) -> Document:
+            with original_public(lambda url: url.startswith(base)):
+                doc = await engine.scrape(base + paths[target.url])
+            documents.append(doc)
+            return doc
+
+        report = await research(CarQuery(kind="listings", urls=urls), read, families=(BAT,))
+    assert [(c.status, c.url) for c in report.coverage] == [
+        ("refused", urls[0]),
+        ("skipped", urls[1]),
+    ]
+    assert "405" in report.coverage[0].reason
+    assert [(d.status, d.http_status, d.markdown) for d in documents] == [("blocked", 405, "")]
+    assert started.count("/method-refused") == 1
+    assert "/plain" not in started
+
+
+@pytest.mark.parametrize("caller", ["scrape", "search", "evidence", "batch"])
+async def test_ordinary_reads_keep_their_405_verdict(
+    car_site: tuple[str, list[str]], caller: str
+) -> None:
+    base, started = car_site
+    url = base + "/method-refused"
+    settings = Settings()
+    async with Engine(settings, cache=NullCache()) as engine:
+        if caller == "search":
+            doc = (await read_pages(engine, (url,), 15)).documents[url]
+        elif caller == "evidence":
+            now = asyncio.get_running_loop().time()
+            readings = await ReadSet(
+                engine, (url,), pages=1, deadline=now + 15, prefer_until=now + 1
+            ).read()
+            doc = readings[0].document
+        elif caller == "batch":
+            request = BatchRequest(
+                cwd=str(Path.cwd()), urls=(url,), options=ScrapeOptions(fallback=False)
+            )
+            (doc,) = await batch_scrape(engine, request, settings)
+        else:
+            doc = await engine.scrape(url, ScrapeOptions(fallback=False))
+    assert doc is not None
+    assert (doc.status, doc.http_status) == ("error", 405)
+    # Evidence can run a plain HTTP read alongside its render.
+    assert started.count("/method-refused") == (2 if caller == "evidence" else 1)

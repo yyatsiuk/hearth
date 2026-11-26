@@ -8,6 +8,7 @@ from typing import Literal
 from hearth.cars.contracts import Claim, Ref
 from hearth.cars.dealers.addresses import MAKES
 from hearth.cars.dealers.cards import Card
+from hearth.cars.privacy import has_contact, mentions_private_name, private_names
 
 type Unit = Literal["USD", "mi", "count", "days"] | None
 NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,2}|[0-9]{1,9})"
@@ -71,7 +72,9 @@ def identifiers(
     card: Card, *, linked_vin: str | None, linked_stock: str | None
 ) -> tuple[str | None, str | None] | None:
     vins = {m[1].upper() for line in card.lines if (m := _VIN.fullmatch(line))}
-    stocks = {m[1] for line in card.lines if (m := _STOCK.fullmatch(line))}
+    stocks = {
+        m[1] for line in card.lines if (m := _STOCK.fullmatch(line)) and not has_contact(m[1])
+    }
     if linked_vin:
         vins.add(linked_vin)
     if linked_stock:
@@ -137,8 +140,10 @@ def vehicle_fields(card: Card, ref: Ref) -> Iterator[Claim]:
         yield claim(ref, "miles", miles, "mi", label)
         if "k" in label.lower():
             yield claim(ref, "odometer_qualifier", f"rounded ({label})")
+    names = private_names(card.lines)
     for line in card.lines:
-        yield from _place_fields(line, ref)
+        if not mentions_private_name(line, names):
+            yield from _place_fields(line, ref)
         if m := re.fullmatch(r"(\d{1,4}) days (?:on (?:the )?market|listed)", line, re.I):
             yield claim(ref, "days_listed", int(m[1]), "days")
         elif _HISTORY.fullmatch(line):

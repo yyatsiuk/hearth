@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from hearth.cars.contracts import Claim
 
-from ._evidence import Evidence, event, usd
+from ._evidence import Evidence, event
 from ._markdown import Label
 
 _COUNTDOWN = re.compile(
@@ -55,7 +55,7 @@ def _endings(e: Evidence, *, closed_stats: bool = False) -> tuple[Outcome, ...]:
         if name == "sold" and e.ref.source == "bat":
             continue
         raw_price, _, inline_date = label.value.partition(" on ")
-        if (amount := usd(raw_price)) is None:
+        if (amount := e.usd(raw_price)) is None:
             continue
         field = {"bid to": "high_bid_usd", "for sale": "ask_usd"}.get(name, "sold_price_usd")
         dates = _outcome_dates(e, label, inline_date)
@@ -96,6 +96,7 @@ def closing_claims(e: Evidence, detail: Evidence | None) -> tuple[Claim, ...]:
     if (
         detail
         and e.ref.source == "cars_bids"
+        and e.allows_usd()
         and (section := detail.section.named("Closed Auction Stats"))
     ):
         outcomes += _endings(Evidence(detail.ref, section), closed_stats=True)
@@ -159,7 +160,7 @@ def running_claims(e: Evidence) -> tuple[Claim, ...]:
         and active
         and (labelled := e.first("Bid"))
         and (flat := _FLAT_BID.fullmatch(labelled.value))
-        and (amount := usd(flat["amount"])) is not None
+        and (amount := e.usd(flat["amount"])) is not None
     ):
         bids = (e.claim("current_bid_usd", amount, labelled, unit="USD", qualifier=labelled.name),)
         clock = Label("auction countdown", flat["clock"], labelled.line)

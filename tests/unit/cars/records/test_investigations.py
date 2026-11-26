@@ -195,28 +195,45 @@ def test_record_limits_and_crc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert not prepare_investigations(QUERY, binary(root, bytes(corrupt)), out_root=root).ok
 
 
-def test_saved_file_and_read_must_belong_to_this_response(tmp_path: Path) -> None:
-    root = tmp_path / "out"
-    raw = binary(root, zipped(record()))
-    assert raw.saved_path
-    path = Path(raw.saved_path)
-    external = tmp_path / path.name
-    path.rename(external)
-    path.symlink_to(external)
-    for changes in (
-        {"saved_path": str(external)},
+@pytest.mark.parametrize(
+    "changes",
+    (
         {"final_url": ARCHIVE_URL + "?x"},
         {"http_status": 206},
         {"cached": True},
         {"tier": "fallback"},
         {"block": None},
         {"diagnostics": Diagnostics(egress="proxy")},
-        {},
-    ):
-        assert not prepare_investigations(QUERY, raw.model_copy(update=changes), out_root=root).ok
+    ),
+)
+def test_investigation_metadata_must_describe_the_original_read(
+    tmp_path: Path, changes: dict[str, object]
+) -> None:
+    root = tmp_path / "out"
+    raw = binary(root, zipped(record()))
+    assert not prepare_investigations(QUERY, raw.model_copy(update=changes), out_root=root).ok
+    assert prepare_investigations(QUERY, raw, out_root=root).ok
+
+
+def test_saved_file_and_read_must_belong_to_this_response(tmp_path: Path) -> None:
+    root = tmp_path / "out"
+    raw = binary(root, zipped(record()))
+    assert raw.saved_path
+    path = Path(raw.saved_path)
+    external = tmp_path / path.name
+    external.write_bytes(path.read_bytes())
+    escaped = raw.model_copy(update={"saved_path": str(external)})
+    assert not prepare_investigations(QUERY, escaped, out_root=root).ok
+
     path.unlink()
+    path.symlink_to(external)
+    assert not prepare_investigations(QUERY, raw, out_root=root).ok
+    path.unlink()
+
     path.write_bytes(zipped(record("EA24002")))
     assert not prepare_investigations(QUERY, raw, out_root=root).ok
+    path.write_bytes(external.read_bytes())
+    assert prepare_investigations(QUERY, raw, out_root=root).ok
 
 
 def test_cache_tampering_is_rejected_and_repaired(tmp_path: Path) -> None:

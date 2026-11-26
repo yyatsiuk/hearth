@@ -227,3 +227,10 @@ def test_unpriced_or_linked_neighbor_can_still_make_a_card_locator_ambiguous() -
     linked = f"- [2020 Toyota Camry SE]({VANA_VEHICLE})\n31K miles\nCurrent price $19,000"
     (only_known,) = page(CARVANA, VANA_INDEX, card + "\n" + linked).rows
     assert only_known.key == "carvana/4924328"
+
+
+def test_carvana_price_drop_amount_is_not_the_asking_price() -> None:
+    (row,) = page(
+        CARVANA, VANA_VEHICLE, "# 2021 Toyota Camry LE\n17,507 miles\nPrice drop\n$1,000"
+    ).rows
+    assert not any(c.field in {"ask_usd", "drop_usd"} for c in row.claims)

@@ -2,14 +2,16 @@
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from tests.support.reply_service import installed_replies
 from typer.testing import CliRunner
 
-from hearth.cars.contracts import CarQuery, ReadTarget, Report
+from hearth.cars.contracts import CarQuery, Provider, ReadTarget, Report
 from hearth.cars.reader import PublicReader
 from hearth.cli import app
 from hearth.daemon import tool_registry
@@ -18,6 +20,7 @@ from hearth.daemon.tool_registry import ToolResult
 from hearth.daemon.tool_support import current
 from hearth.mcp_server import server
 from hearth.models import Document
+from hearth.ports import ScrapeEngine
 
 _QUERY = CarQuery(kind="facts", vin="VINREMOVED0000000")
 
@@ -119,3 +122,27 @@ def test_old_travel_cli_keeps_its_own_arguments() -> None:
     assert "--start" in result.stdout
     assert "--pickup-hour" in result.stdout
     assert "--vin" not in result.stdout
+
+
+async def test_car_tool_table_documents_actual_default_limits(
+    installed: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits: dict[str, int] = {}
+    initialize = PublicReader.__init__
+
+    def capture(
+        self: PublicReader, engine: ScrapeEngine, q: CarQuery, *, families: tuple[Provider, ...]
+    ) -> None:
+        limits[q.kind] = q.limit
+        initialize(self, engine, q, families=families)
+
+    monkeypatch.setattr(PublicReader, "__init__", capture)
+    await server.call_tool("cars", {"kind": "listings"})
+    await server.call_tool("cars", {"kind": "facts", "vin": _QUERY.vin})
+    assert limits == {"listings": 10, "facts": 5}
+    design = Path(__file__).parents[4] / "docs" / "DESIGN.md"
+    content = await asyncio.to_thread(design.read_text)
+    entry = next(line for line in content.splitlines() if line.startswith("| `cars` |"))
+    assert re.search(
+        rf"`limit` \({limits['listings']} for listings, {limits['facts']} otherwise\)", entry
+    )
