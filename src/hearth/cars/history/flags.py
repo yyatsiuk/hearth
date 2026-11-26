@@ -73,7 +73,7 @@ def _cross_state(entries: tuple[Observation, ...]) -> TimelineNote | None:
     return None
 
 
-def _low_asks(
+def market_price_flags(
     entries: tuple[Observation, ...], expected: ExpectedPrice
 ) -> tuple[TimelineNote, ...]:
     found = []
@@ -120,5 +120,5 @@ def evidence_flags(
         if item.description_flags and item.seller_type != "private"
     )
     observed = tuple(note for note in (_usage(entries, model_year), _cross_state(entries)) if note)
-    prices = _low_asks(entries, expected_price) if expected_price else ()
+    prices = market_price_flags(entries, expected_price) if expected_price else ()
     return (*description, *observed, *prices)

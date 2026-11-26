@@ -170,9 +170,22 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
                 raise CarArgumentError("Compare accepts 2 to 5 VINs or URLs.")
             arguments["vin"] = vins[0]
         query = CarQuery.model_validate(arguments)
+        from hearth.daemon.offer_history import history_web  # noqa: PLC0415
+        from hearth.daemon.offer_model import model_reply, model_topic  # noqa: PLC0415
+        from hearth.daemon.offer_reads import PublicReads  # noqa: PLC0415
+
         families = require_providers()
-        read = PublicReader(call.reads.service.engine, query, families=families)
-        report = await research(query, read, families=families, vin_selectors=vins or ())
+        engine = call.reads.service.engine
+        if model_topic(query, legacy=True):
+            return await model_reply(
+                query, engine, families, json_output=call.body.json_output, legacy=True
+            )
+        pool = PublicReads()
+        read = pool.wrap(PublicReader(engine, query, families=families))
+        web = history_web(call, pool) if query.kind == "history" and query.topic is None else None
+        report = await research(
+            query, read, families=families, vin_selectors=vins or (), history_web=web
+        )
     except ValidationError as error:
         return Reply(text=argument_error(error), tool_error=True)
     except CarArgumentError as error:

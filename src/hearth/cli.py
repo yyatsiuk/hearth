@@ -328,7 +328,9 @@ def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
     ] = None,
     json_output: Annotated[bool, typer.Option("--json")] = False,
     min_price: Annotated[int | None, typer.Option(help="Minimum cash price in USD.")] = None,
-    max_price: Annotated[int | None, typer.Option(help="Maximum cash price in USD.")] = None,
+    max_price: Annotated[
+        int | None, typer.Option(help="Maximum cash USD, or the ask for an attribute-only check.")
+    ] = None,
     distance_m: Annotated[int | None, typer.Option(hidden=True)] = None,
 ) -> None:
     """Research US cars for sale, prices, history and model facts."""
@@ -353,7 +355,10 @@ def _offer_command(kind: str, command: Callable[..., None]) -> Callable[..., Non
 _OFFER_HELP = {
     "car_rental": "Find airport rental cars.",
     "car_sale": "Find US cars for sale.",
-    "car_check": "Check one car by VIN or listing. Topics: " + ", ".join(CAR_TOPICS["car_check"]),
+    "car_check": (
+        "Check one car by VIN, listing, or make, model, one year and mileage plus --max-price."
+        " Topics: " + ", ".join(CAR_TOPICS["car_check"])
+    ),
     "car_compare": "Compare two to five cars by listing or VIN.",
     "car_model": "Check a model. Topics: " + ", ".join(CAR_TOPICS["car_model"]),
 }

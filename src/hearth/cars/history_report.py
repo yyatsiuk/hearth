@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from hearth.cars.analysis.evidence import identity as vehicle_vin
 from hearth.cars.analysis.evidence import is_vehicle, refs
+from hearth.cars.analysis.fair_subject import resolve_fair
 from hearth.cars.contracts import Batch, CarQuery, Claim, Provider, ReadTarget, Row, Topic
 from hearth.cars.history.addresses import PUBLIC_SOURCES, known, listing_lookup, remember
 from hearth.cars.history.display import GAPS, MENUS, HistoryReport, render_history
@@ -24,6 +25,8 @@ from hearth.cars.history.summary import (
 )
 from hearth.cars.history.timeline import insights, timeline
 from hearth.cars.history.web import HistoryWeb, exact_recalls, lookup
+from hearth.cars.inventory_hints import InventoryHint
+from hearth.cars.inventory_hints import lookup as inventory_hint
 from hearth.cars.official.common import history_target
 from hearth.cars.official.investigations import ARCHIVE_URL, CATALOG_URL
 from hearth.cars.official.overview import overview_url
@@ -142,11 +145,23 @@ class _Reads:
 
 async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, ...], Row | None]:
     public = {k: p for k, p in reads.providers.items() if k in PUBLIC_SOURCES}
-    targets = _explicit(q, public) if q.urls else ()
+    hint = (
+        await asyncio.to_thread(inventory_hint, q.urls[0])
+        if q.urls and len(q.urls) == 1 and reads.documents is not None
+        else None
+    )
+    targets = (
+        _explicit(q, public)
+        if q.urls and (not hint or any(p.matches(q.urls[0]) for p in public.values()))
+        else ()
+    )
     batches = await reads.stage(q, targets)
     pages = _vehicles(batches)
     # The first supplied page anchors a URL-only query, even when a provider canonicalizes its URL.
     first = _vehicles(batches[:1])
+    if not first and hint:
+        first = await _inventory_subject(q, reads, hint)
+        pages = first + pages
     if not q.vin and len(first) > 1:
         raise CarArgumentError("Several vehicles on the first page. Supply a VIN or one listing.")
     vin = q.vin or (_vin(first[0]) if first else None)
@@ -166,6 +181,20 @@ async def _subject(q: CarQuery, reads: _Reads) -> tuple[str | None, tuple[Row, .
     else:
         decoded = None
     return vin, vehicles, decoded
+
+
+async def _inventory_subject(q: CarQuery, reads: _Reads, hint: InventoryHint) -> tuple[Row, ...]:
+    # The stored address is a lead. Use a fresh card and require the requested listing link.
+    scope = CarQuery(
+        kind="listings",
+        make=hint.make,
+        model=hint.model,
+        years=(hint.year, hint.year),
+        zip=hint.zip,
+    )
+    batches = await reads.stage(scope, (hint.target,))
+    match = resolve_fair(q.model_copy(update={"price_usd": None}), None, batches)
+    return (match,) if match.key != "caller/subject" else ()
 
 
 async def _discover(

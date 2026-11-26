@@ -3,7 +3,8 @@
 from hearth.cars.contracts import CarQuery
 from hearth.daemon.offer_car_plan import Part, plan
 
-_MODEL_VALUES = {"median", "guide", "depreciation", "msrp", "incentives"}
+# The legacy depreciation case checks publisher guides. The public topic fits current listings.
+_MODEL_VALUES = {"median", "guide", "msrp", "incentives"}
 
 
 def _public_kind(q: CarQuery) -> tuple[str, str | None] | None:

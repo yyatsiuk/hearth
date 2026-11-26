@@ -129,6 +129,12 @@ class ServiceClient:
             if endpoint.endswith(("/library_sync", "/cli_library_sync", "/cli_library_refresh"))
             else httpx.USE_CLIENT_DEFAULT
         )
+        if (
+            endpoint.endswith(("/offers", "/cars"))
+            and isinstance(body, ReplyCall)
+            and body.arguments.get("topic") == "problems"
+        ):
+            timeout = httpx.Timeout(BATCH_REPLY_TIMEOUT_S, read=370)
         for attempt in range(2):
             # Long-lived clients can reconnect to a daemon replaced by another policy's client.
             health = await ensure_running()

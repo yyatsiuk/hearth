@@ -45,7 +45,12 @@ def _validate(q: CarQuery, families: tuple[Provider, ...]) -> None:
 
 
 async def _case(
-    q: CarQuery, read: Read, assumptions: Assumptions, families: tuple[Provider, ...], year: int
+    q: CarQuery,
+    read: Read,
+    assumptions: Assumptions,
+    families: tuple[Provider, ...],
+    year: int,
+    odometer_miles: int | None,
 ) -> VehicleCost:
     selected = await resolve_vehicle(q, read)
     coverage = list(selected.coverage)
@@ -69,7 +74,14 @@ async def _case(
             lines.append(line)
         if issue:
             coverage.append(issue)
-    if depreciation := depreciation_cost(market, vehicle, assumptions.years):
+    if depreciation := depreciation_cost(
+        market,
+        vehicle,
+        assumptions.years,
+        odometer_miles=odometer_miles,
+        trim=q.trim,
+        miles_per_year=assumptions.miles_per_year,
+    ):
         lines.append(depreciation)
     lines.extend(benchmarks)
     names = {line.name for line in lines}
@@ -101,6 +113,7 @@ async def ownership_cost(
     *,
     assumptions: Assumptions = _DEFAULTS,
     families: tuple[Provider, ...] | None = None,
+    odometer_miles: int | None = None,
 ) -> CostReport:
     """Use shared assumptions. One query can compare two to four EPA URLs."""
     providers = require_providers() if families is None else families
@@ -111,5 +124,5 @@ async def ownership_cost(
     year = datetime.now(_PACIFIC).year
     cases = []
     for car in subjects:
-        cases.append(await _case(car, read_set, assumptions, providers, year))
+        cases.append(await _case(car, read_set, assumptions, providers, year, odometer_miles))
     return CostReport(assumptions=assumptions, cases=tuple(cases))

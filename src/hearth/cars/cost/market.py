@@ -7,6 +7,7 @@ from decimal import Decimal
 from statistics import median
 from typing import cast
 
+from hearth.cars.analysis.asking_fit import market_point, money
 from hearth.cars.analysis.evidence import (
     claims,
     identity,
@@ -15,6 +16,12 @@ from hearth.cars.analysis.evidence import (
     numeric,
     sale_state,
     uncertain_odometer,
+)
+from hearth.cars.analysis.market_model import (
+    MarketModel,
+    MarketPoint,
+    fit_market_model,
+    project_depreciation,
 )
 from hearth.cars.analysis.selection import price
 from hearth.cars.contracts import Batch, CarQuery, Coverage, Provider, ReadTarget, Ref, Row
@@ -41,6 +48,9 @@ class Market:
     coverage: tuple[Coverage, ...] = ()
     platforms: tuple[str, ...] = ()
     scope: str = ""
+    fit: MarketModel | None = None
+    fit_sources: tuple[Ref, ...] = ()
+    points: tuple[MarketPoint, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +218,12 @@ async def market_curve(
     )
     report = await research(query, read, families=_inventory_sources(q, families))
     sampled, platforms, citations = _sample(report.rows)
+    training = tuple(
+        (row, point)
+        for row in report.rows
+        if not claims(row, "unchecked_bound") and (point := market_point(row, price(row)))
+    )
+    points = tuple(point for _, point in training)
     scope = (
         f"{radius:,} mi from ZIP {q.zip}, checked distances"
         if q.zip and radius is not None
@@ -219,10 +235,43 @@ async def market_curve(
         coverage=report.coverage,
         platforms=platforms,
         scope=scope,
+        fit=fit_market_model(points),
+        fit_sources=tuple(
+            {
+                (ref.source, ref.url, ref.read_at): ref for row, _ in training for ref in row.refs
+            }.values()
+        ),
+        points=points,
     )
 
 
-def depreciation_cost(market: Market, vehicle: Vehicle, years: int) -> CostLine | None:
+def depreciation_cost(
+    market: Market,
+    vehicle: Vehicle,
+    years: int,
+    *,
+    odometer_miles: int | None = None,
+    trim: str | None = None,
+    miles_per_year: int = 12_000,
+) -> CostLine | None:
+    same_year = [p.miles for p in market.points if p.year == vehicle.year]
+    if market.fit and (odometer_miles is not None or same_year):
+        current = odometer_miles if odometer_miles is not None else int(median(same_year))
+        estimate = project_depreciation(
+            market.fit, vehicle.year, current, trim, years=years, miles_per_year=miles_per_year
+        )
+        if estimate and market.fit_sources:
+            origin = (
+                "supplied odometer" if odometer_miles is not None else "same-year sample median"
+            )
+            details = f" · {' · '.join(estimate.unapplied)}" if estimate.unapplied else ""
+            return CostLine(
+                name="Depreciation",
+                period_usd=money(estimate.expected_now - estimate.expected_future),
+                source=market.fit_sources,
+                basis=f"Fitted asking-price model · {estimate.sample_size} cars · "
+                f"{estimate.typical_error:.1%} typical error · {current:,} mi ({origin}){details}.",
+            )
     if market.curve is None:
         return None
     start = market.curve.as_of_year - vehicle.year
@@ -235,6 +284,7 @@ def depreciation_cost(market: Market, vehicle: Vehicle, years: int) -> CostLine 
         name="Depreciation",
         period_usd=before.median_ask - after.median_ask,
         source=market.sources,
-        basis=f"Age {start} minus age {end} median asks (n={before.count}, {after.count}). "
+        basis=f"Cohort medians · Age {start} minus age {end} median asks "
+        f"(n={before.count}, {after.count}). "
         "Estimate from today's asking prices, mixed trims.",
     )

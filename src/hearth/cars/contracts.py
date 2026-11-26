@@ -42,6 +42,7 @@ Topic = Literal[
     "decode",
     "recalls",
     "complaints",
+    "problems",
     "investigations",
     "safety",
     "economy",
@@ -55,7 +56,9 @@ _TOPICS: dict[Kind, frozenset[Topic]] = {
     "value": frozenset(
         ("price", "median", "fair", "guide", "depreciation", "msrp", "incentives", "ownership_cost")
     ),
-    "facts": frozenset(("decode", "recalls", "complaints", "investigations", "safety", "economy")),
+    "facts": frozenset(
+        ("decode", "recalls", "complaints", "investigations", "safety", "economy", "problems")
+    ),
     "history": frozenset(("listing", "sale", "salvage", "reports")),
 }
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -253,6 +256,10 @@ class CarQuery(Frozen):
         return self
 
     def _validate_selector(self) -> None:
+        if self.kind == "facts" and self.topic == "problems":
+            if not (self.vin or self._has_model) or self.urls or self.trim:
+                raise ValueError("problems requires a VIN or make and model, without URLs or trim")
+            return
         if self.kind == "compare" and (
             (self.urls is not None and len(self.urls) < 2) or not (self.urls or self.vin)
         ):

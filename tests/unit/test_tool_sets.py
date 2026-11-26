@@ -119,7 +119,11 @@ async def test_offers_schema_keeps_one_set_of_shared_fields_within_budget() -> N
     size = len(offers.description or "") + len(
         json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
     )
-    assert size < 2900
+    assert size <= 3100
+    assert "value" in fields["sort"]["enum"]
+    assert "31 days" in fields["end"]["description"]
+    assert "landmark, city" in fields["destination"]["description"]
+    assert "property_name" in fields["compare"]["description"]
 
 
 @pytest.mark.parametrize("name", ["offers", "availability", "cars"])

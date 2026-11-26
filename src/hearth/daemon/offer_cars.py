@@ -2,77 +2,34 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import ValidationError
 
-from hearth.cars.contracts import CarQuery, Provider, ReadTarget, Report, _exact_json, report_json
+from hearth.cars.contracts import CarQuery, Provider, Report, _exact_json, report_json
+from hearth.cars.history.recalls import recall_url
+from hearth.cars.history.web import HistoryWeb
 from hearth.cars.reader import PublicReader, argument_error
 from hearth.cars.registry import require_providers
 from hearth.cars.render import render
 from hearth.cars.service import (
     _CALL_DEADLINE_S,
-    _SPACING_S,
     CarArgumentError,
     Read,
-    _host,
     research,
-    wall_status,
 )
 from hearth.cars.vin import join_vin
 from hearth.daemon.offer_car_plan import Part, plan
 from hearth.daemon.offer_car_summary import render_check
+from hearth.daemon.offer_history import add_market_flags, history_web
+from hearth.daemon.offer_model import model_reply, model_topic
+from hearth.daemon.offer_reads import PublicReads as _PublicReads
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.tool_support import current
-from hearth.models import Document
 
 type Reader = Callable[[CarQuery], Read]
 type Execute = Callable[[Part], Awaitable[Report]]
-
-
-@dataclass
-class _PublicReads:
-    # Parts share admission, refusal and pacing across their internal queues.
-    slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2))
-    hosts: dict[str, asyncio.Lock] = field(default_factory=dict)
-    stopped: dict[str, Document] = field(default_factory=dict)
-    started: dict[str, float] = field(default_factory=dict)
-    shared: dict[ReadTarget, Document] = field(default_factory=dict)
-
-    async def read(self, read: Read, target: ReadTarget) -> Document:
-        host = _host(target)
-        share = target.source == "vpic" or target.role == "subject"
-        async with self.hosts.setdefault(host, asyncio.Lock()):
-            if target in self.shared:
-                return self.shared[target]
-            if prior := self.stopped.get(host) or self.stopped.get(target.source):
-                return Document(
-                    url=target.url,
-                    final_url=target.url,
-                    status="blocked",
-                    error="Publisher already refused a read.",
-                    fetched_at=prior.fetched_at,
-                )
-            loop = asyncio.get_running_loop()
-            wait = self.started.get(host, 0) + _SPACING_S - loop.time()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            async with self.slots:
-                self.started[host] = loop.time()
-                doc = await read(target)
-            if wall_status(doc):
-                self.stopped[host] = doc
-                self.stopped[target.source] = doc
-            if share:
-                self.shared[target] = doc
-            return doc
-
-    def wrap(self, read: Read) -> Read:
-        async def admitted(target: ReadTarget) -> Document:
-            return await self.read(read, target)
-
-        return admitted
 
 
 def _vin(report: Report) -> str | None:
@@ -85,17 +42,23 @@ def _vin(report: Report) -> str | None:
     return next(iter(vins)) if len(vins) == 1 else None
 
 
-async def read_part(part: Part, reader: Reader, families: tuple[Provider, ...]) -> Report:
+async def read_part(
+    part: Part, reader: Reader, families: tuple[Provider, ...], *, web: HistoryWeb | None = None
+) -> Report:
     q = part.query
     if part.resolve_listing:
         seed = q.model_copy(update={"kind": "value", "topic": "price"})
-        subject = await research(seed, reader(seed), families=families)
+        try:
+            subject = await research(seed, reader(seed), families=families)
+        except CarArgumentError:
+            fair = seed.model_copy(update={"topic": "fair"})
+            subject = await research(fair, reader(fair), families=families)
         if not (vin := _vin(subject)):
             if q.topic == "decode":
                 return subject
             raise CarArgumentError(f"{part.name} needs a verified VIN from the listing.")
         q = q.model_copy(update={"vin": vin, "urls": None})
-    return await research(q, reader(q), families=families, vin_selectors=part.vins)
+    return await research(q, reader(q), families=families, vin_selectors=part.vins, history_web=web)
 
 
 @dataclass(frozen=True)
@@ -133,12 +96,16 @@ def _combine(
     reports = {
         name: result.report for name, result in outcomes.items() if result.report is not None
     }
+    if "History" in reports and "Price" in reports:
+        reports["History"] = add_market_flags(reports["History"], reports["Price"])
     notices = tuple(result.error for result in outcomes.values() if result.error)
     if json_output:
         return Reply(
             text=_exact_json(
                 {
-                    name: r.report.model_dump(mode="python") if r.report else {"error": r.error}
+                    name: reports[name].model_dump(mode="python")
+                    if name in reports
+                    else {"error": r.error}
                     for name, r in outcomes.items()
                 }
             ),
@@ -159,19 +126,19 @@ def _combine(
 async def car_offers(body: ReplyCall) -> Reply:
     try:
         parts = await asyncio.to_thread(plan, body.arguments)
-        if not parts:
-            return Reply(
-                text=f"{body.arguments['topic']} is not available in this build.", failed=True
-            )
         families = require_providers()
-        engine = current.get().reads.service.engine
-        pool = _PublicReads() if len(parts) > 1 else None
+        call = current.get()
+        engine = call.reads.service.engine
+        if len(parts) == 1 and model_topic(parts[0].query):
+            return await model_reply(parts[0].query, engine, families, json_output=body.json_output)
+        pool = _PublicReads()
 
         def reader(q: CarQuery) -> Read:
-            read = PublicReader(engine, q, families=families)
-            return pool.wrap(read) if pool else read
+            return pool.wrap(PublicReader(engine, q, families=families))
 
         async def execute(part: Part) -> Report:
+            if part.query.kind == "history" and part.query.topic is None and engine is not None:
+                return await read_part(part, reader, families, web=history_web(call, pool))
             return await read_part(part, reader, families)
 
         outcomes = await collect(parts, execute, budget_s=_CALL_DEADLINE_S)
@@ -185,6 +152,16 @@ async def car_offers(body: ReplyCall) -> Reply:
                 if body.json_output
                 else asyncio.to_thread(render, item.report, part.query)
             )
+            if (
+                not body.json_output
+                and body.arguments.get("kind") == "car_check"
+                and part.query.topic == "recalls"
+                and (vin := part.query.vin or _vin(item.report))
+            ):
+                text += (
+                    f"\n[Official lookup for this VIN](<{recall_url(vin)}>)"
+                    " · repair status unknown."
+                )
             return Reply(text=text, failed=not item.report.rows)
     except ValidationError as exc:
         return Reply(text=argument_error(exc), tool_error=True)

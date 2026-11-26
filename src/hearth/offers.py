@@ -136,7 +136,11 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         "Travel needs destination and start. car_sale finds cars; car_check checks one; "
         "car_compare checks 2-5; car_model needs make and model."
     )
-    props["destination"]["description"] = "Travel city or airport; car ZIP or City, ST."
+    props["destination"]["description"] = (
+        "City or airport; hotel: landmark, city also; car ZIP or City, ST."
+    )
+    props["end"]["description"] = "Calendar: at most 31 days from start."
+    props["compare"]["description"] = "Hotel comparison needs property_name."
     props["distance_m"]["description"] = "Hotel only, metres."
     props["radius_mi"]["description"] = "Car radius, whole miles."
     props["max_price"]["description"] = "Travel fare/night/rental total (train GBP); car whole USD."
@@ -151,7 +155,9 @@ def offer_tool(schemas: dict[str, dict[str, Any]]) -> "Tool":
         + ". Specs covers decode, safety, economy. Model value covers guide and asking median.",
     }
     props["urls"]["description"] = "car_check: one listing; car_compare: 2-5 listings."
-    props["vin"]["description"] = "car_check alternative to urls."
+    props["vin"]["description"] = (
+        "VIN, URL, or make/model + one year/mileage + ask in max_price; optional trim."
+    )
     props["vins"]["description"] = "car_compare: 2-5 VINs."
     return Tool(
         name="offers",

@@ -12,8 +12,7 @@ from hearth.cars.geo import _points, city_distance_mi
 from hearth.offers import CAR_TOPICS, offer_arguments
 
 _VINS = TypeAdapter(Annotated[tuple[StrictStr, ...], Field(min_length=2, max_length=5)])
-_MODEL_FACTS = {"recalls", "complaints", "investigations", "safety", "economy"}
-_DEFERRED = {"cost", "problems"}
+_MODEL_FACTS = {"recalls", "complaints", "investigations", "safety", "economy", "problems"}
 
 
 @dataclass(frozen=True)
@@ -64,6 +63,8 @@ def _compare(chosen: dict[str, Any], vins: Any) -> Part:
 
 
 def _check(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
+    if "vin" not in chosen and "urls" not in chosen:
+        return _attributes(chosen, topic)
     if ("vin" in chosen) == ("urls" in chosen):
         raise ToolError("car_check requires one listing URL or one VIN.")
     identity = CarQuery.model_validate({**chosen, "kind": "history"})
@@ -94,16 +95,50 @@ def _check(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
     return (price, Part("History", identity), *parts) if topic is None else parts
 
 
+def _attributes(chosen: dict[str, Any], topic: Any) -> tuple[Part, ...]:
+    year, mileage, ask = (chosen.get(field) for field in ("years", "miles", "price_usd"))
+    if (
+        not (chosen.get("make") and chosen.get("model"))
+        or not _single(year)
+        or not _single(mileage)
+        or not isinstance(ask, tuple)
+        or ask[1] is None
+        or ask[0] not in (None, ask[1])
+    ):
+        raise ToolError("Use one listing, a VIN, or make/model, one year, mileage and max_price.")
+    scoped = {**chosen, "price_usd": (ask[1], ask[1])}
+    if topic in (None, "price"):
+        price = Part("Price", CarQuery.model_validate({**scoped, "kind": "value", "topic": "fair"}))
+        history = Part("History", CarQuery.model_validate({**scoped, "kind": "history"}))
+        return (price, history) if topic is None else (price,)
+    if topic == "history":
+        return (Part("History", CarQuery.model_validate({**scoped, "kind": "history"})),)
+    if topic == "recalls":
+        return (
+            Part("Recalls", CarQuery.model_validate({**scoped, "kind": "facts", "topic": topic})),
+        )
+    if topic == "reports":
+        return (Part("Reports", CarQuery(kind="history", topic="reports")),)
+    raise ToolError("Use a listing or VIN for exact-car specs.")
+
+
+def _single(bounds: Any) -> bool:
+    return (
+        isinstance(bounds, (tuple, list))
+        and len(bounds) == 2
+        and bounds[0] is not None
+        and bounds[0] == bounds[1]
+    )
+
+
 def plan(arguments: dict[str, Any]) -> tuple[Part, ...]:
-    """An empty plan marks a declared topic awaiting integration."""
+    """Build the bounded operations for a public offers call."""
     kind = arguments["kind"]
     topic = arguments.get("topic")
     topics = CAR_TOPICS[kind]
     if (topic is not None and topic not in topics) or (topic is None and kind == "car_model"):
         choices = ", ".join(topics)
         raise ToolError(f"{kind} topics: {choices}." if choices else f"{kind} accepts no topic.")
-    if topic in _DEFERRED:
-        return ()
     chosen = _selectors(arguments)
     if kind == "car_sale":
         if chosen.get("vin") or arguments.get("vins") is not None:
@@ -126,4 +161,5 @@ def plan(arguments: dict[str, Any]) -> tuple[Part, ...]:
             for label, record in (("Guide value", "guide"), ("Median asking price", "median"))
         )
     family: Kind = "facts" if topic in _MODEL_FACTS else "value"
-    return (Part("Model", CarQuery.model_validate({**chosen, "kind": family, "topic": topic})),)
+    internal = "ownership_cost" if topic == "cost" else topic
+    return (Part("Model", CarQuery.model_validate({**chosen, "kind": family, "topic": internal})),)

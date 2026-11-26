@@ -82,6 +82,26 @@ async def test_catalog_distinguishes_rental_from_sale(monkeypatch: pytest.Monkey
             },
             [("facts", "recalls")],
         ),
+        (
+            {
+                "kind": "car_model",
+                "make": "Ford",
+                "model": "Focus",
+                "years": [2009, 2018],
+                "topic": "problems",
+            },
+            [("facts", "problems")],
+        ),
+        (
+            {
+                "kind": "car_model",
+                "make": "Honda",
+                "model": "CR-V",
+                "years": [2023, 2023],
+                "topic": "cost",
+            },
+            [("value", "ownership_cost")],
+        ),
     ],
 )
 def test_new_kinds_select_existing_queries(
@@ -97,15 +117,22 @@ def test_new_kinds_select_existing_queries(
         )
 
 
-@pytest.mark.parametrize("topic", ["cost", "problems"])
-async def test_deferred_model_topic_is_explicit(
-    monkeypatch: pytest.MonkeyPatch, topic: str
-) -> None:
-    installed_replies(monkeypatch)
-    response = await server.call_tool("offers", {"kind": "car_model", "topic": topic})
-    assert [item.text for item in response.content if item.type == "text"] == [
-        f"{topic} is not available in this build."
-    ]
+def test_attributes_only_quote_is_an_asking_price_not_a_search_ceiling() -> None:
+    arguments = {
+        "kind": "car_check",
+        "make": "Toyota",
+        "model": "Camry",
+        "years": [2020, 2020],
+        "miles": [40_000, 40_000],
+        "max_price": 18_000,
+    }
+    price, history = plan(arguments)
+    assert price.query.topic == "fair"
+    assert price.query.price_usd == (18_000, 18_000)
+    assert not price.query.urls and not price.query.vin
+    assert history.query.kind == "history"
+    with pytest.raises(ToolError, match="one year, mileage and max_price"):
+        plan({**arguments, "miles": [30_000, 40_000]})
 
 
 async def test_car_rental_and_old_aliases_share_the_same_reply(
