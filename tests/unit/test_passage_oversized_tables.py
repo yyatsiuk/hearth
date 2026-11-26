@@ -55,3 +55,26 @@ def test_rows_naming_less_of_the_question_stay_out() -> None:
 
     assert [block.text for block in kept if block.kind == "table"] == [asked]
     assert asked in select(source, "marigold-inn.com visits", 700).text
+
+
+def test_a_continuation_row_stays_with_the_row_that_labels_it() -> None:
+    # One vehicle per three rows: the label row, then values and range with an empty label.
+    rows = []
+    for n, (name, mpg, cost) in enumerate(
+        [("Heron 2.0 FWD", 40, "$1,350"), ("Heron 2.0 AWD", 37, "$1,500")] * 6
+    ):
+        rows += [
+            f"| [{name}](https://example.com/v/{n}) 2.0 L, 4 cyl |  |  |",
+            f"|  | {mpg} combined mpg | {cost} |",
+            f"|  | {mpg * 14} miles total range |  |",
+        ]
+    header = "| Vehicle | Fuel economy | Annual fuel cost |\n| --- | --- | --- |\n"
+    source = header + "\n".join(rows)
+    assert len(source) > 1500
+
+    reply = select(source, "Heron AWD combined mpg annual fuel cost", 500).text
+
+    label = "| [Heron 2.0 AWD](https://example.com/v/1) 2.0 L, 4 cyl |  |  |"
+    assert label + "\n|  | 37 combined mpg | $1,500 |" in reply
+    # A values row may never appear without the vehicle it belongs to.
+    assert "40 combined mpg" not in reply and len(reply) <= 500

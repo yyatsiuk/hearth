@@ -3007,6 +3007,15 @@ fields, and a dated statistical summary with the requested figures. Short defini
 labels and their measures, ranges and units compete as one passage. Recurring plan
 cards can return each name with its displayed price and billing period. Vehicle cards
 can keep a displayed total with its model, class, location and adjacent provider.
+A grid of listing cards, list items that open with a link to the item's own page and
+continue with short lines such as a price, a distance and a place, returns the cards
+whose titles name the most words of the question, at least two or half of a short
+question, as compact records: the title link, then the card's lines joined by middle
+dots. Photo captions, carousel dots, "1 of 6" counters and a link repeated on most
+cards (a button) are left out, and matching cards that do not fit are counted as
+omitted list items. The grid replaces a table match only
+when its cards name more words of the question. A stated amount or distance counts as
+answering "price" or "miles" when a focused answer is compared with other passages.
 An explicit price question reserves the amount from the product facts at the start
 of the source before ranking the other passages. A request for a displayed or declared
 price gives that label priority. Figure captions can carry the adjacent diagram text,
@@ -3029,7 +3038,8 @@ terms in the extract. A sentence that merely points back to the table supplies n
 competing evidence. A competing table too large for the budget can contribute individual
 rows with their column headings and adjacent units or periods. If no compact answer
 takes precedence, the client shows a page that fits whole. On longer pages it ranks passages
-by words and quoted phrases in their bodies, including parts of identifiers.
+by words and quoted phrases in their bodies, including parts of identifiers. Image alt
+captions are not body text: a gallery repeating a product name is never a match.
 Words common across the page carry less weight. The nearest heading can support a body match
 in its own section. Its credit halves after 35 words, and a heading above more than half the
 blocks gives no credit. A body match at the start can receive twice its lexical score for
@@ -3049,8 +3059,10 @@ word positions for skipped-word counts. Tagged fences stay whole.
 Short related blocks compete together. Introductions stay with examples and a short
 connecting sentence can join two matches.
 A table larger than the budget competes row by row, each row under its column
-headings. A unit or period line immediately above the table travels with it even
-when the reader emitted a divider between the line and the column labels.
+headings. A row whose first cell is empty continues the labelled row above it, up to
+four lines, so a row of values never competes without the name it belongs to. A unit
+or period line immediately above the table travels with it even when the reader
+emitted a divider between the line and the column labels.
 Of those rows, only the ones naming the most words of the question compete:
 a word every row shares (a column label, ".com") would otherwise make every row a match.
 The next passage earns

@@ -14,6 +14,19 @@ _TABLE_CELL = re.compile(r":?-+:?")
 _SPACE = re.compile(r"\s")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=\S)")
 _LIST_ITEM = re.compile(r"^ {0,3}(?:[-+*]|\d+[.)])[ \t]+")
+# The reader writes an image's alt text as "[Image: alt]", escaping brackets inside it.
+_IMAGE_ALT = re.compile(r"\[Image: (?:\\.|[^\\\]\n])*\]")
+# An oversized gallery is cut into pieces, leaving a caption's tail or head at an edge.
+_CAPTION_EDGES = re.compile(
+    r"^(?:\\.|[^\\\[\]\n])*\](?=\[Image: |\]\()|\[Image: (?:\\.|[^\\\]\n])*$"
+)
+
+
+def without_captions(text: str) -> str:
+    """Text with image alt captions removed. A caption is never the text that answers."""
+    if "Image: " not in text and "](" not in text:
+        return text
+    return _IMAGE_ALT.sub(" ", _CAPTION_EDGES.sub(" ", text))
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,8 +267,8 @@ def table_rows(block: Block) -> Iterator[Block]:
         -1 - block.start, 7, lines[0].strip(), header.rstrip(), block.word_start, words, table=True
     )
     start, word_start = block.start + len(header), block.word_start + words
-    for line in lines[end:]:
-        row = line.rstrip("\r\n")
+    for record in _records(lines[end:]):
+        row = "".join(record).rstrip("\r\n")
         words = len(row.split())
         yield Block(
             row,
@@ -267,8 +280,36 @@ def table_rows(block: Block) -> Iterator[Block]:
             joiner="\n",
             source=key + ":" + row,
         )
-        start += len(line)
+        start += sum(map(len, record))
         word_start += words
+
+
+_MAX_RECORD_LINES = 4
+
+
+def _records(lines: Sequence[str]) -> Iterator[list[str]]:
+    """A row with an empty first cell continues the labelled row above it.
+
+    Listings drawn with spanning cells put a vehicle's name on one row and its values on
+    the next rows; alone, a values row reads as another vehicle's (fueleconomy.gov, J4).
+    """
+    record: list[str] = []
+    for line in lines:
+        parts = cells(line)
+        if (
+            record
+            and len(record) < _MAX_RECORD_LINES
+            and not parts[0]
+            and any(parts)
+            and cells(record[0])[0]
+        ):
+            record.append(line)
+            continue
+        if record:
+            yield record
+        record = [line]
+    if record:
+        yield record
 
 
 def _new_headings(previous: Block | None, block: Block) -> list[Heading]:
