@@ -177,7 +177,7 @@ def _notes(
         }
     )
     picked = f" ({', '.join(zips)})" if zips else ""
-    local = "Pickup, local stock and delivery dates are left out"
+    local = "Pickup and delivery dates are left out, and a stock line names its store"
     notes = [f"{local}: each page chose its own store or ZIP{picked}."]
     if q.destination:
         unused = "none of these stores takes a ZIP in its search address"

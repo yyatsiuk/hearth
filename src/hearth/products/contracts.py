@@ -50,6 +50,8 @@ class Listing(Frozen):
     condition: Condition | None = None
     condition_text: str | None = None
     stock: str | None = None
+    # The store the page itself chose for its stock line ("Tanforan"), when it names one.
+    stock_where: str | None = None
     shipping: str | None = None
     membership: str | None = None
     sold_by: SoldBy | None = None

@@ -260,3 +260,25 @@ def test_product_page_title_settles_the_preselected_colour() -> None:
     settled = refine(row, page)
     assert missing_feature(q, settled, variant(q, settled)) is None
     assert settled.price == row.price and "product page" in settled.ref.locator
+
+
+def test_stock_names_the_store_the_page_chose() -> None:
+    card = Card(
+        href="/p/sony-headphones/-/A-94760871",
+        texts=("$349.99", "Sony", "WH-1000XM6 Headphones", "Only 2 left", "at Tanforan"),
+        labels=("Sony WH-1000XM6 Headphones",),
+    )
+    (row,) = SHOPS["target"].parse(_page("target", (card,)))
+    assert (row.stock, row.stock_where) == ("Only 2 left", "Tanforan")
+
+
+def test_walmart_data_and_text_that_disagree_on_stock_are_both_said() -> None:
+    item = _walmart_item("101", "Sony WH-1000XM6 Headphones, Black", [("CURRENT_PRICE", "348.00")])
+    data = {
+        "props": {
+            "pageProps": {"initialData": {"searchResult": {"itemStacks": [{"items": [item]}]}}}
+        }
+    }
+    card = Card(href="/ip/item/101", texts=("$348.00", "Out of stock"), labels=())
+    (row,) = SHOPS["walmart"].parse(_page("walmart", (card,), state=(json.dumps(data),)))
+    assert row.stock == 'In stock in the page data; "Out of stock" in the page text'

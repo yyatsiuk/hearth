@@ -15,6 +15,7 @@ _STOCK = re.compile(
     r"pre-?order|back-?ordered|not available|unavailable)\b",
     re.I,
 )
+_LEFT = re.compile(r"^only \d+ left\b", re.I)
 _FREE = re.compile(r"\bfree (?:shipping|delivery)\b|^free$|^ships free\b", re.I)
 _MEMBER = re.compile(r"\bmembers? (?:only|price)\b|\bwith (?:circle|walmart\+)\b", re.I)
 _LIST = re.compile(r"\b(?:msrp|list price)\b", re.I)
@@ -49,7 +50,15 @@ def title(card: Card) -> str | None:
 
 
 def stock(texts: tuple[str, ...]) -> str | None:
-    return next((t for t in texts if _STOCK.match(t)), None)
+    return next((t for t in texts if _STOCK.match(t) or _LEFT.match(t)), None)
+
+
+def stock_where(texts: tuple[str, ...]) -> str | None:
+    """The store a stock line names ("Only 2 left" / "at Tanforan"): the page's own choice."""
+    for index, text in enumerate(texts[:-1]):
+        if _LEFT.match(text) and texts[index + 1].startswith("at "):
+            return texts[index + 1].removeprefix("at ").strip() or None
+    return None
 
 
 def shipping(texts: tuple[str, ...]) -> str | None:
