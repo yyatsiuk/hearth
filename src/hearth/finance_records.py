@@ -115,6 +115,14 @@ _QUOTE = re.compile(
     r"|valuation|dividends?|yield|eps|earnings per share|52[- ]week|trading at|volume)",
     re.I,
 )
+# A share price, not just a price: with only bare capitalised tokens for symbols, "price"
+# alone is a fuel, product or index price ("PCE price index", "LG ... TV (ASIN ...)" in
+# evals/real-tasks), so the quote record needs one of these or a symbol marked as one.
+_STOCK = re.compile(
+    r"\b(?:stock|shares?|market cap(?:itali[sz]ation)?|p/?e\b|price[- ]to[- ]earnings"
+    r"|valuation|dividends?|eps|earnings per share|52[- ]week|trading at|quote)",
+    re.I,
+)
 _EARNINGS = re.compile(
     r"\bearnings\b|\breport(?:s|ing)? (?:its |their )?(?:quarterly )?results", re.I
 )
@@ -256,8 +264,8 @@ def finance_records(
     day = today or _eastern_today()
     # The quote record holds today's figures only; a price on a past date is elsewhere.
     past = any((d := _day(h, day)) and d < day for p in _DATES for h in p.finditer(question))
-    if (_QUOTE.search(question) and not (past and not earnings)) or (
-        earnings and _TIMING.search(question)
-    ):
+    quote = _QUOTE.search(question) and (_STOCK.search(question) or _EXPLICIT.search(question))
+    if (quote and not (past and not earnings)) or (earnings and _TIMING.search(question)):
         out.extend(f"{_NASDAQ}stocks/{symbol.lower()}" for symbol in symbols)
     return tuple(dict.fromkeys(out))[: 5 if week else 3]
+
