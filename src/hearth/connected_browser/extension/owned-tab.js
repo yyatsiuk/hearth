@@ -7,6 +7,15 @@ const STYLES = ['display', 'visibility', 'opacity', 'position', 'font-size', 'fo
   'white-space', 'content-visibility']; // hearth.engine.snapshot.STYLES, in column order
 const QUIET_MS = 500;
 const SETTLE_CAP_MS = 4500;
+// The measured page's data request took 2.1 s (the fixture's 2.2 s). A data request
+// younger than this keeps the read waiting past the 2 s mark; a long poll ages out.
+const FRESH_MS = 3000;
+// That page drew its data 0.6 s after the answer, from a timer. In the background tab
+// a 600 ms timer fired after 718-786 ms, so unchanged text counts only after this.
+const RENDER_MS = 1000;
+// The cap for a page still loading data at the 2 s mark. The fixture shows its answer
+// near 4.5 s, and settling needs two more samples.
+const DATA_CAP_MS = 6000;
 const RULE_ID = 1;
 const CSP = "sandbox allow-scripts allow-same-origin; frame-src 'none'; object-src 'none'";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -60,6 +69,8 @@ export class OwnedTab {
     this.pending = new Map();
     this.navigation = 0;
     this.contentRequests = new Map();
+    this.dataAt = 0;
+    this.lateData = false;
   }
 
   command(method, params = {}) {
@@ -149,6 +160,8 @@ export class OwnedTab {
     this.navigationChanged?.();
     this.loadedAt = 0;
     this.domAt = 0;
+    this.dataAt = 0;
+    this.lateData = false;
     this.contentRequests.clear();
     this.response = null;
     const token = crypto.randomUUID();
@@ -178,26 +191,36 @@ export class OwnedTab {
         .find(([key]) => key.toLowerCase() === 'accept')?.[1] ?? '';
       // Chrome's load event can precede a product-data fetch. An explicit data request
       // gets the same bounded chance to finish as a response already carrying text.
-      this.contentRequests.set(event.requestId, /json|xml|text\//i.test(accept));
+      this.contentRequests.set(event.requestId, {data: /json|xml|text\//i.test(accept), since: Date.now()});
     }
     if (method === 'Network.responseReceived' && this.contentRequests.has(event.requestId)) {
       const mime = event.response.mimeType;
       if (/^(text\/event-stream|(?:image|video|audio|font)\/)/i.test(mime)) {
         this.contentRequests.delete(event.requestId);
       } else if (/json|xml|javascript|^text\//i.test(mime)) {
-        this.contentRequests.set(event.requestId, true);
+        this.contentRequests.set(event.requestId, {...this.contentRequests.get(event.requestId), data: true});
       }
     }
     if (['Network.loadingFinished', 'Network.loadingFailed'].includes(method)) {
+      if (method === 'Network.loadingFinished' && this.contentRequests.get(event.requestId)?.data) {
+        this.dataAt = Date.now();
+      }
       this.contentRequests.delete(event.requestId);
     }
     if (method === 'Page.loadEventFired' && this.response) this.loadedAt = Date.now();
+  }
+
+  // A long poll or a stream stays in flight. Only a young data request holds the read.
+  dataRequests(now) {
+    const data = Array.from(this.contentRequests.values()).filter(request => request.data);
+    return {waiting: data.length > 0, fresh: data.some(request => now - request.since < FRESH_MS)};
   }
 
   async settledCapture(afterCheck) {
     let previous;
     let sampledNavigation;
     let sampleTime;
+    let changedAt = 0;
     while (!this.reason) {
       if (afterCheck && Date.now() >= this.captureDeadline) return;
       if (!this.domAt) { await sleep(50); continue; }
@@ -215,14 +238,19 @@ export class OwnedTab {
       const now = Date.now();
       const age = now - this.domAt;
       // A title-only shell can look stable until hydration starts (1.5 s fixture).
-      const waitingForData = Array.from(this.contentRequests.values()).includes(true);
+      const {waiting: waitingForData, fresh} = this.dataRequests(now);
       const loadReady = this.loadedAt || !this.contentRequests.size || age >= 1000;
-      const ready = loadReady && ((!waitingForData && !shell) || age >= 2000);
-      const settled = ready && version === sampledNavigation && previous === text
+      const ready = loadReady && ((!waitingForData && !shell) || (age >= 2000 && !fresh));
+      this.lateData ||= age >= 2000 && fresh;
+      if (version !== sampledNavigation || previous !== text) changedAt = now;
+      // Text unchanged since a data response may only mean the page has yet to draw it.
+      const drawn = changedAt > this.dataAt || now - this.dataAt >= RENDER_MS;
+      const settled = ready && drawn && version === sampledNavigation && previous === text
         && now - sampleTime >= QUIET_MS;
       // The growth fixture changes for 3 s. Leave time for another matching sample,
       // and preserve the caller's shorter capture/cleanup deadline.
-      const deadline = Math.min(this.captureDeadline, this.domAt + SETTLE_CAP_MS);
+      const deadline = Math.min(this.captureDeadline,
+        this.domAt + (this.lateData ? DATA_CAP_MS : SETTLE_CAP_MS));
       if (!settled && now < deadline) {
         sampledNavigation = version;
         previous = text;

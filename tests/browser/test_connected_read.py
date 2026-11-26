@@ -198,6 +198,15 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(connected_settle.LATE.encode())
             return
+        elif path in connected_settle.ASSETS:
+            delay, kind, payload = connected_settle.ASSETS[path]
+            time.sleep(delay)
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                self.wfile.write(payload)
+            return
         elif path == "/settle":
             self.send_response(200)
             body = connected_settle.page(urlsplit(self.path).query)
@@ -519,6 +528,21 @@ async def _settling(client: ServiceClient, origin: str) -> None:
             assert all(f"Detail number {i}." in doc.markdown for i in range(1, 11))
         assert "connected_browser_incomplete" not in doc.diagnostics.warnings
         assert time.monotonic() - started < 6  # Both the old 8 s cap and early capture fail.
+
+    page = f"{origin}/settle?activity="
+    # The data answers 1.7 s after the old 2 s release, and a timer draws it 0.6 s later.
+    late = await client.scrape(
+        ScrapeRequest(cwd=str(Path.cwd()), url=page + "chain", browser="connected")
+    )
+    assert late.ok and connected_settle.RESULT in late.markdown
+    assert "connected_browser_incomplete" not in late.diagnostics.warnings
+    # A data request that never answers releases the read once it is three seconds old.
+    started = time.monotonic()
+    poll = await client.scrape(
+        ScrapeRequest(cwd=str(Path.cwd()), url=page + "poll", browser="connected")
+    )
+    assert poll.ok and "connected_browser_incomplete" in poll.diagnostics.warnings
+    assert time.monotonic() - started < 4.5
 
     partial = await client.scrape(
         ScrapeRequest(
