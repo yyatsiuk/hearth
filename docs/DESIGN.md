@@ -3755,10 +3755,13 @@ Language, category and time filters keep the engine's original list. Explicit UR
 keep the caller's selections. The [official reader reference](../src/hearth/engine/adapters/README.md#search-pages-and-data-addresses)
 lists the supported record, form and native API addresses.
 
-With one supplied URL, evidence uses the same compact structured selection as query
-scrape when the row and its context fit the whole-reply limit. In multi-source evidence,
-an exact identifier or multi-word row label raises that row's priority. Each source's
-passages and snippets still compete for room.
+Evidence uses the focused scrape selector on each reading within a share of the reply.
+Named rows and their column labels, adjacent unit captions and supporting quantified
+prose can enter cross-source ranking together. When passages elsewhere on the page
+compete with a focused table, oversized tables supply individual rows with their column
+labels and captions. A plan card can keep a short description and promotion alongside
+the displayed price and billing unit. A single supplied URL can use the whole available
+passage budget for its focused selection.
 
 The shared passage selector builds candidates in each page. Evidence weights each distinct
 question term by how few matching blocks across the result set contain it. A year, number
@@ -3769,7 +3772,12 @@ quotes that overlap the page can identify a supporting paragraph and its continu
 
 The selector spends one character limit across all sources, including headers, delimiters
 and the reading receipt. Compact passages cost less. It favors new question terms and
-stops taking weak matches. Sources appear in order of their strongest selected evidence.
+stops taking weak matches. A page search marked `[Primary source]` or whose publisher
+domain matches a name or address in the question gets first opportunity when it has a
+matching passage. Matching primary quotations appear before the other sources. When
+an aggregator supplies the figure and the listed primary page is unread, one line
+beside the quotation gives the address and the reason from the reading receipt.
+Other sources are ordered by the strength of their selected evidence.
 Within a source, passages stay in page order, with heading paths, table labels and markers
 for skipped words. Ordinary prose links show their labels. Each source provides its URL,
 read method (including first-party API), and publication and update dates when supplied.
@@ -3819,6 +3827,15 @@ when available. For conflicting metric weights the line can also check a source'
 parenthesized pound-to-kilogram conversion. When a single source labels the requested
 weight with both whole pounds and whole kilograms, a discrepancy beyond whole-unit
 rounding is also shown with that source’s printed value.
+
+For labelled policy rates, per-share dividends, first-bag fees, per-seat prices,
+holding weights and store counts, competing figures can qualify before the ordinary
+passage budget fills. Each field compares like units and labels, such as the same
+plan and billing cadence or the same baggage season. The summary attributes each
+value to its publisher and reports a stated date when available. It also distinguishes
+search snippets from page passages. The underlying quotations compete for the space
+reserved for those figures. When the reply limit cuts off additional conflicting
+values, the summary says so.
 
 The matcher accepts explicit labels, units and full release dates. When a measurement
 question specifies one model such as LX-3, a sibling labelled LX-2 in the same
