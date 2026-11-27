@@ -54,7 +54,7 @@ def test_a_second_page_is_not_emptied_by_short_lines_the_first_one_shared() -> N
         query,
     )
     second = reply.split("## 2\n", 1)[1]
-    assert "06:10PM SGT" in second and "Date\n\nDeparture" in second
+    assert "06:10PM SGT" in second and "LHR London, United Kingdom" in second
     assert "showing 0 of" not in reply
 
 

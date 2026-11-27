@@ -235,6 +235,17 @@ def _row_match(
     return strength, terms, exact
 
 
+def _named_columns(headers: Sequence[str], label: int, q: Question) -> list[frozenset[str]]:
+    named = []
+    for i, cell in enumerate(headers):
+        words = _words(cell)
+        # A column named by a name the question writes ("Kafka", "Pulsar") is a compared
+        # item, not a field: the comparison page answers better than its table alone.
+        if i != label and words and _phrase(words, q.phrase) and not q.names & set(words):
+            named.append(frozenset(words))
+    return named
+
+
 def _counted_cohort(headers: Sequence[str], table: Table, q: Question) -> frozenset[str]:
     count = _COUNTED_COHORT.search(q.raw)
     if (
@@ -325,6 +336,15 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
         or (uniform_cells(headers) and any(row.group for row in table.rows))
     ):
         yield Match(8 + score, frozenset(), True, table=table)
+    elif (
+        len(named := _named_columns(headers, table.label_column, q)) >= 2
+        and len(table.rows) <= _MAX_COHORT_ROWS
+        and 2 * len(q.words.intersection(chain.from_iterable(map(_words, headers)))) >= len(q.words)
+    ):
+        # Two columns the question names ("low price", "high price") name a short table
+        # that holds most of what it asks; a flight table's "Departure" and "Arrival"
+        # do not answer a question about a flight's status, origin and destination.
+        yield Match(8 + score, frozenset().union(*named), True, table=table)
 
 
 def _render_matches(

@@ -9,6 +9,7 @@ from itertools import chain
 from hearth.passage_addresses import nearby_addresses
 from hearth.passage_blocks import Block, assemble, blocks, is_list_item
 from hearth.passage_budget import Budget as _Budget
+from hearth.passage_column_runs import column_tables
 from hearth.passage_excerpt import Excerpt, Selection
 from hearth.passage_history import History, previously_shown
 from hearth.passage_hours import hours_lists, with_hours
@@ -386,7 +387,7 @@ def _selection(
     seen: History | None,
     asked: Asked | None = None,
 ) -> Selection:
-    original = product_price_history(blocks(markdown, max_chars), query)
+    original = column_tables(product_price_history(blocks(markdown, max_chars), query))
     total = len(markdown.split())
     expanded, required = prepare_preformatted(original, query, max_chars)
     focused, page = focus_or_rank(original, query, max_chars, ranked_page=expanded)
