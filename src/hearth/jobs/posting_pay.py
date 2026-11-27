@@ -1,4 +1,5 @@
-"""Pay from a shown posting's own record or page, when the board's list states none.
+"""Read a shown posting's own record or page: for pay its list did not state, or stated as a
+job site's chip, and to see whether the posting is still open.
 
 Greenhouse's board list has no pay. Measured 2026-11-26: a posting on a Greenhouse-hosted
 board (`job-boards.greenhouse.io/<board>/jobs/<id>`) states its pay in its record
@@ -10,8 +11,15 @@ is $224,000 - $336,000". So a hosted posting's record is read, else the employer
 Ashby and Lever feeds already carry each posting's whole description and structured pay, and
 their per-posting records add nothing, so they are not read again.
 
-At most 8 reads, two at a time, records before pages, each started only while 20 seconds of
-the call remain. Only the pay is taken; a description is never kept or shown.
+A job site's chip can merge what the posting keeps apart (2026-11-26: Microsoft's
+"$119,800 - $261,000" for a U.S. range and a Bay Area and New York range; Expedia's top was a
+performance ceiling; an electrician's chip $30 - $60 an hour against $38 - $70 in the body).
+So a shown row priced by a SimplyHired or Built In chip has that site's posting page read
+(Indeed's pages answer with a Cloudflare challenge and are not asked), and one read serves
+every shown row of the same employer with the same chip: Microsoft's rows share one chip per
+level. At most 8 reads, two at a time, records before pages, each started only while 20
+seconds of the call remain. The words are read for pay, the open state and the experience
+asked; they are never kept on a row or shown.
 """
 
 import asyncio
@@ -30,10 +38,13 @@ from hearth.jobs import analysis
 from hearth.jobs.contracts import Job, Pay, Posting
 from hearth.jobs.pages import plain
 from hearth.jobs.pay import range_text
-from hearth.jobs.pay_words import period_in, stated_pay
+from hearth.jobs.pay_words import period_in
+from hearth.jobs.ranges import body_text, for_place
+from hearth.jobs.text import employer_key
 from hearth.models import Document
 
 READS = 8
+_BODY_CAP = 60_000
 # Fewer words than this: an app shell, not a posting (Costco's careers page read 176 words
 # with no posting; Databricks' postings read 585 to 650, 2026-11-26).
 _APP_WORDS = 150
@@ -46,12 +57,27 @@ _BOARD = re.compile(r"/v1/boards/([^/?#]+)/jobs")
 type Read = Callable[[ReadTarget], Awaitable[Document]]
 
 
+_CHIP_SITES = frozenset(("indeed", "simplyhired", "builtin", "remoteok"))
+_READABLE = ("simplyhired", "builtin")
+
+
 @dataclass(frozen=True)
 class Want:
     key: str
     target: ReadTarget
-    # Records (small JSON) are read before pages.
+    # Records (small JSON) before chip rows' pages before pages of rows without pay.
     cost: int
+    # Rows of one employer with one chip share the read.
+    group: str = ""
+
+
+@dataclass(frozen=True)
+class Body:
+    """What a posting read gave: its own words, a record's ranges, whether it says it closed."""
+
+    text: str
+    record: Pay | None = None
+    closed: bool = False
 
 
 def _want(key: str, head: Posting) -> Want | None:
@@ -70,14 +96,41 @@ def _want(key: str, head: Posting) -> Want | None:
     return Want(key, ReadTarget(source="greenhouse_posting", url=url, role="detail"), 0)
 
 
+def group_of(job: Job) -> str | None:
+    """The read a shown row's pay can come from: its employer and job site chip, or itself."""
+    stated = analysis.pay(job)
+    if stated is not None and (stated.from_posting or not _chip(job, stated)):
+        return None
+    if stated is None:
+        return f"row|{job.key}"
+    employer = employer_key(next((p.employer for p in job.postings if p.employer), ""))
+    return f"chip|{employer}|{stated.low}|{stated.high}|{stated.period}"
+
+
+def _chip(job: Job, stated: Pay) -> bool:
+    return next((p.source for p in job.postings if p.pay is stated), "") in _CHIP_SITES
+
+
+def _page_want(job: Job, group: str) -> Want | None:
+    page = next((p for site in _READABLE for p in job.postings if p.source == site), None)
+    if page is None:
+        return None
+    target = ReadTarget(source="posting_page", url=page.url, role="detail")
+    return Want(job.key, target, 1 if group.startswith("chip") else 2, group)
+
+
 def wanted(jobs: Sequence[Job], limit: int) -> tuple[Want, ...]:
-    """The shown rows whose employer posting may state the pay their list did not."""
-    found = [
-        want
-        for job in jobs[:limit]
-        if analysis.pay(job) is None and (want := _want(job.key, job.postings[0]))
-    ]
-    return tuple(sorted(found, key=lambda w: w.cost))[:READS]
+    """One read for each shown row's employer posting or job site page worth reading."""
+    found: dict[str, Want] = {}
+    for job in jobs[:limit]:
+        group = group_of(job)
+        if group is None or group in found:
+            continue
+        own = _want(job.key, job.postings[0]) if analysis.pay(job) is None else None
+        want = Want(own.key, own.target, own.cost, group) if own else _page_want(job, group)
+        if want is not None:
+            found[group] = want
+    return tuple(sorted(found.values(), key=lambda w: w.cost))[:READS]
 
 
 def _ranges(body: dict[str, Any]) -> Pay | None:
@@ -97,27 +150,40 @@ def _ranges(body: dict[str, Any]) -> Pay | None:
     return None
 
 
-def pay_from(target: ReadTarget, doc: Document) -> Pay | None:
-    """The pay a posting's record or page states, or None."""
+# What a job site's page says once the posting has gone (SimplyHired, 2026-11-26: "The job
+# you are trying to view has expired.").
+_EXPIRED = re.compile(
+    r"job you are trying to view has expired|no longer accepting applications|"
+    r"job (?:posting )?(?:is no longer available|has expired|has been closed)|"
+    r"position has been filled",
+    re.I,
+)
+
+
+def body_from(target: ReadTarget, doc: Document) -> Body | None:
+    """The posting's own words from a read record or page, or None when it gave none."""
     if not doc.ok:
         return None
     if target.source != "greenhouse_posting":
-        return stated_pay(doc.markdown)
+        text = body_text(target.source, target.url, doc.markdown)[:_BODY_CAP]
+        return Body(text=text, closed=bool(_EXPIRED.search(doc.markdown[:2000])))
     try:
-        body = json.loads(doc.markdown)
+        record = json.loads(doc.markdown)
     except ValueError:
         return None
-    if not isinstance(body, dict):
+    if not isinstance(record, dict):
         return None
     # The record's content is escaped HTML; `plain` drops its tags, e-mails and phones.
-    content = html.unescape(str(body.get("content") or ""))
-    return _ranges(body) or stated_pay(plain(content, 60_000))
+    content = html.unescape(str(record.get("content") or ""))
+    return Body(text=plain(content, _BODY_CAP), record=_ranges(record))
 
 
-def with_pay(job: Job, pay: Pay) -> Job:
-    head = job.postings[0]
-    marked = head.model_copy(update={"pay": pay.model_copy(update={"from_posting": True})})
-    return job.model_copy(update={"postings": (marked, *job.postings[1:])})
+def pay_from(target: ReadTarget, doc: Document) -> Pay | None:
+    """The pay a posting's record or page states for no particular place, or None."""
+    body = body_from(target, doc)
+    if body is None:
+        return None
+    return body.record or for_place(body.text, (), None)
 
 
 def why_not(target: ReadTarget, doc: Document) -> str | None:
@@ -137,11 +203,14 @@ def why_not(target: ReadTarget, doc: Document) -> str | None:
     return None
 
 
-def _coverage(want: Want, doc: Document | None, pay: Pay | None, missing: str = "") -> Coverage:
+def _coverage(want: Want, doc: Document | None, body: Body | None, missing: str = "") -> Coverage:
     target = want.target
+    pay = (body.record or for_place(body.text, (), None)) if body is not None else None
     why = why_not(target, doc) if doc is not None and pay is None else None
     if doc is None:
         reason, status = f"Not read: {missing}.", "skipped"
+    elif body is not None and body.closed:
+        reason, status = "Says it has expired.", "ok"
     elif why is not None:
         reason, status = f"Not read: {why}.", "refused" if why == "refused" else "error"
     else:
@@ -152,13 +221,13 @@ def _coverage(want: Want, doc: Document | None, pay: Pay | None, missing: str = 
     )
 
 
-async def read_pay(
+async def read_bodies(
     wants: Sequence[Want], read: Read, left: Callable[[], float]
-) -> tuple[dict[str, Pay], tuple[Coverage, ...]]:
-    """Pay by job key, and one coverage record per posting asked."""
+) -> tuple[dict[str, Body], tuple[Coverage, ...]]:
+    """What each read gave, by the group it serves, and one coverage record per read."""
     gate = asyncio.Semaphore(_AT_ONCE)
 
-    async def one(want: Want) -> tuple[Want, Pay | None, Coverage]:
+    async def one(want: Want) -> tuple[Want, Body | None, Coverage]:
         async with gate:
             if left() < ROOM_S:
                 return want, None, _coverage(want, None, None, "too little time left")
@@ -167,9 +236,9 @@ async def read_pay(
                     doc = await read(want.target)
             except TimeoutError:
                 return want, None, _coverage(want, None, None, "timeout")
-            pay = await asyncio.to_thread(pay_from, want.target, doc)
-            return want, pay, await asyncio.to_thread(_coverage, want, doc, pay)
+            body = await asyncio.to_thread(body_from, want.target, doc)
+            return want, body, await asyncio.to_thread(_coverage, want, doc, body)
 
     done = await asyncio.gather(*(one(w) for w in wants))
-    pays = {want.key: pay for want, pay, _ in done if pay is not None}
-    return pays, tuple(c for _, _, c in done)
+    bodies = {want.group or want.key: body for want, body, _ in done if body is not None}
+    return bodies, tuple(c for _, _, c in done)

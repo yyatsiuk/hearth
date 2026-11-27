@@ -9,12 +9,13 @@ read, every page of it inside the caps.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.engine.snapshot import PageSnapshot
-from hearth.jobs import analysis, posting_pay
+from hearth.jobs import analysis, levels, posting_apply, posting_pay
 from hearth.jobs.contracts import Job, JobQuery, JobReport, Posting
 from hearth.jobs.join import join
 from hearth.jobs.lines import source_lines
@@ -33,6 +34,19 @@ _READ_DEADLINE_S = 50.0
 # A further page is only worth starting while a slow read (Indeed took 12 s) can finish.
 _MORE_ROOM_S = 25.0
 _MORE_PAGES = 4
+# Postings left out before their features were looked at.
+_BEFORE_FEATURES = frozenset(
+    (
+        "other titles",
+        "other employers",
+        "not on the employer's board",
+        "closed or gone",
+        "elsewhere",
+        "remote, not in the place",
+        "place not stated",
+        "place not located",
+    )
+)
 type ReadPage = Callable[[ReadTarget], Awaitable[tuple[Document, PageSnapshot | None]]]
 
 
@@ -143,21 +157,20 @@ def _matched(jobs: tuple[Job, ...]) -> int:
 
 async def _priced(
     run: _Run, q: JobQuery, matching: tuple[Job, ...]
-) -> tuple[tuple[Job, ...], tuple[Coverage, ...], int]:
-    """The shown rows with the pay their own posting states, the reads, how many gave pay."""
+) -> tuple[tuple[Job, ...], tuple[Coverage, ...], int, Counter[str]]:
+    """The shown rows after their own postings were read, the reads, how many took pay there,
+    and the rows left out by what a page said."""
     wants = posting_pay.wanted(matching, q.limit)
     if not wants:
-        return matching, (), 0
+        return matching, (), 0, Counter()
 
     async def read(target: ReadTarget) -> Document:
         doc, _ = await run.read(target)
         return doc
 
-    pays, reads = await posting_pay.read_pay(wants, read, run.left)
-    if not pays:
-        return matching, reads, 0
-    priced = [posting_pay.with_pay(j, pays[j.key]) if j.key in pays else j for j in matching]
-    return analysis.ordered(q, priced), reads, len(pays)
+    bodies, reads = await posting_pay.read_bodies(wants, read, run.left)
+    kept, dropped, priced = posting_apply.apply(matching, wants, bodies, q)
+    return analysis.ordered(q, kept), reads, priced, dropped
 
 
 async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) -> JobReport:
@@ -170,7 +183,7 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         groups, jobs = _check(run, asked)
     run.leftover(_matched(jobs))
     matching = analysis.ordered(asked, [j for j in jobs if j.status == "match"])
-    matching, reads, pay_read = await _priced(run, asked, matching)
+    matching, reads, pay_read, dropped = await _priced(run, asked, matching)
     return JobReport(
         query=q,
         read=sum(len(g) for g in groups),
@@ -179,7 +192,7 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         with_pay=sum(1 for j in matching if analysis.pay(j) is not None),
         jobs=matching,
         summary=analysis.summary(matching),
-        left_out=analysis.left_out(jobs),
+        left_out=analysis.left_out(jobs, dropped),
         sources=source_lines(run.found, run.coverage, matching, ORDER, run.waiting, run.extra),
         coverage=tuple(sorted(run.coverage, key=lambda c: ORDER.get(c.source, 99))),
         notes=notes(q, asked, run.found),
@@ -187,4 +200,13 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         near=closest(asked.query, jobs) if not matching else (),
         posting_reads=reads,
         pay_read=pay_read,
+        described=_described(asked, jobs),
     )
+
+
+def _described(q: JobQuery, jobs: tuple[Job, ...]) -> tuple[int, int] | None:
+    """With features asked: postings judged on a whole description, of all judged."""
+    if not q.features and not levels.asked_kinds(q.query):
+        return None
+    judged = [j for j in jobs if j.reason not in _BEFORE_FEATURES]
+    return sum(1 for j in judged if any(p.described for p in j.postings)), len(judged)
