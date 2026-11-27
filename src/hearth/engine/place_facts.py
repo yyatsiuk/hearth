@@ -4,16 +4,30 @@ Local pages put the facts a visitor asks for (address, phone, the week's hours, 
 hours, rating) into schema.org data, while the visible page draws them in widgets that a
 question's passage selection skipped: the San Jose library's weekly hours and phone came
 back only on a second, full read (2026-11-26). The facts are the page's own data, shown
-as stated: nothing is computed, and a rating is never derived from reviews.
+as stated: nothing is computed, and a rating is never derived from reviews. A block is
+shown only for a place with a real name and an address or a phone; on a page about one
+place, what its own text says about closures, hours and phone joins the block, labelled
+as the page's text.
 """
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from hearth.engine import place_fields as field
+from hearth.engine.place_closures import special_statements
+from hearth.engine.place_fields import Data
 from hearth.engine.place_hours import regular_hours, special_hours
+from hearth.engine.place_micro import place_item
+from hearth.engine.place_text import (
+    Line,
+    link_phone,
+    page_lines,
+    per_site_ratings,
+    stated_status,
+    written_hours,
+)
 from hearth.engine.place_types import PLACE_TYPES
-from hearth.engine.product_data import Item, elements, micro_item, objects, scalar
+from hearth.engine.product_data import Item, elements, objects, scalar
 from hearth.engine.products import literal
 from hearth.engine.snapshot import PageSnapshot, text_content
 from hearth.engine.structured_data import ld_documents, ld_items, schema_types
@@ -35,8 +49,8 @@ _EDITORIAL = frozenset(
     }
 )
 _MAX_PLACES = 5
-_MAX_DEPARTMENTS = 5
-_FACT_FIELDS = ("Address", "Phone", "Hours", "Special hours")
+_MAX_DEPARTMENTS = 6
+_TEXT_MARKERS = ("as the page writes them", "from the page's link", "as the page says")
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,23 +60,16 @@ class PlaceReading:
 
 
 @dataclass(frozen=True, slots=True)
-class _Data:
-    places: tuple[tuple[str, Item], ...]
-    graph: Mapping[str, Item]
-    editorial: bool
+class _Page:
+    """What the page's own text says, read once for the whole page."""
 
-    def resolve(self, value: object) -> Item:
-        if isinstance(value, str) and value in self.graph:
-            return self.graph[value]  # an address given as a reference by URL (costco.com)
-        if not isinstance(value, dict):
-            return {}
-        reference = value.get("@id")
-        if isinstance(reference, str) and reference in self.graph:
-            return {**self.graph[reference], **value}
-        return value
+    lines: tuple[Line, ...]
+    per_site: bool
+    single: bool  # the page is about one place, so its text speaks for that place
+    snapshot: PageSnapshot
 
 
-def _data(snapshot: PageSnapshot) -> _Data:
+def _data(snapshot: PageSnapshot) -> Data:
     nodes = tuple(elements(snapshot.root))
     scripts = [
         text_content(n)
@@ -77,118 +84,76 @@ def _data(snapshot: PageSnapshot) -> _Data:
     graph = {key: i for i in items if isinstance(key := i.get("@id"), str) and len(i) > 1}
     places = [("JSON-LD", i) for i in items if schema_types(i.get("@type")) & PLACE_TYPES]
     places += [
-        ("microdata", micro_item(n))
+        ("microdata", place_item(n))
         for n, kinds in zip(scopes, scoped, strict=True)
         if kinds & PLACE_TYPES
     ]
-    return _Data(tuple(places), graph, bool(types & _EDITORIAL))
+    return Data(tuple(places), graph, bool(types & _EDITORIAL))
 
 
-def _kind(item: Item) -> str:
-    kinds = [k for k in _declared(item.get("@type")) if k in PLACE_TYPES]
-    specific = [k for k in kinds if k != "LocalBusiness"]
-    return (specific or kinds or ["LocalBusiness"])[0]
+def _department(part: Item, data: Data) -> str:
+    name = scalar(part.get("name"))  # "Pharmacy" names a department well enough
+    hours = regular_hours(part, data.resolve)
+    stated = [text if label != "Hours as written" else f'"{text}"' for label, text in hours]
+    facts = [f for f in (field.phone(part, data), *stated) if f]
+    return f"- **{literal(name)}** {literal(' · '.join(facts))}" if name and facts else ""
 
 
-def _declared(value: object) -> list[str]:
-    values = value if isinstance(value, list) else [value]
-    names = (v.rsplit("/", 1)[-1].rsplit(":", 1)[-1] for v in values if isinstance(v, str))
-    return list(dict.fromkeys(name for value in names for name in value.split()))
-
-
-def _address(value: object, data: _Data) -> str:
-    if isinstance(value, list):
-        value = next(iter(objects(value)), value[0] if value else "")
-    if isinstance(value, str) and value not in data.graph:
-        lines = (" ".join(line.split()) for line in value.splitlines())
-        return ", ".join(line for line in lines if line) if "://" not in value else ""
-    address = data.resolve(value)
-    country = address.get("addressCountry")
-    region = " ".join(
-        filter(None, (scalar(address.get("addressRegion")), scalar(address.get("postalCode"))))
-    )
-    parts = (
-        scalar(address.get("streetAddress")),
-        scalar(address.get("addressLocality")),
-        region,
-        scalar(country.get("name") if isinstance(country, dict) else country),
-    )
-    return ", ".join(p for p in parts if p)
-
-
-def _phone(item: Item, data: _Data) -> str:
-    stated = scalar(item.get("telephone"))
-    points = (data.resolve(p) for p in objects(item.get("contactPoint")))
-    return stated or next((t for p in points if (t := scalar(p.get("telephone")))), "")
-
-
-def _rating(rating: Item) -> str:
-    value = scalar(rating.get("ratingValue"))
-    if not value:
-        return ""
-    if scale := scalar(rating.get("bestRating")):
-        value = f"{value} out of {scale}"
-    counts = (
-        f"{n} {label}"
-        for key, label in (("reviewCount", "reviews"), ("ratingCount", "ratings"))
-        if (n := scalar(rating.get(key)))
-    )
-    return " · ".join((value, *counts))
-
-
-def _coordinate(value: object) -> str:
-    text = scalar(value)
-    try:
-        number = float(text)
-    except ValueError:
-        return ""
-    # Floating noise in the page's own number ("-121.88525579999998") says nothing more.
-    return f"{number:.7f}".rstrip("0").rstrip(".")
-
-
-def _geo(geo: Item) -> str:
-    latitude, longitude = _coordinate(geo.get("latitude")), _coordinate(geo.get("longitude"))
-    return f"{latitude}, {longitude}" if latitude and longitude else ""
-
-
-def _fields(item: Item, data: _Data) -> list[tuple[str, str]]:
-    values = (
-        ("Address", _address(item.get("address"), data)),
-        ("Phone", _phone(item, data)),
-        ("Hours", regular_hours(item, data.resolve)),
-        ("Special hours", special_hours(item, data.resolve)),
-        ("Rating", _rating(data.resolve(item.get("aggregateRating")))),
-        ("Price range", scalar(item.get("priceRange"))),
-        ("Coordinates", _geo(data.resolve(item.get("geo")))),
-    )
-    return [(k, v) for k, v in values if v]
-
-
-def _departments(item: Item, data: _Data) -> list[str]:
-    lines = []
-    for entry in objects(item.get("department")):
-        part = data.resolve(entry)
-        name = scalar(part.get("name"))
-        facts = [f for f in (_phone(part, data), regular_hours(part, data.resolve)) if f]
-        if name and facts:
-            lines.append(f"- **{literal(name)}** {literal(' · '.join(facts))}")
+def _departments(item: Item, data: Data) -> list[str]:
+    lines = [
+        line
+        for e in objects(item.get("department"))
+        if (line := _department(data.resolve(e), data))
+    ]
     more = len(lines) - _MAX_DEPARTMENTS
     return lines[:_MAX_DEPARTMENTS] + ([f"- {more} more departments."] if more > 0 else [])
 
 
-def _block(item: Item, data: _Data, read_on: str) -> list[str]:
-    name = scalar(item.get("name"))
-    lines = [f"**Place** {literal(name)} ({_kind(item)})" if name else f"**Place** {_kind(item)}"]
-    fields = _fields(item, data)
-    for key, value in fields:
-        lines.append(f"- **{key}** {literal(value)}")
-        if read_on and key in {"Hours", "Special hours"} and key == _last_hours(fields):
-            lines.append(f"- **Read on** {read_on}")
-    return lines + _departments(item, data)
+def _closures(item: Item, data: Data, page: _Page) -> list[str]:
+    """Status and dated hours first: the data's, then what the page's text states."""
+    lines = []
+    if page.single and (status := stated_status(page.lines)):
+        lines.append(f"- **Status, as the page says** {literal(status)}")
+    if special := special_hours(item, data.resolve):
+        lines.append(f"- **Special hours** {literal(special)}")
+    said, more = special_statements(page.lines) if page.single else ([], 0)
+    if said:
+        lines.append("- **Special hours, as the page writes them**")
+        lines.extend(f"  - {literal(text)}" for text in said)
+        if more:
+            lines.append(f"  - {more} more dated lines on the page.")
+    return lines
 
 
-def _last_hours(fields: Sequence[tuple[str, str]]) -> str:
-    return next((k for k, _ in reversed(fields) if k in {"Hours", "Special hours"}), "")
+def _contact_and_hours(item: Item, data: Data, page: _Page) -> list[str]:
+    lines = []
+    if where := field.address(item, data):
+        lines.append(f"- **Address** {literal(where)}")
+    if number := field.phone(item, data):
+        lines.append(f"- **Phone** {literal(number)}")
+    elif page.single and (linked := link_phone(page.snapshot)):
+        lines.append(f"- **Phone, from the page's link** {literal(linked)}")
+    hours = regular_hours(item, data.resolve)
+    lines.extend(f"- **{label}** {literal(text)}" for label, text in hours)
+    if not hours and page.single and (written := written_hours(page.lines)):
+        lines.append(f"- **Hours, as the page's text writes them** {literal(written)}")
+    return lines
+
+
+def _block(item: Item, data: Data, page: _Page, read_on: str) -> list[str]:
+    head = f"**Place** {literal(field.real_name(item))} ({field.kind(item)})"
+    timed = [*_closures(item, data, page), *_contact_and_hours(item, data, page)]
+    labels = (line.split("**")[1] for line in timed if line.startswith("- **"))
+    if read_on and any("hours" in label.casefold() for label in labels):
+        timed.append(f"- **Read by hearth on** {read_on}")
+    rest = [
+        ("Rating", field.rating(item, data, per_site_text=page.per_site)),
+        ("Ratings by source", field.ratings_by_source(item, data)),
+        ("Price range", scalar(item.get("priceRange"))),
+        ("Coordinates", field.geo(item, data)),
+    ]
+    tail = [f"- **{k}** {literal(v)}" for k, v in rest if v]
+    return [head, *timed, *tail, *_departments(item, data)]
 
 
 def _read_on(snapshot: PageSnapshot) -> str:
@@ -198,14 +163,15 @@ def _read_on(snapshot: PageSnapshot) -> str:
     return moment.strftime("%A, %Y-%m-%d") + " (UTC)"
 
 
-def _places(data: _Data) -> list[tuple[str, Item]]:
-    seen: set[tuple[str, ...]] = set()
+def _places(data: Data) -> list[tuple[str, Item]]:
+    """Places with a real name and an address or a phone, each once."""
+    seen: set[tuple[str, str]] = set()
     chosen = []
     for source, item in data.places:
-        fields = dict(_fields(item, data))
-        if not any(fields.get(k) for k in _FACT_FIELDS):
-            continue  # a bare name says nothing a visitor can use
-        key = (scalar(item.get("name")).casefold(), fields.get("Address", ""))
+        name, where = field.real_name(item), field.address(item, data)
+        if not name or not (where or field.phone(item, data)):
+            continue  # a type word or a bare name says nothing a visitor can use
+        key = (name.casefold(), where)
         if key not in seen:
             seen.add(key)
             chosen.append((source, item))
@@ -219,15 +185,19 @@ def place_reading(snapshot: PageSnapshot) -> PlaceReading | None:
     places = _places(data)
     if not places:
         return None
+    lines = page_lines(snapshot)
+    page = _Page(lines, per_site_ratings(lines), len(places) == 1, snapshot)
     read_on = _read_on(snapshot)
     blocks: list[str] = []
     for _, item in places[:_MAX_PLACES]:
-        lines = _block(item, data, read_on)
-        if any(line.startswith("- **Read on**") for line in lines):
+        block = _block(item, data, page, read_on)
+        if any(line.startswith("- **Read by hearth on**") for line in block):
             read_on = ""  # said once, under the first hours shown
-        blocks.append("\n".join(lines))
+        blocks.append("\n".join(block))
     if len(places) > _MAX_PLACES:
         blocks.append(f"*{len(places)} places on this page; the first {_MAX_PLACES} are shown.*")
     source = " and ".join(dict.fromkeys(s for s, _ in places))
-    closing = f"*Place facts from this page's own structured data ({source}).*"
+    quoted = any(marker in b for b in blocks for marker in _TEXT_MARKERS)
+    marked = " and, where marked, its text" if quoted else ""
+    closing = f"*Place facts from this page's own structured data ({source}){marked}.*"
     return PlaceReading("\n\n".join(blocks) + "\n\n" + closing, source)
