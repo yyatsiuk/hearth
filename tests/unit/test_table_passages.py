@@ -516,3 +516,43 @@ Service
     for value in ("- 128GB", "- 256GB", "Up to 10 hours", "Up to 12 hours"):
         assert value in excerpt.text
     assert "Large screen" not in excerpt.text
+
+
+def test_pdf_fee_printed_before_its_form_label_stays_with_it() -> None:
+    # uscis.gov G-1055, 2026-11-26: the I-140 row's paper fee is printed on the line
+    # above the form's name and the online fee two lines below it, and the reply showed
+    # the name with "if applicable" and skipped both amounts.
+    filler = "\n\n".join(f"Paragraph {n} on how to pay by card or by bank." for n in range(40))
+    page = f"""# Fee schedule
+
+{filler}
+
+<!-- page 10 -->
+
+Form Number and Title Filing Category Fee(s)
+
+General filing Paper Filing: $715 plus additional fees,
+
+X-140 Immigrant Petition for Alien Workers (example.gov/x-140)
+
+if applicable
+
+Online Filing: $665 plus additional fees,
+
+if applicable
+
+Additional Fees:
+
+1. Asylum Program Fee a. If you are filing as a Regular Petitioner b. If filing as a Nonprofit
+
+a. $600 b. $0
+
+General filing $930
+
+X-191 Application for Relief Under Former Section 212(c) (example.gov/x-191)
+
+{filler}
+"""
+    for reply in replies(page, "X-140 Immigrant Petition for Alien Workers filing fee"):
+        assert "Paper Filing: $715" in reply and "Online Filing: $665" in reply
+        assert "a. $600 b. $0" in reply and "$930" not in reply

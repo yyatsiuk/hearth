@@ -33,16 +33,14 @@ before each read, so a change there takes effect. It takes environment variables
 the process that started it, so `HEARTH_BROWSER_RECOVERY__ENABLED=false` set for one
 agent alone may not reach it; set `enabled = false` in `config.toml`.
 
-The ordinary read starts with 30 seconds. With no explicit caller timeout, recovery
-can extend that budget, up to 120 seconds of active time across all tiers. An explicit
-`--timeout` / `timeout_s` is a hard cap, including an explicit 30 seconds. Recovery
-skips when there is insufficient time for the attempt and cleanup. The default recovery
-attempt gets 40 seconds. With no caller timeout the controller asks for 43 remaining
-seconds on a fresh profile or 53 on a kept profile, within the 120-second ceiling. Queue time is
-excluded only for the existing bulk scheduling contract. A page that stays blocked can
-therefore take up to about 40 seconds longer to answer than with recovery off. In the
-November 20 comparison, on pages where all three reads failed, the median rose from
-3.1–3.4 s to 5.3–5.5 s and the 90th percentile from 18–19 s to 35–39 s.
+The retry runs inside the read's own deadline: 30 seconds when the caller gives none, the
+caller's `--timeout` / `timeout_s` otherwise (docs/DESIGN.md section 5, One budget). It gets
+the time left, at most `timeout_s` (40), less 2 seconds for closing its Chrome (12 on a kept
+profile), and it is not started with less than 10 seconds for itself; the reply then says
+it was not tried. Until 2026-11-26 the retry added up to 43 seconds past the deadline. A
+challenge answered with HTTP 403 and `cf-mitigated: challenge` is no longer waited out by
+the ordinary read first, so the retry starts about 2 seconds into the read instead of 17.
+Queue time is excluded only for the existing bulk scheduling contract.
 
 By default the new browser has a fresh disposable profile. It removes Chrome's automation flag
 and uses `AutomationControlled` disabling; the ordinary reader still announces

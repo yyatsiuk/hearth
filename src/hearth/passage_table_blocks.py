@@ -133,6 +133,11 @@ def _data_rows(
             not cell or (cell.startswith("[") and "#" in cell.partition("](")[2]) for cell in parts
         ):
             rows.append(Row(key, (line,), group))
+        elif not rows and not key and any(parts) and len(parts) == 2:
+            # A two-column question table can start with its first question as the header
+            # row and that answer as a body row with an empty first cell (dir.ca.gov's
+            # minimum wage FAQ, 2026-11-26). The answer is a row; it was dropped.
+            rows.append(Row("", (line,), group))
     return tuple(row for row in rows if row.lines)
 
 

@@ -29,7 +29,7 @@ from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.signed_in import AfterCheck as CheckHook
 from hearth.engine.signed_in import SignedIn
 from hearth.models import Document, ScrapeOptions
-from hearth.request_budget import current_budget, request_deadline
+from hearth.request_budget import request_deadline
 
 logger = logging.getLogger(__name__)
 
@@ -39,10 +39,6 @@ MET_CHECK = "connected_check_fallback_met_check"
 MET_LOGIN = "connected_check_fallback_met_login"
 # Leave enough time to open a tab and start rendering, as after a login wall (fallback.py).
 _MIN_READ_S = 3.0
-# A public read that met a check can use up the deadline (a challenge is waited out for up
-# to 15 s). Reserve time for tab setup, navigation, settling and capture, including a
-# page-initiated reload after a check. An explicit caller timeout still caps it.
-_READ_S = 12.0
 # Kept back so the public result can still be returned inside the request's deadline.
 _MARGIN_S = 0.5
 
@@ -192,8 +188,8 @@ class AfterCheck:
             stage = await asyncio.to_thread(installation_state, paths())
             step = setup_step(stage, connected=bool(state.get("connected")))
             return SignedIn(warning=UNAVAILABLE, step=f"For {origin}: {step} Then retry once.")
-        if (budget := current_budget.get()) is not None:
-            budget.extend_to(_READ_S + _MARGIN_S)
+        # One budget: the read runs inside the time the public read left, never past the
+        # request's deadline (docs/DESIGN.md section 5, One budget).
         ends = request_deadline(deadline) - _MARGIN_S
         remaining = ends - asyncio.get_running_loop().time()
         if remaining < _MIN_READ_S:

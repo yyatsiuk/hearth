@@ -319,29 +319,31 @@ async def test_a_route_that_runs_out_of_time_returns_the_original_result(
 
 
 @pytest.mark.parametrize("explicit", [False, True])
-async def test_copy_extension_respects_explicit_timeout(
+async def test_a_copy_that_cannot_fit_in_the_deadline_is_not_started(
     monkeypatch: pytest.MonkeyPatch,
     explicit: bool,
 ) -> None:
-    # A challenge is waited out for most of the deadline before it counts as blocked.
-    # Shrink the ordinary default to keep this real-clock regression test short.
+    # One budget (docs/DESIGN.md section 5): the routes run inside the read's own deadline,
+    # with or without a caller's limit. Shrink the ordinary default to keep this short.
     monkeypatch.setattr(ScrapeOptions, "budget_s", property(lambda self: 2.0))
     browser = FakeBrowser(
         {PAGE: _doc(PAGE, "blocked", CHALLENGE), _snapshot(): _doc(_snapshot(), markdown=BODY)},
         delay={PAGE: 1.8, _snapshot(): 1.0},
     )
+    services = Services(captures={PAGE: RECENT})
+    started = asyncio.get_running_loop().time()
     result = await _scrape(
         monkeypatch,
         PAGE,
-        Services(captures={PAGE: RECENT}),
+        services,
         browser,
         timeout_s=2.0 if explicit else None,
-        recovery=RecoverySettings(min_time_s=3.0),
+        recovery=RecoverySettings(min_time_s=1.0),
     )
-    if explicit:
-        assert result.status == "blocked" and browser.calls == [PAGE]
-    else:
-        assert result.status == "ok" and "archived_copy" in result.diagnostics.warnings
+    assert asyncio.get_running_loop().time() - started < 2.2
+    assert result.status == "blocked" and browser.calls == [PAGE] and not services.requests
+    assert "copy_skipped_deadline" in result.diagnostics.warnings
+    assert "Not tried in the time left: an open or archived copy." in render_document(result)
 
 
 @pytest.mark.parametrize(

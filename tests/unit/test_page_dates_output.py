@@ -99,3 +99,38 @@ def test_cached_read_opens_with_its_age() -> None:
     assert header.splitlines()[0].startswith("Cached · ")
     assert "old" in header.splitlines()[0]
     assert header.count("cached,") == 0
+
+
+def test_the_page_own_updated_and_reviewed_lines_win_over_metadata() -> None:
+    # cdc.gov, 2026-11-26: the header said "Published: 2026-05-12" from metadata while the
+    # page's footer says "Published: July 17, 2024", "Updated: August 18, 2025".
+    footer = (
+        "About this page\n\nPublished: July 17, 2024\n\nUpdated: August 18, 2025\n\n"
+        "This page was last updated on this date.\n\nReviewed: August 18, 2025"
+    )
+    body = "# Preventing spread\n\n" + "Stay home when sick. " * 200 + "\n\n" + footer
+    doc = document(published_time="2026-05-12T11:14:22+00:00", modified_time="2026-05-12")
+    header = render_header(doc.model_copy(update={"markdown": body}))
+    assert dates_lines(header) == ["Published: 2024-07-17 · Updated: 2025-08-18"]
+
+
+def test_a_date_heading_wins_over_a_distant_metadata_date() -> None:
+    # ecb.europa.eu reference rates, 2026-11-26: an evidence line said 2026-03-23 from
+    # metadata while the page's heading said "26 November 2026".
+    body = "# Euro foreign exchange reference rates\n\n## 26 November 2026\n\n| USD | 1.0975 |"
+    fetched = datetime(2026, 11, 26, 18, 0, tzinfo=UTC)
+    doc = document(published_time="2026-03-23")
+    doc = doc.model_copy(update={"markdown": body, "fetched_at": fetched})
+    assert dates_lines(render_header(doc)) == ["Published: 2026-03-23 · Updated: 2026-11-26"]
+
+
+def test_a_cached_reading_says_its_age_where_the_reply_says_what_it_shows() -> None:
+    # uscis.gov G-1055, 2026-11-26: a PDF read from a cache 43 hours old hid a row a fresh
+    # read showed, and the question asked for the fees "currently in effect".
+    old = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
+    doc = document().model_copy(update={"cached": True, "fetched_at": old})
+    reply = render_document(doc, query="current fee")
+    first = reply.splitlines()[0]
+    assert first.startswith("Cached · ") and "fresh=true" in first
+    passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
+    assert "from a copy read" in passages

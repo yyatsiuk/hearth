@@ -553,6 +553,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    archived copy of the same URL, labelled as such (see Copies). Otherwise the failure
    from step 6 stands.
 
+Every step runs inside the read's one deadline, and a refusal is not waited out (see
+Failing fast).
+
 Three behaviours observed while building the eval set that the ladder must handle:
 
 - A response with an error status and an empty body makes Chrome fail the navigation
@@ -727,6 +730,140 @@ uses the search query for its table lookup after the final result order is known
 Deep ranking skips whole-file reads of those tables. Table projections stay out of the
 whole-page and search-listing caches. At most two table lookups can download and scan
 at once per daemon. Waiting counts toward the enclosing batch or evidence deadline.
+
+### Failing fast
+
+A read that fails fails within its deadline; a read that is slow returns what it has.
+`engine/refusal_exit.py`, `engine/still_loading.py`, `engine/recent_failures.py`,
+`engine/browser_recovery/teardown.py`.
+
+**Why.** A failed read cost an agent up to 70 s, and the agent then read it again: on
+2026-11-26 one question took hearth 185.5 s against 48.6 s for a rival, a FlightAware read,
+its retry with a 90 s limit, then a batch with it. The default deadline is 30 s; a failure
+should not cost more.
+
+**Where the seconds went** (2026-11-26, main at 9dca03b in its own hearth home, `--no-fallback`,
+each phase timed in the daemon by wrapping the engine's tiers; times from the start of the
+read, inside the daemon):
+
+| Read | Took | Public read | Plain rescue | Recovery browser | Copies | Reply |
+|---|---:|---|---|---|---|---|
+| FlightAware `/live/flight/UAL1/history` | 60.0 s | navigation 1.4 s (HTTP 403, `cf-mitigated: challenge`), then 15.2 s waiting for "Just a moment" to clear; it never did | at 8.0 s, HTTP 403 in 0.06 s | from 17.0 s, its deadline moved to 60 s; the check cleared and the page settled (7,140 characters) by 24.0 s, then closing the attempt did not end | not reached | `ERROR (timeout)` |
+| TickPick, Warriors tickets | 60.7 s | navigation 1.3 s (403, challenge), 15.2 s waiting | at 8.0 s, 403 | from 17.7 s: the check cleared, 11 words (thin) by 31.6 s, Chrome closed by 32.0 s; then the relay bridge's close waited 28.7 s for an idle tunnel the site kept open | not reached | `ERROR (timeout)` |
+| aa.usno.navy.mil API | 26.6 s | navigation 25.4 s until `ERR_CONNECTION_RESET` | at 8.0 s, gave up after 5.0 s | | | `BLOCKED (connection_reset)` |
+| Yelp, a restaurant (DataDome) | 6.8 s | navigation 0.16 s (403, DataDome markup), 2.5 s load grace | | 3.7 s, of it 2.5 s load grace; still DataDome | 0.1 s, none | `BLOCKED (datadome)` |
+| Zocdoc, a listing (DataDome) | 15.3 s | navigation 0.14 s (403), 2.5 s | | 3.5 s, still DataDome | 8.9 s: archive lookup, then navigation 1.1 s, settling 2.5 s, scrolling 4.0 s | archived copy |
+
+Three causes, none of them the sites' answer time: the 15 s wait for a challenge that a
+reader announcing automation does not pass; a recovery that added 43 s past the deadline
+(and copies 20 s more); and teardown waits after a recovery had its result. The relay
+bridge's wait is Python 3.12's `Server.wait_closed`, which waits for every open connection;
+the bridge now closes its connections first (a local test holds a tunnel open). The
+USNO server holds each TLS handshake for 12.1 s before resetting it (one `curl`), and Chrome
+connects twice before it reports the reset (a local server that holds then resets: two
+connections, 3 s apart for a 3 s hold).
+
+**One budget.** A read's wall time, every tier and recovery included, stays within its
+deadline: 30 s, or the caller's `timeout_s` (CLI `--timeout`), up to 120. Nothing extends it
+any more (until 2026-11-26 recovery could take a read with no caller limit to 120 active
+seconds). The recoveries keep their order, the likeliest first: the person's own browser for
+a site listed for it (it reads in the time left, at least 3 s), then the recovery browser
+(every one of the 23 gains of the November 20 study was a Cloudflare challenge, and on
+other checks it fails in about 4 s), then an open or archived copy. The recovery browser
+gets the time left less 2 s for closing its Chrome (12 s with a kept profile), at most its
+own 40 s, and is not started with under 10 s (FlightAware's check cleared and the page
+settled 7.0 s into an attempt, TickPick's took 14.3 s). Copies are not looked for with under
+`[recovery] min_time_s` (5 s, formerly the 20 s they could add). A recovery not started
+because of the deadline is named in the reply: "Not tried in the time left: an open or
+archived copy." A recovery's close is given its reserve; a close that takes longer goes on
+in the background, never cancelled, and the reading is returned (FlightAware's attempt
+above had read 305 words 10.9 s into a read and then lost them to its close; which step
+waited was not identified, and the same close took 0.1-0.4 s on TickPick, wikidocs and
+Yelp). One extension is left on purpose: a focused read of a CSV or XLSX download gives its
+scan a fresh `budget_s` after the download (`table_read.py`); cutting it could fail reads
+that succeed today.
+
+**Certain refusals.** A main document answered with 401, 403 or 429 whose headers
+(`cf-mitigated: challenge`, `x-datadome`) or markup (the vendors' hosts and ids that
+`detect.py` reads) say it is a refusal is captured at once, without settling. When the
+detector's verdict on that capture names the refusal (a Cloudflare challenge, DataDome,
+PerimeterX, Akamai, a rate limit, a 401 login wall) it is the answer; anything else (a bare
+403, a human-verification prompt, a 403 page with an article) is read the ordinary way.
+Nothing is rendered twice in the same reader. The automatic-interstitial wait of Settle
+remains for other statuses. No stored read showed the ordinary reader clearing a
+`cf-mitigated` challenge by waiting (FlightAware and TickPick did not in 15 s, and the eval's
+protected cases are "Just a moment" pages that do not clear); the recovery browser, which
+does not announce automation, cleared both. Batch reads, which use the recovery browser only
+when asked, therefore no longer wait 15 s on such a challenge.
+
+**Still loading.** A navigation still unfinished 2.5 s before the deadline (a fifth of a
+short limit) is given up and the page captured as it stands, bounded to 0.3 s before the
+deadline. With readable main text (an `ok` extraction of 50 units or more) it is the reply,
+with the warning `incomplete: still loading when the time ran out` and the line "The page
+was still loading when its time ran out: ... allow more time with timeout_s (CLI
+--timeout)". Like every `incomplete:` read it is not cached and not compared by HTTP first.
+Without text the read is a timeout whose evidence says "the site sent no response" (no
+main response yet) or "the page never finished loading and showed no text". Settling also
+stops at the same reserve before the deadline (it stopped 0.5 s before). A plain-HTTP rescue
+that passed still answers instead of such a read, as it did when the read timed out. The
+host is paced as after a timeout.
+
+**Two-minute memory.** A read that ran out of time after it reached the site, or a
+connection the site reset, is kept per address for two minutes, in memory, per daemon
+(`RecentFailures`, at most 512 addresses). A read of that address within two minutes
+answers at once with that result and its age, "(remembered, 40 s old; fresh=true or a
+longer timeout asks the site again)", unless the caller passes `fresh` or a `timeout_s`
+above the one the failed read had. Any other result of the address clears it. `batch-scrape`
+and `evidence` read through the same engine, so they share it; a page cut by a batch's own
+deadline is not remembered (it may not have had its turn). The cache keeps blocks and gone
+pages for their own times, and the remembered checks of both readers keep theirs.
+
+**Wording.** A timeout's next step names what was seen and what is worth trying: "The site
+sent no response in time; use another source." / "The page was still loading and showed no
+text; use another source, or allow more time with timeout_s (CLI --timeout), up to 120 s." /
+"The page did not finish in time; ..." and, when the result is remembered, "An immediate
+retry answers from memory for two minutes; fresh=true asks again." A reset says the site
+reset the connection on each try.
+
+**Measured after** (2026-11-26, this design in its own hearth home, `--no-fallback`; the wall
+time includes the CLI, about 0.7 s with a running daemon and 2.4-4.7 s when the command had to
+start the daemon, as it did for the first three):
+
+| Read | Took | Where | Reply |
+|---|---:|---|---|
+| FlightAware history | 30.0 s (34.8 s wall, daemon started) | refusal at 3.4 s (Chrome's start 1.6 s, navigation 1.6 s); recovery read 305 words by 10.9 s, then its close ran to the deadline | `ERROR (timeout)`, before the close was bounded; not read again (three asks of a refusing host) |
+| TickPick | 15.2 s (18.4 s wall, daemon started) | refusal at 2.4 s; recovery 12.3 s (thin, 11 words), close 0.16 s; copies 0.4 s | `BLOCKED (cloudflare_challenge)` |
+| USNO API | 26.4 s (28.8 s wall, daemon started) | navigation 25.5 s until the reset | `BLOCKED (connection_reset)` |
+| USNO again at once | 0.75 s wall | from memory | the same, "remembered, 1 s old" |
+| USNO with `--fresh` | 28.3 s wall | asked again; still in Chrome's second handshake at the reserve | `ERROR (timeout)`, "the site sent no response" |
+| Yelp | 4.7 s (5.5 s wall) | refusal at 0.25 s; recovery 4.4 s; copies 0.1 s | `BLOCKED (datadome)` |
+| Zocdoc | 10.9 s (11.8 s wall) | refusal at 0.25 s; recovery 3.8 s; copy 6.8 s | archived copy |
+| wikidocs.net, a recovery gain of the November 20 study | 8.8 s (9.6 s wall) | refusal at 1.3 s; recovery 7.5 s | `ok`, 1,149 words, `browser_recovery` |
+| FlightAware `/live/flight/UAL1` | 3.3 s (4.0 s wall) | no check this time | `ok`, 534 words |
+
+The USNO read cannot meet an 8 s target on its first read: the server answers each of
+Chrome's two handshakes with a reset after 12 s. A local page whose document takes 40 s to
+finish came back after 29.2 s with its first 140 words and the still-loading warning, and with
+`--timeout 60` after 41.7 s whole (250 words).
+
+Ten ordinary pages read the same way and no slower: main at 9dca03b and this design in two
+hearth homes with running daemons, `--fresh --no-fallback`, one read each, alternating which
+went first, wall seconds:
+
+| Page | Kind | Main | This design | Reply on both |
+|---|---|---:|---:|---|
+| martinfowler.com microservices | article | 3.80 | 2.27 | `ok` browser, 6,111 words |
+| paulgraham.com startupideas | article | 4.32 | 4.60 | `ok` browser, 7,212 words |
+| docs.python.org asyncio-task | docs | 2.09 | 1.85 | `ok` browser, 5,141 words |
+| postgresql.org transaction isolation | docs | 2.92 | 2.40 | `ok` browser, 3,719 words |
+| raft.github.io raft.pdf | PDF | 5.38 | 5.17 | `ok` direct, 14,507 words |
+| githubnext.com copilot-workspace | rendered app | 6.60 | 5.80 | `ok` browser, 1,369 words |
+| api.github.com cpython | JSON record | 1.20 | 1.06 | `ok` direct, 291 words |
+| scrapeme.live Bulbasaur | product | 4.98 | 5.18 | `ok` browser, 186 words |
+| bbc.com AlphaGo | news | 3.66 | 3.14 | `ok` browser, 958 words |
+| en.wikipedia.org HTTP status codes | table | 8.28 | 1.95 | `ok` browser, 5,893 words |
+
+The two slower reads are 6% and 4% slower, single reads on a shared machine.
 
 ### Optional HTTP reading
 
@@ -1051,9 +1188,11 @@ A stable HTTP 403 interstitial still showing after 31 active seconds ends an opt
 on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
 
-An omitted scrape timeout starts with 30 seconds and permits bounded extension for
-recovery, up to 120 active seconds in total. An explicit timeout is a hard cap.
-The recovery attempt has its own timeout and reserves time for cleanup. Whole-process
+The attempt runs inside the read's own deadline (Failing fast, One budget): it gets the
+time left, at most `timeout_s`, less 2 s for closing its Chrome (12 s with a kept profile),
+and is not started with under 10 s for itself. Until 2026-11-26 an omitted timeout let it
+extend the read to 120 active seconds. A close that outlasts its reserve goes on in the
+background and the reading is returned (`browser_recovery/teardown.py`). Whole-process
 concurrency is capped at two and also consumes the ordinary browser capacity. Crawls,
 deep-search glances and `evidence` page reads do not invoke it; batch and eval jobs use it
 only when a request selects it (`BrowserRecovery.enabled`). The pages a search reads for
@@ -1292,12 +1431,13 @@ original read failed in a way they can help with. `engine/recovery/`.
   `key`, `auth`, `session`) is never sent. A host that does not resolve cannot be shown
   public, so its name must be one the public web could hold (not a single label, not
   `.local`, `.internal`, `.corp`, `.lan`, `.home` and the like).
-- **Time.** A Cloudflare challenge is waited out for up to 15 s before a page counts as
-  blocked, and under load blocked reads took 24-40 s of the 30 s deadline, which left a
-  copy no time. With an omitted caller timeout, routes can request another 20 s
-  (`[recovery] min_time_s`) after the page fails, within the 120 s total ceiling.
-  An explicit timeout is never extended. Running out of the available time, or any
-  failure of the route, returns the original result.
+- **Time.** The routes run inside the read's own deadline (Failing fast, One budget). They
+  are not started with under `[recovery] min_time_s` (5 s) left, and the reply then says no
+  copy was looked for. Until 2026-11-26 they could add 20 s past the deadline, because a
+  Cloudflare challenge was waited out for 15 s first and under load blocked reads took
+  24-40 s of the 30 s deadline; a challenge now ends the read at once (Certain refusals).
+  Running out of the available time, or any failure of the route, returns the original
+  result.
 - **Cache.** A copy is cached under the original URL for as long as a block (10 minutes),
   never for the day an HTML page gets, so it does not stand in for the live page. A
   remembered block is answered from a copy without asking the site again.
@@ -1747,6 +1887,9 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
   `not_rendered`).
 - If the page is a recognised automatic interstitial ("Just a moment…"), keep waiting up
   to 15 s for it to clear on its own. Waiting is all that is done; nothing is clicked.
+  Since 2026-11-26 an interstitial answered with HTTP 403 or 429 and its vendor's marker
+  (`cf-mitigated: challenge`) is not waited for: it is the refusal itself (Failing fast,
+  Certain refusals). The wait remains for other statuses.
 - Then one scroll pass for lazy content: viewport-sized steps to the bottom, at most 12
   steps and 4 s, a short re-settle, then back to the top. Each step waits for two animation
   frames so scroll handlers and intersection observers can paint, bounded by 100 ms when
@@ -2355,14 +2498,68 @@ own phone or hours (costco.com's pharmacy), and one closing line, "*Place facts 
 this page's own structured data (JSON-LD).*". Times are printed as given; following
 Google's structured-data guide, 00:00 to 00:00 is "closed" and 00:00 to 23:59 "24
 hours". A day the data does not list is not shown, and nothing is computed. Under the
-first hours shown, "Read on Thursday, 2026-11-26 (UTC)" names the weekday of the
-capture: the capture time is a field of the snapshot, so the reader stays a pure
-function of the page and never reads the clock. A place with neither address, phone
-nor hours is not shown (State Bird's Squarespace data has an empty `openingHours` of
-", , , , , , "). A chain's page with several places gives the first five and a count. A
-product page keeps its product facts instead, and a page whose data declares an
-article type (a plumber's blog post carrying the plumber's `LocalBusiness`) is left as
-it was.
+first hours shown, "Read by hearth on Thursday, 2026-11-26 (UTC)" names the weekday of
+the capture: the capture time is a field of the snapshot, so the reader stays a pure
+function of the page and never reads the clock. A chain's page with several places gives
+the first five and a count. A product page keeps its product facts instead, and a page
+whose data declares an article type (a plumber's blog post carrying the plumber's
+`LocalBusiness`) is left as it was.
+
+**A garbled block is worse than none** (second round, 2026-11-26). costco.com's older
+warehouse page (`warehouse-143.html?storeId=10301`) opened with "**Place** Store", no
+address, no phone, and hours of "Su; Sa; Su; Su; Sa; Su; Mon-Fri. 9:00am - 8:30pm; ...
+Sun. CLOSED". Its microdata has no name (the line showed the type word), an empty
+`address` beside a `location` that holds the address and phone, `<time>` elements whose
+`datetime` is "Su " with the hours only in their text, and five department scopes that
+hold only a name, inside accordion headers, with each department's hours and phone in
+the accordion's panel, outside the scope, where microdata assigns them to the store. So:
+a block is shown only for a place with a real name, never a schema type word ("Store",
+"LocalBusiness"), and an address or a phone; an empty address falls back to the
+`location`; a telephone that is a list of different numbers is not the place's one; a
+property in a department's own section, the largest container around that department
+that holds no other (`engine/place_micro.py`), belongs to the department; and a `<time>`
+whose `datetime` holds no time gives its text. Hours written as text in the data ("Mon-Fri.
+9:00am - 8:30pm", "Sun. CLOSED", as well as schema.org's "Mo-Fr 09:00-17:00") are read
+into days and times (`engine/place_hours_text.py`). Two lists for the same days (the
+store's member and non-member hours) are two schedules, "Hours" and "Hours, second list",
+never one week holding both; split shifts that do not overlap share a line. A line that
+is not days and times is shown under "Hours as written", on its own. Departments are
+separate lines under the place, each with its name, phone and hours, at most six and a
+count. That page's microdata names no place, so it now has no block; costco.com's
+current page (`mountain-view-ca-143.html`) carries JSON-LD and keeps its block.
+
+**Closures first.** The block's first lines after the name are a stated temporary or
+permanent closure ("Status, as the page says"), the data's dated special hours, then
+"Special hours, as the page writes them": on a page about one place, short lines under a
+heading about hours, holidays, closures or today that name a holiday or a date and say
+closed, open at, or a time (`engine/place_closures.py`). Under a closures or today
+heading every dated line counts; under an hours heading a line must name a holiday or
+start with "Today". A heading is kept in front when the line does not say on its own what
+it is about ("UPCOMING CLOSURES: November 21, 26 · December 3, 9-11, 17, 24-25", "Store
+hours:" and "Pharmacy hours:" over two "Today - Closed" lines). At most six lines and a
+count. The reader does not decide what today is; a page's "Today" line is quoted as the
+page's. Before, on Thanksgiving, sjpl.org's block gave only the regular week while the
+page said "Today: Thanksgiving Holidays / Closed until 8:00am Saturday", and costco.com's
+gave no "Thanksgiving Day: Closed"; both lines now come first. A news item that mentions
+a holiday, under a heading about something else, is not one.
+
+**The page's text when the data is silent.** statebirdsf.com's data has only the address,
+while its footer, which the reading leaves out as site chrome, lists "HOURS", "UPCOMING
+CLOSURES" and a phone link. The facts read the whole page as drawn, footer included
+(`engine/place_text.py`): when the data has no hours, the lines under the page's own
+"Hours" heading are added as "Hours, as the page's text writes them"; when it has no
+phone and the page's `tel:` links all name one number, "Phone, from the page's link". The
+closing line then says "and, where marked, its text". On a page with several places the
+text speaks for none of them and is not used.
+
+**Ratings as the page states them.** A rating is shown only as the data states it and
+says so: "Rating 4.3 out of 5 · 1600 reviews (from the page's own data)", with the source
+named when the data names it ("(Google, from the page's own data)"). Expertise.com's data
+gave 4.91 from 260 reviews for a plumber whose text shows only Yelp 4.9 (238), Google 5.0
+(20) and Angi 5.0 (1): when the page's text gives a figure for a named review site, an
+aggregate whose source the data does not name is left out. Ratings the data attributes to
+a review site (a `Review` whose author is an organization) are listed as "Ratings by
+source"; a person's review never is. Nothing is added up or averaged.
 
 On 2026-11-26 the local tasks' replies dropped exactly these facts on pages that carry
 them: sjpl.org's King Library page answered "hours address phone closed Thanksgiving
@@ -2473,7 +2670,13 @@ the offset the page wrote: Ars Technica states `2015-08-26T01:00:56+00:00`, whic
 byline shows as Aug 25 in US time.
 
 For text and Markdown, an explicit Published, Updated or Effective label near the start
-can supply a date. The first physical page of a PDF is checked for an edition label below
+can supply a date, and so can a Published, Updated or Reviewed label in the page's
+closing lines (the latest of them) and a heading in the opening lines that is a date and
+nothing else ("26 November 2026"). A date the page states wins over metadata that differs
+from it by more than a day; metadata fills a date the page does not state. cdc.gov's
+metadata said 2026-05-12 while its footer says "Updated: August 18, 2025", and an
+evidence line labelled the ECB's reference rates 2026-03-23 under a "26 November 2026"
+heading (2026-11-26). Re-reading the 119 eval captures offline changed no header date. The first physical page of a PDF is checked for an edition label below
 its table. A title or opening declaration can state a tax, fiscal or other reporting
 period. A bounded period that ends before the requested period is flagged in the header.
 An effective date with no end has no expiry inferred for it. Evidence source headers
@@ -3405,7 +3608,12 @@ am - 5:00 pm", "Closed All Day"), or a table whose rows start with days. Before,
 victorymed.com answered "hours Sunday" at a small budget with "Hours of Operation" and
 "[… 19 words skipped …]", and sjpl.org's holiday line was a focused answer that left out
 the regular week; a day name inside that holiday line is not taken for the list, which
-is matched by position. An address run (a street line, a "City, ST 12345" line, a phone
+is matched by position. Such a question, or one that names today or a holiday, also
+keeps the page's closure notices, ahead of the hours lists: a short block that says
+closed, closure or closing early and names a holiday or a date ("All DMV field offices
+will be closed Thursday, November 26 and Friday, November 27 in observance of
+Thanksgiving Day."). On a place page the block's own closure lines already lead the
+reply. An address run (a street line, a "City, ST 12345" line, a phone
 line and their "Address" or "Phone" labels) within six blocks of a chosen block in the
 same section comes with it: walgreens.com's store page answered a question about its
 Thanksgiving hours without the address and phone under the store's name (2026-11-26).
@@ -3415,7 +3623,76 @@ at", or holding little else ("2 PM MST Nov 26"), binds the short value line abov
 and a short label above a bare value ("Today's AAA California Avg." over "$5.3872" over
 "Price as of 11/26/26"). Before, AAA's California page kept its label and its "Price as
 of" line and skipped the price between them, and Xe's kept "Mid-market rate at 21:16
-UTC" and skipped the rate. An
+UTC" and skipped the rate.
+
+The third round (2026-11-26, nine real-task runs and a fresh-facts re-run) made a reply
+keep the thing asked for, or say plainly that the page does not have it:
+
+- **A word the question names is found or stated absent** (`passage_literal.py`). A
+  question of one or two words none of which is in the text read gets one line, "Nothing
+  matched the query: the text read (3,837 words) does not contain "Wicked".", and the
+  page map, never the whole page; before, fandango.com and an arXiv page ("Submitted on")
+  said only "Nothing matched". Names, codes and numbers of a longer question that the page
+  lacks get their own line ("[private text removed]": dor.wa.gov's table
+  shows its first 100 rows, and the reply had shown Auburn and Bothell without saying
+  so). Words are compared without punctuation ("type 'datetime' is"), with link labels
+  and image captions counted as text and addresses not. A short question's word found
+  only where ranking does not look (a caption) is shown with its neighbours. A quoted
+  phrase the page prints counts only as that phrase in the passages shown; a phrase the
+  page never prints keeps its words, because requiring every quoted phrase lost 2.8
+  points of quotes held on the public pairs longer than the budget.
+- **A row by its key** (`passage_row_keys.py`). A cell keys its row when the question
+  writes its words as names, codes or numbers (capitalised, all capitals, holding a
+  digit, or a number after such a word) and no other row of that column holds the same
+  value: Wikipedia's S&P 500 list answered eight named companies with the four whose
+  ticker the question also named, and now gives all seven listed rows and says MongoDB is
+  not there. "King", the county of dozens of rows, keys none. Name keys apply to tables
+  of more than twelve lines; a short table still shows whole. A full date the question
+  names keys a row even inside a long answer cell. Ordinary words never key a row:
+  allowing them ("object" in a Python-to-JSON table, "cache" leading a cell) replaced
+  whole pages and lost 1.2 to 2.8 points on the pairs. A two-column question table whose
+  first question is its header row keeps the answer row with an empty first cell, and the
+  header stops at a sentence-long cell (dir.ca.gov's minimum wage FAQ: 2,693 characters
+  with the answer, against the whole 12,332-character page).
+- **A PDF fee around its form's name** (`passage_forms.py`): the G-1055 I-140 row prints
+  the paper fee above the name, "if applicable" below it, then the online fee and the
+  additional fees; they now stay with the name (972 characters; before, 21,422 with the
+  row inside 5,191 skipped words).
+- **A table named by its subject** (`passage_subjects.py`). A question naming a table's
+  subject by at least two of its heading's or caption's words (half of them, or four)
+  keeps the first table under that heading with an "as of" line just above it, within
+  half the budget, ahead of ranked prose; a year table is filed under the sibling heading
+  above it, and a table whose own caption names something else is not kept. Before,
+  investor.vanguard.com's VOO reply skipped "Expense ratio" and federalreserve.gov's open
+  market reply cut the target-range table.
+- **A list item and its indented lines are one passage** (`passage_units.py`):
+  vaneck.com's "- Total Net Assets" kept "$56.27B" and "as of November 25, 2026", and
+  agentconfs.com's events kept their names.
+- **Column labels written one per line** (`passage_column_runs.py`): up to eight short
+  labels followed by values that fill whole rows, each with a number, are rebuilt as a
+  table before the focused rules run, and a short table whose columns the question names,
+  holding most of its words, is the answer (broadway.com's section prices, 852
+  characters; before, four labels and a date). Columns named by a name the question
+  writes ("Kafka", "Pulsar") are compared items, not fields. A "value" that names a
+  queried word and holds no number is the next label, not a field's value
+  (flightaware.com's "Date / Departure / Arrival / Aircraft" had been the whole reply).
+- **Event items** (`passage_listing_items.py`): a question about times, dates, prices,
+  free or places on a page with three or more sibling headings each opened by a bold line
+  or a line with a time or price gets each heading with that line, lines saying free or a
+  price, and the page's date heading (Pike Place Market, 1,750 characters against 11,735).
+  The address of a link cut for size is not read as words: a calendar link's encoded
+  "November 28" had outranked the items.
+- **A page that was read is never shown as nothing.** A short label or value repeated on a
+  later page of a batch is that page's own: airnow.gov Salt Lake City lost "Pollutant:
+  PM2.5" because Fresno had shown it, and flightaware.com UAL1 showed "0 of 655 words"
+  after DAL1. A focused pick showing no words is replaced by ranked passages, and the
+  reply says so.
+- **Dates and age.** A page's own dates win over metadata (Dates, section 5). A reply from
+  the cache gives the copy's age on its "Passages for" line, and a question asking for a
+  current, latest or in-effect value from a copy over a day old says so on the first line
+  and names `fresh=true`.
+
+An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
@@ -3623,6 +3900,31 @@ included answers a lexical match does not reach, such as a ruff page's explanati
 per-file ignores and a Go page's sentence on nil maps. Fourteen replies from the real-task
 runs of 2026-11-26 are checked offline by `evals/tools/focused_reads.py`; the four whole
 fitting pages and one long comparison page among them are the size failures left.
+
+The third round added fifteen such checks (`kind: batch` reads a batch-scrape reply) and
+was measured on the same 442 public development pairs, before and after its rules:
+
+| Budget | Pages | Holds the quote, before | After | Median / mean characters, before | After |
+|---|---|---|---|---|---|
+| 30,000 | 335 that fit | 96.4% | 96.4% | 14,172 / 15,135 | 14,172 / 15,135 |
+| 30,000 | 107 longer | 75.7% | 76.6% | 14,971 / 14,957 | 14,971 / 14,776 |
+| 6,000 | 442 | 67.6% | 67.9% | 5,826 / 4,701 | 5,816 / 4,681 |
+| 3,000 | 442 | 56.3% | 56.6% | 2,938 / 2,643 | 2,936 / 2,613 |
+
+The gain on longer pages is the quoted-phrase rule (77.6% with it alone); the key, subject
+and drawn-table rules then gave back a point there, mostly comparison pages whose table
+of compared items replaced the page before columns named by the question's own names were
+excluded. Replies on the cases of this round, at the default budget (scrape 30,000,
+batch-scrape 8,000 a page), before and after: G-1055 I-140 21,422 → 972 characters with
+both fees; dir.ca.gov minimum wage 12,332 → 2,693; fandango.com "Wicked" and arXiv
+"Submitted on" a heading map → the same map under one line saying the text read does not
+contain the word; Pike Place Market 11,735 → 1,750 with the date, times, places and the
+free photo; broadway.com 644 (labels only) → 852 with both sections' prices; S&P 500 four
+of seven listed companies → all seven and "[private text removed]" (2,933);
+flightaware.com 10 and 0 words → both pages whole. Two kinds of reply stay long by
+design: a multi-part question on a fund page fills the batch budget after the named
+tables (VOO and VTI, about 8,700 characters a page), and a list question matching a
+hundred events fills the scrape budget with them (agentconfs.com, 27,441).
 
 Web content in a tool result is delimited and labelled as untrusted page content.
 Evidence replies lead with the relevant follow-up and put source passages inside
