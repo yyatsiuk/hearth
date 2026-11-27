@@ -109,7 +109,7 @@ def _posting_reads(r: JobReport) -> list[str]:
         c.reason.removeprefix("Not read: ").rstrip(".") for c in r.posting_reads if c.status != "ok"
     ]
     stated = sum(1 for c in r.posting_reads if c.reason == "States pay.")
-    line = f"Pay from postings · {len(r.posting_reads)} read, {stated} state pay"
+    line = f"Posting pages read · {len(r.posting_reads)}, {stated} state pay"
     unread = "; ".join(f"{n} not read: {why}" for why, n in Counter(missed).items())
     return [line + (f"; {unread}" if unread else "")]
 
