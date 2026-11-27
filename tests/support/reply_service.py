@@ -16,9 +16,18 @@ from hearth.daemon.replies import register
 from hearth.daemon.schemas import Health, validation_settings
 
 
-def installed_replies(monkeypatch: pytest.MonkeyPatch, **operations: Any) -> None:
-    settings = Settings()
-    reads = SimpleNamespace(service=SimpleNamespace(gate=SimpleNamespace(settings=settings)))
+def installed_replies(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    settings: Settings | None = None,
+    connected: Any = None,
+    **operations: Any,
+) -> None:
+    settings = settings or Settings()
+    service = SimpleNamespace(gate=SimpleNamespace(settings=settings))
+    if connected is not None:
+        service.connected = connected
+    reads = SimpleNamespace(service=service)
 
     def operation(handler: Any) -> Any:
         async def run(body: Any, request: Request) -> Any:

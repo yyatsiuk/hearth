@@ -18,6 +18,7 @@ from hearth.products.contracts import (
 )
 from hearth.products.head import LABEL, holds_name, label_name
 from hearth.products.identity import classify, model_words
+from hearth.products.owner import FAILED
 from hearth.products.query import ProductQuery
 from hearth.products.text import normalize, words
 from hearth.products.variants import condition, missing_feature, variant
@@ -298,7 +299,14 @@ def _products(offers: list[Offer], pinned: frozenset[str]) -> int:
 
 
 def _why(c: Coverage) -> str:
-    """Why a store's search page gave nothing, in a few words."""
+    """Why a store's search page gave nothing, in a few words, and why the owner's browser
+    did not read it instead when it was asked."""
+    public, _, owner = c.reason.partition(FAILED)
+    why = _public_why(c.model_copy(update={"reason": public}))
+    return f"{why}, and {owner.rstrip('.')}" if owner else why
+
+
+def _public_why(c: Coverage) -> str:
     reason = c.reason.rstrip(".")
     if reason.startswith("Refused ") and reason.endswith("not asked again"):
         return "not asked: refused " + reason.removeprefix("Refused ").split(",")[0]
@@ -343,6 +351,7 @@ def assemble(
     )
     variants = _variant_lines(confirmed, pinned)
     sources = Counter(r.source for r in rows)
+    through = {r.source for r in rows if r.owner}
     matched = Counter(o.listing.source for o in confirmed)
     return ProductReport(
         query=q,
@@ -358,7 +367,10 @@ def assemble(
         ),
         variants=variants,
         left_out=tuple(sorted(left.items(), key=lambda item: -item[1])),
-        sources=tuple(SourceLine(source=s, read=n, matched=matched[s]) for s, n in sources.items()),
+        sources=tuple(
+            SourceLine(source=s, read=n, matched=matched[s], owner=s in through)
+            for s, n in sources.items()
+        ),
         coverage=coverage,
         notes=notes,
         stores_asked=_not_read(coverage)[0],

@@ -20,6 +20,7 @@ def _offer(offer: Offer, sources: dict[str, int]) -> dict[str, Any]:
         "src": sources.get(row.ref.url),
         "at": row.ref.locator,
         "via": row.via,
+        "owner_browser": row.owner or None,
         "price_range": row.price_range or None,
         "sale": row.sale or None,
         "regular": row.regular,
@@ -58,6 +59,7 @@ def report_json(r: ProductReport) -> str:
     data = {
         "query": r.query.model_dump(mode="python", exclude_defaults=True),
         "searched": list(r.searched),
+        **({"owner_hint": list(r.owner_hint)} if r.owner_hint else {}),
         "second_stores": r.second_stores,
         "second_skipped": r.second_skipped,
         "offers_read": r.offers_read,
@@ -68,7 +70,11 @@ def report_json(r: ProductReport) -> str:
         "offers": [_offer(o, index) for o in r.offers],
         "variants": [v.model_dump(mode="python") for v in r.variants],
         "left_out": dict(r.left_out),
-        "per_site": {s.source: {"read": s.read, "matched": s.matched} for s in r.sources},
+        "per_site": {
+            s.source: {"read": s.read, "matched": s.matched}
+            | ({"owner_browser": True} if s.owner else {})
+            for s in r.sources
+        },
         "sources": coverage,
         "notes": list(r.notes),
     }

@@ -6,14 +6,22 @@ from collections.abc import Mapping
 from hearth.cars.service import _Queue
 from hearth.cars.source_reads import Read
 from hearth.products.category import CategoryQuery, CategoryReport, group
+from hearth.products.owner import OwnerShops, hint
 from hearth.products.service import _CALL_DEADLINE_S, notes, search_stores
 from hearth.products.shops import SHOPS, Shop
 
 
 async def research_category(
-    q: CategoryQuery, read: Read, *, shops: Mapping[str, Shop] = SHOPS
+    q: CategoryQuery,
+    read: Read,
+    *,
+    shops: Mapping[str, Shop] = SHOPS,
+    owner: OwnerShops | None = None,
 ) -> CategoryReport:
-    """One search page per store for the words; no product pages, no single answer."""
+    """One search page per store for the words (through the owner's browser for a configured
+    store the public reader missed); no product pages, no single answer."""
     queue = _Queue(deadline=asyncio.get_running_loop().time() + _CALL_DEADLINE_S)
-    rows, coverage, searched = await search_stores(q.query, read, shops, queue)
-    return group(q, tuple(rows), tuple(coverage), notes(None, searched))
+    rows, coverage, searched = await search_stores(q.query, read, shops, queue, owner)
+    every = tuple(coverage)
+    report = group(q, tuple(rows), every, notes(None, searched, every))
+    return report.model_copy(update={"owner_hint": hint(owner, shops, every)})

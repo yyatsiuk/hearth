@@ -4,10 +4,12 @@ from collections import Counter
 from decimal import Decimal
 
 from hearth.products.contracts import Offer, ProductReport, Summary, VariantLine
+from hearth.products.owner import DOC, THROUGH
 from hearth.products.shops import SHOPS
 
 _FAILED = {"refused": "Refused", "paywall": "Refused", "error": "Failed", "not_found": "Failed"}
 _SECOND = "Second wording: "
+_PAGE_THROUGH = "Product page read through the owner's browser."
 
 
 def _usd(amount: Decimal) -> str:
@@ -56,11 +58,20 @@ def _searched(r: ProductReport) -> str:
     return ""
 
 
+def owner_hint(stores: tuple[str, ...]) -> str:
+    """Once in the first line: refused stores the owner's browser could read once set up."""
+    if not stores:
+        return ""
+    names = " and ".join(stores)
+    shops = "connected shops" if len(stores) > 1 else "a connected shop"
+    return f"; {names} can be read through the owner's browser once set up as {shops} ({DOC})"
+
+
 def _header(r: ProductReport) -> str:
     q = r.query
     asked = " · ".join((q.label, q.market))
     stores = f"{r.stores} store{'s' if r.stores != 1 else ''}"
-    loud = f"{_not_read(r)}. " if r.not_read else ""
+    loud = f"{_not_read(r)}{owner_hint(r.owner_hint)}. " if r.not_read else ""
     return (
         f"{asked}: {loud}{r.offers_read} offers read, {r.products} distinct products, "
         f"{r.matched} for this product at {stores}{_searched(r)}"
@@ -117,7 +128,8 @@ def _row(index: int, o: Offer, variants: bool) -> str:
     """Only what the page states; the JSON names what it did not (`not_stated`)."""
     row = o.listing
     price = f"from {_usd(row.price)}" if row.price_range else _usd(row.price)
-    store = row.store + (f" (also on {', '.join(o.also_via)})" if o.also_via else "")
+    store = row.store + (f", {THROUGH}" if row.owner else "")
+    store += f" (also on {', '.join(o.also_via)})" if o.also_via else ""
     seller = {"store": "sold by the store", "marketplace seller": "marketplace seller"}
     fields = [
         f"{price} at {store}",
@@ -171,11 +183,16 @@ def _variants(lines: tuple[VariantLine, ...]) -> str:
 
 
 def _sources(r: ProductReport) -> list[str]:
-    read = [f"{_name(s.source)} {s.read} offers, {s.matched} for this product" for s in r.sources]
+    read = [
+        f"{_name(s.source)}{f', {THROUGH},' if s.owner else ''} {s.read} offers, "
+        f"{s.matched} for this product"
+        for s in r.sources
+    ]
     seen = {s.source for s in r.sources}
     empty: list[str] = []
     failed: dict[str, list[str]] = {}
     pages = Counter(c.source for c in r.coverage if c.reason == "Product page read.")
+    pages_through = Counter(c.source for c in r.coverage if c.reason == _PAGE_THROUGH)
     for c in r.coverage:
         second = c.reason.startswith(_SECOND)
         if c.status in _FAILED and second:
@@ -186,10 +203,10 @@ def _sources(r: ProductReport) -> list[str]:
         elif c.status in {"empty", "skipped"} and c.source not in seen and not second:
             empty.append(f"{_name(c.source)} ({c.reason.rstrip('.').casefold()})")
     lines = ["Sources · " + " · ".join(read)] if read else []
-    if pages:
-        lines.append(
-            "Product pages read · " + ", ".join(f"{_name(s)} {n}" for s, n in pages.items())
-        )
+    if pages or pages_through:
+        read_pages = [f"{_name(s)} {n}" for s, n in pages.items()]
+        read_pages += [f"{_name(s)} {n} {THROUGH}" for s, n in pages_through.items()]
+        lines.append("Product pages read · " + ", ".join(read_pages))
     if empty:
         lines.append("Nothing from · " + ", ".join(empty))
     lines.extend(f"{label} · {', '.join(items)}" for label, items in failed.items())
