@@ -89,6 +89,16 @@ def _field_pair(label: Block, value: Block) -> bool:
     )
 
 
+def _column_label(value: Block, query: frozenset[str]) -> bool:
+    text = value.text
+    words = _WORD.findall(text.lower())
+    return (
+        bool(_SHORT_LABEL.fullmatch(text.strip("*_ ")))
+        and not any(c.isdigit() for c in text)
+        and any(w in query or w.removesuffix("s") in query for w in words)
+    )
+
+
 def field_pairs(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[str, Block, float]]:
     end = 0
     for i in range(len(page) - 3):
@@ -109,6 +119,12 @@ def field_pairs(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[
             set(_WORD.findall(label.text.lower())).intersection(query) for label in (label1, label2)
         ]
         if not terms[0] or not terms[1] or terms[0] & terms[1]:
+            continue
+        # A "value" that names a queried word and holds no number is the next column
+        # label: flightaware.com's "Date / Departure / Arrival / Aircraft" and
+        # broadway.com's "SECTION / LOW PRICE / HIGH PRICE" were read as two fields with
+        # their values, and the replies showed those labels and no time or price.
+        if any(_column_label(value, query) for value in (value1, value2)):
             continue
         parts = [label1, value1, label2, value2]
         for j in range(i + 4, min(i + 10, len(page) - 1), 2):

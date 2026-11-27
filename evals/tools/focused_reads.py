@@ -3,7 +3,8 @@
     uv run python evals/tools/focused_reads.py [--pages DIR] [--only ID,ID] [--show ID]
 
 Cases are in `evals/focused-reads/cases.yaml`. Each renders stored Document JSON with the
-question an agent asked, as `scrape --query` prints it, or, for `kind: evidence`, as the
+question an agent asked, as `scrape --query` prints it, for `kind: batch` as
+`batch-scrape --query` prints those pages in order, or, for `kind: evidence`, as the
 `evidence` reply built from those pages in order. A case passes when every needle is in
 the reply, no `absent` string is, and the reply is at most `max_reply` characters. The
 pages are third-party content: they live in ~/.hearth/evals/focused-reads, written with
@@ -22,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from hearth.document_output import render_document
+from hearth.document_output import render_batch, render_document
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import PageSnapshot
 from hearth.evidence import render as render_evidence
@@ -78,6 +79,8 @@ def reply(case: Case, pages: Path) -> str:
         results = tuple(SearchResult(url=d.url, title=d.title or d.url) for d in docs)
         response = SearchResponse(query=case.query, results=results)
         return render_evidence(response, docs, case.query, case.max_chars)
+    if case.kind == "batch":
+        return render_batch(docs, case.max_chars, case.query)
     return render_document(docs[0], case.max_chars, query=case.query)
 
 

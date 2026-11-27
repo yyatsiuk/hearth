@@ -2473,7 +2473,13 @@ the offset the page wrote: Ars Technica states `2015-08-26T01:00:56+00:00`, whic
 byline shows as Aug 25 in US time.
 
 For text and Markdown, an explicit Published, Updated or Effective label near the start
-can supply a date. The first physical page of a PDF is checked for an edition label below
+can supply a date, and so can a Published, Updated or Reviewed label in the page's
+closing lines (the latest of them) and a heading in the opening lines that is a date and
+nothing else ("26 November 2026"). A date the page states wins over metadata that differs
+from it by more than a day; metadata fills a date the page does not state. cdc.gov's
+metadata said 2026-05-12 while its footer says "Updated: August 18, 2025", and an
+evidence line labelled the ECB's reference rates 2026-03-23 under a "26 November 2026"
+heading (2026-11-26). Re-reading the 119 eval captures offline changed no header date. The first physical page of a PDF is checked for an edition label below
 its table. A title or opening declaration can state a tax, fiscal or other reporting
 period. A bounded period that ends before the requested period is flagged in the header.
 An effective date with no end has no expiry inferred for it. Evidence source headers
@@ -3415,7 +3421,76 @@ at", or holding little else ("2 PM MST Nov 26"), binds the short value line abov
 and a short label above a bare value ("Today's AAA California Avg." over "$5.3872" over
 "Price as of 11/26/26"). Before, AAA's California page kept its label and its "Price as
 of" line and skipped the price between them, and Xe's kept "Mid-market rate at 21:16
-UTC" and skipped the rate. An
+UTC" and skipped the rate.
+
+The third round (2026-11-26, nine real-task runs and a fresh-facts re-run) made a reply
+keep the thing asked for, or say plainly that the page does not have it:
+
+- **A word the question names is found or stated absent** (`passage_literal.py`). A
+  question of one or two words none of which is in the text read gets one line, "Nothing
+  matched the query: the text read (3,837 words) does not contain "Wicked".", and the
+  page map, never the whole page; before, fandango.com and an arXiv page ("Submitted on")
+  said only "Nothing matched". Names, codes and numbers of a longer question that the page
+  lacks get their own line ("[private text removed]": dor.wa.gov's table
+  shows its first 100 rows, and the reply had shown Auburn and Bothell without saying
+  so). Words are compared without punctuation ("type 'datetime' is"), with link labels
+  and image captions counted as text and addresses not. A short question's word found
+  only where ranking does not look (a caption) is shown with its neighbours. A quoted
+  phrase the page prints counts only as that phrase in the passages shown; a phrase the
+  page never prints keeps its words, because requiring every quoted phrase lost 2.8
+  points of quotes held on the public pairs longer than the budget.
+- **A row by its key** (`passage_row_keys.py`). A cell keys its row when the question
+  writes its words as names, codes or numbers (capitalised, all capitals, holding a
+  digit, or a number after such a word) and no other row of that column holds the same
+  value: Wikipedia's S&P 500 list answered eight named companies with the four whose
+  ticker the question also named, and now gives all seven listed rows and says MongoDB is
+  not there. "King", the county of dozens of rows, keys none. Name keys apply to tables
+  of more than twelve lines; a short table still shows whole. A full date the question
+  names keys a row even inside a long answer cell. Ordinary words never key a row:
+  allowing them ("object" in a Python-to-JSON table, "cache" leading a cell) replaced
+  whole pages and lost 1.2 to 2.8 points on the pairs. A two-column question table whose
+  first question is its header row keeps the answer row with an empty first cell, and the
+  header stops at a sentence-long cell (dir.ca.gov's minimum wage FAQ: 2,693 characters
+  with the answer, against the whole 12,332-character page).
+- **A PDF fee around its form's name** (`passage_forms.py`): the G-1055 I-140 row prints
+  the paper fee above the name, "if applicable" below it, then the online fee and the
+  additional fees; they now stay with the name (972 characters; before, 21,422 with the
+  row inside 5,191 skipped words).
+- **A table named by its subject** (`passage_subjects.py`). A question naming a table's
+  subject by at least two of its heading's or caption's words (half of them, or four)
+  keeps the first table under that heading with an "as of" line just above it, within
+  half the budget, ahead of ranked prose; a year table is filed under the sibling heading
+  above it, and a table whose own caption names something else is not kept. Before,
+  investor.vanguard.com's VOO reply skipped "Expense ratio" and federalreserve.gov's open
+  market reply cut the target-range table.
+- **A list item and its indented lines are one passage** (`passage_units.py`):
+  vaneck.com's "- Total Net Assets" kept "$56.27B" and "as of November 25, 2026", and
+  agentconfs.com's events kept their names.
+- **Column labels written one per line** (`passage_column_runs.py`): up to eight short
+  labels followed by values that fill whole rows, each with a number, are rebuilt as a
+  table before the focused rules run, and a short table whose columns the question names,
+  holding most of its words, is the answer (broadway.com's section prices, 852
+  characters; before, four labels and a date). Columns named by a name the question
+  writes ("Kafka", "Pulsar") are compared items, not fields. A "value" that names a
+  queried word and holds no number is the next label, not a field's value
+  (flightaware.com's "Date / Departure / Arrival / Aircraft" had been the whole reply).
+- **Event items** (`passage_listing_items.py`): a question about times, dates, prices,
+  free or places on a page with three or more sibling headings each opened by a bold line
+  or a line with a time or price gets each heading with that line, lines saying free or a
+  price, and the page's date heading (Pike Place Market, 1,750 characters against 11,735).
+  The address of a link cut for size is not read as words: a calendar link's encoded
+  "November 28" had outranked the items.
+- **A page that was read is never shown as nothing.** A short label or value repeated on a
+  later page of a batch is that page's own: airnow.gov Salt Lake City lost "Pollutant:
+  PM2.5" because Fresno had shown it, and flightaware.com UAL1 showed "0 of 655 words"
+  after DAL1. A focused pick showing no words is replaced by ranked passages, and the
+  reply says so.
+- **Dates and age.** A page's own dates win over metadata (Dates, section 5). A reply from
+  the cache gives the copy's age on its "Passages for" line, and a question asking for a
+  current, latest or in-effect value from a copy over a day old says so on the first line
+  and names `fresh=true`.
+
+An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
 
@@ -3623,6 +3698,31 @@ included answers a lexical match does not reach, such as a ruff page's explanati
 per-file ignores and a Go page's sentence on nil maps. Fourteen replies from the real-task
 runs of 2026-11-26 are checked offline by `evals/tools/focused_reads.py`; the four whole
 fitting pages and one long comparison page among them are the size failures left.
+
+The third round added fifteen such checks (`kind: batch` reads a batch-scrape reply) and
+was measured on the same 442 public development pairs, before and after its rules:
+
+| Budget | Pages | Holds the quote, before | After | Median / mean characters, before | After |
+|---|---|---|---|---|---|
+| 30,000 | 335 that fit | 96.4% | 96.4% | 14,172 / 15,135 | 14,172 / 15,135 |
+| 30,000 | 107 longer | 75.7% | 76.6% | 14,971 / 14,957 | 14,971 / 14,776 |
+| 6,000 | 442 | 67.6% | 67.9% | 5,826 / 4,701 | 5,816 / 4,681 |
+| 3,000 | 442 | 56.3% | 56.6% | 2,938 / 2,643 | 2,936 / 2,613 |
+
+The gain on longer pages is the quoted-phrase rule (77.6% with it alone); the key, subject
+and drawn-table rules then gave back a point there, mostly comparison pages whose table
+of compared items replaced the page before columns named by the question's own names were
+excluded. Replies on the cases of this round, at the default budget (scrape 30,000,
+batch-scrape 8,000 a page), before and after: G-1055 I-140 21,422 → 972 characters with
+both fees; dir.ca.gov minimum wage 12,332 → 2,693; fandango.com "Wicked" and arXiv
+"Submitted on" a heading map → the same map under one line saying the text read does not
+contain the word; Pike Place Market 11,735 → 1,750 with the date, times, places and the
+free photo; broadway.com 644 (labels only) → 852 with both sections' prices; S&P 500 four
+of seven listed companies → all seven and "[private text removed]" (2,933);
+flightaware.com 10 and 0 words → both pages whole. Two kinds of reply stay long by
+design: a multi-part question on a fund page fills the batch budget after the named
+tables (VOO and VTI, about 8,700 characters a page), and a list question matching a
+hundred events fills the scrape budget with them (agentconfs.com, 27,441).
 
 Web content in a tool result is delimited and labelled as untrusted page content.
 Evidence replies lead with the relevant follow-up and put source passages inside

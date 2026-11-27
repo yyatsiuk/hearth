@@ -68,8 +68,12 @@ def _image_only(line: str) -> bool:
     return not _LIST_MARK.sub("", rest).strip(" []()")
 
 
-def without_image_lines(text: str) -> tuple[str, int]:
-    """The text without lines that hold only images, and the number of words removed."""
+def without_image_lines(text: str, keep: re.Pattern[str] | None = None) -> tuple[str, int]:
+    """The text without lines that hold only images, and the number of words removed.
+
+    A line matching `keep` stays: a caption that holds the word a short question names is
+    where the page has it.
+    """
     if "Image: " not in text and "![" not in text:
         return text, 0
     kept: list[str] = []
@@ -79,7 +83,12 @@ def without_image_lines(text: str) -> tuple[str, int]:
     for line in text.split("\n"):
         opened = fence
         fence = fence_after_line(fence, line)
-        if opened is None and fence is None and _image_only(line):
+        if (
+            opened is None
+            and fence is None
+            and _image_only(line)
+            and not (keep and keep.search(line))
+        ):
             removed += len(line.split())
             dropped = True
             continue

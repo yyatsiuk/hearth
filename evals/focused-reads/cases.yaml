@@ -143,3 +143,112 @@
   max_chars: 8000
   needles: ["| [private text removed] |"]
   max_reply: 8600
+
+# Round 3, 2026-11-26: the asked row, table, word, price and date (program-2026-11-26
+# civic, finance, events, research, health and fresh ledgers), re-read that day.
+
+- id: [private text removed]    # civic G6: I-140 row inside "5,191 words skipped"
+  pages: [uscis-g1055]
+  query: [private text removed] filing fee
+  needles: ["[private text removed]", "Paper Filing: $715", "Online Filing: $665"]
+  max_reply: 4000
+
+- id: [private text removed]      # civic G5: a footnote, "1,623 words skipped"
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["Effective January 1, 2026, the minimum wage is $16.90 per hour"]
+  max_reply: 4000
+
+- id: [private text removed]   # civic G11: Auburn and Bothell rows for Seattle
+  kind: batch
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ['[private text removed]']
+  max_reply: 9000
+
+- id: [private text removed]      # finance J2: returns table and expense ratio missing
+  kind: batch
+  pages: [vanguard-voo, vanguard-vti]
+  query: >-
+    expense ratio; 10 year average annual total return as of; top ten holdings percent of
+    fund; SEC yield dividend yield as of
+  max_chars: 8000
+  needles: ["### Expense ratio", "| VOO | 0.03% |", "| VTI | 0.03% |", "15.40%", "14.87%", "*as of 10/31/2026*"]
+  max_reply: 18000
+
+- id: [private text removed]       # finance F4: "Total Net Assets" without its value
+  kind: batch
+  pages: [vaneck-smh, ishares-soxx]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["$56.27B", "as of November 25, 2026", "$33,410,381,861", "as of Nov 25, 2026"]
+  max_reply: 14500
+
+- id: word-stated-absent          # events E6: "Nothing matched" on a 201,848-character page
+  pages: [fandango-palo-alto]
+  query: Wicked
+  needles: ['the text read (3,837 words) does not contain "Wicked"']
+  max_reply: 1500
+
+- id: [private text removed]  # research S3: "Nothing matched", the date in the first lines
+  pages: [arxiv-2609-30798]
+  query: Submitted on
+  needles: ['[private text removed]', "[private text removed]"]
+  max_reply: 2500
+
+- id: [private text removed]      # events E3: "17 of 730 words", no price or free line
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["Saturday, November 28, 2026 11:00am", "Free Photos with Santa", "11am – 4pm", "[private text removed]"]
+  max_reply: 4000
+
+- id: drawn-price-table           # events E7: "12 of 840 words", labels without prices
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["| Sat, Dec 5, 2026 | 1:00pm | Orchestra | $544.00 | $844.00 |", "Front Mezzanine | $544.00 | $744.00"]
+  max_reply: 4000
+
+- id: event-list-names            # events E4: the event names were dropped
+  pages: [agentconfs-2027]
+  query: [private text removed]
+  needles: ["[WACV 2027]", "[private text removed]"]
+  max_reply: 30500
+
+- id: [private text removed]      # finance F2: four of eight companies
+  pages: [wikipedia-sp500]
+  query: [private text removed]
+  needles: ["[MRVL](", "[VEEV](", "[NTAP](", "[OKTA](", "[CPRT](", "[KR](", "[DG](", '[private text removed]']
+  max_reply: 4000
+
+- id: [private text removed]       # health H10: header date from metadata, footer says 2025
+  pages: [[private text removed]]
+  query: [private text removed]
+  needles: ["Published: 2024-07-17 · Updated: 2025-08-18"]
+  absent: ["2026-05-12"]
+  max_reply: 8500
+
+- id: [private text removed]    # fresh W7: "showing 10 of 508" and "0 of 655 words"
+  kind: batch
+  pages: [flightaware-dal1, flightaware-ual1]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["[private text removed]", "07:24AM GMT", "Changi"]
+  absent: ["showing 0 of"]
+  max_reply: 15000
+
+- id: [private text removed]    # fresh W6: the pollutant name was dropped
+  kind: batch
+  pages: [airnow-slc]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["63", "Pollutant: PM2.5", "4 PM MST Nov 26"]
+  max_reply: 3000
+
+- id: target-range-table          # fresh W11: the target range row was cut
+  kind: batch
+  pages: [fed-openmarket, fed-fomccalendars]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["FOMC's target federal funds rate or range", "[private text removed]"]
+  max_reply: 8000

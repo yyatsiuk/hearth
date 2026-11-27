@@ -1,6 +1,7 @@
 """Document replies, including bounded passages and reply-local duplicate attribution."""
 
 import json
+import re
 import secrets
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -9,8 +10,9 @@ from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
+from hearth.passage_excerpt import Selection
 from hearth.passage_history import History, remember
-from hearth.passages import Selection, selection
+from hearth.passages import selection
 from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections
 from hearth.shopping import remote_shop_note
@@ -154,8 +156,24 @@ def cache_age(doc: Document) -> str:
     return f"{age} s"
 
 
+_STALE_FOR_CURRENT_S = 86_400
+_CURRENT = re.compile(r"\b(?:current(?:ly)?|latest|now|today|in effect)\b", re.I)
+
+
+def _cached_line(doc: Document, query: str | None) -> str:
+    line = f"Cached · {cache_age(doc)} old"
+    age = (datetime.now(UTC) - doc.fetched_at).total_seconds()
+    if query and age >= _STALE_FOR_CURRENT_S and _CURRENT.search(query):
+        # uscis.gov G-1055, 2026-11-26: a copy 43 hours old hid a row a fresh read showed.
+        line += (
+            "; the question asks for the current value and this copy is over a day old:"
+            " pass fresh=true (CLI: --fresh) to read the page again"
+        )
+    return line
+
+
 def _head(doc: Document, query: str | None = None) -> list[str]:
-    lines = [f"Cached · {cache_age(doc)} old"] if doc.ok and doc.cached else []
+    lines = [_cached_line(doc, query)] if doc.ok and doc.cached else []
     lines.append(f"URL: {_line(doc.url)}")
     if doc.title and record_view(doc) is None:
         lines.append(f"Title: {_bounded(_line(doc.title), 320)}")
@@ -472,9 +490,10 @@ def _passage_lines(
         paragraphs = body.split("\n\n")
         shown += len(citation.split()) - sum(len(p.split()) for p in paragraphs if p in repeated)
         body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
+    copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {shown:,} of {excerpt.total_words:,} words{scope}."
+        f"showing {shown:,} of {excerpt.total_words:,} words{scope}{copy}."
     ]
     if not excerpt.matched:
         what = (
@@ -482,7 +501,8 @@ def _passage_lines(
             if excerpt.outline
             else " Showing the page start."
         )
-        lines.append("Nothing matched the query." + (what if excerpt.text else ""))
+        absent = f": {excerpt.absent}" if excerpt.absent else "."
+        lines.append("Nothing matched the query" + absent + (what if excerpt.text else ""))
         if excerpt.shown_words < excerpt.total_words:
             lines.append(
                 "Next step: ask again with words this page uses, read one heading's section"
@@ -490,6 +510,10 @@ def _passage_lines(
             )
     elif not chosen.visible and not chosen.earlier:
         lines.append("No matching block fits the character budget.")
+    if excerpt.matched and excerpt.absent:
+        lines.append(excerpt.absent[0].upper() + excerpt.absent[1:])
+    if excerpt.note:
+        lines.append(excerpt.note)
     opening, closing = _delimiters("page content")
     lines.extend(("", opening, body, closing))
     if chosen.earlier:

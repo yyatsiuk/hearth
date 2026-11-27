@@ -19,6 +19,9 @@ _DATE = re.compile(
 _RELEASE_TITLE = re.compile(r"^(?=.*[A-Z])[A-Z\d .()/\u2013-]{15,100}$")
 _FILING_HEADER = re.compile(r"(Form Number and Title)\s+(Filing Category)\s+(Fee\(s\)|Filing Fee)")
 _FIELD_VALUE = re.compile(r"^[A-Za-z][A-Za-z /()-]{1,30}:\s*[-+\u2212$]?\d[^\n]{0,60}$")
+_GENERAL_FEE = re.compile(r"^general filing\b.*\$[\d,]+", re.I)
+_FEE_CONTINUATION = re.compile(r"[a-z][a-z ,]{0,30}")
+_LETTERED_FEES = re.compile(r"(?:[a-z]\. \$[\d,]+(?:\.\d+)? ?){2,}")
 _FEE_VARIANT = re.compile(r"^\| ([^|\n]+) \| ((?:Paper Filing: )?\$[^|\n]+) \|$")
 _CONDITION_WORD = re.compile(r"[a-z]{4,}|\d+")
 _CONDITION_COMMON = {"with", "your", "have", "form", "filing", "filed", "applicant"}
@@ -110,17 +113,15 @@ def _forms(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[str, 
             # Two unseparated form identifiers leave the following price ambiguous.
             if _FORM_LABEL.match(previous.text):
                 continue
-            values = []
-            for item in page[i + 1 : i + 4]:
-                if item.path != block.path or not _FEE_VALUE.match(item.text):
-                    break
-                values.append(item.text)
-            if values:
+            values = _fee_lines(page, i)
+            # A fee can be printed on the line above the form's name (uscis.gov G-1055:
+            # "General filing Paper Filing: $715 plus additional fees,").
+            condition = previous.text if previous.text.lower().startswith("general filing") else ""
+            if any(_FEE_VALUE.match(v) for v in values) or (
+                values and _GENERAL_FEE.match(condition)
+            ):
                 form = block.text
                 # Include the original page marker so the selected lines remain locatable.
-                condition = (
-                    previous.text if previous.text.lower().startswith("general filing") else ""
-                )
                 yield (
                     block.text,
                     _text(
@@ -129,6 +130,40 @@ def _forms(page: Sequence[Block], query: frozenset[str]) -> Iterator[tuple[str, 
                     ),
                     4.0 + 0.01 * len(m[0]),
                 )
+
+
+def _fee_lines(page: Sequence[Block], i: int) -> list[str]:
+    """The lines after a form's name that belong to its fees, up to the next form.
+
+    A PDF row can wrap: "if applicable" ends the paper fee above the name, the online fee
+    follows, then the form's additional fees and their lettered amounts.
+    """
+    label = page[i]
+    values: list[str] = []
+    for item in page[i + 1 : i + 9]:
+        text = item.text
+        additional = bool(values) and values[-1] == "Additional Fees:"
+        if (
+            item.path != label.path
+            or item.kind != "prose"
+            or _FORM_LABEL.match(text)
+            or text.lower().startswith("general filing")
+            or not (
+                _FEE_VALUE.match(text)
+                or _FEE_CONTINUATION.fullmatch(text)
+                or _LETTERED_FEES.fullmatch(text)
+                or text == "Additional Fees:"
+                or (additional and is_list_item(text) and "fee" in text.lower())
+            )
+        ):
+            break
+        values.append(text)
+    # A trailing continuation or label with nothing after it belongs to no fee.
+    while values and not (_FEE_VALUE.match(values[-1]) or _LETTERED_FEES.fullmatch(values[-1])):
+        if values[-1] == "if applicable" and len(values) > 1 and _FEE_VALUE.match(values[-2]):
+            break
+        values.pop()
+    return values
 
 
 def _fields(page: Sequence[Block]) -> Iterator[tuple[str, Block, float]]:

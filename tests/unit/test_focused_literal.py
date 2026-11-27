@@ -1,0 +1,79 @@
+"""A word the question names is shown where the page has it, or stated absent in one line."""
+
+from datetime import UTC, datetime
+
+from hearth.document_output import render_document
+from hearth.models import Document
+from hearth.passage_blocks import blocks
+from hearth.passage_ranking import rank
+from hearth.passages import select
+
+
+def _listing(extra: str = "") -> str:
+    theaters = "\n\n".join(
+        f"## Theater {n}\n\n- [Hershey (2026)](https://example.com/hershey-{n})\n\n"
+        f"  1:00p 4:00p 7:00p\n\n" + "Reserved seating and recliners. " * 12
+        for n in range(30)
+    )
+    return f"# Movie times near Palo Alto\n\n{theaters}\n\n{extra}"
+
+
+def _doc(markdown: str) -> Document:
+    return Document(
+        url="https://example.com/times",
+        final_url="https://example.com/times",
+        status="ok",
+        content_type="html",
+        tier="browser",
+        markdown=markdown,
+        fetched_at=datetime(2026, 11, 26, tzinfo=UTC),
+    )
+
+
+def test_a_word_the_page_does_not_have_is_stated_absent_in_one_line() -> None:
+    # fandango.com, 2026-11-26: "Wicked" on a 201,848-character page came back as
+    # "Nothing matched the query" with a map of headings, which did not say whether
+    # the film was listed.
+    excerpt = select(_listing(), "Wicked", 30_000)
+    assert not excerpt.matched and 'does not contain "Wicked"' in excerpt.absent
+    reply = render_document(_doc(_listing()), 30_000, query="Wicked")
+    lines = [line for line in reply.splitlines() if "does not contain" in line]
+    assert len(lines) == 1 and lines[0].startswith(
+        f"Nothing matched the query: the text read ({len(_listing().split()):,} words) "
+        'does not contain "Wicked".'
+    )
+    # A short page that fits is not returned whole for a word it does not hold.
+    assert len(render_document(_doc("# A\n\nOne line.\n\n# B\n\nTwo."), 30_000, query="x9z")) < 600
+
+
+def test_a_word_only_in_an_image_caption_is_found_with_its_neighbours() -> None:
+    caption = "- [Image: Wicked: For Good poster]\n\n  2:10p 6:40p"
+    excerpt = select(_listing(caption), "Wicked", 3_000)
+    assert excerpt.matched and not excerpt.absent
+    assert "Wicked: For Good" in excerpt.text and "6:40p" in excerpt.text
+
+
+def test_names_and_codes_of_a_longer_question_are_stated_absent() -> None:
+    # dor.wa.gov, 2026-11-26: Seattle was not among the table's first 100 rows, and the
+    # reply showed Auburn and Bothell rows without saying so.
+    rows = "\n".join(f"| King | Town {n} | {1800 + n} | .1050 |" for n in range(1, 60))
+    page = "# Rates\n\n| County | Location | Code | Rate |\n| --- | --- | --- | --- |\n" + rows
+    excerpt = select(page, "[private text removed]", 1500)
+    assert '"Seattle", "1726"' in excerpt.absent
+    assert select(page, "Town 7 King County rate 1807", 1500).absent == ""
+
+
+def test_a_quoted_phrase_the_page_prints_counts_only_as_that_phrase() -> None:
+    # api.congress.gov, 2026-11-26: "artificial intelligence" matched FISA bills on
+    # "intelligence" alone.
+    page = blocks(
+        "# Laws\n\nForeign intelligence surveillance act.\n\n"
+        "A study of artificial intelligence in agencies.",
+        30_000,
+    )
+    _, evidence = rank(page, '"artificial intelligence" laws', 30_000, {}, phrases=True)
+    lone, phrase = evidence.body[0], evidence.body[1]
+    assert not lone and '"artificial intelligence"' in phrase
+    # A phrase the page never prints keeps its words.
+    _, evidence = rank(page, '"machine intelligence"', 30_000, {}, phrases=True)
+    assert evidence.body[0] and evidence.body[1]

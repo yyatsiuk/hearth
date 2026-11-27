@@ -17,6 +17,8 @@ class Span:
 
 type History = dict[str, tuple[Span, ...]]
 
+_SHORT_LINE_WORDS = 5
+
 
 def _source(block: Block) -> str:
     return block.source or "\n".join(h.line for h in block.path)
@@ -77,7 +79,19 @@ def previously_shown(
     parts: list[Block] = []
     copies: dict[int, str] = {}
     for block in page:
-        for piece, owner in _overlaps(block, history.get(_source(block), ())):
+        source = _source(block)
+        line = source.strip()
+        if (
+            len(line.split()) <= _SHORT_LINE_WORDS
+            and "\n" not in line
+            and not line.endswith((".", "!", "?"))
+        ):
+            # A short label or value repeated on the next page is that page's own:
+            # airnow.gov Salt Lake City lost "Pollutant: PM2.5" because Fresno had shown
+            # it, and flightaware.com UAL1 showed nothing after DAL1 (2026-11-26).
+            parts.append(block)
+            continue
+        for piece, owner in _overlaps(block, history.get(source, ())):
             if owner:
                 copies[len(parts)] = owner
             parts.append(piece)
