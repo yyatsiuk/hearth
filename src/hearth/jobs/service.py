@@ -9,13 +9,12 @@ read, every page of it inside the caps.
 
 import asyncio
 import logging
-from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.engine.snapshot import PageSnapshot
-from hearth.jobs import analysis, levels, posting_apply, posting_pay
+from hearth.jobs import analysis, levels
 from hearth.jobs.contracts import Job, JobQuery, JobReport, Posting
 from hearth.jobs.join import join
 from hearth.jobs.lines import source_lines
@@ -23,6 +22,7 @@ from hearth.jobs.near import closest
 from hearth.jobs.notes import notes
 from hearth.jobs.outcome import outcome
 from hearth.jobs.pages import Found
+from hearth.jobs.pricing import Pricing
 from hearth.jobs.series import matching_query
 from hearth.jobs.sources import BOARD_ORDER, GREENHOUSE_CONTENT, ORDER, SOURCES
 from hearth.models import Document
@@ -106,13 +106,20 @@ class _Run:
         self.extra.setdefault(key, []).append("descriptions not read: over 24 MB with them")
         return await self.one(key, url.removesuffix(GREENHOUSE_CONTENT))
 
-    async def first(self) -> None:
+    async def first(self, on_board: Callable[[], Awaitable[None]] | None = None) -> None:
+        """Every source's first page; `on_board` runs as soon as the board was read."""
         others = [
             (key, url)
             for key, source in SOURCES.items()
             if source.group != "board" and (url := source.address(self.q, self.today))
         ]
-        await asyncio.gather(self.board(), *(self.one(key, url) for key, url in others))
+
+        async def board() -> None:
+            await self.board()
+            if on_board is not None and any(k in self.found for k in BOARD_ORDER):
+                await on_board()
+
+        await asyncio.gather(board(), *(self.one(key, url) for key, url in others))
 
     def _waiting(self, matched: int) -> list[tuple[str, str]]:
         """Sources whose last page names a next one worth reading, boards first."""
@@ -155,35 +162,34 @@ def _matched(jobs: tuple[Job, ...]) -> int:
     return sum(1 for j in jobs if j.status == "match")
 
 
-async def _priced(
-    run: _Run, q: JobQuery, matching: tuple[Job, ...]
-) -> tuple[tuple[Job, ...], tuple[Coverage, ...], int, Counter[str]]:
-    """The shown rows after their own postings were read, the reads, how many took pay there,
-    and the rows left out by what a page said."""
-    wants = posting_pay.wanted(matching, q.limit)
-    if not wants:
-        return matching, (), 0, Counter()
+def _pricing(run: _Run, q: JobQuery) -> tuple[Pricing, Callable[[], Awaitable[None]]]:
+    """The call's posting reads, and the hook that starts the board rows' reads early."""
 
     async def read(target: ReadTarget) -> Document:
         doc, _ = await run.read(target)
         return doc
 
-    bodies, reads = await posting_pay.read_bodies(wants, read, run.left)
-    kept, dropped, priced = posting_apply.apply(matching, wants, bodies, q)
-    return analysis.ordered(q, kept), reads, priced, dropped
+    pricing = Pricing(read, run.left, q)
+
+    async def early() -> None:
+        _, jobs = await asyncio.to_thread(_check, run, q)
+        pricing.start(analysis.ordered(q, [j for j in jobs if j.status == "match"]))
+
+    return pricing, early
 
 
 async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) -> JobReport:
     run = _Run(q, read, today or datetime.now(UTC).date())
     asked = matching_query(q)
-    await run.first()
+    pricing, early = _pricing(run, asked)
+    await run.first(early)
     groups, jobs = _check(run, asked)
     if any(pages[-1].next_url for pages in run.found.values()):
         await run.more(_matched(jobs))
         groups, jobs = _check(run, asked)
     run.leftover(_matched(jobs))
     matching = analysis.ordered(asked, [j for j in jobs if j.status == "match"])
-    matching, reads, pay_read, dropped = await _priced(run, asked, matching)
+    matching, reads, pay_read, dropped = await pricing.finish(matching)
     return JobReport(
         query=q,
         read=sum(len(g) for g in groups),
@@ -199,7 +205,8 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         close=sum(1 for j in matching if j.close),
         near=closest(asked.query, jobs) if not matching else (),
         posting_reads=reads,
-        pay_read=pay_read,
+        pay_read=pay_read[0],
+        pay_same=pay_read[1],
         described=_described(asked, jobs),
     )
 

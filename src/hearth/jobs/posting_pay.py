@@ -120,17 +120,27 @@ def _page_want(job: Job, group: str) -> Want | None:
 
 
 def wanted(jobs: Sequence[Job], limit: int) -> tuple[Want, ...]:
-    """One read for each shown row's employer posting or job site page worth reading."""
+    """One read for each employer posting or job site page worth reading, shown rows first.
+
+    A chip group read once serves every matching row in it, so chip groups beyond the shown
+    rows are read too while the cap allows, the largest first.
+    """
     found: dict[str, Want] = {}
-    for job in jobs[:limit]:
+    size: dict[str, int] = {}
+    for index, job in enumerate(jobs):
         group = group_of(job)
-        if group is None or group in found:
+        if group is None:
+            continue
+        size[group] = size.get(group, 0) + 1
+        if group in found or (index >= limit and not group.startswith("chip")):
             continue
         own = _want(job.key, job.postings[0]) if analysis.pay(job) is None else None
         want = Want(own.key, own.target, own.cost, group) if own else _page_want(job, group)
         if want is not None:
             found[group] = want
-    return tuple(sorted(found.values(), key=lambda w: w.cost))[:READS]
+    shown = {group_of(j) for j in jobs[:limit]}
+    order = sorted(found.values(), key=lambda w: (w.group not in shown, w.cost, -size[w.group]))
+    return tuple(order)[:READS]
 
 
 def _ranges(body: dict[str, Any]) -> Pay | None:

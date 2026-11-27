@@ -203,5 +203,7 @@ class JobReport(Frozen):
     # Reads of shown postings' own records or pages for the pay their list did not state.
     posting_reads: tuple[Coverage, ...] = ()
     pay_read: int = 0
+    # Rows priced from another posting of the same employer whose chip was the same.
+    pay_same: int = 0
     # With features asked: distinct postings whose whole description was read, of those judged.
     described: tuple[int, int] | None = None

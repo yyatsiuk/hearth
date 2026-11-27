@@ -40,12 +40,13 @@ def _pay_for(job: Job, body: Body, q: JobQuery, own: bool) -> Pay | None:
 
 def apply(
     jobs: Sequence[Job], wants: Sequence[Want], bodies: Mapping[str, Body], q: JobQuery
-) -> tuple[tuple[Job, ...], Counter[str], int]:
-    """The rows after their reads, what was left out and why, and how many took read pay."""
+) -> tuple[tuple[Job, ...], Counter[str], tuple[int, int]]:
+    """The rows after their reads, what was left out and why, and how many rows took pay
+    from their own posting and from a posting with the same figures."""
     read = {w.key for w in wants}
     kept: list[Job] = []
     dropped: Counter[str] = Counter()
-    priced = 0
+    own_pay = same_pay = 0
     for job in jobs:
         group = group_of(job)
         body = bodies.get(group) if group else None
@@ -59,5 +60,6 @@ def apply(
             continue
         pay = _pay_for(job, body, q, own) if body is not None else None
         kept.append(with_pay(job, pay) if pay is not None else job)
-        priced += pay is not None
-    return tuple(kept), dropped, priced
+        own_pay += pay is not None and own
+        same_pay += pay is not None and not own
+    return tuple(kept), dropped, (own_pay, same_pay)

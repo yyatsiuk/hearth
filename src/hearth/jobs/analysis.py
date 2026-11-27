@@ -225,7 +225,9 @@ def _apart(job: Job) -> str | None:
         return "range spans several locations"
     if stated.low is None and stated.ceiling:
         return "a ceiling only"
-    return "contract or per diem" if contract(job) else None
+    if contract(job):
+        return "contract or per diem"
+    return "one end of a range only" if midpoint(stated) is None else None
 
 
 def _contract_range(jobs: Sequence[Job]) -> tuple[int, str] | None:

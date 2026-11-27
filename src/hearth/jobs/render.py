@@ -62,7 +62,10 @@ def _breakdown(r: JobReport) -> list[str]:
 
 
 def _summary(s: Summary, r: JobReport) -> str:
-    own = f" ({r.pay_read} from the posting itself)" if r.pay_read else ""
+    parts_from = [f"{r.pay_read} from the posting itself"] if r.pay_read else []
+    if r.pay_same:
+        parts_from.append(f"{r.pay_same} from a posting with the same figures")
+    own = f" ({', '.join(parts_from)})" if parts_from else ""
     parts = [f"{s.count} matching", f"{s.with_pay} state pay{own}"]
     if s.median is not None:
         spread = ""
@@ -105,7 +108,8 @@ def _posting_reads(r: JobReport) -> list[str]:
     missed = [
         c.reason.removeprefix("Not read: ").rstrip(".") for c in r.posting_reads if c.status != "ok"
     ]
-    line = f"Pay from postings · {len(r.posting_reads)} asked, {r.pay_read} state pay"
+    stated = sum(1 for c in r.posting_reads if c.reason == "States pay.")
+    line = f"Pay from postings · {len(r.posting_reads)} read, {stated} state pay"
     unread = "; ".join(f"{n} not read: {why}" for why, n in Counter(missed).items())
     return [line + (f"; {unread}" if unread else "")]
 
@@ -170,7 +174,8 @@ def render(r: JobReport) -> str:
         tail.append("Left out · " + ", ".join(f"{n} {reason}" for reason, n in r.left_out))
     tail.extend(_sources(r))
     tail.extend(f"Note · {note}" for note in r.notes)
-    room = _CAP - sum(len(line) + 1 for line in (*head, *tail))
+    # Room is kept for the line that counts the rows left for the JSON reply.
+    room = _CAP - sum(len(line) + 1 for line in (*head, *tail)) - 60
     body = _rows(r, room) if r.summary is not None else []
     return "\n".join((*head, *body, *tail))
 

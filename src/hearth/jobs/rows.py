@@ -96,6 +96,7 @@ def compact(index: int, job: Job, q: JobQuery) -> str:
     """Title, place, pay, posted and the first address on one line."""
     head = job.postings[0]
     employer = next((p.employer for p in job.postings if p.employer), None)
-    title = f"{head.title} ({employer})" if employer else head.title
+    # With an employer asked every row names it; the line leaves it out.
+    title = f"{head.title} ({employer})" if employer and not q.employer else head.title
     fields = [title, place(job) + away(q, job), pay(job), posted(job).removeprefix("posted ")]
     return f"{index}. " + " · ".join(fields) + f" · <{head.url}>"
