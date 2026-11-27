@@ -548,7 +548,9 @@ class Engine:
         original_block = document.block.kind if document.block else None
         try:
             with reader_phase("browser_recovery", original_block):
-                recovered = await self._recovery.recover(document, options, deadline)
+                recovered = await self._recovery.recover(
+                    document, options, deadline, keep_s=self._copy_time(document)
+                )
         except Exception as error:
             egress = error if isinstance(error, EgressUnavailable) else None
             details = egress.diagnostics if egress else {}
@@ -578,6 +580,22 @@ class Engine:
         if recovered.retained_original:
             return replace(result, document=recovered.document)
         return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
+
+    def _copy_time(self, failed: Document) -> float:
+        """The time a copy route needs after the recovery browser, when one can follow.
+
+        A refusal is certain and a copy is cheap: a Broadway Direct read spent its recovery's
+        whole limit on a check that never cleared and had no time left for one (2026-11-26).
+        """
+        settings = self.settings.recovery
+        if (
+            current_job.get() in {"crawl", "eval"}
+            or not copies_allowed.get()
+            or not recovery.eligible(failed, settings)
+            or not recovery.secret_free(failed.url)
+        ):
+            return 0.0
+        return settings.min_time_s + RECOVERY_MARGIN_S
 
     async def _recover(
         self, url: str, options: ScrapeOptions, deadline: float, failed: ScrapeResult

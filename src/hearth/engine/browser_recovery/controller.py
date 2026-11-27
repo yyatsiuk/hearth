@@ -65,8 +65,9 @@ class BrowserRecovery:
         return has_reading(document) and await self.allowed(document) and self.enabled(options)
 
     async def recover(  # noqa: PLR0911 - admission and failure verdicts
-        self, document: Document, options: ScrapeOptions, deadline: float
+        self, document: Document, options: ScrapeOptions, deadline: float, keep_s: float = 0.0
     ) -> RecoveryRead | None:
+        """One attempt, leaving `keep_s` of the read's time for what follows it (a copy)."""
         if (
             not self.enabled(options)
             or document.status != "blocked"
@@ -80,11 +81,12 @@ class BrowserRecovery:
             return None
         # One budget: the attempt runs inside the read's own deadline and is not started when
         # it cannot finish there (docs/DESIGN.md section 5, One budget).
-        reserve = (
+        close_s = (
             KEPT_RESERVE_S
             if self.settings.browser_recovery.profile == "persistent"
             else FRESH_RESERVE_S
         )
+        reserve = close_s + keep_s
         if self._attempt_s(deadline, reserve) is None:
             return RecoveryRead(
                 _noted(document, "browser_recovery_skipped_deadline"), retained_original=True
