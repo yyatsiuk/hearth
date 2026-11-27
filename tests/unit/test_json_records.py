@@ -78,6 +78,21 @@ def test_the_main_list_is_found_at_any_path_but_not_inside_a_record() -> None:
     assert isinstance(found, Records) and found.path == ("hits",)
 
 
+def test_records_under_a_records_name_are_found_beside_heavy_metadata() -> None:
+    # OpenAlex's long API-key notice outweighed two small author records in a batch read.
+    value = {
+        "meta": {"notice": "No API key, so this request shares a budget. " * 12, "count": 3},
+        "results": [
+            {"display_name": "Yoshua Bengio", "cited_by_count": 900},
+            {"display_name": "Y. Bengio", "cited_by_count": 50},
+        ],
+        "group_by": [],
+    }
+    reply = render_document(_doc(value), 8000)
+    assert "$.results: 2 of 2 records shown." in reply
+    assert "[1] display_name: Y. Bengio · cited_by_count: 50" in reply
+
+
 def test_an_empty_list_is_found_where_records_belong() -> None:
     empty = _tree({"results": [], "resultSetSize": 0, "warnings": []})
     assert find_records(empty) == NoRecords(("results",))

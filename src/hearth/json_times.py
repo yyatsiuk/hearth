@@ -24,7 +24,7 @@ _UNITS = {
 
 def time_named(path: tuple[str, ...]) -> bool:
     """A field whose name says it holds a time or a date (`updated`, `created_at`, `reportDate`)."""
-    key = next((part for part in reversed(path) if part != "value"), "")
+    key = next((part for part in reversed(path) if part not in {"value", "#text"}), "")
     words = key_words(key)
     if not words:
         return False

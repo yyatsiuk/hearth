@@ -12,9 +12,11 @@ from hearth.json_object import object_view
 from hearth.json_records import NoRecords, Records, facts, find_records, weight
 from hearth.json_rows import names_a_field, rows_view
 from hearth.json_terms import Ask
+from hearth.xml_lists import harmonized
 
 _RAW = "Use save_to (CLI: -o) for all data, or omit query and set offset=0 to page."
 _BODY = "save_to (CLI: -o) with a path ending in .json writes the exact JSON body."
+_XML_BODY = "save_to (CLI: -o) with a path ending in .xml, .atom or .rss writes the exact XML body."
 # Short JSON responses often contain only a handful of complete records.
 _SMALL_JSON_CHARS = 8 * 1024
 EMPTY = "The source answered with an empty list: no record matched this request."
@@ -36,6 +38,8 @@ def render_data(
     offset: int | None = None,
 ) -> DataReply | None:
     """None keeps the text rendering: small or malformed data, or raw paging by offset."""
+    if kind == "xml" and (rows := _xml_rows(text, query, limit, fetched_at, offset)):
+        return rows
     if kind != "json":
         return _typed(text, kind, query, limit, fetched_at) if offset is None else None
     if (parsed := parse(text, kind)) is None:
@@ -43,6 +47,28 @@ def render_data(
     (value,) = parsed
     try:
         return _json(value, text, query, limit, fetched_at, offset)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _xml_rows(
+    text: str, query: str | None, limit: int, at: datetime, offset: int | None
+) -> DataReply | None:
+    """An XML list of repeated elements (feed entries, sitemap urls) reads as rows.
+
+    arXiv's Atom answer showed one sample entry of 12 (2026-11-26 research re-run). Any
+    other XML keeps its shape or selection reply.
+    """
+    if (parsed := parse(text, "xml")) is None:
+        return None
+    try:
+        value = harmonized(parsed[0])
+        found = find_records(value)
+        if not isinstance(found, Records):
+            return None
+        if query:
+            return _field_view(value, found, query, limit, at, objects=False)
+        return _rows(found, value, limit, offset or 0, None, _XML_BODY)
     except (ValueError, RecursionError):
         return None
 
@@ -100,24 +126,44 @@ def _asked(
     An identifier, a quoted value, a glob or a date window keeps the selection reply
     (docs/DESIGN.md section 8, Structured reads).
     """
-    if not exact_path(query) and not (isinstance(value, dict) and query.strip() in value):
-        q = Question.parse(query, at, value)
-        picks = q.identifiers or q.literals or q.patterns or q.date.active
-        ask = Ask.of(q.words, q.names, query)
-        if not picks and q.words and isinstance(found, Records) and names_a_field(found, ask):
-            return _single(found, value, limit, ask) or _rows(found, value, limit, 0, ask)
-        if not picks and q.words and found is None and isinstance(value, dict):
-            view = object_view(value, limit, ask) if object_names_a_field(value, ask) else None
-            if view is not None:
-                return DataReply("Fields by path, the asked ones first:", view.body, _BODY)
-    return DataReply(*matching_reply(value, query, limit, at))
+    view = _field_view(value, found, query, limit, at, objects=True)
+    return view or DataReply(*matching_reply(value, query, limit, at))
 
 
-def _rows(found: Records, value: Data, limit: int, start: int, ask: Ask | None) -> DataReply:
+def _field_view(
+    value: Data,
+    found: Records | NoRecords | None,
+    query: str,
+    limit: int,
+    at: datetime,
+    *,
+    objects: bool,
+) -> DataReply | None:
+    """The rows or fields view led by the fields a question names; None when it picks records."""
+    if exact_path(query) or (isinstance(value, dict) and query.strip() in value):
+        return None
+    q = Question.parse(query, at, value)
+    if q.identifiers or q.literals or q.patterns or q.date.active or not q.words:
+        return None
+    ask = Ask.of(q.words, q.names, query)
+    if isinstance(found, Records) and names_a_field(found, ask):
+        body = _BODY if objects else _XML_BODY
+        single = _single(found, value, limit, ask) if objects else None
+        return single or _rows(found, value, limit, 0, ask, body)
+    if objects and found is None and isinstance(value, dict):
+        view = object_view(value, limit, ask) if object_names_a_field(value, ask) else None
+        if view is not None:
+            return DataReply("Fields by path, the asked ones first:", view.body, _BODY)
+    return None
+
+
+def _rows(
+    found: Records, value: Data, limit: int, start: int, ask: Ask | None, body: str = _BODY
+) -> DataReply:
     where = dotted(found.path)
     if start and start >= len(found.items):
-        body = f"offset={start} is past the last record: {where} holds {len(found.items):,}."
-        return DataReply("Records:", body, _BODY)
+        past = f"offset={start} is past the last record: {where} holds {len(found.items):,}."
+        return DataReply("Records:", past, body)
     reply = rows_view(found, value, limit, start, ask)
     if ask:
         step = "Omit query to list the records in order; "
@@ -126,7 +172,7 @@ def _rows(found: Records, value: Data, limit: int, start: int, ask: Ask | None) 
     else:
         step = ""
     label = "Records, one line each, the asked fields first:" if ask else "Records, one line each:"
-    return DataReply(label, reply.body, step + _BODY)
+    return DataReply(label, reply.body, step + body)
 
 
 def _single(found: Records, value: Data, limit: int, ask: Ask | None) -> DataReply | None:
