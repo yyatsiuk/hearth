@@ -265,7 +265,8 @@ def render_document(
         )
     if saved_path:
         if writes_body(doc, saved_path, section):
-            size = f"{len(doc.markdown.encode()):,} bytes, the JSON body as received"
+            kind = doc.content_type.upper()
+            size = f"{len(doc.markdown.encode()):,} bytes, the {kind} body as received"
         else:
             # save_section wrote exactly this text, so its length is the size on disk.
             size = f"{len(doc.markdown):,} characters"

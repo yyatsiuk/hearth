@@ -1,7 +1,12 @@
 """An XML feed or list of repeated elements reads as rows, like a JSON record list."""
 
+from pathlib import Path
+
+from defusedxml.ElementTree import parse as parse_xml
+
 from hearth.document_output import render_document
 from hearth.models import Document
+from hearth.output import save_document
 from tests.support.fake_engine import page
 
 _AUTHORS = ("Ada Park", "Ben Ortiz", "Cleo Hart", "Dev Rao")
@@ -97,3 +102,15 @@ def test_an_xml_document_that_is_one_record_keeps_its_shape_view() -> None:
     # Atom gives a lone entry no list; the feed is one record and stays a shape.
     reply = render_document(_doc(_atom(_entry(0, _AUTHORS) + "<!-- padding -->" * 200)))
     assert "Data shape:" in reply and "records shown" not in reply
+
+
+def test_an_xml_answer_saved_to_an_xml_path_is_the_body_as_received(tmp_path: Path) -> None:
+    feed = _atom("".join(_entry(i, _AUTHORS) for i in range(2)))
+    doc = _doc(feed)
+    for name in ("x.xml", "x.atom", "x.rss"):
+        saved = save_document(doc, tmp_path / name, [tmp_path])
+        assert Path(saved).read_text() == feed
+        assert parse_xml(saved).getroot().tag.endswith("feed")
+    assert Path(save_document(doc, tmp_path / "x.md", [tmp_path])).read_text().startswith("---")
+    reply = render_document(doc.model_copy(update={"saved_path": str(tmp_path / "x.xml")}))
+    assert f"({len(feed.encode()):,} bytes, the XML body as received)" in reply

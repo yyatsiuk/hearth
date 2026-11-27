@@ -4,12 +4,15 @@ from pathlib import PurePath
 
 from hearth.models import Document
 
+# The file extensions that ask for each kind of answer as received.
+_BODY_SUFFIXES = {"json": {".json"}, "xml": {".xml", ".atom", ".rss"}}
+
 
 def writes_body(doc: Document, path: str | PurePath, section: str | None = None) -> bool:
-    """A JSON answer saved to a .json path is written as received, so json.load reads it.
+    """A JSON or XML answer saved under its own extension is written as received.
 
-    The front matter before it made every such file fail on line 1 (2026-11-26 brief, case 7).
+    The front matter before it made every such file fail on line 1: json.load for JSON
+    (2026-11-26 brief, case 7), an XML parser for arXiv's Atom answer (research re-run).
     """
-    return (
-        doc.content_type == "json" and section is None and PurePath(path).suffix.lower() == ".json"
-    )
+    suffixes = _BODY_SUFFIXES.get(doc.content_type, set())
+    return section is None and PurePath(path).suffix.lower() in suffixes
