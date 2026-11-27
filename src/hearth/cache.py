@@ -49,12 +49,26 @@ def document_key(url: str, options: ScrapeOptions) -> str:
     )
 
 
-def source_epoch(root: Path) -> str:
-    """A short hash of the Python source under `root`; "unknown" when there is none."""
+# Outside `engine/`, what the public reader reads: the shop catalog and the widget markers of
+# the own-place pass (engine/own_place.py).
+_READER_FILES = (
+    "connected_browser/catalog.py",
+    "connected_browser/identity_markers.py",
+    "connected_browser/identity.toml",
+    "connected_browser/shops.toml",
+)
+
+
+def source_epoch(root: Path, extra: tuple[Path, ...] = ()) -> str:
+    """A short hash of the Python source under `root` and the `extra` files; "unknown" when
+    `root` holds none."""
     digest = hashlib.sha256()
     files = sorted(root.rglob("*.py")) if root.is_dir() else []
     for path in files:
         digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(path.read_bytes())
+    for path in extra:
+        digest.update(path.name.encode())
         digest.update(path.read_bytes())
     return digest.hexdigest()[:12] if files else "unknown"
 
@@ -65,10 +79,12 @@ def reader_epoch() -> str:
 
     After an update the cache answered for hours with pages read by the old rules: a library
     page without its facts block and a store locator without its "search app" line, both
-    "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use.
+    "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use: every Python file
+    under `engine/` and the catalog and marker files it reads (`_READER_FILES`).
     """
+    base = Path(__file__).parent
     try:
-        return source_epoch(Path(__file__).parent / "engine")
+        return source_epoch(base / "engine", tuple(base / name for name in _READER_FILES))
     except OSError as exc:
         logger.warning(
             "Reader source could not be hashed for the cache key (%s)", type(exc).__name__
