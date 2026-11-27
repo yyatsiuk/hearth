@@ -8,7 +8,7 @@ from hearth.cars import geo
 from hearth.homes.places import STATES
 from hearth.jobs.contracts import Place
 
-Fit = Literal["in", "remote", "out", "unknown"]
+Fit = Literal["in", "remote", "out", "unknown", "unlocated"]
 City = tuple[str, str]
 _CODES = {name.casefold(): code for code, name in STATES.items()}
 _NAMES = "|".join(sorted((re.escape(n) for n in STATES.values()), key=len, reverse=True))
@@ -79,11 +79,18 @@ def same_city(city: City, asked: City) -> bool:
     return city[1] == asked[1] and left == right
 
 
+def miles(named: tuple[City, ...], asked: City) -> float | None:
+    """Straight-line miles from the asked city to the nearest city named; 0 for the city."""
+    if any(same_city(c, asked) for c in named):
+        return 0.0
+    there = _point(*asked)
+    found = [geo._distance(here, there) for c in named if (here := _point(*c)) and there]
+    return min(found) if found else None
+
+
 def _near(city: City, asked: City, radius_mi: int) -> bool | None:
-    here, there = _point(*city), _point(*asked)
-    if here is None or there is None:
-        return None
-    return geo._distance(here, there) <= radius_mi
+    distance = miles((city,), asked)
+    return None if distance is None else distance <= radius_mi
 
 
 def fit(  # noqa: PLR0911 - one answer per shape of the asked place
@@ -101,12 +108,13 @@ def fit(  # noqa: PLR0911 - one answer per shape of the asked place
     asked = (place.city, str(place.state))
     if any(same_city(c, asked) for c in named):
         return "in"
-    if radius_mi is None:
+    if not radius_mi:
         return _elsewhere(remote)
     near = [_near(c, asked, radius_mi) for c in named]
     if any(n is True for n in near):
         return "in"
-    return "unknown" if any(n is None for n in near) else _elsewhere(remote)
+    # A city the place points do not hold cannot be measured: said apart, not as elsewhere.
+    return "unlocated" if any(n is None for n in near) else _elsewhere(remote)
 
 
 def _elsewhere(remote: bool) -> Fit:

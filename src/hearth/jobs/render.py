@@ -5,8 +5,10 @@ from typing import Any
 
 from hearth.cars.contracts import _exact_json
 from hearth.jobs import analysis
-from hearth.jobs.contracts import Job, JobReport, Summary
+from hearth.jobs.breakdown import by_place, by_team
+from hearth.jobs.contracts import Job, JobQuery, JobReport, Summary
 from hearth.jobs.pay import yearly_text
+from hearth.jobs.places import cities, miles
 from hearth.jobs.sources import BOARD_ORDER, SOURCES
 
 _FAILED = {"refused": "Refused", "paywall": "Refused", "error": "Failed"}
@@ -26,8 +28,23 @@ def _header(r: JobReport) -> str:
     )
 
 
-def _summary(s: Summary, pay_read: int) -> str:
-    own = f" ({pay_read} from the posting itself)" if pay_read else ""
+def _counts(label: str, counts: tuple[tuple[str, int], ...]) -> str | None:
+    return f"{label}: " + ", ".join(f"{k} {n}" for k, n in counts) if counts else None
+
+
+def _breakdown(r: JobReport) -> list[str]:
+    """Where the matches are and their teams, when more match than the rows show."""
+    if len(r.jobs) <= r.query.limit:
+        return []
+    found = [
+        _counts("by place (a posting may name several)", by_place(r.jobs)),
+        _counts("by team", by_team(r.jobs)),
+    ]
+    return [part for part in found if part]
+
+
+def _summary(s: Summary, r: JobReport) -> str:
+    own = f" ({r.pay_read} from the posting itself)" if r.pay_read else ""
     parts = [f"{s.count} matching", f"{s.with_pay} state pay{own}"]
     if s.median is not None:
         spread = ""
@@ -38,7 +55,24 @@ def _summary(s: Summary, pay_read: int) -> str:
         parts.append(f"median {yearly_text(s.median)} a year{spread} (midpoints of stated ranges)")
     if s.newest is not None and s.oldest is not None:
         parts.append(f"newest {s.newest}, oldest {s.oldest}")
-    return "Summary · " + " · ".join(parts)
+    return "Summary · " + " · ".join((*parts, *_breakdown(r)))
+
+
+def _away(q: JobQuery, job: Job) -> str:
+    """How far a posting in the asked city's area is from the city itself."""
+    if not q.area_mi or q.place is None or q.place.city is None:
+        return ""
+    named = tuple(c for p in job.postings for c in cities(p.place))
+    distance = miles(named, (q.place.city, str(q.place.state))) if named else None
+    return f" ({max(1, round(distance))} mi)" if distance else ""
+
+
+def _posted(job: Job) -> str:
+    apart = analysis.dates_apart(job)
+    if apart:
+        return "posted " + ", ".join(f"{day} ({name(source)})" for day, source in apart)
+    day = analysis.posted(job)
+    return f"posted {day}" if day else "date not stated"
 
 
 def _place(job: Job) -> str:
@@ -69,17 +103,17 @@ def _row(index: int, job: Job, r: JobReport) -> str:
     pay = f"{stated.text} ({name(by)})" if stated and by != head.source else None
     pay = pay or (stated.text if stated else "pay not stated")
     grade = next((p.grade for p in job.postings if p.grade), None)
-    day, closing = analysis.posted(job), analysis.closes(job)
+    closing = analysis.closes(job)
     employer = next((p.employer for p in job.postings if p.employer), "employer not stated")
     fields = [
         head.title,
         "close match" if job.close else None,
         employer,
-        _place(job),
+        _place(job) + _away(r.query, job),
         pay,
         _floor(r, job),
         grade,
-        f"posted {day}" if day else "date not stated",
+        _posted(job),
         f"closes {closing}" if closing else None,
     ]
     links = [f"<{head.url}>"]
@@ -150,7 +184,7 @@ def render(r: JobReport) -> str:
             near = " · ".join(f"{title} ({name(source)})" for title, source in r.near)
             lines.append(f"Closest titles read · {near}")
     else:
-        lines.append(_summary(r.summary, r.pay_read))
+        lines.append(_summary(r.summary, r))
         shown = r.jobs[: r.query.limit]
         lines.extend(_row(i, job, r) for i, job in enumerate(shown, 1))
         if len(r.jobs) > len(shown):
@@ -208,6 +242,8 @@ def report_json(r: JobReport) -> str:
         "matched": r.matched,
         "with_pay": r.with_pay,
         "summary": r.summary.model_dump(mode="python", exclude_none=True) if r.summary else None,
+        "by_place": dict(by_place(r.jobs)),
+        "by_team": dict(by_team(r.jobs)),
         "jobs": [_job(job, index, r) for job in r.jobs],
         "left_out": dict(r.left_out),
         "closest": [{"title": t, "site": site} for t, site in r.near],
