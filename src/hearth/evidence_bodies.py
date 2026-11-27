@@ -161,7 +161,9 @@ class Standing:
     """How a reply lists one result."""
 
     own: bool = False  # on the site of the body the question names or concerns
-    later: bool = False  # after fresher pages: archived, over a year old, a past event
+    # Why it follows fresher pages: "archived", "past" (a past event) or "old" (its own
+    # date over a year ago, for a current question); "" when it does not.
+    later: str = ""
     marks: str = ""  # what its header line says about it
 
 
@@ -190,4 +192,16 @@ def standing(
         )
         if applies
     )
-    return Standing(own, copy or old or past is not None, marks)
+    later = "archived" if copy else "past" if past is not None else "old" if old else ""
+    return Standing(own, later, marks)
+
+
+def fresher(kind: str, page_date: str, later: str) -> bool:
+    """Whether a page with `page_date` and its own `later` goes before one that is `kind`.
+
+    A live page goes before an archived copy and an upcoming one before a past event; a page
+    goes before an old one only when its own date says it is fresher (an undated page is not
+    known to be: a store's policy dated 2010 kept its place before an undated partner PDF of
+    2021 in a panel replay, shopping-laptop-return).
+    """
+    return not later and (kind != "old" or bool(page_date))

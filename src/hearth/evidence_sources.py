@@ -13,6 +13,7 @@ from hearth.engine.adapters.official_view import record_view
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.evidence_bodies import standing
 from hearth.evidence_official import PRIMARY_MARK, publisher
+from hearth.evidence_subjects import Witness
 from hearth.evidence_values import (
     Amount,
     Figure,
@@ -218,7 +219,7 @@ class Source:
     snippet_date: str = ""
     whole: str = ""  # the whole reading as a reply shows it (links as their labels)
     own: bool = False  # the publishing body's own page (evidence_bodies.py)
-    later: bool = False  # after fresher pages: archived, over a year old, a past event
+    later: str = ""  # after fresher pages: "archived", "past" or "old" (evidence_bodies.py)
 
     @property
     def missing_primary(self) -> str:
@@ -393,6 +394,19 @@ _UNSEARCHED = BlockInfo(
     evidence="The page is a search or map app and nothing was searched in it.",
     suggestion="Read a location page of the same site, or another source.",
 )
+
+
+def disagreement_witnesses(items: Sequence[Source]) -> dict[int, Witness]:
+    """What a "Sources differ" line says about each source: its title and address (whose
+    value it is), its own date, and whether it is the publishing body's own."""
+    return {
+        i: Witness(
+            about=f"{item.title} {item.url}",
+            date=item.page_date or item.snippet_date,
+            own=item.primary,
+        )
+        for i, item in enumerate(items)
+    }
 
 
 def usable(docs: Sequence[Document]) -> list[Document]:
