@@ -30,6 +30,8 @@ from hearth.engine.adapters import (
     official_text,
     ownership,
     patents,
+    public_lists,
+    public_records,
     public_views,
     research_access,
     research_data,
@@ -87,7 +89,11 @@ _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "fda_recalls": public_views.recalls,
     "quakes": public_views.quakes,
     "ecb_rates": public_views.rates,
+    "fda_shortages": public_lists.shortages,
+    "gh_release": public_lists.release,
 }
+# openFDA answers a search that matches nothing with HTTP 404 and NOT_FOUND: a record.
+_OPENFDA = {"fda_label", "fda_recalls", "fda_shortages"}
 _RESOLVE: dict[str, Callable[[Record, bytes], Record]] = {
     "ep_publication": patents.resolve,
     "issuer": official_sec.issuer,
@@ -107,6 +113,7 @@ def _release(record: Record, first: RawResource, table: RawResource | None) -> S
 _PAIRED: dict[str, Callable[[Record, RawResource, RawResource | None], Summary]] = {
     "release": _release,
     "nasdaq_quote": nasdaq.quote,
+    "pubmed_search": public_lists.pubmed,
 }
 _IDENTIFIED = {
     "ownership",
@@ -174,6 +181,7 @@ def _set_floor(ctx: FetchContext, record: Record) -> None:
             "sec_insiders": 0.1,
             "sec_insiders_ticker": 0.1,
             "pubmed": 1 / 3,
+            "pubmed_search": 1 / 3,
             "trial": 2.0,
             "studies": 2.0,
         }.get(record.kind, 1.0)
@@ -243,6 +251,9 @@ async def _read(ctx: FetchContext, record: Record) -> str | None:  # noqa: PLR09
             return None
     except AdapterEndpointError as exc:
         raw = exc.resource
+        if record.kind in _OPENFDA and public_lists.openfda_empty(raw):
+            ctx.resources.append(raw)
+            return "official"
         if raw.status in {404, 410} and record.kind not in research_access.API_ONLY:
             return None
         missing_contact = raw.status in {401, 403} and record.kind in _IDENTIFIED and not contact
@@ -278,6 +289,9 @@ async def _follow_up(
         await _companion(ctx, finance_urls.summary_url(record), headers, "Quote summary")
     elif record.kind == "forecast":
         return await _forecast(ctx, raw, headers)
+    elif record.kind == "pubmed_search" and (summaries := public_records.esummary(raw.body)):
+        # The search lists PMIDs only; their titles, journals and dates are a second read.
+        await _companion(ctx, summaries, headers, "PubMed summaries")
     return True
 
 
@@ -330,6 +344,10 @@ def parse(url: str, resources: tuple[RawResource, ...], options: ScrapeOptions) 
         raise ValueError("Unknown official source URL")
     resource = resources[0] if record.kind == "register" else resources[-1]
     try:
+        if record.kind in _OPENFDA and public_lists.openfda_empty(resource):
+            return _dated_document(
+                url, record, record, resource, public_lists.no_match(record), options
+            )
         if resource.status != 200:
             raise ValueError("Publisher service did not return a record")
         source = record

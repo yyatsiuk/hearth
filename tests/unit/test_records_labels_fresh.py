@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from hearth.records_fda import labels, recalls
 from hearth.records_fresh import quakes, rates, weather
-from hearth.records_health import labels, recalls
 
 TODAY = date(2026, 11, 26)
 
@@ -16,21 +16,24 @@ def controls(url: str) -> dict[str, str]:
 
 
 @pytest.mark.parametrize(
-    ("question", "drug"),
+    ("question", "term"),
     [
-        ("FDA label for apixaban: does it warn about NSAIDs", "apixaban"),
-        ("What does the boxed warning for warfarin say?", "warfarin"),
-        ("metformin prescribing information maximum daily dose", "metformin"),
-        ("Does the Eliquis package insert list drug interactions with aspirin?", "eliquis"),
-        ("drug label of lisinopril contraindications", "lisinopril"),
-        ("Show the medication guide for sertraline", "sertraline"),
+        ("FDA label for apixaban: does it warn about NSAIDs", 'openfda.generic_name:"apixaban"'),
+        ("What does the boxed warning for warfarin say?", 'openfda.generic_name:"warfarin"'),
+        ("metformin prescribing information maximum daily dose", 'generic_name:"metformin"'),
+        # A brand is searched as a brand, beside its generic when one is named.
+        ("Does the Eliquis package insert list drug interactions with aspirin?",
+         'openfda.brand_name:"eliquis"'),
+        ("FDA label Eliquis apixaban warning NSAIDs ibuprofen", 'openfda.brand_name:"eliquis"'),
+        ("drug label of lisinopril contraindications", 'openfda.generic_name:"lisinopril"'),
+        ("Show the medication guide for sertraline", 'openfda.generic_name:"sertraline"'),
     ],
-)
-def test_a_label_question_names_the_makers_current_label(question: str, drug: str) -> None:
+)  # fmt: skip
+def test_a_label_question_names_the_makers_current_label(question: str, term: str) -> None:
     (record,) = labels(question, TODAY)
     asked = controls(record.url)
     assert record.url.startswith("https://api.fda.gov/drug/label.json?")
-    assert f'openfda.generic_name:"{drug}"' in asked["search"]
+    assert term in asked["search"]
     assert asked["search"].endswith("AND openfda.is_original_packager:true")
     assert asked["sort"] == "effective_time:desc" and asked["limit"] == "1"
 

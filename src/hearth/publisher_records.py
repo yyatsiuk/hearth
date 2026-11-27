@@ -16,9 +16,11 @@ from typing import Literal
 from hearth.finance_records import finance_records
 from hearth.finance_records import record_title as finance_title
 from hearth.publisher_record import Record
+from hearth.records_fda import labels, recalls, shortages
 from hearth.records_fresh import quakes, rates, weather
-from hearth.records_health import labels, recalls, trials
+from hearth.records_health import pubmed, trials
 from hearth.records_papers import papers
+from hearth.records_releases import releases
 
 __all__ = ["HELPERS", "Record", "records", "style"]
 
@@ -37,11 +39,14 @@ HELPERS: tuple[tuple[str, Helper], ...] = (
     ("finance", _finance),
     ("papers", papers),
     ("trials", trials),
+    ("pubmed", pubmed),
     ("labels", labels),
+    ("shortages", shortages),
+    ("recalls", recalls),
     ("weather", weather),
     ("quakes", quakes),
-    ("recalls", recalls),
     ("rates", rates),
+    ("releases", releases),
 )
 _FINANCE = ("https://www.nasdaq.com/market-activity/", "https://www.sec.gov/cgi-bin/own-disp?")
 # How a reply shows each record: whole (or its first lines, newest or highest first), or
@@ -54,6 +59,11 @@ _STYLES: tuple[tuple[str, str, Style], ...] = (
     ("https://clinicaltrials.gov/", "ClinicalTrials.gov's own ", "whole"),
     ("https://api.fda.gov/drug/label.json", "openFDA's own ", "focus"),
     ("https://api.fda.gov/drug/enforcement.json", "openFDA's own ", "whole"),
+    ("https://api.fda.gov/drug/shortages.json", "openFDA's own ", "whole"),
+    ("https://eutils.ncbi.nlm.nih.gov/", "PubMed's own ", "whole"),
+    ("https://api.github.com/repos/", "GitHub's own ", "whole"),
+    ("https://pypi.org/pypi/", "PyPI's own ", "whole"),
+    ("https://registry.npmjs.org/", "npm's own ", "whole"),
     ("https://api.weather.gov/points/", "NWS's own ", "focus"),
     ("https://earthquake.usgs.gov/", "USGS's own ", "whole"),
     ("https://data-api.ecb.europa.eu/", "ECB's own ", "whole"),

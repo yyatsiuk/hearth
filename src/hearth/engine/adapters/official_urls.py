@@ -190,6 +190,8 @@ def _nws(host: str, path: str, q: dict[str, str], url: str) -> Record | None:  #
 
 
 def _medical(host: str, path: str, q: dict[str, str], url: str) -> Record | None:  # noqa: PLR0911
+    if host == "eutils.ncbi.nlm.nih.gov" and (search := public_records.pubmed_search(path, q, url)):
+        return search
     if host == "clinicaltrials.gov" and (endpoint := studies(path, q)):
         return Record("studies", "", endpoint)
     if (

@@ -65,8 +65,13 @@ def label(_record: Record, body: bytes) -> Summary:
     labeler = ", ".join(names.get("manufacturer_name", [])) or "labeler not supplied"
     original = names.get("is_original_packager") == [True]
     drug = ", ".join(names.get("brand_name", []) or names.get("generic_name", [])) or "Drug label"
+    # The names as labelled parts: an evidence reply lists the label only when one of them
+    # is the drug asked for (evidence_checks.py; the "and" label of 2026-11-26).
+    generic = ", ".join(names.get("generic_name", [])) or "not supplied"
+    brand = ", ".join(names.get("brand_name", [])) or "not supplied"
     head = (
-        f"openFDA drug label · effective {_day(item['effective_time'])} · version "
+        f"openFDA drug label · Generic name: {generic} · Brand name: {brand} · "
+        f"effective {_day(item['effective_time'])} · version "
         f"{item.get('version', 'not supplied')} · {labeler} "
         f"({'original packager' if original else 'repackager or relabeler'})"
     )
@@ -155,7 +160,7 @@ def quakes(record: Record, body: bytes) -> Summary:
     return Summary("USGS earthquakes", tuple(fields), ("magnitude", "time", "place", "depth"))
 
 
-def rates(_record: Record, body: bytes) -> Summary:
+def rates(record: Record, body: bytes) -> Summary:
     data = obj(body)
     structure = data["structure"]
     days = [v["id"] for v in structure["dimensions"]["observation"][0]["values"]]
@@ -165,6 +170,7 @@ def rates(_record: Record, body: bytes) -> Summary:
     titles = {a["id"]: a["values"] for a in structure["attributes"]["series"]}
     note = next((v[0]["name"] for v in [titles.get("TITLE_COMPL", [])] if v), "")
     fields = [f"ECB euro reference exchange rates · latest {days[-1]}"]
+    latest: list[tuple[str, str, str, float]] = []
     for key, series in data["dataSets"][0]["series"].items():
         currency = currencies["values"][int(key.split(":")[position])]
         values = [(days[int(i)], v[0]) for i, v in series["observations"].items() if v[0]]
@@ -173,12 +179,30 @@ def rates(_record: Record, body: bytes) -> Summary:
         fields.append(f"{currency['name']} per euro ({currency['id']}): {observed}")
         if values:
             day, value = values[0]
+            latest.append((currency["id"], currency["name"], day, value))
             fields.append(
-                f"Per {currency['name']}: {1 / value:.4f} euro on {day} (1 / {value:g}, "
+                f"Per {currency['name']}: {1 / value:.6g} euro on {day} (1 / {value:g}, "
                 "computed here)"
             )
+    # In the order the record names the currencies ("D.USD+JPY..."): yen per US dollar.
+    asked = record.key.split(".")[1].split("+")
+    latest.sort(key=lambda item: asked.index(item[0]) if item[0] in asked else len(asked))
+    fields.extend(_crosses(latest))
     fields.append(
         (note + ". " if note else "")
         + "A daily reference rate published for information, not a live or trading quote."
     )
     return Summary("ECB euro reference exchange rates", tuple(fields), ("date", "rate"))
+
+
+def _crosses(latest: list[tuple[str, str, str, float]]) -> list[str]:
+    """Each pair of currencies against each other, from two rates of the same day."""
+    lines = []
+    for i, (_code, name, day, value) in enumerate(latest):
+        for other, _, other_day, other_value in latest[i + 1 :]:
+            if day == other_day:
+                lines.append(
+                    f"Per {name}: {other_value / value:.6g} {other} on {day} "
+                    f"({other_value:g} / {value:g}, computed here from the two reference rates)"
+                )
+    return lines

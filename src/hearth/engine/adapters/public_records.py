@@ -8,6 +8,7 @@ are records; any other parameter keeps the ordinary reading of the address.
 
 from __future__ import annotations
 
+import json
 import re
 
 from hearth.engine.adapters.official_queries import Record
@@ -51,7 +52,42 @@ def fda(_host: str, path: str, q: dict[str, str], url: str) -> Record | None:
         and q.get("sort", "report_date:desc") == "report_date:desc"
     ):
         return Record("fda_recalls", search, url)
+    if (
+        path == "/drug/shortages.json"
+        and q.keys() <= {"search", "sort", "limit"}
+        and re.fullmatch(r"[1-9]\d?|100", q.get("limit", "1"))
+        and q.get("sort", "update_date:desc") == "update_date:desc"
+    ):
+        return Record("fda_shortages", search, url)
     return None
+
+
+def pubmed_search(path: str, q: dict[str, str], url: str) -> Record | None:
+    """PubMed's E-utilities search as JSON; its first records' summaries are read with it."""
+    if (
+        path != "/entrez/eutils/esearch.fcgi"
+        or q.get("db") != "pubmed"
+        or q.get("retmode") != "json"
+        or not q.keys() <= {"db", "term", "retmode", "sort", "retmax", "tool"}
+        or not q.get("term", "").strip()
+        or len(q["term"]) > 500
+        or q.get("sort", "relevance") not in {"relevance", "pub_date"}
+        or not re.fullmatch(r"[1-9]|1\d|20", q.get("retmax", "20"))
+    ):
+        return None
+    return Record("pubmed_search", q["term"], url)
+
+
+def esummary(body: bytes) -> str | None:
+    """The summaries address for the PMIDs an esearch answer lists, or None for none."""
+    ids = json.loads(body)["esearchresult"]["idlist"]
+    if not ids or not all(isinstance(i, str) and i.isdigit() for i in ids):
+        return None
+    return (
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id="
+        + ",".join(ids)
+        + "&retmode=json&tool=hearth"
+    )
 
 
 def usgs(_host: str, path: str, q: dict[str, str], url: str) -> Record | None:
@@ -80,7 +116,16 @@ def ecb(_host: str, path: str, q: dict[str, str], url: str) -> Record | None:
     return Record("ecb_rates", match[1], url)
 
 
+def github_release(_host: str, path: str, q: dict[str, str], url: str) -> Record | None:
+    """A repository's latest release (GitHub's newest published, non-draft, non-prerelease)."""
+    match = re.fullmatch(r"/repos/([A-Za-z0-9][\w-]{0,38})/([\w.-]{1,100})/releases/latest", path)
+    if match is None or q:
+        return None
+    return Record("gh_release", f"{match[1]}/{match[2]}", url)
+
+
 MATCHERS = {
+    "api.github.com": github_release,
     "api.fda.gov": fda,
     "earthquake.usgs.gov": usgs,
     "data-api.ecb.europa.eu": ecb,

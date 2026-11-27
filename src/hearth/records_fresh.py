@@ -193,8 +193,9 @@ def _km(question: str) -> str:
 
 
 def rates(question: str, _today: date) -> tuple[Record, ...]:
-    """The ECB's euro reference rate for two currencies it publishes, one of them the euro or
-    both quoted per euro."""
+    """The ECB's euro reference rates for the currencies a rate question names (two to four,
+    the euro among them or not), each quoted per euro: "US dollar to euro and US dollar to
+    Japanese yen" reads the USD and JPY series in one record (fresh-facts run, 2026-11-26)."""
     pairs = (m for m in _PAIR.finditer(question) if {m[1], m[2]} <= _CODES)
     if not _RATE.search(question) and next(pairs, None) is None:
         return ()
@@ -205,9 +206,9 @@ def rates(question: str, _today: date) -> tuple[Record, ...]:
             continue  # "try" or "won" written as words
         if code not in found:
             found.append(code)
-    if len(found) != 2:
-        return ()
     others = [code for code in found if code != "EUR"]
+    if not 2 <= len(found) <= 4 or not others:
+        return ()
     series = "+".join(others)
     url = (
         f"https://data-api.ecb.europa.eu/service/data/EXR/D.{series}.EUR.SP00.A?"

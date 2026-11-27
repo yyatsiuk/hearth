@@ -1,8 +1,15 @@
 """Publisher record views on small synthetic payloads: authors, trials near a place."""
 
+import json
+from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
+from hearth.engine.adapters import official, public_records
 from hearth.engine.adapters.official_urls import target
+from hearth.engine.direct import RawResource
+from hearth.models import ScrapeOptions
 from tests.unit.engine.test_research_records import record
 
 
@@ -163,4 +170,149 @@ def test_an_ecb_reference_rate_names_its_dates_and_says_it_is_not_a_quote() -> N
     }
     text = record(url, payload)
     assert "US dollar per euro (USD): 2026-11-26: 1.0975 · 2026-11-25: 1.0935" in text
-    assert "Per US dollar: 0.9112 euro on 2026-11-26" in text and "not a live" in text
+    assert "Per US dollar: 0.911162 euro on 2026-11-26" in text and "not a live" in text
+
+
+def test_trial_rows_give_phase_sponsor_update_and_the_site_nearest_the_asked_point() -> None:
+    url = (
+        "https://clinicaltrials.gov/api/v2/studies?query.cond=type+1+diabetes"
+        "&filter.overallStatus=RECRUITING&filter.geo=distance%2842.33855%2C-71.01825%2C50mi%29"
+        "&aggFilters=ages%3Aadult&countTotal=true&pageSize=10"
+    )
+    study = {
+        "protocolSection": {
+            "identificationModule": {"nctId": "NCT06919354", "briefTitle": "GNTI-122 in T1D"},
+            "statusModule": {
+                "overallStatus": "RECRUITING",
+                "lastUpdatePostDateStruct": {"date": "2026-10-20"},
+            },
+            "designModule": {"phases": ["PHASE1"]},
+            "sponsorCollaboratorsModule": {"leadSponsor": {"name": "GentiBio, Inc"}},
+            "contactsLocationsModule": {
+                "locations": [
+                    {"facility": "City of Hope", "city": "Duarte", "state": "California",
+                     "status": "RECRUITING", "geoPoint": {"lat": 34.14, "lon": -117.98}},
+                    {"facility": "Joslin Diabetes Center", "city": "Boston",
+                     "state": "Massachusetts", "status": "RECRUITING",
+                     "geoPoint": {"lat": 42.34, "lon": -71.11}},
+                ]
+            },
+        }
+    }  # fmt: skip
+    text = record(url, {"studies": [study], "totalCount": 28})
+    assert (
+        "GNTI-122 in T1D · Phase 1 · GentiBio, Inc · RECRUITING · last update posted 2026-10-20"
+        in text
+    )
+    assert "Nearest site: Joslin Diabetes Center, Boston, Massachusetts (RECRUITING), 5 mi" in text
+
+
+def test_shortage_reports_read_newest_first_with_their_status_and_dates() -> None:
+    url = (
+        "https://api.fda.gov/drug/shortages.json?search=generic_name%3A%22amoxicillin%22"
+        "&sort=update_date%3Adesc&limit=10"
+    )
+    row = {
+        "status": "Current",
+        "update_date": "11/20/2026",
+        "initial_posting_date": "04/10/2020",
+        "presentation": "Amoxicillin Oral Suspension, 250 mg/5 mL",
+        "company_name": "Example Pharma",
+        "availability": "Limited Availability",
+        "shortage_reason": "Demand increase for the drug",
+    }
+    payload = {"meta": {"last_updated": "2026-11-26", "results": {"total": 3}}, "results": [row]}
+    text = record(url, payload)
+    assert "3 matching · data updated 2026-11-26" in text
+    assert "Current · updated 2026-11-20 · Amoxicillin Oral Suspension, 250 mg/5 mL" in text
+    assert "reason: Demand increase for the drug · first posted 2020-04-10" in text
+
+
+@pytest.mark.parametrize("kind", ["shortages", "enforcement", "label"])
+def test_an_openfda_search_that_matches_nothing_is_an_answer_not_a_broken_request(
+    kind: str,
+) -> None:
+    url = f"https://api.fda.gov/drug/{kind}.json?search=generic_name%3A%22amoxicillin%22&limit=1"
+    match = target(url)
+    assert match is not None
+    body = json.dumps({"error": {"code": "NOT_FOUND", "message": "No matches found!"}}).encode()
+    stamp = datetime(2026, 11, 26, tzinfo=UTC)
+    missing = RawResource(match.endpoint, match.endpoint, 404, {}, body, stamp)
+    document = official.parse(url, (missing,), ScrapeOptions())
+    assert document.ok and "openFDA has no " in document.markdown
+    assert "matching this search" in document.markdown and "Check the search" in document.markdown
+    # Any other 404 is still a failure, which leaves the address to the ordinary reader.
+    other = RawResource(match.endpoint, match.endpoint, 404, {}, b'{"error": {"code": "X"}}', stamp)
+    with pytest.raises(ValueError, match="incomplete record"):
+        official.parse(url, (other,), ScrapeOptions())
+
+
+def test_a_pubmed_search_lists_its_records_with_journal_and_date_in_its_order() -> None:
+    url = (
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed"
+        "&term=semaglutide%5Bti%5D&retmode=json&sort=pub_date&retmax=2&tool=hearth"
+    )
+    match = target(url)
+    assert match is not None and match.kind == "pubmed_search"
+    stamp = datetime(2026, 11, 26, tzinfo=UTC)
+    search = {"esearchresult": {"count": "14", "idlist": ["2", "1"], "querytranslation": "q"}}
+    summary = {
+        "result": {
+            "uids": ["2", "1"],
+            "2": {"pubdate": "2026 Apr 1", "fulljournalname": "JAMA internal medicine",
+                  "title": "Newer trial.", "articleids": [{"idtype": "doi", "value": "10.1/x"}]},
+            "1": {"pubdate": "2025 Nov", "source": "Eur J Heart Fail", "title": "Older trial."},
+        }
+    }  # fmt: skip
+    first = RawResource(match.endpoint, match.endpoint, 200, {}, json.dumps(search).encode(), stamp)
+    assert public_records.esummary(first.body) is not None
+    second = RawResource("s", "s", 200, {}, json.dumps(summary).encode(), stamp)
+    text = official.parse(url, (first, second), ScrapeOptions()).markdown
+    assert "PubMed search · 14 matching" in text
+    assert text.index("PMID 2") < text.index("PMID 1")
+    assert "2026 Apr 1 · JAMA internal medicine · Newer trial. · DOI 10.1/x" in text
+
+
+def test_two_currencies_per_euro_give_their_cross_rate_marked_as_computed() -> None:
+    # The ECB answered JPY before USD for D.USD+JPY (2026-11-26): the record's order wins.
+    url = (
+        "https://data-api.ecb.europa.eu/service/data/EXR/D.USD+JPY.EUR.SP00.A"
+        "?lastNObservations=1&format=jsondata"
+    )
+    payload = {
+        "dataSets": [
+            {"series": {"0:1:0:0:0": {"observations": {"0": [165.0]}},
+                        "0:0:0:0:0": {"observations": {"0": [1.1]}}}}
+        ],
+        "structure": {
+            "dimensions": {
+                "series": [
+                    {"id": "FREQ", "values": [{"id": "D"}]},
+                    {"id": "CURRENCY", "values": [{"id": "USD", "name": "US dollar"},
+                                                  {"id": "JPY", "name": "Japanese yen"}]},
+                ],
+                "observation": [{"id": "TIME_PERIOD", "values": [{"id": "2026-11-26"}]}],
+            },
+            "attributes": {"series": []},
+        },
+    }  # fmt: skip
+    text = record(url, payload)
+    assert "Japanese yen per euro (JPY): 2026-11-26: 165" in text
+    assert "Per US dollar: 150 JPY on 2026-11-26 (165 / 1.1, computed here" in text
+
+
+def test_a_repositorys_latest_release_reads_as_its_tag_date_and_notes() -> None:
+    url = "https://api.github.com/repos/kubernetes-sigs/gateway-api/releases/latest"
+    payload = {
+        "tag_name": "v1.7.0",
+        "name": "v1.7.0",
+        "published_at": "2026-10-08T17:00:00Z",
+        "html_url": "https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.7.0",
+        "body": "## Highlights\nNew stable features.",
+    }
+    text = record(url, payload)
+    assert (
+        "GitHub latest release · kubernetes-sigs/gateway-api · v1.7.0 · published 2026-10-08"
+        in text
+    )
+    assert target(url.replace("/latest", "")) is None

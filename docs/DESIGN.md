@@ -2770,6 +2770,28 @@ named by the question) reads have these views; the addresses are in
   The view gives each currency per euro with its dates, newest first, the reciprocal
   marked as computed, and the ECB's own note (2.15 pm C.E.T.) with "not a live or trading
   quote". Cached for an hour, like the recall reports.
+- openFDA drug shortage reports (`/drug/shortages.json`, sorted by update date): the match
+  count, then status, update date, presentation, company, availability, reason and first
+  posting for each report (`adapters/public_lists.py`).
+- An openFDA search that matches nothing answers HTTP 404 with `NOT_FOUND`, "No matches
+  found!", and was shown as a broken request (`NOT_FOUND (http_404)`, "Review the request
+  parameters"). For the label, recall and shortage records it is read as the answer:
+  "openFDA has no drug shortage report matching this search", with a line to check the
+  search's names before concluding no record exists. Any other 404 stays a failure.
+- PubMed's search (`eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi`, `db=pubmed`,
+  `retmode=json`) reads the summaries of its PMIDs (`esummary.fcgi`) in the same record and
+  lists PMID, publication date, journal, title and DOI in the search's order. A failed
+  summary read leaves the PMIDs.
+- GitHub's latest release of a repository (`api.github.com/repos/<owner>/<repo>/releases/latest`):
+  tag, name, publication date, the notes' address and their opening. The anonymous API
+  quota and its cool-down apply.
+- ClinicalTrials.gov's search list gives each study's phase, lead sponsor, status, last
+  update and, for a search by distance, the site nearest the asked point with its city and
+  status (`adapters/study_rows.py`); it accepts the registry's facets (`aggFilters`). The
+  tester's rows had dropped the update date and the sites ("Fields left out to fit").
+- A label's head line names its generic and brand names as labelled parts, which the
+  evidence check reads; the ECB record gives the cross rate of two currencies, computed and
+  marked so.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -5984,13 +6006,16 @@ state named in full, whose box is that of its places padded by 0.3 degrees.
 
 | Helper | Answers | Record |
 |---|---|---|
-| papers (`records_papers.py`) | an author's h-index or citations; the most cited works on a topic since a year; the works citing a titled paper; a titled paper's citations; a DOI | OpenAlex `authors?search=` by citations; `works?filter=title_and_abstract.search:<topic>,from_publication_date:` by citations, eight a page (`search=` matches full text: the GPT-4 report led a RAG query); `works?filter=title.search:`; `doi.org/<doi>`, or Crossref's `api.crossref.org/works/<doi>` when the question names Crossref |
-| trials (`records_health.py`) | an `NCT` number anywhere (up to three); recruiting trials for a condition near a US place | `clinicaltrials.gov/study/<NCT>`; `api/v2/studies?query.cond=&filter.overallStatus=RECRUITING&filter.geo=distance(<lat>,<lon>,50mi)&countTotal=true` |
-| labels | an FDA or drug label, prescribing information, package insert, boxed warning or medication guide of a named drug | openFDA's newest label by effective date among the original packagers' |
-| recalls | FDA drug recalls in a stated window ("the last 90 days") | openFDA enforcement reports by report date, of the drug when one is named |
+| papers (`records_papers.py`) | authors' h-index or citations (up to three named people); the most cited works on a topic since a year; the works citing a titled paper; titled papers' citations (quoted titles, or titles joined by versus, or, and); a DOI | OpenAlex `authors?search=` by citations; `works?filter=title_and_abstract.search:<topic>,from_publication_date:` by citations, eight a page (`search=` matches full text: the GPT-4 report led a RAG query); `works?filter=title.search:`; `doi.org/<doi>`, or Crossref's `api.crossref.org/works/<doi>` when the question names Crossref |
+| trials (`records_health.py`) | an `NCT` number anywhere (up to three); trials recruiting (adults, children or older adults) with or for a condition near a US place | `clinicaltrials.gov/study/<NCT>`; `api/v2/studies?query.cond=&filter.overallStatus=RECRUITING&filter.geo=distance(<lat>,<lon>,50mi)[&aggFilters=ages:adult]&countTotal=true` |
+| pubmed | literature a question asks of PubMed or MEDLINE by name: randomized trials, meta-analyses, reviews of a topic | E-utilities `esearch.fcgi?db=pubmed&term=<topic words>[ti] AND "<type>"[pt]&sort=pub_date&retmode=json`, then the summaries of its PMIDs in the same read |
+| labels (`records_fda.py`) | an FDA or drug label, prescribing information, package insert, boxed warning or medication guide of each named drug (`records_drugs.py`) | openFDA's newest label by effective date among the original packagers', under the drug's generic or brand name |
+| shortages | an FDA or drug shortage question naming a drug | openFDA `drug/shortages.json` reports of that drug, most recently updated first |
+| recalls | FDA drug recalls in a stated window ("the last 90 days") | openFDA enforcement reports by report date, of the named drugs; of all drugs, said in the title, when only a class is named |
 | weather (`records_fresh.py`) | a forecast or the weather for a US place or point, with a day, tonight, tomorrow or the weekend | `api.weather.gov/points/<lat>,<lon>` |
 | quakes | earthquakes in a state or near a place, with a magnitude, a time span or a word asking for a list | the USGS event query: M2.5 and seven days unless asked, 100 km around a place, newest first, at most 50 |
-| rates | an exchange rate between two currencies the ECB publishes | the ECB's daily reference rate per euro |
+| rates | an exchange rate between two to four currencies the ECB publishes | the ECB's daily reference rates per euro, one record for all of them |
+| releases (`records_releases.py`) | the current, latest or newest stable version or release of a package on PyPI or npm, or of a GitHub `owner/repo` | `pypi.org/pypi/<name>/json`, `registry.npmjs.org/<name>/latest`, `api.github.com/repos/<owner>/<repo>/releases/latest` |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it. A
 question naming another index (Google Scholar, Semantic Scholar, Scopus, Web of Science)
@@ -6045,6 +6070,84 @@ and read:
 Not used: Semantic Scholar's API answered 429 on every try (section 6, Research records).
 DailyMed's `spls.json` list would give the maker's label version too; openFDA's original
 packager flag gives the same label in one read.
+
+**Second round: wrong records, missed wordings, empty answers** (2026-11-26, re-runs of the
+health, research and fresh-facts tasks on main 799a832).
+
+*A wrong record listed as the primary source.* "FDA label sertraline Zoloft recommended
+starting dose adults MDD and boxed warning; escitalopram Lexapro starting dose and boxed
+warning" listed `openFDA's own current label ... · and`: the label helper took the word
+before "boxed warning" for a drug, and openFDA's search for "and" returned a levonorgestrel
+and ethinyl estradiol label. "citation count of Attention Is All You Need versus Deep
+Residual Learning for Image Recognition" listed `OpenAlex's own author record · Deep
+Residual Learning` reading "No matching authors.". Two rules now hold. A drug is named only
+where the wording places one (`records_drugs.py`): beside a label, shortage or recall word,
+joined to such a drug ("of sertraline and escitalopram"), or a word with a nonproprietary
+stem (apixaban, sertraline), with a capitalised word beside it as its brand; never a word of
+grammar or of medicine in general, and not a drug the question names as taken with the
+subject ("taking it with ibuprofen"). Two drugs give two label records. Titles joined by
+versus, or or and in a citation question are papers, and a run of capitalised words holding
+a title word (Learning, Network, Recognition) is never a person. And a record fetched by a
+name is checked against its own reading before the reply is built
+(`evidence_checks.py`): a label's generic or brand name is the asked drug, an author's name
+holds the asked name's words, a paper's first title is the asked title, a trial is the asked
+number, a work is the asked DOI. A record that does not match, or an OpenAlex list that came
+back empty, is dropped, and the reply is the ordinary search reply. An empty shortage, recall
+or earthquake list answers its question and stays. On the escitalopram record this dropped
+an empty answer: openFDA has no original packager's label under the brand "lexapro", so a
+label is now searched under the generic and the brand name together. In a reply of two
+labels a dosage section filled each label's room and both boxed warnings were left out; a
+paragraph under a section the question names ("boxed warning") now comes first.
+
+The 31 s of the research call: the installed daemon's log has two evidence calls at
+23:24:48 and 23:24:49 UTC of 29.7 s each, whose searches took 27.0 and 27.1 s, while other
+runs' batch searches took 29 to 53 s in the same minute; the reads took the remaining 2.7 s.
+The log keeps no question text, so neither call can be tied to this question with
+certainty, but neither spent its time on a record.
+
+*Wordings that named no record.* "Clinical trials currently recruiting adults with type 1
+diabetes within 50 miles of Boston, MA" (and "near Boston MA", without the comma) now name
+the registry search, with the registry's own age facet (`aggFilters=ages:adult`, checked
+live: 28 studies against 30). "FDA label Eliquis apixaban warning NSAIDs ibuprofen" names
+Eliquis's label (the brand beside its generic; ibuprofen beside "warning NSAIDs" is not a
+subject). "FDA drug shortage list amoxicillin oral suspension current status" names the
+shortage reports. "Most recent randomized controlled trials of semaglutide in heart failure
+indexed in PubMed" names PubMed's search: E-utilities answered a plain GET without a key,
+the search in about 1 s and the summaries one paced second later, read together as one
+record. "current US dollar to euro and US dollar to Japanese yen exchange rate, and ECB euro
+reference rate USD latest" names one ECB record for USD and JPY with the yen-per-dollar
+rate computed from the two and marked so. A finance word list also took "FDA" for a symbol
+beside "Quote the label's words"; agencies and medical abbreviations are not symbols.
+
+*A release record.* "Kubernetes Gateway API current stable version" was answered from a
+February post naming v1.5 while the project had released v1.7.0. No mapping from a
+project's name to its repository exists in the code, so a question names a release record
+only with a package on PyPI or npm or a GitHub `owner/repo`; "Kubernetes Gateway API" alone
+names nothing. GitHub's latest-release address read as one long JSON line that a reply
+cannot show, so it has a view of its own (tag, name, date, the notes' opening).
+
+*Counted again.* On the 153 panel questions the helpers fire on the same three as before
+(rates on `finance-euro-dollar`, weather on `local-tahoe-high` and `local-tahoe-low`). Of the
+24 health and research task wordings, 11 name records, each the record that answers it and
+each matching what was asked: H1 trials, H2 recalls (unfiltered, said so), H3 PubMed, H5 one
+label, H6 two labels, H9 shortages, H12 the trial, S1 the topic list, S5 three authors, S6
+two papers, S8 the paper and then its citing works. The other 13 (CDC, USPSTF, Care
+Compare, Medicare, courses, arXiv surveys, a venue, a table, a Nature paper without its DOI,
+an author's 2026 papers, a project named only in words) name none.
+
+Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`):
+
+| Question | Seconds | Before | After |
+|---|---:|---|---|
+| FDA label sertraline Zoloft ... ; escitalopram Lexapro ... boxed warning | 4.6 | `[Primary source] ... · and`, a levonorgestrel label | two labels, sertraline (effective 2026-11-05) and escitalopram (2026-10-12), each with its boxed warning and adult starting dose |
+| citation count of Attention Is All You Need versus Deep Residual Learning for Image Recognition | 2.1 | an author record reading "No matching authors." | two paper records, 127,362 and 289,841 citations |
+| Clinical trials currently recruiting adults with type 1 diabetes within 50 miles of Boston, MA | 2.5 | aggregators, no primary line | 10 of 28 adult studies, each with phase, sponsor, nearest site and last update |
+| FDA label Eliquis apixaban warning NSAIDs ibuprofen | 2.5 | the 2012 label PDF first | Eliquis's label (2026-08-17), boxed warning and 7.3 naming NSAIDs |
+| FDA drug shortage list amoxicillin oral suspension current status | 2.6 | a third-party mirror, 18 s | "openFDA has no drug shortage report matching this search" as the primary source |
+| Most recent randomized controlled trials of semaglutide in heart failure indexed in PubMed | 6.8 | a third-party page | 14 matching; five newest with date, journal, title, DOI |
+| current US dollar to euro and US dollar to Japanese yen exchange rate ... | 3.5 | the ECB's HTML page, no primary line | USD 1.0975 and JPY 174.79 per euro, the cross rate computed |
+| Drug recalls the FDA has published in the last 30 days for blood pressure medicines | 5.4 | "all drugs" | "all drugs, not filtered to blood pressure medicines", 132 reports in the window |
+| current stable release of kubernetes-sigs/gateway-api on GitHub | 5.2 | v1.5 from a blog post | v1.7.0, published 2026-10-29 |
 
 ### Installation
 

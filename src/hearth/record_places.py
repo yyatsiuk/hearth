@@ -74,9 +74,11 @@ STATES = {
 _CODES = frozenset(STATES.values())
 _STATE_NAMES = "|".join(sorted(STATES, key=len, reverse=True))
 # Up to four capitalised words before ", ST" or ", State": "South Lake Tahoe, CA".
+# The comma may be left out before a state code in capitals: "near Boston MA" (health
+# run, 2026-11-26).
 _NAMED = re.compile(
-    r"((?:[A-Z][\w.'\u2019-]*\s+){0,3}[A-Z][\w.'\u2019-]*),\s*"
-    r"(?:([A-Z]{2})\b|(" + _STATE_NAMES + r")\b)",
+    r"((?:[A-Z][\w.'\u2019-]*\s+){0,3}[A-Z][\w.'\u2019-]*)"
+    r"(?:,\s*(?:([A-Z]{2})\b|(" + _STATE_NAMES + r")\b)|\s+((?-i:[A-Z]{2}))\b)",
     re.I,
 )
 # A point written out: "(38.94, -119.99)", with a typographic minus too.
@@ -133,8 +135,9 @@ def state_box(code: str) -> tuple[float, float, float, float] | None:
 def place(question: str) -> Place | None:
     """The first "City, ST" or "City, State" in the question that the table knows."""
     for match in _NAMED.finditer(question):
-        code = (match[2] or "").upper() if match[2] else STATES[_name(match[3])]
-        if match[2] and (match[2] != match[2].upper() or code not in _CODES):
+        given = match[2] or match[4]
+        code = given.upper() if given else STATES[_name(match[3])]
+        if given and (given != given.upper() or code not in _CODES):
             continue  # "Portland, or" is not Oregon
         words = match[1].split()
         # The longest run of words ending at the comma that names a place there.
