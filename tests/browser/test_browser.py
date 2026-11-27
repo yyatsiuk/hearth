@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,23 @@ async def test_challenge_and_timeout_are_values(fixture_server: str) -> None:
     assert blocked.status == "blocked" and blocked.block.kind == "cloudflare_challenge"
     assert blocked.markdown == ""
     assert slow.status == "error" and slow.block.kind == "timeout"
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"), [("/challenge", "cloudflare_challenge"), ("/vendor-check", "datadome")]
+)
+async def test_a_response_that_is_the_refusal_is_not_waited_out(
+    fixture_server: str, path: str, kind: str
+) -> None:
+    # The default waits: 15 s for a challenge title, 2.5 s for a document still loading.
+    async with Engine(Settings(browser_recovery={"enabled": False})) as engine:
+        await engine.scrape(fixture_server + "/article")  # Chrome's start is not the read
+        started = time.monotonic()
+        doc = await engine.scrape(fixture_server + path, ScrapeOptions(fresh=True))
+        took = time.monotonic() - started
+    assert doc.status == "blocked" and doc.block and doc.block.kind == kind
+    assert doc.markdown == "" and doc.diagnostics.settle_ms is None
+    assert took < 2.0, took
 
 
 async def test_browser_checks_redirect_before_following(fixture_server: str) -> None:

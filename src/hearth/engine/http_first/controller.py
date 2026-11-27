@@ -54,6 +54,7 @@ from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import render_required
+from hearth.engine.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
@@ -277,6 +278,14 @@ class HTTPFirst:
                 plain = await rescue
                 if plain.document is None:
                     raise
+                return self._rescued(url, plain, served)
+            # Chrome ran out of time with text on screen. A plain reading that passed answers
+            # as it did before such a page was read as it stood (still_loading.py).
+            if (
+                rescue is not None
+                and still_loading(result.document)
+                and (plain := await rescue).document is not None
+            ):
                 return self._rescued(url, plain, served)
         except BaseException:
             await cancel_and_join((reading, rescue))

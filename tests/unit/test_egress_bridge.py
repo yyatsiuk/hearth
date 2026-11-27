@@ -204,3 +204,38 @@ async def test_refused_direct_destination_does_not_poison_the_bridge(monkeypatch
         bridge.check()
         assert (failure := bridge.refusal(url)) and failure.kind == "connection_refused"
         assert (await client.get(good)).text == "owned response"
+
+
+async def test_close_does_not_wait_for_an_idle_tunnel_the_site_keeps_open() -> None:
+    # Python 3.12's Server.wait_closed waits for every open connection. A recovery read's
+    # bridge closed after a page was read but waited for the site to drop its idle
+    # keep-alive tunnel: 28-36 s of a FlightAware and a TickPick read (2026-11-26).
+    held: list[asyncio.StreamWriter] = []
+
+    async def keep_open(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        held.append(writer)
+        await reader.read()
+
+    gate = PolicyGate(Settings(policy_defaults=PolicySettings(allow_private_hosts=True)))
+    site = await asyncio.start_server(keep_open, "127.0.0.1", 0)
+    bridge = await ProxyBridge(gate).start()
+    server = urlsplit(bridge.proxy["server"])
+    reader, writer = await asyncio.open_connection(server.hostname, server.port)
+    try:
+        token = base64.b64encode(
+            f"{bridge.proxy['username']}:{bridge.proxy['password']}".encode()
+        ).decode()
+        target = f"127.0.0.1:{site.sockets[0].getsockname()[1]}"
+        writer.write(
+            f"CONNECT {target} HTTP/1.1\r\nProxy-Authorization: Basic {token}\r\n\r\n".encode()
+        )
+        await writer.drain()
+        assert b"200" in await reader.readuntil(b"\r\n\r\n")
+        async with asyncio.timeout(1):
+            await bridge.close()
+            assert await reader.read() == b""
+    finally:
+        # A failing close leaves the tunnel open; end it so the test cannot hang.
+        for stream in (writer, *held):
+            stream.transport.abort()
+        site.close()

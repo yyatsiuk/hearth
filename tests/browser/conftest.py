@@ -208,6 +208,21 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"<title>Just a moment...</title><p>Checking your browser</p>")
             return
+        if path in {"/never-ends", "/never-ends-blank", "/no-response"}:
+            self._never_ends(path)
+            return
+        if path == "/vendor-check":
+            # A DataDome-shaped 403: the vendor's host in the markup, and an image that keeps
+            # the document loading as the vendor's frame does. Nothing leaves the machine.
+            self.send_response(403)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(
+                b"<title>shop.example</title><p>Please enable JS and disable any ad blocker</p>"
+                b'<div data-host="geo.captcha-delivery.com"></div>'
+                b'<img src="/slow-image?delay=6000" alt="">'
+            )
+            return
         if path.startswith("/gate/"):
             self._gate(path)
             return
@@ -240,6 +255,34 @@ class FixtureHandler(BaseHTTPRequestHandler):
         self.end_headers()
         with contextlib.suppress(BrokenPipeError):
             self.wfile.write(body)
+
+    def _never_ends(self, path: str) -> None:
+        """A document that never finishes: its text (or none) arrives, the rest never does.
+
+        Ends after 8 s at most, or when the reader goes away, so the server can close.
+        """
+        ends = time.monotonic() + 8
+        if path == "/no-response":
+            time.sleep(8)
+            return
+        text = (
+            "<!doctype html><html><head><title>Departures board</title></head><body><main>"
+            "<h1>Departures</h1>"
+            + "<p>The evening ferry leaves the north pier at seven and calls at both islands "
+            "before it returns to the harbour after midnight.</p>" * 8
+            if path == "/never-ends"
+            else "<!doctype html><html><head><title>Departures board</title>"
+        )
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(text.encode())
+            self.wfile.flush()
+            while time.monotonic() < ends:
+                time.sleep(0.5)
+                self.wfile.write(b" ")
+                self.wfile.flush()
 
     def _slow_image(self) -> None:
         """An image answered after `delay` ms, such as a tracking pixel that hangs."""

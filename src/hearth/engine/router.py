@@ -59,13 +59,16 @@ from hearth.engine.navigation_check import PendingCheck, navigate
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
 from hearth.engine.public_html_http import PublicHTMLHTTP, refused_public_http
+from hearth.engine.recent_failures import RecentFailures
 from hearth.engine.recovery import routes as recovery
+from hearth.engine.refusal_exit import read_at_once
 from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
+from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.table_read import fetch_table, needs_source, table_failure
 from hearth.engine.urls import clean_url
 from hearth.host_pause import HostCooldown
@@ -138,6 +141,8 @@ class Engine:
         self._checks = (
             recent_checks(self.gate) if isinstance(self.gate, PolicyGate) else RecentChecks()
         )
+        # Timeouts and resets of an address, answered for two minutes (recent_failures.py).
+        self._failures = RecentFailures()
         slots = asyncio.Semaphore(self.settings.browser.max_tabs)
         self._browser_queue = BrowserQueue()
         self.browser = ChromeManager(self.settings.browser, slots=slots)
@@ -238,9 +243,11 @@ class Engine:
                 if original_redirect.get() is not None and route != "direct":
                     raise PermissionError("Original-public reads require a direct route")
                 with route_scope(route, route_partition(self.gate)) as trace:
-                    return await self._read_admitted(
+                    result = await self._read_admitted(
                         normalized, options, budget, start, admission, trace
                     )
+            self._remember(normalized, result.document, options, budget.timing)
+            return result
         except HostCooldown as pause:
             trace = trace or RouteTrace(route, "")
             return ScrapeResult(self._stamped(trace, pause.document(url), start))
@@ -271,9 +278,19 @@ class Engine:
             trace = trace or RouteTrace(route, "")
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
-                return ScrapeResult(trace.stamp(self._refused(url, refusal, elapsed_ms)))
-            error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
+                error = self._refused(url, refusal, elapsed_ms)
+            else:
+                error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
+            self._remember(normalized, error, options, budget.timing)
             return ScrapeResult(trace.stamp(error))
+
+    def _remember(
+        self, url: str, document: Document, options: ScrapeOptions, timing: ReadTiming
+    ) -> None:
+        # A read that ran out of time before it reached the site says nothing about it.
+        if document.block and document.block.kind == "timeout" and not timing.site.started:
+            return
+        self._failures.remember(url, document, options.budget_s)
 
     async def _read_admitted(
         self,
@@ -288,6 +305,9 @@ class Engine:
             with reader_phase("ordinary"):
                 result = await self._original_page(url, options, budget.deadline)
             return replace(result, document=self._stamped(trace, result.document, started))
+        if (remembered := self._failures.answer(url, options)) is not None:
+            # This address timed out or reset moments ago: do not pay again.
+            return ScrapeResult(self._stamped(trace, remembered, started))
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -480,7 +500,8 @@ class Engine:
         if checked.replaced is not None:
             return checked
         copied = await self._recover(url, options, deadline, failed)
-        return checked if copied is failed else replace(copied, note=checked.note)
+        # Only a copy answers here; anything else leaves the remembered result as it was.
+        return replace(copied, note=checked.note) if copied.document.ok else checked
 
     async def _signed_in(
         self,
@@ -577,11 +598,11 @@ class Engine:
             return failed
         if not await self._may_disclose(url, failed.document):
             return failed
-        if (budget := current_budget.get()) is not None:
-            budget.extend_to(settings.min_time_s + RECOVERY_MARGIN_S)
+        # One budget: a copy is read inside the read's own deadline, and not started when
+        # too little of it is left (docs/DESIGN.md section 5, One budget).
         ends = request_deadline(deadline) - RECOVERY_MARGIN_S
-        if ends <= time.monotonic():
-            return failed
+        if ends - time.monotonic() < settings.min_time_s:
+            return replace(failed, document=recovery.skipped(failed.document))
         context = FetchContext(
             url, self.direct, self.gate, _no_browser, self.settings, ends, self.endpoints
         )
@@ -941,7 +962,7 @@ class Engine:
                 result = replace(result, document=settled)
             return result
 
-    async def _read_page(  # noqa: PLR0915 - ordered navigation, capture and result checks
+    async def _read_page(  # noqa: PLR0912, PLR0915 - ordered navigation, capture, checks
         self,
         page: Page,
         reader: BrowserFetch,
@@ -954,13 +975,21 @@ class Engine:
         budget = current_budget.get()
         navigation_start = budget.active_s if budget else time.monotonic()
         response = None
+        # Kept back to capture the page as it stands when its time runs out (still_loading.py).
+        reserve = reserve_s(options.budget_s)
         try:
             timeout_ms = (
                 0
                 if budget and budget.exclude_queue
                 else max(1, (request_deadline(deadline) - time.monotonic()) * 1000)
             )
-            response = await navigate(page, reader, url, options, timeout_ms)
+            response = await in_time(
+                navigate(page, reader, url, options, timeout_ms),
+                lambda: request_deadline(deadline),
+                reserve,
+            )
+        except Late:
+            return await self._as_it_stands(page, reader, url, options, deadline, navigation_start)
         except Error as exc:
             if failure := reader.failure or reader.connection_refusal(exc):
                 raise failure from exc
@@ -983,13 +1012,16 @@ class Engine:
                 reader.observe(document)
                 return ScrapeResult(document.model_copy(update={"tier": "browser"}), raw=reader.raw)
             raise ValueError("HTML attachment cannot be rendered without a page navigation")
+        if (refusal := await read_at_once(page, reader, url, response, options)) is not None:
+            # The response is itself the refusal: nothing to wait out (refusal_exit.py).
+            return ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
         for attempt in range(2):
             try:
                 settled = await settle(
                     page,
                     self.settings.settle,
                     # Leave time to capture the observed shell if it stays pending.
-                    deadline=max(time.monotonic(), request_deadline(deadline) - 0.5),
+                    deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
                     wait_for=options.wait_for,
                     mode=options.mode,
                     glance=glancing.get(),
@@ -1078,6 +1110,29 @@ class Engine:
         reader.observe(document)
         return ScrapeResult(document, snapshot, raw=served[1] if served else None)
 
+    @staticmethod
+    async def _as_it_stands(
+        page: Page,
+        reader: BrowserFetch,
+        url: str,
+        options: ScrapeOptions,
+        deadline: float,
+        navigation_start: float,
+    ) -> ScrapeResult:
+        """The deadline nears and the page is still loading: read it as it is now."""
+        reader.navigation_done()
+        budget = current_budget.get()
+        navigation_ms = int(
+            ((budget.active_s if budget else time.monotonic()) - navigation_start) * 1000
+        )
+        document, snapshot = await read_as_it_stands(
+            page, reader, url, options, lambda: request_deadline(deadline)
+        )
+        # It did not finish in time: its host is paced as after a timeout.
+        reader.ran_out_of_time()
+        diagnostics = document.diagnostics.model_copy(update={"navigation_ms": navigation_ms})
+        return ScrapeResult(document.model_copy(update={"diagnostics": diagnostics}), snapshot)
+
     async def _background_browser(self, url: str, options: ScrapeOptions) -> Document:
         """A browser read outside any request: an HTTP-first spot check."""
         async with (
@@ -1140,7 +1195,13 @@ class Engine:
             block=BlockInfo(
                 kind=error.kind,
                 evidence=str(error),
-                suggestion="Try the original URL again later.",
+                suggestion=(
+                    # Chrome had already tried twice; it is remembered (recent_failures.py).
+                    "The site reset the connection on each try; use another source. An "
+                    "immediate retry answers from memory for two minutes; fresh=true asks again."
+                    if error.kind == "connection_reset"
+                    else "Try the original URL again later."
+                ),
             ),
         )
 
@@ -1164,7 +1225,7 @@ class Engine:
                 suggestion=PRIVATE_ADDRESS_GUIDANCE
                 if kind == "private_address"
                 else (
-                    timeout_step(timing)
+                    timeout_step(timing, remembered=bool(timing and timing.site.started))
                     if kind == "timeout"
                     else "Check the URL and network connection."
                 ),

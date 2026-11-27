@@ -47,6 +47,12 @@ _WARNING_NOTES = {
     "connected_subscription_preview": (
         "The signed-in browser also sees only the preview. A subscription is needed."
     ),
+    # The public reader's time ran out with the page's text on screen (still_loading.py).
+    "incomplete: still loading when the time ran out": (
+        "The page was still loading when its time ran out: this is what it showed by then, "
+        "and content it had yet to show may be missing. To read it whole, allow more time "
+        "with timeout_s (CLI --timeout), up to 120 s."
+    ),
     # The extension took the page before its text settled or its data requests answered.
     "connected_browser_incomplete": (
         "The page was still loading when it was read: content it had yet to show may be missing."
@@ -88,6 +94,12 @@ _WARNING_NOTES = {
         "not rendered: content that scripts draw may be missing. Call again with fresh=true "
         "to try Chrome again."
     ),
+}
+# Recoveries the read had no time left for, in the order the ladder tries them.
+_NOT_TRIED = {
+    "browser_recovery_skipped_deadline": "a second Chrome that does not announce automation",
+    "copy_skipped_deadline": "an open or archived copy",
+    "fallback_skipped_deadline": "the paid fallback",
 }
 _COPY_VERSIONS = {
     "submittedVersion": ", the submitted manuscript",
@@ -375,7 +387,13 @@ def _failure(doc: Document) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
-    if doc.cached:
+    if doc.cached and doc.meta.get("recent_failure"):
+        # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
+        status += (
+            f" (remembered, {cache_age(doc)} old; fresh=true or a longer timeout asks the site "
+            "again)"
+        )
+    elif doc.cached:
         # A block or a 404 is remembered for minutes (cache.py); the caller may not want that.
         age = max(0, int((datetime.now(UTC) - doc.fetched_at).total_seconds()))
         refresh = "" if doc.meta.get("host_pause_until") else "; fresh=true asks the site again"
@@ -397,6 +415,10 @@ def _failure(doc: Document) -> list[str]:
         result.append(f"Evidence: {_line(evidence)}")
     if "browser_recovery_failed" in doc.diagnostics.warnings:
         result.append("Warnings: browser_recovery_failed")
+    # Each recovery runs inside the read's deadline; one that could not finish is not
+    # started (docs/DESIGN.md section 5, One budget).
+    if skipped := [name for key, name in _NOT_TRIED.items() if key in doc.diagnostics.warnings]:
+        result.append(f"Not tried in the time left: {', '.join(skipped)}.")
     result.append("Next step: " + _line(block.suggestion if block else steps[doc.status]))
     if doc.saved_path:
         result.append(f"Saved: {_line(doc.saved_path)}")

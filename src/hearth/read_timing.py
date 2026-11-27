@@ -74,6 +74,8 @@ class ReadTiming:
         self.site = Span()
         self.admitted = False
         self.queue_host: str | None = None
+        # What the page showed when the read ran out of time (engine/still_loading.py).
+        self.seen: str | None = None
         self._host_admission: tuple[float, float] | None = None
         self._wait_starts: list[float] = []
 
@@ -136,7 +138,13 @@ def _hostname(url: str) -> str:
         return ""
 
 
-def timeout_step(timing: ReadTiming | None) -> str:
+_MORE_TIME = "allow more time with timeout_s (CLI --timeout), up to 120 s"
+_MEMORY = " An immediate retry answers from memory for two minutes; fresh=true asks again."
+
+
+def timeout_step(timing: ReadTiming | None, *, remembered: bool = False) -> str:
+    """What a timeout saw and what is worth trying (docs/DESIGN.md section 5, Wording)."""
+    memory = _MEMORY if remembered else ""
     if timing is not None:
         elapsed = time.monotonic() - timing.started_at
         # Concurrent attempts can overlap. Give queue advice only when the host wait took
@@ -147,7 +155,14 @@ def timeout_step(timing: ReadTiming | None) -> str:
             and timing.site.seconds <= 0.1 * elapsed
         ):
             return "Use another source or wait for this host's queue to clear."
-    return "Retry this URL separately if you still need it."
+        if timing.seen == "no_response":
+            return "The site sent no response in time; use another source." + memory
+        if timing.seen == "no_text":
+            return (
+                "The page was still loading and showed no text; use another source, or "
+                f"{_MORE_TIME}." + memory
+            )
+    return f"The page did not finish in time; use another source, or {_MORE_TIME}." + memory
 
 
 # Bound just the wait to enter a transport's existing network_slot(url) context manager.

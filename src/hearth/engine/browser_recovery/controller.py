@@ -7,6 +7,7 @@ from contextlib import AsyncExitStack, nullcontext
 from hearth.config import Settings
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
+from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
@@ -17,6 +18,11 @@ from hearth.request_context import copies_allowed, current_job, glancing
 BOT_CHALLENGES = frozenset(
     {"cloudflare_challenge", "datadome", "perimeterx", "akamai", "waf_generic"}
 )
+# The least time an attempt is started with: launching its Chrome, a check clearing on its
+# own and the page settling. Measured 2026-11-26: FlightAware's check cleared and the page
+# settled 7.0 s after the attempt began, TickPick's 14.3 s with its capture; in the
+# November 20 study the longest win left about 12 s for recovery after the ordinary read.
+MIN_ATTEMPT_S = 10.0
 
 
 class BrowserRecovery:
@@ -72,22 +78,24 @@ class BrowserRecovery:
             return None
         if not await self.allowed(document) or not self.enabled(options):
             return None
-        seconds = self.settings.browser_recovery.timeout_s
-        reserve = 12 if self.settings.browser_recovery.profile == "persistent" else 2
-        budget = current_budget.get()
-        if budget is not None and options.timeout_s is None:
-            # Kept cookies need time for Chrome's graceful flush, beyond normal cleanup.
-            budget.extend_to(seconds + reserve + 1)
-        if request_deadline(deadline) - time.monotonic() < seconds + reserve:
+        # One budget: the attempt runs inside the read's own deadline and is not started when
+        # it cannot finish there (docs/DESIGN.md section 5, One budget).
+        reserve = (
+            KEPT_RESERVE_S
+            if self.settings.browser_recovery.profile == "persistent"
+            else FRESH_RESERVE_S
+        )
+        if self._attempt_s(deadline, reserve) is None:
             return RecoveryRead(
                 _noted(document, "browser_recovery_skipped_deadline"), retained_original=True
             )
+        budget = current_budget.get()
         async with AsyncExitStack() as capacity:
             # Keep the ordinary global tab limit as well as the process-specific cap.
             wait_until = (
                 None
                 if budget and budget.exclude_queue
-                else request_deadline(deadline) - (seconds + reserve)
+                else request_deadline(deadline) - (self._floor + reserve)
             )
             try:
                 async with asyncio.timeout_at(wait_until):
@@ -101,9 +109,7 @@ class BrowserRecovery:
                 )
             if not await self.allowed(document) or not self.enabled(options):
                 return None
-            if budget is not None and options.timeout_s is None:
-                budget.extend_to(seconds + reserve + 1)
-            if request_deadline(deadline) - time.monotonic() < seconds + reserve:
+            if (seconds := self._attempt_s(deadline, reserve)) is None:
                 return RecoveryRead(
                     _noted(document, "browser_recovery_skipped_deadline"), retained_original=True
                 )
@@ -136,6 +142,17 @@ class BrowserRecovery:
             with_failed_recovery(document, candidate.meta),
             retained_original=True,
         )
+
+    def _attempt_s(self, deadline: float, reserve: float) -> float | None:
+        """The attempt's own limit inside the time left, or None when it cannot finish."""
+        left = request_deadline(deadline) - time.monotonic() - reserve
+        seconds = min(self.settings.browser_recovery.timeout_s, left)
+        return seconds if seconds >= self._floor else None
+
+    @property
+    def _floor(self) -> float:
+        # A configured limit below the floor is the operator's own choice of attempt.
+        return min(MIN_ATTEMPT_S, self.settings.browser_recovery.timeout_s)
 
 
 def with_failed_recovery(document: Document, meta: dict[str, str]) -> Document:

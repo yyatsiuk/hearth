@@ -21,6 +21,7 @@ from hearth.connected_browser.service import ConnectedBrowser
 from hearth.engine.checks import PASSABLE_KINDS
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
+from hearth.request_budget import RequestBudget
 from tests.support.fake_engine import page
 
 ORIGIN = "https://example-forum.com"
@@ -250,6 +251,28 @@ async def test_an_unlisted_site_is_not_touched(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(browser, "scrape", forbidden)
     assert await AfterCheck(browser)(URL, ScrapeOptions(), checked(), deadline()) is None
+
+
+async def test_the_connected_read_runs_inside_the_read_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # One budget (docs/DESIGN.md section 5): the read used to add 12.5 s past the deadline.
+    browser = connected(settings())
+    limits: list[float | None] = []
+
+    async def read(url: str, options: ScrapeOptions, *, automatic: bool, after: str) -> Document:
+        limits.append(options.timeout_s)
+        return page(URL, text="The lamp, in stock.").model_copy(
+            update={"tier": "connected_browser"}
+        )
+
+    monkeypatch.setattr(browser, "scrape", read)
+    async with RequestBudget(6, exclude_queue=False, ceiling_s=120) as budget:
+        before = budget.deadline
+        note = await AfterCheck(browser)(URL, ScrapeOptions(), checked(), budget.deadline)
+        assert budget.deadline == before
+    assert note is not None and note.document is not None
+    assert limits and limits[0] is not None and limits[0] <= 6 - 0.5
 
 
 async def test_too_little_time_left_opens_no_tab() -> None:
