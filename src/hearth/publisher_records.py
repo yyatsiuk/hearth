@@ -10,15 +10,18 @@ first helper that names one answers. Finance (finance_records.py) comes first, u
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from hearth.finance_records import finance_records
 from hearth.finance_records import record_title as finance_title
 from hearth.publisher_record import Record
+from hearth.records_civic import minimum_wage, register, scotus, uscis_fees
 from hearth.records_fda import labels, recalls, shortages
 from hearth.records_fresh import quakes, rates, weather
 from hearth.records_health import pubmed, trials
+from hearth.records_now import bls, fed, gas, mortgage, scores
 from hearth.records_papers import papers
 from hearth.records_releases import releases
 
@@ -46,6 +49,15 @@ HELPERS: tuple[tuple[str, Helper], ...] = (
     ("weather", weather),
     ("quakes", quakes),
     ("rates", rates),
+    ("bls", bls),
+    ("fed", fed),
+    ("mortgage", mortgage),
+    ("scores", scores),
+    ("gas", gas),
+    ("register", register),
+    ("scotus", scotus),
+    ("minimum_wage", minimum_wage),
+    ("uscis_fees", uscis_fees),
     ("releases", releases),
 )
 _FINANCE = ("https://www.nasdaq.com/market-activity/", "https://www.sec.gov/cgi-bin/own-disp?")
@@ -62,8 +74,18 @@ _STYLES: tuple[tuple[str, str, Style], ...] = (
     ("https://api.fda.gov/drug/shortages.json", "openFDA's own ", "whole"),
     ("https://eutils.ncbi.nlm.nih.gov/", "PubMed's own ", "whole"),
     ("https://api.github.com/repos/", "GitHub's own ", "whole"),
+    ("https://api.github.com/search/", "GitHub's own ", "whole"),
     ("https://pypi.org/pypi/", "PyPI's own ", "whole"),
     ("https://registry.npmjs.org/", "npm's own ", "whole"),
+    ("https://www.bls.gov/news.release/", "BLS's own ", "whole"),
+    ("https://www.federalreserve.gov/monetarypolicy/", "Federal Reserve's own ", "whole"),
+    ("https://www.freddiemac.com/pmms/", "Freddie Mac's own ", "whole"),
+    ("https://site.api.espn.com/", "ESPN's own ", "whole"),
+    ("https://gasprices.aaa.com/", "AAA's own ", "focus"),
+    ("https://www.federalregister.gov/api/", "Federal Register's own ", "whole"),
+    ("https://www.supremecourt.gov/opinions/", "Supreme Court's own ", "whole"),
+    ("https://www.dol.gov/agencies/whd/", "Department of Labor's own ", "focus"),
+    ("https://www.uscis.gov/sites/default/files/", "USCIS's own ", "focus"),
     ("https://api.weather.gov/points/", "NWS's own ", "focus"),
     ("https://earthquake.usgs.gov/", "USGS's own ", "whole"),
     ("https://data-api.ecb.europa.eu/", "ECB's own ", "whole"),
@@ -77,7 +99,9 @@ def records(question: str, today: date | None = None) -> tuple[Record, ...]:
     """
     if found := _finance(question, today):
         return found
-    day = today or datetime.now(UTC).date()
+    # New York's day: at 01:52 UTC on November 27 "today's NFL games" were still
+    # Thanksgiving's (fresh-facts W2 asked live, 2026-11-26 evening).
+    day = today or datetime.now(ZoneInfo("America/New_York")).date()
     for _, helper in HELPERS[1:]:
         if found := helper(question, day):
             return found[:MOST]

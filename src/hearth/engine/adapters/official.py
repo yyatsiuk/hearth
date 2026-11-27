@@ -31,6 +31,7 @@ from hearth.engine.adapters import (
     ownership,
     patents,
     public_lists,
+    public_now,
     public_records,
     public_views,
     research_access,
@@ -91,6 +92,9 @@ _PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "ecb_rates": public_views.rates,
     "fda_shortages": public_lists.shortages,
     "gh_release": public_lists.release,
+    "fr_search": public_lists.register_search,
+    "gh_search": public_lists.repositories,
+    **public_now.PARSERS,
 }
 # openFDA answers a search that matches nothing with HTTP 404 and NOT_FOUND: a record.
 _OPENFDA = {"fda_label", "fda_recalls", "fda_shortages"}

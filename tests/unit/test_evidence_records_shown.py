@@ -116,7 +116,7 @@ def test_a_long_forecast_keeps_its_issue_time_and_the_asked_day() -> None:
     assert "**Saturday** (" in text and "**Saturday Night** (" in text
     # Days the question did not ask for give their room to the rest of the reply.
     assert "**Tonight** (" not in text and "**Monday** (" not in text
-    assert "more paragraphs of this record left out" in text
+    assert "more parts of this record left out" in text
     assert text.index("[1] ") < text.index("[2] ")
 
 
@@ -142,7 +142,7 @@ def test_a_long_label_keeps_the_paragraphs_on_the_asked_drug_class_not_the_publi
     result = SearchResult(title=PRIMARY_MARK + title, url=url)
     text = record_text(result, label, 1500, "FDA label for apixaban: does it warn about NSAIDs")
     assert "effective 2026-08-17" in text and "NSAIDs increases" in text and "NSAID use" in text
-    assert "1-800-FDA-1088" not in text and "more paragraphs of this record left out" in text
+    assert "1-800-FDA-1088" not in text and "more parts of this record left out" in text
 
 
 def test_a_section_the_question_names_keeps_its_paragraph_beside_the_dosage() -> None:
@@ -159,3 +159,26 @@ def test_a_section_the_question_names_keeps_its_paragraph_beside_the_dosage() ->
     assert (
         "**Boxed warning**: WARNING: SUICIDAL" in text and "**Dosage and administration**" in text
     )
+
+
+def test_a_metro_table_travels_with_its_heading_and_the_date_line_stays() -> None:
+    def metro(name: str, price: str) -> str:
+        return (
+            f"### {name}\n\n|  | Regular | Diesel |\n| --- | --- | --- |\n"
+            f"| Current Avg. | {price} | $6.43 |\n| Yesterday Avg. | {price} | $6.45 |"
+        )
+
+    page = "\n\n".join(
+        [
+            "# AAA Nevada gas prices",
+            "Today's AAA Nevada Avg. $4.6228",
+            "## Nevada metro average prices",
+            *[metro(f"Town {i}", f"$4.{i:02d}") for i in range(20)],
+            metro("Reno", "$4.7725"),
+            "Price as of 11/26/26",
+        ]
+    )
+    question = "Is regular gasoline cheaper in the Reno metro area? Average prices from AAA"
+    text = record_focus(page, 900, question, "AAA's own state gas price averages")
+    assert "Price as of 11/26/26" in text and "### Reno" in text and "$4.7725" in text
+    assert "Town 3" not in text
