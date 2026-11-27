@@ -3447,8 +3447,8 @@ exact value within the character budget. If it is missing or too large, the repl
 labels the issue and shows the available data shape. Malformed data keeps its text
 rendering.
 
-**JSON records.** A JSON reply shows the records, not a shape with one sample
-(`data_reply.py`, `json_records.py`, `json_rows.py`, `json_object.py`). Public JSON APIs are
+**JSON and XML records.** A JSON reply, and an XML list (below), shows the records, not a
+shape with one sample (`data_reply.py`, `json_records.py`, `json_rows.py`, `json_object.py`). Public JSON APIs are
 the most reliable sources an agent has, and hearth read them in about a second and then
 showed a shape: in the real-task runs of 2026-11-26 the testers' first request was this
 change ("nearly every scholarly task needed a local script"). The replies that showed it:
@@ -3471,8 +3471,12 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   description or abstract): Crossref's work holds 44 fields beside 73 references, which are
   65% of it, and `{title, authors: [...]}` is one paper. Under a records name (`results`,
   `items`, `hits`, `data`, `features` and the like) the envelope may hold 24 fields, since
-  Algolia answers with 13 beside its hits. A list of one large record (over 2,400
-  characters) is shown as that record's fields by path, as an object is.
+  Algolia answers with 13 beside its hits. A list under a records name is the records
+  whatever the metadata beside it weighs: OpenAlex's 463-character API-key notice made the
+  metadata of a two-author answer three times heavier than its records, so in a batch of
+  three author searches the third came back as raw JSON (2026-11-26 research re-run). A
+  list of one large record (over 2,400 characters) is shown as that record's fields by
+  path, as an object is.
 - **One line per record**, in the source's order, each with its position (`[3]`), under one
   header line: `N of M records shown`, the total the source states (`meta.count`,
   `total-results`, `count`, `resultSetSize` and the like) and the paging controls it names
@@ -3504,13 +3508,17 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   characters longer each and push its paper records' authors off a three-record line. The
   fields-by-path view of one object reads its times the same way.
 - **Field choice.** The lines of a short list share 2,000 characters, so five records with
-  the reply's header stay near 3,000; a longer list gets 300 characters a record up to
-  `max_chars`, and a list that fits whole in lines of at least 120 characters does. Fields
-  present in most records win; among them the fields that lead the line, then short values
-  (judged by the typical value, so one long author list does not make the field long),
-  fields that vary (with four or more records) and fields of the record itself before
-  nested ones, then source order. Once a
-  field is refused for room, a field most records lack is not added. Fields empty in
+  the reply's header stay near 3,000; a longer list gets 340 characters a record up to
+  `max_chars`, enough for an arXiv entry's title, id, both dates and first authors, and a
+  list that fits whole in lines of at least 120 characters does. Fields present in most
+  records win; among them the fields that lead the line, then short values (judged by the
+  typical value, so one long author list does not make the field long), fields that vary
+  (with four or more records) and fields of the record itself before nested ones, then
+  source order. In lines under 400 characters a long description (cut at 160) no longer
+  leads the choice, since it would fill half of every line: twelve arXiv entries keep their
+  ids, dates and authors, and the summary is named as left out. It still leads the line when
+  it fits, and with a question that names it. Once a field is refused for room, a field
+  most records lack is not added. Fields empty in
   every record are named on one line, and so are the fields left out to fit; nothing is
   dropped silently. Other fields beside the records are named by path.
 - **A question** that only names fields (`--query "grade inspection date"`) keeps this view
@@ -3533,20 +3541,41 @@ change ("nearly every scholarly task needed a local script"). The replies that s
 - **An empty list is said in words**: "The source answered with an empty list ($.results):
   no record matched this request.", with the total the source states. The read stays ok,
   and the reply asks to check the request's filters before concluding nothing exists.
+- **XML lists.** An XML document whose content is a list of repeated elements (an Atom
+  feed's `entry`, an RSS channel's `item`, a sitemap's `url`, an API's repeated `record` or
+  `row`) is shown by the same rows code on the parsed tree (`xml_lists.py`, `data_reply.py`).
+  arXiv's Atom answer for twelve papers showed `$.feed.entry: 1 of 12 items (sample)`, and
+  the tester saved the file to read the list. Element names are paths, attributes keep their
+  `@` (`primary_category.@term`), and an element's text beside attributes is `#text`, which
+  naming, dates and questions look past as they do OpenReview's `value`. A child element that
+  repeats in some records is a list in all of them, so an entry with one author has the
+  same `author` field as an entry with five. A list of link elements is named by their
+  `@href`, Atom categories by their `@term`. The header gives Atom's `totalResults`,
+  `startIndex` and `itemsPerPage`. Measured on that answer: 12 of 12 rows in 4,412
+  characters with title, id, both dates, categories and the first three authors and a count
+  (the rows take 3,597, about 300 each). A summary at its usual cut, as the brief asked, does
+  not fit twelve rows near 4,000 characters (about 430 a row); with five entries it leads
+  each line and the authors are named as left out. An XML document that is one record (Atom
+  gives a lone entry no list) keeps the shape view, and a question that picks records keeps
+  the selection reply. The arXiv listing adapter covers `https://export.arxiv.org/api/query`
+  with `search_query` and `sortBy=submittedDate` or `lastUpdatedDate`; `http://` addresses,
+  `id_list` and relevance sorting are plain XML and read as rows.
 - **Paging.** `offset` counts records in this view: `offset=20` shows records from position
   20, and the reply names the next one (`Next records: offset=25`). Past the end it says how
-  many records there are. For a JSON document without records, and for XML, `offset` still
-  pages raw characters.
+  many records there are. For a JSON or XML document without records, `offset` still pages
+  raw characters.
 - **Saving.** `save_to` (CLI `-o`) with a path ending in `.json`, for a source that answered
-  JSON, writes exactly the body received, without the front matter: before, `json.load`
-  failed on line 1 of every such file. The reply names the file and its size in bytes. Other
-  paths keep the front matter and Markdown.
+  JSON, or in `.xml`, `.atom` or `.rss` for one that answered XML, writes exactly the body
+  received, without the front matter: before, `json.load` failed on line 1 of every such
+  file, and so did an XML parser on arXiv's saved answer. MCP `save_to` accepts the three
+  XML extensions. The reply names the file and its size in bytes. Other paths keep the front
+  matter and Markdown.
 - **Word count.** A JSON body's words are counted with its punctuation read as spaces:
   minified JSON has spaces only inside strings, and the 1,075-character Crossref list
   counted 20 words (now 101).
 
-A site adapter's own view (OpenAlex without `select`, official records, Nasdaq, SEC) is not
-JSON content and reads as before.
+A site adapter's own view (OpenAlex without `select`, official records, Nasdaq, SEC, the
+arXiv listing) is not JSON or XML content and reads as before.
 
 The text reply bounds the document title, search result descriptions, and other
 header lines separately from the content budget. A shortened field ends in

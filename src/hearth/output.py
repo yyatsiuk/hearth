@@ -254,9 +254,13 @@ def preflight_mcp_output(
             ".markdown",
             ".txt",
             ".json",
+            ".xml",
+            ".atom",
+            ".rss",
         }:
             raise OutputPathError(
-                "MCP output requires a document extension: .md, .markdown, .txt, .json"
+                "MCP output requires a document extension: "
+                ".md, .markdown, .txt, .json, .xml, .atom, .rss"
             )
     return preflight_output(path, roots, directory=directory)
 
