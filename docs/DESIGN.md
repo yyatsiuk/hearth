@@ -2995,6 +2995,27 @@ named by the question) reads have these views; the addresses are in
 - A label's head line names its generic and brand names as labelled parts, which the
   evidence check reads; the ECB record gives the cross rate of two currencies, computed and
   marked so.
+- A league's scoreboard (`site.api.espn.com/apis/site/v2/sports/<sport>/<league>/scoreboard`,
+  optional `dates=YYYYMMDD`; ESPN's public JSON, no key): one line per game with the score or
+  the matchup, ESPN's status ("Final", "5:40 - 1st Quarter") and the start in UTC and Eastern
+  time. Read as JSON it was 270 KB, and ESPN's own page shows Pacific times without naming
+  the zone. Cached for a minute (`adapters/public_now.py`, as are the next three).
+- Freddie Mac's survey file (`www.freddiemac.com/pmms/docs/PMMS_history.csv`, weekly since
+  1971, oldest first): the latest week first, five weeks of 30- and 15-year averages and the
+  week a year earlier.
+- The Fed's target-range table (`federalreserve.gov/monetarypolicy/openmarket.htm`): the
+  current range, the date of its last change and the page's own "Last Update"; the range
+  sat under about 3,500 characters of prose and a passage reader cut it out.
+- The FOMC calendar (`.../fomccalendars.htm`): the next meeting, the last one held and the
+  later ones, read from the text of the year sections; a release date ("Released November
+  18, 2026") and a lone day beside a two-day meeting are not meetings.
+- The Federal Register's document search (`www.federalregister.gov/api/v1/documents.json` with
+  an agency, a term, a type and publication-date bounds): the count and the window, then
+  date, type, title, document number, agencies and link, newest first; an empty window says
+  "No document matched this search in this window" (`adapters/public_lists.py`, as is the
+  next one).
+- GitHub's repository search (`api.github.com/search/repositories`): owner/name,
+  description and stars, as ranked.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -4590,7 +4611,7 @@ The query (`jobs.contracts.JobQuery`) holds `query` (every word must be in a pos
 once spellings and short forms are folded the same way on both sides, so "senior backend
 engineer" finds "Sr. Software Engineer, Back-End" and not "Backend Engineer"; see Matching
 below), `employer`, `destination` (`City, ST`, a state, or `remote`), `radius_mi` with a
-city, `min_price` (yearly pay), `start` (posted on or after), `features` (words or phrases
+city (without it a city means its 25-mile area; 0 keeps the city alone), `min_price` (yearly pay), `start` (posted on or after), `features` (words or phrases
 each posting must show in its title, its card's text, tags or grade; "AI" is not found in
 "OpenAI"), `limit` (default 10, at most 20) and `sort` (`newest`, the default, or `pay`).
 
@@ -4598,7 +4619,7 @@ Sources, measured 2026-11-26 through the public reader with the paid fallback of
 
 | Source | Asked | Address | Rows from |
 |---|---|---|---|
-| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs` | the board's JSON: every posting and `meta.total` in one read (634 of 634); no pay in the list, so a shown posting is read for it (Pay from the posting below) |
+| Greenhouse | with `employer` | `boards-api.greenhouse.io/v1/boards/<name>/jobs?content=true` | the board's JSON: every posting with its description and departments and `meta.total` in one read (634 of 634, 9,576,980 bytes in 3.4 s); pay where a description states it; a board over 24 MB is read again without descriptions |
 | Ashby | with `employer`, no Greenhouse board | `api.ashbyhq.com/posting-api/job-board/<name>?includeCompensation=true` | JSON with salary components, else a range stated in the description; the feed has no paging and may be up to 24 MB |
 | Lever | with `employer`, none of the above | `api.lever.co/v0/postings/<name>?mode=json&limit=100`, then `&skip=100` | JSON, `salaryRange` or a range stated in the description; the whole feed of a large board passed 5 MB, a page of 100 was 1.9 MB |
 | SmartRecruiters | with `employer`, none of the above | `api.smartrecruiters.com/v1/companies/<name>/postings?limit=100`, then `&offset=100` | JSON with `totalFound`; no pay; an unknown company answers 200 with `totalFound` 0, so an empty feed is no board |
@@ -4615,7 +4636,10 @@ with a Cloudflare challenge (HTTP 403), so it is not asked. Lever and Ashby look
 this work: both answered with JSON larger than the 5 MB cap. The board name is the employer
 lower-cased without spaces ("Anthropic" is `anthropic`); a host that answers 404, or an empty
 board feed, moves the search to the next, any other answer ends it. When no system has a
-board, the reply says so in one line and names the systems once. Glassdoor, levels.fyi and Y
+board, the reply says so in one line and names the systems once. It does not name the
+employer's own careers address: no page the kind reads links to it (measured 2026-11-26 on a
+Microsoft call: Indeed's cards hold only Indeed's own `/cmp/` pages and `/rc/clk` click
+redirects, SimplyHired's `companyPageUrl` was empty, Built In links its own company pages). Glassdoor, levels.fyi and Y
 Combinator's board answered an earlier probe and are not asked yet. Probed on 2026-11-26 with
 a plain GET: Recruitee (`recruitee.recruitee.com/api/offers/`, 404), Workable
 (`apply.workable.com/api/v1/widget/accounts/workable`, 404) and BambooHR
@@ -4656,9 +4680,12 @@ function (`jobs/lines.py`). What was not read is said on that source's line ("pa
 read: Indeed sends further pages to its sign-in page", "page 3 not read: read reached its
 deadline"); a failure line appears only for a source that gave no rows.
 
-**Pay from the posting.** Greenhouse's board list states no pay. For the shown rows (at most
-`limit`) whose employer posting is on Greenhouse and that state no pay, the posting itself is
-read: on a Greenhouse-hosted board its record
+**Pay from the posting.** A Greenhouse board is read with its descriptions (`content=true`):
+measured 2026-11-26, that priced all 76 of Anthropic's matching staff rows, 87 of
+Databricks' 143 and 13 of Airbnb's 22 from the descriptions (the rest were postings outside
+the US that state no pay). For the shown rows (at most `limit`) whose employer posting is on
+Greenhouse and still states no pay, the posting itself is read: on a Greenhouse-hosted board
+its record
 (`/v1/boards/<name>/jobs/<id>?pay_transparency=true`: `pay_input_ranges` in cents, or the same
 words in `content`), else the employer's own page that the board links to. Measured
 2026-11-26: Stripe's record 8417797 has no "$" in its content and empty `pay_input_ranges`,
@@ -4668,11 +4695,20 @@ $336,000"; Anthropic's hosted record 5490979008 has `pay_input_ranges` 32000000 
 while 20 seconds of the call remain, in their own pool of up to 8 a host. Ashby and Lever feeds
 already carry each posting's whole description and structured pay, and their per-posting
 records add nothing, so they are not read again. Pay is taken only from words that state it
-(`jobs/pay_words.py`): a clause that names pay (salary, pay, compensation, wage, base, rate)
-and not a benefit (bonus, stipend, 401(k), budget, match), with a range of dollar figures (a
-salary-sized range without a period is yearly) or one figure with its period. The summary says
-how many rows' pay came from the posting itself; the row names a source only when the pay is
-not from the first link. Only the pay is kept.
+(`jobs/pay_words.py`): a clause, or a label of at most six words on the line just above
+figures that open their own line, that names pay (salary, pay, compensation, wage, base,
+rate) and not a benefit (bonus, stipend, 401(k), budget, match), with a range of dollar
+figures (a salary-sized range without a period is yearly) or one figure with its period.
+Airbnb's pages put "Pay Range" on one line and "$212,000—$265,000 USD" on the next, which the
+clause rule alone missed on 6 of 6 reads. A posting page may follow a redirect between a host
+and its www. name: Databricks' addresses (`databricks.com/...?gh_jid=`) redirect to
+`www.databricks.com`, which the same-host rule refused on 6 of 6 reads ("4 not read: error"
+in the check). A posting read that gives no pay says why in a few words: refused, timeout,
+redirected off the site, gone, or "the employer's page is an app" when the page shows fewer
+than 150 words (Databricks' postings read 585 to 650 words under headings that differ from
+the board's titles, so the title is no test). The summary says how many rows' pay came from
+the posting itself; the row names a source only when the pay is not from the first link.
+Only the pay is kept.
 
 **Matching.** Spellings and short forms fold the same way in the query, titles and texts:
 Back-End, Front-End, Full Stack, Dev Ops, machine learning, artificial intelligence,
@@ -4710,25 +4746,35 @@ above) and a place agree, a place by a shared city or by both being remote. A li
 could join two jobs, or would put two listings of one site in one job, stays apart. The
 employer's own posting leads its links, then the sites that list it. When the employer's
 board was read in full, a job site's listing for that employer that the board does not hold
-is left out as "not on the employer's board". A posting is shown only from a list read in
-this call. One whose list says it is closed (an announcement with any status but "Accepting
+is left out as "not on the employer's board". Listings of one job whose posted dates are
+more than 14 days apart show both, each with its source (the check's K1: Cresta's board
+2026-03-01, Built In 2026-11-21), and the job sorts by the first in link order, the
+employer's own. A posting is shown only from a list read in this call. One whose list says it is closed (an announcement with any status but "Accepting
 applications": in the 2026-11-26 sample 49 of those 50 carried a past expire date; Indeed's
 `expired` flag) or whose closing date has passed is dropped and counted
 as "closed or gone".
 
-A place fits when a city the posting names is the asked one (or, with `radius_mi`, within that
-many straight-line miles of it, from the Census place points; San Francisco's point is in the
-Pacific, so its central ZIP stands in), when its state is the asked state, or when the posting
-is remote for `remote`. Remote postings seen for a city are counted apart ("remote, not in the
+A place fits when a city the posting names is the asked one or within its area, when its
+state is the asked state, or when the posting is remote for `remote`. A city's area is
+`radius_mi` straight-line miles, 25 when it is not given and none at 0, from the Census place
+points (San Francisco's point is in the Pacific, so its central ZIP stands in): Microsoft's
+Redmond postings were 30 "elsewhere" for Seattle in the check and are 12 miles from it. The
+header says "within 25 mi of Seattle, WA", and a row outside the city says how far it is
+("Redmond, WA (12 mi)"). A named city the place points do not hold is counted apart as
+"place not located". Remote postings seen for a city are counted apart ("remote, not in the
 place").
 
 The reply is one header line (postings read, distinct after joining, matching and how many
 of those are close matches, how many state pay, and the sort when it is by pay), one summary
 line (count, stated pay and how much of it came from the posting itself, the median and middle
-half of the yearly midpoints of stated ranges, newest and oldest posting date), then rows:
+half of the yearly midpoints of stated ranges, newest and oldest posting date, and when more
+match than are shown, the five places and five teams with the most matches: a posting that
+names several cities counts in each; teams come from the board's departments or teams), then
+rows:
 title, "close match" when it is one, employer, place or remote, pay as posted (with the site
 it came from when that is not the first link), where a range starts when that is below the
-floor, federal grade, date posted, closing date when stated, the employer's own link first
+floor, federal grade, date posted (both dates when its listings disagree), closing date when
+stated, the employer's own link first
 and where else it was seen. With no match, the closest titles read. Then what was left out
 and why, the source lines with what was not read, the reads for pay, the one line for an
 employer on no board system, sources that gave nothing and why, failures and refusals of
@@ -6607,6 +6653,111 @@ Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`):
 | current US dollar to euro and US dollar to Japanese yen exchange rate ... | 3.5 | the ECB's HTML page, no primary line | USD 1.0975 and JPY 174.79 per euro, the cross rate computed |
 | Drug recalls the FDA has published in the last 30 days for blood pressure medicines | 5.4 | "all drugs" | "all drugs, not filtered to blood pressure medicines", 132 reports in the window |
 | current stable release of kubernetes-sigs/gateway-api on GitHub | 5.2 | v1.5 from a blog post | v1.7.0, published 2026-10-29 |
+
+**Third round: fresh figures and civic records** (2026-11-26, the fresh-facts re-run, where
+nine of twelve tasks needed one to four extra reads because `evidence` led with mirrors, and
+the civic runs, where no question got a primary source).
+
+| Helper | Answers | Record |
+|---|---|---|
+| bls (`records_now.py`) | the latest US CPI, inflation or 12-month change; the national unemployment rate or jobs report | BLS's CPI or Employment Situation release (`official_releases.py`), whose text states it when a 12-month change cannot be published |
+| fed | the current federal funds target range; the next FOMC meeting | the Fed's target-range table; its FOMC calendar |
+| mortgage | a 30- or 15-year fixed rate with Freddie Mac, the weekly survey or an average | Freddie Mac's PMMS file |
+| scores | a named league's scores or games today, tonight, last night or on Thanksgiving | ESPN's public scoreboard JSON for that day (New York's date) |
+| gas | an average gasoline price with AAA, by state | AAA's state page, its date line and the asked metro's table |
+| register (`records_civic.py`) | Federal Register documents by a named agency about a term in a stated window | the Register's search with the window as publication-date bounds, said in the title; `OR` sent as the Register's `|` |
+| scotus | the Supreme Court's opinions this term | the Court's slip-opinion table for the current October term |
+| minimum_wage | a state's current minimum wage | the Labor Department's state table, under each state's heading, with its "Updated" date |
+| uscis_fees | the filing fee of named USCIS forms | the G-1055 fee schedule PDF with its edition line |
+| releases | the current version of a project named only in words | one read of GitHub's repository search, kept only when a repository's owner and name hold every word of the project, then its latest release |
+
+Strictness held as before. CPI and jobs need a national or BLS word and no other country,
+state or city; a PCE question is BEA's. The effective federal funds rate (the New York Fed's)
+and what a statement said ("by how many basis points did the dissenters want to raise the
+target range") name no Fed record. A question naming GasBuddy or EIA gets no AAA record; a
+city's or next year's minimum wage is not in the state table; a forecast of a game's
+schedule is not a score. Currency codes beside "quote" are not share symbols (W3 had named
+Nasdaq quote records for EUR and JPY).
+
+Long records are shown by parts (`evidence_records._units`): a heading travels with the
+paragraph or table that follows it, a table's rows are chosen one by one under their header,
+a record without a heading or bold label keeps its first three paragraphs, and the record's
+own date line ("Updated November 5, 2026", "Price as of 11/26/26", "Form G-1055 Edition
+11/19/26") stays wherever it sits, once.
+
+Not built, with the reason: AirNow. Its city page is an application; in the live call the
+evidence reader took its plain-HTTP shell, which lacks the reading, and the record's check
+(the page's heading must be the asked city) dropped it, so the helper was removed; AirNow's
+data interfaces need a key. Census population estimates: the civic run's QuickFacts read was
+refused with a one-hour wait, and the rule is not to ask a refusing host again. USPS
+holidays: no single stable USPS page was established. Bills in Congress: congress.gov
+refuses the reader and its interface needs a key.
+
+On the 153 panel questions the helpers now fire on ten, each record holding its answer: rates
+(`finance-euro-dollar`), weather (`local-tahoe-high`, `local-tahoe-low`), bls
+(`research-cpi`: the latest release and its unavailable 12-month change, with September's in
+Table 5; `research-unemployment`), mortgage (`research-mortgage`), uscis_fees
+(`[private text removed]`, `uscis-pending-after`, `[private text removed]`: the schedule's I-485
+and I-765 rows) and releases (`[private text removed]`: fastapi/fastapi's latest release).
+Of the 24 fresh and civic task wordings, 12 name records (W1-W5, W8, W10, W11, G2, G3, G5,
+G6); W6 (AirNow), W7, W9, W12, G1, G4 and G7-G12 name none. The research wording S4 now names
+the repository search and then the release.
+
+Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`), each record listed first:
+
+| Question | Seconds | Shown |
+|---|---:|---|
+| The latest US Consumer Price Index release ... from the Bureau of Labor Statistics | 5.0 | October 2026 release, released November 10, 2026; "BLS cannot publish 12-month percent changes for October 2026" |
+| The current federal funds target range ... and the date of the next FOMC meeting | 2.6 | 3.75-4.00 percent, last changed September 17, 2026, page updated September 16; next meeting December 8-9, 2026 |
+| The current 30-year fixed mortgage rate from Freddie Mac's weekly survey ... | 5.0 | week of 2026-11-25: 7.21% (15-year 6.54%) |
+| The NFL games played on Thanksgiving Day 2026 (today) ... | 2.8 | CHI 39 DET 35 Final, PHI 39 DAL 38 Final, KC-BUF in the first quarter, each start in UTC and ET |
+| Is regular gasoline cheaper today in California or in Nevada ... AAA | 4.9 | CA $5.3872 and Oakland $5.4307; NV $4.6228 and Reno $4.7725; "Price as of 11/26/26" |
+| Federal Register documents published in the last 14 days by the Department of Homeland Security about H-1B | 8.7 | 0 documents, published 2026-11-12 to 2026-11-26, said as the answer |
+| US Supreme Court opinions issued in the current term so far ... | 3.9 | October Term 2026: 26A560 Mullin v. Friends of the Ruidosa Church (11/09/26, PC), 26A476 FCC v. Brown (10/14/26, PC) |
+| Compare the 2026 state minimum wage in California, Washington and Texas ... | 3.2 | $16.90, $17.13, $7.25; "Updated November 5, 2026" |
+| What are the current USCIS filing fees for Form I-140 and Form I-765 ... | 3.0 | "Form G-1055 Edition 11/19/26" and the I-140 and I-765 rows (the parts chosen included the premium-processing row, not the $715 base row) |
+| Kubernetes Gateway API current stable version release notes release date | 4.2 | the search, then kubernetes-sigs/gateway-api v1.7.0, published 2026-10-29 |
+
+**Fourth round: a misleading fee row, missed wordings, a lagging page date** (2026-11-26,
+re-runs on main 37dc2ba).
+
+*A fee schedule shows each asked form's own section* (`record_forms.py`). Asked for "current
+USCIS filing fees for Form I-140 and Form I-765", the reply listed the G-1055 schedule first
+and then a bare row "Form I-140 ... Paper Filing: $2,965*" with no heading: the
+premium-processing table of Form I-907's section, a fee for another request; the I-140's
+own $715 was not in the reply, the I-765 appendix came as headings without rows, and a
+tester took $2,965 for the filing fee. The cause: parts were chosen by the question's rarest
+words, and with two forms asked, rows naming both forms outranked each form's own lines,
+while the PDF reading's form titles are plain lines, not headings a part could carry. Now
+the schedule record shows, for each asked form, its own section only: found by its title
+line ("[private text removed] (uscis.gov/i-140)"), with the fee line the
+PDF's columns place just before it and the lines after it up to the next form; a table row
+with its fee under its table's header; or, for a form whose row says "Varies" (I-765), its
+section's first rows with a count of the rest. Each section comes under a heading that names
+it ("Form I-140 · its own section of the fee schedule"), after the schedule's edition line.
+A row of another section that mentions the form is not shown, and a form whose own section
+is not found is said to be missing. Asked again: I-140 "Paper Filing: $715", "Online Filing:
+$665" and the Asylum Program Fee; I-765 "$520 / $470" and its first two category rows; no
+$2,965 anywhere. The other records shown by parts already carry what each part is: label
+paragraphs name their section, forecast periods their day, AAA and Labor Department parts
+travel with their heading, list records are one line per item, and a first-lines excerpt
+never keeps a table header without a row or a row without the header above it.
+
+*Wordings.* "AAA average price regular gasoline today California versus Nevada, Oakland metro
+versus Reno metro" named nothing while only "gas prices" counted; a gasoline, diesel or fuel
+word with AAA, an average, a price or "cheaper" now names AAA's state pages (natural gas, jet
+fuel, GasBuddy and EIA questions do not). Three states' minimum wages in one question
+already named one Labor Department record with the three rates; the wording is a test now.
+The 2026 against 2025 standard deduction is left out: the IRS's yearly release lives at an
+address made from its headline, which the wording cannot name.
+
+*The Fed's range with the meeting that kept it.* The target-range record read "page last
+updated September 16" while the October 27-28 meeting had held the range. It now reads the
+FOMC calendar with the table, as one record, and says: the range, the date it last changed,
+"Kept at the latest FOMC meeting, October 27-28, 2026", and the table page's own stamp
+labelled as the page's.
+
+On the 153 panel questions the helpers fire on the same ten as in the third round.
 
 ### Installation
 

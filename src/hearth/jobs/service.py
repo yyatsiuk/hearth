@@ -23,7 +23,7 @@ from hearth.jobs.notes import notes
 from hearth.jobs.outcome import outcome
 from hearth.jobs.pages import Found
 from hearth.jobs.series import matching_query
-from hearth.jobs.sources import BOARD_ORDER, ORDER, SOURCES
+from hearth.jobs.sources import BOARD_ORDER, GREENHOUSE_CONTENT, ORDER, SOURCES
 from hearth.models import Document
 
 log = logging.getLogger(__name__)
@@ -42,6 +42,7 @@ class _Run:
         self.found: dict[str, list[Found]] = {}
         self.coverage: list[Coverage] = []
         self.waiting: dict[str, str] = {}
+        self.extra: dict[str, list[str]] = {}
         self.reads = 0
         self.deadline = asyncio.get_running_loop().time() + _CALL_DEADLINE_S
 
@@ -76,9 +77,20 @@ class _Run:
             if url is None:
                 return
             item = await self.one(key, url)
+            if key == "greenhouse" and "larger than" in item.reason:
+                item = await self._without_descriptions(key, url, item)
             # Only "no board here" moves on; a refusal or a feed too large still found it.
             if item.status != "not_found":
                 return
+
+    async def _without_descriptions(self, key: str, url: str, item: Coverage) -> Coverage:
+        """A board too large with its descriptions is read again without them."""
+        skipped = "Descriptions not read: the board with them is over 24 MB."
+        self.coverage[self.coverage.index(item)] = item.model_copy(
+            update={"status": "skipped", "reason": skipped}
+        )
+        self.extra.setdefault(key, []).append("descriptions not read: over 24 MB with them")
+        return await self.one(key, url.removesuffix(GREENHOUSE_CONTENT))
 
     async def first(self) -> None:
         others = [
@@ -168,7 +180,7 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         jobs=matching,
         summary=analysis.summary(matching),
         left_out=analysis.left_out(jobs),
-        sources=source_lines(run.found, run.coverage, matching, ORDER, run.waiting),
+        sources=source_lines(run.found, run.coverage, matching, ORDER, run.waiting, run.extra),
         coverage=tuple(sorted(run.coverage, key=lambda c: ORDER.get(c.source, 99))),
         notes=notes(q, asked, run.found),
         close=sum(1 for j in matching if j.close),

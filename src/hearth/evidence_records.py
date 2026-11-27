@@ -19,14 +19,20 @@ import re
 from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import SearchResult
 from hearth.publisher_records import Style, style
+from hearth.record_forms import form_sections
 
 # About what the quote record (0.8 KB) needs whole, and an insider report's first rows.
 RECORD_CHARS = 2500
 _SEPARATOR = re.compile(r"^\|(?:\s*:?-{3,}:?\s*\|)+\s*$")
 _NOTE = "[… {} more rows of this record left out …]"
 _REST = "[… the rest of this record left out …]"
-_PARAGRAPHS = "[… {} more paragraphs of this record left out …]"
+_PARAGRAPHS = "[… {} more parts of this record left out …]"
 _TAIL = ("Record outline:", "[Publisher data]")
+_DATED = re.compile(
+    r"^(?:Updated|Last updated|Last Update|As of|Price as of)\b.{0,60}$"
+    r"|^.{0,40}\bEdition \d{1,2}/\d{1,2}/\d{2,4}\b.{0,40}$",
+    re.I,
+)
 _PUBLISHERS = frozenset({"fda", "openfda", "nws", "usgs", "ecb"})
 _STOP = frozenset(
     [
@@ -90,6 +96,10 @@ def named_record(result: SearchResult) -> bool:
 
 def record_text(result: SearchResult, text: str, size: int, question: str) -> str:
     """The record as its style shows it within `size` characters."""
+    if record_style(result) == "forms":
+        # Each asked form's own section of a fee schedule (record_forms.py).
+        forms = result.title.rsplit(" · ", 1)[-1].split(", ")
+        return form_sections(text, size, forms)
     if record_style(result) == "focus":
         # The title's last part says what was asked in the record's own words: the days of a
         # forecast ("Saturday, Sunday" for "this weekend"). The rest names the record itself.
@@ -149,13 +159,49 @@ def _named(paragraph: str, asked: frozenset[str], weight: dict[str, float]) -> f
     return sum(weight.values()) + 1.0 if named and named <= asked else 0.0
 
 
+def _units(paragraphs: list[str]) -> list[tuple[str, str]]:
+    """The parts a long record is chosen from, each with the heading and table header it sits
+    under: a heading travels with what follows it, and a table's rows are chosen one by one.
+    AAA's Reno prices sit in a table under "### Reno", and a state table of minimum wages
+    holds every state in one paragraph (2026-11-26)."""
+    units: list[tuple[str, str]] = []
+    heading = ""
+    for paragraph in paragraphs:
+        lines = paragraph.splitlines()
+        if paragraph.startswith("#") and len(lines) == 1:
+            heading = paragraph
+            continue
+        table = len(lines) > 3 and all(line.startswith("|") for line in lines)
+        if table and _SEPARATOR.match(lines[1]):
+            prefix = "\n".join(filter(None, (heading, *lines[:2])))
+            units.extend((prefix, row) for row in lines[2:])
+        else:
+            units.append((heading, paragraph))
+        heading = ""
+    return units
+
+
+def _joined(units: list[tuple[str, str]]) -> list[str]:
+    """Chosen parts as blocks: rows of one table under its header once."""
+    blocks: list[str] = []
+    last = None
+    for prefix, content in units:
+        if prefix and prefix == last and prefix.count("\n") >= 1:
+            blocks[-1] += "\n" + content
+        else:
+            blocks.append(f"{prefix}\n\n{content}" if prefix and "\n" not in prefix else
+                          f"{prefix}\n{content}" if prefix else content)  # fmt: skip
+        last = prefix
+    return blocks
+
+
 def record_focus(text: str, size: int, question: str, naming: str = "") -> str:
     """The record whole when it fits; otherwise its opening paragraphs (title and date, up to
-    the first one in bold or under a heading) and the paragraphs holding the question's
-    rarest words, in record order, then how many paragraphs were left out.
+    the first one in bold or under a heading) and the parts holding the question's rarest
+    words, in record order, then how many parts were left out.
 
     Words that name the record (in `naming`, its opening, a publisher's name) say nothing
-    about which paragraph is asked for: "FDA label" picked the paragraph giving the FDA's
+    about which part is asked for: "FDA label" picked the paragraph giving the FDA's
     phone number over the two that warn about NSAIDs (2026-11-26).
     """
     if len(text) <= size:
@@ -164,17 +210,24 @@ def record_focus(text: str, size: int, question: str, naming: str = "") -> str:
     start = next(
         (i for i, p in enumerate(paragraphs) if p.startswith(("**", "## "))), len(paragraphs)
     )
-    head = paragraphs[:start]
+    # A record without a heading or bold label (a PDF fee schedule) opens with its title.
+    start = min(start, 3) if start > 8 else start
+    # The record's own date line stays wherever it sits, once: "Updated November 5, 2026"
+    # comes after the Labor Department table's legend, "Edition 11/19/26" in a PDF's footer.
+    dated = list(dict.fromkeys(p for p in paragraphs[start:] if _DATED.match(p)))
+    head = paragraphs[:start] + [p for p in dated if p not in paragraphs[:start]][:2]
     # The outline and the publisher link close every record; they are not its content.
-    body = [p for p in paragraphs[start:] if not p.startswith(_TAIL)]
+    rest = [p for p in paragraphs[start:] if not p.startswith(_TAIL) and not _DATED.match(p)]
+    units = _units(rest)
+    body = [f"{prefix}\n{content}" for prefix, content in units]
     words = [_terms(p) for p in body]
     asked = _terms(question) - _terms(" ".join([naming, *head])) - _PUBLISHERS
     seen = {t: sum(t in w for w in words) for t in asked}
-    # A word in half the paragraphs or more ("apixaban" in its own label) says nothing.
+    # A word in half the parts or more ("apixaban" in its own label) says nothing.
     weight = {t: math.log(len(body) / n) for t, n in seen.items() if 0 < n * 2 <= len(body)}
     scores = [
-        sum(weight.get(t, 0.0) for t in w) + _named(p, asked, weight)
-        for p, w in zip(body, words, strict=True)
+        sum(weight.get(t, 0.0) for t in w) + _named(content, asked, weight)
+        for (_, content), w in zip(units, words, strict=True)
     ]
     room = size - len(_PARAGRAPHS.format(len(body))) - 2 - sum(len(p) + 2 for p in head)
     chosen: set[int] = set()
@@ -187,5 +240,5 @@ def record_focus(text: str, size: int, question: str, naming: str = "") -> str:
         room -= len(body[i]) + 2
     if not chosen:
         return record_excerpt(text, size)
-    kept = [*head, *(body[i] for i in sorted(chosen))]
+    kept = [*head, *_joined([units[i] for i in sorted(chosen)])]
     return "\n\n".join(kept) + "\n\n" + _PARAGRAPHS.format(len(body) - len(chosen))
