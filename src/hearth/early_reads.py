@@ -26,7 +26,7 @@ from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
 from hearth.records_runtime import asked
 from hearth.result_copies import page_key
-from hearth.runtime_reading import as_document, companion, report, runtime_key
+from hearth.runtime_reading import LIFETIME_S, as_document, companion, report, runtime_key
 from hearth.runtime_releases import SPECS
 
 log = logging.getLogger(__name__)
@@ -153,6 +153,7 @@ class EarlyReadSet(ReadSet):
         if key is None:
             return await super()._read_page(page, url, options)
         named = next((a for a in asked(self._table_query or "") if a.key == key), None)
+        options = options.model_copy(update={"max_age_s": LIFETIME_S})
         second = companion(self._engine, key, options) if SPECS[key].companion else None
         try:
             document = await super()._read_page(page, url, options)

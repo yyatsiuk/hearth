@@ -7129,7 +7129,7 @@ reads). A field the file does not hold is left out, never guessed.
 |---|---|---|
 | Python | `python.org/api/v2/downloads/release/?is_published=true&pre_release=false` | every release with its date; the latest is the 3.x release flagged `is_latest` (2.7.18 and the install manager are also flagged) |
 | Node.js | `nodejs.org/dist/index.json` | every release with its date and LTS codename; the first entries are pre-releases (`v27.0.0-alpha`), skipped; the newest codenamed line is the active LTS line |
-| Go | `go.dev/dl/?mode=json`, with `go.dev/doc/devel/release` | the supported lines' newest releases, without dates; the history page dates every release ("go1.27.4 (released 2026-11-10)"), and a release it lists newer than the download data is said |
+| Go | `golang/website` `internal/history/release.go` (raw.githubusercontent.com) | the table go.dev/doc/devel/release is built from: every stable release with its date, newest first (`Date: Date{2026, 11, 10}, Version: Version{1, 27, 4}`); before 1.21 a major is named without its patch number (go1.20) |
 | Rust | `static.rust-lang.org/dist/channel-rust-stable.toml` | the manifest's date (the release day) and `[pkg.rust]`'s version; about 900 KB, which the engine saves as a binary: only the two lines are read from it |
 | PostgreSQL | `postgresql.org/versions.json` | each major's latest minor and its date, `supported` and `current`; lines are the supported majors, an unsupported one is found when asked |
 | Kubernetes | `dl.k8s.io/release/stable.txt`, with the website's `data/releases/schedule.yaml` | the stable version, no date; the schedule's patches carry target dates (1.37.2: target 2026-10-13, GitHub release 2026-10-28), so they are labelled as targets |
@@ -7143,7 +7143,7 @@ newest release of each line, at most five; the files read and "as of" the readin
 The files do not say which lines are supported (except PostgreSQL's and PHP's), so the
 record says "newest release of each line", not "supported" (Kubernetes: the three newest
 lines of its schedule). Measured on the live files, the record's block in an `evidence`
-reply, header and address included: Rust 282 characters, Go 323, PostgreSQL 446, Node.js
+reply, header and address included: Rust 282 characters, PostgreSQL 446, Go 458, Node.js
 482, Kubernetes 683.
 
 *The trigger.* The record fires only when the question asks for a version, a release or a
@@ -7188,13 +7188,45 @@ three (`MOST`); Rust is left to the search. On the 153 panel questions the helpe
 on the same ten.
 
 *Reading.* The record's address is the data file's, listed first and read early like any
-record. `EarlyReadSet._read_page` turns that file's reading into the record: the companion
-file (Go's history, Kubernetes' schedule) is read beside it in a fresh context, so it is not
-the page's stand-in and does not take the page's slot, and the question gives the named
-line and LTS. A file that fails to read or parses to no stable release becomes a failed
+record. `EarlyReadSet._read_page` turns that file's reading into the record: Kubernetes'
+second file (its schedule, on another host) is read beside it in a fresh context, so it is
+not the page's stand-in and does not take the page's slot, and the question gives the named
+line and LTS. A cached copy of a release file serves for an hour (`max_age_s`, the same for
+all eight): the engine keeps a JSON or text file seven days, but one release makes "latest"
+stale; projects release a few times a month, so an hour shows a new release the same hour
+and still answers an agent's repeated questions from the cache, at 0.1-0.7 s a read. A file that fails to read or parses to no stable release becomes a failed
 reading with the reason, never a record built from part of it; that is this record's name
 check: the reading is built only from the named project's own file. The record is shown
 whole (`_STYLES`). A plain `scrape` of the same address still returns the file.
+
+*First reads.* Go's record first read go.dev/dl/?mode=json for the versions and
+go.dev/doc/devel/release for their dates. The engine chooses a reader by address: a path
+ending in a data suffix (`.json`, `.txt`, `.yaml`, ...) or a raw.githubusercontent.com file
+goes to plain HTTP (`engine/direct.py`, `looks_direct`); any other address of a host that
+has not earned HTTP-first trust (`engine/http_first/controller.py`) is read in Chrome, which
+is what the plain HTTP response of both Go addresses would not have needed (the JSON and the
+history lines are in it). Both Go reads went through Chrome on one host, one after the
+other: 6.8 s on the daemon for `changes go` on a first read, Chrome's start included. The
+record now reads the table the history page is built from, one 63 KB file on
+raw.githubusercontent.com, read over plain HTTP. Measured 2026-11-27, `changes <name>` on
+the daemon, cache empty, in this order (the first Chrome read pays for Chrome's start):
+
+| Record | Reader | Before | After |
+|---|---|---|---|
+| Node.js | plain HTTP | 207 ms | 146 ms |
+| PostgreSQL | plain HTTP | 305 ms | 534 ms |
+| Kubernetes | plain HTTP, two hosts side by side | 134 ms | 78 ms |
+| Ruby | plain HTTP | 241 ms | 176 ms |
+| Go | Chrome, two reads of go.dev; now plain HTTP, one file | 6,843 ms | 59 ms |
+| Python | Chrome (no data suffix) | 705 ms | 1,426 ms (now the first Chrome read) |
+| PHP | Chrome (no data suffix) | 448 ms | 268 ms |
+| Rust | Chrome (`.toml` is not a data suffix) | 272 ms | 275 ms |
+
+`evidence "latest Go release"` took 3.8 s with the record first, its search 2.2 s of it.
+Python, PHP and Rust are still read in Chrome by that engine rule; Python's file has a
+plain-HTTP twin at peps.python.org/api/python-releases.json (183 ms), but its dates are the
+release schedules' (3.15.2: 2026-10-26, against 2026-10-25 on python.org), so the record
+keeps python.org's own list.
 
 *Two official places that differ* are both stated, only where the record reads both:
 Kubernetes. "Two official places differ: dl.k8s.io stable.txt says 1.37.3 (no date);

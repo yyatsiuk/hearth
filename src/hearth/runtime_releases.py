@@ -22,8 +22,9 @@ from hearth.models import Frozen
 
 PYTHON = "https://www.python.org/api/v2/downloads/release/?is_published=true&pre_release=false"
 NODE = "https://nodejs.org/dist/index.json"
-GO = "https://go.dev/dl/?mode=json"
-GO_HISTORY = "https://go.dev/doc/devel/release"
+# The source of go.dev/doc/devel/release. go.dev/dl/?mode=json (no dates) and the page itself
+# were read through the browser, 6.8 s together on a first read (2026-11-27).
+GO = "https://raw.githubusercontent.com/golang/website/master/internal/history/release.go"
 RUST = "https://static.rust-lang.org/dist/channel-rust-stable.toml"
 POSTGRES = "https://www.postgresql.org/versions.json"
 KUBERNETES = "https://dl.k8s.io/release/stable.txt"
@@ -66,7 +67,7 @@ SPECS = {
     for s in (
         Spec(key="python", label="Python", data=PYTHON),
         Spec(key="node", label="Node.js", data=NODE, line_parts=1),
-        Spec(key="go", label="Go", data=GO, companion=GO_HISTORY),
+        Spec(key="go", label="Go", data=GO),
         Spec(key="rust", label="Rust", data=RUST),
         Spec(key="postgresql", label="PostgreSQL", data=POSTGRES, line_parts=1),
         Spec(key="kubernetes", label="Kubernetes", data=KUBERNETES, companion=K8S_SCHEDULE),
@@ -154,28 +155,22 @@ def _node(text: str, asked: str) -> RuntimeRecord:
     return _record(SPECS["node"], releases, asked, lts=lts)
 
 
-def _go(text: str, history: str, asked: str) -> RuntimeRecord:
-    # The download data holds no dates; the release history page states each one.
-    dates = dict(re.findall(r"\b(go\d+\.\d+(?:\.\d+)?) \(released (\d{4}-\d{2}-\d{2})\)", history))
-    releases = [
-        Release(
-            version=row["version"][2:],
-            date=dates.get(row["version"], ""),
-            line=line_of("go", row["version"]),
+_GO_ENTRY = re.compile(
+    r"Date: Date\{(\d{4}), (\d{1,2}), (\d{1,2})\}, Version: Version\{(\d+), (\d+), (\d+)\}"
+)
+
+
+def _go(text: str, asked: str) -> RuntimeRecord:
+    """The table behind go.dev/doc/devel/release: every stable release with its date."""
+    releases = []
+    for year, month, day, major, minor, patch in _GO_ENTRY.findall(text):
+        # Before 1.21 a major release is named without its patch number (go1.20).
+        name = (
+            f"{major}.{minor}" if patch == "0" and int(minor) < 21 else f"{major}.{minor}.{patch}"
         )
-        for row in json.loads(text)
-        if row.get("stable") and re.fullmatch(r"go\d+\.\d+(?:\.\d+)?", str(row.get("version", "")))
-    ]
-    # The download data lists the supported lines only; the history has every release.
-    every = [Release(version=v[2:], date=d, line=line_of("go", v)) for v, d in dates.items()]
-    record = _record(SPECS["go"], releases, asked, every)
-    newest = max(dates, key=_key, default="")
-    if newest and _key(newest) > _key(record.latest.version):
-        note = (
-            f"The release history lists {newest} ({dates[newest]}), newer than the download data."
-        )
-        return record.model_copy(update={"notes": (note,)})
-    return record
+        when = f"{year}-{int(month):02d}-{int(day):02d}"
+        releases.append(Release(version=name, date=when, line=f"{major}.{minor}"))
+    return _record(SPECS["go"], releases, asked)
 
 
 def _rust(text: str, _asked: str) -> RuntimeRecord:
@@ -307,12 +302,10 @@ def parse(key: str, text: str, companion: str = "", asked: str = "") -> RuntimeR
 
     Raises ValueError when the file holds no stable release: the record is then not shown.
     """
-    if key == "go":
-        return _go(text, companion, asked)
     if key == "kubernetes":
         return _kubernetes(text, companion, asked)
-    readers = {"python": _python, "node": _node, "rust": _rust, "postgresql": _postgres,
-               "php": _php, "ruby": _ruby}  # fmt: skip
+    readers = {"python": _python, "node": _node, "go": _go, "rust": _rust,
+               "postgresql": _postgres, "php": _php, "ruby": _ruby}  # fmt: skip
     return readers[key](text, asked)
 
 

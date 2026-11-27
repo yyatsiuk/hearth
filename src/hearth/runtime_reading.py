@@ -1,4 +1,4 @@
-"""Reading a runtime's release data: its file, its companion file, and the record they make.
+"""Reading a runtime's release data: its file, Kubernetes' second file, and the record.
 
 docs/DESIGN.md section 10, Publisher records named by the question. `evidence` reads the data
 file as one of its pages (early_reads.py turns that reading into the record); `changes go`
@@ -23,6 +23,11 @@ from hearth.runtime_releases import SPECS, RuntimeRecord, parse, render
 log = logging.getLogger(__name__)
 
 _BY_URL = {spec.data: key for key, spec in SPECS.items()}
+# How old a cached copy of a release file may be: an hour. The engine keeps a JSON or text
+# file seven days, but a release makes "latest" stale at once; projects release a few times
+# a month, so an hour shows a new release the same hour and still answers an agent's
+# repeated questions from the cache. Each read costs 0.1-0.7 s (2026-11-27).
+LIFETIME_S = 3600
 # A data file read as the page of a project whose shape has changed fails this way.
 _SHAPES = (ValueError, KeyError, TypeError, AttributeError, IndexError, yaml.YAMLError)
 
@@ -48,8 +53,8 @@ def runtime_key(url: str) -> str | None:
 
 
 def companion(engine: ScrapeEngine, key: str, options: ScrapeOptions) -> asyncio.Task[Document]:
-    """The companion file's read (Go's release history, Kubernetes' schedule), begun beside
-    the data file's. It runs in a fresh context: it is not the page's stand-in or slot."""
+    """The companion file's read (Kubernetes' schedule, on another host), begun beside the
+    data file's. It runs in a fresh context: it is not the page's stand-in or slot."""
     url = SPECS[key].companion
     return asyncio.create_task(engine.scrape(url, options), context=contextvars.Context())
 
@@ -85,8 +90,8 @@ async def report(
 
 
 async def read(engine: ScrapeEngine, key: str, timeout_s: float = 30) -> RuntimeReport:
-    """`changes go`: the data file and its companion, read side by side."""
-    options = ScrapeOptions(timeout_s=timeout_s, fallback=False)
+    """`changes go`: the data file (and Kubernetes' second file, read beside it)."""
+    options = ScrapeOptions(timeout_s=timeout_s, fallback=False, max_age_s=LIFETIME_S)
     second = companion(engine, key, options) if SPECS[key].companion else None
     try:
         document = await engine.scrape(SPECS[key].data, options)
