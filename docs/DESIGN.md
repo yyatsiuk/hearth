@@ -2680,6 +2680,86 @@ read stays successful with the warning `empty_search_app`. An address that alrea
 carries a typed search (`q`, `query`, `search`...) is left as it was, since its "no
 results" can be the answer, and a site-wide search box is not a field for a place.
 
+### Job posting pages
+
+A page that is one job posting starts with that posting's own facts, then its ordinary
+Markdown (`engine/posting_facts.py`, `posting_data.py`, `posting_panel.py`,
+`posting_text.py`). The block's first line is `**Job posting** <title>`, or `**Job posting,
+expired** <title>`; then a status line when the posting is closed, employer, place, remote
+or telework, employment type or work schedule, pay, pay scale and grade, posted, open and
+valid-through dates, and one closing line naming its sources ("*Posting facts from this
+page's own JSON-LD, Overview panel, text.*"). Every line is something the page states, in
+this order of sources: the page's `JobPosting` data (JSON-LD or microdata); a labelled
+overview panel; the head block under the posting's heading; the posting's own pay
+sentences. Each line says where it came from when sources differ, and nothing is merged,
+added up or estimated:
+
+- **Pay** from the data gives its currency, bounds and unit ("USD 250,000-280,000 a
+  year (the page's data; its head block agrees)" when the head block's "250K-280K
+  Annually" has the same bounds); an `estimatedSalary` is "the job site's estimate", and
+  so is a head-block amount the page marks as estimated. A panel's salary keeps its label
+  ("$169,279 - $197,200 per year (the page's Overview: Salary)"), even beside a data value
+  that states only its low end. Each sentence of the posting that states a range or a
+  ceiling with a pay word is its own quoted line, and so is a pay label over an amount
+  ("Annual Salary: $320,000 - $405,000 USD", Greenhouse): Expedia's page on SimplyHired
+  states "The total cash range for this position in Seattle is $184,500.00 to
+  $258,000.00." and, separately, "up to $295,000.00, which is the top of the range", while
+  its data and its job-site chip say 184,500-295,000; all three stand apart. At most four
+  sentences and a count.
+- **Dates**: `datePosted` and `validThrough` as dates; with no posted date in the data, a
+  head-block label ("Posted 6 Days Ago") becomes a date counted back from the read's own
+  capture time, shown with the label and the read date. A panel's "Open 11/24/2026 to
+  12/01/2026" gives the open and closing dates.
+- **Open or expired**: a posting whose page says it expired or closed ("The job you are
+  trying to view has expired.", "no longer accepting applications") in its first lines or
+  head block, or whose valid-through date is before the read, says so in the block's first
+  line and status line, and the read gains the warning `posting_expired` with a header note
+  quoting the page.
+
+The panel is the page's first drawn group of `<dl>` fields with at least two posting
+labels (salary, pay scale and grade, work schedule, location, remote, closing date);
+usajobs.gov writes each field as its own `<dl>` inside an "Overview" `<aside>`. The
+reading drops that column as a side rail outside the text column (Distill, step 3), so
+replies had no salary, grade or dates (2026-11-26); the panel is read from the snapshot
+for the block only, and the body text of this and every other page is unchanged. Only
+asked-about labels are kept: the panel's contact e-mail and a recruiter's name, phone or
+e-mail never enter the block. The head block is the lines under the posting's heading up
+to the first long paragraph; the posting's own part of the page ends at the first heading
+about other jobs ("Similar Jobs", "More jobs at", "Our Most Similar Jobs"), so builtin.com's
+three other jobs' "NNK-NNK Annually" lines never enter the block.
+
+**What decides a posting.** One of three things: the page's data holds exactly one
+`JobPosting` (the same one may be repeated in JSON-LD and microdata) whose title is the
+page's `<h1>` or title, and the data declares no article type; or the address is a
+posting on a board employers host their jobs on (Greenhouse `/<token>/jobs/<id>`, Lever
+and Ashby `/<token>/<uuid>`, SmartRecruiters, Workday `/job/`) and its text states pay or a
+closing; or the address names a job (`/job`, `/jobs`, `/careers`, `/positions`...) and the
+page says the posting expired or closed. Tested as postings (2026-11-26, live): Built In
+12401179, usajobs.gov 894055300 and 894157300, SimplyHired's expired RN posting and its
+Expedia posting, an Anthropic posting on job-boards.greenhouse.io. Tested as not postings,
+with no block: Anthropic's careers landing page (only `FAQPage` data), the Greenhouse
+board's front page (no `JobPosting`), the usajobs.gov and SimplyHired search result
+lists, the BLS Occupational Outlook page on software developers' pay, a recipe page
+(`Recipe` data), the stored news articles of the eval set and the stored Newegg and Walmart
+product pages; a synthetic page with two `JobPosting` items is a list and gets none.
+
+**A board's front page.** When a read lands on the front page of a board that `offers`
+with kind `job` and an employer reads in full (Greenhouse, Lever, SmartRecruiters:
+`boards.greenhouse.io/<token>`, `job-boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`,
+`careers.smartrecruiters.com/<token>`) and the text read links to fewer postings than the
+page says it lists ("634 jobs"), its first content line says so and names the call: "This
+board lists 634 jobs and the text read holds 50 of them. `offers` with kind `job` and
+employer `anthropic` reads the whole board (CLI: `hearth offers job "<role>" --employer
+anthropic`)." The read gains the warning `board_list_not_read` (`engine/job_board_line.py`).
+The call spells an employer as a board token, so a token that is not plain lower-case
+letters and digits gets no line; Ashby is left out because a large Ashby feed passes the
+reader's cap.
+
+Measured on 526 stored snapshots (the eval captures, 181 archived articles, 93 product
+pages, 96 follow-up captures, the focused-read pages and the place and posting pages read
+for this work): only the six posting pages and the board's front page changed, each only
+by the block or the line in front of an identical body.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -3448,7 +3528,7 @@ that site. A host with a port and no scheme is also left alone.
 | `map` | `url`, `search`, `limit=500`, `save_to` | A count line (found, under the asked path, listed), discovery notes (a sitemap cut at a limit, sitemaps not read, where the path's URLs came from), then up to 100 URLs inline; more as a summary by folder with a 50-URL sample, every listed URL written to a named file in `~/.hearth/out` or to a new, non-hidden `save_to` document (.md, .markdown, .txt or .json) |
 | `crawl` | `url`, `out_dir`, `limit=25`, `max_depth=2`, `include`, `exclude` | Index of written files, or a job id if still running after 100 s. Without `include` the crawl keeps to the start URL's folder after redirects (`["/*"]`: the whole site), and the reply counts the same-site links it did not follow (Crawl scope, section 4) |
 | `crawl_status` | `job_id` | Progress or the final index, with the same scope line |
-| `changes` | `target`, `since` (default twelve months ago), `max_chars=6000` (1,500-30,000) | Header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available; see Package changes below |
+| `changes` | `target` (also `python`, `node`, `go`, `rust`, `postgresql`, `kubernetes`, `php`, `ruby`), `since`, `max_chars=6000` (1,500-30,000) | Without `since`: the current version and its date, the previous release and its date, the source and one line naming the call that gives the notes. With `since`: header (package, current version and its date, releases since `since` and how many have notes shown, sources), the releases newest first with their GitHub release notes inside untrusted-content delimiters, what was cut to fit, and one line on what was not available. A runtime's name: its release record and where it writes its notes; see Package changes below |
 
 **Tool definitions are kept lean.** A session pays for every tool definition on every
 turn: on an agent run of 2026-11-19 a two-turn question cost about 16,800 input tokens with
@@ -3700,7 +3780,22 @@ viewed"), each as the page words it, without other items' cards, protection plan
 financing. When the record says in stock and the page says unavailable or not available, or
 the reverse, the reply says availability is stated two ways and quotes both. Before, a
 question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
-"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a place page (the reader
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a job posting page (the
+reader wrote posting facts for it) the reply opens with those facts; when the question
+asks for pay ("pay", "salary", "compensation", "range", "hourly", "how much"), dates
+("posted", "closing", "deadline", "still open") or place, and the facts hold it, the reply
+is the facts and then only the posting's own matching passages, within 1,000 characters,
+from before its first section about other jobs (`passage_posting_facts.py`): never a map,
+the page start, or another job's lines, and never a "Nothing matched" or "does not
+contain" line. builtin.com's Staff Backend Engineer posting asked "pay salary range" went
+from "Nothing matched the query. Showing the page start." and 1,633 of 1,647 words to 880
+characters holding "USD 250,000-280,000 a year"; a Greenhouse posting asked "salary range"
+to 1,050 characters with its "Annual Salary" line. Other questions read the page after the
+facts as usual. The reader's own first line about what a page is (an empty app, a board
+whose list is not in the text) stays at the head of a focused reply that would leave it
+out, when it fits. The pair measure below did not move (56.6% at 3,000, 67.9% at 6,000,
+76.6% on the 107 longer pages at 30,000, mean sizes unchanged): its stored pages carry no
+posting facts. On a place page (the reader
 wrote place facts for it) the reply opens with those facts whatever the question, and
 the passages come from the page after them; past half the budget only the first
 place's lines and the closing line are kept. A question that names hours, a day, open
@@ -5115,7 +5210,24 @@ GitHub releases, never from third-party changelog sites.
 - **Targets.** `pypi:<name>`, `npm:<name>` (scoped names too), `github:<owner>/<repo>`, or
   the URL of a PyPI project page, an npm package page or a GitHub repository. A bare name
   is refused with the accepted forms: the same name exists in several registries, and
-  guessing would be a silent mistake.
+  guessing would be a silent mistake. The exception is a language, runtime or platform
+  named alone: `python`, `node` (`nodejs`, `node.js`), `go` (`golang`), `rust`,
+  `postgresql` (`postgres`), `kubernetes` (`k8s`), `php`, `ruby`. It gets the same release
+  record `evidence` lists (section 10, Publisher records named by the question, fifth
+  round), from the project's own data file, and a line naming where the project writes its
+  notes (`changes github:nodejs/node --since ...`, `go.dev/doc/devel/release`, ...).
+  `since` does not apply to it. The daemon reads it through `Reads.runtime`; the
+  `ChangesRequest` and `ChangesReport` models are unchanged.
+- **"What is the latest release" is answered briefly.** Without `since` (or with
+  `since=latest`) the reply is four lines: the current version and its date, the previous
+  release and its date, the source read, and "call changes again with since=<the previous
+  release's date> for each release since then with its notes". The read is the same as
+  before (twelve months back, GitHub notes included), so its ten-minute reuse is shared with
+  a later call; only the reply is short. Measured 2026-11-27 on the same reports: requests
+  4,003 characters before, 278 after; fastapi 5,955 and 278; httpx 645 and 266; react 5,955
+  and 273; express 5,967 and 276; lodash 4,455 and 275. With `since` the reply is as before.
+  Skipping the GitHub read when only the latest is asked would need the registry's version
+  list without the notes, which `engine/changes` does not expose; left as is.
 - **Where it runs.** A daemon endpoint, `POST /v1/changes`, with its own request and reply
   models (`ChangesRequest`, `ChangesReport`); no existing model or the health answer
   changed, so a session started before it keeps working. The engine reads through the
@@ -6670,6 +6782,7 @@ state named in full, whose box is that of its places padded by 0.3 degrees.
 | weather (`records_fresh.py`) | a forecast or the weather for a US place or point, with a day, tonight, tomorrow or the weekend | `api.weather.gov/points/<lat>,<lon>` |
 | quakes | earthquakes in a state or near a place, with a magnitude, a time span or a word asking for a list | the USGS event query: M2.5 and seven days unless asked, 100 km around a place, newest first, at most 50 |
 | rates | an exchange rate between two to four currencies the ECB publishes | the ECB's daily reference rates per euro, one record for all of them |
+| runtime (`records_runtime.py`) | the version, release or release date of Python, Node.js, Go, Rust, PostgreSQL, Kubernetes, PHP or Ruby, named (fifth round below) | the project's own release data file, read as one record (`runtime_releases.py`) |
 | releases (`records_releases.py`) | the current, latest or newest stable version or release of a package on PyPI or npm, or of a GitHub `owner/repo` | `pypi.org/pypi/<name>/json`, `registry.npmjs.org/<name>/latest`, `api.github.com/repos/<owner>/<repo>/releases/latest` |
 
 **Strictness.** A helper names a record only for a question that plainly asks for it. A
@@ -6908,6 +7021,105 @@ FOMC calendar with the table, as one record, and says: the range, the date it la
 labelled as the page's.
 
 On the 153 panel questions the helpers fire on the same ten as in the third round.
+
+**Fifth round: the latest release of a language, a runtime or a platform** (2026-11-26,
+developer task set on main be76f8b). "What is the current version and when was it
+released" cost the most for what `releases` does not cover: Python, Node.js LTS, Go and
+Rust took 6 calls and about 80,000 characters. `evidence "latest Go release"` led with the
+Microsoft build of Go, "current Node.js LTS version" with a download page holding no number,
+Rust's release page gave 1.97.0 first while its newest entry was 1.100.0, and
+kubernetes.io/releases said 1.37.2 while the project had shipped 1.37.3.
+
+*The data.* Each project publishes its releases as a file, public and without a key, and the
+record reads only that file (`runtime_releases.py`, pure parsers; `runtime_reading.py`, the
+reads). A field the file does not hold is left out, never guessed.
+
+| Project | File | What it holds |
+|---|---|---|
+| Python | `python.org/api/v2/downloads/release/?is_published=true&pre_release=false` | every release with its date; the latest is the 3.x release flagged `is_latest` (2.7.18 and the install manager are also flagged) |
+| Node.js | `nodejs.org/dist/index.json` | every release with its date and LTS codename; the first entries are pre-releases (`v27.0.0-alpha`), skipped; the newest codenamed line is the active LTS line |
+| Go | `go.dev/dl/?mode=json`, with `go.dev/doc/devel/release` | the supported lines' newest releases, without dates; the history page dates every release ("go1.27.4 (released 2026-11-10)"), and a release it lists newer than the download data is said |
+| Rust | `static.rust-lang.org/dist/channel-rust-stable.toml` | the manifest's date (the release day) and `[pkg.rust]`'s version; about 900 KB, which the engine saves as a binary: only the two lines are read from it |
+| PostgreSQL | `postgresql.org/versions.json` | each major's latest minor and its date, `supported` and `current`; lines are the supported majors, an unsupported one is found when asked |
+| Kubernetes | `dl.k8s.io/release/stable.txt`, with the website's `data/releases/schedule.yaml` | the stable version, no date; the schedule's patches carry target dates (1.37.2: target 2026-10-13, GitHub release 2026-10-28), so they are labelled as targets |
+| PHP | `php.net/releases/active.php` | the active lines' newest releases with dates ("19 Nov 2026") |
+| Ruby | `ruby/www.ruby-lang.org` `_data/releases.yml` | every release with its date; previews and candidates (`4.1.0-preview1`) are skipped |
+
+The record: the latest stable version and its date; for Node.js the active LTS line (first
+when the question says LTS); a line the question names ("Python 3.13", "PostgreSQL 17",
+"Node 22": that line's newest release) or an exact version ("Python 3.13.1": its date); the
+newest release of each line, at most five; the files read and "as of" the reading's time.
+The files do not say which lines are supported (except PostgreSQL's and PHP's), so the
+record says "newest release of each line", not "supported" (Kubernetes: the three newest
+lines of its schedule). Measured on the live files, the record's block in an `evidence`
+reply, header and address included: Rust 282 characters, Go 323, PostgreSQL 446, Node.js
+482, Kubernetes 683.
+
+*The trigger.* The record fires only when the question asks for a version, a release or a
+release date of a project it names: the name (Python, CPython, Node.js, Node, Go, golang,
+Rust, PostgreSQL, Postgres, Kubernetes, k8s, PHP, Ruby) stands before a version word, after
+an optional line and qualifiers ("latest", "stable", "minor", "patch"), and that word is
+followed by nothing, punctuation, a date word, "and", "of", "is" or another word that keeps
+it a release ("release date", "LTS version is"); or "released" follows; or the name comes
+right after "latest", "current", "newest" or "most recent" ("latest stable Rust") and
+nothing but punctuation or "today"/"now" follows; or the name is in a list after "version(s)
+of", "release(s) of" or "release dates of". "stable" alone before a name is not enough;
+bare "node" does not count beside Kubernetes, cluster, graph, tree or Ranvier words; "Ruby"
+does not count beside "Rails". The twenty questions each way, from
+`tests/unit/test_records_runtime.py`:
+
+| Fires | Silent |
+|---|---|
+| latest Go release | python list sort stable |
+| current Node.js LTS version | go to the latest news |
+| latest stable Rust version | how to go about learning rust |
+| latest PostgreSQL 17 minor release | node of Ranvier |
+| latest Kubernetes release | latest news on Kubernetes security |
+| What is the latest Kubernetes release and its date? | is sort stable python |
+| latest stable Python version and release date | [private text removed] |
+| What are the current stable versions and release dates of Python, Node.js (LTS line), Go and Rust? | What new I/O subsystem does the PostgreSQL 18 release announcement credit? |
+| When was Ruby 3.4 released? | [private text removed] |
+| Go 1.23 release date | kubernetes node version skew policy |
+| Node 22 LTS | Go 1.23 release notes |
+| Which PHP version is current? | python version manager |
+| newest Ruby | latest version of python requests |
+| Python 3.13 latest | latest Ruby on Rails version |
+| LTS version of Node | latest rust removal spray |
+| current python? | Which Python versions Django supports |
+| most recent golang version | node version mismatch error |
+| k8s latest release | latest Python features |
+| Python 3.13.1 release date | [private text removed] |
+| latest version of PostgreSQL | official postgres:17-bookworm image size |
+
+The helper runs before `releases`, so "latest Python version" is the language's, not a
+repository search's. The four-project question names four records and the registry keeps
+three (`MOST`); Rust is left to the search. On the 153 panel questions the helpers still fire
+on the same ten.
+
+*Reading.* The record's address is the data file's, listed first and read early like any
+record. `EarlyReadSet._read_page` turns that file's reading into the record: the companion
+file (Go's history, Kubernetes' schedule) is read beside it in a fresh context, so it is not
+the page's stand-in and does not take the page's slot, and the question gives the named
+line and LTS. A file that fails to read or parses to no stable release becomes a failed
+reading with the reason, never a record built from part of it; that is this record's name
+check: the reading is built only from the named project's own file. The record is shown
+whole (`_STYLES`). A plain `scrape` of the same address still returns the file.
+
+*Two official places that differ* are both stated, only where the record reads both:
+Kubernetes. "Two official places differ: dl.k8s.io stable.txt says 1.37.3 (no date);
+kubernetes.io's release schedule data lists 1.37.2 (target date 2026-10-13) as the newest
+patch released, 1.37.3 as next (target 2026-11-25). Newer: stable.txt." When they agree, the
+target date of the stable version is given instead. No read is added to look for a
+disagreement elsewhere.
+
+*A doubled line, left to the evidence renderer.* "**Release date:** Oct. 25, 2026" printed
+three times under python.org/downloads/latest/ is not a record: `evidence._Pack.take` adds
+each offer's blocks after `passage_history.previously_shown`, which keeps a short line (five
+words or fewer, one line, no final stop) as new every time so that a label shared by two
+pages stays on both; `_with_antecedent` attaches that line before each unit that follows it,
+so each take adds it again, and `sorted((*view.pieces, *fresh))` keeps every copy. The same
+page's own blocks are never checked against its view. Reported to the renderer's builder
+with a synthetic failing input (the one-page reply also says "-10 page words omitted").
 
 ### Installation
 

@@ -11,6 +11,7 @@ from starlette.responses import StreamingResponse
 from hearth.availability_types import CarClassInput, Kind, Order
 from hearth.cars.contracts import CarQuery, ListingSort, Market, SaleState, Topic, report_json
 from hearth.cars.contracts import Kind as CarKind
+from hearth.changes.latest import render_latest, render_runtime
 from hearth.changes.render import render_changes
 from hearth.changes.target import DEFAULT_MAX_CHARS as CHANGES_MAX_CHARS
 from hearth.changes.target import MAX_MAX_CHARS, MIN_MAX_CHARS, parse_since, parse_target
@@ -56,6 +57,7 @@ from hearth.output import (
     write_confined,
 )
 from hearth.read_focus import focused
+from hearth.records_runtime import runtime_name
 
 try:
     _SETTINGS: Settings | None = Settings()
@@ -562,9 +564,10 @@ async def crawl_status(job_id: str) -> Reply:
         "notes from its package registry and GitHub releases. Call it before using or "
         "upgrading a library, with since set to your training cutoff, to learn what changed "
         "after it: new versions, breaking changes, removals and deprecations. target is "
-        "pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL; "
-        "since is YYYY-MM-DD (default: twelve months ago); max_chars (1,500-30,000) bounds "
-        "the whole reply, which names any notes it had to cut."
+        "pypi:<name>, npm:<name>, github:<owner>/<repo> or a PyPI, npm or GitHub project URL, "
+        "or python, node, go, rust, postgresql, kubernetes, php or ruby for its latest release "
+        "from the project's own release data; since is YYYY-MM-DD (without it: the current "
+        "and previous release only); max_chars (1,500-30,000) bounds the whole reply."
     ),
 )
 async def changes(
@@ -573,13 +576,22 @@ async def changes(
     max_chars: Annotated[int, Field(ge=MIN_MAX_CHARS, le=MAX_MAX_CHARS)] = CHANGES_MAX_CHARS,
 ) -> Reply:
     call = current.get()
+    if (key := runtime_name(target)) is not None:
+        found = await call.reads.runtime(key, call.request)
+        return await call.model_reply(
+            found, lambda: render_runtime(found), failed=bool(found.error)
+        )
+    # Without since, the latest release only: the notes come with a since (latest.py).
+    brief = since is None or since.strip().casefold() in {"", "latest"}
     request = ChangesRequest(
         cwd=call.body.cwd,
         source=call.body.source,
         target=parse_target(target),
-        since=parse_since(since, date.today()),
+        since=parse_since(None if brief else since, date.today()),
     )
     report = await call.reads.changes(request, call.request)
     return await call.model_reply(
-        report, lambda: render_changes(report, max_chars), failed=bool(report.error)
+        report,
+        (lambda: render_latest(report)) if brief else (lambda: render_changes(report, max_chars)),
+        failed=bool(report.error),
     )
