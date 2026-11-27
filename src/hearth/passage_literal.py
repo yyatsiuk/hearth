@@ -25,6 +25,7 @@ _STOP = frozenset(
 _LINK_TARGET = re.compile(r"\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)")
 _ESCAPE = re.compile(r"\\([^\w\s])")
 _WORDS = re.compile(r"[^\W_]+")
+_SEPARATED = re.compile(r"\d{1,3}(?:,\d{3})+")
 _MAX_SHOWN = 6
 _SHORT_WORDS = 2
 _LITERAL_BLOCKS = 40
@@ -81,7 +82,60 @@ def named_words(query: str) -> frozenset[str]:
 
 def _words(text: str) -> str:
     # Punctuation is not part of a phrase: "type 'datetime' is" prints "type datetime is".
-    return " " + " ".join(_WORDS.findall(text.casefold())) + " "
+    # "&" is "and" ("R&B", "R and B"); a number's separators are not words ("1,726").
+    plain = _SEPARATED.sub(lambda m: m[0].replace(",", ""), text.casefold().replace("&", " and "))
+    return " " + " ".join(_WORDS.findall(plain)) + " "
+
+
+# The ordinary short and long forms of a word a page may print instead of the asked one.
+# A closed list: a statement that a word is absent must be true as a reader takes it
+# (dmv.ca.gov writes "Nov.", urgentcarelocations.org "Sun"; 2026-11-26).
+_SHORT_FORMS: dict[str, tuple[str, ...]] = {
+    "monday": ("mon",),
+    "tuesday": ("tue", "tues"),
+    "wednesday": ("wed",),
+    "thursday": ("thu", "thur", "thurs"),
+    "friday": ("fri",),
+    "saturday": ("sat",),
+    "sunday": ("sun",),
+    "january": ("jan",),
+    "february": ("feb",),
+    "march": ("mar",),
+    "april": ("apr",),
+    "june": ("jun",),
+    "july": ("jul",),
+    "august": ("aug",),
+    "september": ("sep", "sept"),
+    "october": ("oct",),
+    "november": ("nov",),
+    "december": ("dec",),
+}
+_LONG_FORMS = {short: long for long, shorts in _SHORT_FORMS.items() for short in shorts}
+
+
+def _word_forms(word: str) -> tuple[str, ...]:
+    forms = [
+        word,
+        *_SHORT_FORMS.get(word, ()),
+        *((_LONG_FORMS[word],) if word in _LONG_FORMS else ()),
+    ]
+    if word.isalpha() and len(word) > 3:
+        forms.append(word[:-1] if word.endswith("s") else word + "s")
+    return tuple(dict.fromkeys(forms))
+
+
+def found_form(text: str, term: str) -> str | None:
+    """The form of the term the text holds: itself, a short or long form, a plural."""
+    words = _words(term).split()
+    if not words:
+        return None
+    if " " + " ".join(words) + " " in text:
+        return term
+    if len(words) == 1:
+        for form in _word_forms(words[0])[1:]:
+            if f" {form} " in text:
+                return form
+    return None
 
 
 def _pattern(term: str) -> re.Pattern[str]:
@@ -98,7 +152,14 @@ def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     if not asked.terms:
         return ()
     text = _words(text_read(markdown))
-    return tuple(t for t in asked.terms if _words(t) not in text)
+    return tuple(t for t in asked.terms if found_form(text, t) is None)
+
+
+def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
+    """Forms the page prints for asked words it does not print as asked ("Sun", "Nov")."""
+    text = _words(text_read(markdown))
+    found = (found_form(text, t) for t in asked.terms)
+    return tuple(f for t, f in zip(asked.terms, found, strict=True) if f and f != t)
 
 
 def absent_line(absent: Sequence[str], asked: Asked, query: str, words: int) -> str:

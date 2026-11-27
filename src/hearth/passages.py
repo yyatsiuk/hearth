@@ -18,6 +18,7 @@ from hearth.passage_literal import (
     absent_line,
     absent_terms,
     asked_terms,
+    other_forms,
     terms_pattern,
 )
 from hearth.passage_named_parts import named_parts
@@ -294,6 +295,10 @@ def selection(
         raise ValueError("max_chars must be positive")
     asked = asked_terms(query)
     absent = absent_terms(markdown, asked)
+    note = absent_line(absent, asked, query, len(markdown.split())) if absent else ""
+    if forms := other_forms(markdown, asked):
+        # The page prints "Sun" for "Sunday": those passages are the match.
+        query = " ".join((query, *forms))
     if asked.whole and absent and set(absent) == set(asked.terms):
         # Nothing of a short question is on the page: say so, with a map, never the page.
         chosen = unmatched(
@@ -310,8 +315,7 @@ def selection(
             or _with_place_facts(markdown, query, max_chars, names, seen)
             or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
         )
-    if absent:
-        note = absent_line(absent, asked, query, len(markdown.split()))
+    if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
     if asks_for_images(query):
         return chosen
