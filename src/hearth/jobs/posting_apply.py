@@ -8,9 +8,11 @@ and so is a first-job row whose posting asks for a year or more of experience.
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import date
 
 from hearth.jobs import analysis
 from hearth.jobs.contracts import Job, JobQuery, Pay
+from hearth.jobs.described import whole
 from hearth.jobs.levels import experience_years, starting
 from hearth.jobs.places import cities
 from hearth.jobs.posting_pay import Body, Want, group_of
@@ -36,6 +38,26 @@ def _pay_for(job: Job, body: Body, q: JobQuery, own: bool) -> Pay | None:
     if analysis.pay(job) is None:
         return found
     return found.model_copy(update={"basis": _FROM_POSTING if own else _SAME_FIGURES})
+
+
+def settle(
+    jobs: Sequence[Job], bodies: Mapping[str, Body], q: JobQuery, today: date
+) -> tuple[Job, ...]:
+    """Rows whose feature was not known, judged again on their read page's whole words."""
+    settled = []
+    for job in jobs:
+        body = bodies.get(f"feature|{job.key}")
+        if body is None:
+            settled.append(job)
+            continue
+        if body.closed:
+            settled.append(job.model_copy(update={"status": "out", "reason": CLOSED}))
+            continue
+        marked = tuple(p.model_copy(update=whole(body.text, q)) for p in job.postings)
+        (again,) = analysis.check(q, [marked], today)
+        pay = _pay_for(again, body, q, own=True) if again.status == "match" else None
+        settled.append(with_pay(again, pay) if pay is not None else again)
+    return tuple(settled)
 
 
 def apply(

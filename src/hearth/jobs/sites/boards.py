@@ -16,13 +16,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.jobs.contracts import JobQuery, Pay, Period, Posting
-from hearth.jobs.levels import asked_kinds, experience_years, has_kind
+from hearth.jobs.described import whole
 from hearth.jobs.pages import Found, Page, from_iso, from_millis, json_body, plain, ref
 from hearth.jobs.pay import amount, numbers, parse_pay, range_text
 from hearth.jobs.places import cities, is_remote
 from hearth.jobs.ranges import for_place
-from hearth.jobs.series import matching_query
-from hearth.jobs.text import shows
 
 LEVER_PAGE = 100
 _LEVER_PERIODS: dict[str, Period] = {
@@ -31,15 +29,6 @@ _LEVER_PERIODS: dict[str, Period] = {
     "per-hour-wage": "hour",
 }
 _ASHBY_PERIODS: dict[str, Period] = {"1 YEAR": "year", "1 MONTH": "month", "1 HOUR": "hour"}
-
-
-def _whole(text: str, q: JobQuery) -> dict[str, Any]:
-    """What a whole description shows: the asked features and kind words, the experience asked."""
-    if not text:
-        return {}
-    wanted = (*matching_query(q).features, *asked_kinds(q.query))
-    found = tuple(f for f in wanted if shows(f, [text]) or has_kind(f, [text]))
-    return {"described": True, "found": found, "experience": experience_years(text)}
 
 
 def _described(text: str, place: str | None, q: JobQuery) -> Pay | None:
@@ -72,7 +61,7 @@ def _greenhouse_row(page: Page, item: dict[str, Any], q: JobQuery) -> Posting | 
         own=True,
         team=team,
         text=f"{kinds} {team or ''} {content[:1500]}",
-        **_whole(content, q),
+        **whole(content, q),
         ident=f"greenhouse:{item.get('id')}",
     )
 
@@ -121,7 +110,7 @@ def _lever_row(page: Page, item: dict[str, Any], q: JobQuery) -> Posting | None:
         own=True,
         team=named if isinstance(named, str) and named else None,
         text=f"{team} {plain(item.get('descriptionPlain'))}",
-        **_whole(plain(item.get("descriptionPlain"), 40_000), q),
+        **whole(plain(item.get("descriptionPlain"), 40_000), q),
         ident=f"lever:{item.get('id')}",
     )
 
@@ -181,7 +170,7 @@ def _ashby_row(page: Page, item: dict[str, Any], q: JobQuery) -> Posting | None:
             (v for k in ("team", "department") if isinstance(v := item.get(k), str) and v), None
         ),
         text=f"{kinds} {plain(item.get('descriptionPlain'))}",
-        **_whole(plain(item.get("descriptionPlain"), 40_000), q),
+        **whole(plain(item.get("descriptionPlain"), 40_000), q),
         ident=f"ashby:{item.get('id')}",
     )
 

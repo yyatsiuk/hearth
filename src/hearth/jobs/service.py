@@ -189,7 +189,8 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         groups, jobs = _check(run, asked)
     run.leftover(_matched(jobs))
     matching = analysis.ordered(asked, [j for j in jobs if j.status == "match"])
-    matching, reads, pay_read, dropped = await pricing.finish(matching)
+    priced = await pricing.finish(matching, jobs, run.today)
+    matching, jobs = priced.rows, priced.jobs
     return JobReport(
         query=q,
         read=sum(len(g) for g in groups),
@@ -198,15 +199,15 @@ async def research(q: JobQuery, read: ReadPage, *, today: date | None = None) ->
         with_pay=sum(1 for j in matching if analysis.pay(j) is not None),
         jobs=matching,
         summary=analysis.summary(matching),
-        left_out=analysis.left_out(jobs, dropped),
+        left_out=analysis.left_out(jobs, priced.dropped),
         sources=source_lines(run.found, run.coverage, matching, ORDER, run.waiting, run.extra),
         coverage=tuple(sorted(run.coverage, key=lambda c: ORDER.get(c.source, 99))),
         notes=notes(q, asked, run.found),
         close=sum(1 for j in matching if j.close),
         near=closest(asked.query, jobs) if not matching else (),
-        posting_reads=reads,
-        pay_read=pay_read[0],
-        pay_same=pay_read[1],
+        posting_reads=priced.reads,
+        pay_read=priced.priced[0],
+        pay_same=priced.priced[1],
         described=_described(asked, jobs),
     )
 

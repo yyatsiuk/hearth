@@ -11,6 +11,8 @@ reads holds across both rounds, and no host is asked faster than before.
 import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import date
 
 from hearth.cars.contracts import Coverage, ReadTarget
 from hearth.jobs import analysis, posting_apply, posting_pay
@@ -19,6 +21,15 @@ from hearth.jobs.posting_pay import Body, Want
 from hearth.models import Document
 
 type ReadDoc = Callable[[ReadTarget], Awaitable[Document]]
+
+
+@dataclass(frozen=True)
+class Priced:
+    rows: tuple[Job, ...]
+    reads: tuple[Coverage, ...]
+    priced: tuple[int, int]
+    dropped: Counter[str]
+    jobs: tuple[Job, ...]
 
 
 class Pricing:
@@ -41,19 +52,22 @@ class Pricing:
             self.wants.extend(wants)
             self.early = asyncio.create_task(self._read(wants))
 
-    async def finish(
-        self, matching: tuple[Job, ...]
-    ) -> tuple[tuple[Job, ...], tuple[Coverage, ...], tuple[int, int], Counter[str]]:
-        """The rows after every read, the reads, rows priced (own, same figures), rows left out."""
+    async def finish(self, matching: tuple[Job, ...], jobs: tuple[Job, ...], today: date) -> Priced:
+        """Every read done: the rows, the reads, rows priced (own, same figures), rows a page
+        left out, and every judged job with rows whose feature was not known judged again."""
         started = list(self.wants)
         done = {w.group or w.key for w in started}
         rest = [
             w for w in posting_pay.wanted(matching, self.q.limit) if (w.group or w.key) not in done
         ]
         rest = rest[: max(posting_pay.READS - len(started), 0)]
+        rest += posting_pay.unknown_wants(jobs, posting_pay.READS - len(started) - len(rest))
         self.wants.extend(rest)
         await asyncio.gather(*(t for t in (self.early,) if t is not None), self._read(rest))
-        if not self.wants:
-            return matching, (), (0, 0), Counter()
+        settled = posting_apply.settle(jobs, self.bodies, self.q, today)
+        known = [
+            j for j in settled if j.status == "match" and j.key not in {m.key for m in matching}
+        ]
         kept, dropped, priced = posting_apply.apply(matching, self.wants, self.bodies, self.q)
-        return analysis.ordered(self.q, kept), tuple(self.coverage), priced, dropped
+        rows = analysis.ordered(self.q, [*kept, *known])
+        return Priced(rows, tuple(self.coverage), priced, dropped, settled)

@@ -8,6 +8,8 @@ from hearth.jobs.analysis import check, ordered
 from hearth.jobs.levels import experience_years, head_noun
 from hearth.jobs.near import closest
 from hearth.jobs.places import destination, fit
+from hearth.jobs.posting_apply import settle
+from hearth.jobs.posting_pay import Body
 
 
 def test_a_close_match_never_lacks_the_level_word_and_first_jobs_take_no_experience() -> None:
@@ -95,3 +97,15 @@ def test_a_city_or_remote_destination_takes_both() -> None:
     assert fit(place, 25, (("San Francisco", "CA"),), False) == "in"
     assert fit(place, 25, (("New York", "NY"),), False) == "out"
     assert destination("remote").remote and destination("remote").city is None
+
+
+def test_a_read_page_settles_a_feature_its_listing_did_not_show() -> None:
+    q = query("software engineer", "Redmond, WA", features=["sponsorship"])
+    says = posting("simplyhired", "Software Engineer", "Acme", "Redmond, WA")
+    silent = posting("simplyhired", "Software Engineer II", "Acme", "Redmond, WA")
+    jobs = check(q, [(says,), (silent,)], TODAY)
+    bodies = {
+        f"feature|{jobs[0].key}": Body(text="We offer visa sponsorship for this role."),
+        f"feature|{jobs[1].key}": Body(text="Equal opportunity employer."),
+    }
+    assert [j.reason for j in settle(jobs, bodies, q, TODAY)] == [None, "without sponsorship"]

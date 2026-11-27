@@ -119,6 +119,20 @@ def _page_want(job: Job, group: str) -> Want | None:
     return Want(job.key, target, 1 if group.startswith("chip") else 2, group)
 
 
+NOT_KNOWN = "(description not read)"
+
+
+def unknown_wants(jobs: Sequence[Job], room: int) -> tuple[Want, ...]:
+    """Pages of rows whose feature is not known from their listing, while reads are left."""
+    found = (
+        _page_want(job, f"feature|{job.key}")
+        for job in jobs
+        if job.reason and job.reason.endswith(NOT_KNOWN)
+    )
+    picked = [w for w in found if w is not None][: max(room, 0)]
+    return tuple(Want(w.key, w.target, 3, w.group) for w in picked)
+
+
 def wanted(jobs: Sequence[Job], limit: int) -> tuple[Want, ...]:
     """One read for each employer posting or job site page worth reading, shown rows first.
 
