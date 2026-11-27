@@ -126,15 +126,11 @@ def test_a_posting_page_that_gave_no_pay_says_why_in_a_few_words() -> None:
 
     timeout = BlockInfo(kind="timeout", evidence="t", suggestion="s")
     wall = BlockInfo(kind="cloudflare_challenge", evidence="c", suggestion="s")
-    assert (
-        why_not(target, doc(status="error", error=REDIRECT_LEFT), "Engineer")
-        == "redirected off the site"
-    )
-    assert why_not(target, doc(status="error", block=timeout), "Engineer") == "timeout"
-    assert (
-        why_not(target, doc(status="blocked", http_status=403, block=wall), "Engineer") == "refused"
-    )
+    assert why_not(target, doc(status="error", error=REDIRECT_LEFT)) == "redirected off the site"
+    assert why_not(target, doc(status="error", block=timeout)) == "timeout"
+    assert why_not(target, doc(status="blocked", http_status=403, block=wall)) == "refused"
     shell = doc(status="ok", markdown="Loading careers", content_type="html")
-    assert why_not(target, shell, "Staff Software Engineer") == "the employer's page is an app"
-    page = doc(status="ok", markdown="Staff Software Engineer. " * 80, content_type="html")
-    assert why_not(target, page, "Staff Software Engineer") is None
+    assert why_not(target, shell) == "the employer's page is an app"
+    # A whole posting under another heading is a page that states no pay, not an app.
+    page = doc(status="ok", markdown="Sr. Software Engineer (L5). " * 80, content_type="html")
+    assert why_not(target, page) is None

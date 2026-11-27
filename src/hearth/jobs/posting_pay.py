@@ -31,12 +31,11 @@ from hearth.jobs.contracts import Job, Pay, Posting
 from hearth.jobs.pages import plain
 from hearth.jobs.pay import range_text
 from hearth.jobs.pay_words import period_in, stated_pay
-from hearth.jobs.text import title_matches
 from hearth.models import Document
 
 READS = 8
-# Fewer words than this and no title: an app shell, not a posting (Costco's careers pages
-# read 176 and 733 words with no posting, 2026-11-26).
+# Fewer words than this: an app shell, not a posting (Costco's careers page read 176 words
+# with no posting; Databricks' postings read 585 to 650, 2026-11-26).
 _APP_WORDS = 150
 _FAILED = {"timeout": "timeout", "http_404": "gone", "not_found": "gone", "dns": "no such host"}
 _AT_ONCE = 2
@@ -53,7 +52,6 @@ class Want:
     target: ReadTarget
     # Records (small JSON) are read before pages.
     cost: int
-    title: str = ""
 
 
 def _want(key: str, head: Posting) -> Want | None:
@@ -61,7 +59,7 @@ def _want(key: str, head: Posting) -> Want | None:
         return None
     if (urlsplit(head.url).hostname or "") not in _HOSTED:
         page = ReadTarget(source="posting_page", url=head.url, role="detail")
-        return Want(key, page, 1, head.title)
+        return Want(key, page, 1)
     board = _BOARD.search(head.ref.url)
     if board is None:
         return None
@@ -69,7 +67,7 @@ def _want(key: str, head: Posting) -> Want | None:
     url = (
         f"https://boards-api.greenhouse.io/v1/boards/{board[1]}/jobs/{ident}?pay_transparency=true"
     )
-    return Want(key, ReadTarget(source="greenhouse_posting", url=url, role="detail"), 0, head.title)
+    return Want(key, ReadTarget(source="greenhouse_posting", url=url, role="detail"), 0)
 
 
 def wanted(jobs: Sequence[Job], limit: int) -> tuple[Want, ...]:
@@ -122,7 +120,7 @@ def with_pay(job: Job, pay: Pay) -> Job:
     return job.model_copy(update={"postings": (marked, *job.postings[1:])})
 
 
-def why_not(target: ReadTarget, doc: Document, title: str) -> str | None:
+def why_not(target: ReadTarget, doc: Document) -> str | None:
     """Why a posting's own read showed no posting to take pay from, in a few words."""
     if wall_status(doc):
         return "refused"
@@ -131,18 +129,17 @@ def why_not(target: ReadTarget, doc: Document, title: str) -> str | None:
     if not doc.ok:
         kind = doc.block.kind if doc.block else doc.status
         return _FAILED.get(kind, kind.replace("_", " "))
-    # An app shell shows neither the posting's title nor much text to a reader.
-    words = len(doc.markdown.split())
-    if target.source == "posting_page" and (
-        words < _APP_WORDS or not title_matches(title, doc.markdown)
-    ):
+    # An app shell shows a reader almost no text. The posting's own heading is no test: Databricks'
+    # pages head "Sr. Software Engineer (L5)" for the board's "Senior Software Engineer -
+    # Backend Infrastructure" and are whole postings of 585 to 650 words (2026-11-26).
+    if target.source == "posting_page" and len(doc.markdown.split()) < _APP_WORDS:
         return "the employer's page is an app"
     return None
 
 
 def _coverage(want: Want, doc: Document | None, pay: Pay | None, missing: str = "") -> Coverage:
     target = want.target
-    why = why_not(target, doc, want.title) if doc is not None and pay is None else None
+    why = why_not(target, doc) if doc is not None and pay is None else None
     if doc is None:
         reason, status = f"Not read: {missing}.", "skipped"
     elif why is not None:
