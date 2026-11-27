@@ -9,8 +9,8 @@ from hearth.engine.adapters.official_view import RecordView, record_view
 from hearth.host_pause import reported_pause
 from hearth.models import Document
 from hearth.paging import _slice
-from hearth.passage_history import History, remember
 from hearth.passage_excerpt import Selection
+from hearth.passage_history import History, remember
 from hearth.passages import selection
 from hearth.saved_body import writes_body
 from hearth.sections import locate, render_outline, section_names, section_view, sections

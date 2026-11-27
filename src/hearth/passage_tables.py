@@ -13,9 +13,12 @@ from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
 from hearth.passage_list_requests import TABLE_NUMBER, list_request, nouns
 from hearth.passage_listing_cards import listing_cards
+from hearth.passage_literal import named_words
 from hearth.passage_offer_cards import rental_cards
 from hearth.passage_ranking import coverage
 from hearth.passage_records import field_pairs, footnoted_fields, headed_prices, priced_list
+from hearth.passage_row_keys import DATE_KEY as _DATE_KEY
+from hearth.passage_row_keys import key_rows
 from hearth.passage_table_blocks import (
     IMAGE,
     LINK_TARGET,
@@ -91,13 +94,15 @@ class Question:
     count: int | None = None  # "top 10": how many rows of a list the question asks for
     counted: frozenset[str] = frozenset()  # the noun that count applies to, singular
     listed: frozenset[str] = frozenset()  # every noun naming a list asked for, singular
+    names: frozenset[str] = frozenset()  # words written as names, codes or numbers
 
     @classmethod
     def parse(cls, query: str) -> "Question":
         words = _words(query)
         raw = query.lower()
         count, counted, listed = list_request(raw, _words)
-        return cls(frozenset(words), " " + " ".join(words) + " ", raw, count, counted, listed)
+        phrase = " " + " ".join(words) + " "
+        return cls(frozenset(words), phrase, raw, count, counted, listed, named_words(query))
 
 
 def _column(table: Table, q: Question) -> tuple[int | None, int]:
@@ -272,8 +277,21 @@ def _table_matches(table: Table, q: Question) -> Iterator[Match]:
     project = column if age or len(headers) > 20 else None
     labels = []
     qualifier = _words(headers[0]) if uniform_cells(headers) else ()
-    for row in table.rows:
+    large = sum(len(r.lines) for r in table.rows) > _MAX_COHORT_ROWS
+    keys = key_rows(
+        [[cells(line) for line in r.lines] for r in table.rows],
+        table.label_column,
+        _words,
+        q.phrase,
+        q.names,
+    )
+    for n, row in enumerate(table.rows):
         strength, terms, exact = _row_match(row, q, qualifier)
+        if not strength and n in keys and (large or keys[n][0] >= _DATE_KEY):
+            # A name, symbol, code or date in another cell keys the row (passage_row_keys).
+            # A short table shows whole, with the rows around the named one, unless a full
+            # date keys the row.
+            (strength, terms), exact = keys[n], True
         if strength:
             if row.group:
                 strength += 0.7 * len(q.words.intersection(_words(row.group)))

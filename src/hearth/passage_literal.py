@@ -47,7 +47,7 @@ def _content(words: Sequence[str]) -> list[str]:
     return [w for w in words if w.casefold() not in _STOP]
 
 
-def _distinctive(word: str) -> bool:
+def distinctive(word: str) -> bool:
     # A code or number ("I-140", "1726"), a ticker or acronym ("MRVL"), or a name
     # ("Seattle", "MongoDB"): words a page either prints or does not.
     letters = [c for c in word if c.isalpha()]
@@ -63,8 +63,20 @@ def asked_terms(query: str) -> Asked:
     words = _content(_TOKEN.findall(_QUOTED.sub(" ", query)))
     if not quoted and 0 < len(words) <= _SHORT_WORDS:
         return Asked(tuple(dict.fromkeys(words)), True)
-    keys = [w for w in words if _distinctive(w)]
+    keys = [w for w in words if distinctive(w)]
     return Asked(tuple(dict.fromkeys((*quoted, *keys))), False)
+
+
+def named_words(query: str) -> frozenset[str]:
+    """The question's words written as names, codes or numbers, folded to lower case."""
+    tokens = _TOKEN.findall(_QUOTED.sub(" ", query))
+    # A short number after a name is part of it: "Town 7", "Terminal 3".
+    found = [
+        w
+        for i, w in enumerate(tokens)
+        if distinctive(w) or (w.isdecimal() and i and distinctive(tokens[i - 1]))
+    ]
+    return frozenset(part for w in found for part in _WORDS.findall(w.casefold()))
 
 
 def _words(text: str) -> str:

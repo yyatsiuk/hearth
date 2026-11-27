@@ -49,6 +49,9 @@ def _styled_header(top: tuple[str, ...], row: tuple[str, ...]) -> bool:
     )
 
 
+_LONG_CELL = 80
+
+
 def table_header_end(rows: Sequence[tuple[str, ...]]) -> int:
     top = rows[0]
     count = 2
@@ -56,6 +59,10 @@ def table_header_end(rows: Sequence[tuple[str, ...]]) -> int:
         if len(cells) != len(top) or not any(cells):
             break
         if uniform_cells(top) and not cells[0] and cells[1]:
+            break
+        if not cells[0] and any(len(cell) > _LONG_CELL for cell in cells[1:]):
+            # A sentence-long cell is an answer, not a column label (dir.ca.gov's FAQ
+            # table: question rows and answer rows were all read as its header).
             break
         # Government spreadsheets and financial statements commonly place dates
         # under a group of column names after the GFM separator.
