@@ -21,10 +21,13 @@ from collections.abc import Sequence
 from hearth.config import EvidenceEnoughSettings, EvidenceSparesSettings
 from hearth.evidence_official import named_publisher, watch_primary_listings
 from hearth.evidence_values import Citation, Target, citations, independent, target
-from hearth.models import Document
+from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.read_set import NEED_MARGIN_S, ReadSet, _Page
+from hearth.records_runtime import asked
 from hearth.result_copies import page_key
+from hearth.runtime_reading import as_document, companion, report, runtime_key
+from hearth.runtime_releases import SPECS
 
 log = logging.getLogger(__name__)
 
@@ -143,6 +146,22 @@ class EarlyReadSet(ReadSet):
                 # A speculative spare can win the same host slot as a requested page.
                 # Terminal failures and copies can still be replaced before the cutoff.
                 self._spares = self._spares.model_copy(update={"after_s": 0, "pending_after_s": 0})
+
+    async def _read_page(self, page: _Page, url: str, options: ScrapeOptions) -> Document:
+        """A runtime's release data file is read as its record (runtime_reading.py)."""
+        key = runtime_key(url)
+        if key is None:
+            return await super()._read_page(page, url, options)
+        named = next((a for a in asked(self._table_query or "") if a.key == key), None)
+        second = companion(self._engine, key, options) if SPECS[key].companion else None
+        try:
+            document = await super()._read_page(page, url, options)
+        except BaseException:
+            if second is not None:
+                second.cancel()
+            raise
+        found = await report(key, document, second, named.line if named else "")
+        return as_document(document, found, lts=bool(named and named.lts))
 
     def _launch(self, page: _Page, left: float) -> None:
         if self._queue_allowance_s:
