@@ -219,6 +219,7 @@ class Source:
     snippet_date: str = ""
     whole: str = ""  # the whole reading as a reply shows it (links as their labels)
     own: bool = False  # the publishing body's own page (evidence_bodies.py)
+    government: bool = False  # a government page for a government figure, not named
     later: str = ""  # after fresher pages: "archived", "past" or "old" (evidence_bodies.py)
 
     @property
@@ -350,6 +351,7 @@ def sources(
                 snippet_date,
                 whole=(lookup or _visible_links(markdown).strip()) if doc and doc.ok else "",
                 own=stand.own,
+                government=stand.government,
                 later=stand.later,
             )
         )

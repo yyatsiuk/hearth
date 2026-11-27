@@ -8,14 +8,19 @@ FAQ above the current page, a game played in September for "next home game".
 The body's own page is decided from the result alone, never from a list of sites:
 - the publisher matching that already marked named publishers (`named_publisher`): the
   question spells the site's domain or its name;
-- a capitalised acronym in the question equal to the site's name (CMS, CDC, USPS, NYC);
+- a capitalised acronym of three to six letters in the question equal to the site's name
+  (CMS, CDC, USPS), unless it is an acronym for a thing (`_THINGS`);
 - the page's own site name, the last part of its title, written out in the question
-  ("| Washington Department of Revenue");
-- a government site for a question about a figure or rule a government sets (a tax, rate,
-  fee, premium, rule, guidance, schedule or holiday).
+  ("| Washington Department of Revenue").
 A name counts only on an ordinary domain (.com, .org, .net, .edu, .gov, .mil, .int, .us or a
 government suffix): `sales.tax` and `medicare.tools` spell a word of the question and are
 third parties. An archive host is never the live body's page.
+
+A government site for a question about a figure or rule a government sets (a tax, rate, fee,
+rule, schedule, holiday) is not known to be the body that publishes the asked figure: on
+2026-11-26 "Seattle sales tax rate 2027" led with a state page on recreation sales-tax
+requirements, above the pages holding the 2027 rates. It is marked a government page and
+goes first only when its reading states an answer (evidence._order).
 """
 
 from __future__ import annotations
@@ -41,7 +46,17 @@ _OFFICIAL = re.compile(
     r"|eligib\w*|requirements?|inspections?|permits?|limits?|isolat\w*|quarantine)\b",
     re.I,
 )
-_ACRONYM = re.compile(r"\b[A-Z]{2,6}\b")
+# Two letters are too short for a name (AI, TV, US, EU, UK, IT).
+_ACRONYM = re.compile(r"\b[A-Z]{3,6}\b")
+# Acronyms for things, not bodies: each word is also a site about the thing (etf.com, vpn.com,
+# seo.com, api.com), so a question that says ETF does not name etf.com.
+_THINGS = frozenset(
+    {
+        "ETF", "VPN", "SEO", "API", "SQL", "CEO", "FAQ", "PDF", "CSV", "GPU", "CPU", "LLM",
+        "SUV", "USA", "RAM", "SSD", "IRA", "HSA", "APR", "APY", "GDP", "CPI", "ATM", "GPS",
+        "LED", "USB", "URL", "DNS", "SDK", "REIT", "IPO",
+    }
+)  # fmt: skip
 _SEPARATORS = re.compile(r"\s+[|\u2013\u2014-]\s+")
 _CURRENT = re.compile(
     r"\b(?:current(?:ly)?|latest|today|tonight|right now|now|next|upcoming|this year)\b", re.I
@@ -68,6 +83,10 @@ _FULL_DATE = re.compile(
     re.I,
 )
 _STAMP = re.compile(r"\b(?:updated|published|posted|modified|reviewed|as of|copyright)\b", re.I)
+# An event's own line gives its clock time ("September 20, 2026 - 1:25 pm").
+_CLOCK = re.compile(r"\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b|\b\d{1,2}:\d{2}\b", re.I)
+# A page opening with a date this long ago is past, whatever the line holds.
+_PAST_DAYS = 14
 
 
 def archived(url: str) -> bool:
@@ -80,7 +99,7 @@ def government(url: str) -> bool:
 
 
 def own_body(url: str, title: str, question: str) -> bool:
-    """Whether the result is a page on the site of the body the question names or concerns."""
+    """Whether the result is a page on the site of the body the question names."""
     if archived(url):
         return False
     domain = publisher(page_key(url)[0])
@@ -89,11 +108,16 @@ def own_body(url: str, title: str, question: str) -> bool:
     if domain.rsplit(".", 1)[-1] not in _ORDINARY and not government(url):
         return False
     name = domain.split(".", 1)[0].upper()
-    if named_publisher(url, question) or name in _ACRONYM.findall(question):
+    if named_publisher(url, question):
         return True
-    if _site_named(title, question):
+    if name not in _THINGS and name in _ACRONYM.findall(question):
         return True
-    return government(url) and bool(_OFFICIAL.search(question))
+    return _site_named(title, question)
+
+
+def government_page(url: str, question: str) -> bool:
+    """A live government page for a question about a figure or rule a government sets."""
+    return not archived(url) and government(url) and bool(_OFFICIAL.search(question))
 
 
 def _site_named(title: str, question: str) -> bool:
@@ -135,11 +159,14 @@ def _month_end(year: int, month: int) -> date:
     return following - timedelta(days=1)
 
 
-def past_event(markdown: str, today: date) -> str | None:
-    """The event date a page opens with, when it is before today; None otherwise.
+def past_opening(markdown: str, today: date) -> tuple[str, bool] | None:
+    """The past date a page opens with, and whether that moves the page; None otherwise.
 
-    The first full date in the page's opening that is not a publication or update stamp:
-    an event page opens with its own date ("September 20, 2026 - 1:25 pm").
+    The first full date in the page's opening that is not a publication or update stamp.
+    It is an event's own date, and moves the page behind others, only when its line also
+    gives a clock time ("September 20, 2026 - 1:25 pm") or it is two weeks or more before
+    today: a news article opening with last week's dateline is often the best source for a
+    "next" question.
     """
     for line in markdown[:800].splitlines():
         if _STAMP.search(line):
@@ -152,7 +179,10 @@ def past_event(markdown: str, today: date) -> str | None:
                 when = date(int(m[3]), month, int(m[2]))
             except ValueError:
                 return None
-            return m[0] if when < today else None
+            if when >= today:
+                return None
+            event = bool(_CLOCK.search(line)) or (today - when).days >= _PAST_DAYS
+            return m[0], event
     return None
 
 
@@ -160,7 +190,8 @@ def past_event(markdown: str, today: date) -> str | None:
 class Standing:
     """How a reply lists one result."""
 
-    own: bool = False  # on the site of the body the question names or concerns
+    own: bool = False  # on the site of the body the question names
+    government: bool = False  # a government page for a government figure, not named
     # Why it follows fresher pages: "archived", "past" (a past event) or "old" (its own
     # date over a year ago, for a current question); "" when it does not.
     later: str = ""
@@ -179,21 +210,24 @@ def standing(
 ) -> Standing:
     """`record`: a publisher record the call added, already titled as the publisher's own."""
     own = not record and own_body(url, title, question)
+    official = not record and not own and government_page(url, question)
     copy = archived(url)
     old = asks_current(question, today) and stale(page_date, today)
-    past = past_event(markdown, today) if markdown and asks_next(question) else None
+    past = past_opening(markdown, today) if markdown and asks_next(question) else None
     marks = "".join(
         mark
         for mark, applies in (
             (" · publisher's own page", own),
+            (" · government page", official),
             (" · archived copy", copy),
             (" · over a year old", old and not copy),
-            (f" · past event ({past})", past is not None),
+            (f" · opens with a past date ({past[0] if past else ''})", past is not None),
         )
         if applies
     )
-    later = "archived" if copy else "past" if past is not None else "old" if old else ""
-    return Standing(own, later, marks)
+    event = past is not None and past[1]
+    later = "archived" if copy else "past" if event else "old" if old else ""
+    return Standing(own, official, later, marks)
 
 
 def fresher(kind: str, page_date: str, later: str) -> bool:

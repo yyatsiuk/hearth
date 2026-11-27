@@ -129,11 +129,16 @@ def _order(views: dict[int, View], items: Sequence[Source] = ()) -> list[int]:
             for j in views
         )
 
+    def first(i: int) -> bool:
+        # A government page the question does not name goes first only with an answer.
+        official = i < len(items) and items[i].government and views[i].answer
+        return views[i].primary or official
+
     return sorted(
         views,
         key=lambda i: (
             behind(i),
-            not views[i].primary,
+            not first(i),
             not views[i].answer,
             -views[i].score,
             i,

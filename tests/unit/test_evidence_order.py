@@ -1,5 +1,7 @@
 """The body's own page first; a live page before its archive (evidence.render)."""
 
+from datetime import UTC, datetime, timedelta
+
 from hearth.evidence import render
 from hearth.models import SearchResponse, SearchResult
 from tests.support.fake_engine import page
@@ -129,3 +131,68 @@ def test_any_archived_copy_follows_the_live_pages() -> None:
     )
     lines = headers(text)
     assert lines[0].startswith("[2] ") and "archived copy" in lines[-1]
+
+
+def test_a_government_page_is_marked_as_one_and_keeps_its_rank_without_an_answer() -> None:
+    # Seattle sales tax 2027 (review of 2026-11-26): a state page about recreation sales tax
+    # requirements led above the pages holding the rates, marked as the publisher's own.
+    question = "Washington boating rules for life jackets on paddleboards"
+    guide = (
+        "Life jackets: Washington boating rules require a life jacket on every paddleboard, "
+        "and children under 13 must wear one at all times on paddleboards. "
+    )
+    text = reply(
+        question,
+        [
+            ("https://paddleguide.example.com/wa", "Paddleboard life jacket rules", guide * 4),
+            ("https://parks.wa.gov/boating/news", "New boating requirements", guide),
+        ],
+    )
+    lines = headers(text)
+    assert lines[0].startswith("[1] ")
+    assert "government page" in lines[1] and "publisher's own page" not in lines[1]
+
+
+def test_a_government_page_that_states_the_asked_amount_goes_first() -> None:
+    question = "Seattle sales tax rate 2027"
+    text = reply(
+        question,
+        [
+            (
+                "https://salestaxguide.example.com/seattle",
+                "Seattle sales tax",
+                "The Seattle sales tax rate in 2027 is 10.55% combined. " * 4,
+            ),
+            (
+                "https://dor.wa.gov/rates",
+                "Rate table",
+                "Seattle combined sales tax rate from January 1, 2027: 10.55%.",
+            ),
+        ],
+    )
+    first = headers(text)[0]
+    assert first.startswith("[2] ") and "government page" in first
+
+
+def _day(days_ago: int) -> str:
+    when = datetime.now(UTC).date() - timedelta(days=days_ago)
+    return f"{when:%B} {when.day}, {when.year}"
+
+
+def test_last_weeks_news_keeps_its_place_and_a_past_game_moves() -> None:
+    question = "49ers next home game kickoff time"
+    game = f"# DOLPHINS VS. 49ERS\n\n{_day(3)} - 1:25 pm (PT)\n\n49ers home game kickoff. "
+    news = (
+        f"# 49ers next home game\n\n{_day(7)}\n\n"
+        "The 49ers next home game kicks off Sunday at 5:20 pm against Seattle. "
+    )
+    text = reply(
+        question,
+        [
+            ("https://stadium.example.com/game", "Dolphins vs. 49ers", game * 2),
+            ("https://news.example.com/49ers", "49ers next home game", news),
+        ],
+    )
+    lines = headers(text)
+    assert lines[0].startswith("[2] ") and f"opens with a past date ({_day(7)})" in lines[0]
+    assert lines[-1].startswith("[1] ") and f"opens with a past date ({_day(3)})" in lines[-1]
