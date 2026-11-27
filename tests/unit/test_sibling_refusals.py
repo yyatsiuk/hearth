@@ -37,12 +37,20 @@ def refused(url: str, kind: str = "cloudflare_challenge", status: int = 403) -> 
 
 def test_a_certain_refusal_answers_the_hosts_other_addresses_only() -> None:
     refusals = HostRefusals()
-    refusals.record(refused(FIRST))
+    first = refused(FIRST)
+    assert first.block is not None
+    step = f"Ask the user to run `hearth unlock {FIRST}`, then retry once."
+    refusals.record(
+        first.model_copy(update={"block": first.block.model_copy(update={"suggestion": step})})
+    )
     answer = refusals.answer(SECOND, ScrapeOptions())
     assert answer is not None and answer.url == SECOND and answer.cached
     assert answer.block and answer.block.kind == "cloudflare_challenge"
     assert f"The same host refused {FIRST} a moment ago" in answer.block.evidence
     assert answer.meta == {SIBLING: FIRST}
+    assert (
+        answer.block.suggestion == f"Ask the user to run `hearth unlock {SECOND}`, then retry once."
+    )
     assert "(the same host refused another address" in render_document(answer)
     assert refusals.answer(OTHER, ScrapeOptions()) is None  # another host
     assert refusals.answer("https://example-forum.com/series/2", ScrapeOptions()) is None

@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from hearth.engine.checks import unlock_command
 from hearth.engine.refusal_exit import CERTAIN_KINDS
 from hearth.models import Diagnostics, Document, ScrapeOptions
 
@@ -61,13 +62,17 @@ class HostRefusals:
         evidence = (
             f"The same host refused {original.url} {age} in this call: {original.block.evidence}"
         )
+        # A pass is the host's, but the step names this address (checks.with_unlock_hint).
+        step = original.block.suggestion.replace(unlock_command(original.url), unlock_command(url))
         return original.model_copy(
             update={
                 "url": url,
                 "final_url": url,
                 "cached": True,
                 "markdown": "",
-                "block": original.block.model_copy(update={"evidence": evidence}),
+                "block": original.block.model_copy(
+                    update={"evidence": evidence, "suggestion": step}
+                ),
                 "meta": {SIBLING: original.url},
                 "diagnostics": Diagnostics(attempts=0),
             }
