@@ -309,3 +309,34 @@ async def test_only_this_cards_safe_link_and_promise_reach_the_connected_reply(
     doc = await task
     assert doc.markdown == f"- [Desk lamp]({origin}{product}) · $12 · Pickup tomorrow"
     assert doc.links == (origin + product,) and not doc.cached
+
+
+async def test_a_product_call_reads_only_a_configured_shops_own_search() -> None:
+    walmart, limited = "https://www.walmart.com", "https://www.target.com"
+    settings = Settings(
+        connected_shops=[{"origin": walmart}], connected_read_limits=[{"origin": limited}]
+    )
+    browser = ConnectedBrowser(PolicyGate(settings))
+    session = browser.connect(Hello(version=1, connected=True, origins=(walmart, limited)))
+    # A path rule is not a configured shop: no tab opens for a product call there.
+    refused = await browser.scrape(
+        limited + "/s?searchTerm=lamp", ScrapeOptions(), automatic=True, after="offers"
+    )
+    assert refused.status == "blocked" and browser._commands.empty()
+    task = asyncio.create_task(
+        browser.scrape(
+            walmart + "/search?q=desk%20lamp", ScrapeOptions(), automatic=True, after="offers"
+        )
+    )
+    command = await browser.next_command(session)
+    search = walmart + "/search?q=desk+lamp"
+    assert command["url"] == search
+    for dest in [search, walmart + "/search?q=cart", walmart + "/account", walmart + "/ip/123"]:
+        await browser.event(
+            session, Authorize(id=command["id"], request="nav", url=dest, method="GET")
+        )
+        assert (await browser.next_command(session))["allowed"] is (dest == search)
+    await browser.event(
+        session, Capture(id=command["id"], url=search, final_url=search + "&page=2", snapshot={})
+    )
+    assert (await task).status == "blocked"  # another search page is never captured

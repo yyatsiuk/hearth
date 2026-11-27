@@ -44,8 +44,10 @@ from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
 
 logger = logging.getLogger(__name__)
-# What an automatic read follows: a login wall or a visitor check. Each has its own list.
-After = Literal["login", "check"]
+# What an automatic read follows: a login wall or a visitor check, each with its own list, or
+# a product call's store search page the public reader could not read ("offers"), only for a
+# shop the owner set up in `[[connected_shops]]` and within its hourly allowance.
+After = Literal["login", "check", "offers"]
 
 
 @dataclass(frozen=True)
@@ -279,6 +281,9 @@ class ConnectedBrowser:
 
     def _listed(self, origin: str, after: After) -> bool:
         config = self.gate.settings
+        if after == "offers":
+            # Only the owner's configured shops, in either access mode (docs/DESIGN.md §8).
+            return isinstance(config.connected_limit(origin), ConnectedShop)
         if config.connected_any_site.enabled:
             # Any unprotected origin, after a login wall, a preview or a visitor check alike.
             return self._any_site()
@@ -291,13 +296,19 @@ class ConnectedBrowser:
 
     def _shop_navigation(self, read: _Read, url: str) -> bool:
         entry = self.gate.settings.connected_limit(normalize_origin(read.url))
-        if read.any_site or not isinstance(entry, ConnectedShop):
+        offers = read.after == "offers"
+        if not isinstance(entry, ConnectedShop):
+            return not offers
+        if read.any_site and not offers:
             return True
         listing = search_target(entry.origin, entry.layout_name, read.url)
         if listing is None:
             return product_target(entry.origin, entry.layout_name, url) is not None
-        # Only this explicit search, including at navigation and final SPA capture.
-        return not read.automatic and search_target(entry.origin, entry.layout_name, url) == listing
+        # Only this search, an explicit one or a configured shop's for a product call, including
+        # at navigation and final SPA capture.
+        return (not read.automatic or offers) and search_target(
+            entry.origin, entry.layout_name, url
+        ) == listing
 
     def _permitted_origin(self, read: _Read, url: str) -> bool:
         return (
@@ -309,7 +320,7 @@ class ConnectedBrowser:
         )
 
     def _automatic_target(self, read: _Read, url: str) -> bool:
-        if read.any_site:
+        if read.any_site and read.after != "offers":
             if read.after == "login":
                 return normalize_connected_url(url) == read.url
             # A page behind a check may settle on its canonical address; it stays on its origin.
@@ -482,7 +493,9 @@ class ConnectedBrowser:
                 # only the catalog's rebuilt product link or explicit search.
                 target = entry.target(url)
                 if target is None or (
-                    automatic and not product_target(entry.origin, entry.layout_name, url)
+                    automatic
+                    and after != "offers"
+                    and not product_target(entry.origin, entry.layout_name, url)
                 ):
                     return _failure(url, "URL is outside the connected product rule", "blocked")
                 normalized = target
