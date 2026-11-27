@@ -536,7 +536,12 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    message, limited to 300 characters. Any other HTTP error with a JSON body or no body
    names the status, the address that answered and the service's message or its body
    (up to 300 characters), or says the body was empty and that this does not show that
-   no records exist. A rate limit is terminal for the original site. A
+   no records exist. When the message names a column the service does not know ("No such
+   column: issued_date", "Unknown column", "column ... does not exist"), the next step says
+   how to see the columns: for a Socrata dataset (a `/resource/xxxx-xxxx` address or `$`
+   parameters) the same address with only `$limit=1`, otherwise one record read without
+   the column parameters (`engine/column_errors.py`). Austin's permits named no columns in
+   their 400 and the tester found `issue_date` by trial (2026-11-26 civic re-run). A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -712,9 +717,19 @@ file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimite
 the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
 `max_chars` and 2,400 characters. Whole-word label coverage ranks rows, with exact labels breaking ties. Numeric
 selectors count in identifier and period columns. Each matching row keeps leading keys,
-including zero-padded codes. A lookup without a named measure lists source column names
-within the reply budget. A column name alone returns the first rows from sheets with that
-heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
+including zero-padded codes. A question in several parts (split at commas, semicolons,
+"and", "or" and "vs") keeps every key it names (`keyed_rows.py`): rows are grouped by the
+question's words their labels hold, a group whose words another group's contain drops out
+(the Dallas row's "city" and the Texas row's "Texas" beside Austin's "Austin city, Texas"),
+and the first row of each key comes before a second of any. A part with a capitalised name
+that found no row is said so: "No row matched: Fresno city." Before, the Census places
+file asked for "Austin city" and "San Jose city" returned San Jose twice and Austin never,
+because a name matching more of the question's words won alone (2026-11-26 civic re-run).
+A question in one part ranks as before. When no measure column is named and at most five
+rows match, they come with every column if the row is no wider than 12 columns and the
+reply fits; otherwise the reply lists source column names within the budget and asks for
+one. DOR's Seattle row came without its three rates until a second call named them. A
+column name alone returns the first rows from sheets with that heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
 fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
@@ -3861,15 +3876,20 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   `max_chars`, enough for an arXiv entry's title, id, both dates and first authors, and a
   list that fits whole in lines of at least 120 characters does. Fields present in most
   records win; among them the fields that lead the line, then short values (judged by the
-  typical value, so one long author list does not make the field long), fields that vary
-  (with four or more records) and fields of the record itself before nested ones, then
-  source order. In lines under 400 characters a long description (cut at 160) no longer
+  typical value, so one long author list does not make the field long), then fields that
+  say where a record is or which one it is (an address, street, place, city, zip, borough,
+  a firm, company or agency, a top-level number or id), then the rest, and last the upkeep
+  dates (a status, expiry, record, refresh, load or process date, a `last…` date,
+  OpenReview's creation and edit times; a plain `updated` stays, since an Atom entry's is
+  its revision). Austin's permits had left `original_address1` out to fit while keeping
+  `statusdate` and `expiresdate` (2026-11-26 civic re-run). Then fields that vary (with
+  four or more records) and fields of the record itself before nested ones, then source
+  order. In lines under 400 characters a long description (cut at 160) no longer
   leads the choice, since it would fill half of every line: twelve arXiv entries keep their
   ids, dates and authors, and the summary is named as left out. It still leads the line when
   it fits, and with a question that names it. Once a field is refused for room, a field
-  most records lack is not added. Fields empty in
-  every record are named on one line, and so are the fields left out to fit; nothing is
-  dropped silently. Other fields beside the records are named by path.
+  most records lack is not added. Fields empty in every record are named on one line, and
+  so are the fields left out to fit; nothing is dropped silently. Other fields beside the records are named by path.
 - **A question** that only names fields (`--query "grade inspection date"`) keeps this view
   and leads each line with the fields it names, in the question's order; a partial name or
   value match counts only for a word no full field name covers, so `record_date` does not
@@ -3877,9 +3897,12 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   `license`). Those fields are cut only at a sentence end beyond 900 characters or their
   record's share, and the other fields keep the room they have without a question. When the
   budget cannot hold every record, records matching more of the question's words are kept
-  first, still shown in source order with their positions. A question that picks records,
-  an identifier, a quoted value, a glob, a date window or `newest`, or one that matches only
-  values and no field name, keeps the selection reply above.
+  first, still shown in source order with their positions. In the selection reply a
+  question naming several keys ("Austin city, San Jose city population") keeps each key's
+  best records as the CSV scan does, the first of each before a second of any, and names a
+  key no record answered ("No record matched: Fresno city population."). A question that
+  picks records, an identifier, a quoted value, a glob, a date window or `newest`, or one
+  that matches only values and no field name, keeps the selection reply above.
 - **One large object** (over 2,400 characters) is shown as labelled lines of its leaves by
   path, lists capped with counts, within 3,000 characters: the object's own fields before
   nested parts, names and titles at any depth with them. When one object holds most of the
