@@ -335,9 +335,23 @@ def test_the_feds_table_gives_the_current_range_and_when_it_last_changed() -> No
         "<th>Level (%)</th></tr><tr><td>December 11</td><td>0</td><td>25</td>"
         "<td>3.50-3.75</td></tr></table><p>Last Update: September 16, 2026</p></body></html>"
     )
-    text = raw_page("https://www.federalreserve.gov/monetarypolicy/openmarket.htm", page)
+    url = "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"
+    text = raw_page(url, page)
     assert "Federal funds target range: 3.75-4.00 percent · last changed September 17, 2026" in text
-    assert "(+25 basis points) · page last updated September 16, 2026" in text
+    assert "The table page's own stamp: Last Update September 16, 2026" in text
+    # With the calendar read beside it: the latest meeting after the change that kept it.
+    calendar = (
+        "<html><body><h4>2026 FOMC Meetings</h4><div>September</div><div>16-17*</div>"
+        "<div>October</div><div>27-28</div><h4>2099 FOMC Meetings</h4><div>January</div>"
+        "<div>26-27</div></body></html>"
+    )
+    match = target(url)
+    assert match is not None
+    stamp = datetime(2026, 11, 26, tzinfo=UTC)
+    first = RawResource(match.endpoint, match.endpoint, 200, {}, page.encode(), stamp)
+    second = RawResource("c", "c", 200, {}, calendar.encode(), stamp)
+    both = official.parse(url, (first, second), ScrapeOptions()).markdown
+    assert "Kept at the latest FOMC meeting, October 27-28, 2026 (the Fed's FOMC calendar)" in both
 
 
 def test_the_fomc_calendar_names_the_next_meeting_and_not_a_release_date() -> None:

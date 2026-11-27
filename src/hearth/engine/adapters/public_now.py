@@ -128,7 +128,10 @@ def _text(body: bytes) -> str:
     return " ".join(" ".join(html.fromstring(body).itertext()).split())
 
 
-def fed_range(_record: Record, body: bytes) -> Summary:
+def fed_range(record: Record, body: bytes, calendar: bytes | None = None) -> Summary:
+    """The current range and its last change; with the FOMC calendar, the latest meeting that
+    kept it. The page's own stamp lags the fact: "Last Update: September 16, 2026" while the
+    October 27-28 meeting held the range (fresh re-run, 2026-11-26)."""
     tree = html.fromstring(body)
     for table in tree.xpath("//table"):
         heads = [" ".join(th.text_content().split()) for th in table.xpath(".//th")]
@@ -143,13 +146,32 @@ def fed_range(_record: Record, body: bytes) -> Summary:
     year = table.xpath("string(preceding::h4[1])").strip()[:4]
     when, up, down, level = rows[0]
     change = f"+{up}" if up not in {"0", ""} else f"-{down}"
-    updated = re.search(r"Last Update:\s*([A-Z][a-z]+ \d{1,2}, \d{4})", _text(body))
     fields = [
         f"Federal funds target range: {level} percent · last changed {when}, {year} "
-        f"({change} basis points)" + (f" · page last updated {updated[1]}" if updated else "")
+        f"({change} basis points)"
     ]
+    if calendar is not None and (held := _held_since(calendar, f"{when} {year}")):
+        fields.append(f"Kept at the latest FOMC meeting, {held} (the Fed's FOMC calendar)")
     fields += [f"Before that: {w}, {year}: {lv} percent" for w, _, _, lv in rows[1:3]]
+    if updated := re.search(r"Last Update:\s*([A-Z][a-z]+ \d{1,2}, \d{4})", _text(body)):
+        fields.append(f"The table page's own stamp: Last Update {updated[1]}")
     return Summary("FOMC target federal funds range", tuple(fields), ("date", "level"))
+
+
+def _held_since(calendar: bytes, changed: str) -> str | None:
+    """The latest meeting held after the change, when there is one."""
+    try:
+        since = datetime.strptime(changed, "%B %d %Y").date()
+    except ValueError:
+        return None
+    today = datetime.now(UTC).date()
+    held = [label for day, label in _meetings(_text(calendar)) if since < day < today]
+    return held[-1] if held else None
+
+
+def fed_range_paired(record: Record, first: Any, companion: Any) -> Summary:
+    calendar = companion.body if companion is not None and companion.status == 200 else None
+    return fed_range(record, first.body, calendar)
 
 
 def _meetings(text: str) -> list[tuple[date, str]]:
@@ -204,6 +226,9 @@ MATCHERS: dict[str, Callable[[str, str, dict[str, str], str], Record | None]] = 
 PARSERS: dict[str, Callable[[Record, bytes], Summary]] = {
     "scoreboard": scoreboard,
     "pmms": pmms,
-    "fed_range": fed_range,
     "fomc": fomc,
 }
+
+# A record read with one companion request (official._PAIRED): the range with the calendar.
+PAIRED: dict[str, Callable[[Record, Any, Any], Summary]] = {"fed_range": fed_range_paired}
+FOMC_CALENDAR = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"

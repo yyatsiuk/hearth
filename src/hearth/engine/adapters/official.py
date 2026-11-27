@@ -118,6 +118,7 @@ _PAIRED: dict[str, Callable[[Record, RawResource, RawResource | None], Summary]]
     "release": _release,
     "nasdaq_quote": nasdaq.quote,
     "pubmed_search": public_lists.pubmed,
+    **public_now.PAIRED,
 }
 _IDENTIFIED = {
     "ownership",
@@ -293,6 +294,9 @@ async def _follow_up(
         await _companion(ctx, finance_urls.summary_url(record), headers, "Quote summary")
     elif record.kind == "forecast":
         return await _forecast(ctx, raw, headers)
+    elif record.kind == "fed_range":
+        # The calendar says which meeting last kept the range the table shows.
+        await _companion(ctx, public_now.FOMC_CALENDAR, headers, "FOMC calendar")
     elif record.kind == "pubmed_search" and (summaries := public_records.esummary(raw.body)):
         # The search lists PMIDs only; their titles, journals and dates are a second read.
         await _companion(ctx, summaries, headers, "PubMed summaries")
