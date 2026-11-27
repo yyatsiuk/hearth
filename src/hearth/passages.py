@@ -38,6 +38,7 @@ from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
+from hearth.passage_value_items import value_items
 from hearth.sections import section_names
 
 _LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
@@ -430,10 +431,12 @@ def _ranked(
     page = answering_rows(source.candidates, query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
+    page, records = value_items(page, query, max_chars)
     pinned = (
         tuple((i,) for i in product_prices(page, query))
         + hours_lists(page, query, max_chars)
         + subjects
+        + records
     )
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
@@ -467,7 +470,8 @@ def _ranked(
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
     visible = tuple(page[i] for i in chosen)
     text, shown = assemble(visible)
-    return Selection(Excerpt(text, True, shown, total, more), visible, earlier)
+    left = sum(b.omitted_records for b in visible if b.kind == "prose")
+    return Selection(Excerpt(text, True, shown, total, more, omitted_items=left), visible, earlier)
 
 
 def select(markdown: str, query: str, max_chars: int) -> Excerpt:
