@@ -101,6 +101,12 @@ class Pay(Frozen):
     open_top: bool = False
     # Read from the posting's own record or page, not from the list it was found in.
     from_posting: bool = False
+    # "up to $295,000 a year": a ceiling the posting states apart from its base range.
+    ceiling: str | None = None
+    # Ranges the posting states for several places when the asked one cannot be told.
+    several: tuple[str, ...] = ()
+    # Where the shown figure came from when it replaced a job site's chip.
+    basis: str | None = None
 
 
 class Posting(Frozen):
@@ -123,6 +129,12 @@ class Posting(Frozen):
     grade: str | None = None
     # The department or team an employer's board files the posting under.
     team: str | None = None
+    # The posting's whole description was read (an employer's board), not only a listing.
+    described: bool = False
+    # Which asked features and kind words the whole description shows.
+    found: tuple[str, ...] = ()
+    # The fewest years of experience the description asks for.
+    experience: int | None = None
     # Words the source shows about the posting beyond its title, for `features` only.
     text: str = ""
     ident: str | None = None
@@ -142,6 +154,8 @@ class Job(Frozen):
     reason: str | None = None
     # The title holds every query word but one, and its text holds that one.
     close: bool = False
+    # Days since the posting's date in link order, when it states one.
+    age_days: int | None = None
 
 
 class SourceLine(Frozen):
@@ -159,6 +173,11 @@ class SourceLine(Frozen):
 class Summary(Frozen):
     count: int
     with_pay: int
+    # Rows the median and the middle half rest on, and why the other stated pay was left out.
+    rested_on: int = 0
+    apart: tuple[tuple[str, int], ...] = ()
+    # Contract or per diem rows, stated apart: count and the range of their figures.
+    contract: tuple[int, str] | None = None
     median: Decimal | None = None
     low_quartile: Decimal | None = None
     high_quartile: Decimal | None = None
@@ -184,3 +203,5 @@ class JobReport(Frozen):
     # Reads of shown postings' own records or pages for the pay their list did not state.
     posting_reads: tuple[Coverage, ...] = ()
     pay_read: int = 0
+    # With features asked: distinct postings whose whole description was read, of those judged.
+    described: tuple[int, int] | None = None
