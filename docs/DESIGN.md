@@ -2355,14 +2355,68 @@ own phone or hours (costco.com's pharmacy), and one closing line, "*Place facts 
 this page's own structured data (JSON-LD).*". Times are printed as given; following
 Google's structured-data guide, 00:00 to 00:00 is "closed" and 00:00 to 23:59 "24
 hours". A day the data does not list is not shown, and nothing is computed. Under the
-first hours shown, "Read on Thursday, 2026-11-26 (UTC)" names the weekday of the
-capture: the capture time is a field of the snapshot, so the reader stays a pure
-function of the page and never reads the clock. A place with neither address, phone
-nor hours is not shown (State Bird's Squarespace data has an empty `openingHours` of
-", , , , , , "). A chain's page with several places gives the first five and a count. A
-product page keeps its product facts instead, and a page whose data declares an
-article type (a plumber's blog post carrying the plumber's `LocalBusiness`) is left as
-it was.
+first hours shown, "Read by hearth on Thursday, 2026-11-26 (UTC)" names the weekday of
+the capture: the capture time is a field of the snapshot, so the reader stays a pure
+function of the page and never reads the clock. A chain's page with several places gives
+the first five and a count. A product page keeps its product facts instead, and a page
+whose data declares an article type (a plumber's blog post carrying the plumber's
+`LocalBusiness`) is left as it was.
+
+**A garbled block is worse than none** (second round, 2026-11-26). costco.com's older
+warehouse page (`warehouse-143.html?storeId=10301`) opened with "**Place** Store", no
+address, no phone, and hours of "Su; Sa; Su; Su; Sa; Su; Mon-Fri. 9:00am - 8:30pm; ...
+Sun. CLOSED". Its microdata has no name (the line showed the type word), an empty
+`address` beside a `location` that holds the address and phone, `<time>` elements whose
+`datetime` is "Su " with the hours only in their text, and five department scopes that
+hold only a name, inside accordion headers, with each department's hours and phone in
+the accordion's panel, outside the scope, where microdata assigns them to the store. So:
+a block is shown only for a place with a real name, never a schema type word ("Store",
+"LocalBusiness"), and an address or a phone; an empty address falls back to the
+`location`; a telephone that is a list of different numbers is not the place's one; a
+property in a department's own section, the largest container around that department
+that holds no other (`engine/place_micro.py`), belongs to the department; and a `<time>`
+whose `datetime` holds no time gives its text. Hours written as text in the data ("Mon-Fri.
+9:00am - 8:30pm", "Sun. CLOSED", as well as schema.org's "Mo-Fr 09:00-17:00") are read
+into days and times (`engine/place_hours_text.py`). Two lists for the same days (the
+store's member and non-member hours) are two schedules, "Hours" and "Hours, second list",
+never one week holding both; split shifts that do not overlap share a line. A line that
+is not days and times is shown under "Hours as written", on its own. Departments are
+separate lines under the place, each with its name, phone and hours, at most six and a
+count. That page's microdata names no place, so it now has no block; costco.com's
+current page (`mountain-view-ca-143.html`) carries JSON-LD and keeps its block.
+
+**Closures first.** The block's first lines after the name are a stated temporary or
+permanent closure ("Status, as the page says"), the data's dated special hours, then
+"Special hours, as the page writes them": on a page about one place, short lines under a
+heading about hours, holidays, closures or today that name a holiday or a date and say
+closed, open at, or a time (`engine/place_closures.py`). Under a closures or today
+heading every dated line counts; under an hours heading a line must name a holiday or
+start with "Today". A heading is kept in front when the line does not say on its own what
+it is about ("UPCOMING CLOSURES: November 21, 26 · December 3, 9-11, 17, 24-25", "Store
+hours:" and "Pharmacy hours:" over two "Today - Closed" lines). At most six lines and a
+count. The reader does not decide what today is; a page's "Today" line is quoted as the
+page's. Before, on Thanksgiving, sjpl.org's block gave only the regular week while the
+page said "Today: Thanksgiving Holidays / Closed until 8:00am Saturday", and costco.com's
+gave no "Thanksgiving Day: Closed"; both lines now come first. A news item that mentions
+a holiday, under a heading about something else, is not one.
+
+**The page's text when the data is silent.** statebirdsf.com's data has only the address,
+while its footer, which the reading leaves out as site chrome, lists "HOURS", "UPCOMING
+CLOSURES" and a phone link. The facts read the whole page as drawn, footer included
+(`engine/place_text.py`): when the data has no hours, the lines under the page's own
+"Hours" heading are added as "Hours, as the page's text writes them"; when it has no
+phone and the page's `tel:` links all name one number, "Phone, from the page's link". The
+closing line then says "and, where marked, its text". On a page with several places the
+text speaks for none of them and is not used.
+
+**Ratings as the page states them.** A rating is shown only as the data states it and
+says so: "Rating 4.3 out of 5 · 1600 reviews (from the page's own data)", with the source
+named when the data names it ("(Google, from the page's own data)"). Expertise.com's data
+gave 4.91 from 260 reviews for a plumber whose text shows only Yelp 4.9 (238), Google 5.0
+(20) and Angi 5.0 (1): when the page's text gives a figure for a named review site, an
+aggregate whose source the data does not name is left out. Ratings the data attributes to
+a review site (a `Review` whose author is an organization) are listed as "Ratings by
+source"; a person's review never is. Nothing is added up or averaged.
 
 On 2026-11-26 the local tasks' replies dropped exactly these facts on pages that carry
 them: sjpl.org's King Library page answered "hours address phone closed Thanksgiving
@@ -3405,7 +3459,12 @@ am - 5:00 pm", "Closed All Day"), or a table whose rows start with days. Before,
 victorymed.com answered "hours Sunday" at a small budget with "Hours of Operation" and
 "[… 19 words skipped …]", and sjpl.org's holiday line was a focused answer that left out
 the regular week; a day name inside that holiday line is not taken for the list, which
-is matched by position. An address run (a street line, a "City, ST 12345" line, a phone
+is matched by position. Such a question, or one that names today or a holiday, also
+keeps the page's closure notices, ahead of the hours lists: a short block that says
+closed, closure or closing early and names a holiday or a date ("All DMV field offices
+will be closed Thursday, November 26 and Friday, November 27 in observance of
+Thanksgiving Day."). On a place page the block's own closure lines already lead the
+reply. An address run (a street line, a "City, ST 12345" line, a phone
 line and their "Address" or "Phone" labels) within six blocks of a chosen block in the
 same section comes with it: walgreens.com's store page answered a question about its
 Thanksgiving hours without the address and phone under the store's name (2026-11-26).
