@@ -477,7 +477,4 @@ def test_each_key_a_question_names_returns_its_records() -> None:
     assert '"name":"Austin city"' in text and '"name":"San Jose city"' in text
     assert "Dallas" not in _body(text)
     missing = _json_read(_PLACES, "Austin city, Fresno city population")
-    assert (
-        '"name":"Austin city"' in missing
-        and "No record matched: Fresno city population." in missing
-    )
+    assert '"name":"Austin city"' in missing and "No record names: Fresno." in missing

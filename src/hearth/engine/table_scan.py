@@ -160,7 +160,7 @@ class Selection:
         return text if len(text) <= self.limit else ""
 
     def counts(self, shown: int) -> str:
-        note = "".join(f" No row matched: {key}." for key in self.absent)
+        note = "".join(f" No row names: {key}." for key in self.absent)
         return self._counts(shown) + note
 
     def _counts(self, shown: int) -> str:

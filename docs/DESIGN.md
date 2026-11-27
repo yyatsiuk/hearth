@@ -722,7 +722,7 @@ including zero-padded codes. A question in several parts (split at commas, semic
 question's words their labels hold, a group whose words another group's contain drops out
 (the Dallas row's "city" and the Texas row's "Texas" beside Austin's "Austin city, Texas"),
 and the first row of each key comes before a second of any. A part with a capitalised name
-that found no row is said so: "No row matched: Fresno city." Before, the Census places
+that found no row is said so: "No row names: Fresno." Before, the Census places
 file asked for "Austin city" and "San Jose city" returned San Jose twice and Austin never,
 because a name matching more of the question's words won alone (2026-11-26 civic re-run).
 A question in one part ranks as before. When no measure column is named and at most five
@@ -3968,7 +3968,7 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   first, still shown in source order with their positions. In the selection reply a
   question naming several keys ("Austin city, San Jose city population") keeps each key's
   best records as the CSV scan does, the first of each before a second of any, and names a
-  key no record answered ("No record matched: Fresno city population."). A question that
+  key no record answered ("No record names: Fresno."). A question that
   picks records, an identifier, a quoted value, a glob, a date window or `newest`, or one
   that matches only values and no field name, keeps the selection reply above.
 - **One large object** (over 2,400 characters) is shown as labelled lines of its leaves by

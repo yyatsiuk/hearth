@@ -92,12 +92,16 @@ def missing(
     columns: frozenset[str],
     norm: Callable[[str], str] = str.casefold,
 ) -> list[str]:
-    """Parts whose names no row holds: "San Jose city population" is answered by San Jose."""
+    """The names no row holds, part by part: "San Jose city population" is answered by San Jose.
+
+    Only the names are reported, as written. "Seattle, WA combined rate" on a file with no
+    state column said "No row matched: WA combined rate", which read as a failed filter.
+    """
     covered = frozenset().union(*found)
     absent = []
     for part in question:
         named = names((part,), columns, norm)
         if named and not named[0] <= covered:
             words = [word for word in _WORD.findall(part) if norm(word) not in columns]
-            absent.append(" ".join(words))
+            absent.append(" ".join(word for word in words if word[:1].isupper()))
     return absent

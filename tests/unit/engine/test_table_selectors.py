@@ -170,7 +170,7 @@ def test_a_named_key_without_a_row_is_said_to_have_none(tmp_path: Path) -> None:
     path = tmp_path / "places.csv"
     path.write_text(_PLACES)
     text = scan(path, "Austin city, Fresno city, POPESTIMATE2025", 2400)
-    assert "1002632" in text and "No row matched: Fresno city." in text
+    assert "1002632" in text and "No row names: Fresno." in text
 
 
 def test_few_matched_rows_show_every_column_without_a_second_call(tmp_path: Path) -> None:

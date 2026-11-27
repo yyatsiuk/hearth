@@ -537,7 +537,7 @@ def _absent(row: Row, q: Question, value: Data, room: int) -> str:
     )
     fields = frozenset(word for key in _keys(value) for word in _words(key))
     keys = missing(q.parts, [found], fields, lambda word: singular(word.casefold()))
-    note = "".join(f"\nNo record matched: {key}." for key in keys)
+    note = "".join(f"\nNo record names: {key}." for key in keys)
     return note if len(note) <= room else ""
 
 
