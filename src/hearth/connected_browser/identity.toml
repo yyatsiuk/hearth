@@ -9,16 +9,22 @@ generic = [
     # The account holder's name or e-mail.
     "account greeting", "account menu", "account dropdown", "account flyout", "account nav",
     "account name", "user menu", "profile menu", "signed in as",
-    # The saved delivery location.
-    "delivery location", "delivery address", "deliver to", "ship to", "shipping address",
-    "saved address", "location picker", "location selector",
-    # The saved store.
-    "store selector", "store picker", "my store", "your store", "preferred store",
-    "selected store",
-    # ZIP entry.
-    "zip code", "zipcode", "postal code",
     # Saved payment and membership.
     "payment method", "saved payment", "loyalty number", "member number", "membership number",
+]
+# Store and location widgets: the place a shop chose for the reader, from the network address
+# or the account's saved place. The identity pass withholds them with the markers above; the
+# own-place pass (engine/own_place.py) replaces the place they show on a shop's product,
+# listing and search pages on every route.
+places = [
+    # The delivery location.
+    "delivery location", "delivery address", "deliver to", "ship to", "shipping address",
+    "saved address", "location picker", "location selector",
+    # The store.
+    "store selector", "store picker", "my store", "your store", "preferred store",
+    "selected store", "store locator",
+    # ZIP entry.
+    "zip code", "zipcode", "postal code",
 ]
 # A word right after a delivery marker that makes it a delivery option, not a place: Home
 # Depot's "Ship to Home" and "Ship to Store" are offers to keep.

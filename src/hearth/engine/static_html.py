@@ -12,6 +12,7 @@ from hearth.engine.direct import PUBLIC_HTML_CAP, RawResource
 from hearth.engine.documents import stats, with_empty_app, with_product_facts
 from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.markdown import to_markdown
+from hearth.engine.own_place import own_place_page
 from hearth.engine.page_dates import page_dates
 from hearth.engine.urls import clean_url
 from hearth.models import Diagnostics, Document, ScrapeOptions
@@ -242,6 +243,8 @@ def read_html(raw: RawResource, options: ScrapeOptions) -> Document | None:  # n
     """Return direct HTML or a confirmed refusal; None leaves extraction to the browser."""
     if raw.headers.get("content-type", "").partition(";")[0].strip().lower() != "text/html":
         return None
+    if own_place_page(raw.final_url):
+        return None  # A shop page names the reader's place; the snapshot readers withhold it.
     if (
         raw.status not in {200, 400, 405, 415}
         or raw.headers.get("cf-mitigated", "").lower() == "challenge"

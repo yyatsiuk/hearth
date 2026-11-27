@@ -251,3 +251,9 @@ def test_a_reading_cached_by_other_reader_code_is_not_reused(
     (tmp_path / "distill.py").write_text("RULE = 2\n")
     assert cache_module.source_epoch(tmp_path) != first
     assert cache_module.source_epoch(tmp_path / "missing") == "unknown"
+    # The shop catalog and marker files the reader reads are part of its source.
+    markers = tmp_path / "identity.toml"
+    markers.write_text('places = ["store selector"]\n')
+    second = cache_module.source_epoch(tmp_path, (markers,))
+    markers.write_text('places = ["store picker"]\n')
+    assert cache_module.source_epoch(tmp_path, (markers,)) != second

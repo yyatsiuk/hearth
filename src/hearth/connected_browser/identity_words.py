@@ -7,9 +7,10 @@ line, and a place is only capitalised words and postal codes, so a sentence such
 """
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from enum import Enum
+
+from hearth.engine.widgets import clean
 
 # A widget line is short: Amazon's buy-box delivery line is about 40 characters.
 LINE_LIMIT = 100
@@ -92,11 +93,6 @@ _PLACE_WORD = re.compile(_CAP)
 _EDGES = ",.;:•·|-\u2013\u2014"
 # An attribute that states a delivery place: Target's "Ship to location: 00000".
 _PLACED = re.compile(r"\b(?:ship\w*|deliver\w*|zip|postal|location)\b.*\b\d{5}(?:-\d{4})?\b", re.I)
-
-
-def clean(text: str) -> str:
-    # Shops pad ZIPs with zero-width joiners; split() also takes no-break spaces apart.
-    return " ".join("".join(c for c in text if unicodedata.category(c) != "Cf").split())
 
 
 def _place(text: str, options: frozenset[str], *, postal: bool) -> bool:

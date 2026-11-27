@@ -141,9 +141,7 @@ def _row(index: int, o: Offer, variants: bool) -> str:
         f"{price} at {store}",
         _sale(o),
         _condition(o),
-        f"{row.stock} at {row.stock_where} (a store the page chose)"
-        if row.stock and row.stock_where
-        else row.stock,
+        f"{row.stock} at {row.stock_where}" if row.stock and row.stock_where else row.stock,
         row.shipping,
         seller.get(row.sold_by or ""),
         row.membership,

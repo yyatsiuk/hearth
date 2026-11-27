@@ -1479,9 +1479,11 @@ member number are withheld (`connected_browser/identity.py`): widgets found by t
 in `identity.toml` and each shop's `identity` list in `shops.toml`, and whole short lines
 in such a widget's words ("Hello, Jordan", "Deliver to Jordan - Springfield 00000"); prose
 is left alone. A delivery promise keeps `[the account's saved delivery location is
-withheld]` where its address was, a store a stock line names stays, and the warnings count
-the pieces as `connected_browser_identity_omitted:N`. If that step fails, the read fails
-with no page. The extension compares rendered
+withheld]` where its address was. On a shop's product, listing or search page the same step
+then withholds the store or place the shop chose for the account, with the words around it
+kept ("Only 2 left at [the reader's own store is withheld]"; The reader's own place, under
+Product pages). The warnings count the pieces as `connected_browser_identity_omitted:N`. If
+that step fails, the read fails with no page. The extension compares rendered
 text in successive CDP snapshots 500 ms apart and sends the final sample through the
 native host. A heading-only shell or pending data gets a two-second grace. Past it, a data
 request still loading keeps the read waiting while it is under three seconds old, so a
@@ -2618,10 +2620,11 @@ Only the product parser receives the separate copy containing the offers' JSON-L
 On catalog item pages the reader matches the purchase controls for Amazon, Walmart,
 Target, AliExpress and eBay. A visible delivery or pickup message belongs to its own labelled
 block. The reader preserves the page’s wording and keeps a conditional option separate.
-It quotes the displayed delivery area or store when available. An independently identified
-Amazon or Walmart item can coexist with customer-review markup. In that case the shop’s
-own item supplies the product identity.
-Public search pages can show the same location above their results, including filtered
+The displayed delivery area or store is the reader's own place and is withheld (below): the
+`Location` and `Store` facts say that the page chose one and show the marker. An
+independently identified Amazon or Walmart item can coexist with customer-review markup. In
+that case the shop’s own item supplies the product identity.
+Public search pages show the same withheld location above their results, including filtered
 searches, Walmart browse pages and Target category pages.
 
 Public shopping reads expire after at most 60 seconds, including older cache rows.
@@ -2629,7 +2632,86 @@ Two public Amazon reads 7 minutes 16 seconds apart on November 20 showed the sam
 buy-box cutoff decreasing from 2 hours 19 minutes to 2 hours 12 minutes. Connected
 results remain uncached. A Firecrawl result identifies the remote reader in the header.
 Shopping content from a remote reader or a dated copy also carries that attribution
-in the Markdown. When the page states a location, the note quotes it.
+in the Markdown. When the page states a location, the note quotes it: Firecrawl's or the
+archive's own place, not the reader's.
+
+#### The reader's own place
+
+A shop answers pickup, stock and delivery for a store or ZIP it chose for the reader: from
+the network address on the public route, from the account's saved place through the owner's
+browser. On 2026-11-26 a public Target product page said "Pickup at <store>" and "Ship to
+<ZIP>" in its facts, a Walmart product page's facts carried a `Location` of city, ZIP and
+store, and a Best Buy search page's filter showed a ZIP. A store's name or a ZIP near the
+reader says where the reader is, and a reply goes into an agent's context, its queries and
+its files. So on a catalog shop's product, listing or search page (a product route in
+`connected_browser/shops.toml`, the shop's `search` path, a Walmart browse or Target category
+path, or one of the shop's `listings` paths such as Best Buy's `/site/searchpage.jsp`) the
+place is replaced by a neutral marker before anything reads the page
+(`engine/own_place.py`), and the words around it stay:
+
+- `[the reader's own store is withheld]` for a store: "Pickup at [the reader's own store is
+  withheld]" then "Ready tomorrow", "Only 2 left at [...]", "Out of stock at [...]".
+- `[the reader's own place is withheld]` for a delivery or shipping ZIP or city: "Ship to
+  [the reader's own place is withheld]".
+- Through the owner's browser a delivery place keeps that read's `[the account's saved
+  delivery location is withheld]`.
+
+What decides it, in order:
+
+1. **Structure.** An element marked as a store or location widget in its id, class, data
+   test id or aria-label: `places` in `connected_browser/identity.toml` (store selector, my
+   store, store locator, ship to, location picker, ZIP code and the like) and each shop's
+   `places` in `shops.toml` (Target's ZIP and store buttons, Walmart's intent center,
+   fulfilment banner and address flyout, Home Depot's header store and ZIP buttons, Amazon's
+   location block, Best Buy's "get it fast" filter). Such a widget shows the place without a
+   lead, so a piece of its text that is a place (capitalised words and postal codes filling
+   the piece, up to a separator or a word such as "Open" or "Update") becomes the marker;
+   "How do you want your items?", "Your store" and "Select Store" stay.
+2. **Words.** A line (an element of inline content, up to 100 characters) in which a lead is
+   followed by a place: "Pickup at", "Pick up at", "Pickup from", "Ready ... at", "In stock
+   at", "Out of stock at", "Only 2 left at", "Available at", "Your store", "My store",
+   "Store:", "Check nearby stores", "Stores near", "Ship to", "Shipping to", "Deliver to",
+   "Delivering to", and a promise that ends in a postal address ("arrives tomorrow to
+   <city>, <ZIP>"). A place is a run of capitalised words and postal codes, with the numbers
+   and small words between them ("Mall of America"); an option ("Ship to Home", "Pick up at
+   Store"), a seller's domain ("Walmart.com"), a shop's or a country's name ("Shipping to
+   United States") and a run of labels are not places. A sentence is read whole, as the
+   identity pass reads it.
+3. **Labels.** An aria-label, title or alt that names the place ("Ship to location:
+   <ZIP>", "Store: <store>", "change <store> selected") is dropped.
+
+Behind it: the product facts' `Location` and `Store` (`engine/shop_fulfillment.py`) are the
+place by what they are, so one that still holds a place is replaced whole; a product call's
+row keeps "Only 2 left" and gives the store as the marker (`products/rows.py`), and its note
+names only the chain ("Target; the store and ZIP are not shown"); a shop's page gets no place
+facts block; the static article reader leaves shop pages to the snapshot readers.
+
+Where it runs: on the public routes in `from_snapshot` (the browser tier, HTTP first, the
+served-HTML, refusal, still-loading and recovery readings, and offline evals), before the
+detector, the distiller and the product and card parsers, so the reply, an `-o` file and the
+cache never hold the place; a product call applies the same pass to the snapshot its cards
+come from. On the owner-browser route, in the identity pass after the account's identity
+(`connected_browser/identity.py`). The public reply counts what it withheld as
+`own_place_withheld:N`, the owner-browser reply in `connected_browser_identity_omitted:N`; N
+counts places replaced and labels dropped.
+
+What stays: every page that is not a catalog shop's product, listing or search page, and on
+such a page a place named for another reason ("Made in <city>", a seller's domain). A store
+locator the caller asked for (a shop's `/sl/` page), an article naming a city, a restaurant's
+address and its place facts, a job's location, an event's venue and a listing's address are
+untouched. Tested each way on synthetic pages (`tests/unit/engine/test_own_place.py`,
+`test_connected_identity.py`) and live on 2026-11-26 on the public route: a Target product
+page's header ZIP and store buttons, its "Pickup at <store>" line and two labels became
+markers (5); a Walmart product page's intent center, banner and address flyout (city, ZIP,
+store and the store's street address), its two "Pickup from <store>" lines and their labels
+(13); a Target search page's header and every card's "Only N left at <store>" (24); a Best
+Buy search page's filter ZIP (1). A Walmart store page, a city's Wikipedia article, a
+restaurant's site (its place facts keep the address), a job posting, a conference page with
+its venue and a Redfin ZIP page read the same words with and without the pass (628, 12,075,
+112, 1,989, 357 and 5,816). Not withheld: the place in Firecrawl's or an archived copy's
+reading, which is theirs; the page's own scripts and data attributes, which stay in the
+snapshot but no reader renders; shops outside `shops.toml`; a place a page states only
+inside a long sentence.
 
 When a navigation from a non-home path lands at the same site's bare root, home or
 index page, Hearth ignores known tracking parameters. If the destination has no
@@ -3037,7 +3119,7 @@ read returned the protected content.
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
 | `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
-| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
+| `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
 `article-medium-airbnb` came back `error` (Medium's "500 Apologies, but something went
@@ -3071,9 +3153,12 @@ case's needles, no anti-needle, its heading and link checks passed. The page's t
 that reading is the served HTML's `<title>`, which Medium sets to "Medium".
 
 A cached reading belongs to the reader code that made it. The cache key holds a short hash of
-the reader's own source (`cache.reader_epoch`, every Python file under `engine/`, hashed once
-per process in about 17 ms), so an update that changes how pages are read does not answer
-from readings made by the old rules. On 2026-11-26, right after an update, a library page came
+the reader's own source (`cache.reader_epoch`, every Python file under `engine/` and the
+shop catalog and widget markers it reads, `connected_browser/catalog.py`,
+`identity_markers.py`, `identity.toml` and `shops.toml`, hashed once per process in about
+17 ms), so an update that changes how pages are read does not answer from readings made by
+the old rules: a shop page cached before the own-place rule, with the reader's store in it,
+is not served. On 2026-11-26, right after an update, a library page came
 back "Cached · 2 h old" without its new facts block and a store locator without its "search
 app" line; with `fresh` both read correctly. Entries made by other code are left to expire.
 
@@ -4706,7 +4791,8 @@ ago, timed out), the first line says how many stores were read and names the oth
 ("4 of 6 stores read; Walmart and Target not asked: refused 6 minutes ago"), and the summary's
 lowest says "of the stores read". A page that answers HTTP 200 with a bot check ("Robot or
 human?", "Press & Hold") is a refusal. A failed read names its cause. A stock line keeps the
-page's words and the store it names ("Only 2 left" at Tanforan, which Target chose); when
+page's words and says the store it names, which Target chose, only as `[the reader's own
+store is withheld]` ("Only 2 left at [...]"); when
 Walmart's page data says in stock and its card text says otherwise, the row says both.
 
 A category question ("a 65-inch OLED TV at most $1,500") names no product. `CategoryQuery`

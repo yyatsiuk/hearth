@@ -18,7 +18,10 @@ from tests.unit.engine.test_after_check_router import Spy, blocked, connected_br
 from tests.unit.engine.test_recovery_router import PAGE, FakeBrowser, StoreCache
 
 MARKED = "the account's saved delivery location is withheld"
-# Per shop: what a reader still needs, and how many pieces were withheld.
+CITY = "Springfield"  # the fixtures' invented city, in every store name
+STORE = "\\[the reader's own store is withheld\\]"
+# Per shop: what a reader still needs, and how many pieces were withheld. A store a stock or
+# pickup line names is the one the shop chose for the account: withheld, its words kept.
 KEPT = {
     "amazon": (
         5,
@@ -29,33 +32,33 @@ KEPT = {
         f"\\[{MARKED}\\]",
     ),
     "walmart": (
-        4,
+        6,
         "**Seller** Example Seller",
-        "**Pickup** Pickup as soon as tomorrow at Springfield Supercenter",
+        f"**Pickup** Pickup as soon as tomorrow at {STORE}",
         f"**Shipping** Shipping, arrives tomorrow to \\[{MARKED}\\]",
-        "Only 2 left at Springfield Supercenter",
+        f"Only 2 left at {STORE}",
     ),
     "target": (
-        4,
+        5,
         "**Seller** Target",
         "**Delivery** Arrives by Wed, Nov 25",
         f"**Location** Ship to \\[{MARKED}\\]",
-        "Only 2 left at Springfield",
+        f"Only 2 left at {STORE}",
     ),
     "bestbuy": (
-        3,
+        4,
         "**Seller** Best Buy",
         f"Shipping to \\[{MARKED}\\]",
         "Get it by Fri, Nov 28",
-        "Pick up at Springfield today",
+        f"Pick up at {STORE} today",
     ),
     "homedepot": (
-        4,
+        5,
         "**Seller** The Home Depot",
         "Ship to Home",
         "Get it by Fri, Nov 28",
         f"Delivering to \\[{MARKED}\\]",
-        "Pickup: 12 in stock at Springfield",
+        f"Pickup: 12 in stock at {STORE}",
     ),
 }
 
@@ -77,7 +80,7 @@ def test_signed_in_shop_pages_keep_the_offer_and_lose_the_account(
     doc = connected_reading(monkeypatch, url, html)
     count, *kept = KEPT[shop]
     assert doc.ok, doc.error
-    assert [s for s in WITHHELD if s in doc.model_dump_json()] == []
+    assert [s for s in (*WITHHELD, CITY) if s in doc.model_dump_json()] == []
     assert [line for line in kept if line not in doc.markdown] == [], doc.markdown
     assert f"connected_browser_identity_omitted:{count}" in doc.diagnostics.warnings
 
