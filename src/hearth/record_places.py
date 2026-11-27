@@ -148,6 +148,21 @@ def place(question: str) -> Place | None:
     return None
 
 
+def places(question: str) -> tuple[Place, ...]:
+    """Every "City, ST" or "City, State" in the question the table knows, in order."""
+    found: list[Place] = []
+    for match in _NAMED.finditer(question):
+        if (one := place(match[0])) and one not in found:
+            found.append(one)
+    return tuple(found)
+
+
+def states(question: str) -> tuple[str, ...]:
+    """Every US state named in full, in order (codes), whatever word precedes it."""
+    names = re.finditer(r"\b(" + _STATE_NAMES + r")\b", question, re.I)
+    return tuple(dict.fromkeys(STATES[_name(m[1])] for m in names))
+
+
 def point(question: str) -> Place | None:
     """Coordinates written in the question, within the bounds of a latitude and longitude."""
     match = _POINT.search(question)

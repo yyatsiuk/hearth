@@ -23,6 +23,18 @@ ANSWERED = {
     "finance-euro-dollar": "rates",
     "local-tahoe-high": "weather",
     "local-tahoe-low": "weather",
+    # BLS's latest releases: the CPI release states the latest 12-month change (or that it
+    # is unavailable), the Employment Situation release the national unemployment rate.
+    "research-cpi": "bls",
+    "research-unemployment": "bls",
+    # Freddie Mac's weekly survey file: the latest 30-year average and its week.
+    "research-mortgage": "mortgage",
+    # The G-1055 fee schedule holds the I-485 and I-765 rows these ask about.
+    "[private text removed]": "uscis_fees",
+    "uscis-pending-after": "uscis_fees",
+    "[private text removed]": "uscis_fees",
+    # GitHub's search finds fastapi/fastapi, whose latest release is the project's newest.
+    "[private text removed]": "releases",
 }
 
 
@@ -105,7 +117,7 @@ TASKS = {
            "submission date and a one-line statement of what each covers.", None, []),
     "S4": ("The official documentation page and the current stable version of the Kubernetes "
            "Gateway API, with the link to that version's release notes and its release date.",
-           None, []),
+           "releases", ["Kubernetes Gateway API"]),
     "S5": ("Yoshua Bengio's h-index and total citations, compared with Geoffrey Hinton's and "
            "Yann LeCun's; state the source and the date for each number.",
            "papers", ["Yoshua Bengio", "Geoffrey Hinton", "Yann LeCun"]),
@@ -127,6 +139,118 @@ TASKS = {
     "S12": ("Five papers Fei-Fei Li has co-authored that were published in 2026, each with venue "
             "or arXiv id and date.", None, []),
 }  # fmt: skip
+
+
+# The fresh-facts and civic task wordings of 2026-11-26 (W1-W12, G1-G12).
+TASKS_R3 = {
+    'W1': (
+        'The forecast for Saturday 2026-11-28 in Truckee, CA: high and low temperature,'
+        ' chance and amount of snow, wind, from the National Weather Service, with the '
+        'time the forecast was issued.'
+        , 'weather', ['Saturday']),
+    'W2': (
+        'The NFL games played on Thanksgiving Day 2026 (today): for each, the teams, '
+        'kickoff time, and the final score or the current status.'
+        , 'scores', ['2026-11-26']),
+    'W3': (
+        'The current USD to EUR and USD to JPY exchange rates with the time of each '
+        "quote, and the European Central Bank's euro reference rate for the US dollar "
+        'on its last published day.'
+        , 'rates', ['JPY per euro']),
+    'W4': (
+        'Earthquakes of magnitude 4.0 or larger in California in the last 7 days: time,'
+        ' place and magnitude from the USGS.'
+        , 'quakes', ['since 2026-11-19']),
+    'W5': (
+        'Is regular gasoline cheaper today in California or in Nevada, and in the '
+        'Oakland or the Reno metro area? Average prices from AAA with their date.'
+        , 'gas', ['CA', 'NV']),
+    'W6': (
+        'Air quality right now in Fresno, CA compared with Salt Lake City, UT: the AQI,'
+        ' the main pollutant and the time of each reading.'
+        , None, []),
+    'W7': (
+        'United flight 1 (San Francisco to Singapore) and Delta flight 1 (New York JFK '
+        'to London Heathrow) today: scheduled and estimated departure and arrival times'
+        ' and the status of each.'
+        , None, []),
+    'W8': (
+        "The current 30-year fixed mortgage rate from Freddie Mac's weekly survey "
+        "compared with Mortgage News Daily's daily index: each figure with its date."
+        , 'mortgage', ['30- and 15-year']),
+    'W9': (
+        'What time does the sun set today (2026-11-26) in Anchorage, AK, and how long '
+        'is the day?'
+        , None, []),
+    'W10': (
+        'The latest US Consumer Price Index release: the headline 12-month change, the '
+        'month it refers to, the release date and the date of the next release, from '
+        'the Bureau of Labor Statistics.'
+        , 'bls', ['CPI-U']),
+    'W11': (
+        'The current federal funds target range, the date it was set, and the date of '
+        'the next FOMC meeting.'
+        , 'fed', ['fed funds', 'FOMC calendar']),
+    'W12': (
+        'Is Interstate 80 over Donner Summit open right now, and are chain controls in '
+        'effect? From Caltrans, with the time of the report.'
+        , None, []),
+    'G1': (
+        'Bills on artificial intelligence introduced in the current US Congress that '
+        'have passed at least one chamber: bill number, title, sponsor, latest action '
+        'and its date.'
+        , None, []),
+    'G2': (
+        'Federal Register documents published in the last 14 days by the Department of '
+        'Homeland Security about H-1B: title, document type, publication date, document'
+        ' number and link.'
+        , 'register', ['published 2026-11-12 to 2026-11-26']),
+    'G3': (
+        'US Supreme Court opinions issued in the current term so far: case name, docket'
+        " number, date and the author of the opinion, from the Court's own site."
+        , 'scotus', ['October Term 2026']),
+    'G4': (
+        'Building permits issued in the last 30 days for new residential construction '
+        'in Austin, TX: five, with permit number, issue date, address and description, '
+        "from the city's open data."
+        , None, []),
+    'G5': (
+        'Compare the 2026 state minimum wage in California, Washington and Texas, each '
+        'with the effective date and the state agency page that states it.'
+        , 'minimum_wage', ['CA, WA, TX']),
+    'G6': (
+        'What are the current USCIS filing fees for Form I-140 and Form I-765, and when'
+        " did the fee schedule take effect? From USCIS's own pages."
+        , 'uscis_fees', ['I-140, I-765']),
+    'G7': (
+        'How do the 2026 federal income tax standard deduction amounts compare with '
+        '2025 for single and married filing jointly? From IRS releases, with their '
+        'dates.'
+        , None, []),
+    'G8': (
+        'Which is larger by population in the latest Census Bureau estimates, Austin, '
+        'TX or San Jose, CA? Give each estimate, its reference date and the table or '
+        'release it is from.'
+        , None, []),
+    'G9': (
+        'Is the comment period open for any proposed rule from the Environmental '
+        'Protection Agency on PFAS published this year? Docket number, comment deadline'
+        ' and link.'
+        , None, []),
+    'G10': (
+        'The current status of Senate bill S. 1 of the current Congress: latest action '
+        'and date.'
+        , None, []),
+    'G11': (
+        'What is the sales tax rate in Seattle, WA right now (state plus local), from '
+        'the state revenue department, with its effective date?'
+        , None, []),
+    'G12': (
+        'When is the next federal holiday on which US Postal Service post offices are '
+        "closed, from USPS's own page?"
+        , None, []),
+}  # fmt: skip
+TASKS.update(TASKS_R3)
 
 
 @pytest.mark.parametrize("task", sorted(TASKS))

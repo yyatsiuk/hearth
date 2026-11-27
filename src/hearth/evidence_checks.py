@@ -20,7 +20,9 @@ from collections.abc import Callable, Sequence
 from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import Document, SearchResponse
 from hearth.publisher_records import style
+from hearth.record_places import STATES
 from hearth.records_fda import LABEL_TITLE
+from hearth.records_releases import repository_follow
 
 _LINK = re.compile(r"\[([^\]]+)\]\(https://openalex\.org/([WA])\d+\)")
 
@@ -71,6 +73,24 @@ def _listed(_asked: str, markdown: str) -> bool:
     return "No matching works." not in markdown
 
 
+def _state(asked: str, markdown: str) -> bool:
+    name = next((n for n, code in STATES.items() if code == asked), "")
+    return bool(name) and f"{name} average gas prices" in markdown.casefold()
+
+
+def _states_listed(asked: str, markdown: str) -> bool:
+    names = [n for n, code in STATES.items() if code in asked.split(", ")]
+    return bool(names) and all(f"## {n.title()}" in markdown for n in names)
+
+
+def _forms(asked: str, markdown: str) -> bool:
+    return all(form in markdown for form in asked.split(", "))
+
+
+def _repository(asked: str, markdown: str) -> bool:
+    return repository_follow(asked)(markdown) is not None
+
+
 # Which check a named record gets, by its address and title; the first that applies.
 _CHECKS: tuple[tuple[str, str, Callable[[str, str], bool]], ...] = (
     ("https://api.fda.gov/drug/label.json", LABEL_TITLE, _label),
@@ -79,6 +99,10 @@ _CHECKS: tuple[tuple[str, str, Callable[[str, str], bool]], ...] = (
     ("https://api.openalex.org/works", "OpenAlex's own list", _listed),
     ("https://clinicaltrials.gov/study/", "ClinicalTrials.gov's own record", _number),
     ("https://doi.org/", "OpenAlex's own record of the work", _doi),
+    ("https://gasprices.aaa.com/", "AAA's own", _state),
+    ("https://www.dol.gov/agencies/whd/", "Department of Labor's own", _states_listed),
+    ("https://www.uscis.gov/sites/default/files/", "USCIS's own", _forms),
+    ("https://api.github.com/search/", "GitHub's own repository search", _repository),
 )
 
 
