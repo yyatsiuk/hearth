@@ -7,6 +7,7 @@ from decimal import Decimal
 from tests.unit.jobs.fixtures import mosaic, page, query
 
 from hearth.jobs.outcome import outcome
+from hearth.jobs.reader import same_site
 from hearth.jobs.sites import boards, builtin, indeed, smartrecruiters, usajobs
 from hearth.jobs.sources import SOURCES
 
@@ -200,6 +201,23 @@ def test_greenhouse_board_counts_every_posting_against_the_stated_total() -> Non
     (row,) = found.rows
     assert row.own and row.pay is None and row.posted == date(2026, 11, 13)
     assert found.total == 1 and found.next_url is None
+    # With `content=true`: escaped HTML whose pay sits under its label, and departments.
+    described = {
+        **job,
+        "departments": [{"id": 1, "name": "Infrastructure"}],
+        "content": "&lt;div&gt;Annual Salary:&lt;/div&gt;&lt;div&gt;&lt;span&gt;$320,000"
+        "&lt;/span&gt;&lt;span&gt;&amp;mdash;&lt;/span&gt;&lt;span&gt;$485,000 USD&lt;/span&gt;",
+    }
+    found = boards.greenhouse(page("greenhouse", url, data={"jobs": [described]}), query())
+    (row,) = found.rows
+    assert row.team == "Infrastructure" and row.pay is not None
+    assert (row.pay.low, row.pay.high) == (Decimal(320000), Decimal(485000))
+    assert "<" not in row.text
+    allowed = same_site("https://databricks.com/careers/job?gh_jid=1")
+    assert allowed("https://www.databricks.com/careers/job/1")
+    assert not allowed("https://jobs.example.com/databricks") and not allowed(
+        "http://databricks.com/"
+    )
 
 
 def test_lever_pages_by_limit_and_reads_salary_ranges() -> None:

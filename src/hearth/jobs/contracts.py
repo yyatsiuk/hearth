@@ -13,6 +13,8 @@ Period = Literal["year", "month", "week", "day", "hour"]
 Sort = Literal["newest", "pay"]
 Status = Literal["match", "out", "closed"]
 DEFAULT_LIMIT = 10
+# A city means its area: Redmond and Bellevue were "elsewhere" for Seattle (2026-11-26).
+AREA_MI = 25
 _WORDS = r"^[A-Za-z0-9][A-Za-z0-9 .,&/+#'()-]{0,79}$"
 
 
@@ -42,7 +44,8 @@ class JobQuery(Frozen):
     query: Annotated[StrictStr, Field(pattern=_WORDS)]
     employer: Annotated[StrictStr, Field(pattern=_WORDS)] | None = None
     place: Place | None = None
-    radius_mi: Annotated[StrictInt, Field(ge=1, le=200)] | None = None
+    # None: a city's 25-mile area; 0: the city alone.
+    radius_mi: Annotated[StrictInt, Field(ge=0, le=200)] | None = None
     min_pay: Annotated[Decimal, Field(ge=0, le=10_000_000, allow_inf_nan=False)] | None = None
     start: date | None = None
     features: Annotated[tuple[str, ...], Field(max_length=6)] = ()
@@ -69,13 +72,20 @@ class JobQuery(Frozen):
         return self
 
     @property
+    def area_mi(self) -> int | None:
+        """Straight-line miles around the asked city; None without a city."""
+        if self.place is None or self.place.city is None:
+            return None
+        return AREA_MI if self.radius_mi is None else self.radius_mi
+
+    @property
     def label(self) -> str:
         parts = [self.query]
         if self.employer:
             parts.append(f"at {self.employer}")
         if self.place:
-            radius = f" within {self.radius_mi} mi" if self.radius_mi else ""
-            parts.append(self.place.label + radius)
+            area = self.area_mi
+            parts.append(f"within {area} mi of {self.place.label}" if area else self.place.label)
         return " · ".join((*parts, *self.features))
 
 
@@ -111,6 +121,8 @@ class Posting(Frozen):
     # Why the list itself says the posting is no longer open.
     closed: str | None = None
     grade: str | None = None
+    # The department or team an employer's board files the posting under.
+    team: str | None = None
     # Words the source shows about the posting beyond its title, for `features` only.
     text: str = ""
     ident: str | None = None

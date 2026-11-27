@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.cars.contracts import Coverage, ReadTarget
+from hearth.cars.source_reads import REDIRECT_LEFT, wall_status
 from hearth.jobs import analysis
 from hearth.jobs.contracts import Job, Pay, Posting
 from hearth.jobs.pages import plain
@@ -33,6 +34,10 @@ from hearth.jobs.pay_words import period_in, stated_pay
 from hearth.models import Document
 
 READS = 8
+# Fewer words than this: an app shell, not a posting (Costco's careers page read 176 words
+# with no posting; Databricks' postings read 585 to 650, 2026-11-26).
+_APP_WORDS = 150
+_FAILED = {"timeout": "timeout", "http_404": "gone", "not_found": "gone", "dns": "no such host"}
 _AT_ONCE = 2
 ROOM_S = 20.0
 _READ_S = 30.0
@@ -53,7 +58,8 @@ def _want(key: str, head: Posting) -> Want | None:
     if head.source != "greenhouse" or not head.own or not head.ident:
         return None
     if (urlsplit(head.url).hostname or "") not in _HOSTED:
-        return Want(key, ReadTarget(source="posting_page", url=head.url, role="detail"), 1)
+        page = ReadTarget(source="posting_page", url=head.url, role="detail")
+        return Want(key, page, 1)
     board = _BOARD.search(head.ref.url)
     if board is None:
         return None
@@ -114,13 +120,30 @@ def with_pay(job: Job, pay: Pay) -> Job:
     return job.model_copy(update={"postings": (marked, *job.postings[1:])})
 
 
-def _coverage(
-    target: ReadTarget, doc: Document | None, pay: Pay | None, missing: str = ""
-) -> Coverage:
+def why_not(target: ReadTarget, doc: Document) -> str | None:
+    """Why a posting's own read showed no posting to take pay from, in a few words."""
+    if wall_status(doc):
+        return "refused"
+    if doc.error == REDIRECT_LEFT:
+        return "redirected off the site"
+    if not doc.ok:
+        kind = doc.block.kind if doc.block else doc.status
+        return _FAILED.get(kind, kind.replace("_", " "))
+    # An app shell shows a reader almost no text. The posting's own heading is no test: Databricks'
+    # pages head "Sr. Software Engineer (L5)" for the board's "Senior Software Engineer -
+    # Backend Infrastructure" and are whole postings of 585 to 650 words (2026-11-26).
+    if target.source == "posting_page" and len(doc.markdown.split()) < _APP_WORDS:
+        return "the employer's page is an app"
+    return None
+
+
+def _coverage(want: Want, doc: Document | None, pay: Pay | None, missing: str = "") -> Coverage:
+    target = want.target
+    why = why_not(target, doc) if doc is not None and pay is None else None
     if doc is None:
         reason, status = f"Not read: {missing}.", "skipped"
-    elif not doc.ok:
-        reason, status = f"Not read: {doc.status}.", "error"
+    elif why is not None:
+        reason, status = f"Not read: {why}.", "refused" if why == "refused" else "error"
     else:
         reason, status = ("States pay." if pay else "States no pay."), "ok"
     when = doc.fetched_at if doc else None
@@ -138,14 +161,14 @@ async def read_pay(
     async def one(want: Want) -> tuple[Want, Pay | None, Coverage]:
         async with gate:
             if left() < ROOM_S:
-                return want, None, _coverage(want.target, None, None, "too little time left")
+                return want, None, _coverage(want, None, None, "too little time left")
             try:
                 async with asyncio.timeout(min(_READ_S, left())):
                     doc = await read(want.target)
             except TimeoutError:
-                return want, None, _coverage(want.target, None, None, "the read timed out")
+                return want, None, _coverage(want, None, None, "timeout")
             pay = await asyncio.to_thread(pay_from, want.target, doc)
-            return want, pay, _coverage(want.target, doc, pay)
+            return want, pay, await asyncio.to_thread(_coverage, want, doc, pay)
 
     done = await asyncio.gather(*(one(w) for w in wants))
     pays = {want.key: pay for want, pay, _ in done if pay is not None}

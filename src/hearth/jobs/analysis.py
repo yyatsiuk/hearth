@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from statistics import median, quantiles
 
@@ -20,6 +20,10 @@ from hearth.jobs.text import (
 
 _PLACE_REASONS = {"remote": "remote, not in the place", "out": "elsewhere"}
 _PLACE_REASONS["unknown"] = "place not stated"
+_PLACE_REASONS["unlocated"] = "place not located"
+# Dates further apart than this are both shown: one role read 2026-03-01 on the employer's
+# board and 2026-11-21 on a job site (twelve-task check, K1).
+_DATES_APART = timedelta(days=14)
 
 
 def pay(job: Job) -> Pay | None:
@@ -29,6 +33,16 @@ def pay(job: Job) -> Pay | None:
 
 def posted(job: Job) -> date | None:
     return next((p.posted for p in job.postings if p.posted is not None), None)
+
+
+def dates_apart(job: Job) -> tuple[tuple[date, str], ...]:
+    """The first posted date in link order and the one furthest from it, when 14+ days apart."""
+    stated = [(p.posted, p.source) for p in job.postings if p.posted is not None]
+    if len(stated) < 2:
+        return ()
+    first = stated[0]
+    other = max(stated[1:], key=lambda d: abs((d[0] - first[0]).days))
+    return (first, other) if abs(other[0] - first[0]) > _DATES_APART else ()
 
 
 def closes(job: Job) -> date | None:
@@ -42,7 +56,7 @@ def _closed(postings: Sequence[Posting], today: date) -> bool:
 
 def _place(q: JobQuery, postings: Sequence[Posting]) -> str | None:
     named = tuple(dict.fromkeys(c for p in postings for c in cities(p.place)))
-    found = fit(q.place, q.radius_mi, named, any(p.remote for p in postings))
+    found = fit(q.place, q.area_mi, named, any(p.remote for p in postings))
     return None if found == "in" else _PLACE_REASONS[found]
 
 

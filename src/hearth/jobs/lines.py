@@ -36,8 +36,9 @@ def source_lines(
     matching: Sequence[Job],
     order: Mapping[str, int],
     waiting: Mapping[str, str],
+    extra: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[SourceLine, ...]:
-    """`waiting` names sources whose next page was left unread and why."""
+    """`waiting` names sources whose next page was left unread and why; `extra`, other parts."""
     matched = Counter(p.source for job in matching for p in job.postings)
     lines = []
     for key in sorted(found, key=lambda k: order.get(k, 99)):
@@ -47,6 +48,7 @@ def source_lines(
         unread = _unread(key, pages, coverage)
         if key in waiting:
             unread.append(f"page {len(pages) + 1} not read: {waiting[key]}")
+        unread.extend((extra or {}).get(key, ()))
         lines.append(
             SourceLine(
                 source=key,
