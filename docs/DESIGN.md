@@ -6588,17 +6588,26 @@ were dropped; sections were ordered by score alone after records, which put the 
 first; nothing read a page's own event date; and the release-date matcher pooled every date
 in the reply as one claim.
 
-Now five rules order and label the sections:
+Now six rules order and label the sections:
 - *The body's own page.* Decided from the result alone, never from a list of sites: the
   publisher matching above (the question spells the domain or its name), a capitalised
-  acronym equal to the site's name (CMS, CDC, USPS), the page's own site name (the last
-  part of its title, two words or more) written in the question, or a government site
-  for a question about a figure or rule a government sets (a tax, rate, fee, premium,
-  rule, guidance, schedule, holiday, inspection). A name counts only on an ordinary domain
-  (.com, .org, .net, .edu, .gov, .mil, .int, .us or a government suffix); an archive host
-  is never the body. Its header says `publisher's own page`, and it is listed before third
-  parties whatever its rank. When the amount filter leaves such a page empty and no page
-  of that body states the amount, its page is kept without the filter.
+  acronym of three to six letters equal to the site's name (CMS, CDC, USPS; two letters
+  are too short: AI, TV, US, EU), unless it is an acronym for a thing whose word is also a
+  site (ETF, VPN, SEO, API, CPI and the rest of `_THINGS`), or the page's own site name
+  (the last part of its title, two words or more) written in the question. A name counts
+  only on an ordinary domain (.com, .org, .net, .edu, .gov, .mil, .int, .us or a
+  government suffix); an archive host is never the body. Its header says `publisher's own
+  page`, and it is listed before third parties whatever its rank. When the amount filter
+  leaves such a page empty and no page of that body states the amount, its page is kept
+  without the filter. Across the stored captures (the 16 questions, the panel replies and
+  the 159 answer captures) the acronym rule marks only bodies: BEA, CDC, CMS, CPSC, CVS,
+  DOL, FDA, FTC, IRS, ISCB, MLB, NVIDIA, NYC, USCIS and USPS.
+- *A government page.* A government site the question does not name, for a question about
+  a figure or rule a government sets (a tax, rate, fee, premium, rule, guidance, schedule,
+  holiday, inspection), is not known to be the body that publishes the asked figure. Its
+  header says `government page`; it goes first only when its reading states an answer as
+  the ranking defines one (the asked amount, a value, a structured row), it is never
+  offered without the amount, and the disagreement line never calls it the body's own.
 - *Live before archived.* A page on an archive host says `archived copy` and follows a
   live page that shows a passage of its reading.
 - *Current before old.* For a question that says current, latest, today, now, next or
@@ -6606,9 +6615,12 @@ Now five rules order and label the sections:
   year old` and follows a page whose own date is fresher. An undated page is not known to
   be fresher: in a replay of a stored panel reply, Best Buy's return-policy page (dated
   2010 by its metadata) went behind an undated partner PDF of 2021 until this was added.
-- *Past events.* For a "next" or "upcoming" question, a page that opens with a full date
-  (not on an updated, published or copyright line) before today says `past event (date)`
-  and follows the rest.
+- *Past dates.* For a "next" or "upcoming" question, a page that opens with a full date
+  (not on an updated, published or copyright line) before today says `opens with a past
+  date (date)`. It follows the rest only when that line also gives a clock time (an
+  event's own line, "September 20, 2026 - 1:25 pm") or the date is 14 days or more before
+  today: a news article opening with last week's dateline is often the best source for a
+  "next" question and keeps its place.
 - *Disagreement, said correctly.* The subjects are the capitalised names in the question.
   When the citations that name any of them do not all share one, each value is compared
   only with values about the same subject (named by its quote, its source's title or its
@@ -6620,24 +6632,33 @@ Now five rules order and label the sections:
 
 Measured on 16 questions built from the cases (which host should lead; one live capture per
 arm, 3 s apart, extend on, rendered at 4,000 characters): on the before captures, main led
-as expected in 7 and this renderer in 13; on the after captures, taken through this branch's
-daemon, main in 7 and this renderer in 11. The misses are not ordering: no usps.com page
-among the results for the next postal holiday, no fund sponsor's page among the ETF results,
-nba.com unread at rank 10, the city's record unread at rank 9 in the second Katz search, and
-a slide deck whose table counted as an answer above arXiv for the ViT accuracy question
-(the within-page and answer order of S10 is unchanged). On the second earnings capture main
-printed `Sources differ — 2026-12-02 (2 sources [1] page passage, [7] search snippet),
-2026-12-03 (1 source [5] page passage)`, Salesforce's and Veeva's own dates; now no line.
+as expected in 7 and this renderer in 12; on the after captures, taken through this branch's
+daemon, main in 7 and this renderer in 10. "Seattle sales tax rate October 2026" no longer
+leads with the Department of Revenue: its reading states no rate, and as a government page
+the question does not name it is not kept without the amount, so a tax-guide page (10.55%,
+2026-11-01) leads, where main led with `sales.tax`. The other misses are not ordering: no
+usps.com page among the results for the next postal holiday, no fund sponsor's page among
+the ETF results (etf.com, first on the second ETF capture, leads there on main too; the
+question writes "ETFs", which no acronym rule reads), nba.com unread at rank 10, the city's
+record unread at rank 9 in the second Katz search, and a slide deck whose table counted as
+an answer above arXiv for the ViT accuracy question (the within-page and answer order of S10
+is unchanged). On the second earnings capture main printed `Sources differ — 2026-12-02 (2
+sources [1] page passage, [7] search snippet), 2026-12-03 (1 source [5] page passage)`,
+Salesforce's and Veeva's own dates; now no line. "Seattle sales tax rate 2027" still leads
+with a city page on recreation sales-tax requirements, marked as the publisher's own: the
+publisher matching reads "Seattle" as naming seattle.gov. On main the same page was primary
+too, but `sales.tax`, also counted as named, outscored it.
+
 The everyday panel cannot be re-run offline: its stored runs keep the agent's tool replies
 but not the readings (a run's page cache held 92 pages for 90 questions, and 13 of 31
 evidence calls replayed to their stored first source, none of which changed). Predicted from
-each stored reply's section headers instead, across six stored runs of the 90 questions
-(15 to 33 questions per run called `evidence`), five questions change their first source,
-four of them to the panel's accepted source: travel-infant-fare seat.guru to lufthansa.com
-(seat.guru had counted as named because the question says "own seat"), local-school-break
-californiaschoolcalendar.com to smfcsd.net, research-sdi nfp.com to edd.ca.gov,
-[private text removed] techspecs.info to store.google.com, and [private text removed]
-entrybrief.com to travel.state.gov.
+each stored search reply's section headers instead (a section counts as the body's own only
+when it shows a passage, as a view does; named-page calls are left out, since not all their
+sections are placed by this sort), across six stored runs of the 90 questions (8 to 24
+search replies per run), three questions change their first source, each to the panel's
+accepted source: travel-infant-fare seat.guru to lufthansa.com (seat.guru had counted as
+named because the question says "own seat"), local-school-break californiaschoolcalendar.com
+to smfcsd.net, and [private text removed] techspecs.info to store.google.com.
 
 *Starting every host's first read before any host's second, measured and not adopted*
 (2026-11-26, another builder's candidate). On the 13 same-host questions and the two car
