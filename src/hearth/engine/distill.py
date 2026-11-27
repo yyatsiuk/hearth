@@ -290,6 +290,9 @@ def _diagram(node: Node) -> Node | None:
     return replace(node, tag="p", attrs={}, children=(text,))
 
 
+_HEADING_TAG = re.compile(r"h[1-6]")
+
+
 def _disclosure(node: Node, heading: bool) -> bool:
     """A button that names the part of the page it shows and hides, as <summary> does.
 
@@ -300,7 +303,13 @@ def _disclosure(node: Node, heading: bool) -> bool:
     """
     if node.tag != "button" or "aria-expanded" not in node.attrs:
         return False
-    return heading or any(child.tag == "a" and child.attrs.get("href") for child in walk(node))
+    # Bootstrap's accordion puts the heading inside the button: exploratorium.edu/visit's
+    # "Museum Hours" and "Store Hours" were dropped, and the two "| Day | Hours |" tables
+    # below them read as one place's hours (2026-11-26).
+    return heading or any(
+        (child.tag == "a" and child.attrs.get("href")) or _HEADING_TAG.fullmatch(child.tag)
+        for child in walk(node)
+    )
 
 
 def _visible_tree(  # noqa: PLR0911 - ordered visibility and inherited context

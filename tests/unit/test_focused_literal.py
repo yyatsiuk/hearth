@@ -77,3 +77,41 @@ def test_a_quoted_phrase_the_page_prints_counts_only_as_that_phrase() -> None:
     # A phrase the page never prints keeps its words.
     _, evidence = rank(page, '"machine intelligence"', 30_000, {}, phrases=True)
     assert evidence.body[0] and evidence.body[1]
+
+
+def test_the_passages_line_counts_words_as_the_status_line_does() -> None:
+    # msg.com calendar, 2026-11-26: "819 words" in the status line and "of 1,273 words" in
+    # the passages line, for one reading (link addresses and captions count in Markdown).
+    markdown = _listing()
+    doc = _doc(markdown)
+    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 1000})})
+    reply = render_document(doc, 3000, query="Wicked")
+    status = next(line for line in reply.splitlines() if line.startswith("Status:"))
+    passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
+    assert "1,000 words" in status and "of 1,000 words" in passages
+    assert "the text read (1,000 words)" in reply
+
+
+def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:
+    # dmv.ca.gov and urgentcarelocations.org, 2026-11-26: "[private text removed]"
+    # and ""Sunday"" while the pages wrote "Nov." and "Sun", and a tester took it as true.
+    days = "\n\n".join(f"- {d} Nov. {n}: 8am-5pm" for n, d in enumerate(("Mon", "Tue", "Sun"), 22))
+    filler = "\n\n".join(f"Paragraph {n} about services at the office." for n in range(60))
+    page = f"# Field office\n\n{filler}\n\n## Hours\n\n{days}\n\n- R&B night on Fri\n\n{filler}"
+    excerpt = select(page, "Sunday November hours Wednesday", 1500)
+    assert '"Wednesday"' in excerpt.absent and "Sunday" not in excerpt.absent
+    assert "November" not in excerpt.absent and "Sun Nov. 24" in excerpt.text
+    # Singular and plural, "&" and "and", a number with or without its separator.
+    assert select(page, "Offices R and B Paragraphs 8am", 1500).absent == ""
+    assert select("# A\n\nThe fee is 1,726 dollars.", "Fee 1726", 1500).absent == ""
+    assert '"Wednesday"' in select(page, "Wednesday", 1500).absent
+
+
+def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
+    # msg.com Jingle Ball, 2026-11-26: the page gives a date and no price or time; the
+    # reply to "[private text removed]" was only the "Mobile Tickets" note.
+    tips = "\n\n".join(f"### Tip {n}\n\nArrive early for event {n}." for n in range(80))
+    page = f"# Jingle Ball\n\nComes to the Garden on Friday, December 11.\n\n{tips}"
+    excerpt = select(page, "[private text removed]", 1500)
+    assert excerpt.absent.endswith("does not contain a price or a clock time.")
+    assert select(page + "\n\nDoors open at 7:00pm.", "doors time", 1500).absent == ""

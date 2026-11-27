@@ -90,3 +90,16 @@ def test_a_list_item_and_its_indented_lines_compete_as_one_passage() -> None:
         "[WACV 2027](https://example.com/w)",
         "Jan 4, 2027 · Orlando, United States",
     )
+
+
+def test_a_table_after_skipped_words_carries_its_heading_again() -> None:
+    # exploratorium.edu/visit: two "| Day | Hours |" tables in one section, the second
+    # shown after "[… 41 words skipped …]" with nothing saying whose hours they were.
+    table = "| Day | Hours |\n| --- | --- |\n| Friday | {} |\n| Saturday | {} |"
+    filler = "\n\n".join(f"Paragraph {n} about the exhibits and the cafe menu." for n in range(30))
+    page = (
+        f"# Visit\n\n## Store Hours\n\n{table.format('10-5', '10-6')}\n\n{filler}\n\n"
+        f"{table.format('11-3', '11-4')}\n\n## Getting here\n\n{filler}"
+    )
+    text = select(page, "Friday hours", 900).text
+    assert text.count("## Store Hours") == 2 and "11-3" in text

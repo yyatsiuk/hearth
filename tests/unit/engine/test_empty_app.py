@@ -58,3 +58,20 @@ def test_a_map_app_with_a_location_field_says_nothing_was_searched() -> None:
     doc = from_snapshot(snapshot, ScrapeOptions())
     assert doc.markdown.startswith("This page is a map app: it shows results only after a ")
     assert "Next: read a location page of this site, or another source." in doc.markdown
+
+
+def test_a_booking_app_that_shows_nothing_before_a_choice_says_so() -> None:
+    # visit.exploratorium.edu, 2026-11-26: "Select tickets", "Select a date", "You have no
+    # items in your cart" and no price read as a successful page with nothing to give.
+    booking = (
+        "<html><head><title>Daytime Admission</title></head><body><main><h1>Daytime "
+        "Admission</h1><p>Tickets are valid only for the date you select.</p>"
+        "<h2>Select tickets</h2><h2>Select a date</h2><p>Which day would you like to "
+        "visit?</p><h2>Your cart</h2><p>You have no items in your cart.</p></main></body></html>"
+    )
+    url = "https://visit.museum.example/events/1c07"
+    doc = reading(booking, url=url)
+    assert doc.markdown.startswith("This page is a booking app: it shows dates, times or ")
+    # A listing that states its times or prices is a page, not an empty app.
+    times = booking.replace("Your cart", "Today at 10:00 am and 2:00 pm, $25")
+    assert "booking app" not in reading(times, url=url).markdown
