@@ -10,6 +10,7 @@ API (`/api?tag=`) lists recent remote postings with yearly pay numbers (0 when n
 its terms ask to link back and name it, which every row does.
 """
 
+import html
 import re
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,7 +36,11 @@ def _greenhouse_row(page: Page, item: dict[str, Any], employer: str | None) -> P
         return None
     place = (item.get("location") or {}).get("name")
     kinds = " ".join(str(m.get("value")) for m in item.get("metadata") or () if isinstance(m, dict))
-    content = plain(item.get("content"), 40_000) if item.get("content") else ""
+    raw = item.get("content")
+    # `content=true` gives each posting's description as escaped HTML, and its departments.
+    content = plain(html.unescape(raw), 40_000) if isinstance(raw, str) and raw else ""
+    teams = [d.get("name") for d in item.get("departments") or () if isinstance(d, dict)]
+    team = next((t for t in teams if isinstance(t, str) and t), None)
     return Posting(
         source="greenhouse",
         title=title,
@@ -48,7 +53,8 @@ def _greenhouse_row(page: Page, item: dict[str, Any], employer: str | None) -> P
         posted=from_iso(item.get("first_published")) or from_iso(item.get("updated_at")),
         closes=from_iso(item.get("application_deadline")),
         own=True,
-        text=f"{kinds} {content[:1500]}",
+        team=team,
+        text=f"{kinds} {team or ''} {content[:1500]}",
         ident=f"greenhouse:{item.get('id')}",
     )
 
@@ -84,6 +90,7 @@ def _lever_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
     places = categories.get("allLocations") or [categories.get("location")]
     place = " | ".join(str(p) for p in places if p) or None
     team = " ".join(str(categories.get(k) or "") for k in ("team", "department", "commitment"))
+    named = categories.get("team") or categories.get("department")
     return Posting(
         source="lever",
         title=title,
@@ -95,6 +102,7 @@ def _lever_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
         pay=_lever_pay(item),
         posted=from_millis(item.get("createdAt")),
         own=True,
+        team=named if isinstance(named, str) and named else None,
         text=f"{team} {plain(item.get('descriptionPlain'))}",
         ident=f"lever:{item.get('id')}",
     )
@@ -151,6 +159,9 @@ def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
         pay=_ashby_pay(item),
         posted=from_iso(item.get("publishedAt")),
         own=True,
+        team=next(
+            (v for k in ("team", "department") if isinstance(v := item.get(k), str) and v), None
+        ),
         text=f"{kinds} {plain(item.get('descriptionPlain'))}",
         ident=f"ashby:{item.get('id')}",
     )

@@ -53,7 +53,7 @@ async def _fake_read(
 ) -> tuple[Document, PageSnapshot | None]:
     assert urlsplit(target.url).hostname in _HOSTS, target.url
     if target.source == "greenhouse":
-        assert target.url == "https://boards-api.greenhouse.io/v1/boards/acme/jobs"
+        assert target.url == "https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true"
         jobs = [
             _greenhouse_job(1, "Staff Software Engineer, Payments"),
             _greenhouse_job(2, "Recruiting Coordinator"),
@@ -74,7 +74,9 @@ async def test_job_goes_through_offers(monkeypatch: pytest.MonkeyPatch) -> None:
     }
     reply = await server.call_tool("offers", arguments)
     text = reply.content[0].text
-    assert text.startswith("software engineer · at Acme · San Francisco, CA · staff: 2 postings")
+    assert text.startswith(
+        "software engineer · at Acme · within 25 mi of San Francisco, CA · staff: 2 postings"
+    )
     assert (
         "1. Staff Software Engineer, Payments · Acme · San Francisco, CA · pay not stated" in text
     )
