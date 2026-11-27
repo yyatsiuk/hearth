@@ -16,7 +16,6 @@ from hearth.records_runtime import asked, runtime, runtime_name
 from hearth.runtime_reading import as_document, read, report
 from hearth.runtime_releases import (
     GO,
-    GO_HISTORY,
     K8S_SCHEDULE,
     KUBERNETES,
     NODE,
@@ -136,20 +135,36 @@ def test_python_takes_the_flagged_3x_release_not_2_7() -> None:
     assert record.asked_release and record.asked_release.date == "2024-12-03"
 
 
-def test_go_dates_come_from_the_release_history_and_a_newer_one_is_stated() -> None:
-    data = json.dumps(
-        [{"version": "go1.27.4", "stable": True}, {"version": "go1.26.11", "stable": True}]
-    )
-    history = (
-        "go1.27.5 (released 2026-11-20) includes fixes\n"
-        "go1.27.4 (released 2026-11-10) includes fixes\n"
-        "go1.24.3 (released 2025-05-06) includes fixes"
-    )
-    record = parse("go", data, history, asked="1.24")
+GO_TABLE = """var Releases = []*Release{
+	{
+		Date: Date{2026, 11, 10}, Version: Version{1, 27, 4},
+		Security: &FixSummary{
+			Packages: []string{"net/http"},
+		},
+	},
+	{
+		Date: Date{2026, 11, 10}, Version: Version{1, 26, 11},
+	},
+	{
+		Date: Date{2026, 8, 19}, Version: Version{1, 27, 0},
+	},
+	{
+		Date: Date{2023, 2, 1}, Version: Version{1, 20, 0},
+	},
+}
+"""
+
+
+def test_go_reads_the_release_table_behind_its_history_page() -> None:
+    record = parse("go", GO_TABLE, asked="1.20")
     assert (record.latest.version, record.latest.date) == ("1.27.4", "2026-11-10")
-    assert record.lines[1].date == ""  # the history does not date 1.26.11: left out
-    assert record.asked_release and record.asked_release.version == "1.24.3"
-    assert "go1.27.5 (2026-11-20), newer than the download data" in record.notes[0]
+    assert [r.version for r in record.lines] == ["1.27.4", "1.26.11", "1.20"]
+    # Before 1.21 a major release is named without its patch number (go1.20).
+    assert record.asked_release and record.asked_release.date == "2023-02-01"
+    exact = parse("go", GO_TABLE, asked="1.27.0").asked_release
+    assert exact is not None and exact.date == "2026-08-19"
+    with pytest.raises(ValueError, match="No stable Go"):
+        parse("go", "package history\n")
 
 
 def test_rust_reads_the_channel_date_and_the_rust_package_only() -> None:
@@ -223,6 +238,8 @@ class Engine:
     async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
         assert url in self.pages, url
         assert options is not None and options.fallback is False
+        # A cached copy of release data serves for an hour (runtime_reading.LIFETIME_S).
+        assert options.max_age_s == 3600
         self.asked.append(url)
         await asyncio.sleep(0)
         return self.pages[url]
@@ -237,14 +254,16 @@ def _doc(url: str, text: str, status: str = "ok") -> Document:
     )
 
 
-async def test_changes_go_reads_the_data_and_its_history_side_by_side() -> None:
-    data = json.dumps([{"version": "go1.27.4", "stable": True}])
-    history = "go1.27.4 (released 2026-11-10) includes fixes"
-    engine = Engine({GO: _doc(GO, data), GO_HISTORY: _doc(GO_HISTORY, history)})
+async def test_changes_go_reads_one_file_and_kubernetes_reads_its_two_side_by_side() -> None:
+    engine = Engine({GO: _doc(GO, GO_TABLE)})
     found = await read(engine, "go")
-    assert sorted(engine.asked) == sorted([GO, GO_HISTORY])
+    assert engine.asked == [GO] and found.sources == (GO,)
     assert found.text().split("\n\n")[1] == "Latest stable Go: 1.27.4, released 2026-11-10"
-    assert found.read_at == "2026-11-27 04:00 UTC" and found.sources == (GO, GO_HISTORY)
+    assert found.read_at == "2026-11-27 04:00 UTC"
+    schedule = "schedules:\n- release: '1.37'\n  previousPatches:\n  - {release: 1.37.3}\n"
+    pages = {KUBERNETES: _doc(KUBERNETES, "v1.37.3"), K8S_SCHEDULE: _doc(K8S_SCHEDULE, schedule)}
+    both = await read(Engine(pages), "kubernetes")
+    assert both.sources == (KUBERNETES, K8S_SCHEDULE) and both.record is not None
 
 
 async def test_a_reading_that_holds_no_stable_release_is_a_failure_not_a_record() -> None:
