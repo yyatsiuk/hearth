@@ -13,10 +13,14 @@ from hearth.engine.empty_app import empty_app
 from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
+from hearth.engine.job_board_line import WARNING as BOARD_LIST
+from hearth.engine.job_board_line import board_line
 from hearth.engine.markdown import to_markdown
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
 from hearth.engine.place_facts import place_reading
+from hearth.engine.posting_facts import WARNING as POSTING_EXPIRED
+from hearth.engine.posting_facts import posting_reading
 from hearth.engine.products import literal, product_reading
 from hearth.engine.shop_fulfillment import location_line
 from hearth.engine.snapshot import Node, PageSnapshot, walk
@@ -200,11 +204,18 @@ def from_snapshot(
 
 
 def with_empty_app(document: Document, snapshot: PageSnapshot) -> Document:
-    """A locator or map app read before any search says so first (empty_app.py)."""
-    if not document.ok or not (app := empty_app(snapshot, document.markdown, document.stats.words)):
+    """A locator or map app read before any search says so first (empty_app.py); so does a
+    job board's front page whose list is not in the text read (job_board_line.py)."""
+    if not document.ok:
         return document
-    markdown = f"{app.line}\n\n{document.markdown}" if document.markdown else app.line
-    warnings = (*document.diagnostics.warnings, EMPTY_APP)
+    if app := empty_app(snapshot, document.markdown, document.stats.words):
+        line, warning = app.line, EMPTY_APP
+    elif board := board_line(snapshot.final_url, document.markdown):
+        line, warning = board, BOARD_LIST
+    else:
+        return document
+    markdown = f"{line}\n\n{document.markdown}" if document.markdown else line
+    warnings = (*document.diagnostics.warnings, warning)
     return document.model_copy(
         update={
             "markdown": markdown,
@@ -226,7 +237,7 @@ def with_product_facts(
             )
         return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
-        return _with_place_facts(document, snapshot)
+        return _with_posting_facts(document, snapshot) or _with_place_facts(document, snapshot)
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
     return document.model_copy(
         update={
@@ -241,6 +252,30 @@ def with_product_facts(
             "diagnostics": document.diagnostics.model_copy(
                 update={"warnings": (*document.diagnostics.warnings, *product.warnings)}
             ),
+        }
+    )
+
+
+def _with_posting_facts(document: Document, snapshot: PageSnapshot) -> Document | None:
+    """A single job posting starts with its own facts (posting_facts.py)."""
+    if (posting := posting_reading(snapshot)) is None:
+        return None
+    markdown = posting.prefix + ("\n\n" + document.markdown if document.markdown else "")
+    warnings = document.diagnostics.warnings + ((POSTING_EXPIRED,) if posting.expired else ())
+    meta = {**document.meta, "posting_source": posting.source}
+    if posting.expired:
+        meta["posting_expired"] = posting.expired
+    return document.model_copy(
+        update={
+            "markdown": markdown,
+            "stats": document.stats.model_copy(
+                update={
+                    "words": document.stats.words + content_units(posting.prefix),
+                    "chars": len(markdown),
+                }
+            ),
+            "meta": meta,
+            "diagnostics": document.diagnostics.model_copy(update={"warnings": warnings}),
         }
     )
 

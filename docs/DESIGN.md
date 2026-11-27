@@ -2680,6 +2680,86 @@ read stays successful with the warning `empty_search_app`. An address that alrea
 carries a typed search (`q`, `query`, `search`...) is left as it was, since its "no
 results" can be the answer, and a site-wide search box is not a field for a place.
 
+### Job posting pages
+
+A page that is one job posting starts with that posting's own facts, then its ordinary
+Markdown (`engine/posting_facts.py`, `posting_data.py`, `posting_panel.py`,
+`posting_text.py`). The block's first line is `**Job posting** <title>`, or `**Job posting,
+expired** <title>`; then a status line when the posting is closed, employer, place, remote
+or telework, employment type or work schedule, pay, pay scale and grade, posted, open and
+valid-through dates, and one closing line naming its sources ("*Posting facts from this
+page's own JSON-LD, Overview panel, text.*"). Every line is something the page states, in
+this order of sources: the page's `JobPosting` data (JSON-LD or microdata); a labelled
+overview panel; the head block under the posting's heading; the posting's own pay
+sentences. Each line says where it came from when sources differ, and nothing is merged,
+added up or estimated:
+
+- **Pay** from the data gives its currency, bounds and unit ("USD 250,000-280,000 a
+  year (the page's data; its head block agrees)" when the head block's "250K-280K
+  Annually" has the same bounds); an `estimatedSalary` is "the job site's estimate", and
+  so is a head-block amount the page marks as estimated. A panel's salary keeps its label
+  ("$169,279 - $197,200 per year (the page's Overview: Salary)"), even beside a data value
+  that states only its low end. Each sentence of the posting that states a range or a
+  ceiling with a pay word is its own quoted line, and so is a pay label over an amount
+  ("Annual Salary: $320,000 - $405,000 USD", Greenhouse): Expedia's page on SimplyHired
+  states "The total cash range for this position in Seattle is $184,500.00 to
+  $258,000.00." and, separately, "up to $295,000.00, which is the top of the range", while
+  its data and its job-site chip say 184,500-295,000; all three stand apart. At most four
+  sentences and a count.
+- **Dates**: `datePosted` and `validThrough` as dates; with no posted date in the data, a
+  head-block label ("Posted 6 Days Ago") becomes a date counted back from the read's own
+  capture time, shown with the label and the read date. A panel's "Open 11/24/2026 to
+  12/01/2026" gives the open and closing dates.
+- **Open or expired**: a posting whose page says it expired or closed ("The job you are
+  trying to view has expired.", "no longer accepting applications") in its first lines or
+  head block, or whose valid-through date is before the read, says so in the block's first
+  line and status line, and the read gains the warning `posting_expired` with a header note
+  quoting the page.
+
+The panel is the page's first drawn group of `<dl>` fields with at least two posting
+labels (salary, pay scale and grade, work schedule, location, remote, closing date);
+usajobs.gov writes each field as its own `<dl>` inside an "Overview" `<aside>`. The
+reading drops that column as a side rail outside the text column (Distill, step 3), so
+replies had no salary, grade or dates (2026-11-26); the panel is read from the snapshot
+for the block only, and the body text of this and every other page is unchanged. Only
+asked-about labels are kept: the panel's contact e-mail and a recruiter's name, phone or
+e-mail never enter the block. The head block is the lines under the posting's heading up
+to the first long paragraph; the posting's own part of the page ends at the first heading
+about other jobs ("Similar Jobs", "More jobs at", "Our Most Similar Jobs"), so builtin.com's
+three other jobs' "NNK-NNK Annually" lines never enter the block.
+
+**What decides a posting.** One of three things: the page's data holds exactly one
+`JobPosting` (the same one may be repeated in JSON-LD and microdata) whose title is the
+page's `<h1>` or title, and the data declares no article type; or the address is a
+posting on a board employers host their jobs on (Greenhouse `/<token>/jobs/<id>`, Lever
+and Ashby `/<token>/<uuid>`, SmartRecruiters, Workday `/job/`) and its text states pay or a
+closing; or the address names a job (`/job`, `/jobs`, `/careers`, `/positions`...) and the
+page says the posting expired or closed. Tested as postings (2026-11-26, live): Built In
+12401179, usajobs.gov 894055300 and 894157300, SimplyHired's expired RN posting and its
+Expedia posting, an Anthropic posting on job-boards.greenhouse.io. Tested as not postings,
+with no block: Anthropic's careers landing page (only `FAQPage` data), the Greenhouse
+board's front page (no `JobPosting`), the usajobs.gov and SimplyHired search result
+lists, the BLS Occupational Outlook page on software developers' pay, a recipe page
+(`Recipe` data), the stored news articles of the eval set and the stored Newegg and Walmart
+product pages; a synthetic page with two `JobPosting` items is a list and gets none.
+
+**A board's front page.** When a read lands on the front page of a board that `offers`
+with kind `job` and an employer reads in full (Greenhouse, Lever, SmartRecruiters:
+`boards.greenhouse.io/<token>`, `job-boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`,
+`careers.smartrecruiters.com/<token>`) and the text read links to fewer postings than the
+page says it lists ("634 jobs"), its first content line says so and names the call: "This
+board lists 634 jobs and the text read holds 50 of them. `offers` with kind `job` and
+employer `anthropic` reads the whole board (CLI: `hearth offers job "<role>" --employer
+anthropic`)." The read gains the warning `board_list_not_read` (`engine/job_board_line.py`).
+The call spells an employer as a board token, so a token that is not plain lower-case
+letters and digits gets no line; Ashby is left out because a large Ashby feed passes the
+reader's cap.
+
+Measured on 526 stored snapshots (the eval captures, 181 archived articles, 93 product
+pages, 96 follow-up captures, the focused-read pages and the place and posting pages read
+for this work): only the six posting pages and the board's front page changed, each only
+by the block or the line in front of an identical body.
+
 ### Dates
 
 A model reading a page needs to know "as of when" to judge how fresh it is. Every HTML
@@ -3700,7 +3780,22 @@ viewed"), each as the page words it, without other items' cards, protection plan
 financing. When the record says in stock and the page says unavailable or not available, or
 the reverse, the reply says availability is stated two ways and quotes both. Before, a
 question about delivery fees on Lowe's and Home Depot grill pages skipped the price, the
-"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a place page (the reader
+"THIS ITEM IS OUT OF STOCK" banner and the assembly fee. On a job posting page (the
+reader wrote posting facts for it) the reply opens with those facts; when the question
+asks for pay ("pay", "salary", "compensation", "range", "hourly", "how much"), dates
+("posted", "closing", "deadline", "still open") or place, and the facts hold it, the reply
+is the facts and then only the posting's own matching passages, within 1,000 characters,
+from before its first section about other jobs (`passage_posting_facts.py`): never a map,
+the page start, or another job's lines, and never a "Nothing matched" or "does not
+contain" line. builtin.com's Staff Backend Engineer posting asked "pay salary range" went
+from "Nothing matched the query. Showing the page start." and 1,633 of 1,647 words to 880
+characters holding "USD 250,000-280,000 a year"; a Greenhouse posting asked "salary range"
+to 1,050 characters with its "Annual Salary" line. Other questions read the page after the
+facts as usual. The reader's own first line about what a page is (an empty app, a board
+whose list is not in the text) stays at the head of a focused reply that would leave it
+out, when it fits. The pair measure below did not move (56.6% at 3,000, 67.9% at 6,000,
+76.6% on the 107 longer pages at 30,000, mean sizes unchanged): its stored pages carry no
+posting facts. On a place page (the reader
 wrote place facts for it) the reply opens with those facts whatever the question, and
 the passages come from the page after them; past half the budget only the first
 place's lines and the closing line are kept. A question that names hours, a day, open

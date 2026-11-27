@@ -59,6 +59,8 @@ _WARNING_NOTES = {
         "The page was still loading when it was read: content it had yet to show may be missing."
     ),
     "possible_paywall": "Likely subscription preview. Treat the visible text as an excerpt.",
+    # A closed posting must not pass for an open job (posting_facts.py).
+    "posting_expired": 'Posting expired: the page says "{posting_expired}"',
     "thin_content": (
         "Thin content: only {words:,} words were found. The page may be empty, an error "
         "page, or need a login or interaction."
@@ -131,6 +133,7 @@ def _note_fields(doc: Document) -> dict[str, object]:
         "words": doc.stats.words,
         "ocr_pages": _ocr_pages(meta),
         "error_screen": _line(meta.get("error_screen", "an error message")),
+        "posting_expired": _line(meta.get("posting_expired", "it has closed")),
         **_copy_fields(meta),
     }
     if "pdf_partial" not in doc.diagnostics.warnings or not all(
