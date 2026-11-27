@@ -946,6 +946,93 @@ docs.python.org was slower on this round both times (by 0.34 and 0.60 s). The on
 200 page meets is one status comparison in block detection; the difference was not
 explained further.
 
+**Round 3** (2026-11-26, main at 00c55f6 in its own hearth home, `--no-fallback`). The
+installed build's log after round 1: 302 reads, 35 not `ok`, 410 of 1,975 s spent on reads
+that failed. What was left: a Cloudflare-challenged page cost the whole budget on a machine
+with the owner's browser (10 reads, median 26.7 s), two refused addresses of one host in one
+batch each paid their own wait (58.0 and 38.0 s), and no line said which step took the time.
+
+*Steps* (`read_steps.py`). Each read keeps the seconds of the steps it ran: plain HTTP (the
+HTTP-first, API-data or public-HTML attempt), render (Chrome without its settling),
+settling, recovery (the recovery browser), owner's browser, copy (the open and archived copy
+routes) and paid fallback, and the read's wait for the host's turn (pacing, which falls inside
+the others). A step that did nothing is not listed, and a render inside the copy routes counts
+as the copy's time. They travel in `meta.read_steps` (a JSON object, added after the cache
+write so a cached reply never carries an old read's steps), reach the daemon's log line as a
+new key, `steps` (`page_steps` for a batch, one object per page), and a reply that did not end
+`ok` and took 10 s or more states them in one line under the evidence. An `ok` read keeps them
+in its JSON and the log only. The Broadway Direct page in this home (no owner's browser):
+"Time: render 4.5 s, recovery 11.5 s, copy 4.0 s (of which waiting for the host's turn
+10.6 s)", and its log line `"steps": {"render": 4.5, "recovery": 11.5, "copy": 4.0,
+"pacing": 10.6}`.
+
+*The owner's browser does not wait out a check.* After a public refusal the read through the
+owner's browser was given all the time left (`connected_browser/after_check.py`), and a check
+its tab showed was watched until that time ended, since nothing presses a check. The daemon
+now gives up on a check 8 s after it reviewed the tab's capture (`checks.CHECK_CLEARS_S`, the
+recovery browser's bound since round 2): it cancels the read, waits for the tab to close and
+replies with the check, as before ("The user's own Chrome met a check"). A page that is not a
+check, or a check that clears into a page within the 8 s, keeps the read's full time. The caps,
+protected sites, identity withholding, when the route is used and its hourly count do not
+change. Shown on a fake extension that holds a check page open (`test_connected_check_wait.py`,
+the bound shortened to 0.3 s): the cancel came 0.3 s after the review and the reply was the
+check; a page that was not a check got no cancel; a check that cleared was read. Not run live
+here, since this machine's reader has no owner's browser: on the installed build the Broadway
+Direct page should take its public refusal (about 5 s), the owner's tab (opening, its settling
+of at most 4.5 s, then 8 s) and what time is left.
+
+*One host's refusal ends its siblings* (`engine/sibling_refusals.py`). Within one batch or one
+`evidence` call, once a read of a host ends in a certain refusal by a check (Certain refusals,
+less the rate limits, which the host pause scopes itself), or both readers met its check, the
+host's other addresses stop at their next step (before the render, the owner's browser and its
+queue in a batch, the recovery browser and the copy routes) and answer with that refusal and
+its age; a read not yet started answers at once. The status line says "(the same host refused
+another address 3 s ago; fresh=true asks this address)" and the evidence names the address.
+Another host is never affected; a bare 401 is not a host's refusal (a short address refused
+while the full one reads), and `fresh` still asks. A batch of the two Broadway Direct
+addresses and a docs page: 6.6 s in all; the first address answered from the second's refusal
+3 s later and the docs page read its 5,141 words as on main. (The tester's 58 s was on a machine
+with the owner's browser, where the second address queued behind the first's tab.)
+
+*Slow reads that succeed: measured, nothing changed.* The ten pages that took over 15 s in
+earlier live eval runs, read once with steps (seconds inside the daemon):
+
+| Page | Took | Navigation | Settling | Scroll pass | Snapshot and extraction | Words |
+|---|---:|---:|---:|---:|---:|---:|
+| discuss.python.org PEP 703 | 10.4 | 1.1 | 0.5 | 8.1 | 0.6 | 7,630 |
+| techcrunch.com, Kubernetes at four | 7.3 | 1.4 | 1.5 | 4.0 | 0.2 | 1,110 |
+| wandb.ai LayerNorm report | 6.6 | 0.3 | 6.0 | 0 | 0.1 | 788 |
+| apnews.com, Webb's first photos | 5.5 | 1.2 | 1.6 | 2.0 | 0.5 | 1,646 |
+| teamblind.com, design tips | 3.9 | 0.6 | 0.6 | 1.8 | 0.1 | 1,014 |
+| go.dev language spec | 3.7 | 0.5 | 0.6 | 0.4 | 0.7 | 35,883 |
+| wikipedia RDBMS comparison | 3.4 | 0.2 | 0.3 | 0.5 | 2.3 | 9,819 |
+| notion.com help guides | 2.6 | 0.5 | 0.4 | 1.5 | 0.1 | 151 |
+| wikipedia countries by population | 2.5 | 0.2 | 0.2 | 1.0 | 0.9 | 2,344 |
+| katex.org supported functions | 2.4 | 0.6 | 0.1 | 0.4 | 1.2 | 3,751 |
+
+None took 15 s on this build, and no wait dominates that could end sooner without losing
+text: Discourse's virtualized-thread scroll pass gathers the thread's posts (Settle), the
+W&B report's settling is the spinner rule waiting for the report to draw, and TechCrunch's
+scroll pass reaches its 4 s cap because scrolling loads the next stories. The ten slow `ok`
+reads in the installed log after round 1 name only their hosts; from now on their log lines
+carry their steps.
+
+Ten ordinary pages, main at 00c55f6 and this round, same method, wall seconds (the same reply
+on both for all ten):
+
+| Page | Main | This round |
+|---|---:|---:|
+| martinfowler.com microservices | 3.02 | 2.64 |
+| paulgraham.com startupideas | 4.23 | 4.46 |
+| docs.python.org asyncio-task | 1.95 | 2.06 |
+| postgresql.org transaction isolation | 2.08 | 2.29 |
+| raft.github.io raft.pdf | 2.26 | 2.43 |
+| githubnext.com copilot-workspace | 3.47 | 3.64 |
+| api.github.com cpython | 1.07 | 0.87 |
+| scrapeme.live Bulbasaur | 2.55 | 2.65 |
+| bbc.com AlphaGo | 3.36 | 2.73 |
+| en.wikipedia.org HTTP status codes | 1.79 | 1.95 |
+
 ### Optional HTTP reading
 
 For ordinary single-page HTML reads, `--browser-http`, MCP `browser_http=true`, or
@@ -1407,7 +1494,11 @@ connected read carries `meta.connected_read_trace`: which rule ended the wait, a
 origin, path, method, status and timings of up to 20 tracked content requests, never
 their query strings or bodies. The text reply leaves it out. The daemon reviews
 the settled snapshot using its ordinary detector. On a recognized visitor check, the
-tab watches for a page-initiated main-frame navigation until the read's capture deadline.
+tab watches for a page-initiated main-frame navigation for as long as checks have been seen
+to clear, 8 s from the review (`checks.CHECK_CLEARS_S`, the recovery browser's bound); then
+the daemon cancels the read and, once the tab has closed, the reply is the check it showed.
+Until 2026-11-26 the tab watched until the read's capture deadline, which after a public
+refusal was all the time left (Failing fast, Round 3). Any other page keeps its full time.
 Each new document is admitted and settled normally. The extension confirms tab closure
 before the daemon releases the last reviewed result. Older workers still send their
 single capture after closure. The extension selects the unique document with the
