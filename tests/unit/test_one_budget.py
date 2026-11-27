@@ -9,10 +9,12 @@ import asyncio
 import time
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 
 from hearth.config import Settings
 from hearth.engine.browser_recovery import controller
+from hearth.engine.direct import DirectClient
 from hearth.engine.router import Engine, ScrapeResult
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import render_document
@@ -93,14 +95,22 @@ class Walled(Engine):
         return ScrapeResult(wall(url))
 
 
-async def test_a_whole_read_ends_inside_its_deadline_and_names_what_was_not_tried(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The ordinary default deadline, shortened so the real clock stays small.
-    monkeypatch.setattr(ScrapeOptions, "budget_s", property(lambda self: 3.0))
-    monkeypatch.setattr(controller, "MIN_ATTEMPT_S", 0.5)
-    attempts: list[float] = []
+def archive(captures: list[str]) -> DirectClient:
+    """The Internet Archive's availability API, with no capture of anything."""
 
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "archive.org" and request.url.path == "/wayback/available"
+        captures.append(request.url.params["url"])
+        return httpx.Response(
+            200, json={"url": request.url.params["url"], "archived_snapshots": {}}
+        )
+
+    return DirectClient(
+        PolicyGate(Settings(), resolver=public_dns), transport=httpx.MockTransport(answer)
+    )
+
+
+def hanging_attempt(attempts: list[float]):  # type: ignore[no-untyped-def]
     async def hangs(url, *, budget_s, settings, gate, options):  # type: ignore[no-untyped-def]
         # An attempt that never finishes on its own: it is ended at its own limit.
         attempts.append(budget_s)
@@ -111,18 +121,39 @@ async def test_a_whole_read_ends_inside_its_deadline_and_names_what_was_not_trie
             pass  # read_with_artifact reports a timed-out attempt as a failed reading
         return controller.RecoveryRead(failed_attempt(url))
 
-    monkeypatch.setattr(controller, "read_with_artifact", hangs)
+    return hangs
+
+
+@pytest.mark.parametrize(("budget_s", "recovered"), [(6.0, True), (3.0, False)])
+async def test_a_certain_refusal_keeps_the_time_a_copy_needs(
+    monkeypatch: pytest.MonkeyPatch, budget_s: float, recovered: bool
+) -> None:
+    # The ordinary default deadline, shortened so the real clock stays small. A Broadway
+    # Direct read spent its recovery's whole limit and then had no time for a copy
+    # ("Not tried in the time left: an open or archived copy", 2026-11-26).
+    monkeypatch.setattr(ScrapeOptions, "budget_s", property(lambda self: budget_s))
+    monkeypatch.setattr(controller, "MIN_ATTEMPT_S", 0.5)
+    attempts: list[float] = []
+    captures: list[str] = []
+    monkeypatch.setattr(controller, "read_with_artifact", hanging_attempt(attempts))
     settings = Settings(
         browser_recovery={"timeout_s": 5}, recovery={"min_time_s": 2.0, "archive": True}
     )
     async with Walled(settings, gate=PolicyGate(settings, resolver=public_dns)) as engine:
         engine.unlock_available = False
+        await engine.direct.close()
+        engine.direct = archive(captures)
         started = time.monotonic()
         document = await engine.scrape(URL, ScrapeOptions(fresh=True))
         took = time.monotonic() - started
-    assert took < 3.0 + 0.3, took
-    assert attempts and attempts[0] <= 3.0 - controller.FRESH_RESERVE_S
+    assert took < budget_s + 0.3, took
+    # The copy route kept its time and looked for a copy.
+    assert captures == [URL] and "copy_skipped_deadline" not in document.diagnostics.warnings
     assert document.status == "blocked" and document.block
     assert document.block.kind == "cloudflare_challenge"
-    assert "copy_skipped_deadline" in document.diagnostics.warnings
-    assert "Not tried in the time left: an open or archived copy." in render_document(document)
+    if recovered:
+        # The attempt got the time left less its 2 s close and the copy's 2.5 s.
+        assert attempts and attempts[0] <= budget_s - controller.FRESH_RESERVE_S - 2.5
+    else:
+        assert not attempts and "browser_recovery_skipped_deadline" in document.diagnostics.warnings
+        assert "Not tried in the time left: a second Chrome" in render_document(document)

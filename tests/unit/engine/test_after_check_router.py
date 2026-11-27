@@ -122,8 +122,10 @@ async def scrape(
         if order is not None:
 
             async def recovery(
-                document: Document, options: ScrapeOptions, deadline: float
+                document: Document, options: ScrapeOptions, deadline: float, keep_s: float = 0.0
             ) -> RecoveryRead | None:
+                # A copy can follow this archived-copy-enabled page: its time is kept back.
+                assert keep_s > 0
                 order.append("browser_recovery")
                 return RecoveryRead(recovered) if recovered is not None else None
 
