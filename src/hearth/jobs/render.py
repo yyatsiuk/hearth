@@ -4,27 +4,45 @@ from collections import Counter
 from typing import Any
 
 from hearth.cars.contracts import _exact_json
-from hearth.jobs import analysis
+from hearth.jobs import analysis, rows
 from hearth.jobs.breakdown import by_place, by_team
-from hearth.jobs.contracts import Job, JobQuery, JobReport, Summary
+from hearth.jobs.contracts import Job, JobReport, Summary
+from hearth.jobs.levels import head_noun
 from hearth.jobs.pay import yearly_text
-from hearth.jobs.places import cities, miles
-from hearth.jobs.sources import BOARD_ORDER, SOURCES
+from hearth.jobs.posting_apply import CLOSED
+from hearth.jobs.rows import name
+from hearth.jobs.sources import BOARD_ORDER
 
 _FAILED = {"refused": "Refused", "paywall": "Refused", "error": "Failed"}
 _SORTED = " · sorted by the top of the stated range"
+# Rows in full, then one line each up to the reply's size: at --limit 20 a reply stays under
+# about 6,000 characters (measured on the Anthropic board, DESIGN.md "Job offers").
+_FULL = 5
+_CAP = 6000
 
 
-def name(source: str) -> str:
-    return SOURCES[source].name if source in SOURCES else source
+def _rested(r: JobReport) -> str:
+    s = r.summary
+    if s is None or not r.with_pay:
+        return ""
+    apart = ", ".join(f"{n} {why}" for why, n in s.apart)
+    return f", pay figures rest on {s.rested_on}" + (f" ({apart})" if apart else "")
 
 
 def _header(r: JobReport) -> str:
     close = f" ({r.close} close)" if r.close else ""
+    closed = dict(r.left_out).get(CLOSED)
+    read = ""
+    if r.described is not None:
+        done, judged = r.described
+        read = f"; descriptions read for {done} of {judged}, the rest judged on listing text alone"
     return (
         f"{r.query.label}: {r.read} postings read, {r.distinct} distinct, "
         f"{r.matched} match{close}, {r.with_pay} of them state pay"
+        + _rested(r)
+        + (f", {closed} closed when read" if closed else "")
         + (_SORTED if r.query.sort == "pay" else "")
+        + read
     )
 
 
@@ -53,72 +71,11 @@ def _summary(s: Summary, r: JobReport) -> str:
                 f", middle half {yearly_text(s.low_quartile)} to {yearly_text(s.high_quartile)}"
             )
         parts.append(f"median {yearly_text(s.median)} a year{spread} (midpoints of stated ranges)")
+    if s.contract is not None:
+        parts.append(f"contract or per diem apart: {s.contract[0]} at {s.contract[1]}")
     if s.newest is not None and s.oldest is not None:
         parts.append(f"newest {s.newest}, oldest {s.oldest}")
     return "Summary · " + " · ".join((*parts, *_breakdown(r)))
-
-
-def _away(q: JobQuery, job: Job) -> str:
-    """How far a posting in the asked city's area is from the city itself."""
-    if not q.area_mi or q.place is None or q.place.city is None:
-        return ""
-    named = tuple(c for p in job.postings for c in cities(p.place))
-    distance = miles(named, (q.place.city, str(q.place.state))) if named else None
-    return f" ({max(1, round(distance))} mi)" if distance else ""
-
-
-def _posted(job: Job) -> str:
-    apart = analysis.dates_apart(job)
-    if apart:
-        return "posted " + ", ".join(f"{day} ({name(source)})" for day, source in apart)
-    day = analysis.posted(job)
-    return f"posted {day}" if day else "date not stated"
-
-
-def _place(job: Job) -> str:
-    head = next((p for p in job.postings if p.place), job.postings[0])
-    remote = any(p.remote for p in job.postings)
-    if head.place:
-        # A remote-or-hybrid card names its office; the reply says it is remote too.
-        return (
-            f"{head.place} (remote)"
-            if remote and "remote" not in head.place.casefold()
-            else head.place
-        )
-    return "Remote" if remote else "place not stated"
-
-
-def _floor(r: JobReport, job: Job) -> str | None:
-    low = analysis.floor_start(r.query, job)
-    stated = analysis.pay(job)
-    if low is None or stated is None:
-        return None
-    return f"range starts at {yearly_text(low)}" + ("" if stated.period == "year" else " a year")
-
-
-def _row(index: int, job: Job, r: JobReport) -> str:
-    head = job.postings[0]
-    stated = analysis.pay(job)
-    by = next((p.source for p in job.postings if p.pay is stated), head.source)
-    pay = f"{stated.text} ({name(by)})" if stated and by != head.source else None
-    pay = pay or (stated.text if stated else "pay not stated")
-    grade = next((p.grade for p in job.postings if p.grade), None)
-    closing = analysis.closes(job)
-    employer = next((p.employer for p in job.postings if p.employer), "employer not stated")
-    fields = [
-        head.title,
-        "close match" if job.close else None,
-        employer,
-        _place(job) + _away(r.query, job),
-        pay,
-        _floor(r, job),
-        grade,
-        _posted(job),
-        f"closes {closing}" if closing else None,
-    ]
-    links = [f"<{head.url}>"]
-    links.extend(f"also {name(p.source)} <{p.url}>" for p in job.postings[1:] if p.url != head.url)
-    return f"{index}. " + " · ".join(f for f in fields if f) + " · " + " · ".join(links)
 
 
 def _read_line(r: JobReport) -> list[str]:
@@ -176,24 +133,46 @@ def _sources(r: JobReport) -> list[str]:
     return lines
 
 
+def _near(r: JobReport) -> list[str]:
+    if r.near:
+        near = " · ".join(f"{title} ({name(source)})" for title, source in r.near)
+        return [f"Closest titles read · {near}"]
+    noun = head_noun(r.query.query)
+    return [f'Closest titles read · none holds "{noun}"'] if noun else []
+
+
+def _rows(r: JobReport, room: int) -> list[str]:
+    """Rows in full, then one line each while the reply stays under its size."""
+    full = min(r.query.limit, _FULL)
+    lines = [rows.full(i, job, r.query) for i, job in enumerate(r.jobs[:full], 1)]
+    used = sum(len(line) + 1 for line in lines)
+    shown = len(lines)
+    if r.query.limit > _FULL:
+        for i, job in enumerate(r.jobs[full:], full + 1):
+            line = rows.compact(i, job, r.query)
+            if used + len(line) + 1 > room:
+                break
+            lines.append(line)
+            used, shown = used + len(line) + 1, shown + 1
+    if len(r.jobs) > shown:
+        lines.append(f"{len(r.jobs) - shown} more matching postings in the JSON reply.")
+    return lines
+
+
 def render(r: JobReport) -> str:
-    lines = [_header(r)]
+    head = [_header(r)]
     if r.summary is None:
-        lines.append(f"No posting matched {r.query.label} in the sources read.")
-        if r.near:
-            near = " · ".join(f"{title} ({name(source)})" for title, source in r.near)
-            lines.append(f"Closest titles read · {near}")
+        head.extend([f"No posting matched {r.query.label} in the sources read.", *_near(r)])
     else:
-        lines.append(_summary(r.summary, r))
-        shown = r.jobs[: r.query.limit]
-        lines.extend(_row(i, job, r) for i, job in enumerate(shown, 1))
-        if len(r.jobs) > len(shown):
-            lines.append(f"{len(r.jobs) - len(shown)} more matching postings in the JSON reply.")
+        head.append(_summary(r.summary, r))
+    tail = []
     if r.left_out:
-        lines.append("Left out · " + ", ".join(f"{n} {reason}" for reason, n in r.left_out))
-    lines.extend(_sources(r))
-    lines.extend(f"Note · {note}" for note in r.notes)
-    return "\n".join(lines)
+        tail.append("Left out · " + ", ".join(f"{n} {reason}" for reason, n in r.left_out))
+    tail.extend(_sources(r))
+    tail.extend(f"Note · {note}" for note in r.notes)
+    room = _CAP - sum(len(line) + 1 for line in (*head, *tail))
+    body = _rows(r, room) if r.summary is not None else []
+    return "\n".join((*head, *body, *tail))
 
 
 def _link(site: str, url: str, src: int | None, own: bool) -> dict[str, Any]:
@@ -206,13 +185,17 @@ def _job(job: Job, index: dict[str, int], r: JobReport) -> dict[str, Any]:
         "title": job.postings[0].title,
         "close": job.close or None,
         "employer": next((p.employer for p in job.postings if p.employer), None),
-        "place": _place(job),
+        "place": rows.place(job),
         "remote": any(p.remote for p in job.postings) or None,
         "pay": stated.text if stated else None,
         "pay_low": stated.low if stated else None,
         "pay_high": stated.high if stated else None,
         "pay_period": stated.period if stated else None,
         "pay_from": "posting" if stated and stated.from_posting else None,
+        "pay_basis": stated.basis if stated else None,
+        "pay_ceiling": stated.ceiling if stated else None,
+        "pay_ranges": list(stated.several) if stated and stated.several else None,
+        "age_days": job.age_days,
         "range_starts_at": analysis.floor_start(r.query, job),
         "grade": next((p.grade for p in job.postings if p.grade), None),
         "posted": analysis.posted(job),
