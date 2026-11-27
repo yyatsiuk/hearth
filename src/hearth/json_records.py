@@ -169,10 +169,14 @@ def find_records(value: Data) -> Records | NoRecords | None:
         for path, child in found
         if _is_records(child) and _wrapped(value, path)
     ]
-    if lists:
-        size, path, items = max(lists, key=lambda entry: entry[0])
-        # The records are the one list that holds most of the document.
-        if size * 2 > weight(value):
+    # A list under a records name is the records whatever the metadata beside it weighs:
+    # OpenAlex's 463-character API-key notice outweighed two small author records, and the
+    # third member of a batch came back as raw JSON (2026-11-26 research re-run).
+    named = [entry for entry in lists if _named(entry[1], _RECORD_KEYS)]
+    if named or lists:
+        size, path, items = max(named or lists, key=lambda entry: entry[0])
+        # Otherwise the records are the one list that holds most of the document.
+        if named or size * 2 > weight(value):
             assert isinstance(items, list)
             return Records(path, items)
         return None
