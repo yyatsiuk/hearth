@@ -4120,25 +4120,42 @@ location, not from the page's content.
 Round 4 (2026-11-26, after the third run of the twelve tasks answered 6 of 12). A store's
 search page that refuses the public reader had ended that store for the call, and Amazon was
 not a source, while a single `scrape` of the same pages already went through the owner's own
-browser when the owner had set that up. The owner decides which shops may be read so, in
-`[[connected_shops]]` (an origin and its `automatic_reads_per_hour`), and the product kind
-now uses exactly that and nothing wider (`products/owner.py`, `owner_reads.py`,
-`owner_rows.py`). When a store's search page is refused, blocked or times out on the public
-reader (a remembered refusal counts) and its origin is a configured connected shop with a
-search route in the catalog (Walmart, Target, Amazon), the same search address, as the
-catalog rebuilds it, is read once through the connected route; Amazon, whose search answers
-the public reader with 503, is asked no other way. The connected browser admits this read as
-a new kind of automatic read (`after="offers"` in `connected_browser/service.py`): only for
-an origin in `[[connected_shops]]`, in either access mode; only that shop's search or product
-route; never navigating to another search; counted against the origin's hourly allowance
-like every automatic read. Grants, protected sites, identity withholding, the hourly caps,
-host policy and the MCP opt-in (`allow_mcp`) are unchanged, and nothing is clicked or typed.
-At most one search page and one product page of a store go this way in a call (a product
-page only for a row read this way whose card leaves an asked variant open, as for the public
-reader); they run one at a time, as the connected browser allows, and count toward the call's
-read cap and deadline. A configured store the public reader read is not read again, there is
-no second wording through the owner's browser, and a store that is not configured is never
-read this way, whatever any-site mode allows for single pages.
+browser when the owner had set that up. A `[[connected_shops]]` entry, though, was written
+for product pages: an automatic read of such a shop opened product pages only, and a search
+ran only when the owner asked for it. A search through the owner's browser runs in their
+account and lands in its history and recommendations, so the product kind takes it only for
+a shop the owner opts in separately, in its own table, off by default:
+
+```toml
+[connected_offers_search]
+origins = ["https://www.amazon.com"]   # each also a [[connected_shops]] entry
+```
+
+The opt-in means that product calls may run that shop's search as the signed-in owner, up to
+the shop's `automatic_reads_per_hour`, and that the queries appear in that account's history.
+It is a table, not a key of the `[[connected_shops]]` entry, because that entry refuses keys
+it does not know: a client from main given such a key failed to load config.toml
+(`ValidationError`), while with the table it loaded and computed the same fingerprint as
+without it (checked 2026-11-26). The table is outside the policy fingerprint, and the health
+answer is unchanged.
+
+When a store's search page is refused, blocked or times out on the public reader (a
+remembered refusal counts) and the store is an opted-in connected shop with a search route
+in the catalog (Walmart, Target, Amazon), the same search address, as the catalog rebuilds
+it, is read once through the connected route (`products/owner.py`, `owner_reads.py`,
+`owner_rows.py`); Amazon, whose search answers the public reader with 503, is asked no other
+way. The connected browser admits this read as a new kind of automatic read
+(`after="offers"` in `connected_browser/service.py`): only for an origin in both
+`[[connected_shops]]` and `[connected_offers_search]`, in either access mode; only that
+shop's search or product route; never navigating to another search; counted against the
+origin's hourly allowance like every automatic read. Grants, protected sites, identity
+withholding, the hourly caps, host policy and the MCP opt-in (`allow_mcp`) are unchanged,
+and nothing is clicked or typed. At most one search page and one product page of a store go
+this way in a call (a product page only for a row read this way whose card leaves an asked
+variant open, as for the public reader); they run one at a time, as the connected browser
+allows, and count toward the call's read cap and deadline. A store the public reader read is
+not read again, there is no second wording through the owner's browser, and a store without
+the opt-in is never read this way, whatever any-site mode allows for single pages.
 
 Rows come from the connected reader's own search cards (`engine/shop_listing.py`): one line
 per tile with its product link, price, rating and delivery or pickup promise. The product
@@ -4150,20 +4167,23 @@ says the same, and a note says the store was read through the owner's browser, w
 for the account's saved place, and that the place is not shown. The first line counts such a
 store as read. When the read is not made or fails it says why after the public refusal
 ("Walmart: refused (perimeterx check), and its hourly allowance of reads through the owner's
-browser is used up"; not connected; met a check too; not granted). When the owner has set
-up connected shops and a refused store with a catalog search route is not one of them, the
-first line says once that it can be read through the owner's browser once set up, naming
-`docs/CONNECTED_BROWSER.md`, "Set up a shop". With no `[[connected_shops]]`, no connected
-browser, or an MCP call without `allow_mcp`, the kind behaves as before: on the saved pages
-of rounds 2 and 3, eight of nine replies were byte-identical to main, and the ninth differs
-only by a grouping fix of this round (a model number holding two series, QN65S85HA for S85H
-and S85HA, had joined whichever group set order gave; it now joins the longest). Tests drive
-the real `offers` tool and the real connected browser with a fake public reader that refuses
-named stores and fails if asked for amazon.com, and a fake extension that answers only the
-expected search address: the refused Walmart's rows arrive marked, a second call in the hour
-spends a second slot, the used-up allowance is said and opens no tab; Amazon is read only
-when configured, and a synthetic "Deliver to" name, town and ZIP reach neither rows nor
-notes; a refused, unconfigured Target gets the hint once and no read.
+browser is used up"; not connected; met a check too; not granted). When the owner has
+connected shops, the first line says once which stores could be read through the owner's
+browser once set up for product-call searches, naming `[connected_offers_search]` and
+`docs/CONNECTED_BROWSER.md`, "Set up a shop": a store the public reader refused that is not
+opted in, and Amazon when it is a configured shop without the opt-in (otherwise Amazon is
+not mentioned). With no `[[connected_shops]]`, no connected browser, or an MCP call without
+`allow_mcp`, the kind behaves as before: on the saved pages of rounds 2 and 3, eight of nine
+replies were byte-identical to main, and the ninth differs only by a grouping fix of this
+round (a model number holding two series, QN65S85HA for S85H and S85HA, had joined whichever
+group set order gave; it now joins the longest). Tests drive the real `offers` tool and the
+real connected browser with a fake public reader that refuses named stores and fails if
+asked for amazon.com, and a fake extension that answers only the expected search address and
+fails on any other read. Walmart, Amazon and Target each in three states: not configured (no
+read; the hint for a refused store, nothing about Amazon), configured without the opt-in (no
+read, the hint once), opted in (the read, marked, one hourly slot, no account detail in rows
+or notes). A second Walmart call in the hour spends a second slot, and the used-up allowance
+is said and opens no tab.
 
 ### Job postings
 

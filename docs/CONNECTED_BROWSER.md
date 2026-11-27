@@ -187,19 +187,32 @@ contains up to ten distinct item cards with a canonical product link and any ide
 price and fulfilment text from that card. The reply reports omitted cards. Reading a
 search opens no product links.
 
-A product call (`hearth offers product`, MCP `offers` with kind `product`) uses this table
-too, and nothing beyond it. When a store's search page is refused, blocked or times out on
-the public reader and the store is one of your `[[connected_shops]]` with a search route
-above (Walmart, Target, Amazon), Hearth reads that same search address once through your
-Chrome, as an automatic read: it takes one slot of the shop's `automatic_reads_per_hour`,
-stays on that one search page, and follows every rule here (grant, protected sites, the
-withheld name, address and ZIP, no clicks, no typing). It may read one product page of that
-shop the same way when a row needs it to settle an asked colour or storage size. Amazon is read
-only this way, because its search answers the public reader with 503. A shop that is not in
-`[[connected_shops]]` is never read so, even in any-site mode, and a call over MCP also needs
+A product call (`hearth offers product`, MCP `offers` with kind `product`) can use your
+Chrome for a shop's search page too, but only for a shop you opt in separately. A
+`[[connected_shops]]` entry alone never lets an automatic read run a search. To opt a shop
+in, list it in its own table as well:
+
+```toml
+[connected_offers_search]
+origins = ["https://www.amazon.com"]
+```
+
+This means: product calls may run that shop's search **as you, signed in**, up to the shop's
+`automatic_reads_per_hour` in a rolling hour, and every such query appears in that account's
+search history and can shape its recommendations. Only shops with a search route above
+qualify (Walmart, Target, the Amazon origins). Hearth reads that search page once in a call
+when the public reader was refused, blocked or timed out on it (for Amazon always, because
+its search answers the public reader with 503 and is never asked), stays on that one search
+page, and follows every rule here (grant, protected sites, the withheld name, address and
+ZIP, no clicks, no typing). It may read one product page of that shop the same way when a
+row needs it to settle an asked colour or storage size. A call over MCP also needs
 `[connected_browser] allow_mcp = true`, as for any automatic read. Those rows say "through
-the owner's browser", and the first line says when the hourly allowance is used up. Without
-this table the product call reads only through the public reader.
+the owner's browser", and the first line says when the hourly allowance is used up. A shop
+in `[[connected_shops]]` without this opt-in stays on the public reader, and when its search
+page refuses, the first line says once that it can be read through your browser once set up
+for product-call searches. Remove the origin from the list to stop. The list is its own
+table, not a key of the `[[connected_shops]]` entry, so a Hearth process started before
+this option existed can still load your configuration.
 
 The daemon matches the raw path before normalization. The whole path must match. Escapes,
 dot segments, matrix parameters, fragments, duplicate selectors and unlisted query keys
