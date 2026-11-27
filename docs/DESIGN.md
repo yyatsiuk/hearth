@@ -536,7 +536,12 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    message, limited to 300 characters. Any other HTTP error with a JSON body or no body
    names the status, the address that answered and the service's message or its body
    (up to 300 characters), or says the body was empty and that this does not show that
-   no records exist. A rate limit is terminal for the original site. A
+   no records exist. When the message names a column the service does not know ("No such
+   column: issued_date", "Unknown column", "column ... does not exist"), the next step says
+   how to see the columns: for a Socrata dataset (a `/resource/xxxx-xxxx` address or `$`
+   parameters) the same address with only `$limit=1`, otherwise one record read without
+   the column parameters (`engine/column_errors.py`). Austin's permits named no columns in
+   their 400 and the tester found `issue_date` by trial (2026-11-26 civic re-run). A rate limit is terminal for the original site. A
    browser-only request, a saved pass or a host rule against retries skips the probe.
 6. **Browser.** Navigate, settle, capture a `PageSnapshot`, detect blocks, distill,
    emit Markdown. If the navigation turns out to be a download or the snapshot is an
@@ -712,9 +717,19 @@ file, and rejects transfers above 96 MiB. A subprocess scans sheets and delimite
 the scrape deadline. It keeps at most 12 rows and 12 columns within the smaller of
 `max_chars` and 2,400 characters. Whole-word label coverage ranks rows, with exact labels breaking ties. Numeric
 selectors count in identifier and period columns. Each matching row keeps leading keys,
-including zero-padded codes. A lookup without a named measure lists source column names
-within the reply budget. A column name alone returns the first rows from sheets with that
-heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
+including zero-padded codes. A question in several parts (split at commas, semicolons,
+"and", "or" and "vs") keeps every key it names (`keyed_rows.py`): rows are grouped by the
+question's words their labels hold, a group whose words another group's contain drops out
+(the Dallas row's "city" and the Texas row's "Texas" beside Austin's "Austin city, Texas"),
+and the first row of each key comes before a second of any. A part with a capitalised name
+that found no row is said so: "No row names: Fresno." Before, the Census places
+file asked for "Austin city" and "San Jose city" returned San Jose twice and Austin never,
+because a name matching more of the question's words won alone (2026-11-26 civic re-run).
+A question in one part ranks as before. When no measure column is named and at most five
+rows match, they come with every column if the row is no wider than 12 columns and the
+reply fits; otherwise the reply lists source column names within the budget and asks for
+one. DOR's Seattle row came without its three rates until a second call named them. A
+column name alone returns the first rows from sheets with that heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
 fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
 download and each worker scans a pinned copy. Later questions can reuse the same bytes
@@ -770,9 +785,11 @@ seconds). The recoveries keep their order, the likeliest first: the person's own
 a site listed for it (it reads in the time left, at least 3 s), then the recovery browser
 (every one of the 23 gains of the November 20 study was a Cloudflare challenge, and on
 other checks it fails in about 4 s), then an open or archived copy. The recovery browser
-gets the time left less 2 s for closing its Chrome (12 s with a kept profile), at most its
-own 40 s, and is not started with under 10 s (FlightAware's check cleared and the page
-settled 7.0 s into an attempt, TickPick's took 14.3 s). Copies are not looked for with under
+gets the time left less 2 s for closing its Chrome (12 s with a kept profile), less the time
+a copy needs when one can follow (`min_time_s` and 0.5 s), at most its own 40 s, and is not
+started with under 10 s (FlightAware's check cleared and the page settled 7.0 s into an
+attempt, TickPick's took 14.3 s). It waits 8 s at most for a check to clear (Round 2 below).
+Copies are not looked for with under
 `[recovery] min_time_s` (5 s, formerly the 20 s they could add). A recovery not started
 because of the deadline is named in the reply: "Not tried in the time left: an open or
 archived copy." A recovery's close is given its reserve; a close that takes longer goes on
@@ -864,6 +881,70 @@ went first, wall seconds:
 | en.wikipedia.org HTTP status codes | table | 8.28 | 1.95 | `ok` browser, 5,893 words |
 
 The two slower reads are 6% and 4% slower, single reads on a shared machine.
+
+**Round 2** (2026-11-26, main at 8c206b8 in its own hearth home, `--no-fallback`, the same
+phase timing).
+
+*Cards that fill only in view: not built, and why.* Best Buy's search page shows 16-18
+product cards; four or five hold data and the rest are skeletons (a `#` link, no title).
+The ordinary scroll pass reached the page's bottom in about 0.5 s and ended with the
+skeletons. A slow pass that held each viewport for up to 4 s, until the cards in it filled,
+filled 1 more card over 21 s on "Apple iPhone 17" (2 of 16 to 3) and 2 more over 17 s on
+"Instant Pot Duo 6 quart" (3 of 11 to 5). The page's own requests say why: each card asks
+`POST /gateway/graphql` as it enters view, and the site ended 170 of 170 such requests on the
+first page and 84 of 85 on the second with `ERR_HTTP2_PROTOCOL_ERROR`, while the page's other
+requests to the same host answered 200 (22 of them on the second page). Scrolling already
+starts the cards' requests; the site refuses them to this reader. A longer scroll pass would
+add seconds and no cards, so none was built, and nothing that gets past the refusal may be.
+
+*A check the recovery browser waited out.* After the ordinary reader's refusal, the recovery
+browser waited the full 15 s for a "Just a moment" check that never cleared; the checks seen
+clearing did so 1.8-2.0 s (FlightAware twice, wikidocs) and 6.3-7.1 s (TickPick twice) into
+its settling. It now waits 8 s at most (`reader.RECOVERY_CHECK_S`, or less when
+`settle.challenge_max_s` is lower). And when a copy can follow (a copy route is on, the page is
+blocked, its address may be disclosed), the attempt leaves `min_time_s` and 0.5 s for it,
+or is not started:
+
+| Read | Before | After |
+|---|---|---|
+| Broadway Direct, Hamilton | 25.4 s (27.8 s wall): refusal at 4.7 s (navigation 3.9 s); recovery 20.6 s, of it 15.1 s waiting for a check that never cleared; copy not tried; `BLOCKED` | 17.7 s (19.9 s wall, daemon started): refusal at 4.8 s; this time the check cleared 4.9 s into settling; `ok` via the recovery browser, 61 words |
+| congress.gov, S. 1 | 20.1 s (21.1 s wall): refusal at 1.8 s; recovery 18.1 s, of it 15.1 s waiting; copies 0.3 s; `BLOCKED` | 16.8 s (17.6 s wall): refusal at 1.3 s; recovery 11.2 s, of it 8.05 s waiting; copies 4.3 s, none found; `BLOCKED` |
+
+The ordinary reader's part of a certain refusal stays within the 8 s target (1.3-4.8 s here).
+What follows it is the recovery browser, which reads such a page when its check clears
+(FlightAware, wikidocs and Broadway Direct on these days), now at most its start, its
+navigation and 8 s of waiting, and then a copy when one can be looked for.
+
+*A bare 401* (Block detection). Ticketmaster answered an event's short address with a 401
+page that asked the visitor to wait while it was verified, with no form and no
+authentication scheme. Before: `LOGIN_WALL (login_required)`, "Content needs an account", in
+0.5 s. After: `BLOCKED (http_401)`, "a refusal from the site's edge, not an account page",
+with the next step naming the page's full address, in 4.5 s: a bare 401 is not taken as
+certain at the first capture, so the page settles (2.5 s) in case a script draws a sign-in
+form, and as a refusal it is now offered to the copy routes (1.5 s, no capture).
+
+*A name that does not resolve.* `www.lni.wa.gov` resolved and read on the day of this
+measurement (3.7 s), so the failure was not reproduced; the next step is tested on fakes.
+
+Ten ordinary pages, main at 8c206b8 and this round, same method, wall seconds (all ten gave
+the same reply on both, as in the table above):
+
+| Page | Main | This round |
+|---|---:|---:|
+| martinfowler.com microservices | 4.27 | 2.58 |
+| paulgraham.com startupideas | 4.22 | 4.42 |
+| docs.python.org asyncio-task | 2.16, then 1.90 | 2.50, then 2.50 |
+| postgresql.org transaction isolation | 2.04 | 2.23 |
+| raft.github.io raft.pdf | 1.97 | 1.76 |
+| githubnext.com copilot-workspace | 3.16 | 3.15 |
+| api.github.com cpython | 1.12 | 0.94 |
+| scrapeme.live Bulbasaur | 2.85 | 2.67 |
+| bbc.com AlphaGo | 3.35 | 2.76 |
+| en.wikipedia.org HTTP status codes | 1.83, then 2.94 | 2.99, then 1.84 |
+
+docs.python.org was slower on this round both times (by 0.34 and 0.60 s). The only new code a
+200 page meets is one status comparison in block detection; the difference was not
+explained further.
 
 ### Optional HTTP reading
 
@@ -1189,8 +1270,10 @@ on the default request budget. A rate limit stops escalation. Successful content
 provenance in the cache and remains subject to current policy on reuse.
 
 The attempt runs inside the read's own deadline (Failing fast, One budget): it gets the
-time left, at most `timeout_s`, less 2 s for closing its Chrome (12 s with a kept profile),
-and is not started with under 10 s for itself. Until 2026-11-26 an omitted timeout let it
+time left, at most `timeout_s`, less 2 s for closing its Chrome (12 s with a kept profile)
+and less the time an open or archived copy needs when one can follow, and is not started
+with under 10 s for itself. It waits at most 8 s for a check to clear on its own
+(`reader.RECOVERY_CHECK_S`; Failing fast, Round 2). Until 2026-11-26 an omitted timeout let it
 extend the read to 120 active seconds. A close that outlasts its reserve goes on in the
 background and the reading is returned (`browser_recovery/teardown.py`). Whole-process
 concurrency is capped at two and also consumes the ordinary browser capacity. Crawls,
@@ -2777,12 +2860,12 @@ read returned the protected content.
 
 | Status | Kinds | What the caller is told |
 |---|---|---|
-| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
-| `login_wall` | — | The content needs an account. |
+| `blocked` | `cloudflare_challenge`, `datadome`, `perimeterx`, `akamai`, `waf_generic`, `http_401`, `http_403`, `http_429` | The site requires a human-operated browser. Do not retry. Open it in the person's own browser. |
+| `login_wall` | — | The content needs an account: a short page with a sign-in title, a password field, or a 401 that shows one or names an authentication scheme (`WWW-Authenticate`). A 401 HTML page with none of these is the site's edge refusing the reader, `blocked` (`http_401`), and its next step says the page's full address, the one the site links to, may read. A service's JSON or text 401 still needs an account. |
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy` | Content returned with the warning on top. `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
@@ -3861,15 +3944,20 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   `max_chars`, enough for an arXiv entry's title, id, both dates and first authors, and a
   list that fits whole in lines of at least 120 characters does. Fields present in most
   records win; among them the fields that lead the line, then short values (judged by the
-  typical value, so one long author list does not make the field long), fields that vary
-  (with four or more records) and fields of the record itself before nested ones, then
-  source order. In lines under 400 characters a long description (cut at 160) no longer
+  typical value, so one long author list does not make the field long), then fields that
+  say where a record is or which one it is (an address, street, place, city, zip, borough,
+  a firm, company or agency, a top-level number or id), then the rest, and last the upkeep
+  dates (a status, expiry, record, refresh, load or process date, a `last…` date,
+  OpenReview's creation and edit times; a plain `updated` stays, since an Atom entry's is
+  its revision). Austin's permits had left `original_address1` out to fit while keeping
+  `statusdate` and `expiresdate` (2026-11-26 civic re-run). Then fields that vary (with
+  four or more records) and fields of the record itself before nested ones, then source
+  order. In lines under 400 characters a long description (cut at 160) no longer
   leads the choice, since it would fill half of every line: twelve arXiv entries keep their
   ids, dates and authors, and the summary is named as left out. It still leads the line when
   it fits, and with a question that names it. Once a field is refused for room, a field
-  most records lack is not added. Fields empty in
-  every record are named on one line, and so are the fields left out to fit; nothing is
-  dropped silently. Other fields beside the records are named by path.
+  most records lack is not added. Fields empty in every record are named on one line, and
+  so are the fields left out to fit; nothing is dropped silently. Other fields beside the records are named by path.
 - **A question** that only names fields (`--query "grade inspection date"`) keeps this view
   and leads each line with the fields it names, in the question's order; a partial name or
   value match counts only for a word no full field name covers, so `record_date` does not
@@ -3877,9 +3965,12 @@ change ("nearly every scholarly task needed a local script"). The replies that s
   `license`). Those fields are cut only at a sentence end beyond 900 characters or their
   record's share, and the other fields keep the room they have without a question. When the
   budget cannot hold every record, records matching more of the question's words are kept
-  first, still shown in source order with their positions. A question that picks records,
-  an identifier, a quoted value, a glob, a date window or `newest`, or one that matches only
-  values and no field name, keeps the selection reply above.
+  first, still shown in source order with their positions. In the selection reply a
+  question naming several keys ("Austin city, San Jose city population") keeps each key's
+  best records as the CSV scan does, the first of each before a second of any, and names a
+  key no record answered ("No record names: Fresno."). A question that
+  picks records, an identifier, a quoted value, a glob, a date window or `newest`, or one
+  that matches only values and no field name, keeps the selection reply above.
 - **One large object** (over 2,400 characters) is shown as labelled lines of its leaves by
   path, lists capped with counts, within 3,000 characters: the object's own fields before
   nested parts, names and titles at any depth with them. When one object holds most of the

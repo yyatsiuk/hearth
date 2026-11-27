@@ -178,6 +178,57 @@ def describing(cell: Cell) -> bool:
     return about or words[0] == "reason" or keys[-1].casefold() in {"status", "classification"}
 
 
+# Fields that say where a record is or which one it is (2026-11-26 civic re-run: Austin's
+# permits left the address out "to fit" and kept the status and expiry dates).
+_LOCATING = {
+    "addr",
+    "address",
+    "boro",
+    "borough",
+    "city",
+    "location",
+    "place",
+    "postal",
+    "postcode",
+    "street",
+    "zip",
+    "zipcode",
+    # Who the record is about when no naming field says it (openFDA's recalling_firm).
+    "agency",
+    "company",
+    "firm",
+    "operator",
+    "organisation",
+    "organization",
+    "owner",
+}
+_RECORD_NUMBER = {"id", "no", "num", "number"}
+# Dates about the record's upkeep rather than the event it records. A plain `updated` stays:
+# an Atom entry's updated date is its last revision, which a reader of arXiv asks for.
+_UPKEEP = ("status", "expire", "record", "refresh", "load", "process")
+_UPKEEP_NAMES = {"cdate", "mdate", "tcdate", "tmdate"}  # OpenReview's creation and edit times
+
+
+def locating(cell: Cell) -> bool:
+    """An address, street, place or city anywhere; a record's own number or id at its top."""
+    keys = own_keys(cell.path)
+    words = [word.rstrip("0123456789") for word in key_words(keys[-1])] if keys else []
+    if any(word in _LOCATING for word in words):
+        return True
+    return len(keys) == 1 and bool(words) and words[-1] in _RECORD_NUMBER
+
+
+def upkeep(cell: Cell) -> bool:
+    """A status, expiry, update or record date: bookkeeping, not the event itself."""
+    keys = own_keys(cell.path)
+    if not keys:
+        return False
+    flat = "".join(key_words(keys[-1]))
+    timed = flat.endswith(("date", "time", "timestamp", "at", "ed"))
+    kept = flat.startswith("last") or any(stem in flat for stem in _UPKEEP)
+    return keys[-1].casefold() in _UPKEEP_NAMES or (timed and kept)
+
+
 def naming_rank(cell: Cell) -> tuple[int, int] | None:
     """How well a field names its record: an exact naming key first, then a *_name or *title."""
     keys = own_keys(cell.path)

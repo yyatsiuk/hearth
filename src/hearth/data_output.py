@@ -23,6 +23,8 @@ from hearth.data_tree import (
     resolve_path,
 )
 from hearth.json_terms import singular
+from hearth.keyed_rows import KeyGroups, alternate, missing, names
+from hearth.keyed_rows import parts as question_parts
 from hearth.search.features import tokens
 from hearth.text_cut import sentence_cut
 
@@ -71,6 +73,8 @@ class Question:
     identifiers: frozenset[str]
     unquoted: str
     names: frozenset[str] = frozenset()
+    parts: tuple[str, ...] = ()  # "Austin city, San Jose city" names two keys
+    order: tuple[str, ...] = ()  # the question's words in its own order
 
     @classmethod
     def parse(cls, query: str, fetched_at: datetime, tree: Data) -> "Question":
@@ -102,6 +106,8 @@ class Question:
             identifiers,
             unquoted.casefold(),
             frozenset(name.casefold() for name in _NAME.findall(query)),
+            question_parts(query),
+            tuple(singular(word) for word in key_words(query)),
         )
 
 
@@ -215,6 +221,7 @@ class Group:
     match: Match
     temporal: bool
     date_path: tuple[str, ...] | None
+    keyed: bool = False  # rows alternate between the keys the question names
 
 
 def _union(matches: Iterator[Match]) -> Match:
@@ -267,19 +274,53 @@ def _group(array: Array, q: Question) -> Group:
         for row in rows
         if row.rank(dated=bool(dated)) == rank and (scope or dated or any(row.match.rank))
     ]
+    keyed: list[Row] = []
     if dated and q.date.latest:
         eligible.sort(
             key=lambda row: dated[1][int(row.path[-1])] or datetime.min.replace(tzinfo=UTC),
             reverse=True,
         )
         eligible = eligible[: q.date.latest]
+    elif keyed := _keyed(rows, q, dated=bool(dated)):
+        eligible = keyed
     match = Match(keys=scope) | _union(row.match for row in eligible)
     # A date constraint alone may identify a feed. With topical words, the feed still
     # needs evidence, even when its requested window happens to be empty.
     temporal = bool(dated and (not q.words or scope or any(row.match.rank for row in rows)))
     return Group(
-        array.path, len(array.items), tuple(eligible), match, temporal, dated[0] if dated else None
+        array.path,
+        len(array.items),
+        tuple(eligible),
+        match,
+        temporal,
+        dated[0] if dated else None,
+        bool(keyed),
     )
+
+
+def _key(row: Row) -> frozenset[str]:
+    """The question's words a record's own short values hold: which named key it answers."""
+    return row.direct.values | frozenset(w for phrase in row.direct.exact for w in _words(phrase))
+
+
+def _keyed(rows: list[Row], q: Question, *, dated: bool) -> list[Row]:
+    """With a question naming several keys, each key's best records, alternating.
+
+    Without this the record whose name held more of the question's words won alone
+    ("Austin city, San Jose city" gave San Jose only, 2026-11-26 civic re-run).
+    """
+    if len(q.parts) < 2:
+        return []
+    groups: KeyGroups[Row] = KeyGroups(len(rows))
+    for row in rows:
+        if key := _key(row):
+            groups.add(key, row.rank(dated=dated), row)
+    fields = frozenset(
+        word for row in rows for f in row.leaves for word in _words(" ".join(f.path))
+    )
+    wanted = names(q.parts, fields, lambda word: singular(word.casefold()))
+    kept = groups.kept(list(q.order), wanted)
+    return alternate(kept, len(rows)) if len(kept) > 1 else []
 
 
 def _chosen_fields(row: Row, date_path: tuple[str, ...] | None, *, broad: bool) -> list[Field]:
@@ -389,7 +430,8 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
     reserve = len(matched) if shown < len(group.rows) else 0
     room -= reserve
     crowded = False
-    for row in sorted(group.rows, key=lambda r: r.match.rank, reverse=True):
+    order = group.rows if group.keyed else sorted(group.rows, key=_rank_of, reverse=True)
+    for row in order:
         # Share the room among the records still to show, so long first records cannot
         # leave the rest out. A record that needs more than its share takes what is left.
         # Once one record did not fit in all of it, later ones get a single try, as before.
@@ -415,6 +457,10 @@ def _group_text(group: Group, q: Question, limit: int) -> str:
         if room >= 0:
             count += matched
     return "\n".join((f"{name}: {len(picked):,}{count}", *(v for _, v in sorted(picked))))
+
+
+def _rank_of(row: Row) -> tuple[int, ...]:
+    return row.match.rank
 
 
 def _row_text(
@@ -476,8 +522,23 @@ def matching_reply(value: Data, query: str, limit: int, fetched_at: datetime) ->
         and (not required or row.match.exact & required)
         and (focused := _row_text(row, q, limit, None, broad=False))
     ):
-        return "Matching fields and records.", focused
+        return "Matching fields and records.", focused + _absent(
+            row, q, value, limit - len(focused)
+        )
     return "No matching fields or records. Data shape:", preview(value, limit)
+
+
+def _absent(row: Row, q: Question, value: Data, room: int) -> str:
+    """Name each key the question named that no record answered."""
+    if len(q.parts) < 2:
+        return ""
+    found = row.match.values | frozenset(
+        word for phrase in row.match.exact | row.match.literals for word in _words(phrase)
+    )
+    fields = frozenset(word for key in _keys(value) for word in _words(key))
+    keys = missing(q.parts, [found], fields, lambda word: singular(word.casefold()))
+    note = "".join(f"\nNo record names: {key}." for key in keys)
+    return note if len(note) <= room else ""
 
 
 def named_fields(source: bytes, query: str, limit: int, fetched_at: datetime) -> str | None:
