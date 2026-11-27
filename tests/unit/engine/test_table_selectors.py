@@ -39,14 +39,14 @@ def test_punctuated_year_keeps_both_identifiable_rows(series: Path) -> None:
     assert "2012" not in text and "2015" not in text and "2022" in text
 
 
-def test_described_measure_exposes_source_column_names(series: Path) -> None:
+def test_described_measure_shows_the_row_with_every_source_column(series: Path) -> None:
+    # One matched row shows all its columns, so no second call has to name one.
     text = scan(
         series, "Amber Vale District NL 2022 row, columns for 0-5 months median weekly price", 2400
     )
-    assert "1 matched" in text and "No measure column named" in text
-    assert "Repeat this query with one exact column name added" in text
+    assert "1 matched" in text and "No measure column named" not in text
     assert "RATEBto5" in text and "RATE36to41" in text and "FREQUENCY" in text
-    assert "6081" in text and "2022" in text
+    assert "| Northland | NL | Amber Vale District | 6081 | 2022 | 11 | 9 | 554.56 |" in text
 
 
 def test_numeric_measure_alone_does_not_select_a_row(series: Path) -> None:
@@ -94,8 +94,8 @@ def test_unlabelled_legacy_csv_keeps_padded_keys_and_adjacent_place_names(tmp_pa
         "002,4,03,017,Mesa,Peña District,42\n".encode("cp1252")
     )
     lookup = scan(path, "Peña District", 500)
-    assert "| 002 | 4 | 03 | 017 | Mesa | Peña District |" in lookup
-    assert "Columns: volume" in lookup
+    assert "| 002 | 4 | 03 | 017 | Mesa | Peña District | 42 |" in lookup
+    assert "Columns: volume" not in lookup
     assert "| 002 | 4 | 03 | 017 | Mesa | Peña District | 42 |" in scan(
         path, "03 017 Peña District volume", 500
     )
@@ -171,3 +171,19 @@ def test_a_named_key_without_a_row_is_said_to_have_none(tmp_path: Path) -> None:
     path.write_text(_PLACES)
     text = scan(path, "Austin city, Fresno city, POPESTIMATE2025", 2400)
     assert "1002632" in text and "No row matched: Fresno city." in text
+
+
+def test_few_matched_rows_show_every_column_without_a_second_call(tmp_path: Path) -> None:
+    path = tmp_path / "rates.csv"
+    path.write_text(
+        "County,Location,Location code,Local rate,State rate,Combined sales tax\n"
+        "King,Seattle,1726,.0405,.0650,.1055\n"
+        "King,Bellevue,1704,.0360,.0650,.1010\n"
+        + "".join(f"Pierce,Town {i},27{i:02d},.0300,.0650,.0950\n" for i in range(9))
+    )
+    text = scan(path, "Seattle", 2400)
+    assert "| King | Seattle | 1726 | .0405 | .0650 | .1055 |" in text
+    assert "No measure column named" not in text
+    # Many rows keep the hint: their measures would not fit beside each other.
+    many = scan(path, "Pierce", 2400)
+    assert "9 matched" in many and "No measure column named" in many

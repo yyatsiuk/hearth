@@ -18,6 +18,9 @@ from hearth.keyed_rows import KeyGroups, alternate, missing, names
 MAX_ROWS = 12
 MAX_COLUMNS = 12
 MAX_WIDTH = 16384  # Excel's physical column limit.
+# This many matched rows show every column instead of asking for a column name: DOR's
+# Seattle row came without its three rates, and a second call was needed (2026-11-26).
+FEW_ROWS = 5
 _NO_MATCH = RowMatch((0, 0, 0), [], frozenset(), frozenset())
 
 
@@ -27,10 +30,13 @@ class Match:
     header: tuple[object, ...]
     cells: tuple[object, ...]
     catalog: tuple[str, ...]
-    found: frozenset[str] = frozenset()  # the question's words the row holds
+    # Every column of a row no wider than MAX_COLUMNS, and the question's words it holds.
+    whole: tuple[tuple[object, ...], tuple[object, ...]] | None = None
+    found: frozenset[str] = frozenset()
 
-    def lines(self) -> tuple[str, str]:
-        heading, _, body = table([self.header, self.cells]).rpartition("\n")
+    def lines(self, *, whole: bool = False) -> tuple[str, str]:
+        header, cells = self.whole if whole and self.whole else (self.header, self.cells)
+        heading, _, body = table([header, cells]).rpartition("\n")
         return (f"{self.sheet}\n{heading}" if self.sheet else heading), body
 
 
@@ -115,6 +121,8 @@ class Selection:
             found = (item.found for group in kept for item in group.rows)
             self.absent = missing(self.query.parts, found, frozenset(self.columns))
         catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
+        if catalog and (whole := self._whole()):
+            return whole
         rows = [item.lines() for item in self.sample]
         while rows:
             lines, previous = [self.counts(len(rows))], ""
@@ -137,6 +145,19 @@ class Selection:
         if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
             return result + "\n" + addition
         return result
+
+    def _whole(self) -> str:
+        """A few matched rows with every column, when no column was named and they fit."""
+        if not 0 < self.matches <= FEW_ROWS or not all(item.whole for item in self.sample):
+            return ""
+        lines, previous = [self.counts(len(self.sample))], ""
+        for heading, body in (item.lines(whole=True) for item in self.sample):
+            if previous != heading:
+                lines.append(heading)
+            lines.append(body)
+            previous = heading
+        text = "\n".join(lines)
+        return text if len(text) <= self.limit else ""
 
     def counts(self, shown: int) -> str:
         note = "".join(f" No row matched: {key}." for key in self.absent)
@@ -176,6 +197,7 @@ def _item(
         tuple(header[i] for i in chosen),
         tuple(cells[i] for i in chosen),
         columns.catalog,
+        (tuple(header), cells) if len(header) <= MAX_COLUMNS else None,
         found.found,
     )
 
