@@ -26,6 +26,7 @@ from hearth.engine.browser_recovery.browser import (
 from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S, close_within
+from hearth.engine.checks import CHECK_CLEARS_S
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import SettleResult, settle
@@ -41,11 +42,8 @@ log = logging.getLogger(__name__)
 # All readable recovery rows in the November 20 study finished within 30.532 s, including
 # the ordinary attempt and cleanup. Stop only on a still-visible, stable HTTP 403 check.
 REPEATED_CHECK_LIMIT_S = 31.0
-# How long a check that clears on its own is waited for, instead of the ordinary 15 s. On
-# 2026-11-26 checks cleared 1.8-2.0 s (FlightAware twice, wikidocs) and 6.3-7.1 s (TickPick
-# twice) into settling; a Broadway Direct and a congress.gov check that never cleared held
-# their reads 15.1 s each (docs/DESIGN.md section 5, Failing fast).
-RECOVERY_CHECK_S = 8.0
+# How long a check that clears on its own is waited for (one bound with the owner's browser).
+RECOVERY_CHECK_S = CHECK_CLEARS_S
 
 
 @dataclass(frozen=True)
