@@ -38,7 +38,7 @@ from hearth.connected_browser.reader import document_from_capture
 from hearth.connected_browser.status import ALLOW, CONNECT, configured_origins
 from hearth.connected_browser.updates import ExtensionUpdate, staged_build
 from hearth.engine.browser import _finish_cleanup
-from hearth.engine.checks import PASSABLE_KINDS
+from hearth.engine.checks import CHECK_CLEARS_S, PASSABLE_KINDS
 from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Document, ScrapeOptions, Status
 from hearth.policy import PolicyGate
@@ -72,6 +72,15 @@ class _Read:
     automatic: bool = False
     any_site: bool = False
     after: After = "login"
+    # A check the tab shows is watched only as long as checks clear (_end_check).
+    check_watch: asyncio.Task[None] | None = None
+    check_ended: bool = False
+
+
+def _check(document: Document) -> bool:
+    """A page that is a check a person can pass, as the public reader detects it."""
+    block = document.block
+    return document.status == "blocked" and block is not None and block.kind in PASSABLE_KINDS
 
 
 def _failure(url: str, reason: str, status: Status = "error") -> Document:
@@ -239,6 +248,18 @@ class ConnectedBrowser:
 
     def _finish(self, result: Capture | Failure | None) -> None:
         if result and self._read and result.id == self._read.id:
+            read = self._read
+            # The tab closed after a check it was no longer worth watching: the reply is that
+            # check, as when the read's own time ran out.
+            if (
+                read.check_ended
+                and read.reviewed is not None
+                and isinstance(result, Failure)
+                and result.reason == "cancelled"
+                and not read.result.done()
+            ):
+                read.result.set_result(read.reviewed)
+                return
             if isinstance(result, Failure):
                 self._read.invalidated = True
             if not self._read.result.done():
@@ -378,9 +399,22 @@ class ConnectedBrowser:
         if self._read is not read or read.result.done():
             return
         read.reviewed = _Reviewed(capture.final_url, document)
-        block = document.block
-        wait = document.status == "blocked" and block is not None and block.kind in PASSABLE_KINDS
+        wait = _check(document)
         self._send({"type": "capture_review", "id": read.id, "wait": wait})
+        if wait and read.check_watch is None:
+            read.check_watch = asyncio.create_task(self._end_check(read))
+
+    async def _end_check(self, read: _Read) -> None:
+        """Stop watching a check once checks would have cleared (engine/checks.py).
+
+        Nothing presses a check, so the tab used to watch it until the read's own time ran
+        out: 26.7 s for a Broadway Direct page after its public refusal (2026-11-26).
+        """
+        await asyncio.sleep(CHECK_CLEARS_S)
+        reviewed = read.reviewed
+        if self._read is read and not read.result.done() and reviewed and _check(reviewed.document):
+            read.check_ended = True
+            self._send({"type": "cancel", "id": read.id})
 
     def invalid_event(self) -> None:
         if self._read:
@@ -534,6 +568,8 @@ class ConnectedBrowser:
         except (ValueError, TypeError, KeyError, IndexError, RecursionError):
             return _failure(url, "Connected browser returned an invalid or unsupported capture")
         finally:
+            if read.check_watch is not None:
+                read.check_watch.cancel()
             try:
                 await _finish_cleanup(read.lease.aclose())
             finally:

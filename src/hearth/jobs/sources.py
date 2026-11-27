@@ -49,7 +49,7 @@ def _where(q: JobQuery) -> str:
     place = q.place
     if place is None:
         return ""
-    if place.remote:
+    if place.remote and not place.city:
         return "Remote"
     return f"{place.city}, {place.state}" if place.city else STATES[str(place.state)]
 
@@ -73,7 +73,7 @@ def _simplyhired(q: JobQuery, today: date) -> str:
 def _builtin(q: JobQuery, today: date) -> str:
     search = urlencode({"search": _what(q)})
     place = q.place
-    if place is not None and place.remote:
+    if place is not None and place.remote and not place.city:
         return f"https://builtin.com/jobs/remote?{search}"
     if place is None:
         return f"https://builtin.com/jobs?{search}"
@@ -86,7 +86,8 @@ def _builtin(q: JobQuery, today: date) -> str:
 def _usajobs(q: JobQuery, today: date) -> str | None:
     if q.employer:
         return None
-    where = "" if q.place is None or q.place.remote else f"&l={quote_plus(_where(q))}"
+    remote_only = q.place is None or (q.place.remote and not q.place.city)
+    where = "" if remote_only else f"&l={quote_plus(_where(q))}"
     return f"https://www.usajobs.gov/search/results/?k={quote_plus(q.query)}{where}"
 
 

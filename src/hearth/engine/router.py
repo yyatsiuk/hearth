@@ -66,6 +66,7 @@ from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
+from hearth.engine.sibling_refusals import record_refusal, sibling_answer
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
@@ -78,6 +79,8 @@ from hearth.passes import HOME_PASSES, PassStore
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE, PolicyGate
 from hearth.ports import Admission, DocumentCache, Gatekeeper
 from hearth.read_focus import current_focus
+from hearth.read_steps import META as STEPS_META
+from hearth.read_steps import encoded, note_pacing, read_steps, timed
 from hearth.read_timing import ReadTiming, timeout_step
 from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
@@ -218,6 +221,15 @@ class Engine:
     async def _scrape_with_artifact(
         self, url: str, options: ScrapeOptions | None = None
     ) -> ScrapeResult:
+        # Which step took the time travels with the reply, never into the cache (read_steps.py).
+        with read_steps() as steps:
+            result = await self._scrape_once(url, options)
+        record_refusal(result.document)
+        document = result.document
+        meta = {**document.meta, STEPS_META: encoded(steps, steps.pop("pacing", 0.0))}
+        return replace(result, document=document.model_copy(update={"meta": meta}))
+
+    async def _scrape_once(self, url: str, options: ScrapeOptions | None = None) -> ScrapeResult:
         options = options or ScrapeOptions()
         if isinstance(read := after_check.get(), BulkAfterCheck):
             read.in_ladder = True
@@ -248,6 +260,7 @@ class Engine:
                         normalized, options, budget, start, admission, trace
                     )
             self._remember(normalized, result.document, options, budget.timing)
+            note_pacing(budget.timing.host.seconds)
             return result
         except HostCooldown as pause:
             trace = trace or RouteTrace(route, "")
@@ -283,6 +296,7 @@ class Engine:
             else:
                 error = self._error(url, message, elapsed_ms=elapsed_ms, timing=budget.timing)
             self._remember(normalized, error, options, budget.timing)
+            note_pacing(budget.timing.host.seconds)
             return ScrapeResult(trace.stamp(error))
 
     def _remember(
@@ -293,7 +307,7 @@ class Engine:
             return
         self._failures.remember(url, document, options.budget_s)
 
-    async def _read_admitted(
+    async def _read_admitted(  # noqa: PLR0911 - each memory and step can answer
         self,
         url: str,
         options: ScrapeOptions,
@@ -309,6 +323,8 @@ class Engine:
         if (remembered := self._failures.answer(url, options)) is not None:
             # This address timed out or reset moments ago: do not pay again.
             return ScrapeResult(self._stamped(trace, remembered, started))
+        if (sibling := self._sibling(url, options, admission.retry_on_block)) is not None:
+            return ScrapeResult(self._stamped(trace, sibling.document, started))
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -397,8 +413,11 @@ class Engine:
             result = await self._page_or_copy(url, options, budget.deadline, retry_on_block)
         document = reddit.explain_block(result.document)
         if not result.stop_recovery and not refused_public_http(document):
-            document = await self._fallback.recover(
-                document, options, budget.deadline, requested=requested_fallback
+            document = await timed(
+                "fallback",
+                self._fallback.recover(
+                    document, options, budget.deadline, requested=requested_fallback
+                ),
             )
         document = mark_remote_shopping(self._stamped(trace, document, started))
         self._checks.clear_on_success(document)
@@ -446,7 +465,7 @@ class Engine:
             raise ValueError("The public recall adapter returned no response")
         return await self._browser_scrape(url, options, deadline)
 
-    async def _page_or_copy(
+    async def _page_or_copy(  # noqa: PLR0911 - each step can end the read
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
@@ -462,11 +481,13 @@ class Engine:
             if network_kind(message) != "dns":
                 # The person's own browser may answer where the site ended this reader's
                 # connection; connected_browser/after_check.py decides which failures.
-                answered = await self._signed_in(url, options, deadline, failed, retry_on_block)
+                answered = await timed(
+                    "owner", self._signed_in(url, options, deadline, failed, retry_on_block)
+                )
                 if answered.replaced is not None:
                     return answered
                 raise
-            recovered = await self._recover(url, options, deadline, failed)
+            recovered = await timed("copy", self._recover(url, options, deadline, failed))
             if recovered is failed:
                 raise
             return recovered
@@ -474,16 +495,24 @@ class Engine:
         # person, but he listed the site because the public readers fail on it, and trying
         # recovery first cost about 7 s of each Amazon read before the connected read began
         # (2026-11-20). An unlisted site, or a profile that is not connected, goes on as before.
-        result = await self._signed_in(url, options, deadline, result, retry_on_block)
+        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+            return sibling
+        result = await timed(
+            "owner", self._signed_in(url, options, deadline, result, retry_on_block)
+        )
         if result.replaced is not None:
             return result
         # A public HTTP refusal ends the public reader's reads of the origin. An independent
         # copy can still answer.
         if not refused_public_http(result.document):
-            result = await self._recover_browser(result, options, deadline)
+            if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+                return sibling
+            result = await timed("recovery", self._recover_browser(result, options, deadline))
             if result.stop_recovery:
                 return result
-        copied = await self._recover(url, options, deadline, result)
+        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+            return sibling
+        copied = await timed("copy", self._recover(url, options, deadline, result))
         return result if copied is result else replace(copied, note=result.note)
 
     async def _signed_in_or_copy(
@@ -497,10 +526,12 @@ class Engine:
         """For a remembered block: the person's own browser for a site he listed; then (or
         when it does not answer) an open or archived copy. The site is not asked again, so
         browser recovery has no part here."""
-        checked = await self._signed_in(url, options, deadline, failed, retry_on_block)
+        checked = await timed(
+            "owner", self._signed_in(url, options, deadline, failed, retry_on_block)
+        )
         if checked.replaced is not None:
             return checked
-        copied = await self._recover(url, options, deadline, failed)
+        copied = await timed("copy", self._recover(url, options, deadline, failed))
         # Only a copy answers here; anything else leaves the remembered result as it was.
         return replace(copied, note=checked.note) if copied.document.ok else checked
 
@@ -529,6 +560,7 @@ class Engine:
             return failed
         if outcome.warning == MET_CHECK:
             self._checks.remember(url, failed.document)
+            record_refusal(failed.document)
         if outcome.document is None:
             return replace(failed, note=outcome)
         attempts = failed.document.diagnostics.attempts + outcome.document.diagnostics.attempts
@@ -581,6 +613,14 @@ class Engine:
         if recovered.retained_original:
             return replace(result, document=recovered.document)
         return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
+
+    def _sibling(
+        self, url: str, options: ScrapeOptions, retry_on_block: bool
+    ) -> ScrapeResult | None:
+        """Another address of this host refused in this call: stop here (sibling_refusals.py)."""
+        if (answer := sibling_answer(url, options)) is None:
+            return None
+        return ScrapeResult(self._hint(answer, url, retry_on_block))
 
     def _copy_time(self, failed: Document) -> float:
         """The time a copy route needs after the recovery browser, when one can follow.
@@ -687,7 +727,7 @@ class Engine:
             return ScrapeResult(await video.read(url, self.gate, deadline))
         adapted = await self._adapter(url, options, deadline)
         if adapted is None and retry_on_block and api_data.eligible(url, options):
-            data = await self._api_data.read(url, options, deadline)
+            data = await timed("plain", self._api_data.read(url, options, deadline))
             if data is not None and data.document is not None:
                 if (slot := standing_in.get()) is not None:
                     slot.declined()
@@ -784,20 +824,25 @@ class Engine:
             if document is not None and not retry:
                 return ScrapeResult(document, raw=raw)
         elif retry_on_block:
-            public = await self._public_html.read(url, options, deadline)
+            public = await timed("plain", self._public_html.read(url, options, deadline))
             if public is not None:
                 if public.document is not None and not unfilled_plain_read(public.document):
                     return ScrapeResult(public.document, raw=public.raw)
                 if public.raw.render_reusable:
                     prefetched = public.raw
+        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+            return sibling
         for attempt in range(2):
             try:
-                result = await self._browser_scrape(
-                    url,
-                    options,
-                    deadline,
-                    use_passes=retry_on_block and prefetched is None,
-                    **({"prefetched": prefetched} if prefetched is not None else {}),
+                result = await timed(
+                    "render",
+                    self._browser_scrape(
+                        url,
+                        options,
+                        deadline,
+                        use_passes=retry_on_block and prefetched is None,
+                        **({"prefetched": prefetched} if prefetched is not None else {}),
+                    ),
                 )
                 if warnings:
                     result = replace(
@@ -1036,15 +1081,18 @@ class Engine:
             return ScrapeResult(refusal.observed(reader, navigation_ms), refusal.snapshot)
         for attempt in range(2):
             try:
-                settled = await settle(
-                    page,
-                    self.settings.settle,
-                    # Leave time to capture the observed shell if it stays pending.
-                    deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
-                    wait_for=options.wait_for,
-                    mode=options.mode,
-                    glance=glancing.get(),
-                    data_pending=reader.data_pending,
+                settled = await timed(
+                    "settling",
+                    settle(
+                        page,
+                        self.settings.settle,
+                        # Leave time to capture the observed shell if it stays pending.
+                        deadline=max(time.monotonic(), request_deadline(deadline) - reserve),
+                        wait_for=options.wait_for,
+                        mode=options.mode,
+                        glance=glancing.get(),
+                        data_pending=reader.data_pending,
+                    ),
                 )
                 if original_redirect.get() is None:
                     await wait_for_results(page, url, request_deadline(deadline), public=public)

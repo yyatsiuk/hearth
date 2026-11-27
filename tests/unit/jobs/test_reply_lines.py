@@ -1,6 +1,7 @@
 """Source lines, failure lines, the pay floor's label and order, and a board feed over 5 MB."""
 
 import json
+import re
 from decimal import Decimal
 
 from tests.unit.jobs.fixtures import STAMP, TODAY, page, pay, posting, query
@@ -93,7 +94,7 @@ def test_ranges_starting_below_the_floor_say_so_and_come_last_with_the_sort_name
     matching = ordered(q, [j for j in jobs if j.status == "match"])
     assert [j.postings[0].title[-1] for j in matching] == ["B", "A"]
     text = render(_report(query=q, jobs=matching, matched=2, with_pay=2, summary=summary(matching)))
-    assert "state pay · sorted by the top of the stated range" in text.splitlines()[0]
+    assert "pay figures rest on 2 · sorted by the top of the stated range" in text.splitlines()[0]
     assert "$120,000 - $260,000 a year · range starts at $120,000" in text
     assert "Software Engineer B" in text.splitlines()[2]
 
@@ -121,3 +122,27 @@ def test_a_board_feed_over_five_megabytes_parses_and_the_larger_cap_is_bounded()
     with larger_feed(100 * 1024 * 1024):
         assert feed_cap.get() == FEED_CAP_LIMIT
     assert feed_cap.get() is None
+
+
+def test_past_the_first_rows_each_match_takes_one_line_under_the_size_cap() -> None:
+    q = query("software engineer", limit=20)
+    found = [
+        posting(
+            "greenhouse",
+            f"Staff Software Engineer, Team {n}",
+            "Anthropic",
+            "San Francisco, CA | New York City, NY",
+            own=True,
+            pay=pay(300000, 400000),
+            posted=TODAY,
+        )
+        for n in range(97)
+    ]
+    jobs = ordered(q, check(q, [(r,) for r in found], TODAY))
+    text = render(_report(query=q, jobs=jobs, matched=97, with_pay=97, summary=summary(jobs)))
+    numbered = [line for line in text.splitlines() if re.match(r"\d+\. ", line)]
+    assert len(text) <= 6000 and len(numbered) > 20
+    assert (
+        numbered[5].startswith("6. Staff Software Engineer, Team") and " · <https://" in numbered[5]
+    )
+    assert f"{97 - len(numbered)} more matching postings in the JSON reply." in text

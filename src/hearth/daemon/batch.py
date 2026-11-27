@@ -19,6 +19,7 @@ from hearth.crawl import page_filename
 from hearth.daemon.batch_protocol import BATCH_LIMIT_S
 from hearth.daemon.documents import failed_document, save_page, scrape_page
 from hearth.daemon.schemas import BatchRequest, BatchRowRequest
+from hearth.engine.sibling_refusals import HostRefusals, host_refusals, sibling_answer
 from hearth.engine.signed_in import SignedIn, noted, signed_in_scope
 from hearth.engine.urls import clean_url
 from hearth.models import BlockInfo, CrawlPage, CrawlResult, Document, ScrapeOptions
@@ -37,6 +38,7 @@ BATCH_CONNECTED_ATTEMPTS = 10
 _REPLY_S = 0.5
 _MIN_READ_S = 3.0
 _DEADLINE = "the batch deadline"
+_SAME_HOST = "the same host refusing another address of this batch a moment ago"
 
 
 @dataclass(frozen=True)
@@ -140,6 +142,8 @@ def _start(
     connected: "_BatchConnected | None",
 ) -> dict[asyncio.Task[Document], int]:
     tasks: dict[asyncio.Task[Document], int] = {}
+    # One host's certain refusal answers its other addresses in this batch.
+    refusals = host_refusals.set(HostRefusals())
     with request_scope("batch"):
         for i, timing in enumerate(timings):
             task = asyncio.create_task(_read(engine, request, i, timing, connected))
@@ -147,6 +151,7 @@ def _start(
             if running is not None:
                 running.add(task)
                 task.add_done_callback(running.discard)
+    host_refusals.reset(refusals)
     return tasks
 
 
@@ -351,6 +356,10 @@ class _PageAttempt:
         try:
             async with asyncio.timeout_at(ends):
                 async with batch.lock:
+                    if sibling_answer(url, options) is not None:
+                        # Another address of this host was refused meanwhile, by both readers
+                        # or for good (sibling_refusals.py): this one does not open a tab.
+                        return self._skip(url, _SAME_HOST)
                     remaining = ends - loop.time()
                     if remaining < _MIN_READ_S or batch.attempts >= BATCH_CONNECTED_ATTEMPTS:
                         reason = _DEADLINE if remaining < _MIN_READ_S else "the batch limit"
