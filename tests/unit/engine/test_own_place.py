@@ -9,11 +9,17 @@ from hearth.engine.http_first.extract import layout_free_snapshot
 from hearth.engine.own_place import withhold_own_place
 from hearth.engine.static_html import read_html
 from hearth.models import ScrapeOptions
+from hearth.products.join import assemble
+from hearth.products.query import ProductQuery
+from hearth.products.reader import project
+from hearth.products.render import render
+from hearth.products.shops import SHOPS
 from tests.support.own_place_pages import (
     BESTBUY_SEARCH,
     PLACES,
     STORE,
     TARGET,
+    TARGET_SEARCH,
     UNCHANGED,
     WALMART,
 )
@@ -84,6 +90,18 @@ def test_a_second_pass_finds_nothing_left() -> None:
     )
     once, count = withhold_own_place(snapshot.root, url)
     assert count == 11 and withhold_own_place(once, url)[1] == 0
+
+
+def test_search_cards_name_no_store_in_rows() -> None:
+    url, html = TARGET_SEARCH
+    raw = RawResource(url, url, 200, {}, html.encode(), datetime.now(UTC))
+    doc = reading(html, url=url)
+    page = project(doc, layout_free_snapshot(raw), SHOPS["target"], "inventory")
+    (row,) = SHOPS["target"].parse(page)
+    assert (row.stock, row.stock_where) == ("Only 2 left", "[the reader's own store is withheld]")
+    rendered = render(assemble(ProductQuery(model="Desk lamp"), (row,), (), ()))
+    assert _leaks(rendered + page.model_dump_json()) == [], rendered
+    assert "Only 2 left at [the reader's own store is withheld]" in rendered
 
 
 def test_the_static_reader_leaves_a_shop_page_to_the_snapshot_readers() -> None:

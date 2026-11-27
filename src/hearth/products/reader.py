@@ -2,10 +2,12 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import cast
 
 from hearth.cars.contracts import ReadTarget
 from hearth.cars.source_reads import wall_status
+from hearth.engine.own_place import withhold_own_place
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot import PageSnapshot
 from hearth.engine.urls import clean_url
@@ -22,8 +24,14 @@ Capture = Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]]
 
 
 def project(doc: Document, snapshot: PageSnapshot, shop: Shop, role: str) -> ProductPage:
-    """A search page keeps its result cards and named state; a product page its JSON-LD."""
+    """A search page keeps its result cards and named state; a product page its JSON-LD.
+
+    Cards come from the page after the reader's own store and ZIP are withheld, as the
+    document was (engine/own_place.py): a stock line never names the store the page chose.
+    """
     search = role == "inventory"
+    root, withheld = withhold_own_place(snapshot.root, snapshot.final_url)
+    snapshot = replace(snapshot, root=root) if withheld else snapshot
     return ProductPage(
         **doc.model_dump(),
         cards=cards(snapshot, shop.link) if search else (),

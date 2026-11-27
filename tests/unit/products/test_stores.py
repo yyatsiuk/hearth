@@ -132,7 +132,7 @@ def test_target_card_reg_price_and_brand_piece() -> None:
             "WH-1000XM6 Wireless Headphones",
             "4.4",
             "Only 2 left",
-            "at Tanforan",
+            "at Springfield Mall",
             "Shipping",
             "arrives Sun, Nov 29",
         ),
@@ -262,14 +262,15 @@ def test_product_page_title_settles_the_preselected_colour() -> None:
     assert settled.price == row.price and "product page" in settled.ref.locator
 
 
-def test_stock_names_the_store_the_page_chose() -> None:
+def test_stock_says_a_store_was_named_and_never_which() -> None:
+    # The store a stock line names is the one the page chose for the reader (own_place.py).
     card = Card(
         href="/p/sony-headphones/-/A-94760871",
-        texts=("$349.99", "Sony", "WH-1000XM6 Headphones", "Only 2 left", "at Tanforan"),
+        texts=("$349.99", "Sony", "WH-1000XM6 Headphones", "Only 2 left", "at Springfield Mall"),
         labels=("Sony WH-1000XM6 Headphones",),
     )
     (row,) = SHOPS["target"].parse(_page("target", (card,)))
-    assert (row.stock, row.stock_where) == ("Only 2 left", "Tanforan")
+    assert (row.stock, row.stock_where) == ("Only 2 left", "[the reader's own store is withheld]")
 
 
 def test_walmart_data_and_text_that_disagree_on_stock_are_both_said() -> None:
