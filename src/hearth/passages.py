@@ -17,9 +17,12 @@ from hearth.passage_literal import (
     Asked,
     absent_line,
     absent_terms,
+    absent_values,
     asked_terms,
+    other_forms,
     terms_pattern,
 )
+from hearth.passage_named_parts import named_parts
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_preformatted import prepare_preformatted
@@ -38,6 +41,7 @@ from hearth.passage_records import product_price_history, product_prices
 from hearth.passage_subjects import subject_tables
 from hearth.passage_tables import Question, focus
 from hearth.passage_unmatched import literal_selection, unmatched, unseen_selection
+from hearth.passage_value_items import value_items
 from hearth.sections import section_names
 
 _LINKS = re.compile(r"!?\[[^\]\n]*\](?:\([^()\n]*\)|\[[^\]\n]*\])?|https?://\S+")
@@ -292,6 +296,12 @@ def selection(
         raise ValueError("max_chars must be positive")
     asked = asked_terms(query)
     absent = absent_terms(markdown, asked)
+    values = absent_values(markdown, query)
+    words = len(markdown.split())
+    note = absent_line(absent, asked, query, words, values) if absent or values else ""
+    if forms := other_forms(markdown, asked):
+        # The page prints "Sun" for "Sunday": those passages are the match.
+        query = " ".join((query, *forms))
     if asked.whole and absent and set(absent) == set(asked.terms):
         # Nothing of a short question is on the page: say so, with a map, never the page.
         chosen = unmatched(
@@ -308,8 +318,7 @@ def selection(
             or _with_place_facts(markdown, query, max_chars, names, seen)
             or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
         )
-    if absent:
-        note = absent_line(absent, asked, query, len(markdown.split()))
+    if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
     if asks_for_images(query):
         return chosen
@@ -430,10 +439,13 @@ def _ranked(
     page = answering_rows(source.candidates, query, max_chars)
     page, copies = previously_shown(page, seen)
     page, subjects = subject_tables(page, query, max_chars)
+    page, records = value_items(page, query, max_chars)
     pinned = (
         tuple((i,) for i in product_prices(page, query))
         + hours_lists(page, query, max_chars)
         + subjects
+        + records
+        + named_parts(page, query, max_chars)
     )
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
@@ -467,7 +479,8 @@ def _ranked(
     earlier = tuple(dict.fromkeys(chain(ranked_copies, reserved_copies, neighbors_seen)))
     visible = tuple(page[i] for i in chosen)
     text, shown = assemble(visible)
-    return Selection(Excerpt(text, True, shown, total, more), visible, earlier)
+    left = sum(b.omitted_records for b in visible if b.kind == "prose")
+    return Selection(Excerpt(text, True, shown, total, more, omitted_items=left), visible, earlier)
 
 
 def select(markdown: str, query: str, max_chars: int) -> Excerpt:

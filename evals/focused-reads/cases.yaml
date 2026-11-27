@@ -188,7 +188,7 @@
 - id: word-stated-absent          # events E6: "Nothing matched" on a 201,848-character page
   pages: [fandango-palo-alto]
   query: Wicked
-  needles: ['the text read (3,837 words) does not contain "Wicked"']
+  needles: ['[private text removed]', 'of 2,838 words']
   max_reply: 1500
 
 - id: [private text removed]  # research S3: "Nothing matched", the date in the first lines
@@ -252,3 +252,79 @@
   max_chars: 8000
   needles: ["FOMC's target federal funds rate or range", "[private text removed]"]
   max_reply: 8000
+
+# Round 4, 2026-11-26: small pages at small budgets (program-2026-11-26 events/after and
+# local/after2), re-read that day; each at --max-chars 3000 or the batch budget.
+
+- id: [private text removed]      # events E1: "145 of 1,273 words", every date and time skipped
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["[private text removed]", "of 819 words"]
+  max_reply: 4000
+
+- id: page-without-price          # events E1: "35 of 546 words", only "Mobile Tickets"
+  pages: [msg-jingle-ball]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["does not contain a price"]
+  max_reply: 4000
+
+- id: [private text removed]      # events E1: artists shown, times in skipped words
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["[private text removed]", "[private text removed]"]
+  max_reply: 4000
+
+- id: both-named-days             # events E3: the Sunday section skipped
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["Magic in the Market", "[private text removed]", "3 and 7:30 p.m."]
+  max_reply: 4000
+
+- id: [private text removed]      # events E7: dates shown, every "from $" skipped
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["[private text removed]", "[private text removed]"]
+  max_reply: 4000
+
+- id: schedule-home-game          # events E9: "28 of 546 words", home games skipped
+  pages: [niners-schedule]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["[private text removed]"]
+  max_reply: 4000
+
+- id: [private text removed]  # events E10: two "| Day | Hours |" tables, store read as museum
+  kind: batch
+  pages: [exploratorium-visit]
+  query: [private text removed]
+  max_chars: 8000
+  needles: ["##### Museum Hours", "##### Store Hours", "[private text removed]"]
+  max_reply: 4000
+
+- id: weekday-short-form          # local L4: "[private text removed]", the page writes "Sun"
+  pages: [[private text removed]]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["Sun 8 AM to 8 PM"]
+  absent: ['[private text removed]']
+  max_reply: 4000
+
+- id: month-short-form            # local L11: "[private text removed]", the page writes "Nov."
+  pages: [dmv-santa-clara]
+  query: [private text removed]
+  max_chars: 3000
+  needles: ["Nov. 27"]
+  absent: ['[private text removed]']
+  max_reply: 4000
+
+- id: booking-app-says-so         # events E10: a ticketing app read as "Status: ok", no app line
+  pages: [[private text removed]]
+  query: adult ticket price
+  max_chars: 3000
+  needles: ["This page is a booking app"]
+  max_reply: 4000

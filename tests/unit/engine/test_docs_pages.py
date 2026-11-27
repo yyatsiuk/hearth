@@ -172,3 +172,28 @@ def test_the_header_names_the_network_route_and_the_reader_of_a_failed_read() ->
     assert "Network route: direct" in header
     assert "Status: NOT_FOUND (error_page) · HTTP 200 · via browser" in header
     assert not any(line.startswith("Route:") for line in header)
+
+
+def test_a_disclosure_button_holding_a_heading_keeps_the_heading() -> None:
+    # exploratorium.edu/visit, 2026-11-26: "Museum Hours" and "Store Hours" are <h5>s
+    # inside accordion buttons; dropped, both "| Day | Hours |" tables read as one place's.
+    def section(title: str, hours: str) -> Node:
+        header = n(
+            "button",
+            "",
+            n("div", "", n("h5", title)),
+            **{"class": "accordion-button", "aria-expanded": "false"},
+        )
+        rows = n(
+            "table",
+            "",
+            n("tr", "", n("th", "Day"), n("th", "Hours")),
+            n("tr", "", n("td", "Friday"), n("td", hours)),
+        )
+        return n("div", "", header, n("div", "", rows, **{"class": "accordion-body"}))
+
+    output = md(
+        section("Museum Hours", "10:00 am-5:00 pm"), section("Store Hours", "10:00 am-5:30 pm")
+    )
+    museum, store = output.index("##### Museum Hours"), output.index("##### Store Hours")
+    assert museum < output.index("10:00 am-5:00 pm") < store < output.index("10:00 am-5:30 pm")

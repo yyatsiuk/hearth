@@ -30,6 +30,13 @@ _LOCATOR = re.compile(
 _TYPED = frozenset({"q", "query", "search", "keyword", "keywords", "term", "s", "text"})
 # A field for a place, not a site-wide search box ("Search by keyword or item number").
 _PLACE_FIELD = re.compile(r"location|address|zip|postal|city|\bnear\b", re.I)
+# A control that asks for a choice before anything is shown ("Select a date").
+_CHOOSE = re.compile(
+    r"\b(?:select|choose|pick)\s+(?:a|an|your)?\s*(?:date|day|time|showtime|theat(?:er|re)|"
+    r"location|store|seats?|tickets?|performance)\b",
+    re.I,
+)
+_STATED_VALUE = re.compile(r"[$€£]\s?\d|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b", re.I)
 _MAP_SHARE = 0.25
 _MAX_WORDS = 200
 _MAX_MAP_WORDS = 150
@@ -87,6 +94,15 @@ def empty_app(snapshot: PageSnapshot, markdown: str, words: int) -> EmptyApp | N
             "This page is a search app: it shows results only after a search is entered, and "
             f'hearth entered nothing, so its "{_quoted(found[0])}" line is not an answer. '
             "Next: read a store or location page of this site, or another source."
+        )
+    if (choice := _CHOOSE.search(markdown)) and not _STATED_VALUE.search(markdown):
+        # visit.exploratorium.edu's ticketing page: "Select tickets", "Select a date" and
+        # no price or time (2026-11-26). On 984 stored snapshots this fired on no other page.
+        return EmptyApp(
+            "This page is a booking app: it shows dates, times or prices only after a choice "
+            f'is made ("{_quoted(choice[0])}"), and hearth made none, so its text is the '
+            "app's controls, not an answer. Next: read the site's prices or visit page, or "
+            "another source."
         )
     if words < _MAX_MAP_WORDS and _map_widget(nodes, snapshot) and _place_field(nodes):
         return EmptyApp(

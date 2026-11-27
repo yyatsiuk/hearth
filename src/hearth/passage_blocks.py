@@ -334,6 +334,11 @@ def prefix(previous: Block | None, block: Block) -> str:
     if previous and gap > 0:
         pieces.append(f"[… {gap:,} words skipped …]")
     pieces.extend(h.line for h in headings)
+    named = next((h for h in reversed(block.path) if not h.table and not h.caption), None)
+    if block.kind == "table" and gap > 0 and not headings and named:
+        # A table after skipped words names whose it is again (exploratorium.edu: two
+        # "| Day | Hours |" tables in one section read as one place's hours).
+        pieces.append(named.line)
     if block.kind == "table" and block.path and block.path[-1].table:
         # A discontinuous row run needs column labels below the skipped-word marker.
         if block.path[-1] not in headings:

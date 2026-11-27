@@ -3713,6 +3713,57 @@ keep the thing asked for, or say plainly that the page does not have it:
   current, latest or in-effect value from a copy over a day old says so on the first line
   and names `fresh=true`.
 
+The fourth round (2026-11-26, an events re-run and a local re-run on the merged build)
+covered small pages at small budgets, where the asked line was still dropped:
+
+- **A list's items keep their values** (`passage_value_items.py`). When a question asks
+  for a price (price, cost, fee, from, ticket), a time (time, doors, start, kickoff) or a
+  date (date, when, a month or weekday), runs of short lines in one section are cut into
+  items at the line shape that opens the run and recurs (a weekday, a photo, a bold
+  "WEEK 1", a link label left open over several lines), each item naming one page by
+  one link; month lines ("December 2026") divide the runs. Each item becomes one record,
+  its lines joined by middle dots, photos left out and one link kept. The items the
+  question names by words, its month or its day come first, else the first items, within
+  60% of the budget and with a count of the rest. Before, at 3,000 characters: msg.com's
+  calendar showed filter labels and no date or time (145 of 1,273 words);
+  theticketers.com kept Doja Cat and Ryan Castro without their times; broadway.com's
+  schedule dropped every "from $544.00"; 49ers.com showed 28 words. A meeting calendar
+  whose rows link a statement, a press conference and minutes is not cut this way: cut
+  where its shapes recur, rows lost their month.
+- **Every named day keeps a passage** (`passage_named_parts.py`): a question naming two or
+  more days that head sections keeps the first block and its short list under each
+  heading, within half the budget (seattlerefined.com's Sunday section had been skipped).
+- **A table travels with its heading.** The reader now keeps a disclosure button that
+  holds a heading (Bootstrap's accordion puts `<h5>Store Hours</h5>` inside the toggle),
+  and a table shown after skipped words repeats its nearest heading: exploratorium.edu's
+  museum and store tables both read "| Day | Hours |", and the store's Friday hours read
+  as the museum's.
+- **One word count.** The passages line and the absent line state the status line's
+  total, and the part shown is scaled to it ("showing about 196 of 819 words"); the
+  passages line had counted Markdown, link addresses and captions included ("of 1,273").
+- **Absent means absent as a reader takes it.** Before a word is stated absent, a closed
+  list of its ordinary forms is looked for: weekday and month names against their
+  abbreviations, singular against plural, a number with and without its thousands
+  separator, "&" against "and". When only such a form is printed, its passages are ranked
+  as the match (dmv.ca.gov "Nov.", urgentcarelocations.org "Sun" had been called absent).
+  A question asking for a price or a clock time on a page that states none gets one line
+  saying so (msg.com's Jingle Ball page has its date and no price).
+- **A booking app says so** (`engine/empty_app.py`): a page under 200 words with a control
+  asking to select or choose a date, time, showtime, theater, location, seats or tickets,
+  and no price or clock time, opens with a line saying it is a booking app and that
+  hearth made no choice (visit.exploratorium.edu's ticketing page). Re-read offline, 984
+  distinct stored snapshots raised it on that page alone. Fandango's showtimes page is not
+  such an app: with `?date=` it lists theaters and their times, so a film it does not list
+  is stated absent.
+
+Filling a thin reply with the page's opening blocks, up to half the budget, raised the
+quote held on the public pairs from 56.6% to 57.2% at 3,000 characters and from 67.9% to
+71.0% at 6,000, and to three quarters 59.5% and 73.8%. It was not adopted: the gain came
+from replies whose passages already answered every word of the question, and filling
+them broke eight tests that keep one specific passage alone (the earlier page-start
+build, measured in 2026-11 above, is the same trade); filling only replies that answer
+under half the question gained nothing.
+
 An
 explicit `offset` conflicts with `query`. A `section` narrows selection before ranking.
 File output and raw CLI JSON keep their existing contents.
@@ -3946,6 +3997,12 @@ flightaware.com 10 and 0 words → both pages whole. Two kinds of reply stay lon
 design: a multi-part question on a fund page fills the batch budget after the named
 tables (VOO and VTI, about 8,700 characters a page), and a list question matching a
 hundred events fills the scrape budget with them (agentconfs.com, 27,441).
+
+The fourth round left the pair measure where it was (56.6% at 3,000, 67.9% at 6,000,
+96.4% and 76.6% at 30,000; mean characters 2,613, 4,682, 15,135 and 14,778): its rules
+fire on event lists, named days, hours tables and short word forms, which the public
+pairs, mostly documentation questions, do not hold. Nine checks at 3,000 characters or
+the batch budget hold its cases.
 
 Web content in a tool result is delimited and labelled as untrusted page content.
 Evidence replies lead with the relevant follow-up and put source passages inside
