@@ -3959,9 +3959,11 @@ Stores, measured 2026-11-26 through the public reader with the paid fallback off
 | Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07"; the seller from the page's data (`window.__initialState__`) |
 | B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
 | Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
+| Amazon | `/s?k=` | only through the owner's browser, when the owner set it up as a connected shop (round 4): the connected reader's own search cards, up to ten |
 
 Klarna answered the same search with a visitor check (HTTP 405); Amazon, eBay, Google
-Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A card is the
+Shopping and camelcamelcamel refused an earlier probe. The public reader asks none of them;
+Amazon is read only through the owner's browser (round 4). A card is the
 largest element that links to exactly one product; its visible text pieces keep their order,
 which Target's Markdown loses (it joins price, title and rating into one link text).
 
@@ -4141,7 +4143,76 @@ only store parameter sits in ad click links; Target prints "Ship to <ZIP>" and i
 links carry none; Best Buy's server data leaves its store and ZIP undefined and its facet
 links carry none; Newegg and B&H only ship. Choosing another store needs each page's
 location form, which hearth does not fill. The reply and the CLI help say so, and the note
-names the ZIP each page picked ("Target: <ZIP>, Walmart: <ZIP>").
+names the stores whose pages picked a ZIP, never the ZIP: it comes from the reader's network
+location, not from the page's content.
+
+Round 4 (2026-11-26, after the third run of the twelve tasks answered 6 of 12). A store's
+search page that refuses the public reader had ended that store for the call, and Amazon was
+not a source, while a single `scrape` of the same pages already went through the owner's own
+browser when the owner had set that up. A `[[connected_shops]]` entry, though, was written
+for product pages: an automatic read of such a shop opened product pages only, and a search
+ran only when the owner asked for it. A search through the owner's browser runs in their
+account and lands in its history and recommendations, so the product kind takes it only for
+a shop the owner opts in separately, in its own table, off by default:
+
+```toml
+[connected_offers_search]
+origins = ["https://www.amazon.com"]   # each also a [[connected_shops]] entry
+```
+
+The opt-in means that product calls may run that shop's search as the signed-in owner, up to
+the shop's `automatic_reads_per_hour`, and that the queries appear in that account's history.
+It is a table, not a key of the `[[connected_shops]]` entry, because that entry refuses keys
+it does not know: a client from main given such a key failed to load config.toml
+(`ValidationError`), while with the table it loaded and computed the same fingerprint as
+without it (checked 2026-11-26). The table is outside the policy fingerprint, and the health
+answer is unchanged.
+
+When a store's search page is refused, blocked or times out on the public reader (a
+remembered refusal counts) and the store is an opted-in connected shop with a search route
+in the catalog (Walmart, Target, Amazon), the same search address, as the catalog rebuilds
+it, is read once through the connected route (`products/owner.py`, `owner_reads.py`,
+`owner_rows.py`); Amazon, whose search answers the public reader with 503, is asked no other
+way. The connected browser admits this read as a new kind of automatic read
+(`after="offers"` in `connected_browser/service.py`): only for an origin in both
+`[[connected_shops]]` and `[connected_offers_search]`, in either access mode; only that
+shop's search or product route; never navigating to another search; counted against the
+origin's hourly allowance like every automatic read. Grants, protected sites, identity
+withholding, the hourly caps, host policy and the MCP opt-in (`allow_mcp`) are unchanged,
+and nothing is clicked or typed. At most one search page and one product page of a store go
+this way in a call (a product page only for a row read this way whose card leaves an asked
+variant open, as for the public reader); they run one at a time, as the connected browser
+allows, and count toward the call's read cap and deadline. A store the public reader read is
+not read again, there is no second wording through the owner's browser, and a store without
+the opt-in is never read this way, whatever any-site mode allows for single pages.
+
+Rows come from the connected reader's own search cards (`engine/shop_listing.py`): one line
+per tile with its product link, price, rating and delivery or pickup promise. The product
+kind keeps the title, the price, the link and a free-shipping promise; a rating and a
+promise answer for the account's saved place and are dropped, and the page's location line
+is never read. A seller is stated only where the card states it (an Amazon search card does
+not). Each such row reads "$348.00 at Walmart, through the owner's browser", the sources line
+says the same, and a note says the store was read through the owner's browser, which answers
+for the account's saved place, and that the place is not shown. The first line counts such a
+store as read. When the read is not made or fails it says why after the public refusal
+("Walmart: refused (perimeterx check), and its hourly allowance of reads through the owner's
+browser is used up"; not connected; met a check too; not granted). When the owner has
+connected shops, the first line says once which stores could be read through the owner's
+browser once set up for product-call searches, naming `[connected_offers_search]` and
+`docs/CONNECTED_BROWSER.md`, "Set up a shop": a store the public reader refused that is not
+opted in, and Amazon when it is a configured shop without the opt-in (otherwise Amazon is
+not mentioned). With no `[[connected_shops]]`, no connected browser, or an MCP call without
+`allow_mcp`, the kind behaves as before: on the saved pages of rounds 2 and 3, eight of nine
+replies were byte-identical to main, and the ninth differs only by a grouping fix of this
+round (a model number holding two series, QN65S85HA for S85H and S85HA, had joined whichever
+group set order gave; it now joins the longest). Tests drive the real `offers` tool and the
+real connected browser with a fake public reader that refuses named stores and fails if
+asked for amazon.com, and a fake extension that answers only the expected search address and
+fails on any other read. Walmart, Amazon and Target each in three states: not configured (no
+read; the hint for a refused store, nothing about Amazon), configured without the opt-in (no
+read, the hint once), opted in (the read, marked, one hourly slot, no account detail in rows
+or notes). A second Walmart call in the hour spends a second slot, and the used-up allowance
+is said and opens no tab.
 
 ### Job postings
 

@@ -164,6 +164,21 @@ def test_the_list_and_the_limits_leave_the_fingerprint_as_older_code_computes_it
     assert not later & set(listed.policy_inputs())
 
 
+def test_the_product_call_opt_in_leaves_the_fingerprint_as_older_code_computes_it() -> None:
+    # A key in a `[[connected_shops]]` entry would make an older process fail to load the
+    # file (that entry refuses keys it does not know); its own table it ignores. With or
+    # without the table, the fingerprint is the one older code computes (AGENTS.md traps).
+    shop = '[[connected_shops]]\norigin = "https://www.amazon.com"\n'
+    (hearth_home() / "config.toml").write_text(shop)
+    without = Settings()
+    table = '[connected_offers_search]\norigins = ["https://www.amazon.com"]\n'
+    (hearth_home() / "config.toml").write_text(shop + "\n" + table)
+    opted = Settings()
+    assert opted.connected_offers_search.origins == ("https://www.amazon.com",)
+    assert without.policy_hash == opted.policy_hash == MAIN_POLICY_HASH
+    assert "connected_offers_search" not in opted.policy_inputs()
+
+
 def test_the_list_loads_from_config_toml() -> None:
     (hearth_home() / "config.toml").write_text(
         f'[connected_check_fallback]\norigins = ["{ORIGIN}"]\n'

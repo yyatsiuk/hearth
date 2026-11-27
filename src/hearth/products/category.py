@@ -90,6 +90,8 @@ class CategoryReport(Frozen):
     left_out: tuple[tuple[str, int], ...]
     coverage: tuple[Coverage, ...]
     notes: tuple[str, ...] = ()
+    # Refused stores the owner's browser could read once set up as connected shops.
+    owner_hint: tuple[str, ...] = ()
 
 
 def _excluded(q: CategoryQuery, row: Listing) -> str | None:
@@ -145,15 +147,16 @@ def _keys(rows: list[Listing]) -> list[str]:
         if series and size:
             keys.append(f"{brand} {series} {size}")
             continue
-        # A model number joins the series group whose series and size it holds (OLED65C5PUA).
-        joined = next(
-            (
-                f"{b} {s} {z}"
-                for b, s, z in series_keys
-                if number and b == brand and compact(s) in number.casefold() and z in number
-            ),
-            None,
-        )
+        # A model number joins the series group whose series and size it holds (OLED65C5PUA),
+        # the longest such series when two fit (QN65S85HA holds S85H and S85HA); set order had
+        # made that choice differ from one run to the next.
+        fitting = [
+            (b, s, z)
+            for b, s, z in series_keys
+            if number and b == brand and compact(s) in number.casefold() and z in number
+        ]
+        best = max(fitting, key=lambda k: (len(compact(k[1])), k), default=None)
+        joined = " ".join(best) if best else None
         keys.append(joined or (number.casefold() if number else compact(row.title)))
     return keys
 

@@ -4,7 +4,8 @@ Measured 2026-11-26 with one search for "sony wh-1000xm6" through the public rea
 Walmart's rows come from its page state; Best Buy, Target, Newegg and B&H from result
 cards; Bing Shopping from its organic grid, naming each merchant. Klarna answered with a
 visitor check (HTTP 405), and Amazon, eBay, Google Shopping and camelcamelcamel refused an
-earlier probe, so none of them is asked.
+earlier probe, so none of them is asked by the public reader. Amazon is read only through
+the owner's own browser, when the owner set it up as a connected shop (products/owner.py).
 """
 
 import re
@@ -31,6 +32,12 @@ class Shop:
     state_prefixes: tuple[str, ...] = ()
     # Product pages that read in time and can settle a variant the card leaves out.
     product_pages: bool = False
+    # False for a store the public reader is never asked: Amazon answers it with 503.
+    public: bool = True
+
+    @property
+    def origin(self) -> str:
+        return f"https://{self.host}"
 
     def search_url(self, text: str) -> str:
         return f"https://{self.host}{self.search}{quote_plus(text)}"
@@ -98,6 +105,15 @@ _SHOPS = (
         "/shop?q=",
         re.compile(r"/shop/productdetails\?[^\"'#]*goid=\d+"),
         bing.parse,
+    ),
+    Shop(
+        "amazon",
+        "Amazon",
+        "www.amazon.com",
+        "/s?k=",
+        re.compile(r"/dp/[A-Z0-9]{10}"),
+        lambda page: (),
+        public=False,
     ),
 )
 SHOPS: Mapping[str, Shop] = {shop.key: shop for shop in _SHOPS}

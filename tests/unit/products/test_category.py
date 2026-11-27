@@ -128,3 +128,16 @@ def test_a_label_is_the_brand_and_the_model_never_a_measure() -> None:
         "Roborock Qrevo Series 2 ProSE",
     ]
     assert all(p.model_number is None for p in report.products)
+
+
+def test_a_model_number_joins_the_longest_series_it_holds() -> None:
+    rows = (
+        _row("walmart", "Walmart", 'Samsung 65" Class S85H Series OLED 4K Smart TV', "1197.99"),
+        _row("bing", "Macy's", 'Samsung S85HA 65" OLED 4K Smart TV', "1199.99", via="Bing"),
+        _row("bing", "Macy's", 'Samsung QN65S85HA 65" OLED 4K Smart TV', "1197.99", via="Bing"),
+    )
+    report = group(CategoryQuery(query="65 inch OLED TV"), rows, (), ())
+    assert sorted((p.key, p.offers) for p in report.products) == [
+        ("samsung s85h 65", 1),
+        ("samsung s85ha 65", 2),
+    ]

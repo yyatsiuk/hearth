@@ -15,6 +15,7 @@ from hearth.ports import ScrapeEngine
 from hearth.products.category import CategoryQuery
 from hearth.products.category_render import category_json, render_category
 from hearth.products.category_service import research_category
+from hearth.products.owner import owner_shops
 from hearth.products.query import DEFAULT_LIMIT, ProductQuery
 from hearth.products.reader import ProductReader
 from hearth.products.render import render
@@ -128,17 +129,21 @@ async def product_offers(body: ReplyCall) -> Reply:
         return Reply(text=_argument_error(exc), tool_error=True)
     except ProductArgumentError as exc:
         return Reply(text=str(exc), tool_error=True)
+    service = current.get().reads.service
     # The installed reply service always has one; a test's fixture service may not.
-    engine = cast(ScrapeEngine, getattr(current.get().reads.service, "engine", None))
+    engine = cast(ScrapeEngine, getattr(service, "engine", None))
     # PublicReads keeps the daemon's ten-minute memory of a store that refused.
     read = PublicReads().wrap(ProductReader(engine))
+    # A store the owner set up as a connected shop is read through their browser when the
+    # public reader misses it; None without such a shop or a connected browser (owner.py).
+    owner = owner_shops(getattr(service, "connected", None), service.gate.settings, body.source)
     if isinstance(q, CategoryQuery):
-        kinds = await research_category(q, read)
+        kinds = await research_category(q, read, owner=owner)
         failed = not kinds.products
         shown = category_json if body.json_output else render_category
         text = await asyncio.to_thread(shown, kinds)
     else:
-        report = await research(q, read)
+        report = await research(q, read, owner=owner)
         failed = not report.offers
         text = await asyncio.to_thread(report_json if body.json_output else render, report)
     if capped and not body.json_output:

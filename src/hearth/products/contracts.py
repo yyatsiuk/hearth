@@ -59,6 +59,8 @@ class Listing(Frozen):
     ids: tuple[tuple[str, str], ...] = ()
     colour: str | None = None
     list_price: Decimal | None = None
+    # Read through the owner's own browser (a configured connected shop), not the public reader.
+    owner: bool = False
 
 
 class Offer(Frozen):
@@ -106,6 +108,7 @@ class SourceLine(Frozen):
     source: str
     read: int
     matched: int
+    owner: bool = False
 
 
 class ProductReport(Frozen):
@@ -129,3 +132,5 @@ class ProductReport(Frozen):
     searched: tuple[str, ...] = ()
     second_stores: int = 0
     second_skipped: str | None = None
+    # Refused stores the owner's browser could read once set up as connected shops.
+    owner_hint: tuple[str, ...] = ()

@@ -5,7 +5,8 @@ from collections import Counter
 from hearth.cars.contracts import _exact_json
 from hearth.products.category import CategoryProduct, CategoryReport
 from hearth.products.join import _not_read
-from hearth.products.render import _name, _one, _usd, stores_line
+from hearth.products.owner import READ, THROUGH
+from hearth.products.render import _name, _one, _usd, loud_line, owner_hint, stores_line
 
 _VIA = "Through Bing Shopping only, not confirmed on a store page:"
 
@@ -21,7 +22,7 @@ def _header(r: CategoryReport) -> str:
         )
     )
     total, missing = _not_read(r.coverage)
-    loud = f"{stores_line(total, missing)}. " if missing else ""
+    loud = loud_line(stores_line(total, missing) if missing else "", owner_hint(r.owner_hint))
     return (
         f"{asked}: {loud}{r.offers_read} offers read, {r.matched} with every feature, "
         f"{len(r.products)} distinct products"
@@ -65,8 +66,10 @@ def render_category(r: CategoryReport) -> str:
     if r.left_out:
         lines.append("Left out · " + ", ".join(f"{n} {_one(name, n)}" for name, n in r.left_out))
     per_site = Counter(c.source for c in r.coverage if c.status == "ok")
+    through = {c.source for c in r.coverage if c.reason.startswith(READ)}
     if per_site:
-        lines.append("Sources · " + ", ".join(_name(source) for source in sorted(per_site)))
+        names = (f"{_name(s)}{f', {THROUGH}' if s in through else ''}" for s in sorted(per_site))
+        lines.append("Sources · " + ", ".join(names))
     lines.extend(f"Note · {note}" for note in r.notes)
     return "\n".join(lines)
 
@@ -86,5 +89,6 @@ def category_json(r: CategoryReport) -> str:
             for c in r.coverage
         ],
         "notes": list(r.notes),
+        **({"owner_hint": list(r.owner_hint)} if r.owner_hint else {}),
     }
     return _exact_json(data)
