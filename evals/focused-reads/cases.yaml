@@ -321,3 +321,10 @@
   needles: ["Nov. 27"]
   absent: ['[private text removed]']
   max_reply: 4000
+
+- id: booking-app-says-so         # events E10: a ticketing app read as "Status: ok", no app line
+  pages: [[private text removed]]
+  query: adult ticket price
+  max_chars: 3000
+  needles: ["This page is a booking app"]
+  max_reply: 4000
