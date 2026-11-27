@@ -9,6 +9,7 @@ none of them is this posting's pay.
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import pairwise
 
 from hearth.engine.place_text import Line
 
@@ -118,7 +119,7 @@ def _labelled_values(lines: tuple[str, ...]) -> list[str]:
     """A pay label and the amount on the line below it: "Annual Salary:" over "$320,000 -
     $405,000 USD" (job-boards.greenhouse.io)."""
     found = []
-    for label, value in zip(lines, lines[1:], strict=False):
+    for label, value in pairwise(lines):
         if (
             len(label) <= 60
             and label.endswith(":")
