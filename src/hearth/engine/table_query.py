@@ -4,6 +4,9 @@ import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import NamedTuple
+
+from hearth.keyed_rows import parts
 
 _WORD = re.compile(r"(?:(?<!\w)-(?=\d))?\w+(?:[-.'/\u2019]\w+)*")
 _KEY = re.compile(r"(?:^|[_\W])(?:id|identifier|code|key|number|year|date|time|period)$")
@@ -27,6 +30,7 @@ class Query:
     label: Callable[[str], tuple[str, bool]]
     digits: frozenset[str]
     whole: str
+    parts: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, query: str) -> "Query":
@@ -46,7 +50,8 @@ class Query:
                         return part, False
             return "", False
 
-        return cls(phrases, label, frozenset(re.findall(r"\d+", query)), " ".join(words))
+        digits = frozenset(re.findall(r"\d+", query))
+        return cls(phrases, label, digits, " ".join(words), parts(query))
 
 
 def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int], set[int]]:
@@ -66,6 +71,13 @@ def _keys(first: Sequence[object], ids: frozenset[int]) -> tuple[frozenset[int],
         keys.add(i)
     keys.add(0)
     return ids, keys
+
+
+class RowMatch(NamedTuple):
+    rank: tuple[int, int, int]
+    indices: list[int]
+    words: frozenset[str]  # the question's words the row's labels hold: its key
+    found: frozenset[str]  # those words and the identifiers it matched
 
 
 @dataclass(frozen=True)
@@ -124,7 +136,7 @@ class Columns:
         )
         return tuple(sorted(list(dict.fromkeys(order))[:limit]))
 
-    def match(self, row: Sequence[object], query: Query) -> tuple[tuple[int, int, int], list[int]]:
+    def match(self, row: Sequence[object], query: Query) -> RowMatch:
         indices: list[int] = []
         labels: set[str] = set()
         exact: set[str] = set()
@@ -141,4 +153,5 @@ class Columns:
                     labels.update(part.split())
                     if full:
                         exact.add(part)
-        return (len(labels), len(exact), len(identifiers)), indices
+        rank = (len(labels), len(exact), len(identifiers))
+        return RowMatch(rank, indices, frozenset(labels), frozenset(labels | identifiers))

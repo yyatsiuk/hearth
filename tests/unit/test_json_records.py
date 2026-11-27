@@ -333,3 +333,34 @@ def test_minified_json_counts_the_words_of_its_keys_and_values() -> None:
     )
     document = from_raw(raw)
     assert document is not None and document.stats.words == 5
+
+
+def test_fields_that_locate_a_record_outrank_bookkeeping_dates() -> None:
+    # Austin's permits kept the status and expiry dates and left the address out (2026-11-26).
+    permits = [
+        {
+            "permit_type_desc": "Building Permit",
+            "permit_class": "R- 101 Single Family Houses",
+            "work_class": "New",
+            "applieddate": "2026-11-01T00:00:00.000",
+            "issue_date": f"2026-11-2{i}T00:00:00.000",
+            "day_issued": "TUESDAY",
+            "calendar_year_issued": "2026",
+            "fiscal_year_issued": "2027",
+            "issued_in_last_30_days": "Yes",
+            "issue_method": "Permit Center",
+            "status_current": "Active",
+            "statusdate": "2026-11-25T00:00:00.000",
+            "expiresdate": "2027-05-24T00:00:00.000",
+            "original_address1": f"{9100 + i} DINGO DR",
+            "original_city": "AUSTIN",
+            "permit_number": f"2026-15384{i} BP",
+        }
+        for i in range(5)
+    ]
+    reply = render_document(_doc(permits))
+    for i, row in enumerate(_rows(reply)):
+        assert f"original_address1: {9100 + i} DINGO DR" in row and "original_city: AUSTIN" in row
+        assert f"permit_number: 2026-15384{i} BP" in row and "issue_date: 2026-11-2" in row
+    left = next(line for line in reply.splitlines() if line.startswith("Fields left out"))
+    assert "statusdate" in left and "expiresdate" in left

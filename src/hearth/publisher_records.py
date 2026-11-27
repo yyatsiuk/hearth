@@ -24,6 +24,8 @@ from hearth.records_health import pubmed, trials
 from hearth.records_now import bls, fed, gas, mortgage, scores
 from hearth.records_papers import papers
 from hearth.records_releases import releases
+from hearth.records_runtime import runtime
+from hearth.runtime_releases import SPECS
 
 __all__ = ["HELPERS", "Record", "records", "style"]
 
@@ -58,6 +60,8 @@ HELPERS: tuple[tuple[str, Helper], ...] = (
     ("scotus", scotus),
     ("minimum_wage", minimum_wage),
     ("uscis_fees", uscis_fees),
+    # Before `releases`: "latest Python version" is the language's, not a repository's.
+    ("runtime", runtime),
     ("releases", releases),
 )
 _FINANCE = ("https://www.nasdaq.com/market-activity/", "https://www.sec.gov/cgi-bin/own-disp?")
@@ -89,6 +93,7 @@ _STYLES: tuple[tuple[str, str, Style], ...] = (
     ("https://api.weather.gov/points/", "NWS's own ", "focus"),
     ("https://earthquake.usgs.gov/", "USGS's own ", "whole"),
     ("https://data-api.ecb.europa.eu/", "ECB's own ", "whole"),
+    *((spec.data, f"{spec.label}'s own ", "whole") for spec in SPECS.values()),
 )
 
 

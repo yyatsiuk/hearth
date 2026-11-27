@@ -3,6 +3,7 @@
 import re
 
 from hearth.data_tree import compact, parse
+from hearth.engine.column_errors import column_step
 from hearth.engine.content import content_units
 from hearth.engine.detect import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
@@ -122,7 +123,8 @@ def from_raw(
                     "The service gave no reason, so this does not show that no records exist. "
                     "Check the request's parameters."
                     if not raw.body.strip()
-                    else "Its status reports a failed request; check the request's parameters "
+                    else column_step(raw.final_url, evidence)
+                    or "Its status reports a failed request; check the request's parameters "
                     "against the service's own reply."
                 )
             )
