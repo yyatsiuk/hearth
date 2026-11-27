@@ -101,14 +101,41 @@ def _labelled(page: Sequence[Block], run: tuple[int, ...]) -> tuple[int, ...]:
     return run
 
 
+# A closure for named dates: "All DMV field offices will be closed Thursday, November 26
+# and Friday, November 27 in observance of Thanksgiving Day." (dmv.ca.gov, 2026-11-26).
+_CLOSURE = re.compile(r"\bclos(?:ed|ure|ures|ing early)\b|\bwill not be open\b", re.I)
+_NAMED_DATE = re.compile(
+    r"\b(?:thanksgiving|christmas|new year'?s|easter|memorial day|independence day|labor day|"
+    r"veterans'? day|juneteenth|black friday|holidays?)\b|"
+    r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b",
+    re.I,
+)
+_NOTICE_CHARS = 300
+
+
+def _closure_notices(page: Sequence[Block]) -> Iterator[tuple[int, ...]]:
+    for i, block in enumerate(page):
+        text = block.text
+        if (
+            block.kind == "prose"
+            and len(text) <= _NOTICE_CHARS
+            and _CLOSURE.search(text)
+            and _NAMED_DATE.search(text)
+        ):
+            yield (i,)
+
+
 def hours_lists(page: Sequence[Block], query: str, limit: int) -> tuple[tuple[int, ...], ...]:
-    """Every hours list or table on the page, with its label, in page order, while they fit."""
+    """The page's closure notices, then every hours list or table with its label, while they fit.
+
+    A question about hours or today is answered first by what the page says about closures.
+    """
     if not asks_hours(query):
         return ()
     room = int(limit * _SHARE)
     chosen: list[tuple[int, ...]] = []
-    for run in _runs(page):
-        group = _labelled(page, run)
+    groups = (*_closure_notices(page), *(_labelled(page, run) for run in _runs(page)))
+    for group in dict.fromkeys(groups):
         trial = sorted({i for g in (*chosen, group) for i in g})
         if len(assemble([page[i] for i in trial])[0]) <= room:
             chosen.append(group)

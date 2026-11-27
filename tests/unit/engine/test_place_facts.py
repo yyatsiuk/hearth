@@ -58,7 +58,7 @@ def test_a_library_page_opens_with_its_own_facts_and_keeps_its_text() -> None:
     assert "- **Coordinates** 37.3356906, -121.8852558" in facts
     # The weekday comes from the capture's own time, never from the clock.
     weekday = doc.fetched_at.strftime("%A, %Y-%m-%d")
-    assert f"- **Read on** {weekday} (UTC)" in facts
+    assert f"- **Read by hearth on** {weekday} (UTC)" in facts
     assert "Visit our branch downtown." in body
     assert doc.meta["place_source"] == "JSON-LD"
 

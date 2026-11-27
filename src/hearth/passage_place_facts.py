@@ -7,7 +7,7 @@ passages are chosen from the page after them, as for a product page's facts.
 import re
 
 _START = "**Place** "
-_END = re.compile(r"\*Place facts from this page's own structured data \([^)\n]+\)\.\*")
+_END = re.compile(r"\*Place facts from this page's own structured data \([^)\n]+\)[^*\n]*\.\*")
 _FACTS_CHARS = 8000
 
 
