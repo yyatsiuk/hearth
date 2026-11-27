@@ -38,11 +38,17 @@ _YEAR_ENDED = re.compile(rf"\b(?:fiscal )?year ended\s+({_NAMED}|{_ISO})\b", re.
 _LABEL = re.compile(
     r"^(?:(?P<effective>effective(?:\s+(?:date|from|on))?|valid\s+(?:from|for))"
     r"|(?P<published>(?:first )?published(?: on)?|publication date)"
-    r"|(?P<updated>(?:last )?(?:updated|revised|modified)(?: on)?))(?:\s*[:·-]\s*|\s+)",
+    r"|(?P<updated>(?:(?:page )?last )?(?:updated|revised|modified|reviewed)(?: on)?))"
+    r"(?:\s*[:·-]\s*|\s+)",
     re.I,
 )
 _RELATIVE = re.compile(r"\b(?:today|this week|current(?:ly)?|latest)\b", re.I)
 _OPENING_CHARS = 1800
+_CLOSING_LINES = 16
+_HEADING_LINES = 16
+_DATE_HEADING = re.compile(
+    rf"#{{1,6}}\s+(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,?\s+)?({_NAMED}|{_ISO})", re.I
+)
 _PDF_OPENING_CHARS = 24_000
 _PDF_PAGE = re.compile(r"^<!-- page \d+(?: \(OCR\))? -->$", re.M)
 
@@ -242,14 +248,52 @@ def listing_dates(result: SearchResult) -> tuple[StatedPeriod | None, StatedPeri
     return primary, dated
 
 
+def _closing_dates(markdown: str) -> dict[str, StatedPeriod]:
+    """Labelled dates in a page's closing lines ("About this page", "Updated: ...")."""
+    lines = [line for line in markdown[-_OPENING_CHARS:].splitlines() if line.strip()]
+    found: dict[str, StatedPeriod] = {}
+    for raw in lines[-_CLOSING_LINES:]:
+        line = raw.strip(" #*_\t").replace("**", "")
+        match = _LABEL.match(line)
+        if match and not match["effective"] and (parsed := _at_start(line[match.end() :])):
+            kind = "Published" if match["published"] else "Updated"
+            # The latest of "Updated" and "Reviewed" is the page's own last date.
+            if kind not in found or found[kind].period.first < parsed[0].first:
+                found[kind] = StatedPeriod(kind, parsed[0], bounded=False)
+    return found
+
+
+def _heading_date(markdown: str) -> dict[str, StatedPeriod]:
+    """A heading in the opening lines that is a date and nothing else ("26 November 2026")."""
+    for line in markdown[:_OPENING_CHARS].splitlines()[:_HEADING_LINES]:
+        if (match := _DATE_HEADING.fullmatch(line.strip())) and (period := _calendar(match[1])):
+            return {"Updated": StatedPeriod("Updated", period, bounded=False)}
+    return {}
+
+
 def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
-    """Trusted metadata, plus labelled dates in the page's own opening lines."""
+    """The page's own labelled dates, then trusted metadata for what the page does not state.
+
+    A date the page states wins over metadata that differs from it by more than a day:
+    cdc.gov's metadata said 2026-05-12 while its footer says "Updated: August 18, 2025",
+    and the ECB's reference-rate page was labelled 2026-03-23 under a "26 November 2026"
+    heading (2026-11-26).
+    """
     pdf = doc.content_type == "pdf"
     opening = "" if pdf and doc.meta.get("pdf_first_page", "1") != "1" else doc.markdown
     found = _line_dates(doc.title or "", opening, pdf=pdf)
+    if not pdf:
+        for kind, stated in (
+            *_heading_date(doc.markdown).items(),
+            *_closing_dates(doc.markdown).items(),
+        ):
+            found.setdefault(kind, stated)
+    stated_kinds = set(found)
     for key, kind in (("published_time", "Published"), ("modified_time", "Updated")):
         if (when := parse_when(doc.meta.get(key, ""))) and plausible(when, doc.fetched_at):
-            if period := _calendar(when.day):
+            period = _calendar(when.day)
+            page = found.get(kind)
+            if period and not (kind in stated_kinds and page and _apart(page.period, period)):
                 found[kind] = StatedPeriod(kind, period, bounded=False)
         elif kind in found and doc.fetched_at.date() < found[kind].period.first - timedelta(days=1):
             del found[kind]
@@ -260,6 +304,10 @@ def document_dates(doc: Document) -> tuple[StatedPeriod, ...]:
     ):
         del found["Updated"]
     return tuple(found[k] for k in ("Published", "Updated", "Effective", "Period") if k in found)
+
+
+def _apart(page: Period, meta: Period) -> bool:
+    return abs((page.first - meta.first).days) > 1
 
 
 def document_period(dates: tuple[StatedPeriod, ...]) -> StatedPeriod | None:
