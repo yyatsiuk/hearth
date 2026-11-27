@@ -23,11 +23,19 @@ _REMOTE = re.compile(r"\bremote\b|\banywhere in the u\.?s\b|\bwork from home\b",
 _ALIASES = {("NY", "new york city"): "new york", ("NY", "nyc"): "new york"}
 
 
+_OR_REMOTE = re.compile(r"^(.+?)\s+or\s+remote$|^remote\s+or\s+(.+)$", re.I)
+
+
 def destination(text: str) -> Place:
-    """ "City, ST", a state ("CA" or "California"), or "remote"; ValueError otherwise."""
+    """ "City, ST", a state, "remote", or "City, ST or remote"; ValueError otherwise."""
     value = " ".join(text.split())
     if value.casefold() in {"remote", "anywhere", "remote, us", "us remote"}:
         return Place(remote=True)
+    if both := _OR_REMOTE.match(value):
+        named = destination(both[1] or both[2])
+        if named.city is None:
+            raise ValueError("use City, ST or remote")
+        return named.model_copy(update={"remote": True})
     if value.upper() in STATES:
         return Place(state=value.upper())
     if value.casefold() in _CODES:
@@ -99,7 +107,7 @@ def fit(  # noqa: PLR0911 - one answer per shape of the asked place
     """`in` the asked place, `remote`, `out`, or `unknown` when the posting does not say."""
     if place is None:
         return "in"
-    if place.remote:
+    if place.remote and (remote or place.city is None):
         return "in" if remote else ("out" if named else "unknown")
     if not named:
         return "remote" if remote else "unknown"

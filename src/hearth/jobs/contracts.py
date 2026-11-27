@@ -19,7 +19,8 @@ _WORDS = r"^[A-Za-z0-9][A-Za-z0-9 .,&/+#'()-]{0,79}$"
 
 
 class Place(Frozen):
-    """Where the caller wants to work: a city with its state, a state, or remote."""
+    """Where the caller wants to work: a city with its state, a state, remote, or a city with
+    its state or remote ("San Francisco, CA or remote")."""
 
     city: Annotated[str, Field(min_length=2, max_length=40)] | None = None
     state: Annotated[str, Field(pattern=r"^[A-Z]{2}$")] | None = None
@@ -27,15 +28,16 @@ class Place(Frozen):
 
     @model_validator(mode="after")
     def _one_shape(self) -> Self:
-        if self.remote == bool(self.state):
+        if (not self.state and not self.remote) or (self.remote and self.state and not self.city):
             raise ValueError("use City, ST, a state or remote")
         return self
 
     @property
     def label(self) -> str:
-        if self.remote:
+        if self.remote and not self.city:
             return "remote"
-        return f"{self.city}, {self.state}" if self.city else str(self.state)
+        named = f"{self.city}, {self.state}" if self.city else str(self.state)
+        return f"{named} or remote" if self.remote else named
 
 
 class JobQuery(Frozen):

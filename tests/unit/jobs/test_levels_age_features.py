@@ -7,6 +7,7 @@ from tests.unit.jobs.fixtures import TODAY, posting, query
 from hearth.jobs.analysis import check, ordered
 from hearth.jobs.levels import experience_years, head_noun
 from hearth.jobs.near import closest
+from hearth.jobs.places import destination, fit
 
 
 def test_a_close_match_never_lacks_the_level_word_and_first_jobs_take_no_experience() -> None:
@@ -84,3 +85,13 @@ def test_a_feature_not_in_a_listing_whose_description_was_not_read_is_not_known(
         "without sponsorship",
         None,
     ]
+
+
+def test_a_city_or_remote_destination_takes_both() -> None:
+    place = destination("San Francisco, CA or remote")
+    assert (place.city, place.state, place.remote) == ("San Francisco", "CA", True)
+    assert place.label == "San Francisco, CA or remote"
+    assert fit(place, 25, (), True) == "in"
+    assert fit(place, 25, (("San Francisco", "CA"),), False) == "in"
+    assert fit(place, 25, (("New York", "NY"),), False) == "out"
+    assert destination("remote").remote and destination("remote").city is None
