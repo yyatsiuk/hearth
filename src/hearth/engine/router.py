@@ -70,6 +70,7 @@ from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.table_read import fetch_table, needs_source, table_failure
+from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
 from hearth.host_pause import HostCooldown
 from hearth.models import BlockInfo, Diagnostics, Document, ScrapeOptions
@@ -1245,6 +1246,8 @@ class Engine:
                 else (
                     timeout_step(timing, remembered=bool(timing and timing.site.started))
                     if kind == "timeout"
+                    else unresolved_step(url)
+                    if kind == "dns"
                     else "Check the URL and network connection."
                 ),
             ),
