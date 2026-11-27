@@ -553,6 +553,9 @@ expected outcomes: a blocked page is a `Document` with `status="blocked"`.
    archived copy of the same URL, labelled as such (see Copies). Otherwise the failure
    from step 6 stands.
 
+Every step runs inside the read's one deadline, and a refusal is not waited out (see
+Failing fast).
+
 Three behaviours observed while building the eval set that the ladder must handle:
 
 - A response with an error status and an empty body makes Chrome fail the navigation
@@ -727,6 +730,140 @@ uses the search query for its table lookup after the final result order is known
 Deep ranking skips whole-file reads of those tables. Table projections stay out of the
 whole-page and search-listing caches. At most two table lookups can download and scan
 at once per daemon. Waiting counts toward the enclosing batch or evidence deadline.
+
+### Failing fast
+
+A read that fails fails within its deadline; a read that is slow returns what it has.
+`engine/refusal_exit.py`, `engine/still_loading.py`, `engine/recent_failures.py`,
+`engine/browser_recovery/teardown.py`.
+
+**Why.** A failed read cost an agent up to 70 s, and the agent then read it again: on
+2026-11-26 one question took hearth 185.5 s against 48.6 s for a rival, a FlightAware read,
+its retry with a 90 s limit, then a batch with it. The default deadline is 30 s; a failure
+should not cost more.
+
+**Where the seconds went** (2026-11-26, main at 9dca03b in its own hearth home, `--no-fallback`,
+each phase timed in the daemon by wrapping the engine's tiers; times from the start of the
+read, inside the daemon):
+
+| Read | Took | Public read | Plain rescue | Recovery browser | Copies | Reply |
+|---|---:|---|---|---|---|---|
+| FlightAware `/live/flight/UAL1/history` | 60.0 s | navigation 1.4 s (HTTP 403, `cf-mitigated: challenge`), then 15.2 s waiting for "Just a moment" to clear; it never did | at 8.0 s, HTTP 403 in 0.06 s | from 17.0 s, its deadline moved to 60 s; the check cleared and the page settled (7,140 characters) by 24.0 s, then closing the attempt did not end | not reached | `ERROR (timeout)` |
+| TickPick, Warriors tickets | 60.7 s | navigation 1.3 s (403, challenge), 15.2 s waiting | at 8.0 s, 403 | from 17.7 s: the check cleared, 11 words (thin) by 31.6 s, Chrome closed by 32.0 s; then the relay bridge's close waited 28.7 s for an idle tunnel the site kept open | not reached | `ERROR (timeout)` |
+| aa.usno.navy.mil API | 26.6 s | navigation 25.4 s until `ERR_CONNECTION_RESET` | at 8.0 s, gave up after 5.0 s | | | `BLOCKED (connection_reset)` |
+| Yelp, a restaurant (DataDome) | 6.8 s | navigation 0.16 s (403, DataDome markup), 2.5 s load grace | | 3.7 s, of it 2.5 s load grace; still DataDome | 0.1 s, none | `BLOCKED (datadome)` |
+| Zocdoc, a listing (DataDome) | 15.3 s | navigation 0.14 s (403), 2.5 s | | 3.5 s, still DataDome | 8.9 s: archive lookup, then navigation 1.1 s, settling 2.5 s, scrolling 4.0 s | archived copy |
+
+Three causes, none of them the sites' answer time: the 15 s wait for a challenge that a
+reader announcing automation does not pass; a recovery that added 43 s past the deadline
+(and copies 20 s more); and teardown waits after a recovery had its result. The relay
+bridge's wait is Python 3.12's `Server.wait_closed`, which waits for every open connection;
+the bridge now closes its connections first (a local test holds a tunnel open). The
+USNO server holds each TLS handshake for 12.1 s before resetting it (one `curl`), and Chrome
+connects twice before it reports the reset (a local server that holds then resets: two
+connections, 3 s apart for a 3 s hold).
+
+**One budget.** A read's wall time, every tier and recovery included, stays within its
+deadline: 30 s, or the caller's `timeout_s` (CLI `--timeout`), up to 120. Nothing extends it
+any more (until 2026-11-26 recovery could take a read with no caller limit to 120 active
+seconds). The recoveries keep their order, the likeliest first: the person's own browser for
+a site listed for it (it reads in the time left, at least 3 s), then the recovery browser
+(every one of the 23 gains of the November 20 study was a Cloudflare challenge, and on
+other checks it fails in about 4 s), then an open or archived copy. The recovery browser
+gets the time left less 2 s for closing its Chrome (12 s with a kept profile), at most its
+own 40 s, and is not started with under 10 s (FlightAware's check cleared and the page
+settled 7.0 s into an attempt, TickPick's took 14.3 s). Copies are not looked for with under
+`[recovery] min_time_s` (5 s, formerly the 20 s they could add). A recovery not started
+because of the deadline is named in the reply: "Not tried in the time left: an open or
+archived copy." A recovery's close is given its reserve; a close that takes longer goes on
+in the background, never cancelled, and the reading is returned (FlightAware's attempt
+above had read 305 words 10.9 s into a read and then lost them to its close; which step
+waited was not identified, and the same close took 0.1-0.4 s on TickPick, wikidocs and
+Yelp). One extension is left on purpose: a focused read of a CSV or XLSX download gives its
+scan a fresh `budget_s` after the download (`table_read.py`); cutting it could fail reads
+that succeed today.
+
+**Certain refusals.** A main document answered with 401, 403 or 429 whose headers
+(`cf-mitigated: challenge`, `x-datadome`) or markup (the vendors' hosts and ids that
+`detect.py` reads) say it is a refusal is captured at once, without settling. When the
+detector's verdict on that capture names the refusal (a Cloudflare challenge, DataDome,
+PerimeterX, Akamai, a rate limit, a 401 login wall) it is the answer; anything else (a bare
+403, a human-verification prompt, a 403 page with an article) is read the ordinary way.
+Nothing is rendered twice in the same reader. The automatic-interstitial wait of Settle
+remains for other statuses. No stored read showed the ordinary reader clearing a
+`cf-mitigated` challenge by waiting (FlightAware and TickPick did not in 15 s, and the eval's
+protected cases are "Just a moment" pages that do not clear); the recovery browser, which
+does not announce automation, cleared both. Batch reads, which use the recovery browser only
+when asked, therefore no longer wait 15 s on such a challenge.
+
+**Still loading.** A navigation still unfinished 2.5 s before the deadline (a fifth of a
+short limit) is given up and the page captured as it stands, bounded to 0.3 s before the
+deadline. With readable main text (an `ok` extraction of 50 units or more) it is the reply,
+with the warning `incomplete: still loading when the time ran out` and the line "The page
+was still loading when its time ran out: ... allow more time with timeout_s (CLI
+--timeout)". Like every `incomplete:` read it is not cached and not compared by HTTP first.
+Without text the read is a timeout whose evidence says "the site sent no response" (no
+main response yet) or "the page never finished loading and showed no text". Settling also
+stops at the same reserve before the deadline (it stopped 0.5 s before). A plain-HTTP rescue
+that passed still answers instead of such a read, as it did when the read timed out. The
+host is paced as after a timeout.
+
+**Two-minute memory.** A read that ran out of time after it reached the site, or a
+connection the site reset, is kept per address for two minutes, in memory, per daemon
+(`RecentFailures`, at most 512 addresses). A read of that address within two minutes
+answers at once with that result and its age, "(remembered, 40 s old; fresh=true or a
+longer timeout asks the site again)", unless the caller passes `fresh` or a `timeout_s`
+above the one the failed read had. Any other result of the address clears it. `batch-scrape`
+and `evidence` read through the same engine, so they share it; a page cut by a batch's own
+deadline is not remembered (it may not have had its turn). The cache keeps blocks and gone
+pages for their own times, and the remembered checks of both readers keep theirs.
+
+**Wording.** A timeout's next step names what was seen and what is worth trying: "The site
+sent no response in time; use another source." / "The page was still loading and showed no
+text; use another source, or allow more time with timeout_s (CLI --timeout), up to 120 s." /
+"The page did not finish in time; ..." and, when the result is remembered, "An immediate
+retry answers from memory for two minutes; fresh=true asks again." A reset says the site
+reset the connection on each try.
+
+**Measured after** (2026-11-26, this design in its own hearth home, `--no-fallback`; the wall
+time includes the CLI, about 0.7 s with a running daemon and 2.4-4.7 s when the command had to
+start the daemon, as it did for the first three):
+
+| Read | Took | Where | Reply |
+|---|---:|---|---|
+| FlightAware history | 30.0 s (34.8 s wall, daemon started) | refusal at 3.4 s (Chrome's start 1.6 s, navigation 1.6 s); recovery read 305 words by 10.9 s, then its close ran to the deadline | `ERROR (timeout)`, before the close was bounded; not read again (three asks of a refusing host) |
+| TickPick | 15.2 s (18.4 s wall, daemon started) | refusal at 2.4 s; recovery 12.3 s (thin, 11 words), close 0.16 s; copies 0.4 s | `BLOCKED (cloudflare_challenge)` |
+| USNO API | 26.4 s (28.8 s wall, daemon started) | navigation 25.5 s until the reset | `BLOCKED (connection_reset)` |
+| USNO again at once | 0.75 s wall | from memory | the same, "remembered, 1 s old" |
+| USNO with `--fresh` | 28.3 s wall | asked again; still in Chrome's second handshake at the reserve | `ERROR (timeout)`, "the site sent no response" |
+| Yelp | 4.7 s (5.5 s wall) | refusal at 0.25 s; recovery 4.4 s; copies 0.1 s | `BLOCKED (datadome)` |
+| Zocdoc | 10.9 s (11.8 s wall) | refusal at 0.25 s; recovery 3.8 s; copy 6.8 s | archived copy |
+| wikidocs.net, a recovery gain of the November 20 study | 8.8 s (9.6 s wall) | refusal at 1.3 s; recovery 7.5 s | `ok`, 1,149 words, `browser_recovery` |
+| FlightAware `/live/flight/UAL1` | 3.3 s (4.0 s wall) | no check this time | `ok`, 534 words |
+
+The USNO read cannot meet an 8 s target on its first read: the server answers each of
+Chrome's two handshakes with a reset after 12 s. A local page whose document takes 40 s to
+finish came back after 29.2 s with its first 140 words and the still-loading warning, and with
+`--timeout 60` after 41.7 s whole (250 words).
+
+Ten ordinary pages read the same way and no slower: main at 9dca03b and this design in two
+hearth homes with running daemons, `--fresh --no-fallback`, one read each, alternating which
+went first, wall seconds:
+
+| Page | Kind | Main | This design | Reply on both |
+|---|---|---:|---:|---|
+| martinfowler.com microservices | article | 3.80 | 2.27 | `ok` browser, 6,111 words |
+| paulgraham.com startupideas | article | 4.32 | 4.60 | `ok` browser, 7,212 words |
+| docs.python.org asyncio-task | docs | 2.09 | 1.85 | `ok` browser, 5,141 words |
+| postgresql.org transaction isolation | docs | 2.92 | 2.40 | `ok` browser, 3,719 words |
+| raft.github.io raft.pdf | PDF | 5.38 | 5.17 | `ok` direct, 14,507 words |
+| githubnext.com copilot-workspace | rendered app | 6.60 | 5.80 | `ok` browser, 1,369 words |
+| api.github.com cpython | JSON record | 1.20 | 1.06 | `ok` direct, 291 words |
+| scrapeme.live Bulbasaur | product | 4.98 | 5.18 | `ok` browser, 186 words |
+| bbc.com AlphaGo | news | 3.66 | 3.14 | `ok` browser, 958 words |
+| en.wikipedia.org HTTP status codes | table | 8.28 | 1.95 | `ok` browser, 5,893 words |
+
+The two slower reads are 6% and 4% slower, single reads on a shared machine.
 
 ### Optional HTTP reading
 
@@ -1051,9 +1188,11 @@ A stable HTTP 403 interstitial still showing after 31 active seconds ends an opt
 on the default request budget. A rate limit stops escalation. Successful content retains its recovery
 provenance in the cache and remains subject to current policy on reuse.
 
-An omitted scrape timeout starts with 30 seconds and permits bounded extension for
-recovery, up to 120 active seconds in total. An explicit timeout is a hard cap.
-The recovery attempt has its own timeout and reserves time for cleanup. Whole-process
+The attempt runs inside the read's own deadline (Failing fast, One budget): it gets the
+time left, at most `timeout_s`, less 2 s for closing its Chrome (12 s with a kept profile),
+and is not started with under 10 s for itself. Until 2026-11-26 an omitted timeout let it
+extend the read to 120 active seconds. A close that outlasts its reserve goes on in the
+background and the reading is returned (`browser_recovery/teardown.py`). Whole-process
 concurrency is capped at two and also consumes the ordinary browser capacity. Crawls,
 deep-search glances and `evidence` page reads do not invoke it; batch and eval jobs use it
 only when a request selects it (`BrowserRecovery.enabled`). The pages a search reads for
@@ -1292,12 +1431,13 @@ original read failed in a way they can help with. `engine/recovery/`.
   `key`, `auth`, `session`) is never sent. A host that does not resolve cannot be shown
   public, so its name must be one the public web could hold (not a single label, not
   `.local`, `.internal`, `.corp`, `.lan`, `.home` and the like).
-- **Time.** A Cloudflare challenge is waited out for up to 15 s before a page counts as
-  blocked, and under load blocked reads took 24-40 s of the 30 s deadline, which left a
-  copy no time. With an omitted caller timeout, routes can request another 20 s
-  (`[recovery] min_time_s`) after the page fails, within the 120 s total ceiling.
-  An explicit timeout is never extended. Running out of the available time, or any
-  failure of the route, returns the original result.
+- **Time.** The routes run inside the read's own deadline (Failing fast, One budget). They
+  are not started with under `[recovery] min_time_s` (5 s) left, and the reply then says no
+  copy was looked for. Until 2026-11-26 they could add 20 s past the deadline, because a
+  Cloudflare challenge was waited out for 15 s first and under load blocked reads took
+  24-40 s of the 30 s deadline; a challenge now ends the read at once (Certain refusals).
+  Running out of the available time, or any failure of the route, returns the original
+  result.
 - **Cache.** A copy is cached under the original URL for as long as a block (10 minutes),
   never for the day an HTML page gets, so it does not stand in for the live page. A
   remembered block is answered from a copy without asking the site again.
@@ -1747,6 +1887,9 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
   `not_rendered`).
 - If the page is a recognised automatic interstitial ("Just a moment…"), keep waiting up
   to 15 s for it to clear on its own. Waiting is all that is done; nothing is clicked.
+  Since 2026-11-26 an interstitial answered with HTTP 403 or 429 and its vendor's marker
+  (`cf-mitigated: challenge`) is not waited for: it is the refusal itself (Failing fast,
+  Certain refusals). The wait remains for other statuses.
 - Then one scroll pass for lazy content: viewport-sized steps to the bottom, at most 12
   steps and 4 s, a short re-settle, then back to the top. Each step waits for two animation
   frames so scroll handlers and intersection observers can paint, bounded by 100 ms when
