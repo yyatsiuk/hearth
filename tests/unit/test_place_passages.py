@@ -84,3 +84,14 @@ def test_an_address_stays_with_the_name_selected_before_it() -> None:
     )
     reply = select(markdown, "Union Station pharmacy", 1200).text
     assert "Union Station Pharmacy\n\n1701 Wynkoop St\n\nDenver, CO 80202" in reply
+
+
+def test_a_closure_notice_comes_with_a_question_about_today() -> None:
+    notice = (
+        "All field offices will be closed Thursday, November 26 and Friday, November 27 "
+        "in observance of Thanksgiving Day."
+    )
+    markdown = "\n\n".join(("# Field office", SERVICES[:3000], notice, SERVICES[3000:]))
+    reply = select(markdown, "is the office open today", 1500).text
+    assert notice in reply
+    assert notice not in select(markdown, "treatment number 7 injuries", 600).text
