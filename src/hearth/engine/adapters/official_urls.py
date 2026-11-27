@@ -340,6 +340,8 @@ def _treasury(_host: str, path: str, q: dict[str, str], url: str) -> Record | No
 
 
 def _register(host: str, path: str, q: dict[str, str], url: str) -> Record | None:
+    if path == "/api/v1/documents.json" and (search := public_records.register_search(q, url)):
+        return search
     if (
         host == "www.federalregister.gov"
         and not q
