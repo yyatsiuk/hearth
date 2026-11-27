@@ -6,14 +6,16 @@ project's releases showed v1.7.0 (research run, 2026-11-26). A record is named o
 the question names the project unambiguously: a package on PyPI or npm (the registries'
 own latest-release addresses, read by `engine/adapters/registries.py`), or a GitHub
 `owner/repo` (GitHub's latest-release record). No mapping from a project's name to its
-repository exists in the code, so "Kubernetes Gateway API" alone names nothing.
+repository exists in the code; a project named in words is found by one read of GitHub's
+repository search, kept only when a repository's owner and name hold every word.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from hearth.publisher_record import Record
 
@@ -61,7 +63,57 @@ def releases(question: str, _today: date) -> tuple[Record, ...]:
             match = pattern.search(question)
             if match and match[1].casefold() not in _NOT_NAMES:
                 return (_registry(ecosystem, match[1]),)
-    return ()
+    project = _project(question)
+    return (_search(project),) if project else ()
+
+
+# A project named in words: "current stable version of the Kubernetes Gateway API".
+_NAMED = (
+    re.compile(
+        r"\b(?:current|latest|newest|most recent)\s+(?:stable\s+)?(?:version|release)\s+of\s+"
+        r"(?:the\s+)?((?:[A-Z][\w.+-]*)(?:\s+[A-Z][\w.+-]*){0,3})"
+    ),
+    re.compile(
+        r"\b((?:[A-Z][\w.+-]*)(?:\s+[A-Z][\w.+-]*){0,3})\s+(?:current|latest|newest)\s+"
+        r"(?:stable\s+)?(?:version|release)\b"
+    ),
+)
+_NOT_PROJECTS = frozenset({"what", "which", "the", "is", "github", "pypi", "npm"})
+
+
+def words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.casefold()))
+
+
+def _project(question: str) -> str | None:
+    for pattern in _NAMED:
+        if match := pattern.search(question):
+            name = match[1].strip()
+            if name.split()[0].casefold() not in _NOT_PROJECTS and len(name) >= 3:
+                return name
+    return None
+
+
+def repository_follow(project: str) -> Callable[[str], Record | None]:
+    """From GitHub's search, the first repository whose owner and name hold every word of the
+    project; its latest release. A description is not enough: "open source Kubernetes-native
+    API gateway" (emissary) outranked kubernetes-sigs/gateway-api by stars (2026-11-26)."""
+
+    def follow(reading: str) -> Record | None:
+        for line in reading.splitlines():
+            found = re.match(r"([A-Za-z0-9][\w-]{0,38})/([\w.-]{1,100}) · ", line)
+            if found and words(project) <= words(f"{found[1]} {found[2]}"):
+                url = f"https://api.github.com/repos/{found[1]}/{found[2]}/releases/latest"
+                return Record(url, f"GitHub's own latest release record · {found[1]}/{found[2]}")
+        return None
+
+    return follow
+
+
+def _search(project: str) -> Record:
+    query = {"q": f"{project} in:name,description", "sort": "stars", "order": "desc"}
+    url = "https://api.github.com/search/repositories?" + urlencode(query | {"per_page": "10"})
+    return Record(url, f"GitHub's own repository search · {project}", repository_follow(project))
 
 
 def _registry(ecosystem: str, name: str) -> Record:

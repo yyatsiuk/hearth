@@ -227,8 +227,8 @@ def test_a_latest_release_question_names_the_projects_own_record(
 @pytest.mark.parametrize(
     "question",
     [
-        "Kubernetes Gateway API current stable version release notes release date",
-        "What is the newest stable release of FastAPI listed by the project?",
+        "what is the current stable version of the gateway api",
+        "What is the newest stable release listed by the project?",
         "What weekly download count does npm's latest completed seven-day downloads endpoint "
         "report for zod?",
         "Which UUID version is the latest one in PostgreSQL 18?",

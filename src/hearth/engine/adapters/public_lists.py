@@ -139,3 +139,50 @@ def release(record: Record, body: bytes) -> Summary:
     if notes := str(data.get("body") or "").strip():
         fields.append(excerpt(notes, 1500))
     return Summary(f"{record.key} {tag}", tuple(fields), ("tag", "published", "notes"))
+
+
+def register_search(record: Record, body: bytes) -> Summary:
+    """The Register's documents for a search, newest first, with the window it covers; an empty
+    window is the answer, said in words."""
+    data = obj(body)
+    rows: list[dict[str, Any]] = data.get("results") or []
+    count = int(data.get("count", len(rows)))
+    window = f" · published {record.key}" if record.key else ""
+    fields = [f"Federal Register document search · {count} documents{window} · newest first"]
+    for row in rows[:15]:
+        agencies = ", ".join(a.get("name", "") for a in row.get("agencies", []) if a.get("name"))
+        fields.append(
+            " · ".join(
+                filter(
+                    None,
+                    (
+                        str(row.get("publication_date", "")),
+                        str(row.get("type", "")),
+                        excerpt(str(row.get("title", "")), 200),
+                        f"document {row['document_number']}" if row.get("document_number") else "",
+                        agencies,
+                        f"[link]({row['html_url']})" if row.get("html_url") else "",
+                    ),
+                )
+            )
+        )
+    if not rows:
+        fields.append("No document matched this search in this window.")
+    elif count > len(rows[:15]):
+        fields.append(f"{count - len(rows[:15])} more documents of this search left out.")
+    return Summary("Federal Register document search", tuple(fields), ("date", "type", "title"))
+
+
+def repositories(record: Record, body: bytes) -> Summary:
+    """GitHub's repository search: one line per repository, owner/name first, as ranked."""
+    data = obj(body)
+    items: list[dict[str, Any]] = data.get("items") or []
+    fields = [f"GitHub repository search · {data.get('total_count', len(items))} matching"]
+    for item in items[:10]:
+        fields.append(
+            f"{item['full_name']} · {excerpt(str(item.get('description') or ''), 160)} · "
+            f"{item.get('stargazers_count', 0)} stars"
+        )
+    if not items:
+        fields.append("No repository matched.")
+    return Summary(f"GitHub search · {record.key}", tuple(fields), ("repository",))

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 
+from hearth.engine.adapters import public_now
 from hearth.engine.adapters.official_queries import Record
 
 _DAY = r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?)?"
@@ -116,6 +117,33 @@ def ecb(_host: str, path: str, q: dict[str, str], url: str) -> Record | None:
     return Record("ecb_rates", match[1], url)
 
 
+_REGISTER_KEYS = {
+    "conditions[agencies][]",
+    "conditions[term]",
+    "conditions[type][]",
+    "conditions[publication_date][gte]",
+    "conditions[publication_date][lte]",
+    "order",
+    "per_page",
+}
+
+
+def register_search(q: dict[str, str], url: str) -> Record | None:
+    """The Federal Register's document search with an agency, a term or a date window."""
+    if not q.keys() <= _REGISTER_KEYS or not q.keys() & {
+        "conditions[agencies][]",
+        "conditions[term]",
+        "conditions[publication_date][gte]",
+    }:
+        return None
+    dates = [q.get(f"conditions[publication_date][{k}]", "") for k in ("gte", "lte")]
+    if not all(re.fullmatch(r"(?:\d{4}-\d{2}-\d{2})?", d) for d in dates):
+        return None
+    if not re.fullmatch(r"[1-9]\d?|1\d\d", q.get("per_page", "20")):
+        return None
+    return Record("fr_search", " to ".join(d for d in dates if d), url)
+
+
 def github_release(_host: str, path: str, q: dict[str, str], url: str) -> Record | None:
     """A repository's latest release (GitHub's newest published, non-draft, non-prerelease)."""
     match = re.fullmatch(r"/repos/([A-Za-z0-9][\w-]{0,38})/([\w.-]{1,100})/releases/latest", path)
@@ -124,8 +152,18 @@ def github_release(_host: str, path: str, q: dict[str, str], url: str) -> Record
     return Record("gh_release", f"{match[1]}/{match[2]}", url)
 
 
+def github(host: str, path: str, q: dict[str, str], url: str) -> Record | None:
+    """GitHub's latest-release record, or its repository search by words."""
+    if path == "/search/repositories":
+        if not q.get("q", "").strip() or not q.keys() <= {"q", "sort", "order", "per_page"}:
+            return None
+        return Record("gh_search", q["q"], url)
+    return github_release(host, path, q, url)
+
+
 MATCHERS = {
-    "api.github.com": github_release,
+    **public_now.MATCHERS,
+    "api.github.com": github,
     "api.fda.gov": fda,
     "earthquake.usgs.gov": usgs,
     "data-api.ecb.europa.eu": ecb,

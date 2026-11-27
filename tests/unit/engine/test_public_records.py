@@ -316,3 +316,86 @@ def test_a_repositorys_latest_release_reads_as_its_tag_date_and_notes() -> None:
         in text
     )
     assert target(url.replace("/latest", "")) is None
+
+
+def raw_page(url: str, body: str) -> str:
+    match = target(url)
+    assert match is not None
+    stamp = datetime(2026, 11, 26, tzinfo=UTC)
+    resource = RawResource(match.endpoint, match.endpoint, 200, {}, body.encode(), stamp)
+    return official.parse(url, (resource,), ScrapeOptions()).markdown
+
+
+def test_the_feds_table_gives_the_current_range_and_when_it_last_changed() -> None:
+    page = (
+        "<html><body><p>Long prose about open market operations.</p><h4>2026</h4><table>"
+        "<tr><th>Date</th><th>Increase</th><th>Decrease</th><th>Level (%)</th></tr>"
+        "<tr><td>September 17</td><td>25</td><td>0</td><td>3.75-4.00</td></tr></table>"
+        "<h4>2025</h4><table><tr><th>Date</th><th>Increase</th><th>Decrease</th>"
+        "<th>Level (%)</th></tr><tr><td>December 11</td><td>0</td><td>25</td>"
+        "<td>3.50-3.75</td></tr></table><p>Last Update: September 16, 2026</p></body></html>"
+    )
+    url = "https://www.federalreserve.gov/monetarypolicy/openmarket.htm"
+    text = raw_page(url, page)
+    assert "Federal funds target range: 3.75-4.00 percent · last changed September 17, 2026" in text
+    assert "The table page's own stamp: Last Update September 16, 2026" in text
+    # With the calendar read beside it: the latest meeting after the change that kept it.
+    calendar = (
+        "<html><body><h4>2026 FOMC Meetings</h4><div>September</div><div>16-17*</div>"
+        "<div>October</div><div>27-28</div><h4>2099 FOMC Meetings</h4><div>January</div>"
+        "<div>26-27</div></body></html>"
+    )
+    match = target(url)
+    assert match is not None
+    stamp = datetime(2026, 11, 26, tzinfo=UTC)
+    first = RawResource(match.endpoint, match.endpoint, 200, {}, page.encode(), stamp)
+    second = RawResource("c", "c", 200, {}, calendar.encode(), stamp)
+    both = official.parse(url, (first, second), ScrapeOptions()).markdown
+    assert "Kept at the latest FOMC meeting, October 27-28, 2026 (the Fed's FOMC calendar)" in both
+
+
+def test_the_fomc_calendar_names_the_next_meeting_and_not_a_release_date() -> None:
+    page = (
+        "<html><body><h4>2026 FOMC Meetings</h4><div>October</div><div>27-28</div>"
+        "<p>Minutes (Released November 18, 2026)</p><div>December</div><div>8-9*</div>"
+        "<h4>2099 FOMC Meetings</h4><div>January</div><div>25</div><div>January</div>"
+        "<div>26-27</div></body></html>"
+    )
+    text = raw_page("https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", page)
+    assert "Last meeting held:" in text and "November 18" not in text
+    assert "January 26-27, 2099" in text and "January 25, 2099" not in text
+
+
+def test_a_register_search_with_no_document_in_its_window_says_so() -> None:
+    url = (
+        "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bagencies%5D%5B%5D="
+        "homeland-security-department&conditions%5Bterm%5D=%22H-1B%22"
+        "&conditions%5Bpublication_date%5D%5Bgte%5D=2026-11-12"
+        "&conditions%5Bpublication_date%5D%5Blte%5D=2026-11-26&order=newest&per_page=20"
+    )
+    text = record(url, {"count": 0, "results": []})
+    assert "0 documents · published 2026-11-12 to 2026-11-26" in text
+    assert "No document matched this search in this window." in text
+    row = {
+        "publication_date": "2026-11-17",
+        "type": "Proposed Rule",
+        "title": "Modernizing the PERM labor market test",
+        "document_number": "2026-23370",
+        "html_url": "https://www.federalregister.gov/d/2026-23370",
+    }
+    text = record(url, {"count": 1, "results": [row]})
+    assert (
+        "2026-11-17 · Proposed Rule · Modernizing the PERM labor market test · document 2026-23370"
+        in text
+    )
+
+
+def test_a_repository_search_lists_owner_and_name_first() -> None:
+    url = (
+        "https://api.github.com/search/repositories?q=Kubernetes+Gateway+API+in%3Aname%2C"
+        "description&sort=stars&order=desc&per_page=10"
+    )
+    item = {"full_name": "kubernetes-sigs/gateway-api", "description": "Next Ingress",
+            "stargazers_count": 3058}  # fmt: skip
+    text = record(url, {"total_count": 1, "items": [item]})
+    assert "kubernetes-sigs/gateway-api · Next Ingress · 3058 stars" in text

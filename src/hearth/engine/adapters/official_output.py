@@ -26,6 +26,12 @@ _MARKET_TTL = {
     "fda_shortages": 3600,
     "pubmed_search": 3600,
     "gh_release": 3600,
+    "scoreboard": 60,
+    "pmms": 3600,
+    "fed_range": 3600,
+    "fomc": 3600,
+    "fr_search": 3600,
+    "gh_search": 3600,
 }
 # Records read whole: a patent's XML, and a drug label whose sections a question picks from.
 _UNCAPPED = {"ep_xml", "fda_label"}
