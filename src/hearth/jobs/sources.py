@@ -26,6 +26,9 @@ _SERIES = re.compile(r"^\d{4}$")
 # Remote OK files postings under single-word tags; a role noun maps to its tag.
 _TAGS = {"designer": "design", "developer": "dev", "engineer": "dev", "writer": "writing"}
 _SENIORITY = frozenset(("senior", "staff", "lead", "principal", "junior", "head", "chief"))
+# Descriptions and departments for every posting: Anthropic's 634 were 9,576,980 bytes in
+# 3.4 s (2026-11-26), and priced all 76 matching rows; a board over 24 MB is read without.
+GREENHOUSE_CONTENT = "?content=true"
 
 
 @dataclass(frozen=True)
@@ -112,7 +115,7 @@ def _remoteok(q: JobQuery, today: date) -> str | None:
 
 def _greenhouse(q: JobQuery, today: date) -> str | None:
     return (
-        f"https://boards-api.greenhouse.io/v1/boards/{slug(q.employer)}/jobs"
+        f"https://boards-api.greenhouse.io/v1/boards/{slug(q.employer)}/jobs{GREENHOUSE_CONTENT}"
         if q.employer
         else None
     )

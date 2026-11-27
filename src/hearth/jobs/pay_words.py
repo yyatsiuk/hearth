@@ -1,10 +1,11 @@
 """Pay a posting's own words state: a range, or one amount with its period.
 
 A posting's description or page is read only for this. Words count as pay when the clause
-around a dollar figure names pay (salary, pay, compensation, wage, base, rate) and not a
-benefit (bonus, stipend, 401(k) match, budget); a range of salary-sized figures without a
-period is yearly ("Local Pay Range $180,500-$203,025 USD", Databricks, 2026-11-26), a single
-figure needs its period ("$45 per hour"). Anything else stays "pay not stated".
+around a dollar figure, or a short label on the line just above it, names pay (salary, pay,
+compensation, wage, base, rate) and not a benefit (bonus, stipend, 401(k) match, budget); a
+range of salary-sized figures without a period is yearly ("Local Pay Range $180,500-$203,025
+USD", Databricks, 2026-11-26), a single figure needs its period ("$45 per hour"). Anything
+else stays "pay not stated".
 """
 
 import re
@@ -32,6 +33,9 @@ _PERIODS: tuple[tuple[re.Pattern[str], Period], ...] = (
 )
 _CODES = re.compile(r"\b(USD|CAD|GBP|EUR|AUD)\b")
 _FROM = re.compile(r"\b(?:starting at|starts at|from|minimum of)\s*$", re.I)
+# Airbnb's pages put "Pay Range" on one line and "$212,000-$265,000 USD" on the next
+# (2026-11-26), so a label of a few words just above figures that open a line counts.
+_LABEL_WORDS = 6
 _SALARY_SIZED = 20_000
 _HIGHEST = 10_000_000
 
@@ -54,6 +58,17 @@ def _clause(text: str, start: int, end: int) -> tuple[str, str]:
     after = text[end : end + 60]
     stop = _CLAUSE.search(after)
     return before, after[: stop.start()] if stop else after
+
+
+def _label(text: str, start: int) -> str:
+    """The short line just above figures that open their own line, such as "Pay Range"."""
+    head = text[:start]
+    line_start = head.rfind("\n") + 1
+    if head[line_start:].strip():
+        return ""
+    above = head[:line_start].rstrip().rsplit("\n", 1)[-1].strip(" *#:")
+    short = 0 < len(above.split()) <= _LABEL_WORDS
+    return above if short and not above.endswith((".", "!", "?")) else ""
 
 
 def period_in(words: str) -> Period | None:
@@ -86,6 +101,7 @@ def stated_pay(text: str) -> Pay | None:
     """The first pay the words state, or None."""
     for match in _FIGURES.finditer(text):
         before, after = _clause(text, match.start(), match.end())
+        before = before if before.strip() else _label(text, match.start())
         if not _PAY.search(before) and not _PAY.search(after):
             continue
         if _BENEFIT.search(before) or _BENEFIT.search(after[:20]):

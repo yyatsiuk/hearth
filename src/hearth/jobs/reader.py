@@ -5,7 +5,8 @@ public attempt whose page may send only GET requests. The USAJOBS search page lo
 results with its own POST (htmx) after the page opens, so read that way it showed the search
 form and no results (684 characters, no cards, 2026-11-26) while an ordinary read of the same
 address showed 25 cards. That page alone is read as an ordinary scrape: live only, fresh, no
-paid fallback, no browser recovery.
+paid fallback, no browser recovery. A posting's own page, read for its pay, may follow a
+redirect between a host and its www. name and nowhere else.
 
 An employer's board feed may be up to 24 MB, not 5. Measured 2026-11-26 through this reader:
 OpenAI's Ashby feed of 876 postings was 15,341,410 bytes in 3.2 s with
@@ -23,25 +24,43 @@ from hearth.cars.source_reads import wall_status
 from hearth.daemon.offer_reads import PublicReads
 from hearth.engine.router import ScrapeResult
 from hearth.engine.snapshot import PageSnapshot
+from hearth.engine.urls import clean_url
 from hearth.homes import reader as homes_reader
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.request_context import larger_feed, live_only, request_scope
+from hearth.request_context import larger_feed, live_only, original_public, request_scope
 
 _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
 _PAGE_POSTS = frozenset(("usajobs",))
 _FEEDS = frozenset(("greenhouse", "ashby", "lever", "smartrecruiters"))
 _FEED_CAP = 24 * 1024 * 1024
+# Databricks' posting addresses (databricks.com/...?gh_jid=) move to www.databricks.com, which
+# the housing reader's same-host rule refused: "Redirect left the supported original public
+# page" on all 6 of 6 reads (2026-11-26).
+_POSTING_PAGE = "posting_page"
 type Capture = Callable[[str, ScrapeOptions], Awaitable[ScrapeResult | None]]
 
 
-async def _ordinary(
+def same_site(url: str) -> Callable[[str], bool]:
+    """A redirect may stay on the host or move between it and its www. name."""
+    host = (urlsplit(url).hostname or "").removeprefix("www.")
+
+    def allowed(destination: str) -> bool:
+        parts = urlsplit(clean_url(destination) or "")
+        return parts.scheme == "https" and (parts.hostname or "").removeprefix("www.") == host
+
+    return allowed
+
+
+async def _capture(
     engine: ScrapeEngine, target: ReadTarget
 ) -> tuple[Document, PageSnapshot | None]:
     capture = getattr(engine, "inventory_artifact", None) or getattr(
         engine, "scrape_with_artifact", None
     )
-    with request_scope("scrape"), live_only():
+    # The USAJOBS search page is an ordinary read; a posting page an original public one.
+    scope = live_only() if target.source in _PAGE_POSTS else original_public(same_site(target.url))
+    with request_scope("scrape"), scope:
         result = await cast(Capture, capture)(target.url, _OPTIONS) if capture else None
         if result is None:
             return await engine.scrape(target.url, _OPTIONS), None
@@ -55,12 +74,12 @@ async def read_page(
     if target.source in _FEEDS:
         with larger_feed(_FEED_CAP):
             return await homes_reader.read_page(engine, pool, target)
-    if target.source not in _PAGE_POSTS:
+    if target.source not in _PAGE_POSTS and target.source != _POSTING_PAGE:
         return await homes_reader.read_page(engine, pool, target)
     kept: dict[str, PageSnapshot | None] = {}
 
     async def operation() -> Document:
-        doc, snapshot = await _ordinary(engine, target)
+        doc, snapshot = await _capture(engine, target)
         kept["snapshot"] = snapshot
         return doc
 

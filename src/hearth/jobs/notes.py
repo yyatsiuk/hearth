@@ -27,8 +27,8 @@ def notes(q: JobQuery, asked: JobQuery, found: Mapping[str, Sequence[Found]]) ->
         lines.append(series)
     if "greenhouse" in found:
         lines.append(
-            "Greenhouse's board list states no pay; a shown posting's pay is from its own "
-            "record or page, else from a job site that lists it."
+            "A Greenhouse posting's pay is from its own description, else its own page, "
+            "else a job site that lists it."
         )
     if q.min_pay is not None:
         lines.append(

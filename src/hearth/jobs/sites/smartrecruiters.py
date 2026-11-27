@@ -52,6 +52,7 @@ def _row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | No
         remote=bool(location.get("remote")),
         posted=from_iso(item.get("releasedDate")),
         own=True,
+        team=_part(item, "department").get("label") or None,
         text=labels,
         ident=f"smartrecruiters:{ident}",
     )
