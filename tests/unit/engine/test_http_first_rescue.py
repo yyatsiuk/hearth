@@ -111,9 +111,13 @@ async def test_a_browser_timeout_is_answered_with_the_plain_reading(
 
 
 def _stable(document: Document) -> dict[str, object]:
-    return document.model_dump(exclude={"fetched_at", "diagnostics"}) | {
+    # Step times differ between two reads by a tenth of a second (read_steps.py): the two
+    # readings are compared without them.
+    stable = document.model_dump(exclude={"fetched_at", "diagnostics"}) | {
         "warnings": document.diagnostics.warnings
     }
+    stable["meta"] = {k: v for k, v in document.meta.items() if k != "read_steps"}
+    return stable
 
 
 @pytest.mark.parametrize(
