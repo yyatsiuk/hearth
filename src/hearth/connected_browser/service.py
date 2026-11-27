@@ -46,7 +46,8 @@ from hearth.policy import PolicyGate
 logger = logging.getLogger(__name__)
 # What an automatic read follows: a login wall or a visitor check, each with its own list, or
 # a product call's store search page the public reader could not read ("offers"), only for a
-# shop the owner set up in `[[connected_shops]]` and within its hourly allowance.
+# shop in `[[connected_shops]]` that the owner also listed in `[connected_offers_search]`,
+# within its hourly allowance.
 After = Literal["login", "check", "offers"]
 
 
@@ -282,8 +283,12 @@ class ConnectedBrowser:
     def _listed(self, origin: str, after: After) -> bool:
         config = self.gate.settings
         if after == "offers":
-            # Only the owner's configured shops, in either access mode (docs/DESIGN.md §8).
-            return isinstance(config.connected_limit(origin), ConnectedShop)
+            # Only a configured shop the owner opted in for product-call searches, in either
+            # access mode: the search runs in the owner's account (docs/CONNECTED_BROWSER.md).
+            return (
+                isinstance(config.connected_limit(origin), ConnectedShop)
+                and origin in config.connected_offers_search.origins
+            )
         if config.connected_any_site.enabled:
             # Any unprotected origin, after a login wall, a preview or a visitor check alike.
             return self._any_site()

@@ -1,12 +1,15 @@
-"""A store's own search page through the owner's browser, when the owner set the store up.
+"""A store's own search page through the owner's browser, when the owner opted the store in.
 
 The owner lists the shops agents may read automatically through their own Chrome in
-`[[connected_shops]]`, each with an hourly allowance (docs/CONNECTED_BROWSER.md, "Set up a
-shop"). When such a store's search page is refused, blocked or times out on the public
-reader, the product call reads that same search address once through the connected route,
-which keeps every rule of its own: the grant, the protected sites, the identity
-withholding, the hourly allowance, no clicks and no forms. Amazon, which answers the public
-reader with 503, is read only this way. A store that is not configured is never read so.
+`[[connected_shops]]`, each with an hourly allowance, and that alone opens product pages
+only. A search runs in the owner's account and lands in its history, so a product call reads
+a store's search page this way only when the owner also lists the shop in
+`[connected_offers_search]` (docs/CONNECTED_BROWSER.md, "Set up a shop"). Then, when the
+store's search page is refused, blocked or times out on the public reader, the call reads
+that same search address once through the connected route, which keeps every rule of its
+own: the grant, the protected sites, the identity withholding, the hourly allowance, no
+clicks and no forms. Amazon, which answers the public reader with 503, is read only this
+way. Any other store is left to the public reader, with a hint when it refused.
 
 One object serves one call: it counts the call's reads through the owner's browser, at most
 one search page and one product page a store.
@@ -60,12 +63,15 @@ def _layout(shop: Shop) -> str | None:
 @dataclass
 class OwnerShops:
     browser: OwnerBrowser
+    # `[[connected_shops]]` origins, and those also opted in for product-call searches.
     origins: frozenset[str]
+    searches: frozenset[str] = frozenset()
     searched: set[str] = field(default_factory=set)
     pages: set[str] = field(default_factory=set)
 
     def configured(self, shop: Shop) -> bool:
-        return shop.origin in self.origins and readable(shop)
+        """A store whose search a product call may run through the owner's browser."""
+        return shop.origin in self.origins and shop.origin in self.searches and readable(shop)
 
     def search_target(self, shop: Shop, url: str) -> str | None:
         """The catalog's own search address for this page, once a call for a configured store."""
@@ -102,7 +108,8 @@ def owner_shops(browser: OwnerBrowser | None, settings: Settings, source: str) -
     if source == "mcp" and not settings.connected_mcp:
         return None
     origins = frozenset(entry.origin for entry in settings.connected_shops)
-    return OwnerShops(browser=browser, origins=origins)
+    searches = frozenset(settings.connected_offers_search.origins)
+    return OwnerShops(browser=browser, origins=origins, searches=searches)
 
 
 def why_not(doc: Document) -> str:
@@ -122,12 +129,15 @@ def why_not(doc: Document) -> str:
 def hint(
     owner: OwnerShops | None, shops: Mapping[str, Shop], coverage: Collection[Coverage]
 ) -> tuple[str, ...]:
-    """Stores the public reader refused that the owner's browser could read once set up."""
+    """Stores the owner's browser could read once set up for product-call searches: a store
+    the public reader refused, and Amazon when it is a configured shop without the opt-in."""
     if owner is None:
         return ()
     refused = {c.source for c in coverage if c.status in {"refused", "paywall"}}
     return tuple(
         shop.name
         for key, shop in shops.items()
-        if key in refused and readable(shop) and shop.origin not in owner.origins
+        if readable(shop)
+        and not owner.configured(shop)
+        and (key in refused if shop.public else shop.origin in owner.origins)
     )

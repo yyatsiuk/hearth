@@ -311,18 +311,24 @@ async def test_only_this_cards_safe_link_and_promise_reach_the_connected_reply(
     assert doc.links == (origin + product,) and not doc.cached
 
 
-async def test_a_product_call_reads_only_a_configured_shops_own_search() -> None:
-    walmart, limited = "https://www.walmart.com", "https://www.target.com"
+async def test_a_product_call_reads_only_an_opted_in_shops_own_search() -> None:
+    walmart, limited, amazon = (
+        "https://www.walmart.com",
+        "https://www.target.com",
+        "https://www.amazon.com",
+    )
     settings = Settings(
-        connected_shops=[{"origin": walmart}], connected_read_limits=[{"origin": limited}]
+        connected_shops=[{"origin": walmart}, {"origin": amazon}],
+        connected_read_limits=[{"origin": limited}],
+        connected_offers_search={"origins": [walmart, limited]},
     )
     browser = ConnectedBrowser(PolicyGate(settings))
-    session = browser.connect(Hello(version=1, connected=True, origins=(walmart, limited)))
-    # A path rule is not a configured shop: no tab opens for a product call there.
-    refused = await browser.scrape(
-        limited + "/s?searchTerm=lamp", ScrapeOptions(), automatic=True, after="offers"
-    )
-    assert refused.status == "blocked" and browser._commands.empty()
+    session = browser.connect(Hello(version=1, connected=True, origins=(walmart, limited, amazon)))
+    # A path rule is not a configured shop, and a shop without the opt-in runs no search for
+    # a product call: no tab opens for either.
+    for search in (limited + "/s?searchTerm=lamp", amazon + "/s?k=lamp"):
+        refused = await browser.scrape(search, ScrapeOptions(), automatic=True, after="offers")
+        assert refused.status == "blocked" and browser._commands.empty()
     task = asyncio.create_task(
         browser.scrape(
             walmart + "/search?q=desk%20lamp", ScrapeOptions(), automatic=True, after="offers"

@@ -287,6 +287,27 @@ class ConnectedCheckFallbackSettings(_Section):
         return _exact_origins(values)
 
 
+class ConnectedOffersSearchSettings(_Section):
+    """Shops whose search page a product call may run as the signed-in owner
+    (`offers product`, products/owner.py), each also in `[[connected_shops]]`.
+
+    Off by default: a `[[connected_shops]]` entry alone lets automatic reads open product
+    pages only. Listing a shop here means a product call may run that shop's search in the
+    owner's account, within the shop's hourly allowance, and the query lands in the
+    account's history. Its own table, not a key of `[[connected_shops]]`: that entry refuses
+    a key it does not know, so a process started before the key existed could no longer
+    load config.toml once it was set (checked 2026-11-26 against main's client). Not part of
+    the policy fingerprint: only the daemon applies it.
+    """
+
+    origins: tuple[str, ...] = Field(default=(), max_length=100)
+
+    @field_validator("origins")
+    @classmethod
+    def exact_origins(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        return _exact_origins(values)
+
+
 class ConnectedStartupSettings(_Section):
     """Opt in this installation to connecting a loaded profile at startup or reload."""
 
@@ -482,6 +503,7 @@ class Settings(BaseSettings):
     connected_read_limits: tuple[ConnectedReadLimit, ...] = Field(default=(), max_length=100)
     connected_product_pages: tuple[ConnectedProductPages, ...] = Field(default=(), max_length=100)
     connected_shops: tuple[ConnectedShop, ...] = Field(default=(), max_length=100)
+    connected_offers_search: ConnectedOffersSearchSettings = ConnectedOffersSearchSettings()
     connected_startup: ConnectedStartupSettings = ConnectedStartupSettings()
     connected_any_site: AnySiteSettings = AnySiteSettings()
     connected_keepalive: ConnectedKeepaliveSettings = ConnectedKeepaliveSettings()
@@ -595,13 +617,13 @@ class Settings(BaseSettings):
             "egress": {name: route.model_dump(mode="json") for name, route in self.egress.items()},
             "routing": _fingerprinted("routing", self.routing),
         }
-        # The daemon-only connected fallback, read limits, product rules and idle limit
-        # (`connected_session`) stay out. They arrived
-        # after clients began comparing fingerprints, and a process from before them ignores
-        # a table it does not know. Fingerprinted, either would make such a process take the
-        # daemon for a foreign one and stop it on every call from the moment the table is
-        # set (the 2026-11-18 failure). No client decision depends on them: the daemon alone
-        # applies them, and it reloads config.toml when the file changes.
+        # The daemon-only connected fallback, read limits, product rules, product-call
+        # searches (`connected_offers_search`) and idle limit (`connected_session`) stay
+        # out. They arrived after clients began comparing fingerprints, and a process from
+        # before them ignores a table it does not know. Fingerprinted, either would make
+        # such a process take the daemon for a foreign one and stop it on every call from
+        # the moment the table is set (the 2026-11-18 failure). No client decision depends
+        # on them: the daemon alone applies them, and it reloads config.toml when it changes.
         return inputs
 
     def policy_files_changed(self) -> bool:

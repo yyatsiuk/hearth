@@ -6,7 +6,7 @@ from hearth.cars.contracts import _exact_json
 from hearth.products.category import CategoryProduct, CategoryReport
 from hearth.products.join import _not_read
 from hearth.products.owner import READ, THROUGH
-from hearth.products.render import _name, _one, _usd, owner_hint, stores_line
+from hearth.products.render import _name, _one, _usd, loud_line, owner_hint, stores_line
 
 _VIA = "Through Bing Shopping only, not confirmed on a store page:"
 
@@ -22,7 +22,7 @@ def _header(r: CategoryReport) -> str:
         )
     )
     total, missing = _not_read(r.coverage)
-    loud = f"{stores_line(total, missing)}{owner_hint(r.owner_hint)}. " if missing else ""
+    loud = loud_line(stores_line(total, missing) if missing else "", owner_hint(r.owner_hint))
     return (
         f"{asked}: {loud}{r.offers_read} offers read, {r.matched} with every feature, "
         f"{len(r.products)} distinct products"

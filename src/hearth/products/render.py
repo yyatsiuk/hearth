@@ -59,19 +59,25 @@ def _searched(r: ProductReport) -> str:
 
 
 def owner_hint(stores: tuple[str, ...]) -> str:
-    """Once in the first line: refused stores the owner's browser could read once set up."""
+    """Once in the first line: stores the owner's browser could read once set up."""
     if not stores:
         return ""
-    names = " and ".join(stores)
-    shops = "connected shops" if len(stores) > 1 else "a connected shop"
-    return f"; {names} can be read through the owner's browser once set up as {shops} ({DOC})"
+    return (
+        f"{' and '.join(stores)} can be read through the owner's browser once set up for"
+        f" product-call searches ([connected_offers_search], {DOC})"
+    )
+
+
+def loud_line(stores: str, hint: str) -> str:
+    """The first line's stores clause and the hint, each only when there is one."""
+    return f"{'; '.join(part for part in (stores, hint) if part)}. " if stores or hint else ""
 
 
 def _header(r: ProductReport) -> str:
     q = r.query
     asked = " · ".join((q.label, q.market))
     stores = f"{r.stores} store{'s' if r.stores != 1 else ''}"
-    loud = f"{_not_read(r)}{owner_hint(r.owner_hint)}. " if r.not_read else ""
+    loud = loud_line(_not_read(r) if r.not_read else "", owner_hint(r.owner_hint))
     return (
         f"{asked}: {loud}{r.offers_read} offers read, {r.products} distinct products, "
         f"{r.matched} for this product at {stores}{_searched(r)}"
