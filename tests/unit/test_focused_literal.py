@@ -77,3 +77,16 @@ def test_a_quoted_phrase_the_page_prints_counts_only_as_that_phrase() -> None:
     # A phrase the page never prints keeps its words.
     _, evidence = rank(page, '"machine intelligence"', 30_000, {}, phrases=True)
     assert evidence.body[0] and evidence.body[1]
+
+
+def test_the_passages_line_counts_words_as_the_status_line_does() -> None:
+    # msg.com calendar, 2026-11-26: "819 words" in the status line and "of 1,273 words" in
+    # the passages line, for one reading (link addresses and captions count in Markdown).
+    markdown = _listing()
+    doc = _doc(markdown)
+    doc = doc.model_copy(update={"stats": doc.stats.model_copy(update={"words": 1000})})
+    reply = render_document(doc, 3000, query="Wicked")
+    status = next(line for line in reply.splitlines() if line.startswith("Status:"))
+    passages = next(line for line in reply.splitlines() if line.startswith("Passages for"))
+    assert "1,000 words" in status and "of 1,000 words" in passages
+    assert "the text read (1,000 words)" in reply

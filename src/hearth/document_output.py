@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from hearth.engine.adapters.official_view import RecordView, record_view
@@ -479,6 +480,24 @@ def _cited_selection(
     return selection(markdown, query, limit - len(citation) - 2, names=names, seen=seen)
 
 
+_TEXT_READ = re.compile(r"^the text read \([\d,]+ words\)")
+
+
+def _counted(doc: Document, shown: int, total: int) -> tuple[str, int]:
+    """Words shown and the page's total, in the unit of the status line's word count.
+
+    The status line counts the words the reader read; Markdown also counts link
+    addresses and image captions: msg.com's calendar said "819 words" and "of 1,273 words"
+    for one reading (2026-11-26). The part shown is scaled to the status line's count.
+    """
+    read = doc.stats.words
+    if not read or read == total or not total:
+        return f"{shown:,}", total
+    if shown >= total:
+        return f"{read:,}", read
+    return f"about {min(read, round(shown * read / total)):,}", read
+
+
 def _passage_lines(
     doc: Document,
     query: str,
@@ -513,10 +532,17 @@ def _passage_lines(
         shown += len(citation.split()) - sum(len(p.split()) for p in paragraphs if p in repeated)
         body = "\n\n".join([citation, *(p for p in paragraphs if p and p not in repeated)])
     copy = f" from a copy read {cache_age(doc)} ago" if doc.cached else ""
+    counted, total = _counted(doc, shown, excerpt.total_words)
     lines = [
         f"Passages for {json.dumps(_bounded(_line(query), 320), ensure_ascii=False)} · "
-        f"showing {shown:,} of {excerpt.total_words:,} words{scope}{copy}."
+        f"showing {counted} of {total:,} words{scope}{copy}."
     ]
+    if excerpt.absent:
+        # The same total as the status line for "the text read".
+        excerpt = replace(
+            excerpt,
+            absent=_TEXT_READ.sub(f"the text read ({total:,} words)", excerpt.absent, count=1),
+        )
     if not excerpt.matched:
         what = (
             " Showing the page's headings, each with its first line."

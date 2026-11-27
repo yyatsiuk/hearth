@@ -188,7 +188,7 @@
 - id: word-stated-absent          # events E6: "Nothing matched" on a 201,848-character page
   pages: [fandango-palo-alto]
   query: Wicked
-  needles: ['the text read (3,837 words) does not contain "Wicked"']
+  needles: ['[private text removed]', 'of 2,838 words']
   max_reply: 1500
 
 - id: [private text removed]  # research S3: "Nothing matched", the date in the first lines
