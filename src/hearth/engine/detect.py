@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hearth.engine.content import content_units
+from hearth.engine.unauthorized import REFUSAL, bare_401
 from hearth.engine.urls import clean_url, home_landing
 from hearth.models import BlockInfo, Document, Status
 
@@ -357,6 +358,9 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     )
     # protected-zhihu-question: a security title plus an explicit login gate, even at HTTP 200.
     login = login or (security_heading and "请您登录后查看更多" in text)
+    page = rendered or headers.get("content-type", "").startswith("text/html")
+    if bare_401(http_status, headers, dom, sign_in=login, html=page, snapshot=snapshot):
+        return Verdict("blocked", REFUSAL)
     if http_status in {401, 999} or (short and login):
         return Verdict(
             "login_wall",
