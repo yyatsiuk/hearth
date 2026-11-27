@@ -20,6 +20,7 @@ from hearth.passage_literal import (
     asked_terms,
     terms_pattern,
 )
+from hearth.passage_named_parts import named_parts
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
 from hearth.passage_preformatted import prepare_preformatted
@@ -437,6 +438,7 @@ def _ranked(
         + hours_lists(page, query, max_chars)
         + subjects
         + records
+        + named_parts(page, query, max_chars)
     )
     query = _phrase_plurals(query, markdown)
     ranked, evidence = rank(page, query, max_chars, copies, required=required, phrases=True)
