@@ -7,10 +7,11 @@ import pytest
 from tests.unit.jobs.fixtures import STAMP
 
 from hearth.cars.contracts import ReadTarget
+from hearth.cars.source_reads import REDIRECT_LEFT
 from hearth.jobs.pay import parse_pay, starts_below
 from hearth.jobs.pay_words import stated_pay
-from hearth.jobs.posting_pay import pay_from
-from hearth.models import Document
+from hearth.jobs.posting_pay import pay_from, why_not
+from hearth.models import BlockInfo, Document
 
 
 @pytest.mark.parametrize(
@@ -100,3 +101,40 @@ def test_a_greenhouse_record_states_pay_in_cents_or_in_its_escaped_content() -> 
     described = pay_from(target, record({"content": escaped, "pay_input_ranges": []}))
     assert described is not None and described.high == Decimal(190000)
     assert pay_from(target, record({"content": "&lt;p&gt;About us.&lt;/p&gt;"})) is None
+
+
+def test_figures_under_a_short_pay_label_on_the_line_above_are_pay() -> None:
+    # Airbnb's posting pages (2026-11-26): the label and the range are separate lines.
+    text = (
+        "This role may also be eligible for bonus, equity, benefits.\n\nPay Range\n\n"
+        "$212,000—$265,000 USD\n\n**Reasonable Accommodations:** We are committed"
+    )
+    pay = stated_pay(text)
+    assert pay is not None and (pay.low, pay.high, pay.currency) == (212000, 265000, "USD")
+    sentence = "We offer a generous package and many perks to every member of our team.\n\n"
+    assert stated_pay(sentence + "$212,000 - $265,000 USD") is None
+    assert stated_pay("Signing bonus\n\n$10,000 - $20,000") is None
+
+
+def test_a_posting_page_that_gave_no_pay_says_why_in_a_few_words() -> None:
+    url = "https://careers.example.com/jobs/1"
+    target = ReadTarget(source="posting_page", url=url, role="detail")
+
+    def doc(**fields: object) -> Document:
+        values: dict[str, object] = {"url": url, "final_url": url, "fetched_at": STAMP}
+        return Document.model_validate({**values, **fields})
+
+    timeout = BlockInfo(kind="timeout", evidence="t", suggestion="s")
+    wall = BlockInfo(kind="cloudflare_challenge", evidence="c", suggestion="s")
+    assert (
+        why_not(target, doc(status="error", error=REDIRECT_LEFT), "Engineer")
+        == "redirected off the site"
+    )
+    assert why_not(target, doc(status="error", block=timeout), "Engineer") == "timeout"
+    assert (
+        why_not(target, doc(status="blocked", http_status=403, block=wall), "Engineer") == "refused"
+    )
+    shell = doc(status="ok", markdown="Loading careers", content_type="html")
+    assert why_not(target, shell, "Staff Software Engineer") == "the employer's page is an app"
+    page = doc(status="ok", markdown="Staff Software Engineer. " * 80, content_type="html")
+    assert why_not(target, page, "Staff Software Engineer") is None
