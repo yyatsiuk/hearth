@@ -16,8 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from hearth.engine.documents import stats
-from hearth.models import BlockInfo, Document, Frozen, ScrapeOptions
+from hearth.models import BlockInfo, DocStats, Document, Frozen, ScrapeOptions
 from hearth.ports import ScrapeEngine
 from hearth.runtime_releases import SPECS, RuntimeRecord, parse, render
 
@@ -115,7 +114,9 @@ def as_document(document: Document, found: RuntimeReport, lts: bool = False) -> 
             "title": f"{found.record.spec.label} releases",
             "block": None,
             "saved_path": None,
-            "stats": stats(text),
+            # Counted here: engine.documents would load the browser modules into the
+            # tool catalogue (test_client_start.py).
+            "stats": DocStats(words=len(text.split()), chars=len(text)),
         }
     )
 
