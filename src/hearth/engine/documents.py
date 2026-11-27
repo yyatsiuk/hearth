@@ -14,6 +14,8 @@ from hearth.engine.form_checks import has_email_code_form, visitor_check_prompt
 from hearth.engine.github_repo import reading as repository_reading
 from hearth.engine.github_tree import reading as folder_reading
 from hearth.engine.markdown import to_markdown
+from hearth.engine.own_place import WARNING as OWN_PLACE
+from hearth.engine.own_place import own_place_page, withhold_own_place
 from hearth.engine.page_completeness import INCOMPLETE, missing_content
 from hearth.engine.page_dates import page_dates
 from hearth.engine.place_facts import place_reading
@@ -101,6 +103,8 @@ def from_snapshot(
     public_travel: bool = False,
     include_selections: bool = True,
 ) -> Document:
+    # Before every reader below: a shop page's own choice of the reader's store or ZIP.
+    snapshot, withheld = _without_own_place(snapshot)
     nodes = tuple(walk(snapshot.root))
     visible = " ".join(n.text for n in nodes if n.rect is not None)
     markers = " ".join(" ".join(n.attrs.values()) for n in nodes)
@@ -146,6 +150,7 @@ def from_snapshot(
             + result.warnings
             + verdict.warnings
             + (("thin_content",) if verdict.status == "ok" and words < 50 else ())
+            + ((f"{OWN_PLACE}:{withheld}",) if withheld else ())
         )
     )
     meta = metadata(snapshot)
@@ -199,6 +204,11 @@ def from_snapshot(
     return with_empty_app(with_product_facts(document, snapshot), snapshot)
 
 
+def _without_own_place(snapshot: PageSnapshot) -> tuple[PageSnapshot, int]:
+    root, withheld = withhold_own_place(snapshot.root, snapshot.final_url)
+    return (replace(snapshot, root=root) if withheld else snapshot), withheld
+
+
 def with_empty_app(document: Document, snapshot: PageSnapshot) -> Document:
     """A locator or map app read before any search says so first (empty_app.py)."""
     if not document.ok or not (app := empty_app(snapshot, document.markdown, document.stats.words)):
@@ -226,7 +236,8 @@ def with_product_facts(
             )
         return document
     if (product := product_reading(snapshot, known_product=known_product)) is None:
-        return _with_place_facts(document, snapshot)
+        # A shop's own page names its chosen store in place data: never the reader's facts.
+        return document if own_place_page(url) else _with_place_facts(document, snapshot)
     markdown = product.prefix + ("\n\n" + document.markdown if document.markdown else "")
     return document.model_copy(
         update={

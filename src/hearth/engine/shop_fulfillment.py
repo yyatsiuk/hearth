@@ -3,6 +3,8 @@
 import re
 from collections.abc import Iterable, Iterator
 
+from hearth.engine.own_place import withhold_text
+from hearth.engine.own_place_words import OWN_PLACE, OWN_STORE, has_marker, place_runs
 from hearth.engine.snapshot import Node, text_content
 
 # Exclude entire auxiliary cards before looking up even a familiar ID inside them.
@@ -247,11 +249,25 @@ def _aliexpress(nodes: tuple[Node, ...]) -> dict[str, str]:
     return fields
 
 
+def _withheld(field: str, value: str) -> str:
+    """A field without the reader's own place, should the page pass have missed one.
+
+    Location and Store are the place a shop chose for the reader by what they are: a place
+    left in one is replaced whole (engine/own_place.py).
+    """
+    value = withhold_text(value)
+    if field not in {"Location", "Store"} or has_marker(value) or not place_runs(value):
+        return value
+    return OWN_PLACE if field == "Location" else OWN_STORE
+
+
 def location_line(root: Node, layout: str) -> str:
     nodes = tuple(shown(root))
     if layout == "target":
-        return _first(marked(nodes, "id", "zip-code-id-btn"))
-    return _shop_fields(nodes, layout).get("Location", "")
+        line = _first(marked(nodes, "id", "zip-code-id-btn"))
+    else:
+        line = _shop_fields(nodes, layout).get("Location", "")
+    return _withheld("Location", line) if line else ""
 
 
 def _shop_fields(nodes: tuple[Node, ...], layout: str) -> dict[str, str]:
@@ -283,4 +299,4 @@ def fulfillment_fields(root: Node, layout: str) -> dict[str, str]:
         and (location := _first(marked(nodes, "id", "zip-code-id-btn")))
     ):
         fields["Location"] = location
-    return fields
+    return {field: _withheld(field, value) for field, value in fields.items()}
