@@ -68,7 +68,7 @@ class Hit:
 
 
 def field_hit(path: tuple[str, ...], text: str, ask: Ask) -> Hit:
-    keys = [key for key in path if key != "value"]
+    keys = [key.removeprefix("@") for key in path if key not in {"value", "#text"}]
     own = terms(keys[-1]) if keys else frozenset()
     named = bool(keys) and keys[-1].casefold() in ask.names
     full = own if own and (own <= ask.words or named) else frozenset()

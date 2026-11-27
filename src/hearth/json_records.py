@@ -35,6 +35,15 @@ _RECORD_KEYS = {
     "rows",
     "value",
     "works",
+    # XML repeats one element per record: Atom's entry, RSS's item, a sitemap's url.
+    "doc",
+    "entry",
+    "hit",
+    "item",
+    "record",
+    "row",
+    "sitemap",
+    "url",
 }
 # The source's own total (OpenAlex meta.count, Crossref total-results, Socrata resultSetSize).
 _COUNT_KEYS = {

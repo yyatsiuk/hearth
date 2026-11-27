@@ -9,13 +9,18 @@ from hearth.json_terms import Ask, Hit, chosen, field_hit, terms
 from hearth.json_times import time_note
 
 # Five OpenAlex works fit in about 3,000 characters with the reply's header (case 1 of the
-# 2026-11-26 brief); a longer list gets MIN_LINE a record, up to the caller's budget.
+# 2026-11-26 brief); a longer list gets MIN_LINE a record, up to the caller's budget: 340
+# holds an arXiv entry's title, id, both dates and first authors (research re-run).
 ROWS_FLOOR = 2_000
-MIN_LINE = 300
+MIN_LINE = 340
 MAX_LINE = 600
 _TIGHT_LINE = 120  # the narrowest line a whole list may squeeze into
 QUERY_TEXT = 900  # a field the question names is cut at a sentence only beyond this
 _LONG = 60  # a value longer than this yields its place to short fields
+# Below this line width a description cut at 160 characters would fill half of every line,
+# so it no longer leads the choice: twelve arXiv entries kept title, id, dates and authors
+# within about 4,000 characters (2026-11-26 research re-run).
+_DESCRIBE_LINE = 400
 _SEP = " · "
 _READ = 2_000  # records rendered for one reply
 _NOTES = 600  # room kept for the notes under the rows
@@ -91,16 +96,19 @@ def _constant(column: list[Cell]) -> bool:
     return len(filled) >= 4 and len({cell.text for cell in filled}) == 1 and not naming
 
 
-def _rank(column: list[Cell], order: int, *, leads: bool = False) -> tuple[int, ...]:
-    """Fields in most records first, those that lead first among them; then short, varying,
-    shallow ones; then source order."""
+def _rank(
+    column: list[Cell], order: int, *, leads: bool = False, narrow: bool = False
+) -> tuple[int, ...]:
+    """Fields in most records first, those that lead first among them (in narrow lines only
+    short ones); then short, varying, shallow ones; then source order."""
     filled = [cell for cell in column if not cell.empty]
     naming = naming_rank(column[0]) is not None
     # A typical value, not the longest: one long author list does not make the field long.
     sizes = sorted(len(cell.shown(TEXT_CUT)) for cell in filled)
-    typical = sizes[len(sizes) // 2] if sizes else 0
+    long = (sizes[len(sizes) // 2] if sizes else 0) > _LONG
     deep = column[0].depth > 1 and not naming
-    return (-len(filled), not leads, typical > _LONG, _constant(column), deep, order)
+    first = leads and not (narrow and long)
+    return (-len(filled), not first, long, _constant(column), deep, order)
 
 
 def _pair(label: str, text: str) -> str:
@@ -260,7 +268,9 @@ def rows_view(found: Records, envelope: Data, limit: int, start: int, ask: Ask |
     first = _leading(columns, candidates, ask)
     ranked = sorted(
         (k for k in columns if k not in matched and any(not c.empty for c in columns[k])),
-        key=lambda k: _rank(columns[k], position[k], leads=k in first),
+        key=lambda k: _rank(
+            columns[k], position[k], leads=k in first, narrow=plan.share < _DESCRIBE_LINE
+        ),
     )
     fitted = _pick(candidates, leads, ranked, plan)
     # The fields that describe a record come first, then the rest in the source's order with

@@ -15,7 +15,16 @@ _DEPTH = 6
 # The field that names a record or a list member, best first (OpenAlex, Crossref, GeoJSON).
 NAMING_KEYS = ("display_name", "displayname", "name", "title", "label", "full_name", "fullname")
 _PERSON = (("given", "family"), ("first_name", "last_name"), ("firstname", "lastname"))
-_FALLBACK_KEYS = ("url", "href", "link", "uri", "@id", "doi", "id", "key", "value", "code")
+_FALLBACK_KEYS = ("url", "href", "link", "uri", "doi", "id", "key", "value", "code", "term")
+# A field's text sits under these keys: OpenReview's {"value": ...}, an XML element with
+# attributes {"@type": ..., "#text": ...}. Names, dates and questions look past them.
+WRAPPERS = frozenset({"value", "#text"})
+
+
+def own_keys(path: tuple[str, ...]) -> list[str]:
+    return [key for key in path if key not in WRAPPERS]
+
+
 _PLAIN_KEY = re.compile(r"[\w-]+")
 
 
@@ -42,7 +51,7 @@ class Cell:
 
     @property
     def depth(self) -> int:
-        return len([key for key in self.path if key != "value"])
+        return len(own_keys(self.path))
 
     def shown(self, size: int, members: int = LIST_SHOWN) -> str:
         """The value within `size` characters; a list shows `members` before its count."""
@@ -115,7 +124,7 @@ def _name_value(value: Data) -> str | None:
         value = value[0]
     if isinstance(value, dict):
         # OpenReview keeps each field's text under `value`.
-        value = value.get("value")
+        value = value.get("value", value.get("#text"))
     if isinstance(value, Number):
         return value.raw
     if isinstance(value, str) and (text := " ".join(value.split())):
@@ -125,7 +134,11 @@ def _name_value(value: Data) -> str | None:
 
 def name_of(item: dict[str, Data]) -> str | None:
     """A list member's name: a naming field, a person's parts, a nested name, or its link."""
-    lowered = {key.casefold(): value for key, value in item.items()}
+    # An XML link element is named by its address; other attributes (`@term`) count as
+    # fields of the same name.
+    if text := _name_value(item.get("@href")):
+        return text
+    lowered = {key.casefold().removeprefix("@"): value for key, value in item.items()}
     for key in NAMING_KEYS:
         if text := _name_value(lowered.get(key)):
             return text
@@ -155,7 +168,7 @@ def describing(cell: Cell) -> bool:
     openFDA recalls start with city, state and event id; the product and the reason came
     last or not at all (2026-11-26 live check).
     """
-    keys = [key for key in cell.path if key != "value"]
+    keys = own_keys(cell.path)
     words = key_words(keys[-1]) if keys else ()
     if not words:
         return False
@@ -167,7 +180,7 @@ def describing(cell: Cell) -> bool:
 
 def naming_rank(cell: Cell) -> tuple[int, int] | None:
     """How well a field names its record: an exact naming key first, then a *_name or *title."""
-    keys = [key for key in cell.path if key != "value"]
+    keys = own_keys(cell.path)
     if cell.empty or not keys:
         return None
     if keys[-1].casefold() in NAMING_KEYS:

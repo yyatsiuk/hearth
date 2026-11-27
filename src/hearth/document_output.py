@@ -276,8 +276,8 @@ def render_document(
         and (doc.markdown.lstrip().startswith("<?xml") or "\n<XML>" in doc.markdown)
     )
     typed = doc.content_type in {"json", "xml"} or embedded_xml
-    # A JSON record list pages by record; other typed documents page raw characters.
-    if section is None and typed and (offset is None or doc.content_type == "json"):
+    # A JSON or XML record list pages by record; other typed documents page raw characters.
+    if section is None and typed and (offset is None or doc.content_type in {"json", "xml"}):
         from hearth.data_reply import render_data  # noqa: PLC0415 - typed reads only
 
         data = render_data(doc.markdown, doc.content_type, query, max_chars, doc.fetched_at, offset)
