@@ -58,6 +58,7 @@ from hearth.engine.still_loading import still_loading
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
+from hearth.read_steps import timed
 from hearth.request_budget import RequestBudget, current_budget, request_deadline
 from hearth.request_context import (
     StandIn,
@@ -226,7 +227,7 @@ class HTTPFirst:
             _declined()
             return await browser()
         if (await self.store.get(url)).trusted:
-            plain = await self._plain(url, options, deadline)
+            plain = await timed("plain", self._plain(url, options, deadline))
             if plain.document is not None:
                 await self._served(url, options, plain.document)
                 return served(plain.document, plain.raw)

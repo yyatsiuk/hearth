@@ -32,6 +32,7 @@ from hearth.daemon.schemas import (
 from hearth.engine.signed_in import signed_in_scope
 from hearth.models import CrawlReport, CrawlResult, Document, MapReport, SearchResponse
 from hearth.output import allowed_roots, preflight_output, save_section
+from hearth.read_steps import decoded
 from hearth.search.budget import bound_batch_response
 from hearth.site_map import map_report
 
@@ -223,7 +224,7 @@ class Reads:
 
 
 def _document_fields(doc: Document) -> dict[str, object]:
-    return {
+    fields: dict[str, object] = {
         "host": urlsplit(doc.url).hostname or "",
         "tier": doc.tier,
         "status": doc.status,
@@ -232,6 +233,10 @@ def _document_fields(doc: Document) -> dict[str, object]:
         "cached": doc.cached,
         "connected_ip_version": doc.diagnostics.connected_ip_version,
     }
+    # Which step took the time, by step name in seconds (read_steps.py); a new key only.
+    if steps := decoded(doc.meta):
+        fields["steps"] = steps
+    return fields
 
 
 def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, object]:
@@ -243,4 +248,5 @@ def batch_fields(result: list[Document] | tuple[Document, ...]) -> dict[str, obj
         "pages": len(result),
         "pages_read": sum(d.ok for d in result),
         "connected_reads": sum(d.tier == "connected_browser" for d in result),
+        "page_steps": [decoded(d.meta) for d in result],
     }
