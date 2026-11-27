@@ -389,7 +389,13 @@ def _failure(doc: Document) -> list[str]:
     if doc.http_status:
         # A response came back, so a reader ran; name it as a successful read does.
         status += f" · HTTP {doc.http_status} · via {_source(doc)}"
-    if doc.cached and doc.meta.get("recent_failure"):
+    if doc.cached and doc.meta.get("host_refused"):
+        # Another address of this host was refused in the same call (sibling_refusals.py).
+        status += (
+            f" (the same host refused another address {cache_age(doc)} ago; fresh=true asks "
+            "this address)"
+        )
+    elif doc.cached and doc.meta.get("recent_failure"):
         # A timeout or a reset is remembered for two minutes (engine/recent_failures.py).
         status += (
             f" (remembered, {cache_age(doc)} old; fresh=true or a longer timeout asks the site "

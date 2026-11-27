@@ -66,6 +66,7 @@ from hearth.engine.resources import from_raw
 from hearth.engine.served_html import read_served
 from hearth.engine.settle import settle
 from hearth.engine.shots import capture_shots, render_shots
+from hearth.engine.sibling_refusals import record_refusal, sibling_answer
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
@@ -223,6 +224,7 @@ class Engine:
         # Which step took the time travels with the reply, never into the cache (read_steps.py).
         with read_steps() as steps:
             result = await self._scrape_once(url, options)
+        record_refusal(result.document)
         document = result.document
         meta = {**document.meta, STEPS_META: encoded(steps, steps.pop("pacing", 0.0))}
         return replace(result, document=document.model_copy(update={"meta": meta}))
@@ -305,7 +307,7 @@ class Engine:
             return
         self._failures.remember(url, document, options.budget_s)
 
-    async def _read_admitted(
+    async def _read_admitted(  # noqa: PLR0911 - each memory and step can answer
         self,
         url: str,
         options: ScrapeOptions,
@@ -321,6 +323,8 @@ class Engine:
         if (remembered := self._failures.answer(url, options)) is not None:
             # This address timed out or reset moments ago: do not pay again.
             return ScrapeResult(self._stamped(trace, remembered, started))
+        if (sibling := self._sibling(url, options, admission.retry_on_block)) is not None:
+            return ScrapeResult(self._stamped(trace, sibling.document, started))
         retry_on_block = admission.retry_on_block
         requested_fallback = options.fallback
         options = await self._fallback.options(url, options)
@@ -461,7 +465,7 @@ class Engine:
             raise ValueError("The public recall adapter returned no response")
         return await self._browser_scrape(url, options, deadline)
 
-    async def _page_or_copy(
+    async def _page_or_copy(  # noqa: PLR0911 - each step can end the read
         self, url: str, options: ScrapeOptions, deadline: float, retry_on_block: bool
     ) -> ScrapeResult:
         """The ladder, then an open or archived copy when the page is blocked or gone."""
@@ -491,6 +495,8 @@ class Engine:
         # person, but he listed the site because the public readers fail on it, and trying
         # recovery first cost about 7 s of each Amazon read before the connected read began
         # (2026-11-20). An unlisted site, or a profile that is not connected, goes on as before.
+        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+            return sibling
         result = await timed(
             "owner", self._signed_in(url, options, deadline, result, retry_on_block)
         )
@@ -499,9 +505,13 @@ class Engine:
         # A public HTTP refusal ends the public reader's reads of the origin. An independent
         # copy can still answer.
         if not refused_public_http(result.document):
+            if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+                return sibling
             result = await timed("recovery", self._recover_browser(result, options, deadline))
             if result.stop_recovery:
                 return result
+        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+            return sibling
         copied = await timed("copy", self._recover(url, options, deadline, result))
         return result if copied is result else replace(copied, note=result.note)
 
@@ -550,6 +560,7 @@ class Engine:
             return failed
         if outcome.warning == MET_CHECK:
             self._checks.remember(url, failed.document)
+            record_refusal(failed.document)
         if outcome.document is None:
             return replace(failed, note=outcome)
         attempts = failed.document.diagnostics.attempts + outcome.document.diagnostics.attempts
@@ -602,6 +613,14 @@ class Engine:
         if recovered.retained_original:
             return replace(result, document=recovered.document)
         return ScrapeResult(recovered.document, snapshot=recovered.snapshot)
+
+    def _sibling(
+        self, url: str, options: ScrapeOptions, retry_on_block: bool
+    ) -> ScrapeResult | None:
+        """Another address of this host refused in this call: stop here (sibling_refusals.py)."""
+        if (answer := sibling_answer(url, options)) is None:
+            return None
+        return ScrapeResult(self._hint(answer, url, retry_on_block))
 
     def _copy_time(self, failed: Document) -> float:
         """The time a copy route needs after the recovery browser, when one can follow.
@@ -811,6 +830,8 @@ class Engine:
                     return ScrapeResult(public.document, raw=public.raw)
                 if public.raw.render_reusable:
                     prefetched = public.raw
+        if (sibling := self._sibling(url, options, retry_on_block)) is not None:
+            return sibling
         for attempt in range(2):
             try:
                 result = await timed(
