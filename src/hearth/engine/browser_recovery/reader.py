@@ -41,6 +41,11 @@ log = logging.getLogger(__name__)
 # All readable recovery rows in the November 20 study finished within 30.532 s, including
 # the ordinary attempt and cleanup. Stop only on a still-visible, stable HTTP 403 check.
 REPEATED_CHECK_LIMIT_S = 31.0
+# How long a check that clears on its own is waited for, instead of the ordinary 15 s. On
+# 2026-11-26 checks cleared 1.8-2.0 s (FlightAware twice, wikidocs) and 6.3-7.1 s (TickPick
+# twice) into settling; a Broadway Direct and a congress.gov check that never cleared held
+# their reads 15.1 s each (docs/DESIGN.md section 5, Failing fast).
+RECOVERY_CHECK_S = 8.0
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,9 @@ async def settle_after_navigation(
 ) -> SettleResult:
     started = time.monotonic()
     budget = current_budget.get()
+    waits = settings.settle.model_copy(
+        update={"challenge_max_s": min(settings.settle.challenge_max_s, RECOVERY_CHECK_S)}
+    )
 
     def stop_on_check() -> bool:
         return (
@@ -83,7 +91,7 @@ async def settle_after_navigation(
         try:
             result = await settle(
                 page,
-                settings.settle,
+                waits,
                 deadline=request_deadline(deadline),
                 wait_for=options.wait_for,
                 mode=options.mode,

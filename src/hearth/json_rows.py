@@ -3,7 +3,18 @@
 from dataclasses import dataclass
 
 from hearth.data_tree import Data
-from hearth.json_cells import TEXT_CUT, Cell, asked, cells, cut, describing, dotted, naming_rank
+from hearth.json_cells import (
+    TEXT_CUT,
+    Cell,
+    asked,
+    cells,
+    cut,
+    describing,
+    dotted,
+    locating,
+    naming_rank,
+    upkeep,
+)
 from hearth.json_records import Records, beside, facts
 from hearth.json_terms import Ask, Hit, chosen, field_hit, terms
 from hearth.json_times import time_note
@@ -108,7 +119,9 @@ def _rank(
     long = (sizes[len(sizes) // 2] if sizes else 0) > _LONG
     deep = column[0].depth > 1 and not naming
     first = leads and not (narrow and long)
-    return (-len(filled), not first, long, _constant(column), deep, order)
+    # Where a record is and which one it is outrank other fields; upkeep dates come last.
+    tier = 0 if locating(column[0]) else 2 if upkeep(column[0]) else 1
+    return (-len(filled), not first, long, tier, _constant(column), deep, order)
 
 
 def _pair(label: str, text: str) -> str:
