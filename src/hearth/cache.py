@@ -1,6 +1,7 @@
 """SQLite WAL cache. Each operation runs entirely on a worker thread."""
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -48,9 +49,36 @@ def document_key(url: str, options: ScrapeOptions) -> str:
     )
 
 
+def source_epoch(root: Path) -> str:
+    """A short hash of the Python source under `root`; "unknown" when there is none."""
+    digest = hashlib.sha256()
+    files = sorted(root.rglob("*.py")) if root.is_dir() else []
+    for path in files:
+        digest.update(path.relative_to(root).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12] if files else "unknown"
+
+
+@functools.cache
+def reader_epoch() -> str:
+    """Which reader code a cached reading came from: other code does not reuse it.
+
+    After an update the cache answered for hours with pages read by the old rules: a library
+    page without its facts block and a store locator without its "search app" line, both
+    "Cached · 2 h old" (2026-11-26). Hashed once per process, on first use.
+    """
+    try:
+        return source_epoch(Path(__file__).parent / "engine")
+    except OSError as exc:
+        logger.warning(
+            "Reader source could not be hashed for the cache key (%s)", type(exc).__name__
+        )
+        return "unknown"
+
+
 def _key(value: object) -> str:
     return hashlib.sha256(
-        json.dumps([CACHE_SCHEMA_VERSION, value], sort_keys=True).encode()
+        json.dumps([CACHE_SCHEMA_VERSION, reader_epoch(), value], sort_keys=True).encode()
     ).hexdigest()
 
 

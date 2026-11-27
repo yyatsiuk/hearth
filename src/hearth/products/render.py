@@ -7,6 +7,7 @@ from hearth.products.contracts import Offer, ProductReport, Summary, VariantLine
 from hearth.products.shops import SHOPS
 
 _FAILED = {"refused": "Refused", "paywall": "Refused", "error": "Failed", "not_found": "Failed"}
+_SECOND = "Second wording: "
 
 
 def _usd(amount: Decimal) -> str:
@@ -43,6 +44,18 @@ def stores_line(asked: int, not_read: tuple[tuple[str, str], ...]) -> str:
     return f"{asked - len(not_read)} of {asked} stores read; " + "; ".join(clauses)
 
 
+def _searched(r: ProductReport) -> str:
+    """The words typed into the stores' search, when they are not the model alone."""
+    if len(r.searched) > 1:
+        first, second = r.searched[0], r.searched[1]
+        stores = f"{r.second_stores} store{'s' if r.second_stores != 1 else ''}"
+        return f' · searched "{first}", then "{second}" at {stores}: no store page had the first'
+    if r.searched and (r.searched[0] != r.query.search_text or r.second_skipped):
+        why = f" ({r.second_skipped})" if r.second_skipped else ""
+        return f' · searched "{r.searched[0]}"{why}'
+    return ""
+
+
 def _header(r: ProductReport) -> str:
     q = r.query
     asked = " · ".join((q.label, q.market))
@@ -50,7 +63,7 @@ def _header(r: ProductReport) -> str:
     loud = f"{_not_read(r)}. " if r.not_read else ""
     return (
         f"{asked}: {loud}{r.offers_read} offers read, {r.products} distinct products, "
-        f"{r.matched} for this product at {stores}"
+        f"{r.matched} for this product at {stores}{_searched(r)}"
     )
 
 
@@ -164,13 +177,13 @@ def _sources(r: ProductReport) -> list[str]:
     failed: dict[str, list[str]] = {}
     pages = Counter(c.source for c in r.coverage if c.reason == "Product page read.")
     for c in r.coverage:
-        if c.status in _FAILED and not c.reason.startswith("Product page"):
-            continue  # Named in the first line.
-        if c.status in _FAILED:
+        second = c.reason.startswith(_SECOND)
+        if c.status in _FAILED and second:
+            reason = c.reason.removeprefix(_SECOND)
+            failed.setdefault("Second wording failed", []).append(f"{_name(c.source)} ({reason})")
+        elif c.status in _FAILED and c.reason.startswith("Product page"):
             failed.setdefault("Product pages failed", []).append(f"{_name(c.source)} ({c.reason})")
-        elif c.status in _FAILED:
-            failed.setdefault(_FAILED[c.status], []).append(f"{_name(c.source)} ({c.reason})")
-        elif c.status in {"empty", "skipped"} and c.source not in seen:
+        elif c.status in {"empty", "skipped"} and c.source not in seen and not second:
             empty.append(f"{_name(c.source)} ({c.reason.rstrip('.').casefold()})")
     lines = ["Sources · " + " · ".join(read)] if read else []
     if pages:

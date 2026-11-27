@@ -59,6 +59,7 @@ _NOT_SYMBOLS = frozenset(
         "EV",
         "FAQ",
         "FCF",
+        "FDA",
         "FED",
         "FOMC",
         "FY",
@@ -89,6 +90,17 @@ _NOT_SYMBOLS = frozenset(
         "SPX",
         "TTM",
         "UK",
+        "URL",
+        # Agencies and medical abbreviations beside "quote" as a verb: "Does the FDA label
+        # ... warn ...? Quote the label's words" named FDA's quote record (2026-11-26, H5).
+        "CDC",
+        "CMS",
+        "NIH",
+        "NSAID",
+        "NSAIDS",
+        "MDD",
+        "RCT",
+        "RCTS",
         "US",
         "USA",
         "USD",
@@ -127,6 +139,13 @@ _EARNINGS = re.compile(
     r"\bearnings\b|\breport(?:s|ing)? (?:its |their )?(?:quarterly )?results", re.I
 )
 _TIMING = re.compile(r"\b(?:when|dates?|next|upcoming|schedul\w*|reports?|reporting)\b", re.I)
+# What was said on a call is in its transcript, not in a calendar or a quote: four hard-task
+# questions (evals/hard-tasks, "q2-capex", "latest-ms-lease") named a calendar or "URL".
+_CALL = re.compile(
+    r"\bearnings calls?\b.*\b(?:transcript|management|said|say|says|mentioned)\b"
+    r"|\btranscript\b.*\bearnings calls?\b",
+    re.I,
+)
 _INSIDER = re.compile(
     r"\binsiders?\b|\bform 4\b|\bsection 16\b|\b(?:executives?|directors?|officers?) "
     r"(?:sold|bought|selling|buying|sales|purchases)\b",
@@ -252,7 +271,7 @@ def finance_records(
     At most three, except a named week, which needs its five weekday calendars.
     """
     symbols = _symbols(question, names or {})
-    earnings = bool(_EARNINGS.search(question))
+    earnings = bool(_EARNINGS.search(question)) and not _CALL.search(question)
     out: list[str] = []
     week = False
     if earnings:

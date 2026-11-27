@@ -2619,6 +2619,13 @@ second warm run both error screens were answered this way: 3,320 words, all ten 
 case's needles, no anti-needle, its heading and link checks passed. The page's title in
 that reading is the served HTML's `<title>`, which Medium sets to "Medium".
 
+A cached reading belongs to the reader code that made it. The cache key holds a short hash of
+the reader's own source (`cache.reader_epoch`, every Python file under `engine/`, hashed once
+per process in about 17 ms), so an update that changes how pages are read does not answer
+from readings made by the old rules. On 2026-11-26, right after an update, a library page came
+back "Cached · 2 h old" without its new facts block and a store locator without its "search
+app" line; with `fresh` both read correctly. Entries made by other code are left to expire.
+
 `cf-mitigated: challenge` is the definitive Cloudflare signal. A `blocked` result is
 cached for 10 minutes so a loop of retries does not hammer the site. So is a `not_found`
 that is the site's own answer (HTTP 404 or 410; `cache.ttl_not_found_s`): on 2026-11-19 a
@@ -2717,7 +2724,9 @@ reading the named records when the call begins, lists them first, marked `[Prima
 and titled as the publisher's own record, and counts them toward `pages`, so web results
 fill the remaining places; the search still runs. A search restricted to one site gets
 none, and a question the helper names nothing for reads exactly as before (it names
-nothing for any of the 90 real-task questions). Company names are not resolved: no cached
+nothing for any of the 90 real-task questions, nor, since the call rule of section 10,
+Publisher records named by the question, for any of the 63 hard-task questions). Company
+names are not resolved: no cached
 copy of the SEC ticker record exists, and reading it on each call would add a request.
 Asked live: insider transactions at NVDA read the SEC report first in 5.7 s, MSFT's price
 and market cap the Nasdaq quote record in 2.9 s, the December 1 calendar Nasdaq's in 3.3 s.
@@ -2732,6 +2741,63 @@ to the other sources as before. Asked again: the MSFT quote record whole (market
 "Not in Nasdaq's summary record: P/E ratio, forward P/E, EPS"), 4,010 characters in all
 against 1,608; the NVDA report's first 13 transactions and "18 more rows of this record
 left out", against none.
+
+**Publisher records for evidence** (2026-11-26). The records section 10 (Publisher records
+named by the question) reads have these views; the addresses are in
+`adapters/public_records.py` and the readings in `adapters/public_views.py` unless named.
+
+- OpenAlex author records give total citations and works beside the h-index
+  (`works_count` and `cited_by_count` added to the select). "h-index and total citations"
+  asks for both; the view had the h-index only.
+- ClinicalTrials.gov's study search accepts `filter.geo=distance(<lat>,<lon>,<n>mi)`
+  (`official_queries.studies`), the registry's own search by distance.
+- openFDA drug label (`api.fda.gov/drug/label.json` with `search`,
+  `sort=effective_time:desc`, `limit=1`). Read as JSON, the apixaban label was 297 KB and
+  the rows view cut each section to a line, losing its NSAID warnings. The view gives the
+  effective date, version, labeler and whether it is the original packager, application
+  numbers, set ID and the DailyMed address of the label of record; then the twelve sections
+  a label question asks about (boxed warning to overdosage, the first 1,500 characters of
+  adverse reactions) as paragraphs of about 900 characters at most, each named by its
+  section; then the sections it leaves out, by name. Like a patent's XML it is exempt from
+  the 4,950-character field cap: 36,279 characters for apixaban. The newest apixaban label
+  by effective date was a repackager's (Aphena, 2026-09-24); `openfda.is_original_packager`,
+  present only on the maker's label, selects E.R. Squibb's of 2026-08-17.
+- openFDA drug enforcement reports (`/drug/enforcement.json`, sorted by report date): the
+  match count and the data's update date, then one line per report, newest first (report
+  date, class, status, firm, product, reason, recall number), 15 shown and the rest counted.
+- USGS event service (`earthquake.usgs.gov/fdsnws/event/1/query`, `format=geojson`, the
+  documented time, magnitude, box, circle, `orderby` and `limit` controls). Read as JSON,
+  the rows view showed 6 of 20 events in 2,500 characters with epoch-millisecond times,
+  and the read went to the browser. The view gives one line per event (magnitude, UTC time,
+  place, depth, review status, event link), 25 shown, and says when the query's `limit`
+  may hide more. Cached for five minutes.
+- ECB reference rates (`data-api.ecb.europa.eu/service/data/EXR/D.<CUR>[+<CUR>].EUR.SP00.A`,
+  `format=jsondata`). The value and its date sit in different parts of the SDMX structure.
+  The view gives each currency per euro with its dates, newest first, the reciprocal
+  marked as computed, and the ECB's own note (2.15 pm C.E.T.) with "not a live or trading
+  quote". Cached for an hour, like the recall reports.
+- openFDA drug shortage reports (`/drug/shortages.json`, sorted by update date): the match
+  count, then status, update date, presentation, company, availability, reason and first
+  posting for each report (`adapters/public_lists.py`).
+- An openFDA search that matches nothing answers HTTP 404 with `NOT_FOUND`, "No matches
+  found!", and was shown as a broken request (`NOT_FOUND (http_404)`, "Review the request
+  parameters"). For the label, recall and shortage records it is read as the answer:
+  "openFDA has no drug shortage report matching this search", with a line to check the
+  search's names before concluding no record exists. Any other 404 stays a failure.
+- PubMed's search (`eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi`, `db=pubmed`,
+  `retmode=json`) reads the summaries of its PMIDs (`esummary.fcgi`) in the same record and
+  lists PMID, publication date, journal, title and DOI in the search's order. A failed
+  summary read leaves the PMIDs.
+- GitHub's latest release of a repository (`api.github.com/repos/<owner>/<repo>/releases/latest`):
+  tag, name, publication date, the notes' address and their opening. The anonymous API
+  quota and its cool-down apply.
+- ClinicalTrials.gov's search list gives each study's phase, lead sponsor, status, last
+  update and, for a search by distance, the site nearest the asked point with its city and
+  status (`adapters/study_rows.py`); it accepts the registry's facets (`aggFilters`). The
+  tester's rows had dropped the update date and the sites ("Fields left out to fit").
+- A label's head line names its generic and brand names as labelled parts, which the
+  evidence check reads; the ECB record gives the cross rate of two currencies, computed and
+  marked so.
 
 **Federal Register full text.** The dated record gives docket identifiers, RINs and CFR
 references wherever the API supplies them. Its `body_html_url` points to the document's
@@ -3952,16 +4018,16 @@ The query (`products.query.ProductQuery`) holds `model` as a person names it, an
 `make`, `features` (words every offer must show; unknown is not a match), `market` (`new`,
 or `used`, which includes refurbished and open box), `min_price`, `max_price`, `limit`
 (default 10, at most 20) and `sort` (`price`). `destination` is accepted, and the reply says
-it was not used: none of the stores below takes a ZIP in its search address.
+plainly that stock and pickup for a ZIP are not available (round 3 below).
 
 Stores, measured 2026-11-26 through the public reader with the paid fallback off:
 
 | Store | Search address | Rows from |
 |---|---|---|
 | Walmart | `/search?q=` | the page's own state (`__NEXT_DATA__` item stacks): price lines, comparison price, condition code, seller, stock, shipping badges |
-| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest load on scroll): price, "Save", "Comp. Value" |
+| Best Buy | `/site/searchpage.jsp?st=` | result cards (the first four render; the rest fill only after they scroll into view, round 3): price, "Save", "Comp. Value"; the seller from the page's server data (1P or 3P) |
 | Target | `/s?searchTerm=` | result cards: price or range, "reg", "Sale"; a card often names no colour ("Available in 3 colors") |
-| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07" |
+| Newegg | `/p/pl?d=` | result cards: split price, "Refurbished", "Limited time offer, ends 12/07"; the seller from the page's data (`window.__initialState__`) |
 | B&H | `/c/search?q=` | result cards: struck regular price, split current price, "MFR #" part number, stock |
 | Bing Shopping | `/shop?q=` | the organic grid; each card names its merchant, so a row reads "Crutchfield via Bing Shopping". The sponsored strip is not read: its titles are cut short and its links are ad redirects. |
 
@@ -3970,8 +4036,9 @@ Shopping and camelcamelcamel refused an earlier probe. None of them is asked. A 
 largest element that links to exactly one product; its visible text pieces keep their order,
 which Target's Markdown loses (it joins price, title and rating into one link text).
 
-Each store's search page is read once. Reads go through the car call's queue (`cars.service`
-`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, nine
+Each store's search page is read once, and once more with a second wording when no store
+page has the product (round 3). Reads go through the car call's queue (`cars.service`
+`_Queue`): two hosts at a time, at most two reads of a host, three seconds between them, 15
 reads and 110 seconds a call, 45 seconds a read, and a refusal ends that store for the call;
 the daemon's `PublicReads` adds its ten-minute refusal memory. A product page is read only
 for a row that is the asked model but whose card does not show an asked variant (the Target
@@ -4068,6 +4135,84 @@ gets `query` instead of `model` (`hearth offers product --query "65 inch OLED TV
 OLED --max-price 1500`); both together are refused, and a `make` given with `query` is one
 more word every title must show. On 2026-11-26 that call returned 14 distinct 65-inch OLED
 TVs under $1,500 from six sources in 22 seconds.
+
+Round 3 (2026-11-26, after the twelve shopping tasks still answered 4 of 12 on round 2).
+A game, software or an accessory names itself first and carries the asked model as a
+trailing or bracketed label; the product's own titles name it at the head
+(`products/head.py`). The rule takes the tightest run of title words that holds the model
+without its brand, steps back over the brand, and counts the words before it that are not a
+condition, carrier, year or number: none is the product's own title; three or more is
+another product; one or two are another product when a separator (" - ", ":", "(") sets the
+model apart and, for one word, nothing but label words (Edition, Digital, Exclusive) follow
+it. "Donkey Kong Bananza - Nintendo Switch 2" and "Minecraft - Nintendo Switch 2" are other
+products; "Nintendo Switch 2 Console", "Restored Nintendo Switch 2 System" and the edition
+console "Nintendo Switch 2 The Legend of Zelda 40th Anniversary Edition" are the product, as
+is Best Buy's brandless "Switch 2 System" (a title that leaves out the brand and starts with
+the rest of the model, two words at least). A matched title that names one of the call's
+label products ("... Gaming Console with Mario Kart World", beside Target's "Mario Kart World
+- Nintendo Switch 2") is a bundle, and a camera "with 28-70mm ... Lens" is the lens kit, not
+the body. NFKC had spelled "™" as "TM", so Newegg's "Nintendo Switch™ 2 System" read
+"switchtm 2"; marks are removed first. A colour or storage size that only some titles state
+(the Switch 2's "256GB") no longer splits variants, as a lone colour already did. The
+round-2 code had matched 33 offers for "Nintendo Switch 2", its six cheapest rows all games
+at Target; the live call on the new code matched 13 offers at 5 stores (lowest $499.00 at
+Walmart, median $499.99 of 11 store-page prices) and left out 72 bundles, 62 other products
+and 45 accessories. On the saved pages those 13 are 12 consoles and Newegg's $54.99 "Switch
+2 Camera", which a part word does not catch and the far-below check keeps out of the
+summary.
+
+The first search carries the asked features that narrow it as a person types them: storage,
+size, colour, "unlocked", Wi-Fi or cellular (`products/wording.py`; "Apple iPhone 17 256GB
+unlocked"). When no store page shows the product after the product pages settled the
+undecided rows, each store that read is asked once more with the other wording (features
+dropped if they were sent, added if they were not), only while 50 seconds remain, and the
+queue still reads a store at most twice; the call's cap is 15 reads. The first line says
+what was searched and why a second wording was or was not sent. On 2026-11-26 the iPhone 17
+call used the second wording at 6 stores and found no store-page offer with either wording
+(48 seconds, 12 reads), so it says "none with a store page"; the Sony WH-1000XM6 black call
+did not need one. So far the second wording found a store-page offer in 0 of 1 call.
+
+A size or capacity in a kind-of-product query ("65 inch", "6 quart", "512GB") is required on
+every row whether or not features are given, and a TV's size class without its unit
+("Samsung 65 Class S90H") reads as its size. The live "65 inch OLED TV" call left out 10
+rows without "65 inch" and showed none under 65 inches. A number with a unit (8000Pa, 120Hz,
+6.5 inch) is never a series or a model number; a label is the brand and the series as the
+title writes it ("Roborock Q7 L5", "Roborock QV 35S"), the brand and the model number, or
+the brand and the first words of the title cut at a comma or a product word, and keeps a
+size only when the question names one. The robot-vacuum call's summary, "8000PA $119.99 at
+Walmart" before, now reads "Roborock Q7 $119.99 at Walmart; Roborock Q10 $149.99 at Target;
+Roborock Q10 $169.99 at Best Buy". A kind-of-product row sold with an add-on (a protection
+plan, a speaker) is a bundle there too.
+
+Who sells it comes from each store's own field: Walmart's seller (an absent one says
+nothing), Best Buy's server data (Apollo's SSR transport script marks each rendered product
+1P or 3P), Newegg's page data (`window.__initialState__` names a marketplace seller and
+leaves Newegg's own items empty), Target's "Sold & shipped by", and Bing's merchant: a
+marketplace seller on a marketplace platform ("eBay US" included), the shop itself
+otherwise, and unsaid for a retailer that mixes its own and marketplace offers (Walmart,
+Amazon, Best Buy, Target, Newegg, Macy's) or a delivery app. B&H's cards state no seller. On
+the saved Switch 2 pages: Best Buy 3 sold by the store and 1 marketplace seller (the $638.43
+"Choose Your Game Bundle"), Newegg 9 and 27 with 17 unstated, Bing 5 shops and 28 unstated.
+
+Best Buy's grid is not fixed here; its cause is in the shared reader. The search page lists
+18 cards, and the snapshot holds the first four filled and 14 skeletons (product link "#",
+an empty title, a price drawn as "Loading..."). The page's server data carries the 14 SKU
+ids, conditions and contents but no names or prices. A read that waited 42 seconds on the
+page for a sixth filled card timed out, with the ad-host list on and again with it off (it
+had refused only doubleclick, googleadservices, demdex and adsafeprotected requests), so the
+cards fill only once they scroll into view. The reader's one scroll pass (12 steps in at
+most 4 seconds; 4.0 seconds on the read above) moves on before their requests return, and
+text stability sees nothing change, because a skeleton's text is stable. The fix belongs in
+the settle and scroll pass (`engine/settle.py`), outside this package.
+
+Stock and pickup for a ZIP are not available. On the six stores' search pages and their
+data read on 2026-11-26 no link or parameter sets a store or ZIP: Walmart's data names the
+store and ZIP it picked from the network location (a pickup store and a ZIP of its own choosing) and its
+only store parameter sits in ad click links; Target prints "Ship to <ZIP>" and its filter
+links carry none; Best Buy's server data leaves its store and ZIP undefined and its facet
+links carry none; Newegg and B&H only ship. Choosing another store needs each page's
+location form, which hearth does not fill. The reply and the CLI help say so, and the note
+names the ZIP each page picked ("Target: <ZIP>, Walmart: <ZIP>").
 
 ### Job postings
 
@@ -5936,6 +6081,173 @@ and 15 of 15 first results read in 86.8 s; with it 40 and 15 in 79.2 s. It lost 
 first-three result in four calls, three of them never started because a host's second
 result now waited behind every other host's first (www.bls.gov's second result for the
 unemployment question), and gained one in two. Reads start in rank order, as before.
+
+### Publisher records named by the question
+
+Four real-task runs on 2026-11-26 (finance, research material, fresh facts, health) showed
+one pattern: the publisher's own record existed and read in a second or two, and `evidence`
+did not go to it. Testers wrote OpenAlex addresses by hand for papers citing a paper, the
+most cited works on a topic and an author's h-index, and aggregator counts differed up to
+twofold; a bare trial number returned another trial, trials near a city returned aggregator
+pages, and 2016 and 2017 label PDFs ranked first for a current drug label; a zone forecast
+answered for a place, an earthquake question got no USGS list.
+
+`publisher_records.records(question, today)` asks a fixed list of phrase helpers, finance
+first (`finance_records.py`), and the first that names a record answers: at most three
+records, except a finance week's five calendars. A record is an address and the title the
+reply lists it under, `[Primary source] <publisher>'s own ...`. The daemon
+(`daemon/evidence_answer.py`) begins reading the records when the call begins, lists them
+first and counts them in `pages`; the search still runs and the other sources follow; a
+`site` restriction gets none. Each helper is a pure function of the question and the day.
+Places come from the Census Gazetteer points already in the repository (`record_places.py`
+reads `cars/census_2025_points.tsv.gz`; no outside geocoder): "City, ST" or "City, State",
+never a city alone (there are 30-odd Bostons), coordinates written in the question, or a
+state named in full, whose box is that of its places padded by 0.3 degrees.
+
+| Helper | Answers | Record |
+|---|---|---|
+| papers (`records_papers.py`) | authors' h-index or citations (up to three named people); the most cited works on a topic since a year; the works citing a titled paper; titled papers' citations (quoted titles, or titles joined by versus, or, and); a DOI | OpenAlex `authors?search=` by citations; `works?filter=title_and_abstract.search:<topic>,from_publication_date:` by citations, eight a page (`search=` matches full text: the GPT-4 report led a RAG query); `works?filter=title.search:`; `doi.org/<doi>`, or Crossref's `api.crossref.org/works/<doi>` when the question names Crossref |
+| trials (`records_health.py`) | an `NCT` number anywhere (up to three); trials recruiting (adults, children or older adults) with or for a condition near a US place | `clinicaltrials.gov/study/<NCT>`; `api/v2/studies?query.cond=&filter.overallStatus=RECRUITING&filter.geo=distance(<lat>,<lon>,50mi)[&aggFilters=ages:adult]&countTotal=true` |
+| pubmed | literature a question asks of PubMed or MEDLINE by name: randomized trials, meta-analyses, reviews of a topic | E-utilities `esearch.fcgi?db=pubmed&term=<topic words>[ti] AND "<type>"[pt]&sort=pub_date&retmode=json`, then the summaries of its PMIDs in the same read |
+| labels (`records_fda.py`) | an FDA or drug label, prescribing information, package insert, boxed warning or medication guide of each named drug (`records_drugs.py`) | openFDA's newest label by effective date among the original packagers', under the drug's generic or brand name |
+| shortages | an FDA or drug shortage question naming a drug | openFDA `drug/shortages.json` reports of that drug, most recently updated first |
+| recalls | FDA drug recalls in a stated window ("the last 90 days") | openFDA enforcement reports by report date, of the named drugs; of all drugs, said in the title, when only a class is named |
+| weather (`records_fresh.py`) | a forecast or the weather for a US place or point, with a day, tonight, tomorrow or the weekend | `api.weather.gov/points/<lat>,<lon>` |
+| quakes | earthquakes in a state or near a place, with a magnitude, a time span or a word asking for a list | the USGS event query: M2.5 and seven days unless asked, 100 km around a place, newest first, at most 50 |
+| rates | an exchange rate between two to four currencies the ECB publishes | the ECB's daily reference rates per euro, one record for all of them |
+| releases (`records_releases.py`) | the current, latest or newest stable version or release of a package on PyPI or npm, or of a GitHub `owner/repo` | `pypi.org/pypi/<name>/json`, `registry.npmjs.org/<name>/latest`, `api.github.com/repos/<owner>/<repo>/releases/latest` |
+
+**Strictness.** A helper names a record only for a question that plainly asks for it. A
+question naming another index (Google Scholar, Semantic Scholar, Scopus, Web of Science)
+gets no OpenAlex record, which does not have that index's number (hard panel,
+`bengio-h-index`). An unquoted title for "papers citing" needs three words ("papers citing
+BERT" would list papers titled BERT). A forecast beside "earnings", "revenue" or "GDP" is
+not weather; an earthquake question needs a magnitude, a span or a word asking for a list
+("earthquake insurance in California" is none). One parametrized test runs every helper
+over the 153 panel questions (`evals/real-tasks`, 90; `evals/hard-tasks`, 63). Each is
+silent except on three its record answers: `finance-euro-dollar` (rates: the ECB's own
+reference rate), `local-tahoe-high` and `local-tahoe-low` (weather: the NWS point forecast
+at the coordinates the question gives). Finance fired on four hard-panel questions about
+what was said on an earnings call (a calendar for the call's date, a quote record for the
+token "URL" in "cite a supporting URL"). An earnings question about a call's transcript or
+what management said now names neither, and URL is not a symbol.
+
+**A record that needs another's id.** The works citing a paper are found by its OpenAlex id.
+The paper's own record (`title.search`) is read from the start of the call; when its
+reading arrives, at most 3 s after the search ends, its first work, if its title is the one
+asked, names the citing list (`filter=cites:<id>|<id>`, every record of the paper with that
+title, most cited first). It is listed second and read as one of the call's pages. ReAct's
+preprint (14,332 citations) and conference paper (209) are separate records with different
+first-author ids, so both ids are cited. Without the reading in time, the reply has the
+paper's record alone.
+
+**How a record is shown.** A list or a short record is shown whole, or its first lines when
+long, as finance records are. A label (36,279 characters for apixaban) or a forecast of
+fourteen periods keeps its opening paragraphs, which carry the record's date, then the
+paragraphs that hold the question's rarest words, in record order, and counts the rest
+(`evidence_records.record_focus`). Words naming the record do not count: for "FDA label for
+apixaban: does it warn about NSAIDs" the reply first kept the paragraph with the FDA's
+telephone number and the publisher link; without "FDA" and "label" it keeps the boxed
+warning and the drug-interaction paragraph, both naming NSAIDs. A forecast's title ends with
+the asked days, so "this weekend" keeps Saturday and Sunday and "tomorrow" the weekday.
+
+Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`), each record listed first
+and read:
+
+| Question | Seconds | Shown |
+|---|---:|---|
+| Yoshua Bengio h-index and total citations | 4.6 | h-index 238, 754,833 citations, 1,443 works |
+| most cited papers on retrieval-augmented generation since 2023 | 5.0 | 7 of 8 works, the RAG survey first (9,039 citations) |
+| which papers cite ReAct: Synergizing Reasoning and Acting in Language Models the most | 3.8 | the paper (14,332 citations), then its citing works, The Llama 3 Herd of Models first |
+| status and primary completion date of clinical trial NCT04368728 | 4.9 | Completed; primary completion 2023-02-10 |
+| recruiting clinical trials for type 1 diabetes near Boston, MA | 2.7 | 10 of 30 matching studies |
+| FDA label for apixaban: does it warn about NSAIDs | 2.7 | effective 2026-08-17; the boxed warning and 7.3, both naming NSAIDs (the label read from a minute-old copy; cold, 4.1 s) |
+| weather forecast for Truckee, CA on Saturday | 4.7 | issued 2026-11-26 18:30 UTC; Saturday "Mostly cloudy, with a high near 52" |
+| earthquakes of magnitude 4 or larger in California in the last 7 days | 1.8 | one event, M 4.98 near Pinnacles, 2026-11-20 |
+| USD to EUR exchange rate today | 2.8 | 1.0975 US dollars per euro on 2026-11-26, the reference rate |
+| FDA drug recalls of metformin in the last 180 days | 1.8 | one report, 2026-07-08, Class II |
+
+Not used: Semantic Scholar's API answered 429 on every try (section 6, Research records).
+DailyMed's `spls.json` list would give the maker's label version too; openFDA's original
+packager flag gives the same label in one read.
+
+**Second round: wrong records, missed wordings, empty answers** (2026-11-26, re-runs of the
+health, research and fresh-facts tasks on main 799a832).
+
+*A wrong record listed as the primary source.* "FDA label sertraline Zoloft recommended
+starting dose adults MDD and boxed warning; escitalopram Lexapro starting dose and boxed
+warning" listed `openFDA's own current label ... · and`: the label helper took the word
+before "boxed warning" for a drug, and openFDA's search for "and" returned a levonorgestrel
+and ethinyl estradiol label. "citation count of Attention Is All You Need versus Deep
+Residual Learning for Image Recognition" listed `OpenAlex's own author record · Deep
+Residual Learning` reading "No matching authors.". Two rules now hold. A drug is named only
+where the wording places one (`records_drugs.py`): beside a label, shortage or recall word,
+joined to such a drug ("of sertraline and escitalopram"), or a word with a nonproprietary
+stem (apixaban, sertraline), with a capitalised word beside it as its brand; never a word of
+grammar or of medicine in general, and not a drug the question names as taken with the
+subject ("taking it with ibuprofen"). Two drugs give two label records. Titles joined by
+versus, or or and in a citation question are papers, and a run of capitalised words holding
+a title word (Learning, Network, Recognition) is never a person. And a record fetched by a
+name is checked against its own reading before the reply is built
+(`evidence_checks.py`): a label's generic or brand name is the asked drug, an author's name
+holds the asked name's words, a paper's first title is the asked title, a trial is the asked
+number, a work is the asked DOI. A record that does not match, or an OpenAlex list that came
+back empty, is dropped, and the reply is the ordinary search reply. An empty shortage, recall
+or earthquake list answers its question and stays. On the escitalopram record this dropped
+an empty answer: openFDA has no original packager's label under the brand "lexapro", so a
+label is now searched under the generic and the brand name together. In a reply of two
+labels a dosage section filled each label's room and both boxed warnings were left out; a
+paragraph under a section the question names ("boxed warning") now comes first.
+
+The 31 s of the research call: the installed daemon's log has two evidence calls at
+23:24:48 and 23:24:49 UTC of 29.7 s each, whose searches took 27.0 and 27.1 s, while other
+runs' batch searches took 29 to 53 s in the same minute; the reads took the remaining 2.7 s.
+The log keeps no question text, so neither call can be tied to this question with
+certainty, but neither spent its time on a record.
+
+*Wordings that named no record.* "Clinical trials currently recruiting adults with type 1
+diabetes within 50 miles of Boston, MA" (and "near Boston MA", without the comma) now name
+the registry search, with the registry's own age facet (`aggFilters=ages:adult`, checked
+live: 28 studies against 30). "FDA label Eliquis apixaban warning NSAIDs ibuprofen" names
+Eliquis's label (the brand beside its generic; ibuprofen beside "warning NSAIDs" is not a
+subject). "FDA drug shortage list amoxicillin oral suspension current status" names the
+shortage reports. "Most recent randomized controlled trials of semaglutide in heart failure
+indexed in PubMed" names PubMed's search: E-utilities answered a plain GET without a key,
+the search in about 1 s and the summaries one paced second later, read together as one
+record. "current US dollar to euro and US dollar to Japanese yen exchange rate, and ECB euro
+reference rate USD latest" names one ECB record for USD and JPY with the yen-per-dollar
+rate computed from the two and marked so. A finance word list also took "FDA" for a symbol
+beside "Quote the label's words"; agencies and medical abbreviations are not symbols.
+
+*A release record.* "Kubernetes Gateway API current stable version" was answered from a
+February post naming v1.5 while the project had released v1.7.0. No mapping from a
+project's name to its repository exists in the code, so a question names a release record
+only with a package on PyPI or npm or a GitHub `owner/repo`; "Kubernetes Gateway API" alone
+names nothing. GitHub's latest-release address read as one long JSON line that a reply
+cannot show, so it has a view of its own (tag, name, date, the notes' opening).
+
+*Counted again.* On the 153 panel questions the helpers fire on the same three as before
+(rates on `finance-euro-dollar`, weather on `local-tahoe-high` and `local-tahoe-low`). Of the
+24 health and research task wordings, 11 name records, each the record that answers it and
+each matching what was asked: H1 trials, H2 recalls (unfiltered, said so), H3 PubMed, H5 one
+label, H6 two labels, H9 shortages, H12 the trial, S1 the topic list, S5 three authors, S6
+two papers, S8 the paper and then its citing works. The other 13 (CDC, USPSTF, Care
+Compare, Medicare, courses, arXiv surveys, a venue, a table, a Nature paper without its DOI,
+an author's 2026 papers, a project named only in words) name none.
+
+Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`):
+
+| Question | Seconds | Before | After |
+|---|---:|---|---|
+| FDA label sertraline Zoloft ... ; escitalopram Lexapro ... boxed warning | 4.6 | `[Primary source] ... · and`, a levonorgestrel label | two labels, sertraline (effective 2026-11-05) and escitalopram (2026-10-12), each with its boxed warning and adult starting dose |
+| citation count of Attention Is All You Need versus Deep Residual Learning for Image Recognition | 2.1 | an author record reading "No matching authors." | two paper records, 127,362 and 289,841 citations |
+| Clinical trials currently recruiting adults with type 1 diabetes within 50 miles of Boston, MA | 2.5 | aggregators, no primary line | 10 of 28 adult studies, each with phase, sponsor, nearest site and last update |
+| FDA label Eliquis apixaban warning NSAIDs ibuprofen | 2.5 | the 2012 label PDF first | Eliquis's label (2026-08-17), boxed warning and 7.3 naming NSAIDs |
+| FDA drug shortage list amoxicillin oral suspension current status | 2.6 | a third-party mirror, 18 s | "openFDA has no drug shortage report matching this search" as the primary source |
+| Most recent randomized controlled trials of semaglutide in heart failure indexed in PubMed | 6.8 | a third-party page | 14 matching; five newest with date, journal, title, DOI |
+| current US dollar to euro and US dollar to Japanese yen exchange rate ... | 3.5 | the ECB's HTML page, no primary line | USD 1.0975 and JPY 174.79 per euro, the cross rate computed |
+| Drug recalls the FDA has published in the last 30 days for blood pressure medicines | 5.4 | "all drugs" | "all drugs, not filtered to blood pressure medicines", 132 reports in the window |
+| current stable release of kubernetes-sigs/gateway-api on GitHub | 5.2 | v1.5 from a blog post | v1.7.0, published 2026-10-29 |
 
 ### Installation
 

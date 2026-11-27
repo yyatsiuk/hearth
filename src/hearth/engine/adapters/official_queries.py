@@ -40,6 +40,7 @@ def studies(path: str, query: dict[str, str]) -> str | None:
         "query.lead",
         "filter.overallStatus",
         "filter.ids",
+        "filter.geo",
     }
     if "fields" in query:
         fields = set(query["fields"].split(","))
@@ -53,12 +54,27 @@ def studies(path: str, query: dict[str, str]) -> str | None:
                 "LastUpdatePostDate",
                 "Condition",
                 "InterventionName",
+                "Phase",
+                "LeadSponsorName",
+                "LocationFacility",
+                "LocationCity",
+                "LocationState",
+                "LocationStatus",
+                "LocationGeoPoint",
             }
         ):
             return None
     if not (filters & query.keys()) or query.keys() - (
-        filters | {"fields", "format", "pageSize", "countTotal", "sort", "pageToken"}
+        filters | {"fields", "format", "pageSize", "countTotal", "sort", "pageToken", "aggFilters"}
     ):
+        return None
+    # A distance from a point, as the registry's own "near" search: distance(lat,lon,50mi);
+    # and the registry's own facets, such as its age groups: aggFilters=ages:adult.
+    geo = query.get("filter.geo", "distance(0,0,1mi)")
+    facets = query.get("aggFilters", "")
+    if not re.fullmatch(
+        r"distance\(-?\d{1,2}(?:\.\d+)?,-?\d{1,3}(?:\.\d+)?,\d{1,4}(?:mi|km)\)", geo
+    ) or not re.fullmatch(r"(?:[a-z]+:[a-z0-9 ]+(?:,|$))*", facets):
         return None
     if (
         any(not v.strip() or len(v) > 1500 for v in query.values())

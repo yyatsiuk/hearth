@@ -15,6 +15,7 @@ from urllib.parse import quote_plus, urlsplit
 from hearth.products import bing, walmart
 from hearth.products.card_shops import bestbuy, bhphoto, cards_parser, newegg, target
 from hearth.products.contracts import Listing, ProductPage
+from hearth.products.store_state import BESTBUY_STATE, NEWEGG_STATE
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +27,8 @@ class Shop:
     link: re.Pattern[str]
     parse: Callable[[ProductPage], tuple[Listing, ...]]
     state_ids: frozenset[str] = frozenset()
+    # Page-data scripts without an id, kept by how their text starts (who sells each card).
+    state_prefixes: tuple[str, ...] = ()
     # Product pages that read in time and can settle a variant the card leaves out.
     product_pages: bool = False
 
@@ -58,6 +61,7 @@ _SHOPS = (
         "/site/searchpage.jsp?st=",
         re.compile(r"/product/[^/?#]+/[A-Z0-9]{10}|/site/[^/?#]+/\d{7,8}\.p"),
         cards_parser(bestbuy),
+        state_prefixes=(BESTBUY_STATE,),
     ),
     Shop(
         "target",
@@ -75,6 +79,7 @@ _SHOPS = (
         "/p/pl?d=",
         re.compile(r"/p/(?:N82E\d{11}|[A-Z0-9]{3}-[A-Z0-9]{4}-[A-Z0-9]{5})"),
         cards_parser(newegg),
+        state_prefixes=(NEWEGG_STATE,),
         product_pages=True,
     ),
     Shop(

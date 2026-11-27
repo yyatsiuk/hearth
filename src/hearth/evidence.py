@@ -8,6 +8,7 @@ from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
 from hearth.engine.table_excerpt import excerpt as table_excerpt
+from hearth.evidence_checks import drop_unmatched
 from hearth.evidence_query import follow_up
 from hearth.evidence_ranking import (
     FigureConflicts,
@@ -17,7 +18,7 @@ from hearth.evidence_ranking import (
     lookup_snippets,
     offers,
 )
-from hearth.evidence_records import RECORD_CHARS, named_record, record_excerpt
+from hearth.evidence_records import RECORD_CHARS, named_record, record_text
 from hearth.evidence_sources import (
     Source,
     health,
@@ -472,9 +473,11 @@ def _whole(items: Sequence[Source], room: int) -> str | None:
     return body if len(body) <= room else None
 
 
-def _record_views(response: SearchResponse, items: Sequence[Source], room: int) -> dict[int, View]:
-    """The records the call named from the question, each whole or its first rows
-    (evidence_records.py), sharing at most the reply's room."""
+def _record_views(
+    response: SearchResponse, items: Sequence[Source], room: int, question: str
+) -> dict[int, View]:
+    """The records the call named from the question, each whole, its first rows or the
+    paragraphs the question names (evidence_records.py), sharing at most the reply's room."""
     named = [
         i
         for i, result in enumerate(response.results[: len(items)])
@@ -486,7 +489,7 @@ def _record_views(response: SearchResponse, items: Sequence[Source], room: int) 
         size = min(RECORD_CHARS, left // (len(named) - k)) - len(items[i].header) - 1
         if size < 200:
             break
-        text = record_excerpt(items[i].whole, size)
+        text = record_text(response.results[i], items[i].whole, size, question)
         block = Block(text, "prose", 0, 0, len(text.split()), ())
         views[i] = View((block,), answer=True, primary=True)
     return views
@@ -547,6 +550,8 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     `response.results[i]`. A capture may hold readings of all ten results; an evidence
     call's spares can read past the fifth, and the client then raises the limit to them.
     `named`: the caller named the pages; those that fit together are shown whole."""
+    # A record the call named that is not what was asked is never a source (evidence_checks).
+    response, documents = drop_unmatched(response, documents)
     docs = usable(documents[: min(page_limit, len(response.results))])
     # Short prose units leave room for corroboration even at the smallest supported limit.
     limit = min(420, max(180, max_chars // 7))
@@ -581,7 +586,7 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
     if view := _focus_page(items, docs, question, room, limit, amounts=amounts):
         return _frame(_sections(items, {0: view}), advice, footer(0, max(0, total - view.page[1])))
 
-    records = _record_views(response, items, room)
+    records = _record_views(response, items, room, question)
     shown_records = _sections(items, records) if records else ""
     room -= len(shown_records) + 2 if records else 0
     ranked, weights = offers(items, question, limit, indexes, amounts=amounts)

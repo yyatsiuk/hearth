@@ -8,6 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from lxml import etree, html
 
+from hearth.engine.adapters import study_rows
 from hearth.engine.adapters.official_data import obj, recall_flags
 from hearth.engine.adapters.official_text import Summary, excerpt
 from hearth.engine.adapters.official_urls import Record, target, vehicle_record
@@ -18,29 +19,9 @@ def studies(record: Record, body: bytes) -> Summary:
     rows = data["studies"]
     if not isinstance(rows, list):
         raise ValueError("Missing ClinicalTrials.gov study list")
-    fields = []
     # Cap the summary, not the query. Keep the service's ranking and requested page boundary.
-    for row in rows[:10]:
-        p = row["protocolSection"]
-        ident, status = p["identificationModule"], p["statusModule"]
-        nct = ident["nctId"]
-        if not re.fullmatch(r"NCT\d{8}", nct):
-            raise ValueError("Invalid study ID")
-        condition = ", ".join(p.get("conditionsModule", {}).get("conditions", []))
-        drugs = ", ".join(
-            i["name"] for i in p.get("armsInterventionsModule", {}).get("interventions", [])
-        )
-        field = (
-            f"[{nct}](https://clinicaltrials.gov/study/{nct}) · {ident['briefTitle']}\n"
-            f"{status['overallStatus']}"
-        )
-        if posted := status.get("lastUpdatePostDateStruct"):
-            field += " · last update posted " + posted["date"]
-        if condition:
-            field += "\nConditions: " + excerpt(condition, 120)
-        if drugs:
-            field += "\nInterventions: " + excerpt(drugs, 140)
-        fields.append(field)
+    point = study_rows.asked_point(record.endpoint)
+    fields = [study_rows.row(study, point) for study in rows[:10]]
     parts = urlsplit(record.endpoint)
     controls = dict(parse_qsl(parts.query))
     total = f" · {data['totalCount']} matches" if "totalCount" in data else ""

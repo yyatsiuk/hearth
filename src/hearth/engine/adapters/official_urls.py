@@ -5,7 +5,13 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
-from hearth.engine.adapters import finance_urls, ownership, patents, research_urls
+from hearth.engine.adapters import (
+    finance_urls,
+    ownership,
+    patents,
+    public_records,
+    research_urls,
+)
 from hearth.engine.adapters.official_queries import Record, company_query, studies
 
 __all__ = ["Record", "target", "vehicle_record"]
@@ -184,6 +190,8 @@ def _nws(host: str, path: str, q: dict[str, str], url: str) -> Record | None:  #
 
 
 def _medical(host: str, path: str, q: dict[str, str], url: str) -> Record | None:  # noqa: PLR0911
+    if host == "eutils.ncbi.nlm.nih.gov" and (search := public_records.pubmed_search(path, q, url)):
+        return search
     if host == "clinicaltrials.gov" and (endpoint := studies(path, q)):
         return Record("studies", "", endpoint)
     if (
@@ -351,6 +359,7 @@ def _register(host: str, path: str, q: dict[str, str], url: str) -> Record | Non
 
 _MATCHERS = {
     **research_urls.MATCHERS,
+    **public_records.MATCHERS,
     "data.epo.org": patents.target,
     "www.nhtsa.gov": _road,
     "nhtsa.gov": _road,

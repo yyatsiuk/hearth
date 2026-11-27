@@ -295,3 +295,91 @@ def test_a_card_title_is_its_link_name_not_a_longer_image_description() -> None:
     )
     (row,) = SHOPS["target"].parse(_page("target", (card,)))
     assert row.title == 'Roku 65" Select Series 4K QLED HDR Smart Roku TV'
+
+
+def _bestbuy_state(bsin: str, sku: str, classification: str) -> str:
+    product = {
+        "__typename": "Product",
+        "skuId": sku,
+        "bsin": bsin,
+        "bsinProduct": {
+            "products": [
+                {"skuId": sku, "seller": {"classification": classification}},
+                {"skuId": "999", "seller": {"classification": "1P"}},
+            ]
+        },
+    }
+    event = {
+        "value": {
+            "data": {"documents": [{"__typename": "SearchDetailedProduct", "product": product}]}
+        }
+    }
+    body = json.dumps({"rehydrate": {}, "events": [event]}).replace(
+        '"rehydrate": {}', '"x": undefined'
+    )
+    return f'(window[Symbol.for("ApolloSSRDataTransport")] ??= []).push({body})'
+
+
+def test_each_store_says_who_sells_the_offer_from_its_own_field() -> None:
+    bb_card = Card(
+        href="https://www.bestbuy.com/product/switch-2-choose-your-game-bundle/J7GSL57WQR",
+        texts=("Switch 2: Choose Your Game Bundle", "$638.43"),
+        labels=("Switch 2: Choose Your Game Bundle",),
+    )
+    state = (_bestbuy_state("J7GSL57WQR", "12912071", "3P"),)
+    (bb,) = SHOPS["bestbuy"].parse(_page("bestbuy", (bb_card,), state=state))
+    newegg_state = "window.__initialState__ = " + json.dumps(
+        {
+            "Products": [
+                {
+                    "ItemCell": {
+                        "Item": "78-966-017",
+                        "Seller": {"SellerId": "", "SellerName": None},
+                    }
+                },
+                {
+                    "ItemCell": {
+                        "Item": "9SIC7AZM3R3206",
+                        "ParentItem": "3BJ-0075-00003",
+                        "Seller": {"SellerId": "C7AZ", "SellerName": "Example Shop"},
+                    }
+                },
+            ]
+        }
+    )
+    cards = tuple(
+        Card(href=f"https://www.newegg.com/p/{key}", texts=(name, "$499.99"), labels=(name,))
+        for key, name in (
+            ("N82E16878966017", "Nintendo Switch 2 System"),
+            ("3BJ-0075-00003?Item=9SIC7AZM3R3206", "Abourt Switch 2 Dock for Nintendo Switch 2"),
+        )
+    )
+    own, other = SHOPS["newegg"].parse(_page("newegg", cards, state=(newegg_state,)))
+    bing = tuple(
+        Card(
+            href=f"/shop/productdetails?goid={i}",
+            texts=("Nintendo Switch 2 System", "$499.99", merchant),
+            labels=("Nintendo Switch 2 System",),
+        )
+        for i, merchant in enumerate(("eBay US", "Crutchfield", "Walmart"), start=1)
+    )
+    sellers = [r.sold_by for r in SHOPS["bing"].parse(_page("bing", bing))]
+    assert (bb.sold_by, own.sold_by, other.sold_by) == (
+        "marketplace seller",
+        "store",
+        "marketplace seller",
+    )
+    assert sellers == ["marketplace seller", "store", None]
+    assert "Example Shop" not in other.model_dump_json()
+
+
+def test_walmart_without_a_seller_field_says_nothing() -> None:
+    item = _walmart_item("101", "Sony WH-1000XM6 Headphones", [("CURRENT_PRICE", "348.00")])
+    item.pop("sellerName")
+    data = {
+        "props": {
+            "pageProps": {"initialData": {"searchResult": {"itemStacks": [{"items": [item]}]}}}
+        }
+    }
+    (row,) = SHOPS["walmart"].parse(_page("walmart", state=(json.dumps(data),)))
+    assert row.sold_by is None

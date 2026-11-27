@@ -39,6 +39,7 @@ WEEK = tuple(
         ("Insider transactions at NVDA in the last 90 days", (OWN + "NVDA",)),
         ("Have any insiders sold shares of AAPL recently?", (OWN + "AAPL",)),
         ("Form 4 filings for CIK 1045810 since August", (OWN + "0001045810",)),
+        ("When is MSFT's next earnings call? Give the date.", (f"{NASDAQ}stocks/msft",)),
         (
             "Does MRVL report earnings on Dec 1?",
             (f"{NASDAQ}earnings?date=2026-12-01", f"{NASDAQ}stocks/mrvl"),
@@ -64,6 +65,14 @@ def test_plain_finance_questions_name_the_records_that_answer_them(
         "How does Python's asyncio event loop work?",
         "Is the ETF expense ratio for an IPO fund high?",
         "What was AAPL's closing price on 2026-11-20?",
+        # The health run's H5: an agency beside "quote" as a verb is not a share quote.
+        "Does the FDA label for apixaban warn about taking it with ibuprofen or other NSAIDs? "
+        "Quote the label's words and name the label version or date.",
+        # evals/hard-tasks: what was said on a call, not when it was, nor "URL" as a symbol.
+        "In the latest Microsoft earnings call held by November 23, 2026, what amount of "
+        "finance leases did management say it recognized that quarter?",
+        "According to the Motley Fool transcript of MSFT's Q1 earnings call, what capex "
+        "figure did Amy Hood give? Cite a supporting URL.",
         # The real-task panel (evals/real-tasks): abbreviations beside a price that is not
         # a share price.
         "What 12-month change in the headline PCE price index does BEA report in its latest "

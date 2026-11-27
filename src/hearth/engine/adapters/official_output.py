@@ -15,7 +15,20 @@ from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.request_context import original_redirect
 
 # A quote moves by the second during trading; calendars and insider filings change daily.
-_MARKET_TTL = {"nasdaq_quote": 60, "nasdaq_earnings": 3600, "sec_insiders": 3600}
+# An earthquake list grows by the minute; reference rates and recall reports once a day.
+_MARKET_TTL = {
+    "nasdaq_quote": 60,
+    "nasdaq_earnings": 3600,
+    "sec_insiders": 3600,
+    "quakes": 300,
+    "ecb_rates": 3600,
+    "fda_recalls": 3600,
+    "fda_shortages": 3600,
+    "pubmed_search": 3600,
+    "gh_release": 3600,
+}
+# Records read whole: a patent's XML, and a drug label whose sections a question picks from.
+_UNCAPPED = {"ep_xml", "fda_label"}
 
 
 def refusal(url: str, raw: RawResource, *, contact: bool) -> Document:
@@ -104,7 +117,11 @@ def render(
     fields: list[str] = []
     complete = record.kind == "vehicle" and original_redirect.get() is not None
     for field in summary.fields:
-        if sum(map(len, fields)) + len(field) > 4950 and record.kind != "ep_xml" and not complete:
+        if (
+            sum(map(len, fields)) + len(field) > 4950
+            and record.kind not in _UNCAPPED
+            and not complete
+        ):
             fields.append("Additional fields omitted.")
             break
         fields.append(field)
