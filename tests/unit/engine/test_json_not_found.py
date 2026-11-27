@@ -118,3 +118,18 @@ def test_api_error_names_status_address_and_body(body: bytes, said: str) -> None
     assert doc and doc.status == "error" and doc.block
     assert doc.block.evidence == f"HTTP 400 from {url}{said}"
     assert f"Evidence: HTTP 400 from {url}{said}" in render_document(doc)
+
+
+def test_an_unknown_column_says_how_to_see_the_columns() -> None:
+    # Austin's permits answered "No such column: issued_date" and listed none (2026-11-26).
+    url = "https://data.example.gov/resource/abcd-1234.json?$select=issued_date&$limit=3"
+    body = (
+        b'{"message":"Query coordinator error: query.soql.no-such-column; No such column: '
+        b'issued_date; position: Map(row -> 1)","errorCode":"query.soql.no-such-column"}'
+    )
+    raw = RawResource(url, url, 400, {"content-type": "application/json"}, body, datetime.now(UTC))
+    doc = from_raw(raw)
+    assert doc and doc.block and doc.block.kind == "http_error"
+    step = doc.block.suggestion
+    assert "https://data.example.gov/resource/abcd-1234.json?$limit=1" in step
+    assert "column names" in step and "issued_date" in step
