@@ -461,3 +461,23 @@ def test_record_lines_name_the_fields_they_leave_out() -> None:
     reply = render_document(doc, 1200)
     assert reply.count("parkOutSide: ") == 4 and "Remedy: " not in reply
     assert "Fields left out to fit: Remedy." in reply
+
+
+_PLACES = [
+    {"name": "Texas", "state": "Texas", "pop": 31500000},
+    {"name": "Austin city", "state": "Texas", "pop": 1002632},
+    {"name": "Dallas city", "state": "Texas", "pop": 1310000},
+    {"name": "San Jose city", "state": "California", "pop": 989814},
+]
+
+
+def test_each_key_a_question_names_returns_its_records() -> None:
+    # The name with more words used to win alone, as in a CSV of Census places.
+    text = _json_read(_PLACES, "Austin city, San Jose city population")
+    assert '"name":"Austin city"' in text and '"name":"San Jose city"' in text
+    assert "Dallas" not in _body(text)
+    missing = _json_read(_PLACES, "Austin city, Fresno city population")
+    assert (
+        '"name":"Austin city"' in missing
+        and "No record matched: Fresno city population." in missing
+    )
