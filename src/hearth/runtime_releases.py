@@ -241,8 +241,9 @@ def _kubernetes(text: str, schedule: str, asked: str) -> RuntimeRecord:
     )
     # stable.txt holds no date; the schedule's dates are targets (1.37.2: target 2026-10-13,
     # GitHub release 2026-10-28; developer run D12, 2026-11-26).
-    lines = _newest(released)[:MOST_LINES]
-    found = next((r for r in lines if r.line == asked), None) if asked else None
+    # The project maintains the three newest minor lines; three keep the block under 700.
+    lines = _newest(released)[:3]
+    found = next((r for r in _newest(released) if r.line == asked), None) if asked else None
     update: dict[str, Any] = {
         "lines": lines,
         "lines_label": "Schedule data, newest patch released per line (target dates)",
