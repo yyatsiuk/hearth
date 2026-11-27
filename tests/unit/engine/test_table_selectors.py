@@ -132,3 +132,42 @@ def test_a_scan_out_of_time_returns_what_it_found_and_says_so(series: Path) -> N
     assert "stopped at the time limit" in text and "Add a row label" in text
     assert "matched so far" in text and "omitted" not in text
     assert "3 matched" in scan(series, "2022 RATEBto5", 600)
+
+
+_PLACES = (
+    "SUMLEV,STATE,PLACE,NAME,STNAME,POPESTIMATE2024,POPESTIMATE2025\n"
+    "040,48,00000,Texas,Texas,31000000,31500000\n"
+    "162,48,05000,Austin city,Texas,990000,1002632\n"
+    "162,48,19000,Dallas city,Texas,1300000,1310000\n"
+    "162,48,65000,San Antonio city,Texas,1534063,1548422\n"
+    "162,06,68000,San Jose city,California,987831,989814\n"
+    "157,06,68000,San Jose city,California,987831,989814\n"
+    "040,06,00000,California,California,39000000,39100000\n"
+)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "NAME Austin city, NAME San Jose city, POPESTIMATE2025, STNAME",
+        "Austin city Texas, San Jose city California, POPESTIMATE2025",
+    ],
+)
+def test_each_key_a_question_names_returns_its_rows(tmp_path: Path, query: str) -> None:
+    # The name with more words used to win alone: San Jose twice, Austin never.
+    path = tmp_path / "places.csv"
+    path.write_text(_PLACES)
+    text = scan(path, query, 2400)
+    rows = [line for line in text.splitlines() if " city |" in line]
+    assert "Rows: 3 matched" in text and len(rows) == 3
+    assert "Austin city" in rows[0] and "1002632" in rows[0]
+    assert all("San Jose city" in row and "989814" in row for row in rows[1:])
+    # Neither Dallas ("city", "Texas") nor San Antonio ("San", "city", "Texas") is a named key.
+    assert "Dallas" not in text and "San Antonio" not in text and "| 040 |" not in text
+
+
+def test_a_named_key_without_a_row_is_said_to_have_none(tmp_path: Path) -> None:
+    path = tmp_path / "places.csv"
+    path.write_text(_PLACES)
+    text = scan(path, "Austin city, Fresno city, POPESTIMATE2025", 2400)
+    assert "1002632" in text and "No row matched: Fresno city." in text
