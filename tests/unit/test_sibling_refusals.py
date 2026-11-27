@@ -1,0 +1,153 @@
+"""One host's certain refusal ends its siblings (docs/DESIGN.md section 5, Failing fast)."""
+
+import asyncio
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from hearth.config import Settings
+from hearth.daemon.batch import _BatchConnected, _PageAttempt, batch_scrape
+from hearth.daemon.schemas import BatchRequest
+from hearth.engine.router import Engine, ScrapeResult
+from hearth.engine.sibling_refusals import SIBLING, HostRefusals, host_refusals
+from hearth.models import BlockInfo, Document, ScrapeOptions
+from hearth.output import render_document
+from hearth.policy import PolicyGate
+from hearth.read_set import ReadSet
+from tests.support.engine_defaults import NullCache, SchemeGate
+from tests.support.fake_engine import page
+
+FIRST = "https://tickets.example-forum.com/series/1"
+SECOND = "https://tickets.example-forum.com/series/2"
+OTHER = "https://docs.example.org/guide"
+
+
+def refused(url: str, kind: str = "cloudflare_challenge", status: int = 403) -> Document:
+    return Document(
+        url=url,
+        final_url=url,
+        status="blocked",
+        http_status=status,
+        fetched_at=datetime.now(UTC),
+        block=BlockInfo(kind=kind, evidence="cf-mitigated: challenge", suggestion="x"),
+    )
+
+
+def test_a_certain_refusal_answers_the_hosts_other_addresses_only() -> None:
+    refusals = HostRefusals()
+    first = refused(FIRST)
+    assert first.block is not None
+    step = f"Ask the user to run `hearth unlock {FIRST}`, then retry once."
+    refusals.record(
+        first.model_copy(update={"block": first.block.model_copy(update={"suggestion": step})})
+    )
+    answer = refusals.answer(SECOND, ScrapeOptions())
+    assert answer is not None and answer.url == SECOND and answer.cached
+    assert answer.block and answer.block.kind == "cloudflare_challenge"
+    assert f"The same host refused {FIRST} a moment ago" in answer.block.evidence
+    assert answer.meta == {SIBLING: FIRST}
+    assert (
+        answer.block.suggestion == f"Ask the user to run `hearth unlock {SECOND}`, then retry once."
+    )
+    assert "(the same host refused another address" in render_document(answer)
+    assert refusals.answer(OTHER, ScrapeOptions()) is None  # another host
+    assert refusals.answer("https://example-forum.com/series/2", ScrapeOptions()) is None
+    assert refusals.answer(SECOND, ScrapeOptions(fresh=True)) is None
+    assert refusals.answer(FIRST, ScrapeOptions()) is None  # the address read itself
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        refused(FIRST, "http_403"),
+        refused(FIRST, "http_401", 401),  # a short address refused while the full one reads
+        refused(FIRST, "rate_limited", 503),  # the host pause scopes a rate limit itself
+        refused(FIRST).model_copy(update={"cached": True}),
+        page(FIRST),
+    ],
+    ids=["bare-403", "bare-401", "rate-limit", "remembered", "ok"],
+)
+def test_only_a_fresh_certain_refusal_speaks_for_its_host(document: Document) -> None:
+    refusals = HostRefusals()
+    refusals.record(document)
+    assert refusals.answer(SECOND, ScrapeOptions()) is None
+
+
+class Refusing(Engine):
+    """The first address is refused at once; the second's render ends later; copies are slow."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.copies: list[str] = []
+
+    async def _browser_scrape(self, url, options, deadline, **kwargs):  # type: ignore[no-untyped-def]
+        if url == OTHER:
+            return ScrapeResult(page(url, text="A guide to the harbour. " * 30))
+        await asyncio.sleep(0.05 if url == FIRST else 0.4)
+        return ScrapeResult(refused(url))
+
+    async def _recover(self, url, options, deadline, failed):  # type: ignore[no-untyped-def]
+        if failed.document.status == "blocked":  # the copy routes run for a refusal only
+            self.copies.append(url)
+            await asyncio.sleep(0.2 if url == FIRST else 2.0)
+        return failed
+
+
+async def test_in_a_batch_the_second_address_stops_at_its_next_step(tmp_path: Path) -> None:
+    settings = Settings(http_first={"enabled": False})
+    async with Refusing(settings, cache=NullCache(), gate=SchemeGate(), passes=None) as engine:
+        started = time.monotonic()
+        first, second, other = await batch_scrape(
+            engine, BatchRequest(urls=(FIRST, SECOND, OTHER), cwd=str(tmp_path)), settings
+        )
+        took = time.monotonic() - started
+    assert first.status == "blocked" and not first.meta.get(SIBLING)
+    # The second address was refused too; it did not pay its own copy lookup.
+    assert second.status == "blocked" and second.meta.get(SIBLING) == FIRST
+    assert engine.copies == [FIRST] and took < 1.5, (engine.copies, took)
+    assert other.ok and "harbour" in other.markdown
+
+
+async def test_the_owner_browser_queue_skips_an_address_whose_host_refused() -> None:
+    gate = PolicyGate(Settings(connected_any_site={"enabled": True}))
+
+    class Browser:
+        def __init__(self) -> None:
+            self.gate = gate
+
+        async def scrape(self, *args: object, **kwargs: object) -> Document:
+            raise AssertionError("a refused host's other address must not open the owner's tab")
+
+    batch = _BatchConnected(Browser(), asyncio.get_running_loop().time() + 60)  # type: ignore[arg-type]
+    attempt = _PageAttempt(batch, 1, refused(SECOND), 30)
+    refusals = HostRefusals()
+    refusals.record(refused(FIRST))
+    token = host_refusals.set(refusals)
+    try:
+        skipped = await attempt.scrape(SECOND, ScrapeOptions(), automatic=True, after="check")
+    finally:
+        host_refusals.reset(token)
+    assert not skipped.ok and "same host refusing another address" in attempt.skipped
+
+
+async def test_an_evidence_calls_pages_share_one_memory_of_refusals() -> None:
+    seen: list[HostRefusals | None] = []
+
+    class Pages:
+        async def scrape(self, url: str, options: ScrapeOptions | None = None) -> Document:
+            seen.append(host_refusals.get())
+            return page(url, text="Opening hours are posted daily. " * 10)
+
+        async def close(self) -> None:
+            return None
+
+    now = asyncio.get_running_loop().time()
+    for _ in range(2):
+        reads = ReadSet(Pages(), [FIRST, SECOND], pages=2, deadline=now + 5, prefer_until=now + 1)  # type: ignore[arg-type]
+        await reads.read()
+    first_call, second_call = seen[:2], seen[2:]
+    assert all(scope is not None for scope in seen)
+    assert first_call[0] is first_call[1] and second_call[0] is second_call[1]
+    assert first_call[0] is not second_call[0]  # one call's refusals end with the call

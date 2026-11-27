@@ -16,10 +16,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hearth.jobs.contracts import JobQuery, Pay, Period, Posting
+from hearth.jobs.described import whole
 from hearth.jobs.pages import Found, Page, from_iso, from_millis, json_body, plain, ref
 from hearth.jobs.pay import amount, numbers, parse_pay, range_text
-from hearth.jobs.pay_words import stated_pay
-from hearth.jobs.places import is_remote
+from hearth.jobs.places import cities, is_remote
+from hearth.jobs.ranges import for_place
 
 LEVER_PAGE = 100
 _LEVER_PERIODS: dict[str, Period] = {
@@ -30,7 +31,12 @@ _LEVER_PERIODS: dict[str, Period] = {
 _ASHBY_PERIODS: dict[str, Period] = {"1 YEAR": "year", "1 MONTH": "month", "1 HOUR": "hour"}
 
 
-def _greenhouse_row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | None:
+def _described(text: str, place: str | None, q: JobQuery) -> Pay | None:
+    """The pay a description states for the posting's place (jobs/ranges.py)."""
+    return for_place(text, cities(place), q.place) if text else None
+
+
+def _greenhouse_row(page: Page, item: dict[str, Any], q: JobQuery) -> Posting | None:
     title, url = item.get("title"), item.get("absolute_url")
     if not isinstance(title, str) or not isinstance(url, str):
         return None
@@ -44,17 +50,18 @@ def _greenhouse_row(page: Page, item: dict[str, Any], employer: str | None) -> P
     return Posting(
         source="greenhouse",
         title=title,
-        employer=item.get("company_name") or employer,
+        employer=item.get("company_name") or q.employer,
         url=url,
         ref=ref(page, f"Greenhouse posting {item.get('id')}"),
         place=place if isinstance(place, str) else None,
         remote=is_remote(place) or "remote" in kinds.casefold(),
-        pay=stated_pay(content) if content else None,
+        pay=_described(content, place if isinstance(place, str) else None, q),
         posted=from_iso(item.get("first_published")) or from_iso(item.get("updated_at")),
         closes=from_iso(item.get("application_deadline")),
         own=True,
         team=team,
         text=f"{kinds} {team or ''} {content[:1500]}",
+        **whole(content, q),
         ident=f"greenhouse:{item.get('id')}",
     )
 
@@ -63,26 +70,25 @@ def greenhouse(page: Page, q: JobQuery) -> Found:
     body = json_body(page)
     items = body.get("jobs") if isinstance(body, dict) else None
     rows = tuple(
-        r
-        for i in items or ()
-        if isinstance(i, dict) and (r := _greenhouse_row(page, i, q.employer))
+        r for i in items or () if isinstance(i, dict) and (r := _greenhouse_row(page, i, q))
     )
     meta = body.get("meta") if isinstance(body, dict) else None
     total = meta.get("total") if isinstance(meta, dict) else None
     return Found(rows, total if isinstance(total, int) else len(rows))
 
 
-def _lever_pay(item: dict[str, Any]) -> Pay | None:
+def _lever_pay(item: dict[str, Any], place: str | None, q: JobQuery) -> Pay | None:
     salary = item.get("salaryRange")
     if isinstance(salary, dict) and (period := _LEVER_PERIODS.get(str(salary.get("interval")))):
         low, high = amount(salary.get("min")), amount(salary.get("max"))
         currency = str(salary.get("currency") or "USD")
         if low is not None or high is not None:
             return numbers(low, high, period, range_text(low, high, period), currency)
-    return stated_pay(f"{item.get('additionalPlain') or ''}\n{item.get('descriptionPlain') or ''}")
+    text = f"{item.get('additionalPlain') or ''}\n{item.get('descriptionPlain') or ''}"
+    return _described(text, place, q)
 
 
-def _lever_row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | None:
+def _lever_row(page: Page, item: dict[str, Any], q: JobQuery) -> Posting | None:
     title, url = item.get("text"), item.get("hostedUrl")
     if not isinstance(title, str) or not isinstance(url, str):
         return None
@@ -94,16 +100,17 @@ def _lever_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
     return Posting(
         source="lever",
         title=title,
-        employer=employer,
+        employer=q.employer,
         url=url,
         ref=ref(page, f"Lever posting {item.get('id')}"),
         place=place,
         remote=item.get("workplaceType") == "remote" or is_remote(place),
-        pay=_lever_pay(item),
+        pay=_lever_pay(item, place, q),
         posted=from_millis(item.get("createdAt")),
         own=True,
         team=named if isinstance(named, str) and named else None,
         text=f"{team} {plain(item.get('descriptionPlain'))}",
+        **whole(plain(item.get("descriptionPlain"), 40_000), q),
         ident=f"lever:{item.get('id')}",
     )
 
@@ -111,7 +118,7 @@ def _lever_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
 def lever(page: Page, q: JobQuery) -> Found:
     body = json_body(page)
     items = body if isinstance(body, list) else []
-    rows = tuple(r for i in items if isinstance(i, dict) and (r := _lever_row(page, i, q.employer)))
+    rows = tuple(r for i in items if isinstance(i, dict) and (r := _lever_row(page, i, q)))
     next_url = None
     if len(items) >= LEVER_PAGE:
         skip = int(m[1]) if (m := re.search(r"[?&]skip=(\d+)", page.target.url)) else 0
@@ -119,7 +126,7 @@ def lever(page: Page, q: JobQuery) -> Found:
     return Found(rows, None, next_url)
 
 
-def _ashby_pay(item: dict[str, Any]) -> Pay | None:
+def _ashby_pay(item: dict[str, Any], place: str | None, q: JobQuery) -> Pay | None:
     compensation = item.get("compensation") or {}
     for part in compensation.get("summaryComponents") or ():
         if not isinstance(part, dict) or part.get("compensationType") != "Salary":
@@ -134,10 +141,10 @@ def _ashby_pay(item: dict[str, Any]) -> Pay | None:
         return pay
     # A board without structured pay may still state it in the posting's description.
     described = item.get("descriptionPlain")
-    return stated_pay(described) if isinstance(described, str) else None
+    return _described(described, place, q) if isinstance(described, str) else None
 
 
-def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Posting | None:
+def _ashby_row(page: Page, item: dict[str, Any], q: JobQuery) -> Posting | None:
     title, url = item.get("title"), item.get("jobUrl")
     if not isinstance(title, str) or not isinstance(url, str) or item.get("isListed") is False:
         return None
@@ -147,7 +154,7 @@ def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
     return Posting(
         source="ashby",
         title=title,
-        employer=employer,
+        employer=q.employer,
         url=url,
         ref=ref(page, f"Ashby posting {item.get('id')}"),
         place=place,
@@ -156,13 +163,14 @@ def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
         remote=item.get("workplaceType") == "Remote"
         if item.get("workplaceType")
         else bool(item.get("isRemote")),
-        pay=_ashby_pay(item),
+        pay=_ashby_pay(item, place, q),
         posted=from_iso(item.get("publishedAt")),
         own=True,
         team=next(
             (v for k in ("team", "department") if isinstance(v := item.get(k), str) and v), None
         ),
         text=f"{kinds} {plain(item.get('descriptionPlain'))}",
+        **whole(plain(item.get("descriptionPlain"), 40_000), q),
         ident=f"ashby:{item.get('id')}",
     )
 
@@ -170,9 +178,7 @@ def _ashby_row(page: Page, item: dict[str, Any], employer: str | None) -> Postin
 def ashby(page: Page, q: JobQuery) -> Found:
     body = json_body(page)
     items = body.get("jobs") if isinstance(body, dict) else None
-    rows = tuple(
-        r for i in items or () if isinstance(i, dict) and (r := _ashby_row(page, i, q.employer))
-    )
+    rows = tuple(r for i in items or () if isinstance(i, dict) and (r := _ashby_row(page, i, q)))
     return Found(rows, len(rows))
 
 

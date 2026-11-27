@@ -676,15 +676,22 @@ def batch_scrape(
 @app.command()
 def changes(
     target: Annotated[
-        str, typer.Argument(help="pypi:<name>, npm:<name>, github:<owner>/<repo> or a project URL")
+        str,
+        typer.Argument(
+            help="pypi:<name>, npm:<name>, github:<owner>/<repo>, a project URL, or python, "
+            "node, go, rust, postgresql, kubernetes, php or ruby"
+        ),
     ],
-    since: Annotated[str | None, typer.Option(help="YYYY-MM-DD; default twelve months ago")] = None,
+    since: Annotated[
+        str | None,
+        typer.Option(help="YYYY-MM-DD; without it, the current and previous release only"),
+    ] = None,
     max_chars: Annotated[
         int, typer.Option(min=MIN_MAX_CHARS, max=MAX_MAX_CHARS, help="Size of the whole reply")
     ] = CHANGES_MAX_CHARS,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ) -> None:
-    """Releases since a date with their release notes, from the registry and GitHub."""
+    """Releases since a date with their release notes, or a language's latest release."""
     _reply(
         "changes",
         {"target": target, "since": since, "max_chars": max_chars},

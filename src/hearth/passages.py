@@ -25,6 +25,7 @@ from hearth.passage_literal import (
 from hearth.passage_named_parts import named_parts
 from hearth.passage_page_map import asks_for_images, without_image_lines
 from hearth.passage_place_facts import first_place, place_facts
+from hearth.passage_posting_facts import answers, leading_notice, own_part, posting_facts
 from hearth.passage_preformatted import prepare_preformatted
 from hearth.passage_product_facts import facts_block, product_facts
 from hearth.passage_ranking import (
@@ -302,7 +303,11 @@ def selection(
     if forms := other_forms(markdown, asked):
         # The page prints "Sun" for "Sunday": those passages are the match.
         query = " ".join((query, *forms))
-    if asked.whole and absent and set(absent) == set(asked.terms):
+    posting = posting_facts(markdown)
+    if posting and answers(posting[0], query):
+        # The posting's own facts hold the asked pay, date or place (passage_posting_facts.py).
+        chosen, note = _posting_answer(posting, markdown, query, max_chars, names, seen), ""
+    elif asked.whole and absent and set(absent) == set(asked.terms):
         # Nothing of a short question is on the page: say so, with a map, never the page.
         chosen = unmatched(
             markdown,
@@ -314,12 +319,21 @@ def selection(
         )
     else:
         chosen = (
-            _with_product_facts(markdown, query, max_chars, names, seen)
+            (_led(*posting, markdown, query, max_chars, names, seen) if posting else None)
+            or _with_product_facts(markdown, query, max_chars, names, seen)
             or _with_place_facts(markdown, query, max_chars, names, seen)
             or _selection(markdown, query, max_chars, names=names, seen=seen, asked=asked)
         )
     if note:
         chosen = replace(chosen, excerpt=replace(chosen.excerpt, absent=note))
+    notice = leading_notice(markdown)
+    if (
+        notice
+        and notice not in chosen.excerpt.text
+        and len(notice) + len(chosen.excerpt.text) + 2 <= max_chars
+    ):
+        text = f"{notice}\n\n{chosen.excerpt.text}" if chosen.excerpt.text else notice
+        chosen = replace(chosen, excerpt=replace(chosen.excerpt, text=text))
     if asks_for_images(query):
         return chosen
     # Photo captions and image links answer nothing a focused read asks for.
@@ -361,6 +375,29 @@ def _with_place_facts(
     if len(block) > max_chars // 2:
         block = first_place(block)
     return _led(block, rest, markdown, query, max_chars, names, seen)
+
+
+_ANSWERED_ROOM = 1000
+
+
+def _posting_answer(
+    posting: tuple[str, str],
+    markdown: str,
+    query: str,
+    max_chars: int,
+    names: dict[int, str] | None,
+    seen: History | None,
+) -> Selection:
+    """The block, then the posting's own passages that match, never a map or another job."""
+    block, rest = posting
+    room = min(max_chars - len(block) - 2, _ANSWERED_ROOM)
+    chosen = _selection(own_part(rest), query, room, names=names, seen=seen) if room > 0 else None
+    passages = chosen.excerpt.text if chosen and chosen.excerpt.matched else ""
+    text = block + (f"\n\n{passages}" if passages else "")
+    shown = len(block.split()) + (chosen.excerpt.shown_words if passages and chosen else 0)
+    excerpt = Excerpt(text, True, shown, len(markdown.split()), ())
+    own = blocks(block, max(1, len(block)))  # the block is what the reply shows first
+    return Selection(excerpt, own + (chosen.visible if passages and chosen else ()))
 
 
 def _led(

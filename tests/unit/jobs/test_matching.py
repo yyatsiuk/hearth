@@ -46,14 +46,10 @@ def test_a_close_match_holds_all_title_words_but_one_and_the_other_in_its_text()
     assert missing_word("new grad registered nurse", "Registered Nurse - Med Surg") == "newgrad"
     assert missing_word("new grad registered nurse", "Patient Care Technician") is None
     assert missing_word("nurse", "Registered Nurse") is None
-    q = query("new grad registered nurse", "Austin, TX", limit=3)
-    exact = posting("indeed", "New Grad RN - ICU", "St. David's", "Austin, TX")
-    close = posting(
-        "indeed", "Registered Nurse - Med Surg", "Ascension", "Austin, TX", text="New grads welcome"
-    )
-    other = posting(
-        "indeed", "Registered Nurse - ICU", "Ascension", "Austin, TX", text="No new grads"
-    )
+    q = query("senior backend engineer", "Austin, TX", limit=3)
+    exact = posting("indeed", "Senior Backend Engineer", "Acme", "Austin, TX")
+    close = posting("indeed", "Senior Engineer - Payments", "Beta", "Austin, TX", text="Backend")
+    other = posting("indeed", "Senior Engineer - Data", "Gamma", "Austin, TX", text="Not backend")
     jobs = check(q, [(exact,), (close,), (other,)], TODAY)
     assert [(j.status, j.close) for j in jobs] == [
         ("match", False),
@@ -61,18 +57,18 @@ def test_a_close_match_holds_all_title_words_but_one_and_the_other_in_its_text()
         ("out", False),
     ]
     # Enough title matches: close matches are not taken.
-    full = check(query("new grad registered nurse", limit=1), [(exact,), (close,)], TODAY)
+    full = check(query("senior backend engineer", limit=1), [(exact,), (close,)], TODAY)
     assert [j.status for j in full] == ["match", "out"]
+    # A level word is never the word a close match lacks (run 3: nine contract roles).
+    lacking = posting("indeed", "Backend Engineer", "Delta", "Austin, TX", text="Senior team")
+    assert check(q, [(lacking,)], TODAY)[0].reason == "other titles"
 
 
 def test_with_no_match_the_titles_sharing_most_words_are_named() -> None:
-    titles = ("Barista", "Underwater Welder", "Basket Weaver Assistant", "Weaving Technician")
+    titles = ("Barista", "Underwater Welder", "Basket Weaver Assistant", "Weaver, Looms")
     read = [(posting("indeed", t, "Acme", "Boise, ID"),) for t in titles]
     jobs = check(query("zzqx underwater basket weaver", "Boise, ID"), read, TODAY)
     named = closest("zzqx underwater basket weaver", jobs)
-    assert [title for title, _ in named][:3] == [
-        "Basket Weaver Assistant",
-        "Underwater Welder",
-        "Weaving Technician",
-    ]
-    assert len(named) == 4 and all(source == "indeed" for _, source in named)
+    # Only titles that hold the head noun, "weaver", are named.
+    assert [title for title, _ in named] == ["Basket Weaver Assistant", "Weaver, Looms"]
+    assert all(source == "indeed" for _, source in named)

@@ -11,6 +11,13 @@ from hearth.models import BlockInfo, Document
 # (waiting is the answer), a login wall (an account, not a check) or an Akamai reference
 # page (a firewall refusal with nothing to pass).
 PASSABLE_KINDS = frozenset({"cloudflare_challenge", "datadome", "perimeterx", "waf_generic"})
+# How long a check that clears on its own is waited for: by the recovery browser instead of
+# the ordinary 15 s, and by the owner's browser, which otherwise watched a check until its
+# read's time ran out. On 2026-11-26 checks cleared 1.8-2.0 s (FlightAware twice, wikidocs),
+# 4.9 s (Broadway Direct) and 6.3-7.1 s (TickPick twice) after they showed; a Broadway Direct
+# and a congress.gov check that never cleared held their reads 15.1 s each (docs/DESIGN.md
+# section 5, Failing fast).
+CHECK_CLEARS_S = 8.0
 
 
 def passable(document: Document) -> bool:

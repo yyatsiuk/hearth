@@ -82,7 +82,9 @@ def job_query(arguments: dict[str, Any]) -> tuple[JobQuery, bool]:
     try:
         place = destination(where) if where else None
     except ValueError:
-        raise JobArgumentError("Check destination: use City, ST, a state or remote.") from None
+        raise JobArgumentError(
+            "Check destination: use City, ST, a state, remote, or City, ST or remote."
+        ) from None
     if (sort := arguments.get("sort") or "newest") not in ("newest", "pay"):
         raise JobArgumentError("Check sort: job postings sort by newest or pay.")
     limit = arguments.get("limit")
