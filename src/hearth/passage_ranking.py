@@ -20,6 +20,7 @@ from hearth.search.features import quoted_phrases, tokens
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
 _ACRONYM = re.compile(r"([A-Z])([A-Z][a-z])")
 _LINK = re.compile(r"\[([^\[\]]*)\]\([^\s()]*\)")
+_CUT_LINK = re.compile(r"\]\(https?://\S*")
 _QUERY_HELPERS = {
     "can",
     "could",
@@ -60,6 +61,10 @@ def _plain(text: str) -> str:
     if "](" in text:
         # A note mark set against a word ("weight[4](...)") is not part of that word.
         text = _LINK.sub(r" \1 ", text)
+        # A link split for size leaves its address behind; the words encoded in it
+        # ("Saturday%2C+November+28") are not the page's text. A calendar link's
+        # address outranked Pike Place Market's own times (2026-11-26).
+        text = _CUT_LINK.sub(" ", text)
     if not text.islower():
         text = _ACRONYM.sub(r"\1 \2", _CAMEL.sub(r"\1 \2", text))
     return text.casefold().replace(r"\_", " ").replace("_", " ")

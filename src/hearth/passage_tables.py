@@ -13,6 +13,7 @@ from hearth.passage_facts import diagram_facts, numeric_records, plan_cards
 from hearth.passage_forms import structured_prose
 from hearth.passage_list_requests import TABLE_NUMBER, list_request, nouns
 from hearth.passage_listing_cards import listing_cards
+from hearth.passage_listing_items import listing_items
 from hearth.passage_literal import named_words
 from hearth.passage_offer_cards import rental_cards
 from hearth.passage_ranking import coverage
@@ -490,7 +491,7 @@ def focus(page: tuple[Block, ...], query: str, limit: int) -> tuple[Block, ...]:
     covered = frozenset().union(*(f.label for f in facts))
     if facts and not (q.words - covered - {"current", "latest", "value", "values"}):
         return _fit_matches(sorted(facts, key=lambda f: -f.score), limit)
-    return ()
+    return listing_items(page, query, limit)
 
 
 def _table_scope(table: Table) -> frozenset[str]:
