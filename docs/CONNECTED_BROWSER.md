@@ -187,6 +187,20 @@ contains up to ten distinct item cards with a canonical product link and any ide
 price and fulfilment text from that card. The reply reports omitted cards. Reading a
 search opens no product links.
 
+A product call (`hearth offers product`, MCP `offers` with kind `product`) uses this table
+too, and nothing beyond it. When a store's search page is refused, blocked or times out on
+the public reader and the store is one of your `[[connected_shops]]` with a search route
+above (Walmart, Target, Amazon), Hearth reads that same search address once through your
+Chrome, as an automatic read: it takes one slot of the shop's `automatic_reads_per_hour`,
+stays on that one search page, and follows every rule here (grant, protected sites, the
+withheld name, address and ZIP, no clicks, no typing). It may read one product page of that
+shop the same way when a row needs it to settle an asked colour or storage size. Amazon is read
+only this way, because its search answers the public reader with 503. A shop that is not in
+`[[connected_shops]]` is never read so, even in any-site mode, and a call over MCP also needs
+`[connected_browser] allow_mcp = true`, as for any automatic read. Those rows say "through
+the owner's browser", and the first line says when the hourly allowance is used up. Without
+this table the product call reads only through the public reader.
+
 The daemon matches the raw path before normalization. The whole path must match. Escapes,
 dot segments, matrix parameters, fragments, duplicate selectors and unlisted query keys
 fail admission. Each top-level redirect and final document must pass the same rule on
