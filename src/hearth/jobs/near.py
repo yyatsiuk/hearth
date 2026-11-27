@@ -10,6 +10,7 @@ holds a query word.
 from collections.abc import Sequence
 
 from hearth.jobs.contracts import Job
+from hearth.jobs.levels import head_noun
 from hearth.jobs.text import query_words, title_key, words
 
 _COUNT = 5
@@ -32,11 +33,14 @@ def _score(wanted: tuple[str, ...], title: str) -> tuple[int, int, float]:
 
 
 def closest(query: str, jobs: Sequence[Job]) -> tuple[tuple[str, str], ...]:
-    """Up to five distinct titles read with the source that listed each, closest first."""
+    """Up to five distinct titles read that hold the query's head noun, closest first."""
     wanted = query_words(query)
+    noun = head_noun(query)
     seen: dict[str, tuple[str, str]] = {}
     for job in jobs:
         head = job.postings[0]
+        if noun is not None and noun not in words(head.title):
+            continue
         seen.setdefault(title_key(head.title), (head.title, head.source))
     ranked = sorted(seen.values(), key=lambda item: _score(wanted, item[0]), reverse=True)
     return tuple(ranked[:_COUNT])

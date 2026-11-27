@@ -4912,8 +4912,16 @@ equals "IT specialist" with the feature 2210. A feature is found wherever a titl
 this loses nothing; a note names it a federal series only when the API lists postings in it.
 While fewer than `limit` postings match by title, a posting whose title holds every query word
 but one and whose card text or description holds that one, not negated within three words
-("no new grads"), is a close match: marked, and listed after the title matches. With no
-match, the reply names the five titles read closest to the query (query words held, then
+("no new grads"), is a close match: marked, and listed after the title matches. A level word
+(new grad, entry, intern, junior, senior, staff, principal, lead) must be in a matching title
+and is never the word a close match lacks; a kind word (part-time, seasonal, contract,
+temporary, full-time) may be in the title or the listing's job types; a new-graduate,
+entry-level or intern query takes no posting that asks for a year or more of experience (run 3
+gave "10 match (9 close)" for "new graduate registered nurse" in Austin, nine of them
+experienced contract roles; the same call now gives the one new-graduate posting). With no
+match, the reply names up to five titles read that hold the query's head noun, its last word
+that is neither a level nor a kind ("associate" in "Costco warehouse associate"), or says none
+does, closest first (query words held, then
 five-letter stems, then shared letter triples), each with its source, and the call still
 fails as before.
 
@@ -4968,6 +4976,57 @@ sources that gave no rows. `--json` gives every matching posting
 compactly, each page read named once with postings pointing at it by index. A recruiter's or
 hiring manager's name, e-mail or phone is never kept: descriptions are read only for words,
 cut to 1,500 characters, with e-mail addresses and phone numbers removed, and never shown.
+
+**Round 4 (2026-11-26): pay as stated, open postings, more rows.** Run 3 found every pay on
+a board hearth reads directly matching the company's page, and job sites' chips that did not:
+Microsoft's Redmond rows all said "$119,800 - $261,000 a year" where the posting states a U.S.
+range ($119,800 - $234,700) and a separate San Francisco Bay area and New York range
+($160,200 - $261,000); an Expedia chip's top, $295,000, is a performance ceiling over a
+$184,500 - $258,000 cash range; an electrician's chip said $30 - $60 an hour where the body
+says $38 - $70.
+
+- *Pay by place* (`jobs/pay_words.py`, `jobs/ranges.py`). Every pay statement in a posting's
+  words is read with its sentence. A ceiling ("up to", "top of the range", on-target earnings)
+  is its own value, shown beside the range and never its top. A posting city takes the
+  statement that names it or a place within 30 miles of it, else the one U.S. or national
+  statement; when that leaves more than one range, the row says "range spans several
+  locations" and shows each (Databricks' four zone ranges for a "Remote - California"
+  posting). A range whose own period follows it ("$38-$70/hr") is pay without a pay word;
+  "cash" is a pay word; per diem is a benefit. Board descriptions are read this way when the
+  board is parsed.
+- *A chip checked against the posting* (`jobs/posting_pay.py`, `jobs/posting_apply.py`). A
+  matching row priced by a SimplyHired or Built In chip has that site's posting page read;
+  its body is the text under "Full Job Description", above "Our Most Similar Jobs". One read
+  serves every matching row of the same employer and chip, each resolved for its own place:
+  on the Microsoft call one page priced 17 Redmond rows at $119,800 - $234,700 a year. The
+  row says "from the posting", or "from a posting with the same figures"; Indeed's pages
+  answer with a Cloudflare challenge and are not asked, so an Indeed row with no readable copy
+  keeps its chip. A page that says the posting expired leaves the row out ("closed when its
+  page was read"). Reads stay at 8 a call, two at a time.
+- *Figures*. The median and the middle half rest on rows whose range is for the row's place;
+  a range that spans several locations, a ceiling alone, one end of a range only, and a
+  contract or per diem rate (said apart with its range) are left out, and the header says how
+  many the figures rest on and why ("pay figures rest on 25 (3 range spans several
+  locations)").
+- *Open postings*. Every row has its posted date; a row older than 90 days says "N months
+  ago, may be closed" and sorts after current rows.
+- *Features* (`jobs/described.py`). Board rows carry their whole description, so a feature is
+  "without" only where the description was read; a job site's row whose listing does not show
+  it is "not known (description not read)". The posting reads left under the cap go to such
+  rows and settle them on the page's words. On the Microsoft sponsorship call: "descriptions
+  read for 8 of 53, the rest judged on listing text alone", 8 without sponsorship, 45 not
+  known (it was "22 without sponsorship" from listing text alone).
+- *Rows* (`jobs/rows.py`). Five rows in full, then one line each (title, place, pay, posted,
+  address) while the reply stays under 6,000 characters, then the count of the rest: on the
+  Anthropic board at `--limit 20`, 21 rows in 5,987 characters, where 20 rows were shown before.
+- *Destination*. "San Francisco, CA or remote" takes the city's area and remote postings; the
+  job sites are asked for the city and Remote OK for the remote ones. The tool's description
+  is unchanged (3,826 characters with its schema).
+- *Time*. `--employer Stripe --limit 8` took 47 s: 2.4 s for the board's data and 0.7 s to
+  parse it, job sites done at 11.2 s, then eight posting pages on stripe.com one after another,
+  35.4 s. The board rows' pages are now read as soon as the board is parsed, beside the job
+  sites, and as a glance (`request_context.glance`, no scroll pass): 39 s, the same pay on the
+  same rows. The three-second spacing per host is kept, and is now most of what is left.
 
 ### US housing listings
 

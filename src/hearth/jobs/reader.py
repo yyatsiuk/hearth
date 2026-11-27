@@ -16,6 +16,7 @@ a worker thread (`service._Run.one`), off the event loop.
 """
 
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager, nullcontext
 from typing import cast
 from urllib.parse import urlsplit
 
@@ -28,7 +29,13 @@ from hearth.engine.urls import clean_url
 from hearth.homes import reader as homes_reader
 from hearth.models import Document, ScrapeOptions
 from hearth.ports import ScrapeEngine
-from hearth.request_context import larger_feed, live_only, original_public, request_scope
+from hearth.request_context import (
+    glance,
+    larger_feed,
+    live_only,
+    original_public,
+    request_scope,
+)
 
 _OPTIONS = ScrapeOptions(fresh=True, fallback=False, browser_recovery=False, browser_http=False)
 _PAGE_POSTS = frozenset(("usajobs",))
@@ -58,9 +65,14 @@ async def _capture(
     capture = getattr(engine, "inventory_artifact", None) or getattr(
         engine, "scrape_with_artifact", None
     )
-    # The USAJOBS search page is an ordinary read; a posting page an original public one.
-    scope = live_only() if target.source in _PAGE_POSTS else original_public(same_site(target.url))
-    with request_scope("scrape"), scope:
+    # The USAJOBS search page is an ordinary read; a posting page an original public one, read
+    # as a glance (no scroll pass): only its words once still are needed.
+    if target.source in _PAGE_POSTS:
+        scope: AbstractContextManager[None] = live_only()
+        look: AbstractContextManager[None] = nullcontext()
+    else:
+        scope, look = original_public(same_site(target.url)), glance()
+    with request_scope("scrape"), scope, look:
         result = await cast(Capture, capture)(target.url, _OPTIONS) if capture else None
         if result is None:
             return await engine.scrape(target.url, _OPTIONS), None
