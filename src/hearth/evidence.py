@@ -111,9 +111,16 @@ class View:
         return _quotes(self.snippet)
 
 
-def _order(views: dict[int, View]) -> list[int]:
+def _order(views: dict[int, View], items: Sequence[Source] = ()) -> list[int]:
+    """Fresh pages before archived, stale or past ones; then the body's own and primary pages
+    first, whatever their rank (evidence_bodies.py); then answers, then strength."""
+
+    def later(i: int) -> bool:
+        return i < len(items) and items[i].later
+
     return sorted(
-        views, key=lambda i: (not views[i].primary, not views[i].answer, -views[i].score, i)
+        views,
+        key=lambda i: (later(i), not views[i].primary, not views[i].answer, -views[i].score, i),
     )
 
 
@@ -121,7 +128,7 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
     """Prefer a read passage over the same snippet, regardless of which fit first."""
     sections: list[str] = []
     references: list[str] = []
-    ordered = _order(views)
+    ordered = _order(views, items)
     owners = _snippet_owners(views, ordered)
     unread = (
         next((item.missing_primary for item in items if item.missing_primary), "")

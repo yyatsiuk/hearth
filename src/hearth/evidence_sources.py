@@ -4,12 +4,15 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from datetime import date as Day
 from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
 from hearth.engine.adapters.official_view import record_view
 from hearth.engine.empty_app import WARNING as EMPTY_APP
-from hearth.evidence_official import primary_source, publisher
+from hearth.evidence_bodies import standing
+from hearth.evidence_official import PRIMARY_MARK, publisher
 from hearth.evidence_values import (
     Amount,
     Figure,
@@ -214,6 +217,8 @@ class Source:
     page_date: str = ""
     snippet_date: str = ""
     whole: str = ""  # the whole reading as a reply shows it (links as their labels)
+    own: bool = False  # the publishing body's own page (evidence_bodies.py)
+    later: bool = False  # after fresher pages: archived, over a year old, a past event
 
     @property
     def missing_primary(self) -> str:
@@ -262,10 +267,12 @@ def sources(
     max_chars: int = 30_000,
     question: str | None = None,
     amounts: bool = True,
+    today: Day | None = None,
 ) -> list[Source]:
     """`amounts=False` leaves out the requested amount's filter (evidence.render)."""
     result = []
     question = response.query if question is None else question
+    today = today or datetime.now(UTC).date()
     request = requested_period(question)
     figure = figure_target(question)
     amount = amount_request(question) if amounts else None
@@ -278,7 +285,17 @@ def sources(
         date, page_date, snippet_date = _dates(doc, item, request)
         title = _short(item.title or (doc.title if doc and doc.ok else "") or "Untitled", 160)
         unrequested = bool(doc and doc.block and doc.block.kind in _UNREQUESTED)
-        head = f"[{i + 1}] {title}{date} · {_method(doc)}\n{_line(item.url)}"
+        # The body's own page, an archived or stale copy, a past event (evidence_bodies.py).
+        stand = standing(
+            item.url,
+            item.title or (doc.title or "" if doc and doc.ok else ""),
+            question,
+            record=item.title.startswith(PRIMARY_MARK),
+            page_date=page_date,
+            markdown=markdown,
+            today=today,
+        )
+        head = f"[{i + 1}] {title}{date}{stand.marks} · {_method(doc)}\n{_line(item.url)}"
         record = record_view(doc) if doc and doc.ok else None
         partial_record = record is not None and not record.body
         if record:
@@ -290,8 +307,9 @@ def sources(
         subject = " ".join(dict.fromkeys(filter(None, (title, doc_title, heading))))
         lookup = markdown if doc and doc.meta.get("table_lookup") == "true" else ""
         original = blocks(_visible_links(markdown), limit) if not lookup else ()
+        wanted = amount
         page = _page(
-            original, rows_query, limit, max_chars, dated=figure is not None, amount=amount
+            original, rows_query, limit, max_chars, dated=figure is not None, amount=wanted
         )
         room = max(0, share - len(head) - 2)
         focused, page = focus_or_rank(original, question, room, ranked_page=page)
@@ -300,9 +318,9 @@ def sources(
             focused = plan_cards(original, question, room, price_lead=3) or focused
         if focused and figure and figure.kind in {"bag", "holdings", "stores"}:
             focused = _focused_figures(focused, figure)
-        if amount and focused and not has_amount(amount, assemble(focused)[0]):
+        if wanted and focused and not has_amount(wanted, assemble(focused)[0]):
             focused = ()
-        primary = primary_source(item, question)
+        primary = item.title.startswith(PRIMARY_MARK) or stand.own
         if primary and doc and doc.ok:
             primary = publisher(page_key(doc.final_url)[0]) == publisher(page_key(item.url)[0])
         if doc is None:
@@ -330,9 +348,37 @@ def sources(
                 page_date,
                 snippet_date,
                 whole=(lookup or _visible_links(markdown).strip()) if doc and doc.ok else "",
+                own=stand.own,
+                later=stand.later,
             )
         )
-    return result
+    return _bodies_without_amounts(result, docs, question, limit, max_chars, amount)
+
+
+def _bodies_without_amounts(
+    items: list[Source],
+    docs: Sequence[Document],
+    question: str,
+    limit: int,
+    max_chars: int,
+    amount: Amount | None,
+) -> list[Source]:
+    """The body's own page about the asked thing is offered although it lacks the amount the
+    question implies, when no page of that body read states one (the state's rate table
+    page links its CSV; 2026-11-26). A body page that states the amount still wins."""
+    if not amount:
+        return items
+    stating = {publisher(page_key(it.url)[0]) for it in items if it.own and it.read and it.page}
+    out = []
+    for i, item in enumerate(items):
+        domain = publisher(page_key(item.url)[0])
+        if item.own and item.read and not item.page and not item.lookup and domain not in stating:
+            original = blocks(_visible_links(docs[i].markdown), limit)
+            page = _page(original, question, limit, max_chars, dated=False, amount=None)
+            out.append(replace(item, page=page, focused=False))
+            continue
+        out.append(item)
+    return out
 
 
 _UNREQUESTED = {
