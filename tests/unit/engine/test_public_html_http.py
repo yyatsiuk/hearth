@@ -119,7 +119,9 @@ async def test_independent_config_defaults_use_the_matching_explicit_cache_parti
 @pytest.mark.parametrize(
     ("status", "headers", "expected"),
     [
-        (401, {}, "login_wall"),
+        # A 401 page with no sign-in form or authentication scheme is the edge's refusal.
+        (401, {}, "blocked"),
+        (401, {"www-authenticate": 'Basic realm="members"'}, "login_wall"),
         (403, {}, "blocked"),
         (429, {}, "blocked"),
         (200, {"ratelimit-remaining": "0"}, "blocked"),
