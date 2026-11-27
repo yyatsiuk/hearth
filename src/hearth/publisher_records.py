@@ -28,7 +28,7 @@ from hearth.records_releases import releases
 __all__ = ["HELPERS", "Record", "records", "style"]
 
 Helper = Callable[[str, date], tuple[Record, ...]]
-Style = Literal["whole", "focus"]
+Style = Literal["whole", "focus", "forms"]
 # At most three records a call, so that web results keep most of `pages`.
 MOST = 3
 
@@ -85,7 +85,7 @@ _STYLES: tuple[tuple[str, str, Style], ...] = (
     ("https://www.federalregister.gov/api/", "Federal Register's own ", "whole"),
     ("https://www.supremecourt.gov/opinions/", "Supreme Court's own ", "whole"),
     ("https://www.dol.gov/agencies/whd/", "Department of Labor's own ", "focus"),
-    ("https://www.uscis.gov/sites/default/files/", "USCIS's own ", "focus"),
+    ("https://www.uscis.gov/sites/default/files/", "USCIS's own ", "forms"),
     ("https://api.weather.gov/points/", "NWS's own ", "focus"),
     ("https://earthquake.usgs.gov/", "USGS's own ", "whole"),
     ("https://data-api.ecb.europa.eu/", "ECB's own ", "whole"),

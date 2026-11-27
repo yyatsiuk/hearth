@@ -6661,6 +6661,47 @@ Asked live on 2026-11-26 (own `HEARTH_HOME`, `--max-chars 6000`), each record li
 | What are the current USCIS filing fees for Form I-140 and Form I-765 ... | 3.0 | "Form G-1055 Edition 11/19/26" and the I-140 and I-765 rows (the parts chosen included the premium-processing row, not the $715 base row) |
 | Kubernetes Gateway API current stable version release notes release date | 4.2 | the search, then kubernetes-sigs/gateway-api v1.7.0, published 2026-10-29 |
 
+**Fourth round: a misleading fee row, missed wordings, a lagging page date** (2026-11-26,
+re-runs on main 37dc2ba).
+
+*A fee schedule shows each asked form's own section* (`record_forms.py`). Asked for "current
+USCIS filing fees for Form I-140 and Form I-765", the reply listed the G-1055 schedule first
+and then a bare row "Form I-140 ... Paper Filing: $2,965*" with no heading: the
+premium-processing table of Form I-907's section, a fee for another request; the I-140's
+own $715 was not in the reply, the I-765 appendix came as headings without rows, and a
+tester took $2,965 for the filing fee. The cause: parts were chosen by the question's rarest
+words, and with two forms asked, rows naming both forms outranked each form's own lines,
+while the PDF reading's form titles are plain lines, not headings a part could carry. Now
+the schedule record shows, for each asked form, its own section only: found by its title
+line ("[private text removed] (uscis.gov/i-140)"), with the fee line the
+PDF's columns place just before it and the lines after it up to the next form; a table row
+with its fee under its table's header; or, for a form whose row says "Varies" (I-765), its
+section's first rows with a count of the rest. Each section comes under a heading that names
+it ("Form I-140 · its own section of the fee schedule"), after the schedule's edition line.
+A row of another section that mentions the form is not shown, and a form whose own section
+is not found is said to be missing. Asked again: I-140 "Paper Filing: $715", "Online Filing:
+$665" and the Asylum Program Fee; I-765 "$520 / $470" and its first two category rows; no
+$2,965 anywhere. The other records shown by parts already carry what each part is: label
+paragraphs name their section, forecast periods their day, AAA and Labor Department parts
+travel with their heading, list records are one line per item, and a first-lines excerpt
+never keeps a table header without a row or a row without the header above it.
+
+*Wordings.* "AAA average price regular gasoline today California versus Nevada, Oakland metro
+versus Reno metro" named nothing while only "gas prices" counted; a gasoline, diesel or fuel
+word with AAA, an average, a price or "cheaper" now names AAA's state pages (natural gas, jet
+fuel, GasBuddy and EIA questions do not). Three states' minimum wages in one question
+already named one Labor Department record with the three rates; the wording is a test now.
+The 2026 against 2025 standard deduction is left out: the IRS's yearly release lives at an
+address made from its headline, which the wording cannot name.
+
+*The Fed's range with the meeting that kept it.* The target-range record read "page last
+updated September 16" while the October 27-28 meeting had held the range. It now reads the
+FOMC calendar with the table, as one record, and says: the range, the date it last changed,
+"Kept at the latest FOMC meeting, October 27-28, 2026", and the table page's own stamp
+labelled as the page's.
+
+On the 153 panel questions the helpers fire on the same ten as in the third round.
+
 ### Installation
 
 `uv tool install git+https://github.com/yyatsiuk/hearth && hearth setup` installs from Git.

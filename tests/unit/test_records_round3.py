@@ -38,6 +38,12 @@ CASES = [
     (gas, "Is regular gasoline cheaper today in California or in Nevada, and in the Oakland or "
           "the Reno metro area? Average prices from AAA with their date.",
      ["https://gasprices.aaa.com/?state=CA", "https://gasprices.aaa.com/?state=NV"]),
+    (gas, "AAA average price regular gasoline today California versus Nevada, Oakland metro "
+          "versus Reno metro",
+     ["https://gasprices.aaa.com/?state=CA", "https://gasprices.aaa.com/?state=NV"]),
+    (minimum_wage, "2026 state minimum wage in California, Washington and Texas with effective "
+                   "dates, from the state agencies",
+     ["https://www.dol.gov/agencies/whd/minimum-wage/state"]),
     (scotus, "US Supreme Court opinions issued in the current term so far: case name, docket "
              "number, date and the author of the opinion, from the Court's own site.",
      ["https://www.supremecourt.gov/opinions/slipopinion/26"]),
@@ -72,6 +78,8 @@ TWINS = [
     (scores, "How many NFL games are played each season?"),
     (gas, "What is the lowest regular gasoline price per gallon currently displayed on "
           "GasBuddy's San Mateo city list?"),
+    (gas, "Natural gas prices at the Henry Hub in Texas this week"),
+    (minimum_wage, "What is the federal minimum wage in Texas?"),
     (scotus, "Which justice recorded that she would deny the application for a stay in the "
              "November 2026 Supreme Court per curiam?"),
     (minimum_wage, "What general statewide minimum hourly wage did California announce for "

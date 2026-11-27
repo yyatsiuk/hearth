@@ -63,12 +63,13 @@ _SCORES = re.compile(
     r"\b(?:scores?|games?|results?|who won|final score|scoreboard|matchups?)\b", re.I
 )
 _WHEN = re.compile(r"\b(?:today|tonight|last night|yesterday|this week|thanksgiving)\b", re.I)
-_GAS = re.compile(
-    r"\b(?:gas|gasoline|regular|diesel|fuel)\s+(?:prices?|averages?)\b|\bprice of gas(?:oline)?\b"
-    r"|\bgasoline\b.{0,40}\b(?:cheaper|average|prices?)\b",
-    re.I,
+_GAS = re.compile(r"\b(?:gas|gasoline|diesel|fuel)\b", re.I)
+# A price asked, by AAA or as an average: "AAA average price regular gasoline today California
+# versus Nevada" named no record while only "gas prices" counted (fresh re-run, W5).
+_GAS_ASK = re.compile(r"\bAAA\b|\baverages?\b|\bprices?\b|\bcheaper\b", re.I)
+_OTHER_GAS = re.compile(
+    r"\bGasBuddy\b|\bEIA\b|\bcity list\b|\bnatural gas\b|\bHenry Hub\b|\bjet fuel\b", re.I
 )
-_OTHER_GAS = re.compile(r"\bGasBuddy\b|\bEIA\b|\bcity list\b", re.I)
 
 
 def bls(question: str, _today: date) -> tuple[Record, ...]:
@@ -128,7 +129,7 @@ def scores(question: str, today: date) -> tuple[Record, ...]:
 
 def gas(question: str, _today: date) -> tuple[Record, ...]:
     """AAA's own state page for each state asked: the state average with its date, metros."""
-    if not _GAS.search(question) or _OTHER_GAS.search(question):
+    if not _GAS.search(question) or not _GAS_ASK.search(question) or _OTHER_GAS.search(question):
         return ()
     codes = list(states(question)) or [p.label[-2:] for p in places(question)]
     return tuple(

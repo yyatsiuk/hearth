@@ -19,6 +19,7 @@ import re
 from hearth.evidence_official import PRIMARY_MARK
 from hearth.models import SearchResult
 from hearth.publisher_records import Style, style
+from hearth.record_forms import form_sections
 
 # About what the quote record (0.8 KB) needs whole, and an insider report's first rows.
 RECORD_CHARS = 2500
@@ -95,6 +96,10 @@ def named_record(result: SearchResult) -> bool:
 
 def record_text(result: SearchResult, text: str, size: int, question: str) -> str:
     """The record as its style shows it within `size` characters."""
+    if record_style(result) == "forms":
+        # Each asked form's own section of a fee schedule (record_forms.py).
+        forms = result.title.rsplit(" · ", 1)[-1].split(", ")
+        return form_sections(text, size, forms)
     if record_style(result) == "focus":
         # The title's last part says what was asked in the record's own words: the days of a
         # forecast ("Saturday, Sunday" for "this weekend"). The rest names the record itself.
