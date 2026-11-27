@@ -25,6 +25,7 @@ from hearth.engine.browser_recovery.browser import (
 )
 from hearth.engine.browser_recovery.guard import NetworkGuard
 from hearth.engine.browser_recovery.quality import has_reading
+from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S, close_within
 from hearth.engine.diagrams import svg_labels
 from hearth.engine.documents import from_snapshot
 from hearth.engine.settle import SettleResult, settle
@@ -228,42 +229,49 @@ async def read_with_artifact(
     browser = None
     parent = current_budget.get()
     bridge = ProxyBridge(gate)
+    resources = AsyncExitStack()
+    reserve = (
+        KEPT_RESERVE_S if settings.browser_recovery.profile == "persistent" else FRESH_RESERVE_S
+    )
     try:
-        # Tear down after the attempt timer exits, using the caller's cleanup reserve.
-        async with (
-            AsyncExitStack() as resources,
-            RequestBudget(budget_s, exclude_queue=bool(parent and parent.exclude_queue)) as attempt,
-        ):
-            await resources.enter_async_context(bridge)
-            admission = await gate.allows(url)
-            if not admission.allowed or not admission.retry_on_block:
-                raise PermissionError("Host policy refused recovery")
-            browser = await resources.enter_async_context(
-                open_recovery_browser(
-                    bridge.proxy,
-                    conceal_automation=True,
-                    settings=settings.browser,
-                    profile_key=await _kept_key(url, settings, gate),
+        try:
+            async with RequestBudget(
+                budget_s, exclude_queue=bool(parent and parent.exclude_queue)
+            ) as attempt:
+                await resources.enter_async_context(bridge)
+                admission = await gate.allows(url)
+                if not admission.allowed or not admission.retry_on_block:
+                    raise PermissionError("Host policy refused recovery")
+                browser = await resources.enter_async_context(
+                    open_recovery_browser(
+                        bridge.proxy,
+                        conceal_automation=True,
+                        settings=settings.browser,
+                        profile_key=await _kept_key(url, settings, gate),
+                    )
                 )
-            )
-            guard = NetworkGuard(
-                browser,
-                gate,
-                bridge.proxy,
-                listed_hosts() if settings.ad_blocking.enabled else frozenset(),
-            )
-            pump = asyncio.create_task(guard.events())
-            resources.push_async_callback(_stop_guard, pump, guard)
-            await guard.install()
-            phase = "navigation_and_inspection"
-            result = await inspect_later(
-                browser, guard, url, settings, delay_s, attempt.deadline, options
-            )
-            bridge.check()
-            if guard.failure:
-                raise guard.failure
-            if has_reading(result.document):
-                browser.retain_profile()
+                guard = NetworkGuard(
+                    browser,
+                    gate,
+                    bridge.proxy,
+                    listed_hosts() if settings.ad_blocking.enabled else frozenset(),
+                )
+                pump = asyncio.create_task(guard.events())
+                resources.push_async_callback(_stop_guard, pump, guard)
+                await guard.install()
+                phase = "navigation_and_inspection"
+                result = await inspect_later(
+                    browser, guard, url, settings, delay_s, attempt.deadline, options
+                )
+                bridge.check()
+                if guard.failure:
+                    raise guard.failure
+                if has_reading(result.document):
+                    browser.retain_profile()
+        finally:
+            # Tear down after the attempt timer exits, within the caller's cleanup reserve; a
+            # close that takes longer goes on in the background (teardown.py).
+            await close_within(resources, reserve)
         retry = guard.retry_after if guard else ""
         document = result.document
         return replace(

@@ -7,6 +7,7 @@ from contextlib import AsyncExitStack, nullcontext
 from hearth.config import Settings
 from hearth.engine.browser_recovery.quality import has_reading
 from hearth.engine.browser_recovery.reader import RecoveryRead, read_with_artifact
+from hearth.engine.browser_recovery.teardown import FRESH_RESERVE_S, KEPT_RESERVE_S
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.ports import Gatekeeper
@@ -17,10 +18,6 @@ from hearth.request_context import copies_allowed, current_job, glancing
 BOT_CHALLENGES = frozenset(
     {"cloudflare_challenge", "datadome", "perimeterx", "akamai", "waf_generic"}
 )
-# Kept back from the read's deadline for closing the recovery Chrome; a kept profile also
-# needs Chrome's graceful cookie flush.
-FRESH_RESERVE_S = 2.0
-KEPT_RESERVE_S = 12.0
 # The least time an attempt is started with: launching its Chrome, a check clearing on its
 # own and the page settling. Measured 2026-11-26: FlightAware's check cleared and the page
 # settled 7.0 s after the attempt began, TickPick's 14.3 s with its capture; in the
