@@ -151,8 +151,43 @@ def terms_pattern(terms: Sequence[str]) -> re.Pattern[str] | None:
 def absent_terms(markdown: str, asked: Asked) -> tuple[str, ...]:
     if not asked.terms:
         return ()
-    text = _words(text_read(markdown))
-    return tuple(t for t in asked.terms if found_form(text, t) is None)
+    read = text_read(markdown)
+    text = _words(read)
+    # "time" on a page that gives "7:00pm" is answered, not absent.
+    stated = {kind for kind, seen in _VALUE_SEEN.items() if seen.search(read)}
+    return tuple(
+        t
+        for t in asked.terms
+        if found_form(text, t) is None
+        and not any(_VALUE_ASKS[kind].fullmatch(t) for kind in stated)
+    )
+
+
+_VALUE_ASKS = {
+    "a price": re.compile(r"\b(?:prices?|costs?|fees?|cheapest|how much)\b", re.I),
+    "a clock time": re.compile(r"\b(?:times?|doors|kick-?off|starts? at|showtimes?)\b", re.I),
+}
+_VALUE_SEEN = {
+    "a price": re.compile(r"[$€£]\s?\d|\bfree\b|\d\s*(?:dollars?|usd|euros?|eur)\b", re.I),
+    "a clock time": re.compile(
+        r"\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\b\d{1,2}:\d{2}\b", re.I
+    ),
+}
+
+
+def absent_values(markdown: str, query: str) -> tuple[str, ...]:
+    """Kinds of value the question asks for that the text read never states.
+
+    msg.com's Jingle Ball page states its date and no time or price; asked for "show time
+    doors price", the reply showed "Mobile Tickets" and said nothing of the rest
+    (2026-11-26).
+    """
+    text = text_read(markdown)
+    return tuple(
+        kind
+        for kind, asks in _VALUE_ASKS.items()
+        if asks.search(query) and not _VALUE_SEEN[kind].search(text)
+    )
 
 
 def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
@@ -162,13 +197,18 @@ def other_forms(markdown: str, asked: Asked) -> tuple[str, ...]:
     return tuple(f for t, f in zip(asked.terms, found, strict=True) if f and f != t)
 
 
-def absent_line(absent: Sequence[str], asked: Asked, query: str, words: int) -> str:
+def absent_line(
+    absent: Sequence[str], asked: Asked, query: str, words: int, values: Sequence[str] = ()
+) -> str:
     """One plain line naming what the text read does not contain."""
     # A short question none of whose words is there is named as it was asked.
     named = [query.strip()] if asked.whole and set(absent) == set(asked.terms) else absent
     shown = ", ".join(f'"{t}"' for t in named[:_MAX_SHOWN])
     more = f" and {len(named) - _MAX_SHOWN} more" if len(named) > _MAX_SHOWN else ""
-    return f"the text read ({words:,} words) does not contain {shown}{more}."
+    parts = [f"{shown}{more}"] if named else []
+    if values:
+        parts.append(" or ".join(values))
+    return f"the text read ({words:,} words) does not contain {' and '.join(parts)}."
 
 
 def literal_blocks(page: Sequence[Block], terms: Sequence[str]) -> tuple[int, ...]:

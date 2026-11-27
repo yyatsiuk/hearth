@@ -17,6 +17,7 @@ from hearth.passage_literal import (
     Asked,
     absent_line,
     absent_terms,
+    absent_values,
     asked_terms,
     other_forms,
     terms_pattern,
@@ -295,7 +296,9 @@ def selection(
         raise ValueError("max_chars must be positive")
     asked = asked_terms(query)
     absent = absent_terms(markdown, asked)
-    note = absent_line(absent, asked, query, len(markdown.split())) if absent else ""
+    values = absent_values(markdown, query)
+    words = len(markdown.split())
+    note = absent_line(absent, asked, query, words, values) if absent or values else ""
     if forms := other_forms(markdown, asked):
         # The page prints "Sun" for "Sunday": those passages are the match.
         query = " ".join((query, *forms))

@@ -105,3 +105,13 @@ def test_a_short_or_long_form_of_a_word_is_not_stated_absent() -> None:
     assert select(page, "Offices R and B Paragraphs 8am", 1500).absent == ""
     assert select("# A\n\nThe fee is 1,726 dollars.", "Fee 1726", 1500).absent == ""
     assert '"Wednesday"' in select(page, "Wednesday", 1500).absent
+
+
+def test_a_kind_of_value_the_page_never_states_is_said_once() -> None:
+    # msg.com Jingle Ball, 2026-11-26: the page gives a date and no price or time; the
+    # reply to "[private text removed]" was only the "Mobile Tickets" note.
+    tips = "\n\n".join(f"### Tip {n}\n\nArrive early for event {n}." for n in range(80))
+    page = f"# Jingle Ball\n\nComes to the Garden on Friday, December 11.\n\n{tips}"
+    excerpt = select(page, "[private text removed]", 1500)
+    assert excerpt.absent.endswith("does not contain a price or a clock time.")
+    assert select(page + "\n\nDoors open at 7:00pm.", "doors time", 1500).absent == ""
