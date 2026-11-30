@@ -304,8 +304,6 @@ class Engine:
                         **exc.diagnostics,
                     }
                 )
-            else:
-                log.warning("Scrape failed: kind=%s", network_kind(message))
             trace = trace or RouteTrace(route, "")
             trace.record(route)
             if not isinstance(exc, EgressUnavailable) and (refusal := origin_refusal(exc)):
@@ -316,6 +314,10 @@ class Engine:
                 error = self._error(
                     url, message, elapsed_ms=elapsed_ms, timing=budget.timing, refused=refused
                 )
+            if not isinstance(exc, EgressUnavailable):
+                # The kind the caller is told: a refusal inside hearth is not logged as network.
+                kind = error.block.kind if error.block else network_kind(message)
+                log.warning("Scrape failed: kind=%s", kind)
             self._remember(normalized, error, options, budget.timing)
             note_pacing(budget.timing.host.seconds)
             return ScrapeResult(trace.stamp(error))
