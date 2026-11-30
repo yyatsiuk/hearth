@@ -58,10 +58,11 @@ step, records `browser_recovery_failed`, and ends recovery for that read.
 The browser skips explicit
 human-verification forms and firewall reference pages. With the default request timeout,
 a retry still showing a stable HTTP 403 interstitial after 31 active seconds gives up. Cache identity separates
-enabled and disabled reads; cached blocks do not start another browser attempt. An
-ordinary scrape therefore does not reuse a page cached with recovery off: pages cached
-before the default changed, and pages read by batch or `evidence` calls. It reads them
-again; the old entries expire with their usual lifetimes.
+enabled and disabled reads, so a block cached with recovery off does not stop a scrape's
+attempt. An `ok` reading is the same either way (recovery acts only on a block): since
+2026-11-30 a scrape that finds nothing under its own key takes an `ok` reading of the page
+itself cached with recovery off, by a batch, an `evidence` call or a deep search
+(`same_with_recovery`). A cached block, a copy or a paid reading is still read again.
 
 Crawls, deep-search glances and `evidence` page reads never use this tier. The default
 does not enable it for batch or eval jobs; those require an explicit per-request

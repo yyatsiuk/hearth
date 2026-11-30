@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import httpx
 
+from hearth.batch_output import render_batch
 from hearth.daemon.batch_protocol import (
     BATCH_REPLY_TIMEOUT_S,
     BATCH_ROW,
@@ -12,7 +13,6 @@ from hearth.daemon.batch_protocol import (
     batch_lines,
 )
 from hearth.daemon.reply_protocol import Reply
-from hearth.document_output import render_batch
 from hearth.models import Document
 
 

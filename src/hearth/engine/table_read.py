@@ -5,7 +5,7 @@ import json
 import sys
 import tempfile
 import time
-from contextlib import AsyncExitStack, nullcontext, suppress
+from contextlib import AsyncExitStack, aclosing, nullcontext, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 from zipfile import BadZipFile, ZipFile
@@ -18,6 +18,7 @@ from hearth.engine import direct
 from hearth.engine.detect import detect
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, content_kind
 from hearth.engine.documents import stats
+from hearth.engine.inflate import REFUSED, body_encoding
 from hearth.engine.resources import from_raw
 from hearth.engine.table_archive import GZIP_MAGIC, size_text
 from hearth.engine.table_store import TableKind, TableSource, TableStore
@@ -145,7 +146,7 @@ def table_failure(url: str, error: str) -> BlockInfo | None:
                 "exact column name in query."
             )
         return BlockInfo(kind="size_limit", evidence=error, suggestion=step)
-    if error == "Encoded HTTP responses are refused":
+    if error == REFUSED:
         return BlockInfo(
             kind="table_encoding",
             evidence=error,
@@ -182,33 +183,34 @@ class _TableDownload(DirectClient):
         mime = response.headers.get("content-type", "").partition(";")[0].strip().lower()
         if not self.streams or response.status_code != 200 or not _table_type(mime):
             return await super()._body(response, max_bytes)
-        if response.headers.get("content-encoding", "identity").lower().strip() != "identity":
-            raise httpx.DecodingError("Encoded HTTP responses are refused")
-        size = response.headers.get("content-length", "")
-        if size.isdecimal() and int(size) > TRANSFER_LIMIT:
-            raise _too_large(int(size))
-        stream = response.aiter_bytes if response.is_stream_consumed else response.aiter_raw
+        # A gzip or deflate body is written decoded, under the same caps (engine/inflate.py);
+        # its Content-Length counts the bytes on the wire, not the file's size.
+        wire = response.headers.get("content-length", "")
+        size = wire if body_encoding(response.headers) == "identity" else ""
+        if wire.isdecimal() and int(wire) > TRANSFER_LIMIT:
+            raise _too_large(int(size) if size.isdecimal() else None)
         prefix = b""
         cap = TRANSFER_LIMIT
-        with self.path.open("wb") as output:
-            async for chunk in stream(64 * 1024):
-                if not prefix:
-                    prefix = chunk
-                    zipped = chunk.startswith(b"PK\x03\x04")
-                    packed = zipped or chunk.startswith(GZIP_MAGIC)
-                    # A mislabelled web page, a non-table or an archive of something else
-                    # keeps its ordinary cap.
-                    if (
-                        content_kind(chunk, mime) in {"html", "pdf"}
-                        or (not packed and b"\0" in chunk)
-                        or (zipped and not _data_zip(chunk))
-                    ):
-                        cap = direct.TEXT_CAP
-                if output.tell() + len(chunk) > cap:
-                    if cap == TRANSFER_LIMIT:
-                        raise _too_large(int(size) if size.isdecimal() else None)
-                    raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
-                output.write(chunk)
+        async with aclosing(direct.decoded(response, TRANSFER_LIMIT)) as stream:
+            with self.path.open("wb") as output:
+                async for chunk in stream:
+                    if not prefix:
+                        prefix = chunk
+                        zipped = chunk.startswith(b"PK\x03\x04")
+                        packed = zipped or chunk.startswith(GZIP_MAGIC)
+                        # A mislabelled web page, a non-table or an archive of something else
+                        # keeps its ordinary cap.
+                        if (
+                            content_kind(chunk, mime) in {"html", "pdf"}
+                            or (not packed and b"\0" in chunk)
+                            or (zipped and not _data_zip(chunk))
+                        ):
+                            cap = direct.TEXT_CAP
+                    if output.tell() + len(chunk) > cap:
+                        if cap == TRANSFER_LIMIT:
+                            raise _too_large(int(size) if size.isdecimal() else None)
+                        raise BodyTooLarge(f"Response exceeds size cap of {cap} bytes")
+                    output.write(chunk)
         if self.path.stat().st_size <= direct.TEXT_CAP:
             return self.path.read_bytes()
         self.prefix_only = True

@@ -6,13 +6,13 @@ from contextlib import aclosing
 
 from starlette.responses import StreamingResponse
 
+from hearth.batch_output import render_batch
 from hearth.daemon.batch import prepare_output
 from hearth.daemon.batch_protocol import BATCH_REPLY_MEDIA, BATCH_ROW, BatchReplyStart
 from hearth.daemon.reply_protocol import Reply
 from hearth.daemon.schemas import BatchRequest
 from hearth.daemon.tool_registry import catalog
 from hearth.daemon.tool_support import ToolCall
-from hearth.document_output import render_batch
 from hearth.models import Document
 
 

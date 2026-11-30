@@ -655,6 +655,7 @@ def batch_scrape(
             "--max-chars-each",
             "--max-chars",
             min=1,
+            max=30_000,
             help="Character budget per page (--max-chars is the same option)",
         ),
     ] = 8000,

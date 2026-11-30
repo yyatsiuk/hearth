@@ -6,6 +6,7 @@ from hearth.document_output import _bounded, _delimiters, _line, aggregate_docum
 from hearth.models import EngineHealth, PageRead, SearchResponse, SearchResult
 from hearth.passage_history import History
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE
+from hearth.snippet_parts import DATES, PASSAGE, PASSAGE_CHARS, split
 from hearth.temporal import RequestPeriod, listing_dates, requested_period
 
 
@@ -35,6 +36,19 @@ def _page_read(page: PageRead) -> str:
     return f"Page: unreadable, {page.status}{reason}"
 
 
+def _snippet_lines(snippet: str) -> list[str]:
+    """The engine's quote, and a deep search's page passage and dates, each bounded alone."""
+    parts = split(snippet)
+    lines = [f"   {_bounded(_line(parts.quote), 600)}"] if parts.quote else []
+    if parts.passage:
+        passage = _bounded(_line(parts.passage), PASSAGE_CHARS)
+        lines.append(f"   {PASSAGE}{passage}")
+    if parts.dates:
+        # A few labels hearth wrote itself (deep.annotate); kept whole.
+        lines.append(f"   {DATES}{_line(parts.dates)}")
+    return lines
+
+
 def _listing(index: int, result: SearchResult, request: RequestPeriod | None) -> str:
     details: list[str] = []
     period, dated = listing_dates(result)
@@ -49,8 +63,7 @@ def _listing(index: int, result: SearchResult, request: RequestPeriod | None) ->
     if result.page:
         details.append(_page_read(result.page))
     lines = [f"{index}. {_bounded(_line(result.title), 320)}", f"   {_bounded(_line(result.url))}"]
-    if result.snippet:
-        lines.append(f"   {_bounded(_line(result.snippet), 600)}")
+    lines.extend(_snippet_lines(result.snippet))
     if details:
         lines.append("   " + _bounded(" · ".join(details)))
     return "\n".join(lines)

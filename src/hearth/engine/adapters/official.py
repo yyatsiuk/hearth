@@ -48,7 +48,7 @@ from hearth.host_pause import HostCooldown
 from hearth.models import Document, ScrapeOptions
 from hearth.policy import PolicyGate
 from hearth.policy_files import policy_document
-from hearth.request_budget import check_host_pause
+from hearth.request_budget import check_host_pause, lost_to_deadline
 
 if TYPE_CHECKING:
     from hearth.engine.adapters.fetch import FetchContext
@@ -339,10 +339,13 @@ async def _companion(ctx: FetchContext, endpoint: str, headers: dict[str, str], 
         return
     if isinstance(ctx.gate, PolicyGate):
         ctx.gate.set_service_floor(endpoint, 1.0)
+    left = ctx.deadline - time.monotonic() - 0.2
     try:
-        async with asyncio.timeout(max(0, min(2.0, ctx.deadline - time.monotonic() - 0.2))):
+        async with asyncio.timeout(max(0, min(2.0, left))):
             await ctx.fetch(endpoint, headers=headers, one_hop=True)
     except (AdapterEndpointError, OSError, httpx.HTTPError) as exc:
+        if isinstance(exc, TimeoutError) and left < 2.0:
+            lost_to_deadline()  # the read's deadline, not the companion's own limit
         logging.getLogger(__name__).info("%s unavailable: %s", name, type(exc).__name__)
 
 

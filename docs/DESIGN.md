@@ -864,6 +864,11 @@ home, `--no-fallback`, wall seconds of the CLI call):
   (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
   `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
   is `size_limit`, never `network`.
+- **Plain `.tsv` and YAML** (2026-11-30). A `.tsv` address is a table file like `.csv`, as
+  `.tsv.gz` already was: it is read directly, with the table download's caps, and a query
+  selects its rows. On a local fixture a row query took Chrome 1.43 s before and plain
+  HTTP 0.48 s now, with the same row. A body served as `application/yaml` is text, as
+  `text/yaml` and `application/x-yaml` already were; it was saved as unsupported binary.
 
 Batch reads use the same query for every table. One scan can match several rows and columns.
 A batch output directory requests whole files, like a single-page save. Evidence uses its
@@ -1196,6 +1201,33 @@ are removed. Decoded bodies and headers are bounded; cancellation closes the nat
 transfer. Results retain `browser_http` provenance in the cache and cannot be reused
 when that tier or the host's retry permission is disabled. See
 [BROWSER_HTTP.md](BROWSER_HTTP.md) for installation and limits.
+
+### Compressed bodies
+
+hearth's plain requests (the direct reader, HTTP first, the table download) ask for
+`Accept-Encoding: identity`. A server that compresses anyway gets its gzip or deflate body
+decoded (`engine/inflate.py`): at most 64 KiB of output at a time, so the reader's own cap
+(5 MiB of text, 50 MiB of PDF, 96 MiB for a table download, a caller's `max_bytes`) refuses
+a body that would pass it with the usual size reply (`size_limit`) before more is inflated,
+and the bytes on the wire may not pass the largest of those caps either. Deflate is read
+with or without its zlib wrapper, gzip with several members, as HTTPX reads them; a stream
+that stops before its end is refused. Any other encoding is refused as before ("Encoded
+HTTP responses are refused"): zstandard is a dependency, but its streaming decoder returns
+all of an input chunk's output at once, so it has no such bound, and brotli has no decoder.
+A decoded body's stored headers drop `Content-Encoding` and `Content-Length`; a compressed
+HTML response is never handed to Chrome to render, as before.
+
+Measured 2026-11-30 against a local server that always answers gzip, one `hearth scrape
+--no-fallback` each in a new home (daemon time):
+
+| Address | Before | Now |
+|---|---|---|
+| HTML page | Chrome, 1.11 s, 962 words; the background HTTP-first comparison was refused, so the host's streak went to 0 and it could never be read over plain HTTP | Chrome, 1.21 s (the host is not yet trusted); the comparison agreed, streak 1 |
+| JSON endpoint | `ERROR (refused)` "Encoded HTTP responses are refused", 1.87 s | json via direct, 123 words, 1.55 s (0.47 s deflate) |
+| CSV file | `ERROR (table_encoding)` "Use an unencoded CSV or XLSX download", 0.45 s | text via direct, 61 words, 0.55 s (0.65 s deflate) |
+
+A unit fixture of 256 MiB of zeros gzipped to about 250 KB is refused with `size_limit` at
+a peak of 5.9 MB traced memory; decoding each wire chunk whole took 148.7 MB.
 
 ### HTTP first
 
@@ -2236,9 +2268,14 @@ Sample `document.body.innerText.length` immediately after `domcontentloaded`, th
 - `wait_for` (a CSS selector) is honoured within the timeout when the caller supplies it.
 
 **Glance.** A read marked as a glance (`request_context.glance`; the pages a deep search
-reads to order its results) keeps the stability rule with both waits cut to 2 s, skips the
-scroll pass, and is not written to the page cache, so a later scrape reads the whole page.
-It can hold less than the page: what loads only on scrolling is missing.
+reads to order its results, and an `evidence` call's reads) keeps the stability rule with
+both waits cut to 2 s, skips the scroll pass, and its render is not written to the page
+cache, so a later scrape reads the whole page. It can hold less than the page: what loads
+only on scrolling is missing. What a glance reads whole by the route a scrape takes, a site
+API's answer, a PDF or data file, or a trusted host's plain reading, is cached as usual
+(section 10, Evidence for a question, Caching), unless the glance's short deadline cut an
+optional request of the read (an adapter's companion request that ran out of the time its
+deadline left it, `RequestBudget.lost_optional`).
 
 **Where the time goes** (2026-11-18, 74 HTML eval cases read live with per-sample
 tracing). Before the scroll pass, 42 pages had stable text but were not yet `complete`;
@@ -2583,7 +2620,9 @@ Rules the emitter must satisfy (each has unit tests):
   of the remaining deadline. Folders older than 7 days, then the oldest beyond 500 MB, are
   removed before each capture. A read with screenshots skips the document cache, since its
   files are per read.
-- Images: `images=true` (CLI `--images`) emits content images as `![alt](url)`; otherwise
+- Images: `images=true` (CLI `--images`) emits content images as `![alt](url)`, and an
+  image with empty or missing alt text as `![](url)` (it was dropped before 2026-11-30, so a
+  caller who asked for images lost every undescribed one); a 1-pixel image stays out. Otherwise
   images with descriptive alt text (three or more words) appear as `[Image: alt]`, and so
   does a figure-sized image (200×100 px or more) that is not a link, whatever its alt:
   a section whose whole body is one chart must not read as empty. Linked images of that
@@ -3826,7 +3865,7 @@ that site. A host with a port and no scheme is also left alone.
 | `library_search` | `query`, `site`, `limit=10` | Ranked sections: heading path, `file:first-last` lines, source URL, snippet |
 | `library_list` | — | Live mirrors with root URL, pages and size, and the budget |
 | `library_sync` | `dry_run=false`, `pages_each=60`, `project` | The dependency plan for the named project folder (default: the server's working directory, named in the reply), each mirror made, and the library summary |
-| `batch_scrape` | `urls`, `max_chars_each=8000`, `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26) |
+| `batch_scrape` | `urls` (1–100), `max_chars_each=8000` (at most 30,000), `query`, `fallback=None`, `out_dir` | One outcome per URL, including completed pages at the batch deadline. The shared `query` selects passages or matching CSV/XLSX rows. `out_dir` saves whole pages and an index. The call fails (CLI exit 1) only when no URL was read; the reply names each URL that was not, with its reason (one blocked Yelp page made a batch exit 1 although the other page was read, 2026-11-26). The reply is bounded to 60,000 characters, as `batch_search`'s is (2026-11-30: 50 pages of 8,000 characters made 415,471). A batch that fits prints what it did before. One that does not opens with a line saying how many pages were shortened and that `out_dir` writes them whole, and gives the pages in order an equal part of the room still left, a page needing less keeping all of it: what one page leaves goes to the pages after it. A shortened page keeps the most text that fits its part, found by searching its text limit between one that fits and one that does not, since text is cut at paragraph and line ends and a page's length moves in steps; its paging line says where it stopped. The first version shrank the limit by the overshoot, at most eight times: on twelve docs.python.org library pages (`hearth batch-scrape --no-fallback` of asyncio, json, re, os, sys, pathlib, typing, logging, subprocess, sqlite3, datetime and collections, default 8,000 each) it stalled on such steps, and the reply was 43,837 characters, nine pages of 4,546 to 4,968, three (json, sys, collections) with no text and no note, and about 16,000 characters unused. The same command now gives 59,603 characters, every page 4,546 to 5,093 with its paging line; each of the twelve needs more than an equal part (asyncio, the shortest, 5,848), so all twelve are counted as shortened. A page whose part holds no text after its own lines may take the least text (200 characters) from the room of the pages after it while each of them keeps room for its address and status, so the caller's first pages get text first; a page left with no room keeps its address and status and the line "Its text was left out to fit this reply. Scrape this URL to read it." (100 pages of 30,000 characters: the first 74 with 729 to 735 characters, the last 26 left out, 59,581 in all). 50 pages of 8,000 characters make 59,998, each 1,168 to 1,209. With a query, the twelve pages at 30,000 each took 0.88 s to fit against 0.27 s for the unbounded reply (one rendering of os.html with a query takes 69 ms). The final reply of the streamed batch (`daemon/rendered_batch.py`) and one rebuilt by the client after a broken transfer (`batch_recovery.py`) use the same renderer. `max_chars_each` stops at 30,000, `scrape`'s default page size and the most `search` and `evidence` take |
 | `search` | `query`, `max_results=10`, `time_range`, `site`, `lang`, `categories`, `scrape_top=0`, `max_chars_each=6000`, `deep=false`, `fallback=None` | Numbered results with title, URL, snippet and dates, followed by engine health. Matched publisher records are marked `[Primary source]`. Raw JSON also gives each result's engine names. `scrape_top` adds passages or CSV/XLSX rows matching the search query; its reads take `fallback` as `scrape` does (None follows `[fallback.firecrawl] enabled`, `false` refuses a paid read; CLI `--fallback/--no-fallback`). With `deep`, completed reads report status and length, a matching page passage and available publication date. |
 | `evidence` | `question`, `max_chars=4000` (1,000–30,000), `pages=5` (1–5), `wait_s=None` (6 s when unset; 1–30), `time_range`, `site`, `lang`, `urls` (up to five; skips the search) | Citable passages and search snippets from multiple results, strongest evidence first, within one whole-reply limit. For CSV/XLSX the question selects rows by their values and column names. Shows the read method, publication and update dates when available, and reasons for unread pages (including `enough sources` on early return). The shared `wait_s` budget starts at search completion, or at receipt of the page-read request for supplied URLs. Left unset, it may stretch for a top-three result still being read and for hearth's own pacing between supplied URLs (section 10, Waiting for the first results and Pages the caller names); a `wait_s` the caller sets is a hard limit. Supplied URLs whose readings fit the reply together are shown whole. A result listed twice is read once (section 10). In any-site mode, supplied URLs can use the connected profile. Run `hearth evidence "<question>"` from the CLI. |
 | `batch_search` | `queries` (1–10), shared search options (`deep` and `fallback` included) | Ordered query sections, each with results/errors, engine health and passages for its own query, bounded to 60,000 characters |
@@ -5924,8 +5963,9 @@ by its session and runs in a separate process so it survives the runner being ki
   policy, with the paid fallback refused and no archived or open copy taken (a copy is
   read after the deadline, and every blocked result of every deep search would be sent to
   the archive). Each read is a glance (section 5, Settle): the page as it stands once it
-  is still, without the scroll pass and without waiting out a challenge, and never written
-  to the page cache. All reads share one deadline,
+  is still, without the scroll pass and without waiting out a challenge; a render is never
+  written to the page cache, a site API's answer or a file read whole is (section 5,
+  Glance). All reads share one deadline,
   `search.deep_timeout_s` (default 10 s), and two searches read at a time. The same
   model then orders every result again, now with page evidence for the ones that were
   read: whether the page is readable, its length, how much of the query its text covers
@@ -5948,7 +5988,20 @@ by its session and runs in a separate process so it survives the runner being ki
   rendered as `Page: read, 1,840 words`, `Page: nearly empty, 12 words` (under 25 words
   the ranker counts a page as unreadable) or
   `Page: unreadable, blocked (cloudflare_challenge)`, so an agent does not open a dead
-  link. Where the model does not apply, a deep search keeps the formula's order and moves
+  link. A readable page also gives its result the passage that best matches the query,
+  selected at 1,200 characters, and the page's dates (an update, an effective date, a
+  period, and a note when that period is earlier than the one asked for). They travel in
+  the result's `snippet` on lines marked `Page passage: ` and `Page dates: `, the wire form
+  older clients, the search cache and the eval scorer read (`snippet_parts.py`); the reply
+  prints the engine's quote, the passage and the dates as three lines, bounded at 600,
+  1,200 and not at all. From 2026-11-23 (commit `6f1091a4`, which bounded the reply's lines)
+  to 2026-11-30 the reply cut the joined field at 600 characters: on
+  `hearth search "Python 3.14 free-threaded build release notes" --deep -n 4` the four
+  stored snippets held 1,344 to 1,446 characters, each with a passage (none of these pages
+  gave dates), and every reply line ended at 603 characters in "… (truncated)", the
+  engine's quote taking 216 to 356 of them. Now the same search prints passages of 1,054 to
+  1,190 characters, none cut. A search without `deep` prints what it printed before.
+  Where the model does not apply, a deep search keeps the formula's order and moves
   the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
   In an offline fixture with default pacing and the 10 s budget (2026-11-24), ten fast
@@ -6565,10 +6618,36 @@ says `plain HTTP` (`meta.html_source = "http_stand_in"`).
 
 Caching: a glance render and a plain reading standing in for one can hold less than the page
 (what loads on scrolling, what scripts draw), so neither is written to the page cache, for
-anyone: a later `scrape` reads the page itself. What an evidence call reads whole, a file, a
-site API's answer or a trusted host's plain reading, is the reading a scrape would get and
-is cached as usual. A stand-in leaves the host's HTTP-first record alone: a glance and a
-plain reading can both miss what loads on scrolling and agree for that reason.
+anyone: a later `scrape` reads the page itself. What an evidence call or a deep search reads
+whole, a file, a site API's answer or a trusted host's plain reading, is the reading a scrape
+would get and is cached as usual, unless the glance's deadline cut one of the read's optional
+requests short (section 5, Glance). A stand-in leaves the host's HTTP-first record alone: a
+glance and a plain reading can both miss what loads on scrolling and agree for that reason.
+
+Until 2026-11-30 a later `scrape` never found those cached readings. A glance (like a batch
+read) is taken without browser recovery, a scrape with it (the default since 2026-11-20), and
+the cache keeps the two apart so that a block remembered without recovery does not stop a
+recovery attempt (cache.py). An `ok` reading is the same either way, since recovery acts only
+on a block, so a scrape that misses under its own key now takes an `ok` reading cached
+without recovery that is the page itself: not a copy, not a paid, recovered or optional-HTTP
+reading (`browser_recovery.controller.same_with_recovery`). A deep search's readings were not
+cached at all before; its renders still are not. Measured live 2026-11-30, `hearth evidence
+"What is new in the PostgreSQL 18 release asynchronous I/O"` in a new home with
+`www.postgresql.org` marked trusted (the report that found the defect saw scrapes read
+over plain HTTP, which a scrape does on a trusted host), then `hearth scrape --no-fallback`
+of each page read:
+
+| Page | Evidence read | Before: scrape | Now: scrape |
+|---|---|---|---|
+| postgresql.org news, PostgreSQL 18 released | trusted plain HTTP, cached | plain HTTP again, 1.11 s | cache, 8 ms |
+| postgresql.org docs, release 18 | trusted plain HTTP, cached | plain HTTP again, 0.95 s | cache, 6 ms |
+| neon.com (one page each run) | plain stand-in | browser, 1.75 s | browser, 1.73 s |
+| betterstack.com | plain stand-in | not asked | browser, 3.24 s |
+
+In a new home with no trusted host every page that call read was a stand-in (5 of 5, before
+and after the change), so none is cached and each is read again: that is the rule, not a
+miss. After the change the five scrapes were all browser reads (1.38, 4.15, 3.36, 1.76 and
+2.35 s), none from the cache.
 
 *What a stand-in costs* (2026-11-19, the 59 `accept2` SimpleQA captures, each question's
 first five result pages read live in one engine with batch pacing, both readings run to

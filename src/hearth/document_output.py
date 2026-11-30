@@ -3,7 +3,6 @@
 import json
 import re
 import secrets
-from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -454,16 +453,6 @@ def aggregate_document(
                 _bounded(f"Content omitted: {_line(str(exc))}"),
             )
         )
-
-
-def render_batch(
-    documents: Sequence[Document], max_chars_each: int = 8000, query: str | None = None
-) -> str:
-    seen: History = {}
-    return "\n\n".join(
-        f"## {index}\n" + aggregate_document(doc, max_chars_each, query, seen)
-        for index, doc in enumerate(documents, 1)
-    )
 
 
 def validate_offset(query: str | None, offset: int | None) -> None:
