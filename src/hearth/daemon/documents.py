@@ -7,14 +7,19 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from hearth import registry
 from hearth.changes.models import ChangesReport, Target
+from hearth.daemon.tool_support import current
 from hearth.egress.context import RouteTrace
 from hearth.egress.errors import EgressUnavailable
 from hearth.egress.selection import selected_route_name
+from hearth.engine.job_board_line import WARNING as BOARD_LIST
+from hearth.engine.job_board_line import with_pointer
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.output import save_document
 from hearth.policy import PRIVATE_ADDRESS_GUIDANCE
 from hearth.ports import Gatekeeper, ScrapeEngine
+from hearth.tool_sets import listed
 
 if TYPE_CHECKING:
     from hearth.engine.router import ScrapeResult
@@ -74,6 +79,17 @@ def save_page(
         )
 
 
+def for_caller(document: Document) -> Document:
+    """A job board's line names the call that reads the whole board as this caller can make
+    it: the `offers` tool when its MCP session lists it, otherwise the command, and nothing
+    when the offer kinds are not installed (engine/job_board_line.py)."""
+    if BOARD_LIST not in document.diagnostics.warnings or registry.tool("offers") is None:
+        return document
+    call = current.get(None)
+    names = listed(call.body.tool_set) if call and call.body.source == "mcp" else frozenset()
+    return with_pointer(document, tool=names is None or "offers" in names)
+
+
 class AdmittedEngine:
     def __init__(self, engine: ScrapeEngine, gate: Gatekeeper) -> None:
         self._engine, self._gate = engine, gate
@@ -94,7 +110,7 @@ class AdmittedEngine:
             except PermissionError as exc:
                 admission = admission.model_copy(update={"allowed": False, "reason": str(exc)})
             else:
-                document = await scrape_page(self._engine, url, options)
+                document = for_caller(await scrape_page(self._engine, url, options))
                 return (
                     document
                     if document.diagnostics.egress_routes

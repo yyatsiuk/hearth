@@ -16,8 +16,6 @@ from urllib.parse import urlsplit
 import httpx
 from playwright.async_api import Error, Page, ProxySettings
 
-from hearth.availability.ready import wait_for_results
-from hearth.availability.responses import OfferResponses
 from hearth.cache import SQLiteCache
 from hearth.changes.models import ChangesReport, Target
 from hearth.config import Settings, paths
@@ -93,6 +91,7 @@ from hearth.read_focus import current_focus
 from hearth.read_steps import META as STEPS_META
 from hearth.read_steps import encoded, note_pacing, read_steps, timed
 from hearth.read_timing import ReadTiming, timeout_step
+from hearth.registry import before_snapshot, observe_session
 from hearth.request_budget import RequestBudget, check_host_pause, current_budget, request_deadline
 from hearth.request_context import (
     copies_allowed,
@@ -1046,14 +1045,14 @@ class Engine:
                 used = await self.passes.apply(page.context, url)
             else:
                 used = ()
-            offers = (
-                OfferResponses.observe(reader.session, url)
+            observed = (
+                observe_session(reader.session, url)
                 if not used and original_redirect.get() is None
                 else None
             )
             result = await self._read_page(page, reader, url, options, deadline, public=not used)
-            if offers and result.snapshot:
-                document = await offers.enrich(
+            if observed and result.snapshot:
+                document = await observed.enrich(
                     result.document, result.snapshot, request_deadline(deadline)
                 )
                 result = replace(result, document=document)
@@ -1148,7 +1147,7 @@ class Engine:
                     ),
                 )
                 if original_redirect.get() is None:
-                    await wait_for_results(page, url, request_deadline(deadline), public=public)
+                    await before_snapshot(page, url, request_deadline(deadline), public=public)
                 snapshot_start = time.monotonic()
                 remaining_ms = (request_deadline(deadline) - time.monotonic()) * 1000
                 diagrams = await svg_labels(page, page.url, remaining_ms / 4)
@@ -1190,7 +1189,7 @@ class Engine:
             snapshot,
             options,
             settled.elapsed_ms - settled.scroll_ms,
-            public_travel=public,
+            page_hooks=public,
         )
         extraction_ms = int((time.monotonic() - extraction_start) * 1000)
         document = document.model_copy(
