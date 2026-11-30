@@ -20,10 +20,10 @@ RESEARCH_TOOLS = (*CORE_TOOLS, "batch_search")
 
 # The server instructions hold what no description and no reply in the same listing
 # says. 2026-11-30: the routing line, the library_add and outline pointers, the unlock
-# steps (the blocked reply gives them) and the save_to/offset line went (docs/DESIGN.md,
-# Tool definitions are kept lean). With a set listed that is not `all`, the line about a
-# tool it does not list is dropped; tests/unit/test_tool_sets.py checks no unlisted tool is
-# named.
+# steps (the blocked reply gives them) and the save_to/offset line went (docs/DESIGN.md
+# section 8, Tool definitions are kept lean). With a set listed that is not `all`, the line
+# about a tool it does not list is dropped; tests/unit/test_tool_sets.py checks no unlisted
+# tool is named.
 ALL_INSTRUCTIONS = (
     "Call library_search before searching the web for API or docs questions.\n"
     "Before using or upgrading a library, call changes with since set to your training "

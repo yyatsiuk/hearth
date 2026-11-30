@@ -1,6 +1,7 @@
 """The publisher records an `evidence` call reads first: one registry of phrase helpers.
 
-docs/DESIGN.md section 10, Publisher records. Four real-task runs on 2026-11-26 (finance,
+docs/DESIGN.md section 10, Publisher records named by the question.
+Four real-task runs on 2026-11-26 (finance,
 research material, fresh facts, health) showed one pattern: the publisher's own record
 existed and read in a second or two, and `evidence` did not go to it. Each helper below
 names a record only for a question that plainly asks for it, and nothing otherwise; the

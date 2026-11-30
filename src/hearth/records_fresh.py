@@ -1,6 +1,7 @@
 """The publishers' own records for a plain question about a forecast, earthquakes or a rate.
 
-docs/DESIGN.md section 10, Publisher records. On 2026-11-26 `evidence` answered a place's
+docs/DESIGN.md section 10, Publisher records named by the question.
+On 2026-11-26 `evidence` answered a place's
 forecast with a zone forecast, an earthquake question with no USGS list, and read
 aggregators for rates, while a hand-written address of the publisher's record answered in
 one read. NWS records are read by `engine/adapters/official_urls.py`; USGS and ECB records

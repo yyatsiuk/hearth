@@ -29,7 +29,8 @@ from hearth.runtime_releases import (
 TODAY = date(2026, 11, 26)
 READ = datetime(2026, 11, 27, 4, 0, tzinfo=UTC)
 
-# The trigger rule of docs/DESIGN.md section 10, twenty questions each way.
+# The trigger rule of docs/DESIGN.md section 10, Publisher records named by the question:
+# twenty questions each way.
 FIRES = {
     "latest Go release": ("go",),
     "current Node.js LTS version": ("node",),
