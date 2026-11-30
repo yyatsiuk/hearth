@@ -13,11 +13,12 @@ model is always scored on features computed exactly as they were at training tim
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlsplit
 
 from hearth.search.fusion import FusedResult
+from hearth.search.words import ascii_tokens, ascii_words, tokens
 from hearth.temporal import StatedPeriod
 
 MISSING = float("nan")
@@ -28,11 +29,6 @@ _WINDOW_CHARS = 900
 # Length a page's word counts are normalised to. A fixed value, so one page's evidence does
 # not depend on which other pages happened to be read.
 _PAGE_TOKENS = 1500.0
-_STOP = frozenset(
-    ("a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "in", "is", "it",
-     "of", "on", "or", "that", "the", "to", "vs", "what", "when", "why", "with", "using", "use")
-)  # fmt: skip
-_TOKEN = re.compile(r"[a-z0-9][a-z0-9.+#_-]*")
 _SYNTAX = re.compile(r'"|\w:')
 _PHRASE = re.compile(r'"([^"]{3,})"')
 # Yahoo, DuckDuckGo and Swisscows all draw on Bing's index: three listings there are
@@ -75,15 +71,21 @@ class PageText:
     dated: StatedPeriod | None = None
 
 
-def tokens(text: str) -> list[str]:
-    # "c++", "node.js" and "asyncio_run" are one word each; a full stop or dash that ends
-    # a word is punctuation ("budget." must match "budget").
-    words = (t.rstrip(".-_") for t in _TOKEN.findall(text.lower()))
-    return [t for t in words if t not in _STOP and len(t) > 1]
+type Tokenizer = Callable[[str], list[str]]
+
+
+def tokenizer(query: str) -> Tokenizer:
+    """How this query, and the titles, snippets and pages it is matched with, are read.
+
+    The model was trained on the ASCII pattern, so a query whose every word that pattern
+    reads whole keeps it, documents included, and gets the features it was trained on.
+    Any other query (Cyrillic, Greek, CJK, accented Latin) is read in its own script.
+    """
+    return ascii_tokens if ascii_words(query) else tokens
 
 
 def query_terms(query: str) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(tokens(query)))
+    return tuple(dict.fromkeys(tokenizer(query)(query)))
 
 
 def quoted_phrases(query: str) -> tuple[str, ...]:
@@ -128,8 +130,8 @@ def _corpus(documents: Sequence[Sequence[str]]) -> _Corpus:
     return _Corpus(df, len(documents), mean or 1.0)
 
 
-def _listing_documents(fused: Sequence[FusedResult]) -> list[list[str]]:
-    return [tokens(f"{f.result.title} {url_words(f.result.url)} {f.result.snippet}") for f in fused]
+def _listing_documents(fused: Sequence[FusedResult], read: Tokenizer) -> list[list[str]]:
+    return [read(f"{f.result.title} {url_words(f.result.url)} {f.result.snippet}") for f in fused]
 
 
 def _query_features(query: str, terms: Sequence[str], pool: int, alive: int) -> dict[str, float]:
@@ -198,9 +200,10 @@ def listing_features(
 
     `engines` are the engines the model knows; `failed` those that did not answer.
     """
+    read = tokenizer(query)
     terms = query_terms(query)
     phrases = quoted_phrases(query)
-    documents = _listing_documents(fused)
+    documents = _listing_documents(fused, read)
     stats = _corpus(documents)
     hosts = Counter((urlsplit(f.result.url).hostname or "").removeprefix("www.") for f in fused)
     alive = sum(1 for e in engines if e not in failed)
@@ -208,8 +211,8 @@ def listing_features(
     rows = []
     for place, (item, document) in enumerate(zip(fused, documents, strict=True), start=1):
         result = item.result
-        title, snippet = set(tokens(result.title)), set(tokens(result.snippet))
-        address = set(tokens(url_words(result.url)))
+        title, snippet = set(read(result.title)), set(read(result.snippet))
+        address = set(read(url_words(result.url)))
         blob = f"{result.title} {result.snippet} {unquote(result.url)}".lower()
         host = (urlsplit(result.url).hostname or "").removeprefix("www.")
         row = _engine_features(dict(item.ranks), place, engines, failed)
@@ -241,37 +244,38 @@ def page_features(
     depends on the query, the page and the listings only, never on the other pages read:
     how rare a query word is comes from the titles and snippets of this search.
     """
+    read = tokenizer(query)
     terms = query_terms(query)
     phrases = quoted_phrases(query)
-    stats = replace(_corpus(_listing_documents(fused)), mean_length=_PAGE_TOKENS)
+    stats = replace(_corpus(_listing_documents(fused, read)), mean_length=_PAGE_TOKENS)
     return tuple(
         dict.fromkeys(PAGE_FEATURES, MISSING)
         if page is None
-        else _page_row(page, terms, phrases, stats)
+        else _page_row(page, terms, phrases, stats, read)
         for page in pages
     )
 
 
 def _page_row(
-    page: PageText, terms: Sequence[str], phrases: Sequence[str], stats: _Corpus
+    page: PageText, terms: Sequence[str], phrases: Sequence[str], stats: _Corpus, read: Tokenizer
 ) -> dict[str, float]:
     if not page.readable:
         return {**dict.fromkeys(PAGE_FEATURES, 0.0)}
     text = page.text[:PAGE_CHARS]
     low = text.lower()
-    document = tokens(text)
+    document = read(text)
     windows = [
-        _covered(terms, set(tokens(text[start : start + _WINDOW_CHARS])))
+        _covered(terms, set(read(text[start : start + _WINDOW_CHARS])))
         for start in range(0, len(text), _WINDOW_CHARS)
     ]
     return {
         "pl:ok": 1.0,
         "pl:words": math.log10(page.words + 1),
         "pl:cover": _covered(terms, set(document)),
-        "pl:cover_head": _covered(terms, set(tokens(text[:_HEAD_CHARS]))),
+        "pl:cover_head": _covered(terms, set(read(text[:_HEAD_CHARS]))),
         "pl:window": max(windows, default=0.0),
         "pl:bm25": _bm25(terms, Counter(document), len(document), stats),
         "pl:phrase": sum(p in low for p in phrases) / len(phrases) if phrases else 0.0,
-        "pl:title": _covered(terms, set(tokens(page.title))),
+        "pl:title": _covered(terms, set(read(page.title))),
         "pl:code": float(min(text.count("```") // 2, 10)),
     }

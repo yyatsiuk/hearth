@@ -14,7 +14,8 @@ from hearth.passage_blocks import Block, assemble, prefix, table_passages, witho
 from hearth.passage_field_values import stated
 from hearth.passage_units import Unit, passages, units
 from hearth.passage_value_runs import value_runs
-from hearth.search.features import quoted_phrases, tokens
+from hearth.search.features import quoted_phrases
+from hearth.search.words import tokens
 
 # Split camel case before folding case. Word boundaries already separate dots and dashes.
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
