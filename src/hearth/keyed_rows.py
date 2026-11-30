@@ -11,6 +11,11 @@ _PARTS = re.compile(r"[;,]|\b(?:and|or|vs\.?|versus)\b", re.I)
 _WORD = re.compile(r"\w+(?:[-.'/\u2019]\w+)*")
 
 
+def words(text: str) -> list[str]:
+    """Words as a question's names are split: "Population," is the column word "population"."""
+    return _WORD.findall(text.casefold())
+
+
 def parts(query: str) -> tuple[str, ...]:
     """The question's parts: "Austin city, San Jose city, POPESTIMATE2025" has three."""
     return tuple(part.strip() for part in _PARTS.split(query) if _WORD.search(part))

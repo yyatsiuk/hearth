@@ -9,6 +9,7 @@ from lxml import etree
 from openpyxl import load_workbook
 from openpyxl.worksheet._reader import WorkSheetParser
 
+from hearth.engine.table_header import LOOKAHEAD
 from hearth.engine.table_query import Query
 
 MAX_WIDTH = 16384
@@ -46,8 +47,10 @@ def _rows(
             if n % 256 == 0 and expired():
                 return
             # Text labels rank before incidental numbers. Once a label has matched,
-            # skip decoding a wide numeric row if its text cells cannot tie that score.
-            required = best() if nonempty >= 2 else 0
+            # skip decoding a wide numeric row if its text cells cannot tie that score. The
+            # rows the header is chosen from are always decoded: a later sheet skipped its
+            # header row after an earlier sheet's match (WPP2024's second sheet, 2026-11-30).
+            required = best() if n >= LOOKAHEAD and nonempty >= 2 else 0
             if not required or _could_match(row, shared, required):
                 _, cells = parser.parse_row(row)
                 width = max((cell["column"] for cell in cells), default=0)

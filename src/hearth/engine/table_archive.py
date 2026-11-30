@@ -1,0 +1,79 @@
+"""A zipped data file: the delimited file inside it, the side files beside it, its size."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO
+from zipfile import ZipFile, ZipInfo, is_zipfile
+
+from hearth.engine import direct
+
+_DATA = (".csv", ".tsv", ".txt")
+MAX_MEMBERS = 4096
+# Side files listed by name before the rest are counted.
+_LISTED = 8
+
+
+def size_text(size: int) -> str:
+    if size < 1024**2:
+        return f"{size / 1024:.1f} KiB"
+    return f"{size / 1024**2:.1f} MiB"
+
+
+@dataclass(frozen=True, slots=True)
+class Archive:
+    member: ZipInfo
+    others: tuple[str, ...]
+
+
+def layout(path: Path) -> tuple[bool, Archive | None]:
+    """Whether the file is a workbook, and the data member when it is a zipped data file."""
+    if not is_zipfile(path):
+        return False, None
+    with ZipFile(path) as archive:
+        infos = archive.infolist()
+    if any(info.filename == "xl/workbook.xml" for info in infos):
+        return True, None
+    if len(infos) > MAX_MEMBERS:
+        raise ValueError("Archive has too many members")
+    files = [i for i in infos if not i.is_dir() and not i.filename.startswith("__MACOSX/")]
+    data = [i for i in files if i.filename.lower().endswith(_DATA)]
+    if not data:
+        raise ValueError("The archive holds no CSV, TSV or text file")
+    # FAOSTAT's bulk files hold the data beside small flag, code and note lists, and a
+    # second copy without flags; the largest delimited member is the data.
+    member = max(data, key=lambda info: info.file_size)
+    return False, Archive(member, tuple(i.filename for i in files if i is not member))
+
+
+@contextmanager
+def member_stream(path: Path, name: str) -> Iterator[IO[bytes]]:
+    with ZipFile(path) as archive, archive.open(name) as stream:
+        yield stream
+
+
+def file_note(path: Path, archive: Archive | None, room: int) -> str:
+    """The file's size, and for an archive which member was read and what else it holds.
+
+    Said for an archive and for a file over the inline cap, which a query read in full.
+    """
+    size = path.stat().st_size
+    if archive is None:
+        return f"File: {size_text(size)} ({size:,} bytes)." if size > direct.TEXT_CAP else ""
+    member = archive.member
+    line = (
+        f"File: {size_text(size)} ZIP ({size:,} bytes); rows from {member.filename} "
+        f"({size_text(member.file_size)} unzipped)."
+    )
+    others = archive.others
+    tails = [
+        " Also in the archive: "
+        + ", ".join(others[:count])
+        + (f" and {len(others) - count} more" if len(others) > count else "")
+        + "."
+        for count in range(min(len(others), _LISTED), 0, -1)
+    ]
+    tails += [f" {len(others)} other files in it."] if others else []
+    tails.append("")
+    return next((line + tail for tail in tails if len(line) + len(tail) <= room), "")

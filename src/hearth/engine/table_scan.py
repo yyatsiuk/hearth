@@ -1,19 +1,26 @@
 """Scan a disk-backed table in a killable worker, retaining only the best matching rows."""
 
 import csv
+import io
 import json
 import math
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from functools import cached_property, partial
 from itertools import chain
 from pathlib import Path
-from zipfile import is_zipfile
+from typing import IO
 
 from hearth.engine.office import table
-from hearth.engine.table_query import Columns, Query, RowMatch
-from hearth.keyed_rows import KeyGroups, alternate, missing, names
+from hearth.engine.table_archive import file_note, layout, member_stream
+from hearth.engine.table_header import split_header
+from hearth.engine.table_query import Columns, Query, RowMatch, year_column
+from hearth.keyed_rows import KeyGroups, alternate, missing, names, words
+
+type Opener = Callable[[], AbstractContextManager[IO[bytes]]]
 
 MAX_ROWS = 12
 MAX_COLUMNS = 12
@@ -33,11 +40,16 @@ class Match:
     # Every column of a row no wider than MAX_COLUMNS, and the question's words it holds.
     whole: tuple[tuple[object, ...], tuple[object, ...]] | None = None
     found: frozenset[str] = frozenset()
+    more: tuple[tuple[object, ...], ...] = ()  # a wide row's further asked years
 
     def lines(self, *, whole: bool = False) -> tuple[str, str]:
-        header, cells = self.whole if whole and self.whole else (self.header, self.cells)
-        heading, _, body = table([header, cells]).rpartition("\n")
-        return (f"{self.sheet}\n{heading}" if self.sheet else heading), body
+        if whole and self.whole:
+            header, rows = self.whole[0], [self.whole[1]]
+        else:
+            header, rows = self.header, [self.cells, *self.more]
+        top, rule, *body = table([header, *rows]).split("\n")
+        heading = f"{top}\n{rule}"
+        return (f"{self.sheet}\n{heading}" if self.sheet else heading), "\n".join(body)
 
 
 @dataclass
@@ -56,6 +68,11 @@ class Selection:
     keys: KeyGroups[Match] = field(default_factory=lambda: KeyGroups(MAX_ROWS))
     columns: set[str] = field(default_factory=set)
     absent: list[str] = field(default_factory=list)
+    wanted: list[frozenset[str]] = field(default_factory=list)  # each part's names
+
+    @cached_property
+    def words(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(self.query.whole.split()))
 
     def expired(self) -> bool:
         """Past the scan's own limit: stop with what was found, not be killed with nothing."""
@@ -63,15 +80,47 @@ class Selection:
             self.timed_out = True
         return self.timed_out
 
-    def scan(self, name: str, rows: Iterator[Sequence[object]]) -> None:
-        header = next((row for row in rows if any(v not in (None, "") for v in row)), ())
+    def cannot_rank(self, row: Sequence[str]) -> bool:
+        """A text row that holds too few of the question's words to be kept.
+
+        Every word of a matched label is in the row's text, so counting the question's
+        words found there bounds the row's label count; a question in parts keeps only rows
+        holding one part's names. Matching each cell cost 6 µs a row: FAOSTAT's 520 MiB
+        production file (4.2 million rows) took 28 s to scan, past a read's budget
+        (2026-11-30).
+        """
+        if not self.best[0]:
+            return False
+        text = "\x1f".join(row).casefold()
+        if len(self.query.parts) <= 1:
+            return sum(word in text for word in self.words) < self.best[0]
+        if self.wanted:
+            return not any(all(word in text for word in key) for key in self.wanted)
+        return not any(word in text for word in self.words)
+
+    def _candidates(
+        self, rows: Iterator[Sequence[object]], text_rows: bool
+    ) -> Iterator[Sequence[object]]:
+        """Rows until the time limit, less text rows that cannot rank."""
+        for n, row in enumerate(rows):
+            if n % 256 == 0 and self.expired():
+                return
+            # CSV cells are text.
+            if text_rows and self.cannot_rank(row):  # type: ignore[arg-type]
+                continue
+            yield row
+
+    def scan(self, name: str, rows: Iterator[Sequence[object]], *, text_rows: bool = False) -> None:
+        header, rows = split_header(rows)
         if not header:
             return
         if len(header) > MAX_WIDTH:
             raise ValueError("Too many columns")
         first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
         columns = Columns.infer(header, first, self.query)
-        self.columns.update(word for value in header for word in str(value).casefold().split())
+        # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
+        self.columns.update(word for value in header for word in words(str(value)))
+        self.wanted = names(self.query.parts, frozenset(self.columns))
         self.named_column |= bool(columns.selected)
         # A named column takes precedence over a row mentioning its name on another sheet.
         if self.column_only and not columns.only_header:
@@ -83,11 +132,9 @@ class Selection:
         if not self.first_header or columns.selected:
             fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
             self.first_header = table([[header[i] for i in fields]])[: self.limit]
-        for n, row in enumerate(chain((first,), rows) if first else rows):
+        for row in self._candidates(chain((first,), rows) if first else rows, text_rows):
             if len(row) > MAX_WIDTH:
                 raise ValueError("Too many columns")
-            if n % 256 == 0 and self.expired():
-                return
             found = _NO_MATCH if columns.only_header else columns.match(row, self.query)
             rank = found.rank
             # A question in several parts ("Austin city, San Jose city") keeps each key's rows.
@@ -161,6 +208,8 @@ class Selection:
 
     def counts(self, shown: int) -> str:
         note = "".join(f" No row names: {key}." for key in self.absent)
+        if shown and any(item.more for item in self.sample):
+            note += " Each asked year column is a line."
         return self._counts(shown) + note
 
     def _counts(self, shown: int) -> str:
@@ -190,8 +239,10 @@ class Selection:
 def _item(
     name: str, header: Sequence[object], row: Sequence[object], columns: Columns, found: RowMatch
 ) -> Match:
-    chosen = columns.projection(found.indices, MAX_COLUMNS)
     cells = tuple(row[i] if i < len(row) else None for i in range(len(header)))
+    if columns.periods:
+        return _by_year(name, header, cells, columns, found)
+    chosen = columns.projection(found.indices, MAX_COLUMNS, row=cells)
     return Match(
         name,
         tuple(header[i] for i in chosen),
@@ -199,6 +250,32 @@ def _item(
         columns.catalog,
         (tuple(header), cells) if len(header) <= MAX_COLUMNS else None,
         found.found,
+    )
+
+
+def _by_year(
+    name: str,
+    header: Sequence[object],
+    cells: tuple[object, ...],
+    columns: Columns,
+    found: RowMatch,
+) -> Match:
+    """A wide row's asked year columns, one line each, beside its labels and unit.
+
+    FAOSTAT's regional files hold one row per country, item and element with a column per
+    year: Brazil's green coffee exports for 2015-2022 are one row and eight columns.
+    """
+    chosen = columns.projection(found.indices, MAX_COLUMNS - 2, periods=False, row=cells)
+    labels = tuple(cells[i] for i in chosen)
+    lines = [(*labels, year_column(header[p]), cells[p]) for p in columns.periods]
+    return Match(
+        name,
+        (*(header[i] for i in chosen), "Year", "Value"),
+        lines[0],
+        columns.catalog,
+        None,
+        found.found,
+        tuple(lines[1:]),
     )
 
 
@@ -220,20 +297,43 @@ def _discovery(names: tuple[str, ...], room: int) -> str:
     return message if labels and len(message) <= room else ""
 
 
-def _scan_csv(path: Path, query: Query, limit: int, encoding: str, stop_at: float) -> str:
-    selection = Selection(query, limit, stop_at=stop_at)
-    with path.open(encoding=encoding, newline="") as source:
+def _dialect(opened: Opener, encoding: str) -> type[csv.Dialect] | csv.Dialect:
+    with opened() as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as source:
         sample = source.read(8192)
-        if "\x00" in sample or sample.lstrip().startswith("<"):
-            raise ValueError("Expected delimited text")
-        try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
-        except csv.Error:
-            dialect = csv.excel
-        source.seek(0)
-        reader = csv.reader(source, dialect, strict=True)
-        selection.scan("", reader)
+    if "\x00" in sample or sample.lstrip().startswith("<"):
+        raise ValueError("Expected delimited text")
+    try:
+        return csv.Sniffer().sniff(sample, delimiters=",\t;|")
+    except csv.Error:
+        return csv.excel
+
+
+def _scan_csv(opened: Opener, query: Query, limit: int, encoding: str, stop_at: float) -> str:
+    selection = Selection(query, limit, stop_at=stop_at)
+    dialect = _dialect(opened, encoding)
+    with opened() as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as source:
+        selection.scan("", csv.reader(source, dialect, strict=True), text_rows=True)
     return selection.result()
+
+
+def _delimited[T](read: Callable[[str], T], encoding: str) -> T:
+    try:
+        return read(encoding)
+    except UnicodeDecodeError:
+        if encoding != "utf-8-sig":
+            raise
+        # Legacy spreadsheet exports can omit a charset. Restart so all rows use one codec.
+        return read("cp1252")
+
+
+def _opener(path: Path, member: str | None) -> Opener:
+    if member:
+        return partial(member_stream, path, member)
+    return lambda: path.open("rb")
+
+
+def _with_note(note: str, body: str) -> str:
+    return f"{note}\n{body}" if note else body
 
 
 def scan(
@@ -245,24 +345,28 @@ def scan(
 ) -> str:
     parsed = Query.parse(query)
     stop_at = math.inf if budget_s is None else time.monotonic() + budget_s
-    if not is_zipfile(path):
-        try:
-            return _scan_csv(path, parsed, limit, encoding, stop_at)
-        except UnicodeDecodeError:
-            if encoding != "utf-8-sig":
-                raise
-            # Legacy spreadsheet exports can omit a charset. Restart so all rows use one codec.
-            return _scan_csv(path, parsed, limit, "cp1252", stop_at)
+    workbook, archive = layout(path)
+    note = file_note(path, archive, limit // 3)
+    room = limit - len(note) - 1 if note else limit
+    if not workbook:
+        opened = _opener(path, archive.member.filename if archive else None)
+        body = _delimited(lambda codec: _scan_csv(opened, parsed, room, codec, stop_at), encoding)
+        return _with_note(note, body)
     from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
 
-    selection = Selection(parsed, limit, stop_at=stop_at)
+    selection = Selection(parsed, room, stop_at=stop_at)
     for name, rows in sheets(path, parsed, lambda: selection.best[0], selection.expired):
         selection.scan(name, iter(rows))
         if selection.partial or selection.timed_out:
             break
-    return selection.result()
+    return _with_note(note, selection.result())
 
 
 if __name__ == "__main__":
     query, limit, encoding, budget = json.load(sys.stdin)
-    sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding, budget))
+    if query:
+        sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding, budget))
+    else:
+        from hearth.engine.table_preview import preview
+
+        sys.stdout.write(preview(Path(sys.argv[1]), limit, encoding))
