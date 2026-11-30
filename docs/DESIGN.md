@@ -3309,6 +3309,25 @@ body. A check title can accompany the verification and redirect instructions, as
 NCBI Bookshelf. A rendered page can also consist solely of the verification sentence.
 A generic loading message alone still follows the loading-placeholder rule.
 
+A site's own check page titled as one (`detect.SECURITY_TITLE`: "Security check", "Security
+verification", "安全验证", and "Weryfikacja bezpieczeństwa", a Polish shop's JDM Shield)
+whose text, under 80 words, says the check is running or automatic ("Checking your
+connection", "This process is automatic", and the same in Polish) is that `waf_generic`
+block too. On 2026-11-30 such a page was returned `ok` with 12 words ("Verified. All done.
+This process is automatic and takes a few seconds."): its script solves a proof of work,
+shows "Verified" for 700 ms, then posts the answer and loads the page. The settle sampler
+flagged a check only by English title phrases, so the read ended on that screen. It now
+also flags a page with such a title that shows under 600 characters of text, so the
+existing bounded wait for a check that clears itself (`challenge_max_s`, 15 s; a glance's
+2 s) applies; a check that does not clear in that time is reported as the block above.
+
+An HTML page that rendered no text at all, with nothing else the caller asked for (no
+image in the Markdown, no screenshots), is an `error` of kind `not_rendered`: "The page
+rendered no text", with the loading placeholder's next step. On 2026-11-30 a shop's
+product page with an empty body (its markup held only a hidden bot-check container) was
+returned `ok` with 0 words. A page with a few words stays `ok` with `thin_content`; none
+of the 312 stored browser snapshots has an empty screen.
+
 An article excerpt retains its Markdown and gets `possible_paywall` in the reply header.
 An explicit subscriber cutoff or a subscription offer in the restriction panel can identify
 a preview even after a long opening. Below 1,000 words, Hearth also checks for a drawn
@@ -3344,7 +3363,7 @@ read returned the protected content.
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
 | `not_found` | `http_404`, `http_410`, `error_page` | HTTP 404 or 410, or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle), or that shows no text at all: its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article

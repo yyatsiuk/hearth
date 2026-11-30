@@ -67,6 +67,19 @@ _VERIFICATION_TEXT = re.compile(
     r"\bhuman(?:ity)?\b|captcha|security\s+(?:check|verification)"
     r"|(?:checking|verifying)\s+your\s+browser"
 )
+# A site's own check page by its title: the detector's English and Chinese names and a
+# Polish shop's JDM Shield proof-of-work check ("Weryfikacja bezpieczeństwa · JDM Shield",
+# 2026-11-30). Shared with the settle sampler, which waits on such a page as on any check.
+SECURITY_TITLE = (
+    "(?:\u5b89\u5168\u9a8c\u8bc1|security check|security verification"
+    "|weryfikacja bezpiecze\u0144stwa)(?:\\s*[-|\u00b7\u2022\u2013\u2014].*)?"
+)
+# What such a check page says while it runs or has just passed: "This process is automatic
+# and takes a few seconds", "Checking your connection" (JDM Shield, in English and Polish).
+_CHECK_RUNNING = re.compile(
+    r"this process is automatic|checking your connection|ten proces jest automatyczny"
+    r"|sprawdzamy twoje po\u0142\u0105czenie"
+)
 _HUMAN_TITLE = re.compile(
     r"(?:let(?:'|\u2019)?s )?(?:confirm|verify)(?: that)? you(?:'re|\u2019re| are)"
     r" (?:a )?human[.!]?"
@@ -233,6 +246,15 @@ def stale_page_verdict(document: Document) -> bool:
     return False
 
 
+# The next step for a page that did not draw its content (both verdicts below).
+_NOT_RENDERED_STEP = (
+    "Retry once later; if it fails again, read the data the page loads"
+    " (an API reference's OpenAPI file) or open it in your own browser."
+)
+# A letter or digit in any script: anything a reader could read.
+_READABLE = re.compile(r"[^\W_]")
+
+
 def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
     """A page whose only words are a loading placeholder its script never replaced."""
     shown = next(
@@ -247,8 +269,27 @@ def _not_rendered(text: str, content: str, read: int) -> Verdict | None:
             kind="not_rendered",
             evidence=f'The page still showed only "{shown}" when reading stopped: its content'
             " is drawn by a script that had not finished.",
-            suggestion="Retry once later; if it fails again, read the data the page loads"
-            " (an API reference's OpenAPI file) or open it in your own browser.",
+            suggestion=_NOT_RENDERED_STEP,
+        ),
+    )
+
+
+def rendered_nothing(visible_text: str, markdown: str) -> Verdict | None:
+    """A rendered HTML page that showed no text at all and gave the reading nothing else.
+
+    A shop's product page showed an empty body and was reported `ok` with 0 words
+    (2026-11-30). An image the caller asked for is in `markdown`, so such a page stays `ok`;
+    a page of a few words is thin, not empty.
+    """
+    if _READABLE.search(visible_text) or _READABLE.search(markdown):
+        return None
+    return Verdict(
+        "error",
+        BlockInfo(
+            kind="not_rendered",
+            evidence="The page rendered no text: nothing readable was on screen when reading"
+            " stopped.",
+            suggestion=_NOT_RENDERED_STEP,
         ),
     )
 
@@ -291,12 +332,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     text, heading, dom = visible_text.lower(), title.lower(), markers.lower()
     units = content_units(text)
     short = units < _SUBSTANTIAL_UNITS
-    security_heading = (
-        re.fullmatch(
-            r"(?:安全验证|security check|security verification)(?:\s*[-|\u2013\u2014].*)?", heading
-        )
-        is not None
-    )
+    security_heading = re.fullmatch(SECURITY_TITLE, heading.strip()) is not None
     if headers.get("cf-mitigated") == "challenge":
         return _blocked("cloudflare_challenge", "cf-mitigated: challenge")
     # The DOI resolver's real 404 can also carry a Cloudflare marker (wall-180).
@@ -343,6 +379,7 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
         or verify_yourself
         or (human_title and units < 80)
         or (security_heading and "verify you are human" in text)
+        or (security_heading and units < 80 and _CHECK_RUNNING.search(text) is not None)
         or ("captcha" in dom and ("verify you are human" in text or "security check" in heading))
         or standalone_verification(heading, text, rendered=rendered)
     ):

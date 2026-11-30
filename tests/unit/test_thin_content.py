@@ -24,7 +24,8 @@ from tests.unit.engine.test_extraction import n
 URL = "https://example.com/short"
 
 
-@pytest.mark.parametrize("words", [0, 49, 50])
+# A page with no text at all is an error, not a thin page (test_check_and_blank_pages.py).
+@pytest.mark.parametrize("words", [1, 49, 50])
 async def test_html_threshold_reaches_header_and_cache(words: int, tmp_path: Path) -> None:
     snapshot = PageSnapshot(URL, URL, n("body", "", n("p", "word " * words)))
     doc = from_snapshot(snapshot, ScrapeOptions())

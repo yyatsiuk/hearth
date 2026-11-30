@@ -6,7 +6,7 @@ from dataclasses import replace
 from hearth.availability.public_page import with_public_travel
 from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
-from hearth.engine.detect import detect
+from hearth.engine.detect import detect, rendered_nothing
 from hearth.engine.distill import distill
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
@@ -145,6 +145,8 @@ def from_snapshot(
             fetched_at=snapshot.captured_at,
         )
     markdown = to_markdown(result.tree, options)
+    if verdict.status == "ok" and not options.screenshots:
+        verdict = rendered_nothing(visible, markdown) or verdict
     words = read if verdict.status == "ok" else 0
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(

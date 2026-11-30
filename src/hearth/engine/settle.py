@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from playwright.async_api import Page
 
 from hearth.config import SettleSettings
-from hearth.engine.detect import LOADING_TEXT
+from hearth.engine.detect import LOADING_TEXT, SECURITY_TITLE
 from hearth.engine.page_completeness import EMPTY_RESULT, PENDING_MAIN
 from hearth.engine.scroll_activity import ScrollActivity
 from hearth.engine.snapshot_articles import ArticleHistory
@@ -160,11 +160,18 @@ _SAMPLE = """() => {
                 new RegExp(__LOADING__, 'iu').test(shown.replace(/\\s+/g, ' ').trim())),
         challenge: /just a moment|checking your browser|verifying you are human/i
             .test(document.title)
+            // A site's own check page by its title (detect.SECURITY_TITLE) that shows little
+            // else. A JDM Shield page was captured in its 700 ms "Verified" state, before its
+            // script posts the answer and loads the page (2026-11-30).
+            || (new RegExp('^(?:' + __SECURITY_TITLE__ + ')$', 'iu')
+                .test(document.title.trim().toLowerCase())
+                && (root === null || readableLength(root, 600) < 600))
     };
 }"""
 
 _SAMPLE = (
     _SAMPLE.replace("__LOADING__", json.dumps(LOADING_TEXT))
+    .replace("__SECURITY_TITLE__", json.dumps(SECURITY_TITLE))
     .replace("__EMPTY_RESULT__", json.dumps(EMPTY_RESULT))
     .replace("__PENDING_MAIN__", PENDING_MAIN)
 )

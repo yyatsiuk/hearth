@@ -81,10 +81,11 @@ def test_script_and_head_text_is_not_visible_to_block_detection() -> None:
     assert snapshot.title == "t"
 
 
-def test_a_shell_is_thin_and_goes_to_the_browser() -> None:
+def test_a_shell_that_shows_no_text_goes_to_the_browser() -> None:
     shell = page("<div id='root'></div><script src='/app.js'></script>")
     document = read_plain(response(shell), ScrapeOptions())
-    assert document_verdict(document) == "thin"
+    # No text at all is a page that did not render (detect.rendered_nothing), not a thin one.
+    assert document_verdict(document) == "not_rendered"
 
 
 def test_declared_and_sniffed_charsets_are_honoured() -> None:
