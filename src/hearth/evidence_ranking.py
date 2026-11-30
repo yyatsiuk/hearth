@@ -328,14 +328,19 @@ def _priority(
             if c.snippet
             else assemble(tuple(source.page[j] for j in c.unit.indices))[0]
         )
-        if amount and not has_amount(amount, text):
+        lacking = bool(amount) and not has_amount(amount, text)  # type: ignore[arg-type]
+        # The body's own page, offered without the amount when none of its pages states one
+        # (evidence_sources), stays an offer, but not an answer.
+        if lacking and not (source.own and not c.snippet):
             return None
         if figure:
             if not figure.in_scope(text):
                 return None
             values = figure.values(text, source.snippet_date if c.snippet else source.page_date)
+    else:
+        lacking = False
     structured = source.focused and not c.snippet
-    answer = bool(values) or structured or amount is not None
+    answer = bool(values) or structured or (amount is not None and not lacking)
     # A recognized figure outranks a mention of its label. For other questions require
     # actual passage overlap before giving the publisher precedence.
     primary = (

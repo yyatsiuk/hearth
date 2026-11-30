@@ -7,13 +7,14 @@ dateline, or a district from mere proximity to a city.
 import calendar
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
 from hearth.evidence_official import publisher
 from hearth.evidence_query import words
+from hearth.evidence_subjects import Witness, by_subject
 from hearth.passage_table_headers import cells
 from hearth.passage_tables import Question as TableQuestion
 from hearth.result_copies import page_key
@@ -642,24 +643,60 @@ def _inconsistent_weight(claims: list[Citation], question: str) -> str:
     return ""
 
 
-def difference(claims: Iterable[Citation], question: str) -> str:
+def difference(
+    claims: Iterable[Citation],
+    question: str,
+    *,
+    witnesses: Mapping[int, Witness] | None = None,
+) -> str:
+    """`witnesses`: each cited source's title, page date and whether it is the body's own."""
     cited = list(claims)
+    known = witnesses or {}
+    split = by_subject(cited, question, known)
+    if split is None:
+        return _differ(cited, question, known) or _inconsistent_weight(cited, question)
+    # Values about different subjects named in one question never disagree (evidence_subjects).
+    lines = [
+        line for name, group in split.items() if (line := _differ(group, question, known, name))
+    ]
+    return " ".join(lines) or _inconsistent_weight(cited, question)
+
+
+def _differ(
+    cited: list[Citation], question: str, known: Mapping[int, Witness], subject: str = ""
+) -> str:
     grouped = independent(cited)
     if (
         len(grouped) < 2
         or len({publisher(c.host) for group in grouped.values() for c in group}) < 2
     ):
-        return _inconsistent_weight(cited, question)
+        return ""
+    attr = target(question)
+    # A date value carries its own year; a page date beside it reads as a second value.
+    dated = bool(attr and attr.dated)
     parts = []
     label_page = any(c.snippet for group in grouped.values() for c in group)
-    for value, group in sorted(grouped.items(), key=lambda item: -len(item[1]))[:3]:
-        refs = ", ".join(c.reference(label_page=label_page) for c in group)
+
+    def own(c: Citation) -> bool:
+        return c.index in known and known[c.index].own
+
+    def ref(c: Citation) -> str:
+        day = "" if dated or c.index not in known else known[c.index].date
+        return c.reference(label_page=label_page) + (f" {day}" if day else "")
+
+    # The publishing body's value first, then the value most independent sources state.
+    ranked = sorted(grouped.items(), key=lambda item: (not any(map(own, item[1])), -len(item[1])))
+    for value, group in ranked[:3]:
+        refs = ", ".join(ref(c) for c in group)
+        mine = next((c.host for c in group if own(c)), "")
         official = next((c.host for c in group if re.search(r"\.gov(?:\.[a-z]{2})?$", c.host)), "")
         named = next(
             (c.host for c in group if publisher(c.host) in question.casefold().split()), ""
         )
         origin = (
-            f", government source {official}"
+            f", publisher's own page {mine}"
+            if mine
+            else f", government source {official}"
             if official
             else f", named site {named}"
             if named
@@ -670,7 +707,7 @@ def difference(claims: Iterable[Citation], question: str) -> str:
         )
     conversion = _paired_weight(cited) if all(v.endswith(" kg") for v in grouped) else ""
     return (
-        "Sources differ — "
+        f"Sources differ{f' about {subject}' if subject else ''} — "
         + ", ".join(parts)
         + (" and other values" if len(grouped) > 3 else "")
         + "."

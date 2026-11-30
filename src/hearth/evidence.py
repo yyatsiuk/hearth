@@ -8,6 +8,7 @@ from functools import cached_property
 
 from hearth.document_output import _delimiters, _line
 from hearth.engine.table_excerpt import excerpt as table_excerpt
+from hearth.evidence_bodies import fresher
 from hearth.evidence_checks import drop_unmatched
 from hearth.evidence_query import follow_up
 from hearth.evidence_ranking import (
@@ -21,6 +22,7 @@ from hearth.evidence_ranking import (
 from hearth.evidence_records import RECORD_CHARS, named_record, record_text
 from hearth.evidence_sources import (
     Source,
+    disagreement_witnesses,
     health,
     linked_sources,
     receipt,
@@ -111,9 +113,36 @@ class View:
         return _quotes(self.snippet)
 
 
-def _order(views: dict[int, View]) -> list[int]:
+def _order(views: dict[int, View], items: Sequence[Source] = ()) -> list[int]:
+    """Fresh pages before archived, stale or past ones; then the body's own and primary pages
+    first, whatever their rank (evidence_bodies.py); then answers, then strength."""
+
+    def behind(i: int) -> bool:
+        # It follows a fresher page that shows a passage of its reading; a snippet-only
+        # result is not one (evidence_bodies.fresher).
+        kind = items[i].later if i < len(items) else ""
+        return bool(kind) and any(
+            j != i
+            and j < len(items)
+            and views[j].pieces
+            and fresher(kind, items[j].page_date, items[j].later)
+            for j in views
+        )
+
+    def first(i: int) -> bool:
+        # A government page the question does not name goes first only with an answer.
+        official = i < len(items) and items[i].government and views[i].answer
+        return views[i].primary or official
+
     return sorted(
-        views, key=lambda i: (not views[i].primary, not views[i].answer, -views[i].score, i)
+        views,
+        key=lambda i: (
+            behind(i),
+            not first(i),
+            not views[i].answer,
+            -views[i].score,
+            i,
+        ),
     )
 
 
@@ -121,7 +150,7 @@ def _sections(items: Sequence[Source], views: dict[int, View]) -> str:
     """Prefer a read passage over the same snippet, regardless of which fit first."""
     sections: list[str] = []
     references: list[str] = []
-    ordered = _order(views)
+    ordered = _order(views, items)
     owners = _snippet_owners(views, ordered)
     unread = (
         next((item.missing_primary for item in items if item.missing_primary), "")
@@ -341,6 +370,10 @@ class _Pack:
         ]
         return pages + snippets
 
+    def differ(self, claims: Sequence[Citation]) -> str:
+        # Each source's title, date and whether it is the body's own (evidence_subjects.py).
+        return difference(claims, self.question, witnesses=disagreement_witnesses(self.items))
+
     def missing_listings(self, attr: Target) -> tuple[int, ...]:
         # A catalog's search excerpt can give a release date even when the read timed out
         # or only its track list fit. Keep that attribution if another source differs.
@@ -350,7 +383,7 @@ class _Pack:
             for i, item in enumerate(self.items)
             for c in citations(attr, i, item.url, item.snippet, snippet=True)
         ]
-        if not difference((*visible, *listed), self.question):
+        if not self.differ((*visible, *listed)):
             return ()
         known = {(c.index, c.value) for c in visible}
         return tuple(dict.fromkeys(c.index for c in listed if (c.index, c.value) not in known))[:4]
@@ -408,7 +441,9 @@ def _figure_summary(
             when = value.when or "date unavailable"
             # Name the publisher even when its full quote cannot fit beside the summary.
             host = page_key(source.url)[0].removeprefix("www.")
-            entries.append((f"{value.value} ({when}, {host}{medium})", offer))
+            # figure_conflicts lists the body's own value first; say which one it is.
+            mine = ", publisher's own page" if source.primary else ""
+            entries.append((f"{value.value} ({when}, {host}{medium}{mine})", offer))
         name = "" if field in {"rate", "dividend"} else f" ({field})"
         observations.append((f"Sources differ{name} — ", entries))
     if not observations:
@@ -639,10 +674,10 @@ def render(  # noqa: PLR0915 - whole-reply budget, source selection and formatti
         pinned = pack.missing_listings(attr)
         if pinned:
             pack = select_passages(room, pinned)
-        note = difference(pack.cited(attr), question)
+        note = pack.differ(pack.cited(attr))
         if note and len(pack.body) + len(note) + 2 > room:
             smaller = select_passages(room - len(note) - 2, pinned)
-            shorter_note = difference(smaller.cited(attr), question)
+            shorter_note = smaller.differ(smaller.cited(attr))
             if shorter_note and len(smaller.body) + len(shorter_note) + 2 <= room:
                 pack, note = smaller, shorter_note
             else:
