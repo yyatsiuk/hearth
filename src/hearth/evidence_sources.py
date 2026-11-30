@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from hearth.document_output import _line, _source, cache_age
 from hearth.engine.adapters.official_view import record_view
+from hearth.engine.content import word_count
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.evidence_bodies import standing
 from hearth.evidence_official import PRIMARY_MARK, publisher
@@ -138,11 +139,11 @@ def _stanzas(block: Block) -> Iterator[Block]:
         part = body[start : cut.start() if cut else len(body)]
         text = f"{opening}\n{part}\n{closing}"
         # Reopened fences are display markup. Charge only words at original positions.
-        words = len(part.split())
+        words = word_count(part)
         if start == 0:
-            words += len(opening.split())
+            words += word_count(opening)
         if cut is None:
-            words += len(closing.split())
+            words += word_count(closing)
         yield replace(
             block,
             text=text,
@@ -337,7 +338,7 @@ def sources(
                 subject,
                 focused or page,
                 _line(item.snippet),
-                len(markdown.split()),
+                word_count(markdown),
                 bool(doc and doc.ok),
                 bool(doc and doc.ok and doc.tier == "adapter"),
                 item.url,
