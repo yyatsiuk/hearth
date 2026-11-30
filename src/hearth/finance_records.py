@@ -143,8 +143,8 @@ _QUOTE = re.compile(
     re.I,
 )
 # A share price, not just a price: with only bare capitalised tokens for symbols, "price"
-# alone is a fuel, product or index price ("PCE price index", "LG ... TV (ASIN ...)" in
-# evals/real-tasks), so the quote record needs one of these or a symbol marked as one.
+# alone is a fuel, product or index price ("PCE price index", "a TV (ASIN ...)" in the
+# real-task panel), so the quote record needs one of these or a symbol marked as one.
 _STOCK = re.compile(
     r"\b(?:stock|shares?|market cap(?:itali[sz]ation)?|p/?e\b|price[- ]to[- ]earnings"
     r"|valuation|dividends?|eps|earnings per share|52[- ]week|trading at|quote)",
@@ -155,7 +155,7 @@ _EARNINGS = re.compile(
 )
 _TIMING = re.compile(r"\b(?:when|dates?|next|upcoming|schedul\w*|reports?|reporting)\b", re.I)
 # What was said on a call is in its transcript, not in a calendar or a quote: four hard-task
-# questions (evals/hard-tasks, "q2-capex", "latest-ms-lease") named a calendar or "URL".
+# panel questions about one company's call named a calendar or "URL".
 _CALL = re.compile(
     r"\bearnings calls?\b.*\b(?:transcript|management|said|say|says|mentioned)\b"
     r"|\btranscript\b.*\bearnings calls?\b",

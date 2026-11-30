@@ -377,7 +377,7 @@ def _terms(case: Case, report: Report) -> bool:
         return _cash(report)
     # A national or differently scoped incentive cannot answer the local question.
     return all(
-        (values(row, "zip") | values(row, "origin_zip")) == {"00000"}
+        (values(row, "zip") | values(row, "origin_zip")) == {"60601"}
         for row in report.rows
         if claims(row, "apr_pct")
     )

@@ -9,7 +9,7 @@ paid fallback, no browser recovery. A posting's own page, read for its pay, may 
 redirect between a host and its www. name and nowhere else.
 
 An employer's board feed may be up to 24 MB, not 5. Measured 2026-11-26 through this reader:
-OpenAI's Ashby feed of 876 postings was 15,341,410 bytes in 3.2 s with
+one large employer's Ashby feed of several hundred postings was 15,341,410 bytes in 3.2 s with
 `includeCompensation=true` and 14,646,220 bytes in 2.8 s without it, so neither fits 5 MB and
 compensation costs 5% more; 24 MB leaves half again that board's size. The feed is parsed in
 a worker thread (`service._Run.one`), off the event loop.

@@ -68,22 +68,22 @@ def test_plain_finance_questions_name_the_records_that_answer_them(
         # The health run's H5: an agency beside "quote" as a verb is not a share quote.
         "Does the FDA label for apixaban warn about taking it with ibuprofen or other NSAIDs? "
         "Quote the label's words and name the label version or date.",
-        # evals/hard-tasks: what was said on a call, not when it was, nor "URL" as a symbol.
+        # Hard-task panel wordings: what was said on a call, not when it was, nor "URL" as a
+        # symbol.
         "In the latest Microsoft earnings call held by November 23, 2026, what amount of "
         "finance leases did management say it recognized that quarter?",
         "According to the Motley Fool transcript of MSFT's Q1 earnings call, what capex "
         "figure did Amy Hood give? Cite a supporting URL.",
-        # The real-task panel (evals/real-tasks): abbreviations beside a price that is not
-        # a share price.
+        # Real-task panel wordings: abbreviations beside a price that is not a share price.
         "What 12-month change in the headline PCE price index does BEA report in its latest "
         "Personal Income and Outlays release? Give the reference month and release date. "
         "Include the publisher's own as-of date or reference period and the supporting "
         "primary-source URL.",
         "What is the lowest regular gasoline price per gallon currently displayed on "
-        "GasBuddy's San Mateo city list? Name the station. Include the publisher's own as-of "
+        "GasBuddy's Tucson city list? Name the station. Include the publisher's own as-of "
         "date or reference period and the supporting primary-source URL.",
-        "What current Amazon price does Camelcamelcamel track for the LG 65QNED73BUA TV "
-        "(ASIN B0GRKF45TY)? Include the publisher's own as-of date or reference period and "
+        "What current Amazon price does Camelcamelcamel track for the Acme QX100 TV "
+        "(ASIN B0ZZZZ0001)? Include the publisher's own as-of date or reference period and "
         "the supporting primary-source URL.",
     ],
 )

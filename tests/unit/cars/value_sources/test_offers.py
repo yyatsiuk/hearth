@@ -25,7 +25,7 @@ _SOLTERRA = CarQuery(
     make="Subaru",
     model="Solterra",
     trim="Premium",
-    zip="00000",
+    zip="60601",
     years=(2026, 2026),
     topic="incentives",
 )
@@ -80,7 +80,7 @@ def test_unresolved_or_inapplicable_rate_is_withheld(changed: str) -> None:
     assert result.coverage[0].reason
 
 
-_SUBARU_OFFERS = """# Offers close to 00000
+_SUBARU_OFFERS = """# Offers close to 60601
 ## 2026 Solterra Premium
 Finance at 0% APR for 48 months.
 Lease for $309/month for 30 months, with $1,299 due at signing.
@@ -99,7 +99,7 @@ def test_zip_bound_cash_finance_and_lease_keep_distinct_bases() -> None:
     assert (
         facts.items()
         >= {
-            "zip": "00000",
+            "zip": "60601",
             "apr_pct": 0,
             "lease_monthly_usd": 309,
             "due_at_signing_usd": 1299,
@@ -121,10 +121,10 @@ def test_zip_bound_cash_finance_and_lease_keep_distinct_bases() -> None:
 
 @pytest.mark.parametrize(
     "display",
-    ["Offers close to 98101", "Offers in your area", "[Offers](https://www.subaru.com/?zip=00000)"],
+    ["Offers close to 98101", "Offers in your area", "[Offers](https://www.subaru.com/?zip=60601)"],
 )
 def test_advertised_origin_required_even_when_zip_is_in_link(display: str) -> None:
-    result = subaru(_SOLTERRA, _SUBARU, _SUBARU_OFFERS.replace("Offers close to 00000", display))
+    result = subaru(_SOLTERRA, _SUBARU, _SUBARU_OFFERS.replace("Offers close to 60601", display))
     assert not result.rows
     assert "zip" in result.coverage[0].reason.lower()
 
@@ -140,12 +140,12 @@ def test_advertised_origin_required_even_when_zip_is_in_link(display: str) -> No
     ],
 )
 def test_other_or_discontinued_offer_is_not_inherited(other: str) -> None:
-    page = f"# Offers close to 00000\n## 2026 Solterra Premium\n{other}"
+    page = f"# Offers close to 60601\n## 2026 Solterra Premium\n{other}"
     assert not subaru(_SOLTERRA, _SUBARU, page).rows
 
 
 def test_model_and_terms_can_share_a_card_heading() -> None:
-    offers = """# Offers near 00000
+    offers = """# Offers near 60601
 ## 2026 Subaru Solterra Touring: 5.5% APR for 60 months.
 ## 2026 Subaru Solterra Premium: as low as 0.9% APR for 48 months.
 Offer ends on December 1, 2026. Open to well-qualified buyers.
@@ -162,14 +162,14 @@ def test_regional_offer_in_a_neighboring_card_cannot_anchor_this_offer() -> None
     page = """## 2026 Solterra Premium
 Finance at 0% APR for 48 months.
 ## 2026 Solterra Touring
-Offers near 00000
+Offers near 60601
 Finance at 1% APR for 60 months.
 """
     assert not subaru(_SOLTERRA, _SUBARU, page).rows
 
 
 def test_linked_terms_can_restrict_the_displayed_region() -> None:
-    page = """# Offers near 00000
+    page = """# Offers near 60601
 ## 2026 Solterra Premium
 Finance at 0% APR for 48 months[^2].
 [^2]: Available only in ZIP 98101.

@@ -11,5 +11,5 @@ Shipping to Seattle may be available.
 Price: $22,795
 51K mi
 Location: Seattle, WA
-Vehicle distance: 12 mi from ZIP 00000
+Vehicle distance: 12 mi from ZIP 60601
 Store: CarMax Seattle

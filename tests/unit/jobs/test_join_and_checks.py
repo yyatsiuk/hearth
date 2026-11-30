@@ -13,19 +13,21 @@ from hearth.jobs.places import fit
 def test_a_board_posting_and_its_aggregator_copy_are_one_job_board_first() -> None:
     board = posting(
         "greenhouse",
-        "Staff Software Engineer, Inference",
-        "Anthropic",
-        "San Francisco, CA | Seattle, WA",
+        "Lead Software Engineer, Billing",
+        "Kestrel Analytics",
+        "Denver, CO | Boston, MA",
         own=True,
     )
     copy = posting(
         "indeed",
-        "Staff Software Engineer - Inference",
-        "Anthropic, PBC",
-        "San Francisco, CA",
+        "Lead Software Engineer - Billing",
+        "Kestrel Analytics, PBC",
+        "Denver, CO",
         pay=pay(300000, 400000),
     )
-    other_city = posting("builtin", "Staff Software Engineer, Inference", "Anthropic", "London, UK")
+    other_city = posting(
+        "builtin", "Lead Software Engineer, Billing", "Kestrel Analytics", "London, UK"
+    )
     (job, alone) = join([copy, board, other_city])
     assert [p.source for p in job] == ["greenhouse", "indeed"]
     assert [p.source for p in alone] == ["builtin"]
@@ -144,21 +146,21 @@ def test_pay_floor_counts_unstated_pay_apart_and_compares_hourly_at_2080_hours()
 
 
 def test_features_dates_and_the_employer_board_rule() -> None:
-    q = query("software engineer", "San Francisco, CA", employer="Anthropic", features=("staff",))
+    q = query("software engineer", "Denver, CO", employer="Kestrel Analytics", features=("lead",))
     board = posting(
-        "greenhouse", "Staff Software Engineer", "Anthropic", "San Francisco, CA", own=True
+        "greenhouse", "Lead Software Engineer", "Kestrel Analytics", "Denver, CO", own=True
     )
-    stale = posting("indeed", "Staff Software Engineer, Old Team", "Anthropic", "San Francisco, CA")
+    stale = posting("indeed", "Lead Software Engineer, Old Team", "Kestrel Analytics", "Denver, CO")
     junior = posting(
         "greenhouse",
         "Software Engineer",
-        "Anthropic",
-        "San Francisco, CA",
+        "Kestrel Analytics",
+        "Denver, CO",
         own=True,
         described=True,
     )
     jobs = check(q, join([board, stale, junior]), TODAY, board=True)
-    assert [j.reason for j in jobs] == [None, "without staff", "not on the employer's board"]
+    assert [j.reason for j in jobs] == [None, "without lead", "not on the employer's board"]
     dated = query("software engineer", start=date(2026, 11, 1))
     late = posting("indeed", "Software Engineer", "A", "Austin, TX", posted=date(2026, 10, 1))
     undated = posting("builtin", "Software Engineer", "B", "Austin, TX")

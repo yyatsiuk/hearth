@@ -54,10 +54,10 @@ _BINDINGS: dict[str, dict[str, str]] = {
     "C09/cab": {"year": "1989", "make": "BMW", "model": "318i"},
     "C09/cab_sold": {"year": "1989", "make": "BMW", "model": "318i"},
     "C10/cab": {"year": "2021", "make": "Mercedes-AMG", "model": "G63"},
-    "C11/copart_lot": {"lot_id": "77988286"},
-    "C12/iaa": {"stock_id": "46511907"},
-    "C13/bidcars_lot": {"lot_id": "44993252"},
-    "C14/history_lot": {"lot_id": "45889082"},
+    "C11/copart_lot": {"lot_id": "64217539"},
+    "C12/iaa": {"stock_id": "53048216"},
+    "C13/bidcars_lot": {"lot_id": "51830674"},
+    "C14/history_lot": {"lot_id": "52176493"},
     "C15/autotrader_detail": {"year": "2019", "model": "Camry"},
     "C15/truecar": {"year": "2019", "model": "Camry"},
     "C16/autotrader_detail": {"vin": "VINREMOVED0000000"},
@@ -73,10 +73,10 @@ _BINDINGS: dict[str, dict[str, str]] = {
     "C31/complaints": {"component": "STEERING"},
     "C35/epa": {"epa_id": "31873"},
     "C37/cab_sold": {"year": "1989", "make": "BMW", "model": "318i"},
-    "C40/history_lot": {"lot_id": "45889082"},
+    "C40/history_lot": {"lot_id": "52176493"},
 }
 _COHORT_FIELDS = {"unique_vehicles", "sample_median_usd", "sorted_asks_usd"}
-_EXPECTED_C16_SUFFIXES = {"219528", "203443", "753932"}
+_EXPECTED_C16_SUFFIXES = {"284716", "258307", "768214"}
 
 
 @dataclass(frozen=True, slots=True)

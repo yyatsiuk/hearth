@@ -16,10 +16,10 @@ from hearth.homes.places import parse_destination
     [
         ("909 E Oltorf St APT 201", "909 E Oltorf St", "201"),
         ("909 E  Oltorf St #201", "909 E Oltorf St", "201"),
-        ("100 Example St Unit 1002", "100 Example St", "1002"),
-        ("100 Example St   # 632", "100 Example St", "632"),
+        ("420 Fernbrook Blvd N Unit 1002", "420 Fernbrook Blvd N", "1002"),
+        ("1201 Zed St   # 632", "1201 Zed St", "632"),
         ("100 Example St Unit A", "100 Example St", "A"),
-        ("100 Example St", "100 Example St", None),
+        ("1200 Zed St", "1200 Zed St", None),
         # Two units sold together are not one unit of a street.
         ("2702 S 2nd St #1 & 2", "2702 S 2nd St #1 & 2", None),
     ],
@@ -34,16 +34,16 @@ def test_spellings_of_one_unit_key_the_same_home() -> None:
     )
     assert home_key("100 Example St", "A", "78704") == home_key("100 Example St", "a", "78704")
     # A building is not any one of its units, and the same street in another ZIP is not it.
-    assert home_key("100 Example St", None, "00000") != home_key("100 Example St", "337", "00000")
-    assert home_key("100 Example St", None, "00000") != home_key("100 Example St", None, "00000")
+    assert home_key("1200 Zed St", None, "60614") != home_key("1200 Zed St", "337", "60614")
+    assert home_key("1200 Zed St", None, "60614") != home_key("1200 Zed St", None, "60657")
 
 
 def test_join_keeps_units_and_buildings_apart() -> None:
     rows = (
-        listing("zillow", "1", address="100 Example St", unit="503", zip="00000", rent_usd=6500),
-        listing("trulia", "2", address="100 Example St", unit="#503", zip="00000", rent_usd=6500),
-        listing("zillow", "3", address="100 Example St", zip="00000", rent_usd=5900),
-        listing("zumper", "4", address="100 Example St", unit="504", zip="00000", rent_usd=6400),
+        listing("zillow", "1", address="260 Kip St", unit="503", zip="60657", rent_usd=6500),
+        listing("trulia", "2", address="260 Kip Street", unit="#503", zip="60657", rent_usd=6500),
+        listing("zillow", "3", address="260 Kip St", zip="60657", rent_usd=5900),
+        listing("zumper", "4", address="260 Kip St", unit="504", zip="60657", rent_usd=6400),
     )
     groups = sorted(sorted(r.key for r in g) for g in join(rows))
     assert groups == [["trulia/2", "zillow/1"], ["zillow/3"], ["zumper/4"]]
@@ -70,14 +70,14 @@ def test_parking_matches_a_garage() -> None:
 
 
 def test_bounds_give_in_out_and_could_not_be_checked() -> None:
-    q = query(destination="00000", beds=(2, 2), price=(None, 6500), features=("in-unit laundry",))
+    q = query(destination="60614", beds=(2, 2), price=(None, 6500), features=("in-unit laundry",))
     rows = (
         # States everything and fits.
         listing(
             "zumper",
             "a",
             address="1 A St",
-            zip="00000",
+            zip="60614",
             rent_usd=6000,
             price_basis="unit",
             beds=2,
@@ -85,18 +85,18 @@ def test_bounds_give_in_out_and_could_not_be_checked() -> None:
         ),
         # Over the ceiling.
         listing(
-            "zillow", "b", address="2 B St", zip="00000", rent_usd=7000, price_basis="unit", beds=2
+            "zillow", "b", address="2 B St", zip="60614", rent_usd=7000, price_basis="unit", beds=2
         ),
         # Fits, but shows no laundry: unknown is not a match, and not a miss either.
         listing(
-            "trulia", "c", address="3 C St", zip="00000", rent_usd=5000, price_basis="unit", beds=2
+            "trulia", "c", address="3 C St", zip="60614", rent_usd=5000, price_basis="unit", beds=2
         ),
         # A building's price over every unit size cannot price the 2-bedroom.
         listing(
             "hotpads",
             "d",
             address="4 D St",
-            zip="00000",
+            zip="60614",
             rent_usd=3700,
             price_basis="from",
             beds=0,
@@ -114,14 +114,14 @@ def test_bounds_give_in_out_and_could_not_be_checked() -> None:
 
 
 def test_neighbourhood_is_settled_only_by_the_sites_own_area() -> None:
-    q = query(destination="Example District, San Francisco, CA")
+    q = query(destination="Fernbrook Yards, Chicago, IL")
     rows = (
         listing(
             "zumper",
             "a",
             address="1 A St",
-            city="San Francisco",
-            state="CA",
+            city="Chicago",
+            state="IL",
             rent_usd=1,
             in_area=True,
         ),
@@ -129,14 +129,14 @@ def test_neighbourhood_is_settled_only_by_the_sites_own_area() -> None:
             "zumper",
             "b",
             address="2 B St",
-            city="San Francisco",
-            state="CA",
+            city="Chicago",
+            state="IL",
             rent_usd=1,
             in_area=False,
         ),
-        listing("redfin", "c", address="3 C St", city="San Francisco", state="CA", rent_usd=1),
+        listing("redfin", "c", address="3 C St", city="Chicago", state="IL", rent_usd=1),
         listing(
-            "zumper", "d", address="4 D St", city="Oakland", state="CA", rent_usd=1, in_area=True
+            "zumper", "d", address="4 D St", city="Evanston", state="IL", rent_usd=1, in_area=True
         ),
     )
     found = {h.offers[0].key: h.status for h in homes(q, rows)}
@@ -176,7 +176,7 @@ def test_radius_uses_the_listing_point() -> None:
 def test_destination_shapes(text: str) -> None:
     with pytest.raises(ValueError, match="ZIP"):
         parse_destination(text)
-    assert parse_destination("Example District, San Francisco, ca").hood == "Example District"
+    assert parse_destination("Fernbrook Yards, Chicago, il").hood == "Fernbrook Yards"
 
 
 def test_redfin_prices_are_written_in_thousands() -> None:

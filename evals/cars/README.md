@@ -124,10 +124,10 @@ source-shaped replay kept these advertised asks and calculated the middle elemen
 
 | VIN suffix | Ask | Mileage | Outcome |
 | --- | ---: | ---: | --- |
-| 753932 | $15,200 | 96,800 mi | Included, Tampa physical location with shipping shown |
-| 203443 | $18,199 | 71,200 mi | Included, Everett |
-| 219528 | $22,807 | 35,112 mi | Included, TrueCar observation in Lynnwood |
-| 219528 | $22,807 | 35,112 and 27,012 mi | Autotrader observation preserved in the same VIN row. The parser supplied SE without a normalized automatic transmission claim, so this observation failed the aggregate trim filter. Both mileages fit the requested band. |
+| 768214 | $15,200 | 96,800 mi | Included, Tampa physical location with shipping shown |
+| 258307 | $18,199 | 71,200 mi | Included, Everett |
+| 284716 | $22,807 | 35,112 mi | Included, TrueCar observation in Lynnwood |
+| 284716 | $22,807 | 35,112 and 27,012 mi | Autotrader observation preserved in the same VIN row. The parser supplied SE without a normalized automatic transmission claim, so this observation failed the aggregate trim filter. Both mileages fit the requested band. |
 | 200001 | $12,100 | 62,531 mi | Excluded, LE Automatic |
 
 The exact fixture median is **$18,199**. The source-shaped result excluded two observations under
@@ -162,7 +162,7 @@ qualifier failed the mileage gold. Adding a synthetic phone in the normalized qu
 privacy. All unmodified baselines passed again. The focused suite also proves the offline audit
 denies both DNS and TCP connect at the boundary.
 
-The plan provides the actual full VIN for 219528 and only suffixes for the other two C16 cars.
+The plan provides the full VIN for 284716 and only suffixes for the other two C16 cars.
 Their synthetic VINs preserve the suffixes and pass the checksum. The unrelated fixture IDs,
 mileages, dates outside the gold and locations where unspecified are synthetic. Some provider
 targets emit query pairs in a different order from the ledger. Replay matches equivalent query

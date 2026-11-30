@@ -1,8 +1,9 @@
 """A column name followed by a value in the question binds that value to that column.
 
-"RTE 101 CNTY SM TOT_TRK_AADT" on Caltrans's truck counts asks for the rows whose RTE is 101
-and whose CNTY is SM. Read as loose words it returned six rows of other routes whose
-description reads "JCT. RTE. 101", and none of Route 101 (2026-11-30, the owner's own use).
+"RTE 205 CNTY QZ TOT_TRK_AADT" on Caltrans's truck counts asks for the rows whose RTE is 205
+and whose CNTY is QZ. Read as loose words it returned six rows of other routes whose
+description reads "JCT. RTE. 205", and none of Route 205 (the public truck-count workbook,
+2026-11-30).
 """
 
 import re
@@ -86,7 +87,7 @@ def bindings(
     so its words are read as ordinary words.
     """
     spans = _occurrences(names, words)
-    # A note names a binding as the question wrote it: "CNTY SM", not "CNTY sm".
+    # A note names a binding as the question wrote it: "CNTY QZ", not "CNTY qz".
     spelled = {w.casefold(): w for w in reversed(_SPELLED.findall(source))}
     named = {i for start, end, _ in spans for i in range(start, end)}
     found = []

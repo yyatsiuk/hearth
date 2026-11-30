@@ -1,5 +1,5 @@
 # Used 2022 Toyota Camry XSE
-BMW of Monterey · Monterey, CA
+Example Motors Monterey · Monterey, CA
 VIN: VINREMOVED0000000
 Mileage: 79,922 miles
 

@@ -3,7 +3,7 @@ Declared price: $90.00
 *Product facts from JSON-LD.*
 
 # 2023 Toyota Camry XSE
-Lot number: 77988286
+Lot number: 64217539
 Location: CA - Van Nuys
 VIN: 4T1K61AK*******
 Odometer: 98,439 mi (Actual)

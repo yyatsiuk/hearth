@@ -35,8 +35,8 @@ def test_items_of_a_flex_row_do_not_run_their_words_together() -> None:
 
 
 def test_a_phone_link_keeps_its_number_as_text() -> None:
-    call = box("p", box("a", txt("Call Us"), href="tel:(510)%20575-3340"))
-    shown = box("p", box("a", txt("(510) 575-3340"), href="tel:+15105753340"))
+    call = box("p", box("a", txt("Call Us"), href="tel:(510)%20555-0134"))
+    shown = box("p", box("a", txt("(510) 555-0134"), href="tel:+15105550134"))
     markdown = read(call, shown)
-    assert "Call Us (510) 575-3340" in markdown
-    assert markdown.count("575-3340") == 2
+    assert "Call Us (510) 555-0134" in markdown
+    assert markdown.count("555-0134") == 2

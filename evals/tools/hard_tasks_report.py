@@ -7,12 +7,12 @@ import json
 from datetime import date
 from pathlib import Path
 
-from real_tasks import HARD, Record, digest, panel, score_table
+from real_tasks import Record, default_panel, digest, locate, panel, require_panel, score_table
 
 
-def check_run(run: Record, noise: bool) -> None:
-    expected = panel(date.fromisoformat(run["started"][:10]), noise, hard=True)
-    if run["panel_sha256"] != digest((HARD / "questions.jsonl").read_bytes()):
+def check_run(run: Record, noise: bool, directory: Path) -> None:
+    expected = panel(directory, date.fromisoformat(run["started"][:10]), noise)
+    if run["panel_sha256"] != digest(require_panel(directory).read_bytes()):
         raise ValueError("Run belongs to a different panel definition")
     if [r["id"] for r in run["rows"]] != [r["id"] for r in expected]:
         raise ValueError("Run does not contain the expected active questions in order")
@@ -39,13 +39,13 @@ def costs(run: Record, name: str) -> None:
     )
 
 
-def tables(full: Record, a: Record, b: Record) -> None:
+def tables(full: Record, a: Record, b: Record, directory: Path) -> None:
     runs = [full, a, b]
     for key in ("revision", "model", "grader", "protocol", "panel_sha256"):
         if len({r[key] for r in runs}) != 1:
             raise ValueError(f"Runs differ on {key}")
     for i, run in enumerate(runs):
-        check_run(run, noise=i != 0)
+        check_run(run, noise=i != 0, directory=directory)
     score_table(full["rows"])
     print(
         "\n| Run | Correct | Calls | Grader calls | Input tokens | Output tokens | Answer USD | Grade USD | Total USD | Minutes |"
@@ -65,10 +65,13 @@ def tables(full: Record, a: Record, b: Record) -> None:
 def main() -> None:
     args = argparse.ArgumentParser(description=__doc__)
     for label in ("baseline", "repeat_a", "repeat_b"):
-        args.add_argument(label, type=Path)
+        args.add_argument(label, type=Path, help="A saved run, or its name in the panel directory")
+    args.add_argument("--panel", type=Path, default=default_panel(hard=True))
     paths = args.parse_args()
+    runs = (paths.baseline, paths.repeat_a, paths.repeat_b)
     tables(
-        *(json.loads(path.read_text()) for path in (paths.baseline, paths.repeat_a, paths.repeat_b))
+        *(json.loads(locate(path, paths.panel).read_text()) for path in runs),
+        directory=paths.panel,
     )
 
 
