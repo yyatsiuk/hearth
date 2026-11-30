@@ -6592,8 +6592,9 @@ without recovery that is the page itself: not a copy, not a paid, recovered or o
 reading (`browser_recovery.controller.same_with_recovery`). A deep search's readings were not
 cached at all before; its renders still are not. Measured live 2026-11-30, `hearth evidence
 "What is new in the PostgreSQL 18 release asynchronous I/O"` in a new home with
-`www.postgresql.org` marked trusted (the state of the installed home the defect was found
-in), then `hearth scrape --no-fallback` of each page read:
+`www.postgresql.org` marked trusted (the report that found the defect saw scrapes read
+over plain HTTP, which a scrape does on a trusted host), then `hearth scrape --no-fallback`
+of each page read:
 
 | Page | Evidence read | Before: scrape | Now: scrape |
 |---|---|---|---|
