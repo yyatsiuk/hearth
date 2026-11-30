@@ -5,12 +5,13 @@ import json
 import os
 import re
 import secrets
+import shutil
 import tempfile
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TextIO
 from urllib.parse import urlsplit
 
 from hearth.config import Settings, paths
@@ -37,6 +38,7 @@ __all__ = [
     "_slice",
     "allowed_roots",
     "claim_directory",
+    "copy_confined",
     "preflight_mcp_output",
     "preflight_output",
     "render_batch",
@@ -229,7 +231,7 @@ def preflight_output(
 
 
 def preflight_mcp_output(
-    cwd: str, value: str, roots: Sequence[Path], *, directory: bool = False
+    cwd: str, value: str, roots: Sequence[Path], *, directory: bool = False, rows: bool = False
 ) -> Path:
     """Check both the caller's spelling and the resolved destination before fetching."""
     path = Path(cwd) / Path(value).expanduser()
@@ -249,18 +251,14 @@ def preflight_mcp_output(
             for part in candidate.relative_to(root).parts
         ):
             raise OutputPathError("MCP output paths cannot contain hidden components")
-        if not directory and candidate.suffix.lower() not in {
-            ".md",
-            ".markdown",
-            ".txt",
-            ".json",
-            ".xml",
-            ".atom",
-            ".rss",
-        }:
+        # A scrape's save may take a data file's rows as .csv (table_export.py).
+        documents = {".md", ".markdown", ".txt", ".json", ".xml", ".atom", ".rss"}
+        if not directory and candidate.suffix.lower() not in documents | (
+            {".csv"} if rows else set()
+        ):
             raise OutputPathError(
                 "MCP output requires a document extension: "
-                ".md, .markdown, .txt, .json, .xml, .atom, .rss"
+                ".md, .markdown, .txt, .json, .xml, .atom, .rss" + (", .csv" if rows else "")
             )
     return preflight_output(path, roots, directory=directory)
 
@@ -274,6 +272,31 @@ def write_confined(
     follow_file: bool = True,
 ) -> str:
     """Pin directory descriptors and refuse symlinks during creation, including races."""
+    return _confined(path, lambda stream: stream.write(content), roots, overwrite, follow_file)
+
+
+def copy_confined(
+    path: str | Path, source: Path, roots: Sequence[Path], *, overwrite: bool = False
+) -> str:
+    """Copy a text file into an allowed root, as `write_confined` writes text.
+
+    A save of a data file's rows can be far larger than a reply; it is streamed.
+    """
+
+    def copy(stream: TextIO) -> None:
+        with source.open(encoding="utf-8", newline="") as rows:
+            shutil.copyfileobj(rows, stream)
+
+    return _confined(path, copy, roots, overwrite, follow_file=False)
+
+
+def _confined(
+    path: str | Path,
+    write: Callable[[TextIO], object],
+    roots: Sequence[Path],
+    overwrite: bool,
+    follow_file: bool,
+) -> str:
     target = resolve_output(path, roots, follow_file=follow_file)
     root = next(
         root.expanduser().resolve()
@@ -298,8 +321,8 @@ def write_confined(
         descriptor = os.open(
             name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory
         )
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(content)
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+            write(stream)
         if temporary:
             os.replace(temporary, target.name, src_dir_fd=directory, dst_dir_fd=directory)
             temporary = None

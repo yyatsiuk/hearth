@@ -7,306 +7,20 @@ import json
 import math
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
-from functools import cached_property, partial
-from itertools import chain
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import IO, cast
 
-from hearth.engine.office import cell, table
 from hearth.engine.table_archive import file_note, gzipped, layout, member_stream
-from hearth.engine.table_header import split_header
-from hearth.engine.table_names import kept_keys, part_names, unheld
-from hearth.engine.table_query import Columns, Query, RowMatch
-from hearth.engine.table_rows import MAX_COLUMNS, Match, aligned, row_item
-from hearth.keyed_rows import KeyGroups, alternate, words
+from hearth.engine.table_query import Query
+from hearth.engine.table_selection import Selection
+
+__all__ = ["Opener", "Scan", "Selection", "scan", "select", "select_bound"]
 
 type Opener = Callable[[], AbstractContextManager[IO[bytes]]]
-
-MAX_ROWS = 12
-MAX_WIDTH = 16384  # Excel's physical column limit.
-# This many matched rows show every column instead of asking for a column name: DOR's
-# Seattle row came without its three rates, and a second call was needed (2026-11-26).
-FEW_ROWS = 5
-_NO_MATCH = RowMatch((0, 0, 0), [], frozenset(), frozenset())
-
-
-@dataclass
-class Selection:
-    query: Query
-    limit: int
-    best: tuple[int, int, int] = (0, 0, 0)
-    matches: int = 0
-    sample: list[Match] = field(default_factory=list)
-    first_header: str = ""
-    partial: bool = False
-    named_column: bool = False
-    column_only: bool = False
-    stop_at: float = math.inf
-    timed_out: bool = False
-    keys: KeyGroups[Match] = field(default_factory=lambda: KeyGroups(MAX_ROWS))
-    columns: set[str] = field(default_factory=set)
-    absent: list[str] = field(default_factory=list)
-    wanted: list[frozenset[str]] = field(default_factory=list)  # each part's names
-    cut: list[str] = field(default_factory=list)  # asked columns no table line could hold
-
-    @cached_property
-    def words(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(self.query.whole.split()))
-
-    def expired(self) -> bool:
-        """Past the scan's own limit: stop with what was found, not be killed with nothing."""
-        if time.monotonic() >= self.stop_at:
-            self.timed_out = True
-        return self.timed_out
-
-    def _names(self) -> list[frozenset[str]]:
-        """Each part's names (table_names.py); none for a question in one part.
-
-        Without commas the capitalised words can be several names of one column, any of
-        which a row may hold: "Korea Mexico Germany 2023 hours" is three countries.
-        """
-        if len(self.query.parts) <= 1:
-            return []
-        return part_names(self.query.parts, frozenset(self.columns))
-
-    def cannot_hold(self, present: frozenset[str]) -> bool:
-        """A row whose label words are among `present` cannot be kept.
-
-        Rows are kept by the question's words their labels hold: a row whose words are all
-        within another row's goes (keyed_rows.py). So a row that can hold no more than a
-        subset of a key already found is skipped before its cells are matched.
-        """
-        return any(present < key for key in self.keys.groups)
-
-    def cannot_rank(self, row: Sequence[str]) -> bool:
-        """A text row that cannot be kept, judged from the question's words in its text.
-
-        Every word of a matched label is in the row's text, so those words bound the row's
-        key. Matching each cell cost 6 µs a row: FAOSTAT's 520 MiB production file (4.2
-        million rows) took 28 s to scan, past a read's budget (2026-11-30).
-        """
-        if not self.keys.groups:
-            return False
-        text = "\x1f".join(row).casefold()
-        # A question in parts keeps only rows holding one of its names.
-        if self.wanted and not any(w in text for names in self.wanted for w in names):
-            return True
-        return self.cannot_hold(frozenset(word for word in self.words if word in text))
-
-    def _candidates(
-        self, rows: Iterator[Sequence[object]], text_rows: bool
-    ) -> Iterator[Sequence[object]]:
-        """Rows until the time limit, less text rows that cannot rank."""
-        for n, row in enumerate(rows):
-            if n % 256 == 0 and self.expired():
-                return
-            # CSV cells are text.
-            if text_rows and self.cannot_rank(row):  # type: ignore[arg-type]
-                continue
-            yield row
-
-    def scan(self, name: str, rows: Iterator[Sequence[object]], *, text_rows: bool = False) -> None:
-        header, rows = split_header(rows)
-        if not header:
-            return
-        if len(header) > MAX_WIDTH:
-            raise ValueError("Too many columns")
-        first = next((row for row in rows if any(v not in (None, "") for v in row)), ())
-        columns = Columns.infer(header, first, self.query)
-        # The punctuation in "Total Population, as of 1 July" took "population" for a row name.
-        self.columns.update(word for value in header for word in words(str(value)))
-        self.wanted = self._names()
-        self.named_column |= bool(columns.selected)
-        # A named column takes precedence over a row mentioning its name on another sheet.
-        if self.column_only and not columns.only_header:
-            return
-        if columns.only_header and not self.column_only:
-            self.column_only = True
-            self.best, self.matches = (0, 0, 0), 0
-            self.sample.clear()
-            self.keys = KeyGroups(MAX_ROWS)
-        if not self.first_header or columns.selected:
-            fields = columns.selected[:MAX_COLUMNS] or columns.projection([], MAX_COLUMNS)
-            self.first_header = table([[header[i] for i in fields]])[: self.limit]
-        for row in self._candidates(chain((first,), rows) if first else rows, text_rows):
-            if len(row) > MAX_WIDTH:
-                raise ValueError("Too many columns")
-            found = _NO_MATCH if columns.only_header else columns.match(row, self.query)
-            rank = found.rank
-            # Rows are kept by key, the question's words their labels hold, so several names
-            # of one column ("India Russian Federation") are alternatives: a longer name no
-            # longer outranks a shorter one (FAOSTAT, 2026-11-30); "Austin city, San Jose
-            # city" kept each key's rows already.
-            if any(rank):
-                self.best = max(self.best, rank)
-                self.keys.add(found.words, rank, row_item(name, header, row, columns, found))
-                continue
-            if rank < self.best or (not any(rank) and not columns.only_header):
-                continue
-            if rank > self.best:
-                self.best, self.matches = rank, 0
-                self.sample.clear()
-            self.matches += 1
-            item = row_item(name, header, row, columns, found)
-            if len(self.sample) < MAX_ROWS:
-                self.sample.append(item)
-            elif not any(rank):
-                # A column named without a row matches every row. Its first rows show the
-                # values; decoding the rest of a large file would only count them.
-                self.partial = True
-                return
-            else:
-                self.sample[-1] = item
-
-    def _settle(self) -> None:
-        """The kept rows, the names no row holds, and one heading for a sheet's rows."""
-        held = [item.found for item in self.sample]
-        if self.keys.groups:
-            keys = kept_keys(self.keys.maximal(self.query.whole.split()), self._names())
-            kept = [self.keys.groups[key] for key in keys]
-            self.sample = alternate(kept, MAX_ROWS)
-            self.matches = sum(group.count for group in kept)
-            held = [item.found for group in kept for item in group.rows]
-        if not self.column_only and not self.partial:
-            self.absent = unheld(self.query.source, held, frozenset(self.columns))
-        self.sample = aligned(self.sample)
-
-    def result(self) -> str:
-        self._settle()
-        catalog = tuple(dict.fromkeys(name for item in self.sample for name in item.catalog))
-        whole = self._whole() if catalog else ""
-        if whole or (whole := self._asked() or ""):
-            return whole
-        rows = [item.lines() for item in self.sample]
-        while rows:
-            lines, previous = [self.counts(len(rows))], ""
-            for heading, body in rows:
-                if previous != heading:
-                    lines.append(heading)
-                lines.append(body)
-                previous = heading
-            result = "\n".join(lines)
-            if catalog:
-                addition = _discovery(catalog, self.limit - len(result) - 1)
-                if addition and (len(rows) <= 2 or len(result) <= self.limit // 2):
-                    return result + "\n" + addition
-            if len(result) <= self.limit and not catalog:
-                return result
-            rows.pop(-2 if len(rows) > 1 else -1)
-        if not self.matches and not self.named_column and not self.timed_out:
-            return self.counts(0)[: self.limit]
-        result = (self.counts(0) + "\n" + self.first_header)[: self.limit]
-        if catalog and (addition := _discovery(catalog, self.limit - len(result) - 1)):
-            return result + "\n" + addition
-        return result
-
-    def _whole(self) -> str:
-        """A few matched rows with every column, when no column was named and they fit."""
-        if not 0 < self.matches <= FEW_ROWS or not all(item.whole for item in self.sample):
-            return ""
-        if any(len(item.whole[0]) > MAX_COLUMNS for item in self.sample if item.whole):
-            return self._records()
-        lines, previous = [self.counts(len(self.sample))], ""
-        for heading, body in (item.lines(whole=True) for item in self.sample):
-            if previous != heading:
-                lines.append(heading)
-            lines.append(body)
-            previous = heading
-        text = "\n".join(lines)
-        return text if len(text) <= self.limit else ""
-
-    def _records(self, columns: Callable[[Match], Iterable[int]] | None = None) -> str:
-        """Rows too wide for a table as `column: value` lines, their empty cells left out.
-
-        A county's childcare row matched alone and came back with its five key columns and
-        "No measure column named": the 14-column table was over the 12 a table shows, and
-        the panel agent spent its remaining turns (2026-11-30 hard-task panel).
-        """
-        lines = [self.counts(len(self.sample))]
-        for number, item in enumerate(self.sample, 1):
-            assert item.whole is not None
-            header, cells = item.whole
-            shown = columns(item) if columns else range(len(header))
-            lines.append(f"Row {number}" + (f", {item.sheet}" if item.sheet else "") + ":")
-            lines.extend(
-                f"{cell(header[i])}: {cell(cells[i])}"
-                for i in shown
-                if i < len(cells) and cell(cells[i])
-            )
-        text = "\n".join(lines)
-        return text if len(text) <= self.limit else ""
-
-    def _asked(self) -> str:
-        """A reply that holds every asked column a table could not; "" when none was cut.
-
-        A few rows come as lines of their drawn and asked columns; otherwise a line names
-        the asked columns left out, which used to go without a word (FAOSTAT Y2020-Y2022).
-        """
-        cut = [i for item in self.sample for i in item.left_out]
-        if not cut:
-            return ""
-        rows = [item for item in self.sample if item.whole is not None]
-        if 0 < self.matches <= FEW_ROWS and len(rows) == len(self.sample):
-            lines = self._records(lambda item: sorted({*item.chosen, *item.asked}))
-            if lines:
-                return lines
-        names = {cell(item.whole[0][i]) for item in rows for i in item.left_out if item.whole}
-        names |= {str(i) for item in self.sample if item.whole is None for i in item.left_out}
-        self.cut = sorted(names)
-        return ""
-
-    def counts(self, shown: int) -> str:
-        note = "".join(f" No row names: {key}." for key in self.absent)
-        if shown and any(item.more for item in self.sample):
-            note += " Each asked year column is a line."
-        if shown and self.cut:
-            note += f" Asked columns not shown, over the {MAX_COLUMNS} a table holds: "
-            note += ", ".join(self.cut) + "."
-        return self._counts(shown) + note
-
-    def _counts(self, shown: int) -> str:
-        if self.timed_out:
-            # A query with no row label makes every row a candidate, and a large file cannot
-            # be decoded whole inside one read.
-            step = "Allow more scan time for a complete count."
-            if not self.best[0]:
-                step += " Add a row label if the query has none."
-            return (
-                f"Rows: {self.matches:,} matched so far; the scan stopped at the time limit. {step}"
-            )
-        if not self.matches:
-            step = (
-                "Try a different row value."
-                if self.named_column
-                else ("Use a row value from the file or an exact column name.")
-            )
-            return f"Rows: 0 matched. {step}"
-        if self.partial:
-            return (
-                f"Rows: first {shown} shown, the rest not scanned. Add row values to select a row."
-            )
-        return f"Rows: {self.matches:,} matched · {self.matches - shown:,} omitted."
-
-
-def _discovery(names: tuple[str, ...], room: int) -> str:
-    # Say to keep the row: told only to "use a column name", a caller sent the name alone.
-    prefix = (
-        "No measure column named. Repeat this query with one exact column name added. Columns: "
-    )
-    labels: list[str] = []
-    used = len(prefix) + len(f" ({len(names)} more omitted)")
-    for name in names:
-        if used + len(name) + 2 > room:
-            continue
-        labels.append(name)
-        used += len(name) + 2
-    left = len(names) - len(labels)
-    # The count follows the list, so the listed names cannot be read as the omitted ones.
-    message = prefix + ", ".join(labels) + (f" ({left} more omitted)" if left else "")
-    return message if labels and len(message) <= room else ""
 
 
 def _dialect(opened: Opener, encoding: str) -> type[csv.Dialect] | csv.Dialect:
@@ -320,12 +34,11 @@ def _dialect(opened: Opener, encoding: str) -> type[csv.Dialect] | csv.Dialect:
         return csv.excel
 
 
-def _scan_csv(opened: Opener, query: Query, limit: int, encoding: str, stop_at: float) -> str:
-    selection = Selection(query, limit, stop_at=stop_at)
+def _scan_csv(opened: Opener, selection: Selection, encoding: str) -> Selection:
     dialect = _dialect(opened, encoding)
     with opened() as raw, io.TextIOWrapper(raw, encoding=encoding, newline="") as source:
         selection.scan("", csv.reader(source, dialect, strict=True), text_rows=True)
-    return selection.result()
+    return selection
 
 
 def _delimited[T](read: Callable[[str], T], encoding: str) -> T:
@@ -351,36 +64,92 @@ def _with_note(note: str, body: str) -> str:
     return f"{note}\n{body}" if note else body
 
 
+@dataclass(frozen=True, slots=True)
+class Scan:
+    """How one scan runs: the rows to skip and keep, and when to stop."""
+
+    start: int = 0
+    capacity: int = 0
+    stop_at: float = math.inf
+
+
+def select(
+    path: Path,
+    parsed: Query,
+    limit: int,
+    encoding: str,
+    plan: Scan,
+    dropped: frozenset[str] = frozenset(),
+) -> Selection:
+    """The file's matching rows, every sheet scanned once."""
+    workbook, archive = layout(path)
+
+    def fresh() -> Selection:
+        return Selection(
+            parsed,
+            limit,
+            stop_at=plan.stop_at,
+            start=plan.start,
+            capacity=plan.capacity,
+            dropped=dropped,
+        )
+
+    if not workbook:
+        opened = _opener(path, archive.member.filename if archive else None)
+        return _delimited(lambda codec: _scan_csv(opened, fresh(), codec), encoding)
+    from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
+
+    selection = fresh()
+    for name, rows in sheets(path, parsed, selection.cannot_hold, selection.expired):
+        selection.scan(name, iter(rows))
+        if selection.partial or selection.timed_out:
+            break
+    return selection
+
+
+def select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Scan) -> Selection:
+    """Rows with the question's bindings; again without those no row held, if none matched.
+
+    "TOT_TRK_AADT SM" names a numeric column followed by a county: no row's TOT_TRK_AADT
+    is SM, so the words are read as row values in a second scan.
+    """
+    selection = select(path, parsed, limit, encoding, plan)
+    dead = frozenset(selection.seen - selection.held_bindings)
+    if not dead or selection.matches or selection.keys.groups or selection.timed_out:
+        return selection
+    again = select(path, parsed, limit, encoding, plan, dropped=dead)
+    rows = [*again.sample, *(item for group in again.keys.groups.values() for item in group.rows)]
+    held = frozenset().union(*(item.found for item in rows))
+    # Name a binding whose value no row holds even as a loose word: "RTE 999".
+    again.unbound = sorted(label for label in dead if not set(label.casefold().split()[1:]) & held)
+    return again
+
+
 def scan(
     path: Path,
     query: str,
     limit: int,
     encoding: str = "utf-8-sig",
     budget_s: float | None = None,
+    start: int = 0,
 ) -> str:
     parsed = Query.parse(query)
     stop_at = math.inf if budget_s is None else time.monotonic() + budget_s
-    workbook, archive = layout(path)
+    _, archive = layout(path)
     note = file_note(path, archive, limit // 3)
     room = limit - len(note) - 1 if note else limit
-    if not workbook:
-        opened = _opener(path, archive.member.filename if archive else None)
-        body = _delimited(lambda codec: _scan_csv(opened, parsed, room, codec, stop_at), encoding)
-        return _with_note(note, body)
-    from hearth.engine.table_xlsx import sheets  # noqa: PLC0415 - XLSX worker only
-
-    selection = Selection(parsed, room, stop_at=stop_at)
-    for name, rows in sheets(path, parsed, selection.cannot_hold, selection.expired):
-        selection.scan(name, iter(rows))
-        if selection.partial or selection.timed_out:
-            break
+    selection = select_bound(path, parsed, room, encoding, Scan(start, stop_at=stop_at))
     return _with_note(note, selection.result())
 
 
 if __name__ == "__main__":
-    query, limit, encoding, budget = json.load(sys.stdin)
-    if query:
-        sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding, budget))
+    query, limit, encoding, budget, start, export = json.load(sys.stdin)
+    if export:
+        from hearth.engine.table_export import export_rows
+
+        sys.stdout.write(export_rows(Path(sys.argv[1]), query, encoding, budget, *export))
+    elif query:
+        sys.stdout.write(scan(Path(sys.argv[1]), query, limit, encoding, budget, start))
     else:
         from hearth.engine.table_preview import preview
 

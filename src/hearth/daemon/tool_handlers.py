@@ -56,7 +56,7 @@ from hearth.output import (
     save_map,
     write_confined,
 )
-from hearth.read_focus import focused, previewing
+from hearth.read_focus import Export, exporting, focused, previewing, table_url
 from hearth.records_runtime import runtime_name
 
 try:
@@ -212,7 +212,8 @@ async def cars(  # noqa: PLR0913, PLR0917 - public car query selectors
 @tool(
     description=(
         "Read a URL. query selects passages, JSON/XML fields or a "
-        "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name. "
+        "path ($.results[0]). For CSV/XLSX, pass row values and the exact column name "
+        "(RTE 101 binds 101 to RTE); offset continues the rows, save_to writes them all. "
         "Use section for a heading, offset without "
         "query for paging, or save_to for the full text. Video reads include timestamped "
         "transcripts. fresh=true bypasses cache. mode='full' includes surrounding page content. "
@@ -239,7 +240,10 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     query: str | None = None,
 ) -> Reply:
     call = current.get()
-    validate_offset(query, offset)
+    # With a row query on a data file, offset continues its matched rows (table_selection.py).
+    rows_from = offset if query is not None and offset is not None and table_url(url) else None
+    if rows_from is None:
+        validate_offset(query, offset)
     if "max_chars" not in call.body.arguments:
         max_chars = call.reads.service.gate.settings.output.default_max_chars
     request = await asyncio.to_thread(
@@ -265,12 +269,28 @@ async def scrape(  # noqa: PLR0913, PLR0917 - tool parameters are the public int
     )
     # A shown whole read of a data file over the inline cap answers with its columns and
     # first rows; offset cannot page a file that is not held whole (table_read.py).
+    # A save of a data file writes its rows: every row, or every row the query matches.
+    export = (
+        Export(query or "", "csv" if save_to.lower().endswith(".csv") else "text")
+        if save_to and section is None and table_url(url)
+        else None
+    )
+    # A row query fills the max_chars the caller sets; unset, it keeps the compact table
+    # reply and names the next rows and the save instead.
+    rows_limit = max_chars if "max_chars" in call.body.arguments else None
     with (
-        focused(query if not (save_to or section) else None, max_chars),
+        focused(
+            query if not (save_to or section) else None,
+            max_chars,
+            start=rows_from or 0,
+            rows=rows_limit,
+        ),
         previewing(not (query or save_to or section)),
+        exporting(export),
     ):
         doc = await call.scrape(request)
-    paged = None if doc.meta.get("table_preview") == "true" else offset
+    preview = doc.meta.get("table_preview") == "true"
+    paged = None if preview or rows_from is not None else offset
     return await call.model_reply(
         doc,
         lambda: render_document(doc, max_chars, paged, section, query=query),

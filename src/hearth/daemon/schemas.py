@@ -53,7 +53,13 @@ class ClientRequest(Frozen):
                 continue
             settings = _validation_settings.get()
             allowed = allowed_roots(self.cwd, settings if settings is not None else Settings())
-            preflight_mcp_output(self.cwd, value, allowed, directory=field == "out_dir")
+            preflight_mcp_output(
+                self.cwd,
+                value,
+                allowed,
+                directory=field == "out_dir",
+                rows=isinstance(self, ScrapeRequest),
+            )
         return self
 
     @field_validator("cwd")

@@ -5,9 +5,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
-from zipfile import ZipFile, ZipInfo, is_zipfile
+from zipfile import BadZipFile, ZipFile, ZipInfo, is_zipfile
 
 from hearth.engine import direct
+from hearth.engine.table_store import TableKind
 
 _DATA = (".csv", ".tsv", ".txt")
 GZIP_MAGIC = b"\x1f\x8b"
@@ -88,3 +89,36 @@ def file_note(path: Path, archive: Archive | None, room: int) -> str:
     tails += [f" {len(others)} other files in it."] if others else []
     tails.append("")
     return next((line + tail for tail in tails if len(line) + len(tail) <= room), "")
+
+
+DATA_MEMBERS = (".csv", ".tsv", ".txt")
+# The first entry of a workbook's ZIP is one of its own parts.
+WORKBOOK_PARTS = ("[content_types].xml", "xl/", "_rels/", "docprops/", "customxml/")
+
+
+def first_member(prefix: bytes) -> str:
+    """The name of a ZIP's first entry, from its local header (30 fixed bytes, then the name)."""
+    size = int.from_bytes(prefix[26:28], "little")
+    return prefix[30 : 30 + size].decode("utf-8", "replace").lower()
+
+
+def data_zip(prefix: bytes) -> bool:
+    """A workbook or a zipped data file, not a software archive that would fill the cap."""
+    if len(prefix) < 30 + int.from_bytes(prefix[26:28], "little"):
+        return True  # a header cut by the first network chunk is judged by its contents later
+    name = first_member(prefix)
+    return name.endswith(DATA_MEMBERS) or name.startswith(WORKBOOK_PARTS)
+
+
+def zip_kind(path: Path) -> TableKind | None:
+    try:
+        with ZipFile(path) as archive:
+            names = archive.namelist()
+    except (BadZipFile, OSError):
+        return None
+    if "xl/workbook.xml" in names:
+        return "office"
+    # A ZIP at a table URL can be another Office format even when its MIME is correct.
+    if "word/document.xml" in names or "ppt/presentation.xml" in names:
+        return "other_office"
+    return "zip" if any(name.lower().endswith(DATA_MEMBERS) for name in names) else None
