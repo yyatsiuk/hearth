@@ -160,10 +160,13 @@ def content_kind(body: bytes, content_type: str) -> ResourceKind:
         return "json"
     if content_type.endswith("+xml") or content_type in {"application/xml", "text/xml"}:
         return "xml"
-    if content_type.startswith("text/") or content_type in {
-        "application/javascript",
-        "application/x-yaml",
-    }:
+    # SDMX services label CSV application/vnd.sdmx.data+csv; it was saved as binary (OECD).
+    if (
+        content_type.startswith("text/")
+        or content_type.endswith("+csv")
+        or content_type
+        in {"application/javascript", "application/x-yaml", "application/csv", "application/x-csv"}
+    ):
         return "text"
     return "binary"
 

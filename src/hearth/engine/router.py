@@ -71,6 +71,7 @@ from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
 from hearth.engine.table_read import fetch_table, needs_source, table_failure
+from hearth.engine.table_text import delimited_rows, has_rows
 from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
 from hearth.host_pause import HostCooldown
@@ -259,6 +260,12 @@ class Engine:
                     result = await self._read_admitted(
                         normalized, options, budget, start, admission, trace
                     )
+                if (focus := current_focus.get()) is not None and has_rows(result.document):
+                    # The whole body stays cached; the query's rows are this reply's.
+                    rows = await delimited_rows(
+                        result.document, focus, budget.deadline, self._table_slots
+                    )
+                    result = replace(result, document=rows)
             self._remember(normalized, result.document, options, budget.timing)
             note_pacing(budget.timing.host.seconds)
             return result

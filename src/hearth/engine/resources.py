@@ -5,6 +5,7 @@ import re
 from hearth.data_tree import compact, parse
 from hearth.engine.column_errors import column_step
 from hearth.engine.content import content_units
+from hearth.engine.delimited import declared, delimited
 from hearth.engine.detect import detect
 from hearth.engine.direct import JSON_ERROR_CAP, RawResource, content_kind
 from hearth.engine.documents import stats
@@ -137,6 +138,8 @@ def from_raw(
         return read_pdf(raw, deadline=deadline, first_page=first_page)
     if kind == "binary" and (office := office_kind(raw)):
         return _office_document(raw, office, base)
+    if kind == "binary" and (table := _table_text(raw)) is not None:
+        kind, text = "text", table
     if kind == "binary":
         return base.model_copy(
             update={
@@ -152,7 +155,28 @@ def from_raw(
     counted = stats(text)
     if kind == "json":
         counted = counted.model_copy(update={"words": json_words(text)})
-    return base.model_copy(update={"markdown": text, "content_type": kind, "stats": counted})
+    update: dict[str, object] = {"markdown": text, "content_type": kind, "stats": counted}
+    if kind == "text" and delimited(text, declared_csv=_declared(raw)):
+        # A query on it selects rows, as on a .csv download (router.py, table_text.py).
+        update["meta"] = {**base.meta, "delimited": "true"}
+    return base.model_copy(update=update)
+
+
+def _declared(raw: RawResource) -> bool:
+    return declared(raw.headers.get("content-type", ""), raw.headers.get("content-disposition", ""))
+
+
+def _table_text(raw: RawResource) -> str | None:
+    """A CSV body served with a binary media type, as text; None for anything else."""
+    if b"\0" in raw.body[:65536]:
+        return None
+    for codec in ("utf-8-sig", "cp1252"):
+        try:
+            text = raw.body.decode(codec)
+        except UnicodeDecodeError:
+            continue
+        return text if delimited(text, declared_csv=_declared(raw)) else None
+    return None
 
 
 # Minified JSON has spaces only inside its strings: Crossref's two-record answer of 1,075
