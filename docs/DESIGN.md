@@ -1197,6 +1197,33 @@ transfer. Results retain `browser_http` provenance in the cache and cannot be re
 when that tier or the host's retry permission is disabled. See
 [BROWSER_HTTP.md](BROWSER_HTTP.md) for installation and limits.
 
+### Compressed bodies
+
+hearth's plain requests (the direct reader, HTTP first, the table download) ask for
+`Accept-Encoding: identity`. A server that compresses anyway gets its gzip or deflate body
+decoded (`engine/inflate.py`): at most 64 KiB of output at a time, so the reader's own cap
+(5 MiB of text, 50 MiB of PDF, 96 MiB for a table download, a caller's `max_bytes`) refuses
+a body that would pass it with the usual size reply (`size_limit`) before more is inflated,
+and the bytes on the wire may not pass the largest of those caps either. Deflate is read
+with or without its zlib wrapper, gzip with several members, as HTTPX reads them; a stream
+that stops before its end is refused. Any other encoding is refused as before ("Encoded
+HTTP responses are refused"): zstandard is a dependency, but its streaming decoder returns
+all of an input chunk's output at once, so it has no such bound, and brotli has no decoder.
+A decoded body's stored headers drop `Content-Encoding` and `Content-Length`; a compressed
+HTML response is never handed to Chrome to render, as before.
+
+Measured 2026-11-30 against a local server that always answers gzip, one `hearth scrape
+--no-fallback` each in a new home (daemon time):
+
+| Address | Before | Now |
+|---|---|---|
+| HTML page | Chrome, 1.11 s, 962 words; the background HTTP-first comparison was refused, so the host's streak went to 0 and it could never be read over plain HTTP | Chrome, 1.21 s (the host is not yet trusted); the comparison agreed, streak 1 |
+| JSON endpoint | `ERROR (refused)` "Encoded HTTP responses are refused", 1.87 s | json via direct, 123 words, 1.55 s (0.47 s deflate) |
+| CSV file | `ERROR (table_encoding)` "Use an unencoded CSV or XLSX download", 0.45 s | text via direct, 61 words, 0.55 s (0.65 s deflate) |
+
+A unit fixture of 256 MiB of zeros gzipped to about 250 KB is refused with `size_limit` at
+a peak of 5.9 MB traced memory; decoding each wire chunk whole took 148.7 MB.
+
 ### HTTP first
 
 `[http_first] enabled = true` (the default) reads a page over plain HTTP, without Chrome,
