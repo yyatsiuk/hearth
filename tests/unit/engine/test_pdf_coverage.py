@@ -7,6 +7,9 @@ from datetime import UTC, datetime
 from hearth.engine import pdf as pdf_module
 from hearth.engine.direct import RawResource
 from hearth.engine.pdf import PDF_PAGE_CAP, read_pdf
+from hearth.engine.resources import from_raw
+from hearth.output import render_document
+from hearth.read_focus import focused
 from tests.support.pdf_builder import PdfBuilder, remapped_text_pdf
 
 
@@ -84,6 +87,31 @@ def test_long_pdf_returns_its_opening_pages_with_the_page_range() -> None:
     assert doc.stats.pages == PDF_PAGE_CAP
     assert f"<!-- page {PDF_PAGE_CAP} -->\n\nText on page {PDF_PAGE_CAP}." in doc.markdown
     assert f"Text on page {PDF_PAGE_CAP + 1}." not in doc.markdown
+
+
+def test_a_query_searches_past_the_page_window() -> None:
+    # A question about a 480-page programme was answered from pages 1-300; every page naming
+    # its route and county was past 300 (2026-11-30).
+    answer = PDF_PAGE_CAP + 8
+    pdf = PdfBuilder()
+    for number in range(1, PDF_PAGE_CAP + 13):
+        line = "Route 917 pavement in Bay County is rehabilitated." if number == answer else ""
+        pdf.page().text(72, 72, line or f"Text on page {number}.")
+    raw = resource(pdf.build())
+    query = "Bay County Route 917 rehabilitate pavement"
+    with focused(query, 30_000):
+        doc = from_raw(raw)
+    assert doc is not None and doc.status == "ok", doc and doc.error
+    assert doc.stats.pages == PDF_PAGE_CAP + 12 and doc.meta == {"pdf_search": "true"}
+    assert "pdf_partial" not in doc.diagnostics.warnings
+    reply = render_document(doc, 30_000, query=query)
+    assert "Route 917 pavement in Bay County is rehabilitated." in reply
+    assert "Partial PDF" not in reply
+    # Without a query the read keeps its window and says where to continue.
+    window = from_raw(raw)
+    assert window is not None and window.meta["pdf_last_page"] == str(PDF_PAGE_CAP)
+    assert "Route 917" not in window.markdown
+    assert f"Continue with first_page={PDF_PAGE_CAP + 1}." in render_document(window)
 
 
 def test_first_page_reads_a_later_window_with_true_page_numbers() -> None:

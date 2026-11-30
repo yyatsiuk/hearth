@@ -114,10 +114,19 @@ async def test_browser_checks_redirect_before_following(fixture_server: str) -> 
             checked.append(url)
             return Admission(allowed=not url.endswith("/article"), reason="Denied redirect")
 
+    hits = len(FixtureHandler.hits)
     async with Engine(gate=Gate()) as engine:
         doc = await engine.scrape(fixture_server + "/redirect")
-    assert doc.status == "error" and doc.error == "Denied redirect"
-    assert fixture_server + "/article" in checked
+    target = fixture_server + "/article"
+    # The gate's own reason, then the redirect target it refused.
+    assert doc.status == "error"
+    assert doc.error == f"Denied redirect: the page redirected to {target}"
+    # A refusal inside hearth is its policy's, never a network fault.
+    assert doc.block and doc.block.kind == "policy_refused"
+    assert "network" not in doc.block.suggestion.replace("not a network fault", "")
+    # Checked before it was followed: the target was asked of the gate, never of the site.
+    assert target in checked
+    assert "/article" not in FixtureHandler.hits[hits:]
 
 
 async def test_chrome_uses_only_the_main_document_for_retry_after() -> None:

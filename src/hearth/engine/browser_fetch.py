@@ -42,6 +42,10 @@ def _refused_response(status: int, headers: Mapping[str, str]) -> bool:
     )
 
 
+class BrowserRefused(PermissionError):
+    """Chrome inside hearth stopped the main document itself; no network fault, no policy."""
+
+
 def _too_large(cap: int, size: int | None) -> BodyTooLarge:
     found = f": the file is {size_text(size)} ({size:,} bytes)" if size is not None else ""
     return BodyTooLarge(f"Browser response exceeds size cap of {cap} bytes{found}")
@@ -113,6 +117,7 @@ class BrowserFetch:
         self.raw: RawResource | None = None
         self._failure: Exception | None = None
         self.connected_ip_version: Literal[4, 6] | None = None
+        self._upgraded_to = ""  # Chrome's own http -> https upgrade of the main document
         self.response: tuple[int, dict[str, str]] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._main_frame = ""
@@ -248,7 +253,13 @@ class BrowserFetch:
             ):
                 self._data_requests.add(identifier)
             if "redirectResponse" in event:
-                version = self._check_address(event["redirectResponse"])
+                redirect = event["redirectResponse"]
+                reason = {k.lower(): v for k, v in redirect.get("headers", {}).items()}.get(
+                    "non-authoritative-reason"
+                )
+                if event.get("type") == "Document" and reason == "HttpsUpgrades":
+                    self._upgraded_to = request.get("url", "")
+                version = self._check_address(redirect)
                 if event.get("type") == "Document":
                     self.connected_ip_version = version
                 self._peer_spaces.pop(identifier, None)
@@ -450,6 +461,22 @@ class BrowserFetch:
             return OriginRefused("refused")
         return None
 
+    def client_block(self, error: Error) -> BrowserRefused | None:
+        """Chrome refused the navigation itself. hearth's own refusals set `failure` instead."""
+        if "net::ERR_BLOCKED_BY_CLIENT" not in str(error).split("\n", 1)[0]:
+            return None
+        if self._upgraded_to:
+            where = f" after it upgraded the http address to {self._upgraded_to}"
+        elif self._navigation_url != self.url:
+            where = f" at {self._navigation_url}, where the page had redirected"
+        else:
+            where = ""
+        return BrowserRefused(
+            "browser_refused: Chrome inside hearth stopped the read itself "
+            f"(net::ERR_BLOCKED_BY_CLIENT){where}; no hearth policy refused it and it is not "
+            "a network fault"
+        )
+
     def observe(self, document: Document) -> None:
         if self._feedback and not self._observed:
             self._feedback.record(
@@ -485,7 +512,8 @@ class BrowserFetch:
                 self._next_original = clean
             admission = await self.gate.allows(destination)
             if not admission.allowed:
-                raise PermissionError(admission.reason or "Browser redirect denied")
+                reason = admission.reason or "Browser redirect denied"
+                raise PermissionError(f"{reason}: the page redirected to {destination}")
 
     async def _serve_prefetch(self, paused: _Paused, session: Session) -> bool:
         # Only the first navigation can consume the response obtained in this scrape.

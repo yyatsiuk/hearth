@@ -135,7 +135,7 @@ def from_snapshot(
         requested_url=snapshot.url,
         snapshot=snapshot,
     )
-    if verdict.block and verdict.block.kind == "home_redirect":
+    if verdict.block and verdict.block.kind in {"home_redirect", "error_redirect"}:
         return Document(
             url=snapshot.url,
             final_url=snapshot.final_url,

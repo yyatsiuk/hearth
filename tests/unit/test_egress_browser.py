@@ -59,6 +59,11 @@ def test_hidden_chrome_disables_its_background_networking(tmp_path: Path) -> Non
         (arg.split("=", 1)[1] for arg in args if arg.startswith("--disable-features=")), ""
     )
     assert {"AimEnabled", "PreconnectToSearch"} <= set(disabled.split(","))
+    # Chrome's HTTPS-First balanced mode stops an http fallback to ask a person
+    # (net::ERR_BLOCKED_BY_CLIENT); in this window no one can answer. One switch only: a
+    # second --disable-features would replace the first.
+    assert "HttpsFirstBalancedModeAutoEnable" in disabled.split(",")
+    assert sum(arg.startswith("--disable-features=") for arg in args) == 1
 
 
 @pytest.mark.parametrize("forwarded", [False, True])

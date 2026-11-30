@@ -22,6 +22,7 @@ from hearth.engine.adapters.official_view import RECORD_TTL
 from hearth.engine.urls import home_landing
 from hearth.models import Document, ScrapeOptions, SearchOptions, SearchResponse
 from hearth.policy import normalize_url
+from hearth.read_focus import PDF_SEARCH, current_focus
 from hearth.shopping import STOCK_TTL_S, stock_bearing
 
 type Table = Literal["documents", "searches"]
@@ -46,6 +47,22 @@ def document_key(url: str, options: ScrapeOptions) -> str:
             *(["browser_recovery"] if options.browser_recovery else []),
             *(["browser_http"] if options.browser_http else []),
         ]
+    )
+
+
+def _searched_key(url: str, options: ScrapeOptions) -> str:
+    """A PDF read for a query: every page the time allowed, beside the ordinary window."""
+    return _key([document_key(url, options), PDF_SEARCH])
+
+
+def _page_window(document: Document) -> bool:
+    """A PDF reading that stopped at the page cap before the PDF's end (engine/pdf.py)."""
+    meta = document.meta
+    return (
+        document.content_type == "pdf"
+        and "pdf_partial" in document.diagnostics.warnings
+        and meta.get(PDF_SEARCH) != "true"
+        and meta.get("pdf_last_page", "") != meta.get("pdf_pages", "")
     )
 
 
@@ -212,12 +229,26 @@ class SQLiteCache:
         except sqlite3.DatabaseError as exc:
             self._warn_once(exc)
 
-    async def get(self, url: str, options: ScrapeOptions) -> Document | None:
-        if options.fresh:
-            return None
+    async def _reading(self, url: str, options: ScrapeOptions) -> Document | None:
+        """The stored reading; with a query, the PDF searched for it, never a page window."""
+        if current_focus.get() is None:
+            return await self._load(
+                "documents", document_key(url, options), Document, options.max_age_s
+            )
+        searched = await self._load(
+            "documents", _searched_key(url, options), Document, options.max_age_s
+        )
+        if searched is not None:
+            return searched
         document = await self._load(
             "documents", document_key(url, options), Document, options.max_age_s
         )
+        return None if document is not None and _page_window(document) else document
+
+    async def get(self, url: str, options: ScrapeOptions) -> Document | None:
+        if options.fresh:
+            return None
+        document = await self._reading(url, options)
         if document is None or (
             stock_bearing(document)
             and self._clock() - document.fetched_at.timestamp() >= STOCK_TTL_S
@@ -280,7 +311,9 @@ class SQLiteCache:
             ttl = min(ttl, STOCK_TTL_S)
         await self._store(
             "documents",
-            document_key(url, options),
+            _searched_key(url, options)
+            if document.meta.get(PDF_SEARCH) == "true"
+            else document_key(url, options),
             document.model_dump_json(),
             document.fetched_at.timestamp(),
             ttl,
