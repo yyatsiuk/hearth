@@ -156,7 +156,8 @@ For a question that plainly asks for a US-listed company's quote, an earnings da
 calendar, or insider transactions by ticker (`NVDA`, `$MSFT`), it also reads the
 publisher's own record (Nasdaq, SEC) and lists it first.
 `search --scrape` and `batch-search --scrape` take `--no-fallback` as `scrape` does, and
-`batch-scrape` takes `--max-chars` as another name for `--max-chars-each` (per page).
+`batch-scrape` takes `--max-chars` as another name for `--max-chars-each` (per page, at
+most 30,000); its whole reply holds at most 60,000 characters, and `-o` writes every page whole.
 Every search reply ends with the health of each engine, so an empty result is never
 mistaken for "nothing exists".
 

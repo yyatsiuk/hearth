@@ -226,7 +226,8 @@ class _Emitter:
 
     def _picture(self, node: ContentNode, url: str | None) -> str:
         alt = node.attrs.get("alt", "")
-        if not alt:
+        # Asked for images, the caller gets every one's address, described or not.
+        if not alt and not self.options.include_images:
             return ""
         try:
             width = float(node.attrs.get("rendered-width", "0"))

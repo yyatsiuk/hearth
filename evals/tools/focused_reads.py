@@ -23,7 +23,8 @@ from pathlib import Path
 
 import yaml
 
-from hearth.document_output import render_batch, render_document
+from hearth.batch_output import render_batch
+from hearth.document_output import render_document
 from hearth.engine.documents import from_snapshot
 from hearth.engine.snapshot import PageSnapshot
 from hearth.evidence import render as render_evidence

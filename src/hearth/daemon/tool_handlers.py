@@ -9,6 +9,7 @@ from pydantic import Field, StrictInt, StrictStr, TypeAdapter, ValidationError
 from starlette.responses import StreamingResponse
 
 from hearth.availability_types import CarClassInput, Kind, Order
+from hearth.batch_output import MAX_CHARS_EACH
 from hearth.cars.contracts import CarQuery, ListingSort, Market, SaleState, Topic, report_json
 from hearth.cars.contracts import Kind as CarKind
 from hearth.changes.latest import render_latest, render_runtime
@@ -309,12 +310,13 @@ async def outline(
     description=(
         "Read public URLs; a blocked page may get one read in the user's Chrome. "
         "Pass query for matching passages or CSV/XLSX rows within "
-        "max_chars_each per page. Use out_dir to save the full pages."
+        "max_chars_each per page; the reply holds at most 60,000 characters. "
+        "Use out_dir to save the full pages."
     ),
 )
 async def batch_scrape(
     urls: Annotated[list[str], Field(min_length=1, max_length=100)],
-    max_chars_each: Annotated[int, Field(ge=1)] = 8000,
+    max_chars_each: Annotated[int, Field(ge=1, le=MAX_CHARS_EACH)] = 8000,
     out_dir: str | None = None,
     fallback: bool | None = None,
     query: str | None = None,

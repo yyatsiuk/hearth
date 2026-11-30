@@ -42,7 +42,11 @@ from hearth.engine.browser import ChromeManager
 from hearth.engine.browser_fetch import BrowserFetch
 from hearth.engine.browser_http.controller import BrowserHTTP
 from hearth.engine.browser_queue import BrowserQueue
-from hearth.engine.browser_recovery.controller import BrowserRecovery, with_failed_recovery
+from hearth.engine.browser_recovery.controller import (
+    BrowserRecovery,
+    same_with_recovery,
+    with_failed_recovery,
+)
 from hearth.engine.browser_tables import capture_table_rows
 from hearth.engine.changes.read import BUDGET_S as CHANGES_BUDGET_S
 from hearth.engine.changes.read import ChangesReader
@@ -349,6 +353,13 @@ class Engine:
         reuse = not options.fresh and not options.screenshots
         cache_options = self._browser_http.options(self._recovery.options(options), url)
         cached = await self.cache.get(url, cache_options) if reuse else None
+        if cached is None and reuse and cache_options.browser_recovery:
+            # A batch, evidence or deep-search read is taken with recovery off and cached
+            # under that key. Its ok reading is what this read would get: recovery acts
+            # only on a block (browser_recovery/controller.py).
+            unrecovered = cache_options.model_copy(update={"browser_recovery": False})
+            earlier = await self.cache.get(url, unrecovered)
+            cached = earlier if earlier is not None and same_with_recovery(earlier) else None
         if (
             not options.fresh
             and retry_on_block
@@ -439,8 +450,9 @@ class Engine:
         document = mark_remote_shopping(self._stamped(trace, document, started))
         self._checks.clear_on_success(document)
         # A glance can hold less than the page; the next scrape must read the page itself.
-        # An evidence call's reads are glances too, and what they read whole is cached.
-        partial = glancing.get() and (standing_in.get() is None or holds_less(document))
+        # What a glance reads whole, by the route a scrape takes, is cached: a site API, a
+        # file, a trusted host's plain reading (deep search and evidence calls alike).
+        partial = glancing.get() and (holds_less(document) or budget.lost_optional)
         # A signed-in reading is never cached; the public result it answered for is, as it
         # would have been without it, so a repeat within the block's lifetime skips the check.
         remembered = (
