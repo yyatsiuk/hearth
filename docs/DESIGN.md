@@ -2822,6 +2822,21 @@ price or buy box supplies the price, anywhere on the page, if it shows exactly o
 Other sellers' rows, related-item carousels, financing and protection plan amounts are not
 read this way.
 
+The facts never deny a price the text under them shows (`engine/text_price.py`, 2026-11-30).
+Manufactum's pen and japan-messer-shop's knife declared no usable price, wrote theirs as
+Europe does ("69,50 €", "386,00 EUR", which the labelled reader above does not take), and
+the facts said "No identifiable price on this page" above a text showing it. When no
+declared, labelled or buy-box price exists, the item's own block is read: the text after
+its main heading, up to the next h1 or h2 and within 600 characters, without links, struck
+prices, page chrome, `aria-hidden` copies, related-item lists and shipping costs. Exactly
+one non-zero amount there is the price, printed as written with its unit or qualifier
+("3 235 грн/пог.м", "ab 12,90 €"; a text of up to 40 characters holding it is printed whole)
+and marked "(read from the page text)", with "page text" in the source line; nothing is
+converted. Two different amounts are not chosen between. Without one, a reply whose text
+shows any amount says "None in the page's product data; prices in the text below are not
+verified as this item's" and keeps `product_price_missing`; only a reply whose text shows no
+amount at all still says "No identifiable price on this page".
+
 The distiller keeps the accessible price when adjacent `aria-hidden="true"` siblings draw
 the same currency and digits. Separate whole and fractional spans sometimes rely on CSS
 for the decimal point. Different amounts, currencies and two ordinary price spans survive.

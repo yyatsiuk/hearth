@@ -20,8 +20,14 @@ from hearth.engine.recovery import wayback
 from hearth.engine.shop_fulfillment import fulfillment_fields
 from hearth.engine.snapshot import PageSnapshot, text_content
 from hearth.engine.structured_data import schema_types
+from hearth.engine.text_price import item_price, main_heading, shows_price
 
 _MAX_OFFERS = 5
+# The page's data has no price for the item, yet its text shows amounts: they may be the
+# item's, another item's or a shipping cost (2026-11-30).
+_UNVERIFIED = (
+    "None in the page's product data; prices in the text below are not verified as this item's."
+)
 _AMOUNT = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
 
 
@@ -338,7 +344,32 @@ def _visible_price(snapshot: PageSnapshot, data: ProductData, *, missing: bool) 
     return shown or (buy_box_price(snapshot.root) if missing else None)
 
 
-def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> Reading | None:
+def _unpriced(
+    snapshot: PageSnapshot, data: ProductData, text: str, as_of: str, *, denied: bool
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Price line, source and warnings for an item whose data and labels give no price.
+
+    The one amount in the item's own block of text, marked as read from it. Otherwise the
+    data's silence: a reply whose text shows amounts says they are unverified, never that
+    the page has no price; one that shows none says so where the page is a product's.
+    """
+    if shown := item_price(snapshot.root, main_heading(snapshot.root, data.headings)):
+        line = f"- **Price** {literal(shown)}{as_of} (read from the page text)"
+        return (line,), ("page text",), ()
+    if shows_price(text):
+        return (f"- **Price** {_UNVERIFIED}",), (), ("product_price_missing",)
+    denial = ("- **Price** No identifiable price on this page.",) if denied else ()
+    return denial, (), ("product_price_missing",)
+
+
+def product_reading(
+    snapshot: PageSnapshot, *, known_product: bool = False, text: str = ""
+) -> Reading | None:
+    """The product facts, or None for a page that is not one product's.
+
+    `text` is the reading the facts go above: a price the facts lack must not be denied
+    while it shows there (text_price.py).
+    """
     capture = wayback.snapshot_of(snapshot.final_url)
     url = capture.original if capture else snapshot.final_url
     layout = public_shop(url)
@@ -370,9 +401,10 @@ def product_reading(snapshot: PageSnapshot, *, known_product: bool = False) -> R
         sources.append("visible price")
         warnings = ("product_price_mismatch",)
     elif not prices:
-        warnings = ("product_price_missing",)
-        if known_product or catalog_product or data.unused_reason:
-            lines.append("- **Price** No identifiable price on this page.")
+        denied = known_product or catalog_product or bool(data.unused_reason)
+        added, read_from, warnings = _unpriced(snapshot, data, text, as_of, denied=denied)
+        lines.extend(added)
+        sources.extend(read_from)
     if data.unused_reason:
         warnings += (f"product_data_unused:{data.unused_reason}",)
     if any(source == "JSON-LD" for source, _ in data.sources) and "JSON-LD" not in sources:

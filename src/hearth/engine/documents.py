@@ -246,7 +246,9 @@ def with_product_facts(
                 update={"markdown": markdown, "stats": stats(markdown, document.links)}
             )
         return document
-    if (product := product_reading(snapshot, known_product=known_product)) is None:
+    if (
+        product := product_reading(snapshot, known_product=known_product, text=document.markdown)
+    ) is None:
         if (posting := _with_posting_facts(document, snapshot)) is not None:
             return posting
         # A shop's own page names its chosen store in place data: never the reader's facts.

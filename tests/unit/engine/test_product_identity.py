@@ -81,10 +81,11 @@ def test_page_sku_is_independent_product_identity(
 @pytest.mark.parametrize("data", [None, item("/product/other/OTHER")])
 def test_video_list_cannot_silence_the_heading_fallback(read: Reader, data: object) -> None:
     doc = read(page(data), PATH)
-    assert doc.meta.get("product_source") == "page heading"
+    assert doc.meta.get("product_source") == "page heading, page text"
     assert "**Product** Brass desk lamp" in doc.markdown
-    assert "**Price** No identifiable price on this page." in doc.markdown
-    assert "product_price_missing" in doc.diagnostics.warnings
+    # The amount under the item's heading is its price, read from the text (text_price.py).
+    assert "**Price** $348.00 (read from the page text)" in doc.markdown
+    assert "product_price_missing" not in doc.diagnostics.warnings
     reasons = [w for w in doc.diagnostics.warnings if w.startswith("product_data_unused:")]
     assert reasons == ([] if data is None else ["product_data_unused:url_mismatch"])
 
@@ -141,6 +142,6 @@ def test_sibling_review_preserves_an_independently_labelled_sku(read: Reader) ->
 
 def test_identified_product_with_no_usable_fields_reports_why(read: Reader) -> None:
     doc = read(page({"@type": "Product", "url": ALIAS}), PATH)
-    assert doc.meta.get("product_source") == "page heading"
-    assert "product_price_missing" in doc.diagnostics.warnings
+    assert doc.meta.get("product_source") == "page heading, page text"
+    assert "**Price** $348.00 (read from the page text)" in doc.markdown
     assert "product_data_unused:no_facts" in doc.diagnostics.warnings
