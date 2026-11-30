@@ -1318,7 +1318,15 @@ attachment, and a final URL on the requested host; the extraction must be `ok` (
 detection runs on it) with at least 50 words. An extracted price, rate or table cell that
 still shows `NaN`, `undefined` or an unfilled template goes to Chrome in the same read.
 A prose mention or code example can stay. This check also applies to a timeout rescue,
-an evidence stand-in and previously cached plain readings. Evidence races the plain
+an evidence stand-in and previously cached plain readings. So does the template check
+(`http_first/shell.py`, 2026-11-30): a shop answered the plain request with its page
+template ("Loremi Psumloremip" as the heading, "00,00 €" as the price, other items' copy,
+an empty title), and that reading answered an `evidence` call. A reading showing two of
+three signs (a lorem-ipsum main heading; a price of only zeros in the eight lines under it;
+the page's own name, its title less the site's name or with no title its address's last
+segment, sharing no word with the text) goes to Chrome, and resets the host's record by
+itself, whatever Chrome then reads, in every read that asked. On the stored captures
+(335 browser readings, 21 passing plain responses, 181 article pages) none showed two signs. Evidence races the plain
 response against its glance render, so a rate surrounded by enough prose could previously
 pass and answer before Chrome filled it in. A single read of an untrusted host ordinarily
 waits for Chrome. A refusal, timeout, odd response, thin extraction or unfilled value

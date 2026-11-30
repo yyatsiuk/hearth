@@ -34,6 +34,7 @@ from hearth.engine.http_first.checks import (
     MIN_WORDS,
     document_verdict,
     plain_verdict,
+    shell_plain_read,
     unfilled_plain_read,
 )
 from hearth.engine.http_first.client import plain_client
@@ -50,6 +51,7 @@ from hearth.engine.http_first.rescue import (
     timed_out,
     wait_for_browser,
 )
+from hearth.engine.http_first.shell import REASON as SHELL
 from hearth.engine.http_first.stand_in import race, stood_in
 from hearth.engine.page_completeness import INCOMPLETE
 from hearth.engine.pass_use import PassUse
@@ -199,8 +201,9 @@ class HTTPFirst:
 
     async def can_reuse(self, document: Document, options: ScrapeOptions) -> bool:
         source = document.meta.get("html_source")
-        # Entries written before the value check can still be inside their cache lifetime.
-        if unfilled_plain_read(document):
+        # Entries written before the value and template checks can still be inside their
+        # cache lifetime.
+        if unfilled_plain_read(document) or shell_plain_read(document):
             return False
         if source == SOURCE:
             # A rescue says nothing about the host; it stands while rescues are on.
@@ -307,7 +310,8 @@ class HTTPFirst:
 
         The host's record is left alone: a glance and the plain reading can both miss what
         loads on scrolling and agree for that reason, and the call leaves nothing running
-        after it returns, so no comparison follows it.
+        after it returns, so no comparison follows it. A plain reading that is a page
+        template is the exception: it resets the record by itself (`_distrust`).
         """
         reading = asyncio.ensure_future(browser())
         plain = asyncio.create_task(self._rescue(url, options, deadline))
@@ -515,6 +519,8 @@ class HTTPFirst:
         except (ValueError, RecursionError) as exc:
             return PlainRead(fetched, None, f"extract_{type(exc).__name__}")
         if reason := document_verdict(document):
+            if reason == SHELL:
+                await self._distrust(url)
             return PlainRead(fetched, None, reason)
         timed = document.diagnostics.model_copy(
             update={
@@ -523,6 +529,15 @@ class HTTPFirst:
             }
         )
         return PlainRead(fetched, document.model_copy(update={"diagnostics": timed}), "")
+
+    async def _distrust(self, url: str) -> None:
+        """A template served for a page says the host's plain responses are not its pages.
+
+        Whatever the browser then reads, and in every read that asks (an evidence stand-in,
+        a rescue, a comparison), the host's record is reset: it must earn trust again.
+        """
+        record = await self.store.compared(url, False, self.config.agreements)
+        log.info("HTTP-first: %s served a page template; trusted=%s", host_of(url), record.trusted)
 
     async def _fetch(self, url: str, deadline: float, share: float) -> RawResource | str:
         """The response, or why there is none, in `share` of the time left at most.
