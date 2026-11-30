@@ -21,6 +21,7 @@ class Match:
     more: tuple[tuple[object, ...], ...] = ()  # a wide row's further asked years
     chosen: tuple[int, ...] = ()  # the columns drawn, as positions in `whole`
     asked: tuple[int, ...] = ()  # the columns the question named
+    position: int = 0  # the row's place among the rows scanned, for a save in file order
 
     @property
     def left_out(self) -> tuple[int, ...]:
