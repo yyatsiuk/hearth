@@ -13,6 +13,7 @@ from hearth import cli, mcp_server
 from hearth.config import SearchSettings
 from hearth.daemon.reply_protocol import Reply, ReplyCall
 from hearth.daemon.schemas import SearchRequest
+from hearth.daemon.tool_registry import catalog
 from hearth.models import SearchOptions, SearchResponse
 from hearth.search import SearxngClient
 from hearth.search.parsing import engine_language
@@ -53,6 +54,14 @@ async def test_mcp_search_takes_a_language_code_and_refuses_anything_else(
     with pytest.raises(ToolError, match="lang"):
         await mcp_server.server.call_tool("search", {"query": "q", "lang": "Ukrainian"})
     assert len(sent) == 1
+
+
+def test_the_listed_lang_argument_is_a_plain_string() -> None:
+    # A `pattern` in the listing cost about 60 input tokens a turn for each tool that has
+    # `lang` and told the agent nothing; the code is checked when the call arrives.
+    listed = {tool["name"]: tool for tool in catalog("all").tools}
+    for name in ("search", "batch_search", "evidence"):
+        assert listed[name]["inputSchema"]["properties"]["lang"] == {"type": "string"}
 
 
 def test_a_language_is_a_code_searxng_accepts() -> None:

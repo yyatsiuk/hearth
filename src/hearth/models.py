@@ -6,6 +6,7 @@ only together with docs/DESIGN.md.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -37,18 +38,25 @@ Mode = Literal["main", "full"]
 TimeRange = Literal["day", "week", "month", "year"]
 
 
+_LANGUAGE_CODE = re.compile(r"(?:[a-z]{2,3}(?:-[A-Za-z]{2})?|auto)")
+
+
 def _language_code(value: object) -> object:
     # "UK" and " uk " mean "uk"; the region keeps its case ("pt-BR"); "" is no language.
     if not isinstance(value, str):
         return value
     language, dash, region = value.strip().partition("-")
-    return (language.lower() + dash + region) or None
+    code = language.lower() + dash + region
+    if code and not _LANGUAGE_CODE.fullmatch(code):
+        raise ValueError('a language is a code such as "uk" or "de-DE", or "all"')
+    return code or None
 
 
 # SearXNG's `language` ("uk", "de-DE", "all"). SearXNG refuses any other value, and that
 # failed every engine of the search. What each engine does with it: docs/DESIGN.md section 10.
-_LanguageCode = Annotated[str, Field(pattern=r"^(?:[a-z]{2,3}(?:-[A-Za-z]{2})?|auto)$")]
-Language = Annotated[_LanguageCode | None, BeforeValidator(_language_code)]
+# The check is in the validator and not a schema `pattern`: in the tool list a pattern cost
+# about 60 input tokens a turn for each tool with `lang` (measured 2026-11-30).
+Language = Annotated[str | None, BeforeValidator(_language_code)]
 
 
 class Frozen(BaseModel):
