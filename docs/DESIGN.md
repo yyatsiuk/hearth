@@ -740,8 +740,12 @@ pre-filter and the workbook's shared-string test below), which is what makes the
 safe to skip by. The three countries' wheat rows came in 12.4 s on the 520 MiB file, with
 commas 13.3 s. When no measure column is named and at most five
 rows match, they come with every column if the row is no wider than 12 columns and the
-reply fits; otherwise the reply lists source column names within the budget and asks for
-one. DOR's Seattle row came without its three rates until a second call named them. A
+reply fits; a wider row comes as `column: value` lines of its non-empty cells, a "Row N:"
+line before each, when they fit; otherwise the reply lists source column names within the
+budget and asks for one. DOR's Seattle row came without its three rates until a second call
+named them, and a childcare price map's San Mateo row (14 columns) came with its five key
+columns and the note, after which the panel agent gave up (2026-11-30); main did the same.
+Now the one call shows all fourteen values, `mcinfant_weekly_median: 554.56` among them. A
 column name alone returns the first rows from sheets with that heading. CSV with no declared charset uses UTF-8 first and retries Windows-1252 if decoding
 fails.
 The count includes ties that exceed the budget. Concurrent questions share the source
@@ -817,6 +821,21 @@ home, `--no-fallback`, wall seconds of the CLI call):
   column names and its first three rows (an archive's data member likewise, at any size).
   Before, the paged read of a file the row query had just read answered `size_limit`. A
   save, a batch and an evidence read keep the size error and its step.
+- **Generic download types.** A table address served as `binary/octet-stream` (or
+  `application/binary`, `application/download`, `application/x-download`,
+  `application/force-download`) streams like `application/octet-stream`; its first bytes
+  still decide the cap, so an archive of images keeps 5 MiB and is not a table. The Labor
+  Department's childcare archive (66.2 MiB, one stored 66.2 MiB CSV of 370 columns,
+  `2024-11-20 15_29_00 -0500_chunk_1.csv`) answered `size_limit` in 1.4 s; it now gives San
+  Mateo County's 2022 row with `mcbto5` 554.56 in 6.1 s.
+- **A refused plain request.** dol.gov answers hearth's plain request for `NDCP2022.xlsx`
+  with 403 "Access Denied" (Akamai), so the read went to the browser, which read 5 MiB of
+  the 87.4 MiB file and answered `ERROR (network)` with "Check the URL and network
+  connection". The refusal stands. The browser now refuses a body whose declared length no
+  cap admits before reading it, and the reply is `size_limit` naming the file's size, the
+  403 and both limits: "the file is 87.4 MiB (91,691,849 bytes). The site refused hearth's
+  plain HTTP request (HTTP 403), which reads data files up to 96.0 MiB; the browser route
+  carries 5.0 MiB" (3.4 s, nothing downloaded).
 
 Batch reads use the same query for every table. One scan can match several rows and columns.
 A batch output directory requests whole files, like a single-page save. Evidence uses its
