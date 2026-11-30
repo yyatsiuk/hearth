@@ -56,9 +56,9 @@ well as the change in the total.
 ### Compare web tools
 
 Pass `--arms hearth hearth-research` to compare `--tools all` and `--tools research` on one
-checkout. Pass `--arms hearth tavily ddg` to add rival tools. Each question is answered in a
-fresh process per arm before the runner advances. The first arm rotates, and all arms see the
-same UTC timestamp for a moving question. Each uses the same answer prompt, model, eight-turn
+checkout; only `all` lists `offers`. Pass `--arms hearth tavily ddg` to add rival tools. Each
+question is answered in a fresh process per arm before the runner advances. The first arm
+rotates, and all arms see the same UTC timestamp for a moving question. Each uses the same answer prompt, model, eight-turn
 limit, evidence eligibility and blind protocol 3 votes. Read each arm's `run.json`,
 `answers.jsonl` and `traces/` under its own subdirectory.
 
