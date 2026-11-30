@@ -19,7 +19,7 @@ from hearth.engine.detect import detect
 from hearth.engine.direct import BodyTooLarge, DirectClient, RawResource, content_kind
 from hearth.engine.documents import stats
 from hearth.engine.resources import from_raw
-from hearth.engine.table_archive import size_text
+from hearth.engine.table_archive import GZIP_MAGIC, size_text
 from hearth.engine.table_store import TableKind, TableSource, TableStore
 from hearth.models import BlockInfo, Document, ScrapeOptions
 from hearth.ports import Gatekeeper
@@ -43,6 +43,8 @@ _TABLE_TYPES = {
     "application/zip",
     "application/x-zip",
     "application/x-zip-compressed",
+    "application/gzip",
+    "application/x-gzip",
     # Generic download labels. The Labor Department serves its 66.2 MB childcare archive
     # as binary/octet-stream (2026-11-30); the first bytes still decide the cap below.
     "binary/octet-stream",
@@ -104,6 +106,22 @@ def refused_download(url: str, status: int | None, error: BodyTooLarge) -> BodyT
         f"{error}. The site refused hearth's plain HTTP request (HTTP {status}), which reads "
         f"data files up to {size_text(TRANSFER_LIMIT)}; the browser route carries "
         f"{size_text(direct.TEXT_CAP)}"
+    )
+
+
+def size_failure(error: str) -> BlockInfo | None:
+    """A size refusal on any address is said as one, never as a network failure.
+
+    The UN's 16.2 MiB WPP2024 .csv.gz read in the browser answered `ERROR (network)` with
+    "Check the URL and network connection" (2026-11-30 statistics re-run).
+    """
+    if "exceeds size cap" not in error:
+        return None
+    return BlockInfo(
+        kind="size_limit",
+        evidence=error,
+        suggestion="The response is larger than this reader carries. Use a smaller file or "
+        "another source.",
     )
 
 
@@ -177,11 +195,12 @@ class _TableDownload(DirectClient):
                 if not prefix:
                     prefix = chunk
                     zipped = chunk.startswith(b"PK\x03\x04")
+                    packed = zipped or chunk.startswith(GZIP_MAGIC)
                     # A mislabelled web page, a non-table or an archive of something else
                     # keeps its ordinary cap.
                     if (
                         content_kind(chunk, mime) in {"html", "pdf"}
-                        or (not zipped and b"\0" in chunk)
+                        or (not packed and b"\0" in chunk)
                         or (zipped and not _data_zip(chunk))
                     ):
                         cap = direct.TEXT_CAP
@@ -257,6 +276,11 @@ def _source(raw: RawResource, downloader: _TableDownload) -> TableSource | Docum
             downloader.path.write_bytes(raw.body)
         if (kind := _zip_kind(downloader.path)) is None:
             return None
+    elif raw.body.startswith(GZIP_MAGIC):
+        # The address names a gzipped CSV; the scan says so if it holds something else.
+        if not _table_type(mime.partition(";")[0].strip().lower()):
+            return None
+        zipped, kind = True, "gzip"
     else:
         supported = _table_type(mime.partition(";")[0].strip().lower())
         text_file = (
@@ -307,7 +331,7 @@ async def _source_or_reply(
             downloader.path.write_bytes(raw.body)
         await store.publish(downloader.path, source)
         # A whole read of a file within the inline cap keeps the ordinary reader and cache.
-        kept = downloader.focused or downloader.prefix_only or source.kind == "zip"
+        kept = downloader.focused or downloader.prefix_only or source.kind in {"zip", "gzip"}
         return (source, False) if kept and source.kind != "other_office" else raw
 
 
@@ -398,7 +422,8 @@ async def fetch_table(
             return entry
         resource, stored = entry
         large = path.stat().st_size > direct.TEXT_CAP
-        if whole and resource.kind != "other_office" and (large or resource.kind == "zip"):
+        packed = resource.kind in {"zip", "gzip"}
+        if whole and resource.kind != "other_office" and (large or packed):
             ask = Focus("", TABLE_RESULT_LIMIT)
             scan_by = _scan_deadline(ask, options, deadline)
             body = await _worker(path, ask, resource.encoding, scan_by)

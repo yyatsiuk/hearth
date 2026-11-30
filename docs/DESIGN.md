@@ -731,10 +731,22 @@ file "India Russian Federation Wheat Production 2022" returned only the Russian 
 row and, with "United States of America" added, only that row, because the longer name held
 more of the question's words; the same question with commas returned 63 rows, since "of"
 from "United States of America" made "Beer of barley, malted" a key beside Wheat (main
-`75fab5b` did the same, 2026-11-30). A label fragment made only of function words ("of",
-"the", "and") no longer matches. In a question in one part the capitalised words are not
-taken as one name every row must hold, as "Korea Mexico Germany" is three countries; the
-parts' names and "No row names" apply to a question in parts. A row whose possible words
+`75fab5b` did the same, 2026-11-30). A function word ("of", "the", "and", "as") matches no
+label or code on its own, full cell or fragment, unless the question writes it in capitals
+("AS"): "as of 1 July" matched American Samoa's ISO code "AS" and added its three rows to
+Nigeria's (main before PR 206 returned American Samoa's rows instead of Nigeria's). In a
+question in one part the capitalised words are not taken as one name every row must hold,
+as "Korea Mexico Germany" is three countries. In a question in parts
+(`table_names.py`), a part whose names one key holds whole is one name, or a name with its
+place, and only such keys answer it (so San Antonio does not answer "Austin city Texas");
+a part no key holds whole names several things, and each key holding one of them answers
+it. "India, Russian Federation, United States of America Wheat Production t Y2022" lost the
+United States, whose part also held the item and element, and "India Russian Federation,
+United States of America ..." lost India and the Russian Federation, without a word. A name
+of the question no kept row holds is said, adjacent words together ("No row names:
+Russia." beside India's and the United States' rows, the file writes "Russian
+Federation"); a name is a capitalised word that is not a column name, a function word or
+a word that asks ("Which", "Show", "Total"). A row whose possible words
 are a subset of a key already found is skipped before its cells are decoded (the CSV
 pre-filter and the workbook's shared-string test below), which is what makes the grouping
 safe to skip by. The three countries' wheat rows came in 12.4 s on the 520 MiB file, with
@@ -836,6 +848,22 @@ home, `--no-fallback`, wall seconds of the CLI call):
   403 and both limits: "the file is 87.4 MiB (91,691,849 bytes). The site refused hearth's
   plain HTTP request (HTTP 403), which reads data files up to 96.0 MiB; the browser route
   carries 5.0 MiB" (3.4 s, nothing downloaded).
+- **Every asked column** (`table_rows.py`). A year column is a line of its own however the
+  question writes it, `2015` or `Y2015`: FAOSTAT's 88.5 MiB trade file asked for Y2015 to
+  Y2022 showed five of the eight columns and cut the rest without a word; now eight lines
+  in 11.5 s. Asked columns come before the remaining key columns in a row's table; when
+  they still do not fit, a few rows come as `column: value` lines of their drawn and asked
+  columns, and more rows get a line naming the asked columns left out ("Asked columns not
+  shown, over the 12 a table holds: ..."). The rows of one sheet are drawn under one heading
+  when their columns together fit 12, so a row that matched in another column (an ISO code
+  beside a name) never sits under another row's heading.
+- **Gzipped CSV** (`.csv.gz`, `.tsv.gz`, `.txt.gz`, `application/gzip`). Read like a zipped
+  CSV, within the same cap and budget; the first line names the file's size (not the
+  unpacked size: the gzip trailer counts only its last member, and the UN's file has
+  several). The UN's 16.2 MiB `WPP2024_TotalPopulationBySex.csv.gz` answered `ERROR
+  (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
+  `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
+  is `size_limit`, never `network`.
 
 Batch reads use the same query for every table. One scan can match several rows and columns.
 A batch output directory requests whole files, like a single-page save. Evidence uses its

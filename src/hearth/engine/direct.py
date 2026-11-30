@@ -139,6 +139,9 @@ def looks_direct(url: str) -> bool:
         ".pptx",
         ".xlsx",
         ".zip",
+        ".csv.gz",
+        ".tsv.gz",
+        ".txt.gz",
     )
     return (
         parts.path.lower().endswith(suffixes)

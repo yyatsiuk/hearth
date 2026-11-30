@@ -70,7 +70,13 @@ from hearth.engine.sibling_refusals import record_refusal, sibling_answer
 from hearth.engine.signed_in import SignedIn, after_check, noted
 from hearth.engine.snapshot import PageSnapshot, capture
 from hearth.engine.still_loading import Late, in_time, read_as_it_stands, reserve_s
-from hearth.engine.table_read import fetch_table, needs_source, refused_download, table_failure
+from hearth.engine.table_read import (
+    fetch_table,
+    needs_source,
+    refused_download,
+    size_failure,
+    table_failure,
+)
 from hearth.engine.table_text import delimited_rows, has_rows
 from hearth.engine.unresolved import unresolved_step
 from hearth.engine.urls import clean_url
@@ -1303,7 +1309,7 @@ class Engine:
     def _error(
         url: str, error: str, *, elapsed_ms: int = 0, timing: ReadTiming | None = None
     ) -> Document:
-        failure = table_failure(url, error)
+        failure = table_failure(url, error) or size_failure(error)
         kind = failure.kind if failure else network_kind(error)
         return Document(
             url=url,
