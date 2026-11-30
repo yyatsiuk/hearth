@@ -15,6 +15,24 @@ for `cache.ttl_file_s` (seven days by default). Retained table bodies and metada
 a separate `cache.max_bytes` budget (300 MiB by default). The oldest downloads leave
 first. Active workers finish against the version they opened, including during refresh.
 
+## Common settings
+
+Everything works without a config file. The settings most people touch:
+
+- `[[policy]]` host rules: deny a host or its API subdomain, slow a site down, limit
+  concurrency, or forbid paid recovery for it. [Host policy](#host-policy)
+- `[mcp] tools` selects the tool set an agent sees. [MCP tool sets](#mcp-tool-sets)
+- `[browser_recovery] enabled = false` turns off the retry in a second browser after a bot
+  check; `[recovery] archive = false` and `open_copy = false` stop looking up copies of
+  blocked pages. [Copies of blocked and gone pages](#copies-of-blocked-and-gone-pages)
+- `[fallback.firecrawl]` turns on paid recovery of blocked pages through
+  [Firecrawl](https://firecrawl.dev) with a monthly credit cap. It is off by default; CLI
+  `--no-fallback` or MCP `fallback=false` refuses it for one call.
+  [Firecrawl recovery](#firecrawl-recovery-optional)
+- `[egress.*]` and `[routing]` send bulk crawls through a fixed proxy. [Egress routes](#egress-routes)
+- `[adapters.reddit]` holds the app credentials Reddit threads need.
+- `[official_sources] contact` adds your email to requests to SEC, NWS and Open Library.
+
 ## Settings
 
 Runtime state defaults to `~/.hearth`. Set `HEARTH_HOME` to run an isolated instance.
@@ -257,13 +275,15 @@ no `--tools`, so a registration follows the home's `[mcp] tools`.
 
 | Set | Tools | Input tokens a turn |
 |---|---|---:|
-| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape` | 3,010 |
-| `small` | `evidence`, `scrape`, `search`, `changes` | 2,763 |
-| `research` | the `core` tools and `batch_search` | 3,349 |
-| `all` | all fifteen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,082 |
+| `core` (default) | `evidence`, `scrape`, `search`, `changes`, `batch_scrape` | 2,980 |
+| `small` | `evidence`, `scrape`, `search`, `changes` | 2,733 |
+| `research` | the `core` tools and `batch_search` | 3,319 |
+| `all` | all fifteen: also `outline`, `map`, `crawl`, `crawl_status`, the four library tools and `offers` | 6,052 |
 
 Tokens are what a turn costs with the set loaded and no tool called (Sonnet 5.5 in Claude
-Code's print mode, 2026-11-30; 620 with no server). `offers` is listed only in `all`: add
+Code's print mode, 2026-11-30; 590 with no server).
+[BENCHMARKS.md](BENCHMARKS.md#cost-of-the-tool-list-2026-11-30) has the method and why
+earlier figures were 30 tokens higher. `offers` is listed only in `all`: add
 `--tools all` to a registration's arguments, or set `[mcp] tools = "all"`, to use it over
 MCP. Use `all` for maps, outlines, crawling and the docs library too.
 If the agent calls a known tool outside its set, Hearth tells it how to reconnect with `all`.
@@ -572,11 +592,11 @@ each response until it is back.
 Five general engines are on: Yahoo, DuckDuckGo (its main site), Swisscows, Yandex and
 Naver. They do not search one shared web: Yahoo, DuckDuckGo and much of Swisscows serve
 Bing's index, while Yandex and Naver crawl their own, so a page missing from one index can
-still be found. `searxng/settings.yml` records the measurement behind the list.
+still be found. `src/hearth/setup_data/searxng/settings.yml` records the measurement behind the list.
 
 Brave is configured but off. It has its own index, but from the connection the list was
 measured on its public site answered one query and refused the next, so it spent nearly all
-its time suspended. In a development checkout you can enable it in `searxng/settings.yml` if `hearth doctor` shows it answering
+its time suspended. In a development checkout you can enable it in `src/hearth/setup_data/searxng/settings.yml` if `hearth doctor` shows it answering
 on your network. Brave's paid Search API (SearXNG's `braveapi` engine, with a key) is the
 dependable way to add its index.
 
