@@ -11,6 +11,7 @@ from pathlib import Path
 import psutil
 from pydantic import ValidationError
 
+from hearth import registry
 from hearth.cache import SQLiteCache
 from hearth.chrome import chrome_executable, discover_chrome
 from hearth.config import Settings, hearth_home
@@ -454,6 +455,16 @@ async def _search_check(
         ]
 
 
+def _offer_check() -> Check:
+    """Whether the priced-offer kinds are installed (hearth/registry.py)."""
+    detail = (
+        "Priced-offer kinds loaded: hearth offers, and the offers tool with --tools all"
+        if registry.present()
+        else "Priced-offer kinds not installed: no offers tool or hearth offers command"
+    )
+    return Check(name="Offer kinds", passed=True, detail=detail)
+
+
 async def diagnose(
     settings: Settings | None = None,
     *,
@@ -488,6 +499,7 @@ async def diagnose(
     )
     if (pinned := pinned_set(settings.mcp)) is not None:
         checks.append(Check(name="MCP tools", passed=True, detail=pinned))
+    checks.append(_offer_check())
     search_error = any(c.name == "Web search" and not c.passed and not c.warning for c in checks)
     return DoctorReport(checks=tuple(checks), exit_code=int(reader_error or search_error))
 
@@ -501,7 +513,7 @@ def render_doctor(report: DoctorReport, *, compact: bool = False) -> str:
                 lines.append("Reader ready for scrape, map, crawl and library.")
             elif check.name == "Web search":
                 lines.append(f"Web search ready. {check.detail}.")
-            elif check.name == "MCP tools":
+            elif check.name in {"MCP tools", "Offer kinds"}:
                 lines.append(f"{check.detail}.")
             continue
         label = "WARN" if check.warning else "PASS" if check.passed else "FAIL"
