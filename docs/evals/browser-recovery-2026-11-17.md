@@ -1,7 +1,7 @@
 # Browser recovery: 48-host development comparison
 
-Measured 2026-11-17 (local date), using the normal CLI and daemon at commit
-`ae5d8380f4605236b8db5abbd1793f353ecc18db`. This is a development-panel comparison,
+Measured 2026-11-17 (local date), using the normal CLI and daemon on the build of that
+day. This is a development-panel comparison,
 not a result on the whole corpus or a held-out benchmark. **Five of the 13 wall pages
 blocked in both baselines returned quote-matched text through recovery.** This is an
 observed benefit on that subset, not proof of completeness or a robust statistical gain.
