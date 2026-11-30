@@ -17,6 +17,7 @@ from hearth.ports import ScrapeEngine
 from hearth.read_timing import HOST_QUEUE, READER_QUEUE, ReadTiming, timing_scope
 from hearth.request_context import glance, live_only
 from hearth.search.features import PAGE_CHARS, READABLE_WORDS, PageText
+from hearth.snippet_parts import DATES, PASSAGE_CHARS, SnippetParts, joined
 from hearth.temporal import document_dates, document_period, requested_period
 
 logger = logging.getLogger(__name__)
@@ -213,11 +214,10 @@ def annotate(
         snippet, published = result.snippet, result.published
         if page.readable:
             question = query if isinstance(query, str) else query[result.url]
-            # Seven of eleven available gold passages fit at 1,200 characters, four at 650.
-            excerpt = select(page.text, question, 1200)
+            excerpt = select(page.text, question, PASSAGE_CHARS)
             passage = excerpt.text.strip()
             if excerpt.matched and passage and passage not in snippet:
-                snippet = (snippet + "\nPage passage: " + passage).lstrip()
+                snippet = joined(SnippetParts(snippet, passage))
             when = parse_when(doc.meta.get("published_time", ""))
             if when and plausible(when, doc.fetched_at):
                 published = when.day
@@ -232,7 +232,7 @@ def annotate(
             ):
                 dates.append(stale)
             if dates:
-                snippet += "\nPage dates: " + " · ".join(dates)
+                snippet += "\n" + DATES + " · ".join(dates)
         annotated.append(
             result.model_copy(update={"page": note, "snippet": snippet, "published": published})
         )

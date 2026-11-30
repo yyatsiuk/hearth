@@ -5907,7 +5907,20 @@ by its session and runs in a separate process so it survives the runner being ki
   rendered as `Page: read, 1,840 words`, `Page: nearly empty, 12 words` (under 25 words
   the ranker counts a page as unreadable) or
   `Page: unreadable, blocked (cloudflare_challenge)`, so an agent does not open a dead
-  link. Where the model does not apply, a deep search keeps the formula's order and moves
+  link. A readable page also gives its result the passage that best matches the query,
+  selected at 1,200 characters, and the page's dates (an update, an effective date, a
+  period, and a note when that period is earlier than the one asked for). They travel in
+  the result's `snippet` on lines marked `Page passage: ` and `Page dates: `, the wire form
+  older clients, the search cache and the eval scorer read (`snippet_parts.py`); the reply
+  prints the engine's quote, the passage and the dates as three lines, bounded at 600,
+  1,200 and not at all. From 2026-11-23 (commit `6f1091a4`, which bounded the reply's lines)
+  to 2026-11-30 the reply cut the joined field at 600 characters: on
+  `hearth search "Python 3.14 free-threaded build release notes" --deep -n 4` the four
+  stored snippets held 1,344 to 1,446 characters, each with a passage (none of these pages
+  gave dates), and every reply line ended at 603 characters in "… (truncated)", the
+  engine's quote taking 216 to 356 of them. Now the same search prints passages of 1,054 to
+  1,190 characters, none cut. A search without `deep` prints what it printed before.
+  Where the model does not apply, a deep search keeps the formula's order and moves
   the unreadable pages below the rest. `search.deep_timeout_s` is at most 15 s, so that
   ten deep searches in one batch, reading two at a time, fit the batch deadline.
   In an offline fixture with default pacing and the 10 s budget (2026-11-24), ten fast
