@@ -4747,6 +4747,30 @@ system temp directories, `~/.hearth/out`, or roots added in config. `save_to` wi
 or library index longer than 30 pages comes back as counts by status, the failed pages and
 the first pages, with the path of the full `index.md`.
 
+### The offer kinds are optional
+
+The priced-offer kinds (`cars/`, `homes/`, `jobs/`, `products/`, `availability/`,
+`offers.py`, `availability_types.py`, `cli_cars.py`, `cli_offers.py` and
+`daemon/offer_*.py`; the map is `docs/OFFERS_BOUNDARY.md`) sit behind one seam, a
+maintainer decision of 2026-11-30. The rest of `src/hearth`, the core, imports none of
+them; `tests/unit/test_repo_rules.py` fails on such an import. `registry.py` imports one
+module by name, `hearth.offers`, and keeps what its `register()` returns: the `offers` tool
+(its definition, its dispatch, the argument-error reply of each family, and for each name
+a call may use whether it stops when the caller leaves, its usage-statistics category and
+the long read timeout of a paced series), the `hearth offers` group with the hidden
+`availability` and `cars` commands, and three page hooks of a browser read: wait before the
+snapshot, observe the browser session and add to the document, rewrite the document from
+its snapshot. A hook decides from the URL whether a page is its own. A
+`ModuleNotFoundError` naming that module or an offer package means the kinds are absent;
+any other error in their code propagates.
+
+Without them the core is whole: `all` lists fourteen tools, there is no `hearth offers`,
+an `offers` call answers "The priced-offer tools (offers) are not installed in this
+hearth.", travel pages read as ordinary pages, and `hearth doctor` says so in one line.
+With them, every listing, reply, command and daemon route is what it was, and an older
+client's `availability` and `cars` calls still work. The Census place table, which
+publisher records read too, moved from `cars/` into the core.
+
 ### Live offers
 
 Use `search` to find ordinary research pages and `scrape` to read them. When a topic is hard
