@@ -51,6 +51,15 @@ DATED = """<!doctype html><html lang="en"><head><title>Dated article</title>
 </body></html>"""
 DATED_LAST_MODIFIED = "Mon, 26 Oct 2026 15:01:55 GMT"
 
+SHIELD = """<!doctype html><html><head><title>Security check \u00b7 Fixture Shield</title>
+</head><body><main><h1 id="title">Security check</h1><p id="sub">Checking your connection</p>
+<p>This process is automatic and takes a few seconds.</p></main><script>
+setTimeout(() => {{
+  document.querySelector('#title').textContent = 'Verified';
+  document.querySelector('#sub').textContent = 'All done.';
+  {clears}
+}}, 600);</script></body></html>"""
+
 PAGES = {
     "/article": ARTICLE,
     "/delayed": """<title>Delayed</title><main><p>Loading</p></main><script>
@@ -95,6 +104,14 @@ Only then does the operator switch the traffic, check the error rate and close t
 <p>The script below keeps the page busy forever, so the browser never finishes reading it,
 while the text above was in the response all along.</p></main>
 <script>for (;;) {}</script></body></html>""",
+    # A site's own check that passes by itself (JDM Shield's shape, 2026-11-30): the title
+    # stays, the text says it is verified, and a moment later the page it guards loads.
+    "/shield-check": SHIELD.format(clears="setTimeout(() => location.assign('/article'), 700);"),
+    "/shield-stuck": SHIELD.format(clears=""),
+    # Nothing but a script that draws nothing.
+    "/blank": "<!doctype html><html><head><title></title></head><body>"
+    "<script>window.ready = true;</script></body></html>",
+    "/thin": "<!doctype html><title>Opening hours</title><main><p>Closed today.</p></main>",
 }
 
 

@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from hearth.connected_browser.catalog import public_listing, public_shop
 from hearth.engine.content import content_units, readable_text
-from hearth.engine.detect import detect
+from hearth.engine.detect import detect, rendered_nothing
 from hearth.engine.distill import distill
 from hearth.engine.empty_app import WARNING as EMPTY_APP
 from hearth.engine.empty_app import empty_app
@@ -145,6 +145,8 @@ def from_snapshot(
             fetched_at=snapshot.captured_at,
         )
     markdown = to_markdown(result.tree, options)
+    if verdict.status == "ok" and not options.screenshots:
+        verdict = rendered_nothing(visible, markdown) or verdict
     words = read if verdict.status == "ok" else 0
     missing = missing_content(snapshot.root, readable) if verdict.status == "ok" else None
     warnings = tuple(
@@ -247,7 +249,9 @@ def with_product_facts(
                 update={"markdown": markdown, "stats": stats(markdown, document.links)}
             )
         return document
-    if (product := product_reading(snapshot, known_product=known_product)) is None:
+    if (
+        product := product_reading(snapshot, known_product=known_product, text=document.markdown)
+    ) is None:
         if (posting := _with_posting_facts(document, snapshot)) is not None:
             return posting
         # A shop's own page names its chosen store in place data: never the reader's facts.

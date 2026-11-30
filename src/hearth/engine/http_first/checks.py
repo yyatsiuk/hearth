@@ -3,6 +3,8 @@
 import re
 
 from hearth.engine.direct import RawResource, public_rate_limit
+from hearth.engine.http_first.shell import REASON as SHELL
+from hearth.engine.http_first.shell import shell_reading
 from hearth.models import Document
 from hearth.sections import fence_after_line
 
@@ -62,14 +64,16 @@ def unfilled_value(markdown: str) -> bool:
     return False
 
 
+_PLAIN_SOURCES = frozenset({"http", "http_first", "http_rescue", "http_stand_in", "served_html"})
+
+
 def unfilled_plain_read(document: Document) -> bool:
-    return document.meta.get("html_source") in {
-        "http",
-        "http_first",
-        "http_rescue",
-        "http_stand_in",
-        "served_html",
-    } and unfilled_value(document.markdown)
+    return document.meta.get("html_source") in _PLAIN_SOURCES and unfilled_value(document.markdown)
+
+
+def shell_plain_read(document: Document) -> bool:
+    """A plain reading cached before the template check that the check now refuses."""
+    return document.meta.get("html_source") in _PLAIN_SOURCES and shell_reading(document)
 
 
 def plain_verdict(raw: RawResource) -> str | None:
@@ -96,4 +100,6 @@ def document_verdict(document: Document) -> str | None:
         return "thin"
     if unfilled_value(document.markdown):
         return "unfilled_value"
+    if shell_reading(document):
+        return SHELL
     return None
