@@ -12,10 +12,9 @@
 use_default_settings:
   engines:
     keep_only:
-      # general web
+      # general web (swisscows left on 2026-11-30, see below)
       - yahoo
       - duckduckgo web
-      - swisscows
       - yandex
       - naver
       - brave
@@ -103,9 +102,16 @@ engines:
     # 2026-11-17, 0 of 75 such queries answered, all 49 answers were to plain queries.
     # hearth therefore sends this engine the plain words (search/parsing.py).
     disabled: false
-  - name: swisscows
-    disabled: false
-    inactive: false
+  # swisscows was taken off the list on 2026-11-30. It answered no search from this
+  # machine: "access denied" (HTTP 402 from api.swisscows.com) on every search of two
+  # sweeps that day (20 of 20, 15 of 15), and on a throwaway SearXNG with suspension off,
+  # 0 of 40 known-item queries in two sittings an hour apart (13:28 and 14:29, three
+  # seconds apart). The same 20 cases found their page in the first five 20 times with
+  # it and 20 times without it, both sittings. The ranking model knows it as a feature
+  # and ranks a search that did not ask it as one where it failed (search/ranker.py),
+  # which is what it saw on every search before: replayed from 63 recorded searches, the
+  # first ten results without it equal those with it failing (one search differs, by a
+  # duplicate search/same_page.py merges).
   - name: yandex
     disabled: false
   - name: naver

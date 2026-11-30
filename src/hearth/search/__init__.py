@@ -45,7 +45,10 @@ logger = logging.getLogger(__name__)
 BATCH_TIMEOUT_S = 110.0
 # DuckDuckGo Web and Yandex supplied the most unique top-five results in the
 # recorded known-item and research searches. Keep this limited to that engine mix.
-_FAST_ENGINES = frozenset({"duckduckgo web", "yandex", "yahoo", "naver", "swisscows"})
+_FAST_ENGINES = frozenset({"duckduckgo web", "yandex", "yahoo", "naver"})
+# A SearXNG not restarted since swisscows left the list still enables it; it never answers
+# (searxng/settings.yml), so that mix waits as the four do.
+_FAST_MIXES = frozenset({_FAST_ENGINES, _FAST_ENGINES | {"swisscows"}})
 _FAST_CORE = frozenset({"duckduckgo web", "yandex"})
 _FAST_MAJORITY = _FAST_CORE | {"yahoo"}
 _FAST_MAJORITY_MIN_S = 1.35
@@ -461,7 +464,7 @@ class SearxngClient:
                 for task in tasks:
                     task.add_done_callback(lambda _: on_answer(_answered(tasks)))
             prioritize = (
-                frozenset(engines) == _FAST_ENGINES
+                frozenset(engines) in _FAST_MIXES
                 and options.site is None
                 and options.engines is None
                 and not options.deep

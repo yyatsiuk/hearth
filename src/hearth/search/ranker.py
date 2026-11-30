@@ -23,6 +23,16 @@ logger = logging.getLogger(__name__)
 MODEL_FILE = "ranker.json"
 # With one engine left the model would be ordering on evidence it never trained on.
 _MIN_ENGINES = 2
+# An engine taken off the list since training is ranked as an engine that failed, which is
+# what it did on every search before: swisscows answered "access denied" (HTTP 402) to
+# every request from 2026-11-30 (searxng/settings.yml). Two missing would be a mix the
+# model has not seen.
+_MAX_UNASKED = 1
+
+
+def unasked(model: TreeModel, requested: Sequence[str]) -> frozenset[str]:
+    """The model's engines this search did not ask, counted as failed."""
+    return frozenset(model.engines) - frozenset(requested)
 
 
 def _stamp(path: Path) -> tuple[int, int, int, int] | None:
@@ -58,7 +68,9 @@ def packaged_model() -> TreeModel | None:
 def model_applies(
     model: TreeModel | None, requested: Sequence[str], failed: frozenset[str]
 ) -> bool:
-    if model is None or set(requested) != set(model.engines):
+    if model is None or not set(requested) <= set(model.engines):
+        return False
+    if len(unasked(model, requested)) > _MAX_UNASKED:
         return False
     return len(set(requested) - failed) >= _MIN_ENGINES
 
@@ -98,6 +110,7 @@ def _base_rank(
         dead = {url for url, page in read.items() if not page.readable}
         alive = (f for f in fused if f.result.url not in dead)
         return (*alive, *(f for f in fused if f.result.url in dead))
+    failed |= unasked(model, requested)
     rows = listing_features(query, fused, model.engines, failed)
     evidence = page_features(query, fused, [read.get(f.result.url) for f in fused])
     scores = model.score([{**row, **page} for row, page in zip(rows, evidence, strict=True)])

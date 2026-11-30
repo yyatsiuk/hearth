@@ -62,7 +62,9 @@ def test_the_model_reorders_and_equal_scores_keep_the_formulas_order() -> None:
 
 def test_the_model_orders_only_searches_of_the_engines_it_was_trained_on() -> None:
     assert model_applies(TITLE_MODEL, ("naver", "yandex", "yahoo"), NONE)
-    assert not model_applies(TITLE_MODEL, ("yahoo", "yandex"), NONE)
+    # An engine taken off the list is ranked as one that failed; two missing is a new mix.
+    assert model_applies(TITLE_MODEL, ("yahoo", "yandex"), NONE)
+    assert not model_applies(TITLE_MODEL, ("yahoo",), NONE)
     assert not model_applies(TITLE_MODEL, (*ENGINES, "brave"), NONE)
     assert not model_applies(None, ENGINES, NONE)
     # One engine left is evidence the model never trained on.
@@ -145,5 +147,7 @@ def test_the_shipped_search_still_asks_every_engine_the_model_knows() -> None:
         (Path(__file__).parents[2] / "searxng" / "settings.yml").read_text("utf-8")
     )
     enabled = {e["name"] for e in settings["engines"] if not e.get("disabled", False)}
+    asked = tuple(e for e in shipped.engines if e in enabled)
 
-    assert set(shipped.engines) <= enabled
+    # An engine taken off the list counts as failed; the model still orders the search.
+    assert model_applies(shipped, asked, NONE)
