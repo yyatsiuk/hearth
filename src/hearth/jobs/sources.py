@@ -26,8 +26,9 @@ _SERIES = re.compile(r"^\d{4}$")
 # Remote OK files postings under single-word tags; a role noun maps to its tag.
 _TAGS = {"designer": "design", "developer": "dev", "engineer": "dev", "writer": "writing"}
 _SENIORITY = frozenset(("senior", "staff", "lead", "principal", "junior", "head", "chief"))
-# Descriptions and departments for every posting: Anthropic's 634 were 9,576,980 bytes in
-# 3.4 s (2026-11-26), and priced all 76 matching rows; a board over 24 MB is read without.
+# Descriptions and departments for every posting: a board of several hundred postings was
+# about 9.6 MB in 3.4 s (2026-11-26) and priced every matching row; a board over 24 MB is
+# read without.
 GREENHOUSE_CONTENT = "?content=true"
 
 

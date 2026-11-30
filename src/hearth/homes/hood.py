@@ -1,7 +1,8 @@
 """A neighbourhood asked of sites that cannot all search one.
 
-On 2026-11-26 "SoMa, San Francisco, CA" reached Zumper only: Redfin needs a ZIP, Zillow's
-neighbourhood address landed on another town, HotPads answered 404 and Rent. gave its city page.
+On 2026-11-26 one "Neighbourhood, City, ST" search reached Zumper only: Redfin needs a ZIP,
+Zillow's neighbourhood address landed on another town, HotPads answered 404 and Rent. gave its
+city page.
 Now a site whose neighbourhood page is missing reads its city page instead, Redfin reads the
 ZIP most of the neighbourhood's listings state, and a row from those pages counts as inside
 only when its own neighbourhood (Zumper names one) or that ZIP places it there.

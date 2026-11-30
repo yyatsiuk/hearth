@@ -110,8 +110,8 @@ def select(
 def select_bound(path: Path, parsed: Query, limit: int, encoding: str, plan: Scan) -> Selection:
     """Rows with the question's bindings; again without those no row held, if none matched.
 
-    "TOT_TRK_AADT SM" names a numeric column followed by a county: no row's TOT_TRK_AADT
-    is SM, so the words are read as row values in a second scan.
+    "TOT_TRK_AADT QZ" names a numeric column followed by a county: no row's TOT_TRK_AADT
+    is QZ, so the words are read as row values in a second scan.
     """
     selection = select(path, parsed, limit, encoding, plan)
     dead = frozenset(selection.seen - selection.held_bindings)

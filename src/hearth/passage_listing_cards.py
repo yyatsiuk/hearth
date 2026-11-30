@@ -217,7 +217,7 @@ def _by_fields(
     """Cards matched by the fields the question names: price, beds, area, address."""
     values = asked_values(raw)
     named = [(card, _fields_named(card, query, words, values)) for card in cards]
-    # Two values most cards state ("$3,739", "2 beds", "100 Example St") make the grid the
+    # Two values most cards state ("$3,739", "2 beds", "1200 Zed St") make the grid the
     # answer. Words alone do not: forum posts and issue timelines also open with a link.
     states = [stated(" ".join(card.fields)) | values.keys() for card in cards]
     common = {

@@ -1,26 +1,26 @@
 # Browser recovery on 290 public pages
 
-The owner compared three reads per selected page on 109 development hosts and 113
+The study compared three reads per selected page on 109 development hosts and 113
 held-out hosts at commit `00c6dec1f42a48b044c4af1d98fd599adceead33`. The frozen scorer
-passed on both halves. The owner's content audit credits 23 gains to the recovery
+passed on both halves. The content audit credits 23 gains to the recovery
 browser across 11 hosts. All 23 pages carry the same protection label,
 `cloudflare_challenge`. One held-out read returned a page index as successful content.
-After this study the owner made browser recovery the default;
+After this study browser recovery became the default;
 `[browser_recovery] enabled = false` turns it off.
 
 ## Method and decision rule
 
-The owner selected from 390 public cases, retained all three groups and capped each
+The study selected from 390 public cases, retained all three groups and capped each
 host at five pages. Each arm used the same build, fresh reads, separate fresh homes,
 disposable recovery profiles and no paid fallback. Both baselines used the ordinary
 reader. Only the candidate enabled browser recovery. Baseline A also explicitly
-selected the public browser. The owner interleaved the arms with seed 20261117, three
+selected the public browser. The arms were interleaved with seed 20261117, three
 host queues, at most two active calls, three seconds between completed calls on a
 host and a 130-second outer limit. A rate limit closed that host's queue.
 
 The rule frozen before measurement was “at least ten development gains, paired p < .05,
 no returned walls and no unexplained control loss, followed by untouched held-out-host
-confirmation.” The owner opened the holdout after recording the development decision.
+confirmation.” The holdout was opened after recording the development decision.
 The subsequent reader fixes have only been tested on stored results and local fixtures.
 
 A scored wall success requires an OK result, at least 150 whitespace-delimited words,
@@ -133,7 +133,7 @@ live p90 is unknown.
 
 ## Offline reproduction
 
-With `D` set to the owner's `recovery-larger-2026-11-20` directory, run the frozen
+With `D` set to the study's `recovery-larger-2026-11-20` directory, run the frozen
 scorer from this worktree. These commands only read stored rows and manifests.
 
 ```sh

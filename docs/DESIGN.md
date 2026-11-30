@@ -864,16 +864,16 @@ home, `--no-fallback`, wall seconds of the CLI call):
   (network)` from the browser's 5 MiB cap; it now gives Nigeria's 2000, 2010 and 2020
   `PopTotal` (126382.494, 166642.886, 213996.181) in 7.6 s. A size refusal on any address
   is `size_limit`, never `network`.
-- **A column named with its value** (`table_bind.py`, 2026-11-30, the owner's own use). A
-  column name followed by a value binds the value to that column: "RTE 101 CNTY SM
-  TOT_TRK_AADT" on Caltrans's truck counts is the rows whose RTE is 101 and CNTY is SM. It
-  returned six rows of other routes whose DESCRIPTION reads "JCT. RTE. 101", and no Route
-  101 row, because they held more of the question's words (main before round 1 did the
+- **A column named with its value** (`table_bind.py`, 2026-11-30, Caltrans's public truck
+  counts). A column name followed by a value binds the value to that column: "RTE 205 CNTY QZ
+  TOT_TRK_AADT" on Caltrans's truck counts is the rows whose RTE is 205 and CNTY is QZ. It
+  returned six rows of other routes whose DESCRIPTION reads "JCT. RTE. 205", and no Route
+  205 row, because they held more of the question's words (main before round 1 did the
   same). A value is the numbers that follow (alternatives: "Year 2000 2010 2020"; 84
   equals 084) or the words up to the next column name or number, of which a cell holds the
   longest leading part. Bindings on one column are alternatives, on different columns all
   must hold. A column's name is never a word inside a label fragment ("RTE" in "JCT. RTE.
-  101"), though a cell that is the whole phrase still matches ("Area harvested" beside an
+  205"), though a cell that is the whole phrase still matches ("Area harvested" beside an
   Area column). When no row holds a binding the scan runs again reading its words as row
   values ("TOT_TRK_AADT SM" is the county's rows), and says so when the value matched
   nothing: "No row has RTE 999." A column that names or describes a row (description,
@@ -2591,7 +2591,7 @@ Rules the emitter must satisfy (each has unit tests):
 - ATX headings; minimal escaping; at most one blank line between blocks.
 - Links as `[text](absolute-url)`; tracking parameters stripped; empty and `javascript:`
   links reduced to their text. A `tel:` link is reduced to its label too, so a label that
-  does not show the number gets the number after it ("Call Us (510) 575-3340"): a
+  does not show the number gets the number after it ("Call Us (510) 555-0134"): a
   plumber's only number on thumbsuprooter.com was in such a link and the reading said
   "Phone" with nothing after it (2026-11-26). An icon link with no label adds nothing.
 - Items of a flex or grid row are separate boxes. When the markup puts no space between

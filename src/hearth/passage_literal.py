@@ -50,7 +50,7 @@ def _content(words: Sequence[str]) -> list[str]:
 
 
 def distinctive(word: str) -> bool:
-    # A code or number ("I-140", "1726"), a ticker or acronym ("MRVL"), or a name
+    # A code or number ("N-400", "1726"), a ticker or acronym ("MRVL"), or a name
     # ("Seattle", "MongoDB"): words a page either prints or does not.
     letters = [c for c in word if c.isalpha()]
     if any(c.isdigit() for c in word):
