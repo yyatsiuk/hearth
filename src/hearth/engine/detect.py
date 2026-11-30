@@ -554,9 +554,24 @@ def detect(  # noqa: PLR0911, PLR0912, PLR0913 - verdicts in evidence order
     return Verdict(warnings=warnings)
 
 
+# A refusal inside hearth is not the user's network problem (2026-11-30: Chrome's own block
+# of an http fallback answered "Check the URL and network connection").
+REFUSAL_STEPS = {
+    "browser_refused": (
+        "hearth's own browser refused this read; the site was not asked to refuse it. Do not "
+        "retry; tell the user, and open the address in the user's own browser."
+    ),
+    "policy_refused": (
+        "hearth's own host policy refused this address or the page it redirected to (see "
+        "Evidence); it is not a network fault. The policy in hearth's config.toml decides it."
+    ),
+}
+
+
 def network_kind(message: str) -> str:
     message = message.lower()
     for kind, signals in [
+        ("browser_refused", ("browser_refused", "err_blocked_by_client")),
         ("egress_unavailable", ("egress_unavailable",)),
         ("private_address", ("private_address", "private or non-public")),
         ("timeout", ("timeout", "timed out")),

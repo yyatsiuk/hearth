@@ -1809,6 +1809,31 @@ relay yet, and a pin must never fall back to direct.
   `DevToolsActivePort` and Playwright attaches with `connect_over_cdp`.
   `--use-mock-keychain` (Playwright's own default) encrypts the throwaway profile's
   cookies with a mock key instead of reading the person's "Chrome Safe Storage" secret.
+- **Plain-http addresses.** `--disable-features=...,HttpsFirstBalancedModeAutoEnable,
+  HttpsFirstBalancedMode` turns off Chrome's warn-before-http setting ("Always use secure
+  connections", on by default in recent Chrome), as Playwright's own launch does for the
+  first name. On 2026-11-30 (Chrome 158) `http://caltrans.ca.gov/<path>` answered
+  `Status: ERROR (network)`, "net::ERR_BLOCKED_BY_CLIENT", "Check the URL and network
+  connection". Traced through CDP: Chrome upgraded the address to
+  `https://caltrans.ca.gov/<path>` itself (an internal 307 with
+  `Non-Authoritative-Reason: HttpsUpgrades`, before hearth saw any request), that host
+  refuses https connections, and the balanced mode then cancelled the http fallback with
+  `ERR_BLOCKED_BY_CLIENT` to show a person a warning (Chromium's
+  `HttpsUpgradesNavigationThrottle::WillRedirectRequest`). hearth's request guard admitted
+  every request it was shown and failed none, so no line of hearth blocked it; the launch
+  arguments lacked the switch Playwright's launch carries. With the switch, the same read
+  upgraded, fell back to http, followed the site's `302` to `https://dot.ca.gov/<path>` and
+  returned the page (`ok`, 1,692 words, 7.7 s from a cold home). Chrome still tries https
+  first, and every hop still passes hearth's guard: host admission and the policy gate on
+  each request, the private-address check on each redirect target and connected peer. The
+  plain-HTTP reader already followed such a redirect with the same checks on each hop
+  (`direct.py`, at most 10 redirects). A refusal inside hearth is no longer reported as
+  the user's network problem: Chrome's own block is `error` (`browser_refused`), naming the
+  https address Chrome tried or the redirect target, and a refusal by hearth's host policy
+  is `error` (`policy_refused`) with the policy's reason; in the browser the evidence also
+  names the redirect target it refused. Not covered by a fixture: Chrome does not upgrade
+  loopback addresses, so the local test pages cannot reproduce the upgrade; the unit tests
+  hold the launch switch, the refusal reports and both readers' redirect checks.
 - Never take focus. Playwright's `new_page` raises a foreground window, and on macOS that
   activates Chrome and pulls the person out of the app they are using. Each page is
   instead created with CDP `Target.createTarget {newWindow, background: true}` in its own
@@ -3267,7 +3292,7 @@ read returned the protected content.
 | `consent_wall` | — | Content is withheld until a consent choice is made. |
 | `not_found` | `http_404`, `http_410`, `error_page`, `home_redirect`, `error_redirect` | HTTP 404 or 410, a redirect to the site's home page or to its error page (both above, before Block detection), or a short page that only says the page was not found, whatever its HTTP status. The message must be in what was read, or the whole page must be short (under 350 words): a long page whose extraction failed is not an error page because an example error body is printed in it (`{"message": "page not found"}` in docs.docker.com's API overview). |
 | `unsupported` | `pdf_no_text_layer`, `pdf_encrypted`, `binary` | Saved file path, when there is one. |
-| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range` | The underlying error in one line. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
+| `error` | `dns`, `tls`, `refused`, `timeout`, `error_page`, `not_rendered`, `invalid_pdf`, `parser_killed`, `pdf_page_range`, `browser_refused`, `policy_refused` | The underlying error in one line. `browser_refused` and `policy_refused` are refusals inside hearth (Chrome's own block, hearth's host policy; Browser tier), never called a network fault. For `dns` the next step says the name did not resolve and names the same address without (or with) `www.` as worth one try; no other host is asked by itself. `error_page` is a short page that only says something went wrong (Medium serves one with HTTP 200). `not_rendered` is a rendered page whose content, or whole visible text, is still only a loading placeholder when reading stops (see Settle): its script had not drawn the page, and returning the placeholder as `ok` would read as an empty page. |
 | `ok` + warnings | `thin_content`, `possible_paywall`, `distill_low_confidence`, `pdf_partial`, `pdf_time_limit`, `pdf_pages_without_text`, `pdf_ocr`, `archived_copy`, `open_copy`, `own_place_withheld:N` | Content returned with the warning on top. `own_place_withheld:N` counts the reader's own store and place a shop page stated, withheld (Product pages, The reader's own place). `archived_copy` and `open_copy` add a `Read instead:` line with the URL that was read, and a note with the capture date or the DOI (see Copies). `possible_paywall` identifies a likely subscription preview as described above. `pdf_partial` adds a line naming the pages read and the `first_page` to continue with. `pdf_ocr` adds a line saying how many pages were read by OCR and that their text may misread characters. |
 
 **An error screen drawn over a served page** (`engine/served_html.py`). Medium's article
